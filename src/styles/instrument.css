@@ -756,3 +756,14 @@ body {
   .i-shell-dual { grid-template-columns: 1fr; }
   .i-shell-dual .i-rail-icons { display: none; }
 }
+
+/* ── Home page: the "jump to" tiles ───────────────────────────────────── */
+.i-home-tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: border-color var(--t-hover) var(--e-io), background-color var(--t-hover) var(--e-io);
+}
+.i-home-tile:hover {
+  border-color: var(--line-firm);
+  background: color-mix(in oklab, var(--surface) 95%, var(--line-hard));
+}
