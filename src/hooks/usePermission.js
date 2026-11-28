@@ -64,7 +64,7 @@ export function usePermission() {
     if (isAdmin || (bizProfile && user && bizProfile.userId === user.id)) {
       setPermissions(['*']);
       setStatus('resolved');
-      setCachedPermissions(bizId, ['*']);
+      setCachedPermissions(`${bizId}:${user?.id}`, ['*']);
       return;
     }
 
@@ -80,7 +80,13 @@ export function usePermission() {
     // surface resolves the business by employment, no profile needed), so we
     // must NOT gate the fetch on having a bizId. Cache by user when the
     // business id is unknown.
-    const cacheKey = bizId || `user:${user.id}`;
+    //
+    // The key always names the PERSON as well as the business. Staff are
+    // given their employer's profile, so the business id alone is shared by
+    // everyone who works there: keyed on it, the owner's ['*'] was served to
+    // the next person to sign in on the same till, who was shown the owner's
+    // whole portal until the server first refused them something.
+    const cacheKey = `${bizId || 'none'}:${user.id}`;
 
     let cancelled = false;
     (async () => {
