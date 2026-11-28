@@ -222,31 +222,31 @@ export default function Invoices() {
             <Card className="p-4 bg-[var(--f-bg)] border-[var(--line)] flex flex-col justify-between">
               <span className="text-xs text-[var(--text-3)] font-semibold uppercase tracking-wider">Drafts</span>
               <div className="flex items-baseline justify-between mt-2">
-                <span className="text-2xl font-bold f-mono text-[var(--text-3)]">{statsData?.draftCount || 0}</span>
+                <span className="text-2xl font-bold f-mono text-[var(--text-3)]">{statsData?.stats?.draft || 0}</span>
               </div>
             </Card>
             <Card className="p-4 bg-[var(--f-bg)] border-[var(--line)] flex flex-col justify-between">
               <span className="text-xs text-[var(--info)] font-semibold uppercase tracking-wider">Sent</span>
               <div className="flex items-baseline justify-between mt-2">
-                <span className="text-2xl font-bold f-mono text-[var(--info)]">{statsData?.sentCount || 0}</span>
+                <span className="text-2xl font-bold f-mono text-[var(--info)]">{statsData?.stats?.sent || 0}</span>
               </div>
             </Card>
             <Card className="p-4 bg-[var(--f-bg)] border-[var(--line)] flex flex-col justify-between">
               <span className="text-xs text-[var(--go)] font-semibold uppercase tracking-wider">Paid</span>
               <div className="flex items-baseline justify-between mt-2">
-                <span className="text-2xl font-bold f-mono text-[var(--go)]">{statsData?.paidCount || 0}</span>
+                <span className="text-2xl font-bold f-mono text-[var(--go)]">{statsData?.stats?.paid || 0}</span>
               </div>
             </Card>
             <Card className="p-4 bg-[var(--f-bg)] border-[var(--line)] flex flex-col justify-between">
               <span className="text-xs text-[var(--stop)] font-semibold uppercase tracking-wider">Voided</span>
               <div className="flex items-baseline justify-between mt-2">
-                <span className="text-2xl font-bold f-mono text-[var(--stop)]">{statsData?.voidedCount || 0}</span>
+                <span className="text-2xl font-bold f-mono text-[var(--stop)]">{statsData?.stats?.voided || 0}</span>
               </div>
             </Card>
             <Card className="p-4 bg-[var(--f-bg)] border-[var(--line)] flex flex-col justify-between col-span-2 md:col-span-1">
               <span className="text-xs text-[var(--accent)] font-semibold uppercase tracking-wider">Total Revenue</span>
               <div className="flex items-baseline justify-between mt-2">
-                <span className="text-xl font-bold f-mono text-[var(--accent)]">{fmtUSDC(statsData?.totalRevenueUsdc || 0)}</span>
+                <span className="text-xl font-bold f-mono text-[var(--accent)]">{fmtUSDC(statsData?.stats?.totalRevenueUsdc || 0)}</span>
               </div>
             </Card>
           </>

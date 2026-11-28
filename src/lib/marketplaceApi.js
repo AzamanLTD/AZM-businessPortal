@@ -1,4 +1,9 @@
 import { request } from './apiCore';
+import { readReservationStats, readCheckInStats, readReviewStats, readInvoiceStats } from './statsShapes';
+
+// The counting endpoints each answer in their own shape. Every one comes back
+// from here as `{ stats }`, read by statsShapes.js, so no page has to know.
+const counted = (path, read) => async () => ({ stats: read(await request(path)) });
 
 export const transit = {
   // Backend: GET /api/marketplace/business/trips — scoped to the caller's
@@ -38,7 +43,9 @@ export const reservations = {
   markNoShow: (id) => request(`/api/reservations/${id}/no-show`, { method: 'PATCH' }),
   checkIn: (id) => request(`/api/reservations/${id}/checkin`, { method: 'PATCH' }),
   checkOut: (id) => request(`/api/reservations/${id}/checkout`, { method: 'PATCH' }),
-  stats: () => request('/api/business/reservations/stats'),
+  // The server finds the business by who owns it: it answers the owner, and
+  // sends all zeros to staff. Ask only for the owner.
+  stats: counted('/api/business/reservations/stats', readReservationStats),
 };
 
 export const checkIn = {
@@ -48,7 +55,8 @@ export const checkIn = {
   // A stay paid in the app, checked in by the guest's photo ID and AZM-ID.
   // The payment stays held until the guest confirms in the app, or 24 hours.
   byIdCheck: (reservationId, azamanId) => request(`/api/reservations/${encodeURIComponent(reservationId)}/checkin-by-id`, { method: 'POST', body: JSON.stringify({ azamanId }) }),
-  todayStats: () => request('/api/business/checkin/stats'),
+  // Owner only, as reservations.stats above.
+  todayStats: counted('/api/business/checkin/stats', readCheckInStats),
   recentCheckIns: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business/checkin/recent${qs ? `?${qs}` : ''}`);
@@ -60,7 +68,8 @@ export const reviews = {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business/reviews${qs ? `?${qs}` : ''}`);
   },
-  stats: () => request('/api/business/reviews/stats'),
+  // Owner only, as reservations.stats above.
+  stats: counted('/api/business/reviews/stats', readReviewStats),
   promoteToStory: (reviewId) => request(`/api/marketplace/reviews/${reviewId}/share-story`, { method: 'POST' }),
   stories: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
@@ -565,7 +574,8 @@ export const bookingOpsApi = {
   refundOrder: (id, reason) => request(`/api/business-os/orders/${id}/refund`, { method: 'POST', body: JSON.stringify({ reason }) }),
 
   // Invoice Stats
-  invoiceStats: () => request('/api/business-os/invoices/stats'),
+  // Needs the invoices.view right.
+  invoiceStats: counted('/api/business-os/invoices/stats', readInvoiceStats),
 
   // Recurring Invoices (Phase 3)
   listRecurring: () => request('/api/business-os/invoices/recurring'),
