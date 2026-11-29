@@ -646,7 +646,7 @@ export default function Products() {
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-[var(--surface)] border border-[var(--line)] p-6 rounded-2xl">
         <div>
           <h1 className="text-2xl font-black text-[var(--text)] flex items-center gap-2">
-            <Layers className="w-6 h-6 text-[var(--accent)]" /> Menu & Product Catalog
+            <Layers className="w-6 h-6 text-[var(--accent-ink)]" /> Menu & Product Catalog
           </h1>
           <p className="text-sm text-[var(--text-3)] mt-1">
             Build and optimize menu sections, dietary tags, variants, modifier rules, and inventory-linked recipe formulas.
@@ -729,7 +729,7 @@ export default function Products() {
                       <p className="text-xs font-bold text-[var(--text)] truncate">{section.name}</p>
                       {section.availableFrom && (
                         <p className="text-[10px] text-[var(--text-3)] flex items-center gap-1 mt-0.5">
-                          <Clock className="w-2.5 h-2.5 text-[var(--accent)]" />
+                          <Clock className="w-2.5 h-2.5 text-[var(--accent-ink)]" />
                           {section.availableFrom} - {section.availableTo}
                         </p>
                       )}
@@ -754,7 +754,7 @@ export default function Products() {
                           </button>
                           <button
                             onClick={() => openEditSection(section)}
-                            className="p-1 rounded bg-[var(--f-ink-900)]:bg-[var(--line)] text-[var(--accent)]"
+                            className="p-1 rounded bg-[var(--f-ink-900)]:bg-[var(--line)] text-[var(--accent-ink)]"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
@@ -859,7 +859,7 @@ export default function Products() {
                         <div className="min-w-0 flex-1">
                           <h4 className="text-sm font-bold text-[var(--text)] truncate">{product.name}</h4>
                           <p className="text-xs text-[var(--text-3)] line-clamp-2 mt-0.5">{product.description}</p>
-                          <div className="text-sm font-black text-[var(--accent)] mt-2 f-mono">
+                          <div className="text-sm font-black text-[var(--accent-ink)] mt-2 f-mono">
                             {fmtUSDC(product.priceUsdc)}
                           </div>
                         </div>
@@ -1076,7 +1076,7 @@ export default function Products() {
                     style={{
                       background: isSelected ? 'var(--accent)' : 'var(--f-ink-900)',
                       border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'}`,
-                      color: isSelected ? 'var(--f-ink-900)' : 'var(--text)',
+                      color: isSelected ? 'var(--accent-text)' : 'var(--text)',
                     }}
                   >
                     {chip.label}
@@ -1090,7 +1090,7 @@ export default function Products() {
           <div className="bg-[var(--f-ink-900)] p-4 rounded-xl border border-[var(--line)] space-y-4">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" /> Product Variants
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Product Variants
               </label>
               <Button type="button" size="sm" variant="outline" onClick={addVariantRow}>
                 <Plus className="w-3 h-3" /> Add Size/Type
@@ -1134,7 +1134,7 @@ export default function Products() {
           <div className="bg-[var(--f-ink-900)] p-4 rounded-xl border border-[var(--line)] space-y-4">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[var(--accent)]" /> Add-on & Modifier Selection Rules
+                <Layers className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Add-on & Modifier Selection Rules
               </label>
               <Button type="button" size="sm" variant="outline" onClick={addModifierGroup}>
                 <Plus className="w-3 h-3" /> Add Modifier Group
@@ -1202,7 +1202,7 @@ export default function Products() {
                       <button
                         type="button"
                         onClick={() => addModifierOption(groupIndex)}
-                        className="text-xs font-bold text-[var(--accent)] flex items-center gap-1:underline"
+                        className="text-xs font-bold text-[var(--accent-ink)] flex items-center gap-1:underline"
                       >
                         <Plus className="w-3.5 h-3.5" /> Add Choice Option
                       </button>
@@ -1218,7 +1218,7 @@ export default function Products() {
             <div className="bg-[var(--f-ink-900)] p-4 rounded-xl border border-[var(--line)] space-y-4">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider flex items-center gap-1.5">
-                  <Link2 className="w-3.5 h-3.5 text-[var(--accent)]" /> Linked Ingredients (Recipes API)
+                  <Link2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Linked Ingredients (Recipes API)
                 </label>
                 <Button
                   type="button"
@@ -1279,7 +1279,7 @@ export default function Products() {
                 <div key={idx} className="relative aspect-square rounded-xl overflow-hidden bg-[var(--f-ink-900)] border border-[var(--line)] group">
                   <img src={url} alt="" className="w-full h-full object-cover" />
                   {idx === 0 && (
-                    <span className="absolute bottom-1 left-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent)] text-[var(--f-ink-900)]">COVER</span>
+                    <span className="absolute bottom-1 left-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--accent)] text-[var(--accent-text)]">COVER</span>
                   )}
                   <button
                     type="button"
@@ -1300,7 +1300,7 @@ export default function Products() {
                     className="hidden"
                   />
                   {uploading ? (
-                    <Loader2 className="w-5 h-5 text-[var(--accent)] animate-spin" />
+                    <Loader2 className="w-5 h-5 text-[var(--accent-ink)] animate-spin" />
                   ) : (
                     <>
                       <Plus className="w-5 h-5 text-[var(--text-3)]" />
@@ -1347,7 +1347,7 @@ export default function Products() {
       >
         <div className="space-y-4">
           <p className="text-xs text-[var(--text-3)] leading-relaxed">
-            Apply a percentage price delta increase or decrease to all products inside a selected section. (e.g. enter <strong className="text-[var(--accent)]">5</strong> for +5% increase or <strong className="text-[var(--stop)]">-10</strong> for a 10% discount).
+            Apply a percentage price delta increase or decrease to all products inside a selected section. (e.g. enter <strong className="text-[var(--accent-ink)]">5</strong> for +5% increase or <strong className="text-[var(--stop)]">-10</strong> for a 10% discount).
           </p>
 
           <Select

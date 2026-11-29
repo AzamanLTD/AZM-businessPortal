@@ -152,7 +152,7 @@ export default function CheckIn() {
       {/* Header */}
       <div>
         <h1 className="text-xl font-bold text-[var(--text)] flex items-center gap-2">
-          <QrCode className="w-5 h-5 text-[var(--accent)]" />
+          <QrCode className="w-5 h-5 text-[var(--accent-ink)]" />
           Check-In Dashboard
         </h1>
         <p className="text-sm text-[var(--text-3)] mt-1">Verify customer QR codes or search by AZM-ID to check in reservations.</p>
@@ -168,8 +168,8 @@ export default function CheckIn() {
       )}
       {showCounts && !statsFailed && statsData && (
         <div data-testid="checkin-counts" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <KpiCard title="Checked In Today" icon={UserCheck} iconColor="var(--accent)">
-            <KpiCardStat value={fmt(stats.todayCount || 0, 0)} label="Guests" color="var(--accent)" />
+          <KpiCard title="Checked In Today" icon={UserCheck} iconColor="var(--accent-ink)">
+            <KpiCardStat value={fmt(stats.todayCount || 0, 0)} label="Guests" color="var(--accent-ink)" />
           </KpiCard>
           <KpiCard title="Last 7 Days" icon={Clock} iconColor="var(--info)">
             <KpiCardStat value={fmt(stats.weekCount || 0, 0)} label="Guests" color="var(--info)" />
@@ -182,7 +182,7 @@ export default function CheckIn() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Check-in panel */}
-        <KpiCard title="Check In" icon={Zap} iconColor="var(--accent)" height="300px">
+        <KpiCard title="Check In" icon={Zap} iconColor="var(--accent-ink)" height="300px">
           <div className="space-y-4">
             {/* Mode toggle */}
             <div className="flex gap-2 p-1 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)]">
@@ -190,7 +190,7 @@ export default function CheckIn() {
                 onClick={() => setMode('scan')}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all',
-                  mode === 'scan' ? 'bg-[var(--surface-sunk)] text-[var(--accent)]' : 'text-[var(--text-3)]:text-[var(--text-3)]'
+                  mode === 'scan' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)]:text-[var(--text-3)]'
                 )}
               >
                 <QrCode className="w-3.5 h-3.5" /> QR Token
@@ -199,7 +199,7 @@ export default function CheckIn() {
                 onClick={() => setMode('search')}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all',
-                  mode === 'search' ? 'bg-[var(--surface-sunk)] text-[var(--accent)]' : 'text-[var(--text-3)]:text-[var(--text-3)]'
+                  mode === 'search' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)]:text-[var(--text-3)]'
                 )}
               >
                 <Search className="w-3.5 h-3.5" /> AZM-ID
@@ -309,7 +309,7 @@ export default function CheckIn() {
                         </p>
                       </div>
                       {r.status !== 'CONFIRMED' ? (
-                        <Tag color={r.status === 'CHECKED_IN' ? 'var(--accent)' : 'var(--stop)'}>
+                        <Tag color={r.status === 'CHECKED_IN' ? 'var(--accent-ink)' : 'var(--stop)'}>
                           {r.status === 'CHECKED_IN' ? 'Checked in' : r.status}
                         </Tag>
                       ) : !r.paid ? (
@@ -385,7 +385,7 @@ export default function CheckIn() {
         {checkInResult && (
           <div className="flex flex-col items-center text-center py-4">
             <div className="w-16 h-16 rounded-2xl bg-[var(--surface-sunk)] border border-[var(--accent)] flex items-center justify-center mb-4">
-              <CheckCircle2 className="w-8 h-8 text-[var(--accent)]" />
+              <CheckCircle2 className="w-8 h-8 text-[var(--accent-ink)]" />
             </div>
             <p className="text-lg font-bold text-[var(--text)]">{checkInResult.name || checkInResult.azamanId || 'Guest'}</p>
             {checkInResult.name && <p className="text-sm text-[var(--text-3)] mt-1">{checkInResult.azamanId}</p>}

@@ -561,7 +561,7 @@ export default function Dashboard() {
                 {[1,2,3,4,5].map(s => (
                   <Star key={s} size={14}
                     fill={s <= Math.round(reviewStats.avgRating || 0) ? 'var(--accent)' : 'none'}
-                    color={s <= Math.round(reviewStats.avgRating || 0) ? 'var(--accent)' : 'var(--line-firm)'} />
+                    color={s <= Math.round(reviewStats.avgRating || 0) ? 'var(--accent-ink)' : 'var(--line-firm)'} />
                 ))}
               </div>
             </div>
@@ -605,7 +605,7 @@ function ResponsiveRevenueChart({ data }) {
         <XAxis dataKey="label" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
         <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} width={36} tickFormatter={fmtCompact} />
         <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r3)', fontSize: 12 }} />
-        <Area type="monotone" dataKey="revenue" stroke="var(--accent)" strokeWidth={2} fill="url(#revGrad)" />
+        <Area type="monotone" dataKey="revenue" stroke="var(--accent-ink)" strokeWidth={2} fill="url(#revGrad)" />
       </AreaChart>
     </ResponsiveContainer>
   );

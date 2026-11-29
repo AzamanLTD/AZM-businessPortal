@@ -270,7 +270,7 @@ export default function Reviews() {
         <Card className="flex flex-col justify-between">
           <div>
             <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mb-2">Owner Response Rate</p>
-            <p className="text-4xl font-black text-[var(--accent)]">{stats.responseRate}%</p>
+            <p className="text-4xl font-black text-[var(--accent-ink)]">{stats.responseRate}%</p>
           </div>
           <div className="w-full bg-[var(--line)] h-2 rounded-full overflow-hidden mt-4">
             <div className="bg-[var(--accent)] h-full" style={{ width: `${stats.responseRate}%` }} />
@@ -312,7 +312,7 @@ export default function Reviews() {
           <div className="flex items-center gap-1.5 overflow-x-auto">
             <button
               onClick={() => { setActiveTab('all'); setPage(0); }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--surface-sunk)] text-[var(--accent)] border border-[var(--accent)]' : 'text-[var(--text-3)]:bg-[var(--surface-sunk)]'}`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border border-[var(--accent)]' : 'text-[var(--text-3)]:bg-[var(--surface-sunk)]'}`}
             >
               All Ratings
             </button>
@@ -365,7 +365,7 @@ export default function Reviews() {
               <Card key={review.id} className="border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                   <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center font-black text-[var(--accent)]">
+                    <div className="w-12 h-12 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center font-black text-[var(--accent-ink)]">
                       {(review.customerName || review.customerAzamanId || '?').charAt(0).toUpperCase()}
                     </div>
                     <div>
@@ -420,7 +420,7 @@ export default function Reviews() {
                 {/* Owner Reply if present */}
                 {(review.ownerResponse || review.response) && (
                   <div className="ml-6 border-l-2 border-l-[var(--accent)] pl-4 py-1 space-y-1">
-                    <p className="text-[10px] font-black text-[var(--accent)] uppercase tracking-widest flex items-center gap-1">
+                    <p className="text-[10px] font-black text-[var(--accent-ink)] uppercase tracking-widest flex items-center gap-1">
                       <MessageSquare className="w-3 h-3" /> Official Owner Response
                     </p>
                     <p className="text-xs text-[var(--text-3)] leading-relaxed">

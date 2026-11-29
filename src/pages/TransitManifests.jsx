@@ -15,8 +15,8 @@ import { manifestSummary, passengerName, bookingStatusLabel, manifestTrips, carg
 const CARGO_STATUS_META = {
   PENDING:     { label: 'Pending',     color: 'var(--hold)',  dot: 'bg-amber-400' },
   LOADED:      { label: 'Loaded',      color: 'var(--info)',   dot: 'bg-blue-400' },
-  IN_TRANSIT:  { label: 'In Transit',  color: 'var(--accent)', dot: 'bg-purple-400' },
-  DELIVERED:   { label: 'Delivered',   color: 'var(--accent)', dot: 'bg-purple-400' },
+  IN_TRANSIT:  { label: 'In Transit',  color: 'var(--accent-ink)', dot: 'bg-purple-400' },
+  DELIVERED:   { label: 'Delivered',   color: 'var(--accent-ink)', dot: 'bg-purple-400' },
   RETURNED:    { label: 'Returned',    color: 'var(--stop)',    dot: 'bg-red-400' },
   LOST:        { label: 'Lost',        color: 'var(--stop)',    dot: 'bg-red-400' },
 };
@@ -180,7 +180,7 @@ export default function TransitManifests() {
           <button
             key={trip.id}
             onClick={() => loadManifest(trip.id)}
-            className={`px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all ${selectedTrip === trip.id ? 'bg-[var(--surface-sunk)] text-[var(--accent)] border-[var(--accent)]' : 'text-[var(--text-3)] border-[var(--line)]:bg-[var(--surface-sunk)]'}`}
+            className={`px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all ${selectedTrip === trip.id ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border-[var(--accent)]' : 'text-[var(--text-3)] border-[var(--line)]:bg-[var(--surface-sunk)]'}`}
           >
             <MapPin className="w-3.5 h-3.5 inline mr-1.5" />
             {trip.origin} → {trip.destination}
@@ -198,8 +198,8 @@ export default function TransitManifests() {
           {/* Countdown */}
           {countdown && countdown !== 'Departed' && (
             <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl" style={{ background: 'var(--surface-sunk)', border: '1px solid var(--accent)' }}>
-              <Clock className="w-4 h-4 text-[var(--accent)]" />
-              <span className="text-sm font-semibold text-[var(--accent)]">Departs in {countdown}</span>
+              <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
+              <span className="text-sm font-semibold text-[var(--accent-ink)]">Departs in {countdown}</span>
             </div>
           )}
 
@@ -207,14 +207,14 @@ export default function TransitManifests() {
           <div className="flex gap-2 border-b border-[var(--line)]">
             <button
               onClick={() => setActiveTab('passengers')}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'passengers' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'passengers' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
             >
               <Users className="w-4 h-4 inline mr-1.5" />
               Passengers
             </button>
             <button
               onClick={() => setActiveTab('cargo')}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'cargo' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'cargo' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
             >
               <Package className="w-4 h-4 inline mr-1.5" />
               Cargo ({cargo.length})
@@ -232,12 +232,12 @@ export default function TransitManifests() {
                 </p>
               </Card>
               <Card>
-                <div className="flex items-center gap-2 mb-2"><DollarSign className="w-4 h-4 text-[var(--accent)]" /><span className="text-xs text-[var(--text-3)] uppercase">Fares held</span></div>
+                <div className="flex items-center gap-2 mb-2"><DollarSign className="w-4 h-4 text-[var(--accent-ink)]" /><span className="text-xs text-[var(--text-3)] uppercase">Fares held</span></div>
                 <p className="text-3xl font-bold text-[var(--text)]">{summary.heldUsdc.toFixed(2)}</p>
                 <p className="text-xs text-[var(--text-3)] mt-1">USDC paid in Azaman, released after the trip</p>
               </Card>
               <Card>
-                <div className="flex items-center gap-2 mb-2"><QrCode className="w-4 h-4 text-[var(--accent)]" /><span className="text-xs text-[var(--text-3)] uppercase">Boarding</span></div>
+                <div className="flex items-center gap-2 mb-2"><QrCode className="w-4 h-4 text-[var(--accent-ink)]" /><span className="text-xs text-[var(--text-3)] uppercase">Boarding</span></div>
                 <p className="text-3xl font-bold text-[var(--text)]">{summary.progressPct}%</p>
                 <div className="mt-2"><Progress value={summary.progressPct} /></div>
                 {manifest.boardingWindow && (
@@ -262,7 +262,7 @@ export default function TransitManifests() {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-[var(--text)]">
                           {passengerName(p)}
-                          {p.passenger?.idVerified && <Shield className="w-3 h-3 inline ml-1 text-[var(--accent)]" aria-label="ID verified" />}
+                          {p.passenger?.idVerified && <Shield className="w-3 h-3 inline ml-1 text-[var(--accent-ink)]" aria-label="ID verified" />}
                         </p>
                         <p className="text-xs text-[var(--text-3)]">
                           Seat {(p.seats || []).map(s => s.seatId).join(', ') || '—'} · {p.bookingRef}
@@ -270,7 +270,7 @@ export default function TransitManifests() {
                           {p.passenger?.legalName ? ` · ID name: ${p.passenger.legalName}` : ''}
                         </p>
                       </div>
-                      <Tag color={p.status === 'IN_PROGRESS' || p.status === 'COMPLETED' ? 'var(--accent)' : p.status === 'NO_SHOW' ? 'var(--stop)' : 'var(--text-3)'}>
+                      <Tag color={p.status === 'IN_PROGRESS' || p.status === 'COMPLETED' ? 'var(--accent-ink)' : p.status === 'NO_SHOW' ? 'var(--stop)' : 'var(--text-3)'}>
                         {p.status === 'IN_PROGRESS' && <CheckCircle2 className="w-3 h-3 inline mr-1" />}
                         {bookingStatusLabel(p.status)}
                       </Tag>
@@ -302,7 +302,7 @@ export default function TransitManifests() {
                   <p className="text-3xl font-bold text-[var(--text)]">{totalWeight.toFixed(1)}<span className="text-sm font-normal text-[var(--text-3)] ml-1">kg</span></p>
                 </Card>
                 <Card>
-                  <div className="flex items-center gap-2 mb-2"><DollarSign className="w-4 h-4 text-[var(--accent)]" /><span className="text-xs text-[var(--text-3)] uppercase">Cargo Revenue</span></div>
+                  <div className="flex items-center gap-2 mb-2"><DollarSign className="w-4 h-4 text-[var(--accent-ink)]" /><span className="text-xs text-[var(--text-3)] uppercase">Cargo Revenue</span></div>
                   <p className="text-3xl font-bold text-[var(--text)]">{cargoRevenue.toFixed(2)}</p>
                 </Card>
               </div>
@@ -333,14 +333,14 @@ export default function TransitManifests() {
                             <p className="text-xs text-[var(--text-3)] mt-0.5">
                               {parcel.weightKg}kg - {parcel.receiverName}
                               {parcel.receiverPhone && <><Phone className="w-3 h-3 inline mx-1" />{parcel.receiverPhone}</>}
-                              {toNumber(parcel.priceUsdc) > 0 && <span className="ml-2 font-medium text-[var(--accent)]">{toNumber(parcel.priceUsdc).toFixed(2)} USDC</span>}
+                              {toNumber(parcel.priceUsdc) > 0 && <span className="ml-2 font-medium text-[var(--accent-ink)]">{toNumber(parcel.priceUsdc).toFixed(2)} USDC</span>}
                             </p>
                           </div>
                           <Tag color={meta.color}>{meta.label}</Tag>
                           {canAdvance && (
                             <button
                               onClick={() => advanceCargoStatus(parcel.id, parcel.status)}
-                              className="p-1.5 rounded-lg:bg-[var(--surface-sunk)] text-[var(--accent)]"
+                              className="p-1.5 rounded-lg:bg-[var(--surface-sunk)] text-[var(--accent-ink)]"
                               title="Advance status"
                             >
                               <ArrowRight className="w-4 h-4" />

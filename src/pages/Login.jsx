@@ -58,7 +58,7 @@ export default function Login() {
               style={{ filter: 'drop-shadow(0 0 8px rgba(108, 79, 209, 0.4))' }} />
             <div>
               <p className="text-base font-bold tracking-tight" style={{ color: 'var(--text)' }}>AZAMAN</p>
-              <p className="text-xs font-medium" style={{ color: 'var(--accent)' }}>Business Portal</p>
+              <p className="text-xs font-medium" style={{ color: 'var(--accent-ink)' }}>Business Portal</p>
             </div>
           </m.div>
 
@@ -70,7 +70,7 @@ export default function Login() {
             style={{ color: 'var(--text)' }}
           >
             Manage your<br />
-            <span style={{ color: 'var(--accent)' }}>business</span> with ease
+            <span style={{ color: 'var(--accent-ink)' }}>business</span> with ease
           </m.h1>
           <m.p
             initial={{ opacity: 0, y: 8 }}
@@ -121,7 +121,7 @@ export default function Login() {
             <img src="/azaman-logo.png" alt="Azaman" className="w-9 h-9 rounded-xl object-contain" />
             <div>
               <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>AZAMAN</p>
-              <p className="text-xs" style={{ color: 'var(--accent)' }}>Business Portal</p>
+              <p className="text-xs" style={{ color: 'var(--accent-ink)' }}>Business Portal</p>
             </div>
           </div>
 
@@ -175,7 +175,7 @@ export default function Login() {
 
             <m.div whileTap={{ scale: 0.98 }} transition={{ duration: 0.08 }}>
               <Button type="submit" className="w-full mt-2"
-                style={{ background: 'var(--accent)', color: '#fff' }}>
+                style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
                 {loading ? null : <div className="flex items-center gap-2"><LogIn className="w-4 h-4" />Sign In</div>}
               </Button>
             </m.div>

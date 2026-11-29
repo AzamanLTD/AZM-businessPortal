@@ -63,10 +63,16 @@ const shell = {
   justifyContent: 'space-between',
   gap: 18,
   color: '#f4f5f6',
+  // Ink, lit from two corners in the business's own colours.
   background:
-    'radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--go) 46%, transparent) 0%, transparent 62%),' +
-    'radial-gradient(60% 90% at 0% 100%, color-mix(in oklch, var(--go) 14%, transparent) 0%, transparent 70%),' +
+    'radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--accent) 62%, transparent) 0%, transparent 62%),' +
+    'radial-gradient(60% 90% at 0% 100%, color-mix(in oklch, var(--accent-2) 26%, transparent) 0%, transparent 70%),' +
     'linear-gradient(160deg, #101214 0%, #17191d 100%)',
+  position: 'relative',
+  overflow: 'hidden',
+  // the light that follows the mouse (components/desk/glow.js)
+  '--glow-r': '280px',
+  '--glow-a': '26%',
   boxShadow: '0 1px 0 rgba(255,255,255,0.06) inset, 0 18px 40px -24px rgba(0,0,0,0.55)',
 };
 
@@ -117,7 +123,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
   const ChangeIcon = change?.direction === 'down' ? TrendingDown : TrendingUp;
 
   return (
-    <section data-testid="money-hero" aria-label="Money" style={shell}>
+    <section data-testid="money-hero" aria-label="Money" style={shell} data-glow>
       <div>
         {view === 'figures' && (
           <>

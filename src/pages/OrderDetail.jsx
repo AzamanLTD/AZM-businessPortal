@@ -52,7 +52,7 @@ function ProgressStep({ label, done, active, color, timestamp }) {
         ) : done ? (
           <p className="text-[11px] text-[var(--text-3)] mt-1">Status reached</p>
         ) : active ? (
-          <p className="text-[11px] text-[var(--accent)] mt-1 font-semibold animate-pulse">Current Phase</p>
+          <p className="text-[11px] text-[var(--accent-ink)] mt-1 font-semibold animate-pulse">Current Phase</p>
         ) : (
           <p className="text-[11px] text-[var(--text-3)]/40 mt-1">Pending action</p>
         )}
@@ -165,7 +165,7 @@ export default function OrderDetail() {
   const currentStepIndex = STEPS.indexOf(currentStatus);
 
   // Status mappings for style colors
-  const statusMeta = ORDER_STATUS_META[currentStatus] || { label: currentStatus, color: 'var(--accent)' };
+  const statusMeta = ORDER_STATUS_META[currentStatus] || { label: currentStatus, color: 'var(--accent-ink)' };
 
   // Calculate timelines based on timestamps from backend
   const timestamps = {
@@ -185,9 +185,9 @@ export default function OrderDetail() {
     HELD: { label: 'Held on Hold', color: 'var(--hold)', icon: Lock, desc: 'Funds temporarily frozen for dispute or check' },
     SATISFIED: { label: 'Satisfied & Released', color: 'var(--go)', icon: ShieldCheck, desc: 'Fulfillment confirmed, payout distributed' },
     DISPUTED: { label: 'Disputed', color: 'var(--stop)', icon: AlertTriangle, desc: 'Buyer raised issue. Awaiting merchant reply' },
-    REFUNDED: { label: 'Refunded', color: 'var(--accent)', icon: CornerUpLeft, desc: 'Escrow amount returned to buyer wallet' },
+    REFUNDED: { label: 'Refunded', color: 'var(--accent-ink)', icon: CornerUpLeft, desc: 'Escrow amount returned to buyer wallet' },
     UNKNOWN: { label: 'No Active Escrow', color: 'var(--text-3)', icon: AlertCircle, desc: 'No escrow record found for this transaction' }
-  }[escrowState] || { label: escrowState, color: 'var(--accent)', icon: Lock, desc: 'Escrow status update pending' };
+  }[escrowState] || { label: escrowState, color: 'var(--accent-ink)', icon: Lock, desc: 'Escrow status update pending' };
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6 ">
@@ -234,7 +234,7 @@ export default function OrderDetail() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6 pt-6 border-t border-[var(--line)]/50">
           <div className="flex gap-4">
             <div className="w-10 h-10 rounded-xl bg-[var(--accent)]/10 border border-[var(--accent)]/20 flex items-center justify-center flex-shrink-0">
-              <User className="w-5 h-5 text-[var(--accent)]" />
+              <User className="w-5 h-5 text-[var(--accent-ink)]" />
             </div>
             <div>
               <h3 className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider">Buyer Customer Info</h3>
@@ -271,7 +271,7 @@ export default function OrderDetail() {
           {/* Status Timeline Card */}
           <Card className="p-6">
             <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text)] mb-6 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[var(--accent)]" />
+              <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
               Visual Tracking Timeline
             </h2>
             <div className="space-y-1">
@@ -279,7 +279,7 @@ export default function OrderDetail() {
                 const done = idx <= currentStepIndex;
                 const active = idx === currentStepIndex;
                 const timestamp = timestamps[step];
-                const meta = ORDER_STATUS_META[step] || { label: step, color: 'var(--accent)' };
+                const meta = ORDER_STATUS_META[step] || { label: step, color: 'var(--accent-ink)' };
                 
                 return (
                   <ProgressStep
@@ -309,7 +309,7 @@ export default function OrderDetail() {
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text)] flex items-center gap-2">
-                <Truck className="w-4 h-4 text-[var(--accent)]" />
+                <Truck className="w-4 h-4 text-[var(--accent-ink)]" />
                 Delivery & Fulfillment Details
               </h2>
               {currentStatus === 'PAID' && (
@@ -339,7 +339,7 @@ export default function OrderDetail() {
                   ) : !isEditingNotes ? (
                     <button
                       onClick={() => setIsEditingNotes(true)}
-                      className="text-xs text-[var(--accent)]:underline flex items-center gap-1"
+                      className="text-xs text-[var(--accent-ink)]:underline flex items-center gap-1"
                     >
                       <Edit3 className="w-3 h-3" /> Edit
                     </button>
@@ -354,7 +354,7 @@ export default function OrderDetail() {
                       <button
                         onClick={() => markDeliveredMutation.mutate(deliveryNotes)}
                         disabled={markDeliveredMutation.isPending}
-                        className="text-xs text-[var(--accent)]:underline font-bold disabled:opacity-50"
+                        className="text-xs text-[var(--accent-ink)]:underline font-bold disabled:opacity-50"
                       >
                         Save & Mark Delivered
                       </button>
@@ -371,7 +371,7 @@ export default function OrderDetail() {
               </div>
 
               {currentStatus === 'DELIVERED' && (
-                <div className="p-4 rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/5 text-xs text-[var(--accent)] flex items-start gap-2.5">
+                <div className="p-4 rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/5 text-xs text-[var(--accent-ink)] flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
                   <div>
                     <span className="font-bold">Awaiting Customer Confirmation</span>
@@ -431,7 +431,7 @@ export default function OrderDetail() {
           {/* Audit Information Panel */}
           <Card className="p-6">
             <h2 className="text-sm font-black uppercase tracking-wider text-[var(--text)] mb-4 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
+              <ShieldCheck className="w-4 h-4 text-[var(--accent-ink)]" />
               System Audit Metadata
             </h2>
 

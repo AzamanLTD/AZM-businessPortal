@@ -201,7 +201,7 @@ export default function Showcase() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-3">
-            <Smartphone className="w-6 h-6" style={{ color: 'var(--accent)' }} />
+            <Smartphone className="w-6 h-6" style={{ color: 'var(--accent-ink)' }} />
             Showcase slideshow
           </h1>
           <p className="text-sm text-[var(--text-3)] mt-1">
@@ -261,7 +261,7 @@ export default function Showcase() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold flex items-center gap-2">
-                  <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent)' }} /> Full-Bleed Profile Slideshow
+                  <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent-ink)' }} /> Full-Bleed Profile Slideshow
                 </h3>
                 <p className="text-xs text-[var(--text-3)] mt-0.5">High-definition cover slides shown as full bleed on your profile.</p>
               </div>
@@ -271,7 +271,7 @@ export default function Showcase() {
             {/* Upload area */}
             <label className="flex flex-col items-center justify-center border-2 border-dashed border-line rounded-lg py-8 px-4:border-tint cursor-pointer transition-all bg-[var(--surface-sunk)]">
               <Upload className="w-8 h-8 text-[var(--text-3)] mb-2" />
-              <span className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>
+              <span className="text-sm font-semibold" style={{ color: 'var(--accent-ink)' }}>
                 {uploading ? 'Processing & uploading slide...' : 'Upload Showcase Slide Image'}
               </span>
               <p className="text-[10px] text-[var(--text-3)] mt-1">Accepts high-resolution JPG, PNG, WebP up to 5MB.</p>
@@ -339,7 +339,7 @@ export default function Showcase() {
             <div className="flex items-center justify-between p-6 border-b border-line">
               <div className="flex items-center gap-3">
                 <div className="flex items-center justify-center w-10 h-10 rounded-sm" style={{ background: 'var(--surface-sunk)' }}>
-                  <History className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+                  <History className="w-5 h-5" style={{ color: 'var(--accent-ink)' }} />
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-[var(--text)]">Version History</h2>
@@ -396,7 +396,7 @@ export default function Showcase() {
                           onClick={() => handleRevert(v.id)}
                           disabled={revertingId === v.id}
                           className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-sm transition-colors"
-                          style={{ background: 'var(--surface-sunk)', color: 'var(--accent)' }}
+                          style={{ background: 'var(--surface-sunk)', color: 'var(--accent-ink)' }}
                         >
                           <RefreshCw className={`w-3 h-3 ${revertingId === v.id ? 'animate-spin' : ''}`} />
                           {revertingId === v.id ? 'Reverting...' : 'Revert to this version'}

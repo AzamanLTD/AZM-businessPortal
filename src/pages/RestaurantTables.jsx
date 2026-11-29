@@ -16,7 +16,7 @@ const TABLE_STATUS = {
   OPEN: { label: 'Open', color: 'var(--go)' },
   SEATED: { label: 'Seated', color: 'var(--info)' },
   ORDERED: { label: 'Ordered', color: 'var(--hold)' },
-  EATING: { label: 'Eating', color: 'var(--accent)' },
+  EATING: { label: 'Eating', color: 'var(--accent-ink)' },
   BILLING: { label: 'Billing', color: 'var(--stop)' },
   CLEANING: { label: 'Cleaning', color: 'var(--text-3)' },
 };
@@ -621,7 +621,7 @@ export default function RestaurantTables() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleNotifyWaitlist(item)}
-                          className="px-2 py-1 text-[10px] bg-[var(--surface-sunk)] text-[var(--accent)] border border-[var(--accent)]/20"
+                          className="px-2 py-1 text-[10px] bg-[var(--surface-sunk)] text-[var(--accent-ink)] border border-[var(--accent)]/20"
                         >
                           Notify
                         </Button>
@@ -641,7 +641,7 @@ export default function RestaurantTables() {
             {/* Upcoming Reservations List */}
             <Card className="p-4 border-[var(--line)]">
               <div className="flex items-center gap-2 mb-3">
-                <Calendar className="w-5 h-5 text-[var(--accent)]" />
+                <Calendar className="w-5 h-5 text-[var(--accent-ink)]" />
                 <h3 className="font-bold text-sm">Reservations Feed</h3>
               </div>
 

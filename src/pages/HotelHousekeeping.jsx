@@ -53,7 +53,7 @@ const SLA_LIMITS = {
 const TASK_TYPE_META = {
   CHECKOUT_CLEAN: { label: 'Checkout Clean', color: 'var(--hold)', sla: '45m' },
   DAILY_REFRESH: { label: 'Daily Refresh', color: 'var(--info)', sla: '30m' },
-  DEEP_CLEAN: { label: 'Deep Clean', color: 'var(--accent)', sla: '90m' },
+  DEEP_CLEAN: { label: 'Deep Clean', color: 'var(--accent-ink)', sla: '90m' },
   INSPECTION: { label: 'Inspection', color: 'var(--text-3)', sla: '20m' }
 };
 
@@ -698,7 +698,7 @@ export default function HotelHousekeeping() {
             <div className="space-y-3">
               <div className="flex justify-between items-center">
                 <h4 className="font-bold text-sm flex items-center gap-1.5">
-                  <ClipboardList className="w-4 h-4 text-[var(--accent)]" /> Checklist
+                  <ClipboardList className="w-4 h-4 text-[var(--accent-ink)]" /> Checklist
                 </h4>
                 <span className="text-xs text-[var(--text-3)]">
                   {selectedTask.checklist?.filter(i => i.completed).length || 0} of {selectedTask.checklist?.length || 0} items completed
@@ -713,7 +713,7 @@ export default function HotelHousekeeping() {
                       className="flex items-start gap-3 p-2 rounded-lg:bg-[var(--line)]/20 cursor-pointer transition-colors"
                     >
                       {item.completed ? (
-                        <CheckSquare className="w-4 h-4 text-[var(--accent)] mt-0.5 flex-shrink-0" />
+                        <CheckSquare className="w-4 h-4 text-[var(--accent-ink)] mt-0.5 flex-shrink-0" />
                       ) : (
                         <Square className="w-4 h-4 text-[var(--text-3)] mt-0.5 flex-shrink-0" />
                       )}
@@ -731,7 +731,7 @@ export default function HotelHousekeeping() {
             {/* Assignment Section */}
             <div className="space-y-3">
               <h4 className="font-bold text-sm flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-[var(--accent)]" /> Assign Housekeeper
+                <UserCheck className="w-4 h-4 text-[var(--accent-ink)]" /> Assign Housekeeper
               </h4>
               <div className="flex gap-2">
                 <div className="flex-1">
@@ -753,7 +753,7 @@ export default function HotelHousekeeping() {
             {/* Photos section */}
             <div className="space-y-3">
               <h4 className="font-bold text-sm flex items-center gap-1.5">
-                <Camera className="w-4 h-4 text-[var(--accent)]" /> Before / After Proof
+                <Camera className="w-4 h-4 text-[var(--accent-ink)]" /> Before / After Proof
               </h4>
               <div className="grid grid-cols-2 gap-4">
                 <div className="border border-[var(--line)]/50 rounded-xl p-3 bg-[var(--f-ink-900)] text-center space-y-2">

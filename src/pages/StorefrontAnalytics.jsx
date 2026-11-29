@@ -106,7 +106,7 @@ export default function StorefrontAnalytics() {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="text-center">
-          <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3" style={{ color: 'var(--accent)' }} />
+          <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3" style={{ color: 'var(--accent-ink)' }} />
           <p className="text-sm" style={{ color: 'var(--text-3)' }}>Loading storefront analytics…</p>
         </div>
       </div>
@@ -121,7 +121,7 @@ export default function StorefrontAnalytics() {
           <p className="font-semibold" style={{ color: 'var(--text)' }}>Failed to load analytics</p>
           <p className="text-sm mt-1" style={{ color: 'var(--text-3)' }}>{error}</p>
           <button onClick={() => setDays(d => d)} className="mt-4 px-4 py-2 rounded-lg text-sm font-medium"
-            style={{ background: 'var(--accent)', color: '#fff' }}>
+            style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
             Retry
           </button>
         </Card>
@@ -137,7 +137,7 @@ export default function StorefrontAnalytics() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <BarChart3 className="w-6 h-6" style={{ color: 'var(--accent)' }} />
+          <BarChart3 className="w-6 h-6" style={{ color: 'var(--accent-ink)' }} />
           <div>
             <h1 className="text-xl font-bold" style={{ color: 'var(--text)' }}>Storefront Analytics</h1>
             <p className="text-xs" style={{ color: 'var(--text-3)' }}>
@@ -176,7 +176,7 @@ export default function StorefrontAnalytics() {
               label="Total Views"
               value={summary.totalViews + summary.totalWidgetViews}
               icon={Eye}
-              color="var(--accent)"
+              color="var(--accent-ink)"
             />
             <KpiCard
               label="CTA Clicks"
@@ -221,7 +221,7 @@ export default function StorefrontAnalytics() {
                 data={widgetEngagementData}
                 xKey="widget"
                 bars={[
-                  { key: 'views', label: 'Views', color: 'var(--accent)' },
+                  { key: 'views', label: 'Views', color: 'var(--accent-ink)' },
                   { key: 'clicks', label: 'Clicks', color: '#E2A33D' },
                 ]}
                 height={260}
@@ -269,7 +269,7 @@ export default function StorefrontAnalytics() {
 
             <div className="bg-[var(--surface)] border border-line rounded-lg shadow-sm p-6">
               <h3 className="text-sm font-bold text-ink mb-4 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent-ink)' }} />
                 Event Summary
               </h3>
               <div className="space-y-2">
@@ -290,7 +290,7 @@ export default function StorefrontAnalytics() {
           {summary.totalProductTaps > 0 && (
             <Card className="p-6">
               <h3 className="text-sm font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--text)' }}>
-                <MousePointerClick className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                <MousePointerClick className="w-4 h-4" style={{ color: 'var(--accent-ink)' }} />
                 Product Interactions
               </h3>
               <p className="text-sm" style={{ color: 'var(--text-3)' }}>

@@ -272,7 +272,7 @@ function HolidayHours({ locId }) {
         </span>
         <button
           onClick={() => setShowForm(!showForm)}
-          className="text-xs text-[var(--accent)]:underline"
+          className="text-xs text-[var(--accent-ink)]:underline"
         >
           {showForm ? 'Cancel' : '+ Add Exception'}
         </button>
@@ -287,7 +287,7 @@ function HolidayHours({ locId }) {
         <div className="space-y-1.5">
           {exceptions.map(exc => (
             <div key={exc.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--f-ink-900)] border border-[var(--line)] text-xs">
-              <CalendarDays className="w-3.5 h-3.5 text-[var(--accent)] flex-shrink-0" />
+              <CalendarDays className="w-3.5 h-3.5 text-[var(--accent-ink)] flex-shrink-0" />
               <span className="text-[var(--text)] font-medium">
                 {new Date(exc.date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}
               </span>
@@ -398,7 +398,7 @@ function LocationCard({ loc, onEdit, onDelete, expandedTables, setExpandedTables
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[var(--surface-sunk)] border border-[#00d97e30] flex items-center justify-center flex-shrink-0">
-            <MapPin className="w-5 h-5 text-[var(--accent)]" />
+            <MapPin className="w-5 h-5 text-[var(--accent-ink)]" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -411,7 +411,7 @@ function LocationCard({ loc, onEdit, onDelete, expandedTables, setExpandedTables
             )}
           </div>
         </div>
-        <Tag color={loc.isActive ? 'var(--accent)' : 'var(--text-3)'} bg={loc.isActive ? 'var(--surface-sunk)' : '#7b7b9a1a'}>
+        <Tag color={loc.isActive ? 'var(--accent-ink)' : 'var(--text-3)'} bg={loc.isActive ? 'var(--surface-sunk)' : '#7b7b9a1a'}>
           {loc.isActive ? 'Active' : 'Inactive'}
         </Tag>
       </div>

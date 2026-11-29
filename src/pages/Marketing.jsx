@@ -399,7 +399,7 @@ export default function Marketing() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black flex items-center gap-3">
-            <Megaphone className="w-6 h-6 text-[var(--accent)]" />
+            <Megaphone className="w-6 h-6 text-[var(--accent-ink)]" />
             Marketing & Growth Hub
           </h1>
           <p className="text-sm text-[var(--text-3)] mt-1">
@@ -409,7 +409,7 @@ export default function Marketing() {
 
         {/* Quick Follower KPI Card */}
         <div className="flex items-center gap-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-4 md:w-80 shadow-md">
-          <div className="w-12 h-12 rounded-xl bg-[var(--surface-sunk)] flex items-center justify-center text-[var(--accent)]">
+          <div className="w-12 h-12 rounded-xl bg-[var(--surface-sunk)] flex items-center justify-center text-[var(--accent-ink)]">
             <Radio className="w-6 h-6 animate-pulse" />
           </div>
           <div className="flex-1 min-w-0">
@@ -489,7 +489,7 @@ export default function Marketing() {
                       {promotions.map((promo) => (
                         <tr key={promo.id} className="hover:bg-[var(--surface-sunk)] transition-colors">
                           <td className="px-6 py-4">
-                            <p className="font-extrabold text-[var(--accent)] tracking-wide">{promo.code}</p>
+                            <p className="font-extrabold text-[var(--accent-ink)] tracking-wide">{promo.code}</p>
                             <p className="text-xs text-[var(--text-3)] mt-0.5">{promo.name}</p>
                           </td>
                           <td className="px-6 py-4">
@@ -500,7 +500,7 @@ export default function Marketing() {
                           </td>
                           <td className="px-6 py-4 text-xs text-[var(--text-3)]">
                             <div className="flex items-center gap-1">
-                              <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
+                              <Calendar className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                               <span>
                                 {promo.startDate ? new Date(promo.startDate).toLocaleDateString() : 'Immediate'} - {promo.endDate ? new Date(promo.endDate).toLocaleDateString() : 'Ongoing'}
                               </span>
@@ -574,7 +574,7 @@ export default function Marketing() {
                         )}
                         <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-[var(--line)] rounded-xl py-6:border-[var(--accent)] cursor-pointer transition-all">
                           <Upload className="w-5 h-5 text-[var(--text-3)] mb-1" />
-                          <span className="text-xs font-bold text-[var(--accent)]">
+                          <span className="text-xs font-bold text-[var(--accent-ink)]">
                             {uploadingAdMedia ? 'Uploading image...' : 'Upload Campaign Photo'}
                           </span>
                           <input type="file" accept="image/*" onChange={handleAdMediaUpload} className="hidden" />
@@ -647,7 +647,7 @@ export default function Marketing() {
                               <p className="text-[10px] uppercase">Views</p>
                             </div>
                             <div>
-                              <p className="text-[var(--accent)] text-sm font-bold">{(ad.clicks || 18).toLocaleString()}</p>
+                              <p className="text-[var(--accent-ink)] text-sm font-bold">{(ad.clicks || 18).toLocaleString()}</p>
                               <p className="text-[10px] uppercase">Clicks</p>
                             </div>
                             <Button size="sm" variant="ghost" className="text-[var(--stop)]" onClick={() => handleDeleteAd(ad.id)}>
@@ -667,13 +667,13 @@ export default function Marketing() {
                   <h4 className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider mb-2">Live Marketplace Ad Feed Preview</h4>
                   <div className="rounded-3xl border border-[var(--line)] bg-[var(--f-ink-900)] p-4 max-w-sm mx-auto shadow-2xl overflow-hidden">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-8 h-8 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center font-black text-xs text-[var(--accent)]">
+                      <div className="w-8 h-8 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center font-black text-xs text-[var(--accent-ink)]">
                         {bizProfile?.businessName?.charAt(0) || 'A'}
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-black text-[var(--text)] truncate">{bizProfile?.businessName || 'Azaman Partner'}</p>
                         <p className="text-[10px] text-[var(--text-3)] flex items-center gap-1">
-                          Sponsored <Sparkles className="w-2.5 h-2.5 text-[var(--accent)]" />
+                          Sponsored <Sparkles className="w-2.5 h-2.5 text-[var(--accent-ink)]" />
                         </p>
                       </div>
                     </div>
@@ -687,7 +687,7 @@ export default function Marketing() {
                           <p className="text-[10px]">No image asset uploaded</p>
                         </div>
                       )}
-                      <span className="absolute top-2 right-2 text-[9px]" style={{ color: "var(--accent)", fontWeight: 700 }}>{adForm.template}</span>
+                      <span className="absolute top-2 right-2 text-[9px]" style={{ color: "var(--accent-ink)", fontWeight: 700 }}>{adForm.template}</span>
                     </div>
 
                     <h5 className="text-sm font-extrabold text-[var(--text)] mb-1">{adForm.title || 'Your Eye-Catching Campaign Title'}</h5>
@@ -781,7 +781,7 @@ export default function Marketing() {
             <div className="max-w-2xl mx-auto space-y-6 ">
               <Card>
                 <div className="flex items-center gap-3 mb-6">
-                  <Palette className="w-6 h-6 text-[var(--accent)]" />
+                  <Palette className="w-6 h-6 text-[var(--accent-ink)]" />
                   <div>
                     <h3 className="text-lg font-bold">Marketplace Accent Styling</h3>
                     <p className="text-xs text-[var(--text-3)]">Select your brand color which themes your profile, buttons, and booking pages on the marketplace.</p>

@@ -7,7 +7,7 @@ import { toast } from '@/lib/toast';
 const DRIVER_STATUS = {
   ASSIGNED: { label: 'Assigned', color: 'var(--text-3)' },
   CHECKED_IN: { label: 'Checked In', color: 'var(--info)' },
-  ON_DUTY: { label: 'On Duty', color: 'var(--accent)' },
+  ON_DUTY: { label: 'On Duty', color: 'var(--accent-ink)' },
   COMPLETED: { label: 'Completed', color: 'var(--go)' },
   NO_SHOW: { label: 'No Show', color: 'var(--stop)' },
 };

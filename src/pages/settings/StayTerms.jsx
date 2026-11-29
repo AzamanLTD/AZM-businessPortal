@@ -84,7 +84,7 @@ export default function StayTerms() {
   return (
     <div className="p-6 space-y-6 max-w-3xl mx-auto">
       <div>
-        <h1 className="text-xl font-bold text-[var(--text)] flex items-center gap-2"><Hotel className="w-5 h-5 text-[var(--accent)]" /> Stays &amp; check-in</h1>
+        <h1 className="text-xl font-bold text-[var(--text)] flex items-center gap-2"><Hotel className="w-5 h-5 text-[var(--accent-ink)]" /> Stays &amp; check-in</h1>
         <p className="text-sm text-[var(--text-3)] mt-1">Your terms for stays paid in the Azaman app. Guests see them before they pay. A stay already paid keeps the terms it was paid under.</p>
       </div>
 

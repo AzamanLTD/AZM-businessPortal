@@ -130,7 +130,7 @@ export default function RetailInventory() {
         </Card>
         <Card className="p-4">
           <div className="flex items-center gap-2 mb-1">
-            <ClipboardCheck className="w-4 h-4 text-[var(--accent)]" />
+            <ClipboardCheck className="w-4 h-4 text-[var(--accent-ink)]" />
             <span className="text-xs uppercase text-[var(--text-2)]">Stock Counts</span>
           </div>
           <p className="text-2xl font-bold text-[var(--text)]">
@@ -665,7 +665,7 @@ function StockCountTab() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-[var(--accent)]/15 flex items-center justify-center flex-shrink-0">
-                        <ClipboardCheck className="w-5 h-5 text-[var(--accent)]" />
+                        <ClipboardCheck className="w-5 h-5 text-[var(--accent-ink)]" />
                       </div>
                       <div>
                         <p className="text-sm font-medium text-[var(--text)]">{sc.countNumber}</p>

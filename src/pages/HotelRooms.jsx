@@ -44,8 +44,8 @@ const STATUS_META = {
   OCCUPIED: { label: 'Occupied', color: 'var(--info)', icon: BedDouble },
   DIRTY: { label: 'Dirty', color: 'var(--hold)', icon: AlertCircle },
   MAINTENANCE: { label: 'Maintenance', color: 'var(--stop)', icon: Wrench },
-  RESERVED: { label: 'Reserved', color: 'var(--accent)', icon: BedDouble },
-  CLEANING: { label: 'Cleaning', color: 'var(--accent)', icon: Sparkles }
+  RESERVED: { label: 'Reserved', color: 'var(--accent-ink)', icon: BedDouble },
+  CLEANING: { label: 'Cleaning', color: 'var(--accent-ink)', icon: Sparkles }
 };
 
 // Available Amenities list for selection/chips
@@ -475,7 +475,7 @@ export default function HotelRooms() {
           onClick={() => setActiveTab('inventory')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
             activeTab === 'inventory'
-              ? 'bg-[var(--accent)] text-[var(--f-ink-900)] shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
               : 'text-[var(--text-3)]:text-[var(--text)]'
           }`}
         >
@@ -486,7 +486,7 @@ export default function HotelRooms() {
           onClick={() => setActiveTab('rates')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
             activeTab === 'rates'
-              ? 'bg-[var(--accent)] text-[var(--f-ink-900)] shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
               : 'text-[var(--text-3)]:text-[var(--text)]'
           }`}
         >
@@ -612,7 +612,7 @@ export default function HotelRooms() {
                       {/* Bed Config */}
                       {room.bedConfig && (
                         <p className="text-xs text-[var(--text-3)] flex items-center gap-1.5 mb-3">
-                          <BedDouble className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <BedDouble className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                           {room.bedConfig}
                         </p>
                       )}
@@ -629,7 +629,7 @@ export default function HotelRooms() {
                             </span>
                           ))}
                           {extraCount > 0 && (
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-[var(--accent)]0d text-[var(--accent)] font-medium">
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-[var(--accent)]0d text-[var(--accent-ink)] font-medium">
                               +{extraCount} more
                             </span>
                           )}
@@ -669,11 +669,11 @@ export default function HotelRooms() {
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => handleBulkRateAction('WEEKEND')}>
-                  <TrendingUp className="w-3.5 h-3.5 text-[var(--accent)] mr-1" />
+                  <TrendingUp className="w-3.5 h-3.5 text-[var(--accent-ink)] mr-1" />
                   Weekend +20%
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => handleBulkRateAction('HOLIDAY')}>
-                  <TrendingUp className="w-3.5 h-3.5 text-[var(--accent)] mr-1" />
+                  <TrendingUp className="w-3.5 h-3.5 text-[var(--accent-ink)] mr-1" />
                   Holiday +40%
                 </Button>
               </div>
@@ -727,7 +727,7 @@ export default function HotelRooms() {
                               }}
                               className={`p-3 text-center cursor-pointer transition-all border-r border-[var(--line)]/50 ${
                                 isOverridden
-                                  ? 'bg-[var(--accent)]/15:bg-[var(--accent)]/25 text-[var(--accent)]'
+                                  ? 'bg-[var(--accent)]/15:bg-[var(--accent)]/25 text-[var(--accent-ink)]'
                                   : 'hover:bg-[var(--line)]/30 text-[var(--text)]'
                               }`}
                             >
@@ -837,7 +837,7 @@ export default function HotelRooms() {
                     onClick={() => toggleAmenity(am)}
                     className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${
                       isSelected
-                        ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--f-ink-900)]'
+                        ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-text)]'
                         : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-3)]:border-[var(--accent)]'
                     }`}
                   >
@@ -966,7 +966,7 @@ export default function HotelRooms() {
                     onClick={() => handleCycleStatus(selectedRoom, st)}
                     className={`text-[10px] px-2 py-1 rounded font-bold transition-all ${
                       selectedRoom.status === st
-                        ? 'bg-[var(--accent)] text-[var(--f-ink-900)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-text)]'
                         : 'bg-[var(--surface)] border border-[var(--line)] text-[var(--text-3)]:text-[var(--text)]'
                     }`}
                   >
@@ -1073,7 +1073,7 @@ export default function HotelRooms() {
                       }}
                       className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${
                         isSelected
-                          ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--f-ink-900)]'
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-text)]'
                           : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-3)]:border-[var(--accent)]'
                       }`}
                       disabled={!canManage}
@@ -1162,7 +1162,7 @@ export default function HotelRooms() {
               <p className="text-xs font-bold text-[var(--text-3)] uppercase">Override Parameters</p>
               <div className="flex justify-between text-sm">
                 <span>Room Type:</span>
-                <span className="font-bold text-[var(--accent)]">
+                <span className="font-bold text-[var(--accent-ink)]">
                   {ROOM_TYPES.find(t => t.value === selectedRateCell.roomType)?.label || selectedRateCell.roomType}
                 </span>
               </div>

@@ -145,7 +145,7 @@ export default function StorefrontEditor() {
       {/* ── Toolbar ── */}
       <Card className="flex items-center justify-between px-4 py-3 rounded-none border-x-0 border-t-0 flex-shrink-0">
         <div className="flex items-center gap-3">
-          <Layout className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <Layout className="w-5 h-5" style={{ color: 'var(--accent-ink)' }} />
           <h1 className="text-base font-bold" style={{ color: 'var(--text)' }}>Storefront Editor</h1>
           {published && (
             <Tag variant="success">Published</Tag>
@@ -224,7 +224,7 @@ export default function StorefrontEditor() {
           </button>
           <button onClick={() => setShowPublishModal(true)} disabled={saving}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
-            style={{ background: 'var(--accent)', color: '#fff' }}>
+            style={{ background: 'var(--accent)', color: 'var(--accent-text)' }}>
             <Rocket className="w-4 h-4" />Publish
           </button>
         </div>

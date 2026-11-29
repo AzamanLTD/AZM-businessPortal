@@ -377,7 +377,7 @@ export default function RestaurantKitchen() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <ChefHat className="w-6 h-6 text-[var(--accent)]" />
+            <ChefHat className="w-6 h-6 text-[var(--accent-ink)]" />
             <h1 className="text-2xl font-bold tracking-tight">Kitchen Display System (KDS)</h1>
             {isFetching && <Spinner size="sm" />}
           </div>
@@ -402,7 +402,7 @@ export default function RestaurantKitchen() {
             onClick={() => setSoundEnabled(!soundEnabled)}
             title={soundEnabled ? 'Mute Alerts' : 'Unmute Alerts'}
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--accent)]" /> : <VolumeX className="w-4 h-4 text-[var(--text-3)]" />}
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--accent-ink)]" /> : <VolumeX className="w-4 h-4 text-[var(--text-3)]" />}
           </Button>
 
           <Button
@@ -433,9 +433,9 @@ export default function RestaurantKitchen() {
         <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
           <div>
             <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Average Ticket Pace</span>
-            <span className="text-xl font-bold block mt-1 font-mono text-[var(--accent)]">{stats.avgTicketTime == null ? '—' : `${stats.avgTicketTime}m`}</span>
+            <span className="text-xl font-bold block mt-1 font-mono text-[var(--accent-ink)]">{stats.avgTicketTime == null ? '—' : `${stats.avgTicketTime}m`}</span>
           </div>
-          <TrendingUp className="w-8 h-8 text-[var(--accent)] opacity-30" />
+          <TrendingUp className="w-8 h-8 text-[var(--accent-ink)] opacity-30" />
         </Card>
 
         <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
@@ -475,19 +475,19 @@ export default function RestaurantKitchen() {
           <div className="flex border border-[var(--line)] rounded-xl overflow-hidden p-1 bg-[var(--f-bg)]">
             <button
               onClick={() => setActiveTab('active')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'active' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'active' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)]:text-[var(--accent-text)]'}`}
             >
               Active Kitchen Queue
             </button>
             <button
               onClick={() => setActiveTab('served')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'served' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'served' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)]:text-[var(--accent-text)]'}`}
             >
               Completed / Served Lane
             </button>
             <button
               onClick={() => setActiveTab('all')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)]:text-[var(--accent-text)]'}`}
             >
               All Tickets (History)
             </button>
@@ -503,7 +503,7 @@ export default function RestaurantKitchen() {
               className="px-3 py-1.5 rounded-lg text-xs bg-[var(--surface)] border border-[var(--line)] focus:outline-none focus:border-[var(--accent)] text-[var(--text)] uppercase"
             />
             <Button size="sm" type="submit" variant="outline" className="h-[32px] gap-1">
-              <Sparkles className="w-3 h-3 text-[var(--accent)]" /> Add Station
+              <Sparkles className="w-3 h-3 text-[var(--accent-ink)]" /> Add Station
             </Button>
           </form>
         </div>
@@ -513,7 +513,7 @@ export default function RestaurantKitchen() {
           <span className="text-xs font-semibold text-[var(--text-3)] mr-2 uppercase tracking-wider">Stations:</span>
           <button
             onClick={() => setSelectedStation('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${selectedStation === 'ALL' ? 'bg-[var(--accent)] text-black border-transparent' : 'border-[var(--line)] text-[var(--text-3)]:text-[var(--text)]'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${selectedStation === 'ALL' ? 'bg-[var(--accent)] text-[var(--accent-text)] border-transparent' : 'border-[var(--line)] text-[var(--text-3)]:text-[var(--accent-text)]'}`}
           >
             ALL STATIONS
           </button>
@@ -524,7 +524,7 @@ export default function RestaurantKitchen() {
                 <button
                   onClick={() => setSelectedStation(st)}
                   className={`px-3 py-1.5 text-xs font-bold transition-all`}
-                  style={selectedStation === st ? { background: STATION_COLORS[st] || 'var(--accent)', color: '#000' } : { color: STATION_COLORS[st] || 'var(--text)' }}
+                  style={selectedStation === st ? { background: STATION_COLORS[st] || 'var(--accent)', color: 'var(--accent-text)' } : { color: STATION_COLORS[st] || 'var(--text)' }}
                 >
                   {st} {hasActiveOrders && '•'}
                 </button>
@@ -659,7 +659,7 @@ export default function RestaurantKitchen() {
                       >
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="text-base font-bold font-mono text-[var(--accent)]">
+                            <span className="text-base font-bold font-mono text-[var(--accent-ink)]">
                               {item.quantity}×
                             </span>
                             <span

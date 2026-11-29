@@ -244,9 +244,9 @@ export default function Invoices() {
               </div>
             </Card>
             <Card className="p-4 bg-[var(--f-bg)] border-[var(--line)] flex flex-col justify-between col-span-2 md:col-span-1">
-              <span className="text-xs text-[var(--accent)] font-semibold uppercase tracking-wider">Total Revenue</span>
+              <span className="text-xs text-[var(--accent-ink)] font-semibold uppercase tracking-wider">Total Revenue</span>
               <div className="flex items-baseline justify-between mt-2">
-                <span className="text-xl font-bold f-mono text-[var(--accent)]">{fmtUSDC(statsData?.stats?.totalRevenueUsdc || 0)}</span>
+                <span className="text-xl font-bold f-mono text-[var(--accent-ink)]">{fmtUSDC(statsData?.stats?.totalRevenueUsdc || 0)}</span>
               </div>
             </Card>
           </>
@@ -296,7 +296,7 @@ export default function Invoices() {
                 className={cn(
                   "px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors",
                   tab === t
-                    ? "border-[var(--accent)] text-[var(--accent)]"
+                    ? "border-[var(--accent)] text-[var(--accent-ink)]"
                     : "border-transparent text-[var(--text-3)]:text-[var(--text)]"
                 )}
               >
@@ -750,7 +750,7 @@ function CreateInvoiceModal({ onClose, onCreated }) {
             ))}
           </div>
           <div className="flex items-center justify-between">
-            <button onClick={addLine} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]:opacity-80 transition-colors">
+            <button onClick={addLine} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]:opacity-80 transition-colors">
               <Plus className="w-3.5 h-3.5" /> Add Item
             </button>
             <span className="text-xs text-[var(--text-3)]">Subtotal: <span className="font-bold text-[var(--text)] f-mono">{fmtUSDC(subtotal)}</span></span>
@@ -801,7 +801,7 @@ function CreateInvoiceModal({ onClose, onCreated }) {
             </div>
           ))}
           <div className="flex items-center justify-between">
-            <button onClick={addTax} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]:opacity-80 transition-colors">
+            <button onClick={addTax} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]:opacity-80 transition-colors">
               <Plus className="w-3.5 h-3.5" /> Add Manual Tax
             </button>
             {taxTotal > 0 && <span className="text-xs text-[var(--text-3)]">Tax total: <span className="font-bold text-[var(--text)] f-mono">{fmtUSDC(taxTotal)}</span></span>}
@@ -976,7 +976,7 @@ function InvoiceDetailModal({ invoiceId, onClose, onSend, onVoid, sending }) {
             )}
             <div className="flex justify-between pt-2 border-t border-[var(--line)]">
               <span className="text-sm font-bold text-[var(--text)]">{inv.status === 'PAID' ? 'Total Paid' : 'Bill Total'}</span>
-              <span className="text-sm font-bold text-[var(--accent)] f-mono">{fmtUSDC(inv.status === 'PAID' && inv.customerPaidUsdc != null ? inv.customerPaidUsdc : inv.billTotalUsdc)}</span>
+              <span className="text-sm font-bold text-[var(--accent-ink)] f-mono">{fmtUSDC(inv.status === 'PAID' && inv.customerPaidUsdc != null ? inv.customerPaidUsdc : inv.billTotalUsdc)}</span>
             </div>
           </div>
 
@@ -1014,7 +1014,7 @@ function InvoiceDetailModal({ invoiceId, onClose, onSend, onVoid, sending }) {
           if (!inv) return;
           const ok = await downloadServerPdf(inv.id, inv.invoiceRef);
           if (!ok) generateInvoicePDF(inv, bizProfile);
-        }} className="flex-1" style={{ background: "var(--surface-sunk)", color: "var(--accent)" }}>
+        }} className="flex-1" style={{ background: "var(--surface-sunk)", color: "var(--accent-ink)" }}>
           <Receipt className="w-4 h-4 mr-1" /> Download PDF
         </Button>
         <Button variant="secondary" onClick={onClose} className="flex-1">Close</Button>
@@ -1138,7 +1138,7 @@ function TaxPresetsSection() {
 
       {showForm && (
         <div className="p-4 bg-[var(--surface)] border border-[var(--line)] rounded-xl space-y-3 ">
-          <p className="text-xs font-semibold text-[var(--accent)] uppercase tracking-wide">
+          <p className="text-xs font-semibold text-[var(--accent-ink)] uppercase tracking-wide">
             {editingPreset ? 'Edit Tax Preset' : 'New Tax Preset'}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1173,7 +1173,7 @@ function TaxPresetsSection() {
               id="isDefault"
               checked={isDefault}
               onChange={e => setIsDefault(e.target.checked)}
-              className="rounded bg-[var(--f-bg)] border-[var(--line)] text-[var(--accent)] focus:ring-0 cursor-pointer"
+              className="rounded bg-[var(--f-bg)] border-[var(--line)] text-[var(--accent-ink)] focus:ring-0 cursor-pointer"
             />
             <label htmlFor="isDefault" className="text-xs text-[var(--text-3)] cursor-pointer select-none">
               Set as default on all new invoices
@@ -1267,7 +1267,7 @@ function RecurringPanel() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Repeat className="w-4 h-4 text-[var(--accent)]" />
+          <Repeat className="w-4 h-4 text-[var(--accent-ink)]" />
           <h2 className="text-sm font-semibold text-[var(--text)]">Recurring Invoice Templates</h2>
           <span className="text-xs text-[var(--text-3)]">({recurring.length})</span>
         </div>
@@ -1292,7 +1292,7 @@ function RecurringPanel() {
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   <div className="w-10 h-10 rounded-lg bg-[var(--accent)]/15 flex items-center justify-center flex-shrink-0">
-                    <Repeat className="w-5 h-5 text-[var(--accent)]" />
+                    <Repeat className="w-5 h-5 text-[var(--accent-ink)]" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[var(--text)] truncate">{inv.invoiceRef}</p>

@@ -72,11 +72,11 @@ export default function Onboarding() {
         {/* Logo */}
         <div className="flex items-center gap-3 mb-8">
           <div className="w-10 h-10 rounded-xl bg-[var(--surface-sunk)] border border-[var(--accent)] flex items-center justify-center az-glow-emerald">
-            <Store className="w-5 h-5 text-[var(--accent)]" />
+            <Store className="w-5 h-5 text-[var(--accent-ink)]" />
           </div>
           <div>
             <p className="text-base font-bold text-[var(--text)]">AZAMAN</p>
-            <p className="text-xs text-[var(--accent)]">Business Portal</p>
+            <p className="text-xs text-[var(--accent-ink)]">Business Portal</p>
           </div>
         </div>
 
@@ -87,7 +87,7 @@ export default function Onboarding() {
               <div
                 className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all"
                 style={s <= step
-                  ? { background: 'var(--surface-sunk)', border: '1.5px solid #00d97e', color: 'var(--accent)' }
+                  ? { background: 'var(--surface-sunk)', border: '1.5px solid #00d97e', color: 'var(--accent-ink)' }
                   : { background: 'transparent', border: '1.5px solid #2a2a3e', color: 'var(--text-3)' }
                 }
               >

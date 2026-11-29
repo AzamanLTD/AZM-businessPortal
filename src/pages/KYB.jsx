@@ -17,7 +17,7 @@ const DOC_TYPES = [
 ];
 
 function statusIcon(status) {
-  if (status === 'APPROVED') return <CheckCircle2 className="w-4 h-4 text-[var(--accent)]" />;
+  if (status === 'APPROVED') return <CheckCircle2 className="w-4 h-4 text-[var(--accent-ink)]" />;
   if (status === 'REJECTED') return <XCircle className="w-4 h-4 text-[var(--stop)]" />;
   return <Clock className="w-4 h-4 text-[var(--hold)]" />;
 }
@@ -119,10 +119,10 @@ export default function KYB() {
       {kybStatus === 'VERIFIED' && (
         <Card className="flex flex-col items-center py-10 gap-4">
           <div className="w-16 h-16 rounded-full bg-[var(--surface-sunk)] border border-[var(--accent)] flex items-center justify-center">
-            <CheckCircle2 className="w-8 h-8 text-[var(--accent)]" />
+            <CheckCircle2 className="w-8 h-8 text-[var(--accent-ink)]" />
           </div>
           <div className="text-center">
-            <p className="text-lg font-bold text-[var(--accent)]">Business Verified</p>
+            <p className="text-lg font-bold text-[var(--accent-ink)]">Business Verified</p>
             <p className="text-sm text-[var(--text-3)] mt-1 max-w-xs">
               All your documents have been approved. Your business listing is publicly visible.
             </p>
@@ -158,7 +158,7 @@ export default function KYB() {
                   <div className="flex items-center gap-2 flex-shrink-0">
                     {existing && (
                       <Tag
-                        color={existing.status === 'APPROVED' ? 'var(--accent)' : existing.status === 'REJECTED' ? 'var(--stop)' : 'var(--hold)'}
+                        color={existing.status === 'APPROVED' ? 'var(--accent-ink)' : existing.status === 'REJECTED' ? 'var(--stop)' : 'var(--hold)'}
                         bg={existing.status === 'APPROVED' ? 'var(--surface-sunk)' : existing.status === 'REJECTED' ? 'var(--stop)' : 'var(--hold)'}
                       >
                         {existing.status}
@@ -174,8 +174,8 @@ export default function KYB() {
                     <div className="pt-4 space-y-3">
                       {existing?.status === 'APPROVED' ? (
                         <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--surface-sunk)] border border-[var(--go)]">
-                          <CheckCircle2 className="w-4 h-4 text-[var(--accent)]" />
-                          <p className="text-xs text-[var(--accent)]">This document has been approved and cannot be replaced.</p>
+                          <CheckCircle2 className="w-4 h-4 text-[var(--accent-ink)]" />
+                          <p className="text-xs text-[var(--accent-ink)]">This document has been approved and cannot be replaced.</p>
                         </div>
                       ) : (
                         <>
@@ -190,7 +190,7 @@ export default function KYB() {
                           )}
                           {isCloudinaryConfigured() && (
                             <div className="flex items-center gap-3">
-                              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${uploadingType === value ? 'opacity-60 border-[var(--line)] text-[var(--text-3)]' : 'cursor-pointer border-[var(--accent)] text-[var(--accent)]:bg-[var(--f-ok-bg)]'}`}>
+                              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${uploadingType === value ? 'opacity-60 border-[var(--line)] text-[var(--text-3)]' : 'cursor-pointer border-[var(--accent)] text-[var(--accent-ink)]:bg-[var(--f-ok-bg)]'}`}>
                                 <input
                                   type="file"
                                   accept="image/jpeg,image/png,image/webp"
@@ -204,7 +204,7 @@ export default function KYB() {
                                 }
                               </label>
                               {urls[value] && uploadingType !== value && (
-                                <span className="flex items-center gap-1 text-xs text-[var(--accent)]">
+                                <span className="flex items-center gap-1 text-xs text-[var(--accent-ink)]">
                                   <CheckCircle2 className="w-3.5 h-3.5" /> Ready to submit
                                 </span>
                               )}

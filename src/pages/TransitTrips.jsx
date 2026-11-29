@@ -17,8 +17,8 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 const TRIP_STATUS = {
   SCHEDULED: { label: 'Scheduled', color: 'var(--info)' },
   BOARDING: { label: 'Boarding', color: 'var(--hold)' },
-  DEPARTED: { label: 'Departed', color: 'var(--accent)' },
-  COMPLETED: { label: 'Completed', color: 'var(--accent)' },
+  DEPARTED: { label: 'Departed', color: 'var(--accent-ink)' },
+  COMPLETED: { label: 'Completed', color: 'var(--accent-ink)' },
   CANCELLED: { label: 'Cancelled', color: 'var(--stop)' },
   DELAYED: { label: 'Delayed', color: 'var(--stop)' }
 };
@@ -366,7 +366,7 @@ export default function TransitTrips() {
 
           <button
             onClick={(e) => { e.stopPropagation(); openEdit(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--accent)] transition-colors"
+            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--accent-ink)] transition-colors"
             title="Edit trip"
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -421,7 +421,7 @@ export default function TransitTrips() {
         <Card className="border-[var(--accent)]/20 bg-[var(--surface-sunk)] space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
             <div className="flex items-center gap-2">
-              <Route className="w-4 h-4 text-[var(--accent)]" />
+              <Route className="w-4 h-4 text-[var(--accent-ink)]" />
               <h2 className="text-sm font-bold text-[var(--text)]">Recurring Route Templates</h2>
             </div>
             <div className="flex items-center gap-2">
@@ -450,7 +450,7 @@ export default function TransitTrips() {
                     <span className="text-[var(--go)] font-bold">${t.typicalFareUsdc} USDC</span>
                   </div>
                   <div className="mt-2 text-[10px] text-[var(--text-3)]">
-                    <span className="font-bold block text-[8px] uppercase tracking-wider text-[var(--accent)]">Scheduled times:</span>
+                    <span className="font-bold block text-[8px] uppercase tracking-wider text-[var(--accent-ink)]">Scheduled times:</span>
                     <span className="font-mono">{t.departureTimes || '—'}</span>
                   </div>
                 </div>

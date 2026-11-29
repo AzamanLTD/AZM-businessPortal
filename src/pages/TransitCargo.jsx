@@ -10,7 +10,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 const STATUS_COLUMNS = [
   { key: 'PENDING', label: 'Pending', color: 'var(--text-3)' },
   { key: 'LOADED', label: 'Loaded', color: 'var(--info)' },
-  { key: 'IN_TRANSIT', label: 'In Transit', color: 'var(--accent)' },
+  { key: 'IN_TRANSIT', label: 'In Transit', color: 'var(--accent-ink)' },
   { key: 'DELIVERED', label: 'Delivered', color: 'var(--go)' },
   { key: 'RETURNED', label: 'Returned', color: 'var(--hold)' },
   { key: 'LOST', label: 'Lost', color: 'var(--stop)' },

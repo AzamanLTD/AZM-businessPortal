@@ -454,7 +454,7 @@ export default function RestaurantInventory() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--text)] flex items-center gap-2">
-            <Package className="w-6 h-6 text-[var(--accent)]" />
+            <Package className="w-6 h-6 text-[var(--accent-ink)]" />
             Restaurant Inventory & Recipe Manager
           </h1>
           <p className="text-sm text-[var(--text-3)]">
@@ -523,7 +523,7 @@ export default function RestaurantInventory() {
                           setRestockItem(item);
                           setRestockQty('');
                         }}
-                        className="flex-1 bg-[var(--accent)]:bg-[#00c870] text-[var(--f-ink-900)] text-xs font-semibold py-1 rounded-lg transition-colors"
+                        className="flex-1 bg-[var(--accent)]:bg-[#00c870] text-[var(--accent-text)] text-xs font-semibold py-1 rounded-lg transition-colors"
                       >
                         Restock
                       </button>
@@ -546,7 +546,7 @@ export default function RestaurantInventory() {
       {/* Main KPI Summary Widgets */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="flex items-center gap-4 bg-[var(--surface)] p-4 border border-[var(--line)]">
-          <div className="p-3 bg-[var(--line)] rounded-xl text-[var(--accent)]">
+          <div className="p-3 bg-[var(--line)] rounded-xl text-[var(--accent-ink)]">
             <Package className="w-6 h-6" />
           </div>
           <div>
@@ -593,7 +593,7 @@ export default function RestaurantInventory() {
             onClick={() => setActiveTab('stock')}
             className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
               activeTab === 'stock'
-                ? 'border-[var(--accent)] text-[var(--accent)]'
+                ? 'border-[var(--accent)] text-[var(--accent-ink)]'
                 : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
             }`}
           >
@@ -604,7 +604,7 @@ export default function RestaurantInventory() {
             onClick={() => setActiveTab('recipes')}
             className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
               activeTab === 'recipes'
-                ? 'border-[var(--accent)] text-[var(--accent)]'
+                ? 'border-[var(--accent)] text-[var(--accent-ink)]'
                 : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
             }`}
           >
@@ -625,7 +625,7 @@ export default function RestaurantInventory() {
                 onClick={() => setFilterCat(cat)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
                   filterCat === cat
-                    ? 'bg-[var(--accent)] text-[var(--f-ink-900)] border-[var(--accent)] font-bold'
+                    ? 'bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] font-bold'
                     : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:text-[var(--text)]'
                 }`}
               >
@@ -819,7 +819,7 @@ export default function RestaurantInventory() {
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {ingredients.map(ing => (
-                              <Tag key={ing.inventoryItemId || ing.id} color="var(--accent)">
+                              <Tag key={ing.inventoryItemId || ing.id} color="var(--accent-ink)">
                                 {ing.inventoryItemName || ing.name}: {ing.quantityRequired || ing.quantity}
                               </Tag>
                             ))}
@@ -836,7 +836,7 @@ export default function RestaurantInventory() {
           {/* Right side: Detailed recipe inspector & linkages editor */}
           <div className="space-y-4">
             <h3 className="text-base font-bold text-[var(--text)] flex items-center gap-1">
-              <Scale className="w-5 h-5 text-[var(--accent)]" />
+              <Scale className="w-5 h-5 text-[var(--accent-ink)]" />
               Recipe Cost Sheet Details
             </h3>
 
@@ -865,7 +865,7 @@ export default function RestaurantInventory() {
                   </div>
                   <div>
                     <span className="text-xs text-[var(--text-3)]">Ingredient Cost</span>
-                    <p className="text-base font-bold text-[var(--accent)] mt-0.5">
+                    <p className="text-base font-bold text-[var(--accent-ink)] mt-0.5">
                       GHS {parseFloat(selectedProduct.totalCostGhs || 0).toFixed(2)}
                     </p>
                   </div>

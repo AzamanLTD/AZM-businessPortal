@@ -24,17 +24,17 @@ const FILTER_CHIPS = [
 ];
 
 const TYPE_META = {
-  NEW_ORDER: { icon: ShoppingBag, color: 'var(--accent)', label: 'Order' },
+  NEW_ORDER: { icon: ShoppingBag, color: 'var(--accent-ink)', label: 'Order' },
   ORDER_FUNDED: { icon: Wallet, color: 'var(--info)', label: 'Payment' },
-  ORDER_SATISFIED: { icon: CheckCircle2, color: 'var(--accent)', label: 'Settlement' },
+  ORDER_SATISFIED: { icon: CheckCircle2, color: 'var(--accent-ink)', label: 'Settlement' },
   ORDER_DISPUTED: { icon: AlertTriangle, color: 'var(--stop)', label: 'Dispute' },
-  ORDER_SETTLED: { icon: CheckCircle2, color: 'var(--accent)', label: 'Settled' },
+  ORDER_SETTLED: { icon: CheckCircle2, color: 'var(--accent-ink)', label: 'Settled' },
   ORDER_REFUNDED: { icon: RotateCcw, color: 'var(--info)', label: 'Refund' },
   ORDER_CANCELLED: { icon: XCircle, color: 'var(--text-3)', label: 'Cancelled' },
   KYB_STATUS_CHANGED: { icon: ShieldCheck, color: 'var(--info)', label: 'Verification' },
   INVENTORY_LOW: { icon: AlertTriangle, color: 'var(--hold)', label: 'Inventory' },
   SHIFT_ALERT: { icon: Clock, color: 'var(--info)', label: 'Shift' },
-  REVIEW_NEW: { icon: HelpCircle, color: 'var(--accent)', label: 'Review' },
+  REVIEW_NEW: { icon: HelpCircle, color: 'var(--accent-ink)', label: 'Review' },
   RESERVATION_PENDING: { icon: CalendarCheck, color: 'var(--info)', label: 'Reservation' },
   MAINTENANCE: { icon: AlertTriangle, color: 'var(--stop)', label: 'Maintenance' },
 };
@@ -188,7 +188,7 @@ export default function Notifications() {
               className={cn(
                 'px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border',
                 active
-                  ? 'bg-[var(--surface-sunk)] text-[var(--accent)] border-[var(--accent)]'
+                  ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border-[var(--accent)]'
                   : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:text-[var(--text)]'
               )}
             >
@@ -289,7 +289,7 @@ export default function Notifications() {
                               e.stopPropagation();
                               markOne.mutate(n.id);
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--line)] text-[var(--text-3)]:text-[var(--accent)]:border-[var(--accent)] transition-all bg-[var(--surface)]"
+                            className="p-1.5 rounded-lg border border-[var(--line)] text-[var(--text-3)]:text-[var(--accent-ink)]:border-[var(--accent)] transition-all bg-[var(--surface)]"
                             title="Mark as read"
                           >
                             <Check className="w-4 h-4" />

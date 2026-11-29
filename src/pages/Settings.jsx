@@ -118,7 +118,7 @@ export default function Settings() {
         {/* Logo */}
         <Card className="space-y-3">
           <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[var(--accent)]" />
+            <Building2 className="w-4 h-4 text-[var(--accent-ink)]" />
             <h3 className="text-sm font-semibold text-[var(--text)]">Business Logo</h3>
           </div>
           <div className="flex items-center gap-4">
@@ -126,7 +126,7 @@ export default function Settings() {
               {form.logoUrl
                 ? <img src={form.logoUrl} alt="logo" className="w-full h-full object-cover" />
                 : <div className="w-full h-full flex items-center justify-center bg-[var(--surface-sunk)]">
-                    <span className="text-2xl font-black text-[var(--accent)]">{(form.businessName || 'B').charAt(0)}</span>
+                    <span className="text-2xl font-black text-[var(--accent-ink)]">{(form.businessName || 'B').charAt(0)}</span>
                   </div>
               }
             </div>
@@ -184,7 +184,7 @@ export default function Settings() {
 
       {/* Accent color */}
       <Card className="flex items-center gap-4">
-        <Palette className="w-5 h-5 text-[var(--accent)]" />
+        <Palette className="w-5 h-5 text-[var(--accent-ink)]" />
         <div className="flex-1">
           <h3 className="text-sm font-semibold text-[var(--text)]">Marketplace Accent Color</h3>
           <p className="text-xs text-[var(--text-3)]">Customize the color of your marketplace card.</p>

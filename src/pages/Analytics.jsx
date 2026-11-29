@@ -252,7 +252,7 @@ export default function Analytics() {
             className="flex items-center gap-2 text-xs text-[var(--text-2)] bg-[var(--surface-sunk)] border border-[var(--accent)]/30 rounded-lg px-3 py-2"
             data-testid="orders-truncated-notice"
           >
-            <Info className="w-4 h-4 shrink-0 text-[var(--accent)]" />
+            <Info className="w-4 h-4 shrink-0 text-[var(--accent-ink)]" />
             <span>
               Metrics are computed from the most recent {fmt(allOrders.length, 0)} orders
               {ordersTotal != null && <> of about {fmt(ordersTotal, 0)} on file</>} — older
@@ -269,7 +269,7 @@ export default function Analytics() {
             className="flex items-center gap-2 text-xs text-[var(--text-2)] bg-[var(--surface-sunk)] border border-[var(--accent)]/30 rounded-lg px-3 py-2"
             data-testid="employee-analytics-notice"
           >
-            <Info className="w-4 h-4 shrink-0 text-[var(--accent)]" />
+            <Info className="w-4 h-4 shrink-0 text-[var(--accent-ink)]" />
             <span>
               Employee analytics view — showing server-computed insights (forecast, churn risk, order totals).
               Order-history charts require the owner's order feed, which employee accounts cannot access.
@@ -345,7 +345,7 @@ export default function Analytics() {
                   <XAxis dataKey="date" tick={{ fill: 'var(--text-3)', fontSize: 10 }} tickLine={false} axisLine={false} interval={6} />
                   <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={v => v > 0 ? `$${(v/1).toFixed(0)}` : '0'} />
                   <Tooltip content={<ChartTooltip />} />
-                  <Area type="monotone" dataKey="revenue" stroke="var(--accent)" strokeWidth={2} fill="url(#revGrad)" dot={false} name="Revenue" />
+                  <Area type="monotone" dataKey="revenue" stroke="var(--accent-ink)" strokeWidth={2} fill="url(#revGrad)" dot={false} name="Revenue" />
                 </AreaChart>
               </ResponsiveContainer>
             )}

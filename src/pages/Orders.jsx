@@ -157,7 +157,7 @@ export default function Orders() {
     {
       key: 'orderRef', header: 'Order Ref', sortable: true,
       render: (row) => (
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 500, color: 'var(--accent)', cursor: 'pointer' }}
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 500, color: 'var(--accent-ink)', cursor: 'pointer' }}
           onClick={() => navigate(`/orders/${row.id}`)}>
           {row.orderRef || `#${row.id.substring(0, 8)}`}
         </span>
@@ -290,7 +290,7 @@ export default function Orders() {
           border: '1px solid var(--accent)/30', background: 'var(--accent)/5',
           color: 'var(--text-2)', font: '500 var(--t-sm)/1.4 var(--font)',
         }}>
-          <Info className="w-4 h-4" style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <Info className="w-4 h-4" style={{ color: 'var(--accent-ink)', flexShrink: 0 }} />
           Showing the most recent {ordersList.length} orders. Apply a status filter or use a
           narrower date range to reach older orders.
         </div>
@@ -364,7 +364,7 @@ export default function Orders() {
                         onMouseLeave={e => { if (!isSelected) e.currentTarget.style.borderColor = 'var(--line)'; }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 500, color: 'var(--accent)' }}>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 500, color: 'var(--accent-ink)' }}>
                             {order.orderRef || `#${order.id.substring(0, 8)}`}
                           </span>
                           <button
@@ -372,7 +372,7 @@ export default function Orders() {
                             style={{ padding: 2, background: 'transparent', border: 0, cursor: 'pointer' }}
                           >
                             {isSelected
-                              ? <CheckSquare size={14} color="var(--accent)" />
+                              ? <CheckSquare size={14} color="var(--accent-ink)" />
                               : <Square size={14} color="var(--text-3)" />}
                           </button>
                         </div>

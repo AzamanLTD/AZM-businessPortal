@@ -47,7 +47,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 const RESERVATION_STATUS = {
   PENDING: { label: 'Pending', color: 'var(--hold)' },
   CONFIRMED: { label: 'Confirmed', color: 'var(--info)' },
-  CHECKED_IN: { label: 'Checked In', color: 'var(--accent)' },
+  CHECKED_IN: { label: 'Checked In', color: 'var(--accent-ink)' },
   COMPLETED: { label: 'Completed', color: 'var(--go)' },
   CANCELLED: { label: 'Cancelled', color: 'var(--stop)' },
   NO_SHOW: { label: 'No-Show', color: 'var(--stop)' },
@@ -361,8 +361,8 @@ export default function Reservations() {
         <KpiCard title="Pending Confirmation" icon={Clock} iconColor="var(--hold)">
           <KpiCardStat value={fmt(stats.pending || 0, 0)} label="Requires verification" color="var(--hold)" />
         </KpiCard>
-        <KpiCard title="Checked In" icon={CheckCircle2} iconColor="var(--accent)">
-          <KpiCardStat value={fmt(stats.checkedIn || 0, 0)} label="Currently on premises" color="var(--accent)" />
+        <KpiCard title="Checked In" icon={CheckCircle2} iconColor="var(--accent-ink)">
+          <KpiCardStat value={fmt(stats.checkedIn || 0, 0)} label="Currently on premises" color="var(--accent-ink)" />
         </KpiCard>
         <KpiCard title="No-Shows / Reschedules" icon={UserX} iconColor="var(--stop)">
           <KpiCardStat value={fmt(stats.noShows || 0, 0)} label="No-shows reported" color="var(--stop)" />

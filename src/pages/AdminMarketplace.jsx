@@ -119,7 +119,7 @@ export default function AdminMarketplace() {
         <div data-testid="marketplace-switching" className="mb-4">
           <Card>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
-              <RefreshCw size={16} className="animate-spin" color="var(--accent)" style={{ flex: 'none' }} />
+              <RefreshCw size={16} className="animate-spin" color="var(--accent-ink)" style={{ flex: 'none' }} />
               <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
                 {switching.waitingForMutations
                   ? `Waiting for in-progress business operations to finish before switching to ${switching.targetName}…`

@@ -390,7 +390,7 @@ export default function TransitFleet() {
           <Card className="border-[var(--line)] bg-[var(--surface)]">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[var(--line)]">
               <div className="flex items-center gap-2">
-                <Wrench className="w-4 h-4 text-[var(--accent)]" />
+                <Wrench className="w-4 h-4 text-[var(--accent-ink)]" />
                 <h3 className="text-sm font-bold">Maintenance Schedule</h3>
               </div>
               <Tag tone="neutral">{maintenance.length} Active</Tag>
@@ -556,7 +556,7 @@ export default function TransitFleet() {
                 
                 if (seat.type === 'WINDOW') {
                   cellBg = 'bg-[var(--accent)]/10';
-                  cellColorClass = 'border-[var(--accent)] text-[var(--accent)]';
+                  cellColorClass = 'border-[var(--accent)] text-[var(--accent-ink)]';
                 } else if (seat.type === 'AISLE') {
                   cellBg = 'bg-[var(--info)]/10';
                   cellColorClass = 'border-[var(--info)] text-[var(--info)]';

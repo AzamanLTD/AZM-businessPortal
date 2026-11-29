@@ -342,7 +342,7 @@ export default function HotelFrontDesk() {
             <Card className="flex flex-col h-full border border-[var(--line)]">
               <div className="p-4 border-b border-[var(--line)] flex items-center justify-between bg-[rgba(108,79,209,0.02)]">
                 <div className="flex items-center gap-2">
-                  <LogIn className="text-[var(--accent)]" size={18} />
+                  <LogIn className="text-[var(--accent-ink)]" size={18} />
                   <h3 className="font-semibold text-[var(--text)]">Arrivals Today</h3>
                 </div>
                 <Tag tone="neutral">{arrivals.length}</Tag>
@@ -370,7 +370,7 @@ export default function HotelFrontDesk() {
                           size="sm"
                           disabled={actionPending}
                           onClick={() => handleCheckIn(guest.id)}
-                          className="px-3 py-1 bg-[var(--accent)] text-[var(--text)]:bg-[var(--accent)] opacity-90:opacity-100 flex items-center gap-1 text-xs"
+                          className="px-3 py-1 bg-[var(--accent)] text-[var(--accent-text)]:bg-[var(--accent)] opacity-90:opacity-100 flex items-center gap-1 text-xs"
                         >
                           <LogIn size={12} /> Check In
                         </Button>
@@ -521,7 +521,7 @@ export default function HotelFrontDesk() {
                     Room Information
                   </th>
                   {rackDates.map((rd, i) => (
-                    <th key={rd.dateStr} className={`p-3 text-center text-xs font-semibold border-b border-[var(--line)] uppercase tracking-wider ${i === 0 ? 'text-[var(--accent)] font-bold bg-[rgba(108,79,209,0.02)]' : 'text-[var(--text-3)]'}`}>
+                    <th key={rd.dateStr} className={`p-3 text-center text-xs font-semibold border-b border-[var(--line)] uppercase tracking-wider ${i === 0 ? 'text-[var(--accent-ink)] font-bold bg-[rgba(108,79,209,0.02)]' : 'text-[var(--text-3)]'}`}>
                       {rd.label} {i === 0 && '(Today)'}
                     </th>
                   ))}
@@ -675,7 +675,7 @@ export default function HotelFrontDesk() {
           label="Arrivals Today"
           value={arrivals.length}
           icon={LogIn}
-          color="var(--accent)"
+          color="var(--accent-ink)"
         />
         <StatCard
           label="In-House Guests"

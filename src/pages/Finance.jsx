@@ -36,10 +36,10 @@ const RANGES = [
 
 const SOURCE_BADGES = {
   MANUAL:              { color: 'var(--info)',   label: 'Manual' },
-  PAYROLL:             { color: 'var(--accent)',  label: 'Payroll' },
+  PAYROLL:             { color: 'var(--accent-ink)',  label: 'Payroll' },
   INVENTORY_RESTOCK:  { color: 'var(--hold)',   label: 'Inventory' },
   VEHICLE_MAINTENANCE: { color: 'var(--stop)',     label: 'Maintenance' },
-  AD_SPEND:            { color: 'var(--accent)',    label: 'Ad Spend' },
+  AD_SPEND:            { color: 'var(--accent-ink)',    label: 'Ad Spend' },
 };
 
 // fmtUsd and fmtUSDC imported from @/lib/utils
@@ -107,7 +107,7 @@ export default function Finance() {
                 onClick={() => setRange(r.key)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                   range === r.key
-                    ? 'bg-[var(--accent)] text-[var(--text)]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-text)]'
                     : 'text-[var(--text-3)]:text-[var(--text)]'
                 }`}
               >
@@ -240,7 +240,7 @@ function DashboardTab({ rangeDays, canManage }) {
           delta={revenue - expenses > 0 ? 'Positive' : 'Negative'}
           deltaType={netProfit >= 0 ? 'positive' : 'negative'}
           icon={DollarSign}
-          color="var(--accent)"
+          color="var(--accent-ink)"
         />
         <KpiCard
           label="Outstanding Invoices"
@@ -403,7 +403,7 @@ function PnLTab({ rangeDays }) {
             {/* Gross Profit */}
             <tr className="border-b-2 border-[var(--accent)]/30 bg-[var(--accent)]/5">
               <td className="py-3 px-4 font-bold text-[var(--text)]">Gross Profit</td>
-              <td className="py-3 px-4 text-right font-bold text-[var(--accent)]">{fmtUSDC(grossProfit)}</td>
+              <td className="py-3 px-4 text-right font-bold text-[var(--accent-ink)]">{fmtUSDC(grossProfit)}</td>
               <td className="py-3 px-4 text-right font-semibold text-[var(--text-3)]">{fmtUSDC(data?.priorGrossProfit ?? 0)}</td>
             </tr>
 
@@ -558,7 +558,7 @@ function ExpensesTab({ canManage }) {
             onClick={() => setFilter('ALL')}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               filter === 'ALL'
-                ? 'bg-[var(--accent)] text-[var(--text)]'
+                ? 'bg-[var(--accent)] text-[var(--accent-text)]'
                 : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--line)]:text-[var(--text)]'
             }`}
           >
@@ -925,7 +925,7 @@ function PayrollTab() {
         <Card className="p-5">
           <div className="flex items-center gap-3 mb-3">
             <div className="p-2 rounded-lg bg-[var(--accent)]/10">
-              <PiggyBank className="w-5 h-5 text-[var(--accent)]" />
+              <PiggyBank className="w-5 h-5 text-[var(--accent-ink)]" />
             </div>
             <span className="text-sm font-medium text-[var(--text-3)]">EWA Float</span>
           </div>

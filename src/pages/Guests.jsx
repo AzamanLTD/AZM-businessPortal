@@ -99,7 +99,7 @@ export default function Guests({ businessId }) {
 
       {/* KPI row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
-        <Kpi label="Total Customers" value={totalGuestsCount} icon={Sparkles} iconColor="var(--accent)" />
+        <Kpi label="Total Customers" value={totalGuestsCount} icon={Sparkles} iconColor="var(--accent-ink)" />
         <Kpi label="Repeat Rate %" value={`${repeatRate.toFixed(1)}%`} icon={RefreshCw} iconColor="var(--go)" />
         <Kpi label="Avg Spend" value={`${avgSpend.toFixed(2)} USDC`} icon={DollarSign} iconColor="var(--hold)" />
         <Kpi label="LTV Estimate" value={`${ltvEstimate.toFixed(2)} USDC`} icon={TrendingUp} iconColor="var(--info)" />
@@ -209,7 +209,7 @@ export default function Guests({ businessId }) {
                           </Tag>
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <span style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 12 }}>Drawer →</span>
+                          <span style={{ color: 'var(--accent-ink)', fontWeight: 600, fontSize: 12 }}>Drawer →</span>
                         </td>
                       </tr>
                     );
@@ -246,7 +246,7 @@ export default function Guests({ businessId }) {
 
           <Card style={{ padding: 20 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <ShieldCheck size={16} color="var(--accent)" /> System Trust Score
+              <ShieldCheck size={16} color="var(--accent-ink)" /> System Trust Score
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.5 }}>
               Calculated based on booking retention, no-show histories, and verified payments across the network.
@@ -298,7 +298,7 @@ export default function Guests({ businessId }) {
                     </defs>
                     <XAxis dataKey="name" fontSize={10} tickLine={false} tick={{ fill: 'var(--text-3)' }} />
                     <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r3)', fontSize: 12 }} />
-                    <Area type="monotone" dataKey="spend" stroke="var(--accent)" fillOpacity={1} fill="url(#colorSpend)" />
+                    <Area type="monotone" dataKey="spend" stroke="var(--accent-ink)" fillOpacity={1} fill="url(#colorSpend)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

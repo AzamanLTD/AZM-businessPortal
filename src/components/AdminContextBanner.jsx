@@ -35,8 +35,8 @@ export default function AdminContextBanner() {
         border: '1px solid color-mix(in oklch, var(--accent) 25%, transparent)',
       }}
     >
-      <ShieldCheck size={14} color="var(--accent)" style={{ flex: 'none' }} />
-      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--accent)' }}>
+      <ShieldCheck size={14} color="var(--accent-ink)" style={{ flex: 'none' }} />
+      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--accent-ink)' }}>
         ADMIN VIEW
       </span>
       <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>

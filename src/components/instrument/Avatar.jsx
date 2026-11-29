@@ -5,7 +5,7 @@ export function Avatar({ name, size = 32, src }) {
   ) : (
     <div style={{
       width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center',
-      background: 'var(--accent)', color: '#fff', fontWeight: 700, fontSize: size * 0.4,
+      background: 'var(--accent)', color: 'var(--accent-text)', fontWeight: 700, fontSize: size * 0.4,
     }}>{initial}</div>
   );
 }

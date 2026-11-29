@@ -65,7 +65,7 @@ export default function BusinessGroups() {
     return (
       <div className="max-w-2xl mx-auto p-6 flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center">
         <div className="w-16 h-16 rounded-2xl flex items-center justify-center" style={{ background: 'var(--surface-sunk)' }}>
-          <Layers className="w-8 h-8" style={{ color: 'var(--accent)' }} />
+          <Layers className="w-8 h-8" style={{ color: 'var(--accent-ink)' }} />
         </div>
         <h2 className="text-xl font-bold" style={{ color: 'var(--text)' }}>Business Groups</h2>
         <p className="text-sm max-w-sm" style={{ color: 'var(--text-3)' }}>
@@ -119,7 +119,7 @@ export default function BusinessGroups() {
         className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: 'Total Revenue', value: groupStats?.totalRevenue || 0, format: fmt, icon: DollarSign, color: 'var(--go)' },
-          { label: 'Total Orders', value: groupStats?.totalOrders || 0, format: String, icon: ShoppingBag, color: 'var(--accent)' },
+          { label: 'Total Orders', value: groupStats?.totalOrders || 0, format: String, icon: ShoppingBag, color: 'var(--accent-ink)' },
           { label: 'Total Staff', value: groupStats?.totalEmployees || 0, format: String, icon: Users, color: 'var(--info)' },
           { label: 'Avg Rating', value: groupStats?.avgRating || 0, format: v => Number(v).toFixed(1), icon: Star, color: 'var(--hold)' },
         ].map(kpi => (
@@ -149,7 +149,7 @@ export default function BusinessGroups() {
               {METRICS.map(m => (
                 <button key={m.id} onClick={() => setActiveMetric(m.id)}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
-                  style={activeMetric === m.id ? { background: 'var(--accent)', color: 'var(--f-text-inv)' } : { color: 'var(--text-3)' }}>
+                  style={activeMetric === m.id ? { background: 'var(--accent)', color: 'var(--accent-text)' } : { color: 'var(--text-3)' }}>
                   <m.icon className="w-3 h-3" />{m.label}
                 </button>
               ))}
