@@ -24,7 +24,7 @@ const mockAuth = {
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => mockAuth }));
 vi.mock('@/lib/command', () => ({ useCommandPalette: () => ({ open: vi.fn(), isOpen: false, setOpen: vi.fn() }) }));
 
-import { Desk } from '@/components/desk/Desk';
+import { BusinessDesk } from '@/components/desk/BusinessDesk';
 import { ThemeProvider } from '@/lib/theme';
 
 function navProps({ isAdminView }) {
@@ -49,7 +49,7 @@ function renderDesk(props) {
       <LazyMotion features={domAnimation}>
         <ThemeProvider>
           <MemoryRouter initialEntries={['/']}>
-            <Desk
+            <BusinessDesk
               navProps={props}
               scope="test"
               brandName="Alpha Ltd"

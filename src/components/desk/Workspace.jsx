@@ -14,9 +14,9 @@ import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState,
 } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, m } from 'motion/react';
 import { X } from 'lucide-react';
 
+import { AnimatePresence, m } from './motion';
 import { crumbFor, pageByKey, pageFor } from './pages';
 import {
   MOST_PANES, hrefOf, initStack, neighbourOf, remember, slim, stackReducer,
@@ -101,7 +101,8 @@ function Spine({ page, pane, figure, isHome, onOpen, onClose, onPeek }) {
 
 const sameFigure = (a, b) => a === b || (!!a && !!b && a.state === b.state && a.figure === b.figure && a.tone === b.tone && a.line === b.line);
 
-const Pane = memo(function Pane({
+/** One sheet: its tab, its spine, and the page on it. @param {any} props */
+function PaneView({
   pane, active, isHome, arrive, figure, renderPage, onOpen, onClose, onNavigate, onPeek,
 }) {
   const page = pageByKey(pane.key);
@@ -151,7 +152,7 @@ const Pane = memo(function Pane({
         <Spine page={page} pane={pane} figure={figure} isHome={isHome} onOpen={onOpen} onClose={onClose} onPeek={onPeek} />
         {/* `inert`: a folded sheet is on the page but cannot be reached, by a
             pointer, the Tab key or a screen reader. */}
-        <div className="az-pane__body" inert={active ? undefined : ''}>
+        <div className="az-pane__body" {.../** @type {any} */ (active ? {} : { inert: '' })}>
           <div className="az-pane__scroll">
             {content && (
               <PaneScope paneKey={pane.key} location={pane.location} active={active} onNavigate={onNavigate}>
@@ -163,9 +164,19 @@ const Pane = memo(function Pane({
       </div>
     </section>
   );
-}, (a, b) => a.pane === b.pane && a.active === b.active && a.isHome === b.isHome && a.renderPage === b.renderPage
+}
+
+/**
+ * A sheet is redrawn only when something of its own changed, so bringing one
+ * page forward does not redraw the pages on the others.
+ * @param {any} a
+ * @param {any} b
+ */
+const samePane = (a, b) => a.pane === b.pane && a.active === b.active && a.isHome === b.isHome && a.renderPage === b.renderPage
   && a.onOpen === b.onOpen && a.onClose === b.onClose && a.onNavigate === b.onNavigate && a.onPeek === b.onPeek
-  && sameFigure(a.figure, b.figure));
+  && sameFigure(a.figure, b.figure);
+
+const Pane = memo(PaneView, samePane);
 
 function Peek({ peek, figure }) {
   const page = peek ? pageByKey(peek.key) : null;
@@ -214,12 +225,12 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
   const page = found && (!only || only.includes(found.key)) ? found : null;
   const homePage = pageFor(home);
 
-  const [stack, dispatch] = useReducer(stackReducer, null, () => initStack({
+  const [stack, dispatch] = /** @type {[any, (action: any) => void]} */ (useReducer(stackReducer, null, () => initStack({
     home: homePage.key,
     key: (page || homePage).key,
     location: page ? location : { pathname: home },
     remembered: readRemembered(scope),
-  }));
+  })));
   const stackRef = useRef(stack);
   stackRef.current = stack;
   const most = useRef(MOST_PANES);
@@ -346,11 +357,11 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
         ref={stackEl}
         className="az-stack"
         data-compact={compact || undefined}
-        style={{
+        style={/** @type {any} */ ({
           '--spine-w': `${SPINE}px`,
           '--stack-gap': `${GAP}px`,
           '--sheet-w': sheetWidth ? `${sheetWidth}px` : '100%',
-        }}
+        })}
       >
         {stack.panes.map((pane) => (
           <Pane

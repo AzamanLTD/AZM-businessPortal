@@ -33,8 +33,12 @@ export function cleanHex(hex) {
 const toLinear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const fromLinear = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 
-/** sRGB (0..1) to OKLCH { l: 0..1, c: 0..~0.37, h: degrees }. */
-export function rgbToOklch([r, g, b]) {
+/**
+ * sRGB (0..1) to OKLCH { l: 0..1, c: 0..~0.37, h: degrees }.
+ * @param {number[]} rgb
+ */
+export function rgbToOklch(rgb) {
+  const [r, g, b] = rgb;
   const lr = toLinear(r); const lg = toLinear(g); const lb = toLinear(b);
   const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
   const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);

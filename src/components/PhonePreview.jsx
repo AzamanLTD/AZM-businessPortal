@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { m, useDragControls } from 'motion/react';
 import { X, Battery, Wifi, Signal, Star, MapPin, Clock, ChevronRight, Search, Bus, UtensilsCrossed, BedDouble, ShoppingBag, Smartphone, Minus, Move } from 'lucide-react';
 import { getTypeConfig } from '@/lib/businessTypes';
+import { usePaneActive } from '@/lib/paneActive';
 
 // ── iPhone 17 Pro Max dimensions (Apple's official CSS px) ──
 const SCREEN_W = 393;
@@ -19,6 +20,7 @@ const FRAME_CORNER = CORNER_R + BEZEL;
 const WIDGET_SCALE = 0.5;
 
 export function PhonePreview({ business, onClose }) {
+  const inUse = usePaneActive();
   const [currentTime, setCurrentTime] = useState(
     new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
   );
@@ -34,10 +36,11 @@ export function PhonePreview({ business, onClose }) {
   }, []);
 
   useEffect(() => {
+    if (!inUse) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, inUse]);
 
   if (!business) return null;
   const typeConfig = getTypeConfig(business);

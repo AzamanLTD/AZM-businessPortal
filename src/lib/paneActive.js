@@ -1,0 +1,17 @@
+/**
+ * Whether the page asking is the one in use.
+ *
+ * Pages stay open on the desk when another page is brought forward
+ * (components/desk). A folded page cannot be clicked or tabbed into, but
+ * anything it listens for on the whole window still reaches it: a key pressed
+ * while typing on another page would be heard by every folded page that
+ * listens for keys. So a page that listens beyond itself (keys on `window` or
+ * `document`) asks this first and stays deaf while it is folded.
+ *
+ * Outside the desk (a test, a harness, the sign-in page) the answer is yes.
+ */
+import { createContext, useContext } from 'react';
+
+export const PaneActiveContext = createContext(true);
+
+export const usePaneActive = () => useContext(PaneActiveContext);

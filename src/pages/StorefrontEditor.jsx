@@ -21,8 +21,10 @@ import TemplateGallery from '@/components/storefront/TemplateGallery';
 import QrCodePanel from '@/components/QrCodePanel';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTemplate, QrCode, BarChart3, ExternalLink, Copy, Undo2, Redo2 } from 'lucide-react';
+import { usePaneActive } from '@/lib/paneActive';
 
 export default function StorefrontEditor() {
+  const inUse = usePaneActive();
   const { bizProfile } = useAuth();
   const businessId = bizProfile?.id;
 
@@ -115,9 +117,12 @@ export default function StorefrontEditor() {
         if (canRedo) handleRedo();
       }
     };
+    // Folded on the desk, the editor hears no keys: undo pressed on another
+    // page must not undo an edit here.
+    if (!inUse) return undefined;
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [canUndo, canRedo, handleUndo, handleRedo]);
+  }, [canUndo, canRedo, handleUndo, handleRedo, inUse]);
 
   if (!businessId) return (
     <div className="flex items-center justify-center min-h-[60vh]">

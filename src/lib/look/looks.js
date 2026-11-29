@@ -15,6 +15,7 @@
 import {
   cleanHex, contrast, hexToOklch, oklchToHex, textOn, withContrast,
 } from './color';
+import { HOUSE_LOOK, LOOK_FOR_TYPE } from './house';
 
 export const PAPERS = {
   warm: { label: 'Warm', hue: 75, tint: 1 },
@@ -39,23 +40,37 @@ export const PRESETS = [
   { id: 'indigo', name: 'Indigo', note: 'Dyed-cloth blue-violet', accent: '#4b3fd6', paper: 'cool', rail: 'tint', shape: 'round', backdrop: 'glow', weave: true },
   { id: 'lagoon', name: 'Lagoon', note: 'Teal, light rail', accent: '#0f9b8e', paper: 'cool', rail: 'paper', shape: 'soft', backdrop: 'glow', weave: true },
   { id: 'cocoa', name: 'Cocoa', note: 'Roasted brown, tinted paper', accent: '#8a4b2a', paper: 'tinted', rail: 'tint', shape: 'crisp', backdrop: 'grain', weave: true },
+  { id: 'azaman', name: 'Azaman', note: 'The house violet', accent: '#6c4fd1', paper: 'cool', rail: 'ink', shape: 'soft', backdrop: 'glow', weave: true },
   { id: 'ink', name: 'Ink', note: 'Black and white, nothing else', accent: '#1a1815', paper: 'stone', rail: 'ink', shape: 'crisp', backdrop: 'plain', weave: false },
 ];
 
-/** Where a business starts before it has chosen: the colour of its trade. */
-const PRESET_FOR_TYPE = {
-  RESTAURANT: 'harmattan', HOTEL: 'atlantic', TRANSIT: 'lagoon', RETAIL: 'hibiscus', SERVICES: 'indigo',
-};
+/**
+ * @typedef {object} Look
+ * @property {string|null} preset   the ready-made look this is, while it is exactly that one
+ * @property {string} accent        '#rrggbb'
+ * @property {string} paper
+ * @property {string} rail
+ * @property {string} shape
+ * @property {string} backdrop
+ * @property {boolean} weave
+ */
 
+/** @param {any} preset @returns {Look} */
 const strip = ({ id, name, note, ...look }) => ({ ...look, preset: id });
 
+/** @returns {Look|null} */
 export function presetLook(id) {
   const found = PRESETS.find((p) => p.id === id);
   return found ? strip(found) : null;
 }
 
-export function defaultLook(businessType) {
-  return presetLook(PRESET_FOR_TYPE[businessType] || 'kakum');
+/**
+ * Where a portal starts before anyone has chosen (see ./house.js).
+ * @param {string} [kind]
+ * @returns {Look}
+ */
+export function defaultLook(kind) {
+  return presetLook(LOOK_FOR_TYPE[kind] || HOUSE_LOOK) || presetLook('ink');
 }
 
 export const DEFAULT_COMFORT = { mode: 'light', motion: 'full', menu: 'drawer' };
@@ -65,6 +80,9 @@ const oneOf = (value, table, fallback) => (Object.prototype.hasOwnProperty.call(
 /**
  * Whatever was stored (this device, or one day the server) made safe: every
  * field is either a value this version understands or the fallback's.
+ * @param {any} raw
+ * @param {Look} [fallback]
+ * @returns {Look}
  */
 export function normalizeLook(raw, fallback = defaultLook()) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -99,7 +117,7 @@ const GREY = 0.03; // below this chroma a colour reads as grey
 /**
  * A look, as the variables the stylesheet reads.
  *
- * @param {ReturnType<typeof normalizeLook>} look
+ * @param {Look} look
  * @param {boolean} dark
  * @returns {{ vars: Record<string,string>, attrs: Record<string,string>, report: object }}
  */

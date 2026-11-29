@@ -4,7 +4,6 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { AnimatePresence, m } from 'motion/react';
 import {
   Bell, Layers, LogOut, Menu, Palette, Search, Settings, X,
 } from 'lucide-react';
@@ -12,7 +11,7 @@ import {
 import { useCommandPalette } from '@/lib/command';
 import { MODES } from '@/lib/look/looks';
 import { useTheme } from '@/lib/theme';
-import { KYB_STATUS_META } from '@/lib/utils';
+import { AnimatePresence, m } from './motion';
 import { pageByKey } from './pages';
 
 const pop = {
@@ -25,14 +24,16 @@ const pop = {
 /** Closes a popover on a press outside it or Escape. */
 function useDismiss(open, close) {
   const ref = useRef(null);
+  const latest = useRef(close);
+  latest.current = close;
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) latest.current(); };
+    const onKey = (e) => { if (e.key === 'Escape') latest.current(); };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open, close]);
+  }, [open]);
   return ref;
 }
 
@@ -73,11 +74,11 @@ function OpenSheets({ stack }) {
   );
 }
 
-function Person({ user, onLogout }) {
+function Person({ user, onLogout, appearanceTo, settingsTo }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const { comfort, setComfort } = useTheme();
-  const name = user?.fullName || user?.username || user?.email || 'Operator';
+  const name = user?.fullName || user?.name || user?.username || user?.email || 'Operator';
   const initials = String(name).split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
   return (
     <div ref={ref} style={{ position: 'relative' }}>
@@ -98,8 +99,8 @@ function Person({ user, onLogout }) {
                 </button>
               ))}
             </div>
-            <NavLink to="/settings/appearance" className="az-pop__item" onClick={() => setOpen(false)}><Palette size={15} /> Appearance</NavLink>
-            <NavLink to="/settings" className="az-pop__item" onClick={() => setOpen(false)}><Settings size={15} /> Settings</NavLink>
+            <NavLink to={appearanceTo} className="az-pop__item" onClick={() => setOpen(false)}><Palette size={15} /> Appearance</NavLink>
+            <NavLink to={settingsTo} className="az-pop__item" onClick={() => setOpen(false)}><Settings size={15} /> Settings</NavLink>
             <button type="button" className="az-pop__item az-pop__item--stop" onClick={() => { setOpen(false); onLogout?.(); }}>
               <LogOut size={15} /> Sign out
             </button>
@@ -110,31 +111,41 @@ function Person({ user, onLogout }) {
   );
 }
 
-export function DeskTools({ bizProfile, notifCount, user, onLogout, stack, onMenu }) {
+/**
+ * @param {object} props
+ * @param {import('react').ReactNode} [props.chip]  a notice shown before the jump field
+ * @param {number} [props.alerts]                   unread alerts, when known
+ * @param {string} [props.alertsTo]
+ * @param {string} [props.appearanceTo]
+ * @param {string} [props.settingsTo]
+ * @param {any} props.user
+ * @param {() => void} props.onLogout
+ * @param {any} props.stack                         the open sheets and how to open or close one
+ * @param {() => void} props.onMenu                 open the phone menu
+ */
+export function DeskTools({
+  chip, alerts, alertsTo = '/notifications', appearanceTo = '/settings/appearance', settingsTo = '/settings',
+  user, onLogout, stack, onMenu,
+}) {
   const palette = useCommandPalette();
-  const kyb = bizProfile && bizProfile.kybStatus !== 'VERIFIED' ? KYB_STATUS_META[bizProfile.kybStatus || 'UNVERIFIED'] : null;
   return (
     <>
       <button type="button" className="az-icon-btn az-tools__menu" aria-label="Menu" onClick={onMenu}>
         <Menu size={18} />
       </button>
       <span className="az-tools__gap" />
-      {kyb && (
-        <NavLink to="/kyb" className="az-chip" style={{ color: kyb.color, background: kyb.bg }}>
-          {kyb.label}
-        </NavLink>
-      )}
+      {chip}
       <button type="button" className="az-jump" aria-label="Search" onClick={() => palette?.open()}>
         <Search size={15} />
         <span className="az-jump__words">Search or jump to…</span>
         <span className="az-jump__keys"><kbd className="i-kbd">Ctrl</kbd><kbd className="i-kbd">K</kbd></span>
       </button>
       <OpenSheets stack={stack} />
-      <NavLink to="/notifications" data-tour="notification-bell" className="az-icon-btn" aria-label="Notifications">
+      <NavLink to={alertsTo} data-tour="notification-bell" className="az-icon-btn" aria-label="Notifications">
         <Bell size={17} />
-        {notifCount != null && notifCount > 0 && <span className="az-icon-btn__dot" aria-hidden />}
+        {alerts != null && alerts > 0 && <span className="az-icon-btn__dot" aria-hidden />}
       </NavLink>
-      <Person user={user} onLogout={onLogout} />
+      <Person user={user} onLogout={onLogout} appearanceTo={appearanceTo} settingsTo={settingsTo} />
     </>
   );
 }

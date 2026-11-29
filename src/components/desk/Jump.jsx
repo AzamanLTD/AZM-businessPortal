@@ -1,30 +1,31 @@
 /**
  * Jump: Ctrl K (or the search button), type a page's name, go.
  *
- * It lists exactly the pages this person's menu lists, by the same rules
- * (src/lib/nav.js), so it can never offer a page they may not open. A page an
- * admin looking in is refused stays in the list, switched off, with the reason.
+ * It lists exactly the pages this person's menu lists, by the same rules, so
+ * it can never offer a page they may not open. A page they are refused stays
+ * in the list, switched off, as it does in the menu.
  */
-import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Command } from 'cmdk';
-import { AnimatePresence, m } from 'motion/react';
 import { Moon, Palette, Search, Sun } from 'lucide-react';
 
-import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { useCommandPalette } from '@/lib/command';
-import { resolveNav } from '@/lib/nav';
 import { useTheme } from '@/lib/theme';
+import { AnimatePresence, m } from './motion';
 
-export function Jump({ navProps }) {
+/**
+ * @param {object} props
+ * @param {Array<object>} props.nav   the menu, already cut to what this person may see
+ * @param {(to: string) => (string|null)} [props.refusal]  why a listed page cannot be opened, or null
+ * @param {string} [props.appearanceTo]
+ */
+export function Jump({ nav, refusal, appearanceTo = '/settings/appearance' }) {
   const palette = useCommandPalette();
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
-  const nav = useMemo(() => resolveNav(navProps), [navProps]);
   const open = !!palette?.isOpen;
   const close = () => palette?.setOpen(false);
   const go = (to) => { close(); navigate(to); };
-  const refused = (to) => !!navProps.isAdminView && !adminRouteRenderable(adminContractFor(to));
 
   return (
     <AnimatePresence>
@@ -43,6 +44,7 @@ export function Jump({ navProps }) {
             key="panel"
             className="az-jump-panel"
             role="dialog"
+            aria-modal="true"
             aria-label="Jump to a page"
             initial={{ opacity: 0, y: -10, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -60,7 +62,7 @@ export function Jump({ navProps }) {
                 {nav.map((domain) => (
                   <Command.Group key={domain.id} heading={domain.label}>
                     {domain.groups.flatMap((group) => group.items).map((item) => {
-                      const off = refused(item.to);
+                      const off = !!(refusal && refusal(item.to));
                       return (
                         <Command.Item
                           key={item.to}
@@ -70,14 +72,14 @@ export function Jump({ navProps }) {
                         >
                           <span className="az-jump-panel__icon"><item.icon size={15} /></span>
                           {item.label}
-                          {off && <span className="az-jump-panel__note">Owner only</span>}
+                          {off && <span className="az-jump-panel__note">Not available to you here</span>}
                         </Command.Item>
                       );
                     })}
                   </Command.Group>
                 ))}
                 <Command.Group heading="Look">
-                  <Command.Item value="appearance look theme colour color" onSelect={() => go('/settings/appearance')}>
+                  <Command.Item value="appearance look theme colour color" onSelect={() => go(appearanceTo)}>
                     <span className="az-jump-panel__icon"><Palette size={15} /></span>
                     Appearance
                   </Command.Item>

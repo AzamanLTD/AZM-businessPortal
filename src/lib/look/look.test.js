@@ -148,12 +148,9 @@ describe('what was stored is never trusted', () => {
     expect(mixed.backdrop).toBe(base.backdrop);
   });
 
-  it('a business starts in the colour of its trade', () => {
-    expect(defaultLook('RESTAURANT').preset).toBe('harmattan');
-    expect(defaultLook('HOTEL').preset).toBe('atlantic');
-    expect(defaultLook('TRANSIT').preset).toBe('lagoon');
-    expect(defaultLook('RETAIL').preset).toBe('hibiscus');
-    expect(defaultLook('SOMETHING_ELSE').preset).toBe('kakum');
+  it('there is always a starting look, and it is one of the ready-made ones', () => {
+    expect(matchesPreset(defaultLook())).toBe(true);
+    expect(matchesPreset(defaultLook('SOMETHING_NOBODY_SELLS'))).toBe(true);
     expect(defaultLook().accent).toMatch(/^#[0-9a-f]{6}$/);
   });
 

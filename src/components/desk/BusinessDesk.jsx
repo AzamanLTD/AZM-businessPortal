@@ -1,0 +1,75 @@
+/**
+ * The desk, as the business portal fills it in: this portal's menu, who may
+ * open what, the business's card behind its mark, and the notice shown while
+ * the business is not yet verified.
+ */
+import { useCallback, useMemo } from 'react';
+import { NavLink } from 'react-router-dom';
+
+import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
+import { resolveNav } from '@/lib/nav';
+import { KYB_STATUS_META } from '@/lib/utils';
+import { BusinessCard } from './BusinessCard';
+import { Desk } from './Desk';
+import { Jump } from './Jump';
+
+/** Why a page is shown but cannot be opened by an admin looking in. */
+export function adminRefusal(to) {
+  const { level } = adminContractFor(to);
+  if (level === 'unverified') return 'Not yet certified for cross-business viewing (admin view fails closed for unverified routes).';
+  if (level === 'mock-only') return 'Preview only — this surface has no live backend yet.';
+  return 'Not available in admin view — the server only authorizes the business owner for this surface.';
+}
+
+/**
+ * @param {object} props
+ * @param {object} props.navProps   who is looking and what they may open (see src/lib/nav.js)
+ * @param {string} props.scope      whose desk (a business and a person); a new scope is a new desk
+ * @param {(location: object) => import('react').ReactNode} props.renderPage
+ */
+export function BusinessDesk({
+  navProps, brandName = 'Azaman', brandShort = 'AZ', user, onLogout, scope, home, only, renderPage,
+}) {
+  const nav = useMemo(() => resolveNav(navProps), [navProps]);
+
+  // An admin looking in sees every page the business has; the ones the server
+  // would refuse stay in the menu, switched off, with the reason.
+  const refusal = useMemo(() => (navProps.isAdminView
+    ? (to) => (adminRouteRenderable(adminContractFor(to)) ? null : adminRefusal(to))
+    : undefined), [navProps.isAdminView]);
+
+  // A spine's figure is fetched only for someone the server would answer.
+  const { isAdminView, isOwner, hasPermission } = navProps;
+  const may = useCallback(
+    (perm) => !isAdminView && (!!isOwner || !!hasPermission?.(perm)),
+    [isAdminView, isOwner, hasPermission],
+  );
+
+  const profile = navProps.bizProfile;
+  const kyb = profile && profile.kybStatus !== 'VERIFIED' ? KYB_STATUS_META[profile.kybStatus || 'UNVERIFIED'] : null;
+
+  return (
+    <>
+      <Desk
+        nav={nav}
+        refusal={refusal}
+        may={may}
+        brandName={brandName}
+        brandShort={brandShort}
+        logo={profile?.logoUrl}
+        card={<BusinessCard navProps={navProps} brandName={brandName} brandShort={brandShort} />}
+        chip={kyb ? (
+          <NavLink to="/kyb" className="az-chip" style={{ color: kyb.color, background: kyb.bg }}>{kyb.label}</NavLink>
+        ) : null}
+        user={user}
+        onLogout={onLogout}
+        alerts={navProps.counts?.notifications}
+        scope={scope}
+        home={home}
+        only={only}
+        renderPage={renderPage}
+      />
+      <Jump nav={nav} refusal={refusal} />
+    </>
+  );
+}

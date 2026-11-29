@@ -12,6 +12,11 @@
  *    folded sheet) changes nothing on screen. The router's own navigator is
  *    replaced, for this sheet only, by one that asks the stack.
  *
+ * 3. Whether it hears the keyboard. A folded sheet cannot be clicked or
+ *    tabbed into, but a page that listens for keys on the whole window would
+ *    still hear them. Such pages ask `usePaneActive()` (src/lib/paneActive.js)
+ *    and stay deaf while folded.
+ *
  * 2. Whether it keeps asking the server. A folded sheet keeps everything on it
  *    (what was typed, where it was scrolled) but stops fetching: no polling,
  *    no refetch when the window comes back. What it already has stays put, and
@@ -23,6 +28,7 @@ import {
   UNSAFE_NavigationContext as NavigationContext,
 } from 'react-router-dom';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { PaneActiveContext } from '@/lib/paneActive';
 
 const AT_REST = {
   enabled: false,
@@ -55,6 +61,7 @@ export function restingClient(client) {
  * @param {object} props.location  the sheet's own address
  * @param {boolean} props.active   the sheet in use (false: folded to its spine)
  * @param {(paneKey: string, to: object|string, state: unknown, replace: boolean) => void} props.onNavigate
+ * @param {import('react').ReactNode} props.children
  */
 export function PaneScope({ paneKey, location, active, onNavigate, children }) {
   const outer = useContext(NavigationContext);
@@ -75,14 +82,16 @@ export function PaneScope({ paneKey, location, active, onNavigate, children }) {
     },
   }), [outer, paneKey]);
 
-  const place = useMemo(() => ({ location, navigationType: 'POP' }), [location]);
+  const place = useMemo(() => /** @type {any} */ ({ location, navigationType: 'POP' }), [location]);
 
   return (
     <NavigationContext.Provider value={scoped}>
       <LocationContext.Provider value={place}>
-        <QueryClientProvider client={active ? client : resting}>
-          {children}
-        </QueryClientProvider>
+        <PaneActiveContext.Provider value={active}>
+          <QueryClientProvider client={active ? client : resting}>
+            {children}
+          </QueryClientProvider>
+        </PaneActiveContext.Provider>
       </LocationContext.Provider>
     </NavigationContext.Provider>
   );

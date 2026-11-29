@@ -9,8 +9,12 @@
       // Prevent theme flash: apply dark/light class before first paint
       (function() {
         try {
-          var saved = localStorage.getItem('az-dark-mode');
-          var dark = saved !== null ? JSON.parse(saved) : false;
+          // Light or dark is each person's own (see src/lib/look/store.js);
+          // the older single switch is still read for whoever set it.
+          var comfort = JSON.parse(localStorage.getItem('az-comfort') || 'null');
+          var mode = comfort && comfort.mode ? comfort.mode
+            : (JSON.parse(localStorage.getItem('az-dark-mode') || 'false') === true ? 'dark' : 'light');
+          var dark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) document.documentElement.classList.add('dark');
         } catch (e) {}
       })();

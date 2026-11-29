@@ -10,6 +10,7 @@ import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';
 import { runtimeAdapterIsContainer, studioDocumentToRuntimeDraft } from '@/lib/storefrontStudioRuntimeAdapter';
 import { sanitizeStorefrontPreviewHtml } from '@/lib/storefrontPreviewSanitizer';
 import { useStorefrontStudio } from '@/hooks/useStorefrontStudio';
+import { usePaneActive } from '@/lib/paneActive';
 
 const LABELS = { page:'Page', section:'Section', stack:'Stack', row:'Row', column:'Column', grid:'Grid', overlay:'Overlay', hero:'Hero', 'product-grid':'Product Grid', 'product-carousel':'Product Carousel', 'product-card':'Product Card', 'category-rail':'Category Rail', button:'Button', 'icon-button':'Icon Button', text:'Text', image:'Image', video:'Video', rating:'Rating', reviews:'Reviews', contact:'Contact', location:'Location', promo:'Promotion', social:'Social', spacer:'Spacer', divider:'Divider' };
 const VIEWPORTS = [
@@ -93,6 +94,7 @@ function StudioStage({ draft, business, document, selection, viewport, onDrop, o
 }
 
 export default function StorefrontStudioV2({ draft, saveDraft, business, onClose }) {
+  const inUse = usePaneActive();
   const studio = useStorefrontStudio({ draft, saveDraft });
   const [tab, setTab] = useState('content');
   const [filter, setFilter] = useState('');
@@ -198,9 +200,12 @@ export default function StorefrontStudioV2({ draft, saveDraft, business, onClose
         studio.remove();
       }
     };
+    // Folded on the desk, the studio hears no keys: Delete pressed on another
+    // page must not remove a block here.
+    if (!inUse) return undefined;
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [node, studio]);
+  }, [node, studio, inUse]);
 
   const viewportMeta = VIEWPORTS.find((entry) => entry.key === viewport) || VIEWPORTS[0];
 

@@ -1,7 +1,7 @@
 /**
  * The desk: the portal's frame.
  *
- *   the rail    the business's own mark, the six areas of work, the look
+ *   the rail    the portal's own mark, the areas of work, the look
  *   the drawer  an area's pages; choosing one lays it on the desk
  *   the stack   the open pages (./Workspace.jsx)
  *   the tools   jump, alerts, the person (./DeskTools.jsx)
@@ -9,47 +9,41 @@
  * There is no fixed second sidebar: an area's pages come out in a drawer and
  * go away again, so the pages themselves get the width. Anyone who wants the
  * menu to stay can pin it.
+ *
+ * This file knows nothing about which portal it is in. What differs between
+ * portals (the menu, who may open what, the card behind the mark) is handed in.
  */
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { AnimatePresence, m } from 'motion/react';
 import {
   Moon, Palette, Pin, PinOff, Sun, X,
 } from 'lucide-react';
 
-import { resolveNav } from '@/lib/nav';
-import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { useTheme } from '@/lib/theme';
-import { cn } from '@/lib/utils';
-import { BusinessCard } from './BusinessCard';
 import { DeskTools } from './DeskTools';
 import { useGlow } from './glow';
+import { AnimatePresence, m } from './motion';
 import { pageFor } from './pages';
 import { Weave } from './Weave';
 import { Workspace } from './Workspace';
 
-/** Why a page is shown but cannot be opened by an admin looking in. */
-export function adminRefusal(to) {
-  const { level } = adminContractFor(to);
-  if (level === 'unverified') return 'Not yet certified for cross-business viewing (admin view fails closed for unverified routes).';
-  if (level === 'mock-only') return 'Preview only — this surface has no live backend yet.';
-  return 'Not available in admin view — the server only authorizes the business owner for this surface.';
-}
+const cx = (...names) => names.filter(Boolean).join(' ');
 
-function MenuItem({ item, current, refused, onDesk, onChosen }) {
+function MenuItem({ item, current, refusedBecause, onDesk, onChosen }) {
   const Icon = item.icon;
+  const refused = !!refusedBecause;
   return (
     <Link
       to={item.to}
       aria-current={current ? 'page' : undefined}
-      // An admin looking in sees every page the business has; the ones the
-      // server would refuse stay in the list, switched off, with the reason.
+      // A page this person is refused stays in the list, switched off, with
+      // the reason: the menu never pretends a page does not exist.
       onClick={refused ? (e) => e.preventDefault() : onChosen}
       aria-disabled={refused || undefined}
-      title={refused ? adminRefusal(item.to) : undefined}
-      className={cn('az-menu-item', current && 'is-active', refused && 'is-disabled')}
+      title={refused ? refusedBecause : undefined}
+      className={cx('az-menu-item', current && 'is-active', refused && 'is-disabled')}
       data-glow
     >
       <span className="az-menu-item__icon"><Icon size={15} strokeWidth={2} /></span>
@@ -60,19 +54,22 @@ function MenuItem({ item, current, refused, onDesk, onChosen }) {
   );
 }
 
-function AreaMenu({ domain, currentTo, isRefused, openKeys, onChosen }) {
+function AreaMenu({ domain, currentTo, refusal, openKeys, onChosen }) {
   return (
     <nav className="az-drawer__nav" aria-label={domain.label}>
       {domain.groups.map((group) => (
         <div key={group.label} className="az-drawer__group">
-          <div className="az-drawer__group-label">{group.label}</div>
+          {/* An area with one group named after itself needs no second heading. */}
+          {(domain.groups.length > 1 || group.label !== domain.label) && (
+            <div className="az-drawer__group-label">{group.label}</div>
+          )}
           {group.items.map((item) => (
             <MenuItem
               key={item.to}
               item={item}
               current={item.to === currentTo}
-              refused={isRefused(item.to)}
-              onDesk={openKeys.has(pageFor(item.to)?.key) && pageFor(item.to)?.key === item.to}
+              refusedBecause={refusal ? refusal(item.to) : null}
+              onDesk={openKeys.has(item.to) && pageFor(item.to)?.key === item.to}
               onChosen={onChosen}
             />
           ))}
@@ -84,20 +81,31 @@ function AreaMenu({ domain, currentTo, isRefused, openKeys, onChosen }) {
 
 /**
  * @param {object} props
- * @param {object} props.navProps      who is looking and what they may open (see src/lib/nav.js)
+ * @param {Array<object>} props.nav       the menu, already cut to what this person may see
+ *   ([{ id, label, icon, groups: [{ label, items: [{ to, label, icon, badge? }] }] }])
+ * @param {(to: string) => (string|null)} [props.refusal]  why a listed page cannot be opened, or null
+ * @param {(perm: string|string[]) => boolean} props.may   whether this person may read a spine's figure
  * @param {string} props.brandName
  * @param {string} props.brandShort
+ * @param {string} [props.logo]
+ * @param {import('react').ReactNode} [props.card]   what opens behind the mark
+ * @param {import('react').ReactNode} [props.chip]   a notice beside the tools (an unverified business, say)
  * @param {object} props.user
  * @param {() => void} props.onLogout
- * @param {string} props.scope         whose desk (a business); a new scope is a new desk
+ * @param {number} [props.alerts]         unread alerts, when known
+ * @param {string} [props.alertsTo]
+ * @param {string} [props.appearanceTo]
+ * @param {string} [props.settingsTo]
+ * @param {string} props.scope            whose desk; a new scope is a new desk
  * @param {string} [props.home]
- * @param {string[]} [props.only]      when given, the only pages that may be opened
+ * @param {string[]} [props.only]         when given, the only pages that may be opened
  * @param {(location: object) => import('react').ReactNode} props.renderPage
  */
 export function Desk({
-  navProps, brandName = 'Azaman', brandShort = 'AZ', user, onLogout, scope = 'none', home = '/', only, renderPage,
+  nav, refusal, may, brandName = 'Azaman', brandShort = 'AZ', logo, card, chip,
+  user, onLogout, alerts, alertsTo = '/notifications', appearanceTo = '/settings/appearance', settingsTo = '/settings',
+  scope = 'none', home = '/', only, renderPage,
 }) {
-  const nav = useMemo(() => resolveNav(navProps), [navProps]);
   const location = useLocation();
   const { theme, toggle, comfort, setComfort } = useTheme();
   const pinned = comfort.menu === 'pinned';
@@ -105,7 +113,7 @@ export function Desk({
   const here = pageFor(location.pathname);
   const hereArea = nav.find((d) => d.id === here?.area)?.id ?? nav[0]?.id ?? null;
   // The one menu entry that is "here": the longest entry the address starts
-  // with, so Appearance does not also light Profile and brand above it.
+  // with, so a page inside Settings does not also light Settings above it.
   const currentTo = useMemo(() => {
     const path = location.pathname;
     let best = null;
@@ -119,7 +127,7 @@ export function Desk({
   // The drawer: which area is out, and whether a press or the mouse brought it.
   const [drawer, setDrawer] = useState(null); // { id, by: 'press' | 'mouse' }
   const [pinnedArea, setPinnedArea] = useState(null);
-  const [card, setCard] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const [phoneMenu, setPhoneMenu] = useState(false);
   const [stack, setStack] = useState(null);
   const timer = useRef(0);
@@ -131,22 +139,13 @@ export function Desk({
   const shown = nav.find((d) => d.id === shownId) || null;
   const openKeys = useMemo(() => new Set((stack?.panes || []).map((p) => p.key)), [stack?.panes]);
 
-  const isRefused = useCallback(
-    (to) => !!navProps.isAdminView && !adminRouteRenderable(adminContractFor(to)),
-    [navProps.isAdminView],
-  );
-  const may = useCallback(
-    (perm) => !navProps.isAdminView && (!!navProps.isOwner || !!navProps.hasPermission?.(perm)),
-    [navProps.isAdminView, navProps.isOwner, navProps.hasPermission],
-  );
-
   const wait = (fn, ms) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(fn, ms); };
   const keep = () => window.clearTimeout(timer.current);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const pressArea = (id) => {
     keep();
-    setCard(false);
+    setCardOpen(false);
     if (pinned) { setPinnedArea(id); return; }
     // A press on the area the mouse already brought out keeps it; a second press puts it away.
     setDrawer((d) => (d?.id === id && d.by === 'press' ? null : { id, by: 'press' }));
@@ -161,19 +160,20 @@ export function Desk({
   };
 
   // A page was chosen, or the address changed some other way: the drawer has done its work.
-  useEffect(() => { setDrawer(null); setCard(false); setPhoneMenu(false); }, [location.pathname]);
+  useEffect(() => { setDrawer(null); setCardOpen(false); setPhoneMenu(false); }, [location.pathname]);
 
   useEffect(() => {
-    if (!drawer && !card) return undefined;
-    const onDown = (e) => { if (chrome.current && !chrome.current.contains(e.target)) { setDrawer(null); setCard(false); } };
-    const onKey = (e) => { if (e.key === 'Escape') { setDrawer(null); setCard(false); } };
+    if (!drawer && !cardOpen && !phoneMenu) return undefined;
+    const shut = () => { setDrawer(null); setCardOpen(false); };
+    const onDown = (e) => { if (chrome.current && !chrome.current.contains(e.target)) shut(); };
+    const onKey = (e) => { if (e.key === 'Escape') { shut(); setPhoneMenu(false); } };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [drawer, card]);
+  }, [drawer, cardOpen, phoneMenu]);
 
+  const onStack = useCallback((next) => setStack(next), []);
   const hereAt = Math.max(0, nav.findIndex((d) => d.id === hereArea));
-  const logo = navProps.bizProfile?.logoUrl;
 
   const drawerBody = shown && (
     <>
@@ -192,7 +192,7 @@ export function Desk({
           {pinned ? <PinOff size={15} /> : <Pin size={15} />}
         </button>
       </header>
-      <AreaMenu domain={shown} currentTo={currentTo} isRefused={isRefused} openKeys={openKeys} onChosen={() => { if (!pinned) setDrawer(null); }} />
+      <AreaMenu domain={shown} currentTo={currentTo} refusal={refusal} openKeys={openKeys} onChosen={() => { if (!pinned) setDrawer(null); }} />
       <footer className="az-drawer__foot">
         <span>Jump to any page</span>
         <span><kbd className="i-kbd">Ctrl</kbd> <kbd className="i-kbd">K</kbd></span>
@@ -209,14 +209,14 @@ export function Desk({
           <button
             type="button"
             className="az-seal"
-            aria-label={`${brandName}: business details`}
-            aria-expanded={card}
-            onClick={() => { setDrawer(null); setCard((v) => !v); }}
+            aria-label={`${brandName}: details`}
+            aria-expanded={card ? cardOpen : undefined}
+            onClick={() => { setDrawer(null); if (card) setCardOpen((v) => !v); }}
           >
             {logo ? <img src={logo} alt="" /> : <span>{brandShort}</span>}
           </button>
 
-          <nav className="az-rail__areas" data-tour="rail-nav" aria-label="Areas" style={{ '--at': hereAt }}>
+          <nav className="az-rail__areas" data-tour="rail-nav" aria-label="Areas" style={/** @type {any} */ ({ '--at': hereAt })}>
             {nav.length > 0 && <span className="az-rail__bead" aria-hidden />}
             {nav.map((domain) => {
               const Icon = domain.icon;
@@ -242,7 +242,7 @@ export function Desk({
           </nav>
 
           <div className="az-rail__foot">
-            <NavLink to="/settings/appearance" className="az-rail__btn" aria-label="Appearance" title="Appearance">
+            <NavLink to={appearanceTo} className="az-rail__btn" aria-label="Appearance" title="Appearance">
               <Palette size={17} strokeWidth={1.9} />
             </NavLink>
             <button type="button" className="az-rail__btn" onClick={toggle} aria-label="Toggle theme" title={theme === 'dark' ? 'Light' : 'Dark'}>
@@ -274,7 +274,7 @@ export function Desk({
         )}
 
         <AnimatePresence>
-          {card && (
+          {card && cardOpen && (
             <m.div
               key="card"
               className="az-card-pop"
@@ -283,7 +283,7 @@ export function Desk({
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
-              <BusinessCard navProps={navProps} brandName={brandName} brandShort={brandShort} />
+              {card}
             </m.div>
           )}
         </AnimatePresence>
@@ -295,11 +295,14 @@ export function Desk({
         scope={scope}
         renderPage={renderPage}
         may={may}
-        onStack={setStack}
+        onStack={onStack}
         tools={(
           <DeskTools
-            bizProfile={navProps.bizProfile}
-            notifCount={navProps.counts?.notifications}
+            chip={chip}
+            alerts={alerts}
+            alertsTo={alertsTo}
+            appearanceTo={appearanceTo}
+            settingsTo={settingsTo}
             user={user}
             onLogout={onLogout}
             stack={stack}
@@ -342,7 +345,7 @@ export function Desk({
                 {nav.map((domain) => (
                   <section key={domain.id}>
                     <h3 className="az-phone-menu__area">{domain.label}</h3>
-                    <AreaMenu domain={domain} currentTo={currentTo} isRefused={isRefused} openKeys={openKeys} onChosen={() => setPhoneMenu(false)} />
+                    <AreaMenu domain={domain} currentTo={currentTo} refusal={refusal} openKeys={openKeys} onChosen={() => setPhoneMenu(false)} />
                   </section>
                 ))}
               </div>

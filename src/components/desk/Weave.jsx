@@ -37,7 +37,7 @@ export function weaveOf(seed, { vertical = false } = {}) {
   return `repeating-linear-gradient(${vertical ? '180deg' : '90deg'}, ${stops.join(', ')})`;
 }
 
-export function Weave({ seed, vertical = false, className = '', style }) {
+export function Weave({ seed, vertical = false, className = '', style = undefined }) {
   return (
     <span
       aria-hidden

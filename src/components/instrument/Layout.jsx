@@ -2,8 +2,7 @@ import { useLocation } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProductTour, shouldShowTour } from './ProductTour';
 import { TooltipProvider } from './TooltipProvider';
-import { Desk } from '@/components/desk/Desk';
-import { Jump } from '@/components/desk/Jump';
+import { BusinessDesk } from '@/components/desk/BusinessDesk';
 import { CommandProvider } from '@/lib/command';
 import { useAuth } from '@/lib/AuthContext';
 import { getBusinessType } from '@/lib/businessTypes';
@@ -89,7 +88,7 @@ export function Layout({ renderPage, home = '/', only }) {
   return (
     <CommandProvider>
       <TooltipProvider>
-        <Desk
+        <BusinessDesk
           key={scope}
           scope={scope}
           home={home}
@@ -101,7 +100,6 @@ export function Layout({ renderPage, home = '/', only }) {
           onLogout={logout}
           renderPage={renderSheet}
         />
-        <Jump navProps={navProps} />
         <ProductTour
           tourName={tourName}
           run={tourRun}
