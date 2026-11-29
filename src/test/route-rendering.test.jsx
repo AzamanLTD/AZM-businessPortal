@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Outlet } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Suspense } from 'react';
 
 // Mock the auth context so we can control auth state per test.
@@ -31,7 +31,8 @@ vi.mock('@/pages/Onboarding', () => ({ default: () => <div data-testid="page-onb
 // Mock Layout and TypeGuardedRoute so authenticated routes render without business-type logic.
 vi.mock('react-router-dom', async () => { const actual = await vi.importActual('react-router-dom'); return { ...actual }; });
 vi.mock('@/components/instrument', () => ({
-  Layout: () => <div data-testid="layout"><Outlet /></div>,
+  // The real layout lays pages on the desk; here it shows the one for the address.
+  Layout: ({ renderPage }) => <div data-testid="layout">{renderPage(useLocation())}</div>,
 }));
 vi.mock('./components/TypeGuardedRoute', () => ({
   TypeGuardedRoute: ({ children }) => children,

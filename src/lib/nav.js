@@ -8,7 +8,7 @@ import {
   LayoutDashboard, CalendarCheck, ConciergeBell, ChefHat, BedDouble, Sparkles,
   Bus, Route, Users, Package, Wallet, Receipt, LineChart, Megaphone, Store,
   Star, Settings, Building2, MessageSquare, Bell, ClipboardList, Boxes,
-  UserCog, CalendarClock, Banknote, Plane, WandSparkles,
+  UserCog, CalendarClock, Banknote, Plane, WandSparkles, Palette,
 } from 'lucide-react';
 
 /**
@@ -108,6 +108,7 @@ export const DOMAINS = [
     groups:[
       { label:'Business', items:[
         { to:'/settings',           label:'Profile & brand', icon:Settings },
+        { to:'/settings/appearance', label:'Appearance',     icon:Palette },
         { to:'/locations',          label:'Locations',       icon:Building2, ownerOnly:true },
         { to:'/groups',             label:'Business groups', icon:Building2 },
       ]},

@@ -64,8 +64,9 @@ vi.mock('@/pages/Onboarding', () => ({ default: () => <div data-testid="page-onb
 vi.mock('@/pages/Login', () => ({ default: () => <div data-testid="page-login">Login</div> }));
 vi.mock('@/components/instrument', async (importOriginal) => {
   const actual = await importOriginal();
-  const { Outlet } = await vi.importActual('react-router-dom');
-  return { ...actual, Layout: () => <div data-testid="layout"><Outlet /></div> };
+  const { useLocation } = await vi.importActual('react-router-dom');
+  // The real layout lays pages on the desk; here it shows the one for the address.
+  return { ...actual, Layout: ({ renderPage }) => <div data-testid="layout">{renderPage(useLocation())}</div> };
 });
 vi.mock('./components/TypeGuardedRoute', () => ({ TypeGuardedRoute: ({ children }) => children }));
 vi.mock('@/components/ErrorBoundary', () => ({

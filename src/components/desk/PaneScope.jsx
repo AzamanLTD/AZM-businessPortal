@@ -1,0 +1,89 @@
+/**
+ * What a page is given when it lies on the desk as one sheet among several.
+ *
+ * Three things change for a page in a sheet, and none needs the page to know:
+ *
+ * 0. Where it is. A sheet has its own address, and everything in it that asks
+ *    "where am I" is told the sheet's, not the address bar's. A folded sheet is
+ *    still at its own address while the bar shows another's.
+ *
+ * 1. Where its links go. A link is the sheet's own business first: the stack
+ *    decides whether it moves this sheet, brings another forward, or (for a
+ *    folded sheet) changes nothing on screen. The router's own navigator is
+ *    replaced, for this sheet only, by one that asks the stack.
+ *
+ * 2. Whether it keeps asking the server. A folded sheet keeps everything on it
+ *    (what was typed, where it was scrolled) but stops fetching: no polling,
+ *    no refetch when the window comes back. What it already has stays put, and
+ *    anything that went stale while it was folded is fetched when it opens.
+ */
+import { useContext, useMemo, useRef } from 'react';
+import {
+  UNSAFE_LocationContext as LocationContext,
+  UNSAFE_NavigationContext as NavigationContext,
+} from 'react-router-dom';
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+
+const AT_REST = {
+  enabled: false,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  refetchOnMount: false,
+};
+
+/**
+ * The same query client, except that every query read through it is at rest.
+ * A proxy and not a subclass: the client keeps private fields, so its methods
+ * must run against the real client.
+ */
+export function restingClient(client) {
+  return new Proxy(client, {
+    get(target, prop) {
+      if (prop === 'defaultQueryOptions') {
+        return (options) => ({ ...target.defaultQueryOptions(options), ...AT_REST });
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+/**
+ * @param {object} props
+ * @param {string} props.paneKey
+ * @param {object} props.location  the sheet's own address
+ * @param {boolean} props.active   the sheet in use (false: folded to its spine)
+ * @param {(paneKey: string, to: object|string, state: unknown, replace: boolean) => void} props.onNavigate
+ */
+export function PaneScope({ paneKey, location, active, onNavigate, children }) {
+  const outer = useContext(NavigationContext);
+  const client = useQueryClient();
+  const resting = useMemo(() => restingClient(client), [client]);
+
+  const latest = useRef(onNavigate);
+  latest.current = onNavigate;
+
+  const scoped = useMemo(() => ({
+    ...outer,
+    navigator: {
+      createHref: (to) => outer.navigator.createHref(to),
+      encodeLocation: outer.navigator.encodeLocation ? (to) => outer.navigator.encodeLocation(to) : undefined,
+      go: (delta) => outer.navigator.go(delta),
+      push: (to, state) => latest.current(paneKey, to, state, false),
+      replace: (to, state) => latest.current(paneKey, to, state, true),
+    },
+  }), [outer, paneKey]);
+
+  const place = useMemo(() => ({ location, navigationType: 'POP' }), [location]);
+
+  return (
+    <NavigationContext.Provider value={scoped}>
+      <LocationContext.Provider value={place}>
+        <QueryClientProvider client={active ? client : resting}>
+          {children}
+        </QueryClientProvider>
+      </LocationContext.Provider>
+    </NavigationContext.Provider>
+  );
+}

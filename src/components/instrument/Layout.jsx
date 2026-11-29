@@ -1,20 +1,34 @@
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useMemo, useState } from 'react';
-import { Shell, CommandPalette, TooltipProvider, ProfileMenu, ProductTour, shouldShowTour } from '@/components/instrument';
+import { useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ProductTour, shouldShowTour } from './ProductTour';
+import { TooltipProvider } from './TooltipProvider';
+import { Desk } from '@/components/desk/Desk';
+import { Jump } from '@/components/desk/Jump';
 import { CommandProvider } from '@/lib/command';
-import { ThemeProvider } from '@/lib/theme';
 import { useAuth } from '@/lib/AuthContext';
 import { getBusinessType } from '@/lib/businessTypes';
 import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
+import { SectionBoundary } from '@/components/ErrorBoundary';
 
-export function Layout() {
-  const { bizProfile, isOwner, user, logout, isAdmin, isAdminView } = useAuth();
+/**
+ * The signed-in portal: the desk, and on it the pages.
+ *
+ * @param {object} props
+ * @param {(location: object) => import('react').ReactNode} props.renderPage  the page for an address
+ * @param {string} [props.home]     the page that is always on the desk
+ * @param {string[]} [props.only]   when given, the only pages that may be opened
+ */
+export function Layout({ renderPage, home = '/', only }) {
+  const {
+    bizProfile, isOwner, user, logout, isAdmin, isAdminView, selectedBusinessId,
+  } = useAuth();
   const { hasPermission } = usePermission();
-  const { data: notifData } = useBizNotifications();
-  const navigate = useNavigate();
+  // The unread count is the owner's: staff and an admin looking in are refused
+  // it, so it is not asked for them.
+  const { data: notifData } = useBizNotifications({ count: !!isOwner && !isAdminView });
   const location = useLocation();
 
   // ── Guided product tour ──────────────────────────────────────────
@@ -57,32 +71,43 @@ export function Layout() {
     },
   }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData]);
 
+  // A page as it lies in a sheet: admin view's honesty about what the server
+  // will answer, and a crash in one page that stays in that page.
+  const renderSheet = useCallback((sheetLocation) => (
+    <SectionBoundary label="This page">
+      <AdminContractGate route={sheetLocation.pathname}>
+        <AdminContextBanner />
+        {renderPage(sheetLocation)}
+      </AdminContractGate>
+    </SectionBoundary>
+  ), [renderPage]);
+
+  // Whose desk: one business, one person. Another business is another desk,
+  // so no sheet of one business is ever left lying under another's name.
+  const scope = `${selectedBusinessId || bizProfile?.id || bizProfile?.bizId || 'none'}:${user?.id ?? 'me'}`;
+
   return (
-    <ThemeProvider>
-      <CommandProvider>
-        <TooltipProvider>
-          <Shell
-            navProps={navProps}
-            brandName={bizProfile?.businessName || 'Azaman'}
-            brandShort={(bizProfile?.businessName || 'AZ').slice(0, 2).toUpperCase()}
-            user={user}
-            onLogout={logout}
-            onNavigateSettings={() => navigate('/settings')}
-            ProfileMenu={ProfileMenu}
-          >
-            <AdminContractGate>
-              <AdminContextBanner />
-              <Outlet />
-            </AdminContractGate>
-          </Shell>
-          <CommandPalette navProps={navProps} />
-          <ProductTour
-            tourName={tourName}
-            run={tourRun}
-            onClose={() => setTourRun(false)}
-          />
-        </TooltipProvider>
-      </CommandProvider>
-    </ThemeProvider>
+    <CommandProvider>
+      <TooltipProvider>
+        <Desk
+          key={scope}
+          scope={scope}
+          home={home}
+          only={only}
+          navProps={navProps}
+          brandName={bizProfile?.businessName || 'Azaman'}
+          brandShort={(bizProfile?.businessName || 'AZ').slice(0, 2).toUpperCase()}
+          user={user}
+          onLogout={logout}
+          renderPage={renderSheet}
+        />
+        <Jump navProps={navProps} />
+        <ProductTour
+          tourName={tourName}
+          run={tourRun}
+          onClose={() => setTourRun(false)}
+        />
+      </TooltipProvider>
+    </CommandProvider>
   );
 }

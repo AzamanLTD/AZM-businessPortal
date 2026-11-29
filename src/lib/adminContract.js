@@ -46,6 +46,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/payroll': { level: 'supported' },
   '/time-off': { level: 'supported' },
   '/settings/messaging': { level: 'supported' },
+  '/settings/appearance': { level: 'supported' }, // the look of the portal on this device — asks the server nothing
   '/hotel-rooms': { level: 'supported' },
   '/hotel-housekeeping': { level: 'supported' },
   '/guests': { level: 'supported' },
