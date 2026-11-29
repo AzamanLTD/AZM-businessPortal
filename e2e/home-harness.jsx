@@ -13,7 +13,7 @@
 // sends.) When a route changes, change it here.
 //
 //   /e2e/home-harness.html                  a restaurant owner
-//   /e2e/home-harness.html?type=HOTEL       another kind of business
+//   /e2e/home-harness.html?type=HOTEL       another kind of business (HOTEL, TRANSIT, RETAIL, SERVICES)
 //   /e2e/home-harness.html?as=staff         kitchen staff: orders, kitchen, reservations
 //   /e2e/home-harness.html?as=staff&rights=finance.view,analytics.view
 //                                           staff with the rights you list
@@ -61,6 +61,7 @@ const holds = (...keys) => rights.includes('*') || keys.some((k) => rights.inclu
 
 const today = new Date();
 const day = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return d.toISOString(); };
+const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
 const orders = empty ? [] : Array.from({ length: 24 }, (_, i) => ({
   id: `o${i}`, status: ['COMPLETED', 'COMPLETED', 'PAID', 'DELIVERED', 'AWAITING_PAYMENT'][i % 5],
   amountUsdc: 18 + (i * 7) % 60, createdAt: day(i % 14), items: Array.from({ length: 1 + (i % 3) }),
@@ -128,12 +129,58 @@ const routes = [
   [/\/api\/business\/reviews\/stats/, 'reviews', () => ok(isOwner && !empty
     ? { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } }
     : { total: 0, average: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } })],
-  // routes/marketplace — the caller's business's trips
-  [/\/api\/marketplace\/business\/trips/, 'trips', () => ok({ success: true, trips: empty ? [] : [
-    { id: 't1', status: 'SCHEDULED', fareUsdc: 12, _count: { seats: 31 } },
-    { id: 't2', status: 'BOARDING', fareUsdc: 9, _count: { seats: 18 } },
-    { id: 't3', status: 'COMPLETED', fareUsdc: 12, _count: { seats: 44 } },
-  ] })],
+  // controllers/marketplaceController.js listMyTransitTrips — transit.trips.view or .manage, else 404
+  [/\/api\/marketplace\/business\/trips/, 'trips', () => (holds('transit.trips.view', 'transit.trips.manage')
+    ? ok({ success: true, trips: empty ? [] : [
+      { id: 't1', routeName: 'Accra - Kumasi', origin: 'Accra', destination: 'Kumasi', departureAt: inHours(2), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
+      { id: 't2', routeName: 'Accra - Cape Coast', origin: 'Accra', destination: 'Cape Coast', departureAt: inHours(5), status: 'SCHEDULED', fareUsdc: '9', vehicle: { capacity: 30 }, _count: { bookings: 22, seats: 30 } },
+      { id: 't4', routeName: 'Accra - Tamale', origin: 'Accra', destination: 'Tamale', departureAt: inHours(26), status: 'SCHEDULED', fareUsdc: '20', vehicle: null, _count: { bookings: 4, seats: 6 } },
+      { id: 't3', routeName: 'Accra - Tema', origin: 'Accra', destination: 'Tema', departureAt: inHours(-26), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
+    ] })
+    : { status: 404, body: { success: false, message: 'Business profile not found.' } })],
+  // ── "today" feeds ──
+  // routes/businessOSRoutes.js — restaurant.kitchen.view or .manage; no status = the tickets being cooked
+  [/\/api\/business-os\/restaurant\/kds(\?|$)/, 'kitchen', () => (holds('restaurant.kitchen.view', 'restaurant.kitchen.manage')
+    ? ok({ success: true, board: { allOrders: empty ? [] : [
+      { id: 'k1', ticketNumber: 7, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 24 * 60_000).toISOString(), items: [{ id: 'a', station: 'GRILL', status: 'NEW' }] },
+      { id: 'k2', ticketNumber: 8, status: 'PREPARING', station: 'HOT', sentAt: new Date(Date.now() - 6 * 60_000).toISOString(), items: [{ id: 'b', station: 'BAR', status: 'NEW' }] },
+      { id: 'k3', ticketNumber: 9, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 2 * 60_000).toISOString(), items: [{ id: 'c', station: 'HOT', status: 'NEW' }] },
+    ], byStation: {}, totalActive: empty ? 0 : 3, rushCount: 0 } })
+    : refused())],
+  // routes/dineInRoutes.js — restaurant.dinein.manage; OPEN and FINALIZED tabs
+  [/\/api\/dine-in\/tabs$/, 'tabs', () => (holds('restaurant.dinein.manage')
+    ? ok({ success: true, tabs: empty ? [] : [
+      { id: 'tab1', status: 'OPEN', billRequestedAt: new Date().toISOString(), items: [] },
+      { id: 'tab2', status: 'OPEN', billRequestedAt: null, items: [] },
+      { id: 'tab3', status: 'OPEN', billRequestedAt: null, items: [] },
+      { id: 'tab4', status: 'FINALIZED', billRequestedAt: null, items: [] },
+    ] })
+    : refused())],
+  // routes/businessOSRoutes.js — restaurant.menu.view or .manage
+  [/\/api\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view', 'restaurant.menu.manage')
+    ? ok({ success: true, items: empty ? [] : [{ id: 'p6', name: 'Goat light soup' }, { id: 'p9', name: 'Tilapia' }] })
+    : refused())],
+  // routes/businessOSRoutes.js — hotel.front_desk.manage or hotel.guests.view; the service needs ?date=
+  [/\/api\/business-os\/hotel\/front-desk/, 'frontdesk', (url) => {
+    if (!holds('hotel.front_desk.manage', 'hotel.guests.view')) return refused();
+    if (!/[?&]date=\d{4}-\d{2}-\d{2}(&|$)/.test(url)) return broken();
+    return ok({ success: true, overview: empty
+      ? { arrivals: 0, departures: 0, inHouse: 0, availableRooms: 12, arrivalList: [], departureList: [] }
+      : { arrivals: 5, departures: 3, inHouse: 12, availableRooms: 4, arrivalList: [], departureList: [] } });
+  }],
+  // routes/businessOSRoutes.js — hotel.housekeeping.manage; each state is a list of tasks
+  [/\/api\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage')
+    ? ok({ success: true, board: empty
+      ? { pending: [], inProgress: [], completed: [], inspected: [], failed: [] }
+      : { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [{}, {}], failed: [] } })
+    : refused())],
+  // routes/businessOSRoutes.js — retail.view
+  [/\/api\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view', 'retail.manage')
+    ? ok({ success: true, items: empty ? [] : [
+      { id: 'r1', name: 'Shea butter 250g', sku: 'SB-250', stockQty: 2, lowStockThreshold: 5 },
+      { id: 'r2', name: 'Black soap', sku: 'BS-1', stockQty: 0, lowStockThreshold: 5 },
+    ] })
+    : refused())],
 ];
 
 window.__harnessRequests = [];

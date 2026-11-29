@@ -1,0 +1,177 @@
+/**
+ * "Today": what is happening in this business right now, by its kind.
+ *
+ *   restaurant  the kitchen queue, open tabs, sold-out items
+ *   hotel       arriving, leaving, in house, rooms to clean
+ *   transit     the next departures and how full each is
+ *   retail      items running low
+ *
+ * Each figure is its own request, made only for someone with the right the
+ * server asks for it, and a figure that did not load says so. A person with
+ * none of the rights sees no strip at all.
+ */
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight } from 'lucide-react';
+
+import { restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi, transit as transitApi } from '@/lib/marketplaceApi';
+import {
+  frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
+} from '@/lib/todayFeeds';
+
+const card = {
+  display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, padding: 14, textDecoration: 'none',
+  borderRadius: 'var(--r4)', background: 'var(--surface)', border: '1px solid var(--line)',
+};
+const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
+
+function Tile({ id, to, label, query, read, value, hint, tone }) {
+  const data = query.data ? read(query.data) : null;
+  return (
+    <Link to={to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span style={eyebrow}>{label}</span>
+        <ArrowUpRight size={14} color="var(--text-3)" />
+      </div>
+      {query.isLoading ? (
+        <div className="i-skel" style={{ height: 28, width: 64, marginTop: 2 }} />
+      ) : query.isError || !data ? (
+        <div data-testid={`today-${id}-failed`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>Could not be loaded just now.</div>
+      ) : (
+        <>
+          <div className="i-num" style={{ fontSize: 24, fontWeight: 650, letterSpacing: '-0.02em', color: tone?.(data) || 'var(--text)', lineHeight: 1.1 }}>{value(data)}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.35 }}>{hint(data)}</div>
+        </>
+      )}
+    </Link>
+  );
+}
+
+const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const day = (ms, now) => {
+  const a = new Date(ms); const b = new Date(now);
+  if (a.toDateString() === b.toDateString()) return 'Today';
+  const t = new Date(b); t.setDate(t.getDate() + 1);
+  if (a.toDateString() === t.toDateString()) return 'Tomorrow';
+  return a.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+};
+
+function Departures({ query }) {
+  const now = Date.now();
+  const trips = query.data ? nextDepartures(query.data, now) : [];
+  return (
+    <section data-testid="today-departures" aria-label="Next departures" style={{ ...card, gridColumn: '1 / -1' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={eyebrow}>Next departures</span>
+        <Link to="/transit" style={{ fontSize: 12, color: 'var(--text-3)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>All trips <ArrowUpRight size={13} /></Link>
+      </div>
+      {query.isLoading ? (
+        <div className="i-skel" style={{ height: 64 }} />
+      ) : query.isError || !query.data ? (
+        <div data-testid="today-departures-failed" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>The trips could not be loaded just now.</div>
+      ) : trips.length === 0 ? (
+        <div data-testid="today-departures-none" style={{ fontSize: 13, color: 'var(--text-3)' }}>No trips are scheduled.</div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 14, marginTop: 4 }}>
+          {trips.map((trip) => (
+            <div key={trip.id} data-testid={`departure-${trip.id}`} style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{trip.title}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
+                {trip.boarding ? 'Boarding now' : trip.late ? `Was due ${time(trip.departsAt)}, not boarding yet` : `${day(trip.departsAt, now)} ${time(trip.departsAt)}`}
+              </div>
+              {/* A bar only when the vehicle's capacity is known. */}
+              {trip.fill != null && (
+                <div role="img" aria-label={`${trip.taken} of ${trip.capacity} seats taken`}
+                  style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden', marginTop: 8 }}>
+                  <div style={{ height: '100%', width: `${Math.round(trip.fill * 100)}%`, borderRadius: 3, background: trip.fill >= 1 ? 'var(--go)' : 'var(--accent)' }} />
+                </div>
+              )}
+              <div className="i-num" style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 6 }}>
+                {trip.capacity ? `${trip.taken} of ${trip.capacity} seats taken${trip.fill >= 1 ? ' · full' : ''}` : `${trip.taken} seat${trip.taken === 1 ? '' : 's'} taken`}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * @param {object} props
+ * @param {string} props.type                         RESTAURANT | HOTEL | TRANSIT | RETAIL | …
+ * @param {(keys: string|string[]) => boolean} props.may   whether this person may read a feed
+ */
+export default function TodayStrip({ type, may }) {
+  const feed = (key, fn, enabled) => ({ queryKey: ['home-today', key], queryFn: fn, enabled, refetchInterval: 30_000, retry: 1 });
+
+  const can = {
+    kitchen: type === 'RESTAURANT' && may(['restaurant.kitchen.view', 'restaurant.kitchen.manage']),
+    tabs: (type === 'RESTAURANT' || type === 'HOTEL') && may('restaurant.dinein.manage'),
+    soldOut: type === 'RESTAURANT' && may(['restaurant.menu.view', 'restaurant.menu.manage']),
+    frontDesk: type === 'HOTEL' && may(['hotel.front_desk.manage', 'hotel.guests.view']),
+    housekeeping: type === 'HOTEL' && may('hotel.housekeeping.manage'),
+    trips: type === 'TRANSIT' && may(['transit.trips.view', 'transit.trips.manage']),
+    lowStock: type === 'RETAIL' && may(['retail.view', 'retail.manage']),
+  };
+
+  const kitchen = useQuery(feed('kitchen', () => restaurantOpsApi.kitchenOrders({}), can.kitchen));
+  const tabs = useQuery(feed('tabs', () => marketplaceApi.getOpenTabs(), can.tabs));
+  const soldOut = useQuery(feed('sold-out', () => restaurantOpsApi.get86edItems(), can.soldOut));
+  const frontDesk = useQuery(feed('front-desk', () => hotelOpsApi.getFrontDesk({ date: localDate() }), can.frontDesk));
+  const housekeeping = useQuery(feed('housekeeping', () => hotelOpsApi.getHousekeepingTasks(), can.housekeeping));
+  const trips = useQuery(feed('trips', () => transitApi.list(), can.trips));
+  const lowStock = useQuery(feed('low-stock', () => retailApi.lowStock(), can.lowStock));
+
+  if (!Object.values(can).some(Boolean)) return null;
+  const stop = 'var(--stop)';
+
+  return (
+    <section data-testid="home-today" aria-label="Today"
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 12, marginBottom: 16 }}>
+      {can.kitchen && (
+        <Tile id="kitchen" to="/restaurant-kitchen" label="In the kitchen" query={kitchen} read={kitchenToday}
+          value={(d) => d.cooking}
+          tone={(d) => (d.longestWait != null && d.longestWait >= 20 ? stop : null)}
+          hint={(d) => (d.cooking === 0 ? 'No tickets waiting.' : `ticket${d.cooking === 1 ? '' : 's'} cooking. Longest wait ${d.longestWait} min.`)} />
+      )}
+      {can.tabs && (
+        <Tile id="tabs" to="/dine-in" label="Open tabs" query={tabs} read={tabsToday}
+          value={(d) => d.open}
+          tone={(d) => (d.askedForBill > 0 ? 'var(--hold)' : null)}
+          hint={(d) => (d.open === 0 ? 'No one is being served.'
+            : d.askedForBill > 0 ? `${d.askedForBill} asked for the bill.`
+              : d.awaitingPayment > 0 ? `${d.awaitingPayment} waiting to be paid in the app.` : 'Being served.')} />
+      )}
+      {can.soldOut && (
+        <Tile id="sold-out" to="/restaurant-kitchen" label="Sold out" query={soldOut} read={itemsToday}
+          value={(d) => d.count}
+          hint={(d) => (d.count === 0 ? 'Everything on the menu is available.' : `${d.names.join(', ')}${d.count > d.names.length ? ` and ${d.count - d.names.length} more` : ''}.`)} />
+      )}
+
+      {can.frontDesk && (<>
+        <Tile id="arrivals" to="/hotel-front-desk" label="Arriving today" query={frontDesk} read={frontDeskToday}
+          value={(d) => d.arrivals} hint={(d) => (d.arrivals === 0 ? 'No one is due in.' : 'still to check in.')} />
+        <Tile id="departures" to="/hotel-front-desk" label="Leaving today" query={frontDesk} read={frontDeskToday}
+          value={(d) => d.departures} hint={(d) => (d.departures === 0 ? 'No one is due out.' : 'still to check out.')} />
+        <Tile id="in-house" to="/hotel-front-desk" label="In house" query={frontDesk} read={frontDeskToday}
+          value={(d) => d.inHouse} hint={(d) => `${d.availableRooms} room${d.availableRooms === 1 ? '' : 's'} free.`} />
+      </>)}
+      {can.housekeeping && (
+        <Tile id="housekeeping" to="/hotel-housekeeping" label="Rooms to clean" query={housekeeping} read={housekeepingToday}
+          value={(d) => d.toClean}
+          tone={(d) => (d.failed > 0 ? stop : null)}
+          hint={(d) => (d.failed > 0 ? `${d.failed} failed inspection.` : d.toInspect > 0 ? `${d.toInspect} cleaned, waiting to be inspected.` : d.toClean === 0 ? 'All rooms are done.' : 'in the queue.')} />
+      )}
+
+      {can.trips && <Departures query={trips} />}
+
+      {can.lowStock && (
+        <Tile id="low-stock" to="/retail-inventory" label="Running low" query={lowStock} read={itemsToday}
+          value={(d) => d.count}
+          tone={(d) => (d.count > 0 ? 'var(--hold)' : null)}
+          hint={(d) => (d.count === 0 ? 'Nothing is at or under its reorder level.' : `${d.names.join(', ')}${d.count > d.names.length ? ` and ${d.count - d.names.length} more` : ''}.`)} />
+      )}
+    </section>
+  );
+}

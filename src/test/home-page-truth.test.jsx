@@ -53,21 +53,53 @@ function serve({ rights = null, failing = [] } = {}) {
       : { total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShow: 0 })],
     [/\/business\/checkin\/stats/, 'checkins', () => json(200, owner ? { today: 14, week: 61, month: 212 } : { today: 0, week: 0, month: 0 })],
     [/\/business\/reviews\/stats/, 'reviews', () => json(200, owner ? { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } } : { total: 0, average: 0, distribution: {} })],
+    // ── "today" feeds ──
+    // restaurant.kitchen.view or .manage; with no status, the tickets being cooked
+    [/\/business-os\/restaurant\/kds(\?|$)/, 'kitchen', () => (holds('restaurant.kitchen.view', 'restaurant.kitchen.manage') ? json(200, { success: true, board: { allOrders: [
+      { id: 'k1', ticketNumber: 7, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 24 * 60_000).toISOString(), items: [{ id: 'a', station: 'GRILL', status: 'NEW' }] },
+      { id: 'k2', ticketNumber: 8, status: 'PREPARING', station: 'HOT', sentAt: new Date(Date.now() - 6 * 60_000).toISOString(), items: [{ id: 'b', station: 'BAR', status: 'NEW' }] },
+    ], byStation: {}, totalActive: 2, rushCount: 0 } }) : refused())],
+    // restaurant.dinein.manage; OPEN and FINALIZED tabs
+    [/\/dine-in\/tabs$/, 'tabs', () => (holds('restaurant.dinein.manage') ? json(200, { success: true, tabs: [
+      { id: 't1', status: 'OPEN', billRequestedAt: new Date().toISOString(), items: [] },
+      { id: 't2', status: 'OPEN', billRequestedAt: null, items: [] },
+      { id: 't3', status: 'FINALIZED', billRequestedAt: null, items: [] },
+    ] }) : refused())],
+    // restaurant.menu.view or .manage
+    [/\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view', 'restaurant.menu.manage') ? json(200, { success: true, items: [{ id: 'p6', name: 'Goat light soup' }] }) : refused())],
+    // hotel.front_desk.manage or hotel.guests.view; the service builds a Date from `date`, so without one it fails
+    [/\/business-os\/hotel\/front-desk/, 'frontdesk', (path) => {
+      if (!holds('hotel.front_desk.manage', 'hotel.guests.view')) return refused();
+      if (!/[?&]date=\d{4}-\d{2}-\d{2}(&|$)/.test(path)) return json(500, { success: false, message: 'Invalid Date' });
+      return json(200, { success: true, overview: { date: new Date().toISOString(), arrivals: 5, departures: 3, inHouse: 12, availableRooms: 4, arrivalList: [], departureList: [] } });
+    }],
+    // hotel.housekeeping.manage; each state is a list of tasks
+    [/\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage') ? json(200, { success: true, board: { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [], failed: [] } }) : refused())],
+    // transit.trips.view or .manage, else 404
+    [/\/marketplace\/business\/trips/, 'trips', () => (holds('transit.trips.view', 'transit.trips.manage') ? json(200, { success: true, trips: [
+      { id: 'tr1', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra-Kumasi', departureAt: new Date(Date.now() + 2 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
+      { id: 'tr2', origin: 'Accra', destination: 'Cape Coast', routeName: 'Accra-Cape Coast', departureAt: new Date(Date.now() + 5 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '9', vehicle: null, _count: { bookings: 4, seats: 6 } },
+      { id: 'tr0', origin: 'Accra', destination: 'Tema', routeName: 'Accra-Tema', departureAt: new Date(Date.now() - 26 * 3600_000).toISOString(), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
+    ] }) : json(404, { success: false, message: 'Business profile not found.' }))],
+    // retail.view
+    [/\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view', 'retail.manage') ? json(200, { success: true, items: [
+      { id: 'r1', name: 'Shea butter 250g', stockQty: 2, lowStockThreshold: 5 }, { id: 'r2', name: 'Black soap', stockQty: 0, lowStockThreshold: 5 },
+    ] }) : refused())],
   ];
   vi.stubGlobal('fetch', vi.fn(async (input) => {
     const path = String(typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, '');
     asked.push(path);
     for (const [pattern, feed, answer] of routes) {
       if (!pattern.test(path)) continue;
-      return feed && failing.includes(feed) ? json(500, { success: false, message: 'Internal error' }) : answer();
+      return feed && failing.includes(feed) ? json(500, { success: false, message: 'Internal error' }) : answer(path);
     }
     return json(404, { success: false, message: 'Not found' });
   }));
 }
 
-function open({ as = 'owner' } = {}) {
+function open({ as = 'owner', type = 'RESTAURANT' } = {}) {
   const user = { id: as === 'owner' ? OWNER_ID : 77, role: 'USER' };
-  const auth = { user, bizProfile: BUSINESS, isAdmin: false, isAdminView: false, isOwner: as === 'owner', authed: true, loading: false };
+  const auth = { user, bizProfile: { ...BUSINESS, business_type: type }, isAdmin: false, isAdminView: false, isOwner: as === 'owner', authed: true, loading: false };
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AuthContext.Provider value={auth}>
@@ -222,4 +254,82 @@ describe('someone on the team', () => {
     expect(askedFor('/finance/')).toBe(false);
     expect(screen.queryByTestId('money-hero-earned')).toBeNull();
   });
+});
+
+describe('today, by the kind of business', () => {
+  it('a restaurant sees its kitchen queue, its open tabs and what is sold out', async () => {
+    serve();
+    open();
+    const kitchen = await screen.findByTestId('today-kitchen');
+    await waitFor(() => expect(kitchen.textContent).toContain('Longest wait 24 min'));
+    expect(kitchen.textContent).toMatch(/In the kitchen\s*2/);
+    expect(kitchen).toHaveAttribute('href', '/restaurant-kitchen');
+
+    const tabs = screen.getByTestId('today-tabs');
+    await waitFor(() => expect(tabs.textContent).toMatch(/Open tabs\s*3/));
+    expect(tabs.textContent).toContain('1 asked for the bill.');
+    expect(tabs).toHaveAttribute('href', '/dine-in');
+
+    await waitFor(() => expect(screen.getByTestId('today-sold-out').textContent).toContain('Goat light soup.'));
+  });
+
+  it('a hotel sees who is arriving, leaving and in house, and the rooms to clean', async () => {
+    serve();
+    open({ type: 'HOTEL' });
+    await waitFor(() => expect(screen.getByTestId('today-arrivals').textContent).toMatch(/Arriving today\s*5/));
+    expect(screen.getByTestId('today-departures').textContent).toMatch(/Leaving today\s*3/);
+    expect(screen.getByTestId('today-in-house').textContent).toMatch(/In house\s*12/);
+    expect(screen.getByTestId('today-in-house').textContent).toContain('4 rooms free.');
+    // 2 waiting and 1 being cleaned; 1 cleaned and waiting to be inspected.
+    await waitFor(() => expect(screen.getByTestId('today-housekeeping').textContent).toMatch(/Rooms to clean\s*3/));
+    expect(screen.getByTestId('today-housekeeping').textContent).toContain('1 cleaned, waiting to be inspected.');
+    // The front desk is asked for a day, which the server needs.
+    expect(asked.some((p) => /\/hotel\/front-desk\?date=\d{4}-\d{2}-\d{2}$/.test(p))).toBe(true);
+  });
+
+  it('a transit business sees its next departures and how full each is, and no revenue guessed from fares', async () => {
+    serve();
+    open({ type: 'TRANSIT' });
+    const first = await screen.findByTestId('departure-tr1');
+    expect(first.textContent).toContain('Accra → Kumasi');
+    expect(first.textContent).toContain('31 of 45 seats taken');
+    expect(within(first).getByRole('img', { name: '31 of 45 seats taken' })).toBeInTheDocument();
+    // No vehicle, so no capacity: the count is shown and no bar is drawn from a guess.
+    const second = screen.getByTestId('departure-tr2');
+    expect(second.textContent).toContain('6 seats taken');
+    expect(within(second).queryByRole('img')).toBeNull();
+    // A trip that has run is not a next departure.
+    expect(screen.queryByTestId('departure-tr0')).toBeNull();
+    expect(screen.queryByText('Transit Revenue')).toBeNull();
+    // The trips are asked for once, for the figures and the departures together.
+    expect(asked.filter((p) => p.includes('/marketplace/business/trips'))).toHaveLength(1);
+  });
+
+  it('a shop sees what is running low', async () => {
+    serve();
+    open({ type: 'RETAIL' });
+    const low = await screen.findByTestId('today-low-stock');
+    await waitFor(() => expect(low.textContent).toMatch(/Running low\s*2/));
+    expect(low.textContent).toContain('Shea butter 250g, Black soap.');
+    expect(low).toHaveAttribute('href', '/retail-inventory');
+  });
+
+  it('shows staff only the feeds they may read, and asks for no other', async () => {
+    serve({ rights: ['restaurant.kitchen.view'] });
+    open({ as: 'staff' });
+    expect(await screen.findByTestId('today-kitchen')).toBeInTheDocument();
+    expect(screen.queryByTestId('today-tabs')).toBeNull();
+    expect(screen.queryByTestId('today-sold-out')).toBeNull();
+    expect(askedFor('/dine-in/tabs')).toBe(false);
+    expect(askedFor('/86ed-items')).toBe(false);
+  });
+
+  it('says a feed could not be loaded, and does not show 0 in its place', async () => {
+    serve({ failing: ['kitchen'] });
+    open();
+    expect(await screen.findByTestId('today-kitchen-failed', {}, { timeout: 6000 })).toBeInTheDocument();
+    expect(screen.getByTestId('today-kitchen').textContent).not.toMatch(/No tickets waiting/);
+    // The others are unaffected.
+    await waitFor(() => expect(screen.getByTestId('today-tabs').textContent).toMatch(/Open tabs\s*3/));
+  }, 10_000);
 });

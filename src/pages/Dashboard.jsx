@@ -30,6 +30,7 @@ import { usePermission } from '@/hooks/usePermission';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
+import TodayStrip from '@/components/home/TodayStrip';
 
 // ── Revenue computation (unchanged) ──────────────────────────────────────────
 function computeDailyRevenue(orders, days = 30) {
@@ -266,7 +267,8 @@ export default function Dashboard() {
     enabled: ownerCounts && takesBookings && typeConfig.navItems.includes('reservations'),
   });
   const { data: transitData, isError: transitFailed } = useQuery({
-    queryKey: ['transit-trips-dashboard'], queryFn: () => transitApi.list(),
+    // The same key as the "today" strip's departures, so the trips are asked for once.
+    queryKey: ['home-today', 'trips'], queryFn: () => transitApi.list(),
     enabled: canSeeTrips && typeConfig.type === 'TRANSIT',
   });
   const { data: checkInStatsData } = useQuery({
@@ -399,6 +401,10 @@ export default function Dashboard() {
         {canSeeAlerts && <div style={{ flex: '1 1 280px', minWidth: 0 }}><AtRiskWidget /></div>}
       </div>
 
+      {/* Today, by the kind of business. Not in admin view: several of its
+          feeds are found from the business's own people. */}
+      {!isAdminView && <TodayStrip type={typeConfig.type} may={may} />}
+
       {/* Jump to */}
       {!isAdminView && tiles.length > 0 && (
         <div style={{ marginBottom: 16 }}><ActionTiles tiles={tiles} /></div>
@@ -425,7 +431,7 @@ export default function Dashboard() {
           <KpiCard label="Active Trips" value={fmt(trips.filter(t => ['SCHEDULED','BOARDING'].includes(t.status)).length, 0)} deltaLabel="Scheduled + boarding" icon={Bus} />
           <KpiCard label="Seats Sold" value={fmt(trips.reduce((s, t) => s + (t._count?.seats || 0), 0), 0)} deltaLabel="All trips" icon={Users} />
           {ownerCounts && checkInStatsData && <KpiCard label="Check-Ins Today" value={fmt(checkInStats.todayCount || 0, 0)} deltaLabel="Passengers" icon={QrCode} />}
-          {canSeeMoney && <KpiCard label="Transit Revenue" value={fmtUSDC(trips.reduce((s, t) => s + (t._count?.seats || 0) * (Number(t.fareUsdc) || 0), 0))} deltaLabel="From bookings" icon={DollarSign} />}
+          {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts). */}
         </div>
       )}
       {takesBookings && isAdminView && (<div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Reservation and check-in KPIs" /></div>)}
