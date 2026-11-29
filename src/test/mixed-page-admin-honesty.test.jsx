@@ -252,7 +252,10 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     if (page.noFakeEmpty) {
       expect(screen.queryByText(page.noFakeEmpty)).toBeNull();
     }
-  });
+  // Each case imports a whole page for the first time. With the full suite
+  // running beside it, the first import alone can take longer than the
+  // default 5 seconds, and the case failed on the clock, not on the page.
+  }, 20_000);
 
   it('OrderDetail renders an explicit refusal instead of "Order Not Found" in admin view', async () => {
     const { default: OrderDetail } = await import('@/pages/OrderDetail');
