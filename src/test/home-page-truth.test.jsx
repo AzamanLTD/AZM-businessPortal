@@ -116,6 +116,15 @@ describe('the owner', () => {
     expect(rating.textContent).toContain('58 reviews');
   });
 
+  it('is led to the counter, not to a till the server cannot complete a sale on', async () => {
+    serve();
+    open();
+    const hero = await screen.findByTestId('money-hero');
+    await waitFor(() => expect(within(hero).getByRole('link', { name: /Open the counter/ })).toHaveAttribute('href', '/dine-in'));
+    expect(document.querySelector('a[href="/pos"]')).toBeNull();
+    expect(screen.queryByText('Take a payment')).toBeNull();
+  });
+
   it('is sent from each alert to a page this portal has', async () => {
     serve();
     open();

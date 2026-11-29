@@ -8,7 +8,7 @@
 import { Link } from 'react-router-dom';
 import {
   Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
-  Store, Package, CalendarPlus, UserPlus, Megaphone, Receipt, ArrowUpRight,
+  Package, CalendarPlus, UserPlus, Megaphone, Receipt, ArrowUpRight,
 } from 'lucide-react';
 
 /** Every tile the home page can offer. `perm` is any-of; `ownerOnly` needs the owner. */
@@ -19,7 +19,9 @@ export const HOME_TILES = {
     { to: '/checkin', label: 'Board passengers', desc: 'Scan a ticket or find a passenger', icon: QrCode, perm: ['transit.manifests.manage', 'reservations.manage'] },
   ],
   RESTAURANT: [
-    { to: '/dine-in', label: 'Tables and tabs', desc: 'Open tabs and who asked for the bill', icon: ConciergeBell, perm: ['restaurant.tables.manage', 'orders.manage'] },
+    // The counter's own right: the page is gated on it, so a tile shown for
+    // any other right would lead to a page that person cannot open.
+    { to: '/dine-in', label: 'Counter', desc: 'Take orders, send them to the kitchen, take payment', icon: ConciergeBell, perm: ['restaurant.dinein.manage'] },
     { to: '/restaurant-kitchen', label: 'Kitchen', desc: 'Tickets waiting to be cooked', icon: ChefHat, perm: ['restaurant.kitchen.view', 'restaurant.kitchen.manage'] },
     { to: '/restaurant-tables', label: 'Floor plan', desc: 'Which tables are free', icon: Utensils, perm: ['restaurant.tables.manage'] },
   ],
@@ -28,8 +30,11 @@ export const HOME_TILES = {
     { to: '/hotel-housekeeping', label: 'Housekeeping', desc: 'Rooms to clean and inspect', icon: Sparkles, perm: ['hotel.housekeeping.manage', 'hotel.housekeeping.inspect'] },
     { to: '/guests', label: 'Guests', desc: 'Stay history and preferences', icon: Users, perm: ['hotel.guests.view'] },
   ],
+  // The till (/pos) is left out on purpose. The server refuses every new
+  // point-of-sale order today (POS_SETTLEMENT_NOT_ENABLED), so a tile saying
+  // "Take a payment" led to a sale that could not be completed. It comes
+  // back when the server can record a till sale.
   ALL: [
-    { to: '/pos', label: 'Take a payment', desc: 'Ring up a sale at the counter', icon: Store, perm: ['orders.manage'] },
     { to: '/products?new=true', label: 'Add a product', desc: 'Name, price and photo', icon: Package, perm: ['restaurant.menu.manage', 'retail.manage'] },
     { to: '/reservations?new=true', label: 'New reservation', desc: 'Book a guest in', icon: CalendarPlus, perm: ['reservations.manage'] },
     { to: '/invoices', label: 'Send an invoice', desc: 'Bill a customer and get paid', icon: Receipt, ownerOnly: true },

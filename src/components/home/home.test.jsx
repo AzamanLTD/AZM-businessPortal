@@ -120,8 +120,19 @@ describe('the tiles', () => {
   it('gives the owner their business type first, then the general ones', () => {
     const tiles = tilesFor('RESTAURANT', none, true).map((t) => t.to);
     expect(tiles.slice(0, 3)).toEqual(['/dine-in', '/restaurant-kitchen', '/restaurant-tables']);
-    expect(tiles).toContain('/pos');
     expect(tiles).toHaveLength(6);
+  });
+
+  it('does not offer the till, which the server cannot complete a sale on', () => {
+    for (const type of Object.keys(HOME_TILES)) {
+      expect(tilesFor(type, () => true, true, undefined, 50).map((t) => t.to)).not.toContain('/pos');
+    }
+  });
+
+  it('offers the counter for its own right, the one its page is gated on', () => {
+    expect(tilesFor('RESTAURANT', only('restaurant.dinein.manage'), false).map((t) => t.to)).toEqual(['/dine-in']);
+    // Managing orders does not open the counter page, so it does not show the tile.
+    expect(tilesFor('RESTAURANT', only('orders.manage'), false).map((t) => t.to)).not.toContain('/dine-in');
   });
 
   it('gives staff only what they may open', () => {

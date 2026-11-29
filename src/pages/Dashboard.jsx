@@ -323,7 +323,11 @@ export default function Dashboard() {
   // ── Jump to: this person's places, by business type and by right ───────
   const tiles = tilesFor(typeConfig.type, hasPermission, isTheOwner);
   const heroActions = [
-    (isOwner || hasPermission('orders.manage')) && { to: '/pos', label: 'Take a payment' },
+    // Not the till: the server refuses every new till sale today, so the
+    // card does not lead with a payment that cannot be taken. Where there
+    // is a counter (table tabs, closed with cash or paid in the app), that
+    // is the first thing to do.
+    ['RESTAURANT', 'HOTEL'].includes(typeConfig.type) && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(['orders.view', 'orders.manage'])) && { to: '/orders', label: 'Orders' },
