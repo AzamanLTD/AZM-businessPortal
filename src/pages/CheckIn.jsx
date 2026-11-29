@@ -9,6 +9,8 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { checkIn as checkInApi } from '@/lib/marketplaceApi';
+import { useAuth } from '@/lib/AuthContext';
+import { usePermission } from '@/hooks/usePermission';
 import { KpiCard, KpiCardStat, KpiCardRow } from '@/components/StatPanels';
 import { Button, Tag, Input, Dialog, Skel } from '@/components/instrument';
 import { fmt, formatDateTime, relativeTime, cn } from '@/lib/utils';
@@ -50,10 +52,18 @@ export default function CheckIn() {
   const [idCheck, setIdCheck] = useState(null);
   const [idMatched, setIdMatched] = useState(false);
 
-  const { data: statsData, isLoading: statsLoading } = useQuery({
+  // The check-in counts answer the owner only: the server finds the business
+  // by who owns it and sends anyone else zeros, which would tell front-desk
+  // staff nobody has checked in. Asked for and shown for the owner; open to
+  // staff once the server answers them by right.
+  const { isAdminView } = useAuth() || {};
+  const { isOwner } = usePermission();
+  const showCounts = isOwner && !isAdminView;
+  const { data: statsData, isError: statsFailed } = useQuery({
     queryKey: ['checkin-stats'],
     queryFn: () => checkInApi.todayStats(),
     refetchInterval: 30_000,
+    enabled: showCounts,
   });
   const stats = statsData?.stats || {};
 
@@ -148,21 +158,27 @@ export default function CheckIn() {
         <p className="text-sm text-[var(--text-3)] mt-1">Verify customer QR codes or search by AZM-ID to check in reservations.</p>
       </div>
 
-      {/* Today's stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard title="Checked In Today" icon={UserCheck} iconColor="var(--accent)">
-          <KpiCardStat value={fmt(stats.todayCount || 0, 0)} label="Guests" color="var(--accent)" />
-        </KpiCard>
-        <KpiCard title="Pending" icon={Clock} iconColor="var(--hold)">
-          <KpiCardStat value={fmt(stats.pending || 0, 0)} label="Awaiting check-in" color="var(--hold)" />
-        </KpiCard>
-        <KpiCard title="No-Shows" icon={AlertCircle} iconColor="var(--stop)">
-          <KpiCardStat value={fmt(stats.noShows || 0, 0)} label="Today" color="var(--stop)" />
-        </KpiCard>
-        <KpiCard title="Total Guests" icon={Users} iconColor="var(--info)">
-          <KpiCardStat value={fmt(stats.totalGuests || 0, 0)} label="All time" color="var(--info)" />
-        </KpiCard>
-      </div>
+      {/* Guests checked in: the three figures the server has (today, and
+          the last 7 and 30 days). The cards for "pending", "no-shows" and
+          "all time" read fields no answer carries and always showed 0. */}
+      {showCounts && statsFailed && (
+        <div data-testid="checkin-counts-failed" role="status" className="text-xs text-[var(--text-3)]">
+          The check-in counts could not be loaded just now.
+        </div>
+      )}
+      {showCounts && !statsFailed && statsData && (
+        <div data-testid="checkin-counts" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <KpiCard title="Checked In Today" icon={UserCheck} iconColor="var(--accent)">
+            <KpiCardStat value={fmt(stats.todayCount || 0, 0)} label="Guests" color="var(--accent)" />
+          </KpiCard>
+          <KpiCard title="Last 7 Days" icon={Clock} iconColor="var(--info)">
+            <KpiCardStat value={fmt(stats.weekCount || 0, 0)} label="Guests" color="var(--info)" />
+          </KpiCard>
+          <KpiCard title="Last 30 Days" icon={Users} iconColor="var(--info)">
+            <KpiCardStat value={fmt(stats.monthCount || 0, 0)} label="Guests" color="var(--info)" />
+          </KpiCard>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Check-in panel */}

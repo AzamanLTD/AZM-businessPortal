@@ -92,3 +92,55 @@ describe('check-in search', () => {
     expect(screen.getByText("Scan the guest's QR in their app to check in.")).toBeTruthy();
   });
 });
+
+// ───────────────────────────────────────────────────────
+// The counts at the top. GET /api/business/checkin/stats answers
+// { today, week, month } (the client hands it on as stats.todayCount,
+// weekCount, monthCount). The page drew "Pending", "No-Shows" and "Total
+// Guests" from fields no answer carries, so three of its four cards were
+// always 0. The route finds the business by who owns it and sends anyone
+// else zeros, so the counts are asked for and shown for the owner only.
+// ───────────────────────────────────────────────────────
+describe('check-in counts', () => {
+  const as = async (auth) => {
+    const { AuthContext } = await import('@/lib/AuthContext');
+    const { checkIn } = await import('@/lib/marketplaceApi');
+    checkIn.todayStats.mockClear();
+    checkIn.todayStats.mockResolvedValue({ stats: { todayCount: 14, weekCount: 61, monthCount: 212 } });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client: qc },
+      createElement(AuthContext.Provider, { value: auth }, createElement(CheckIn))));
+    return checkIn;
+  };
+  const business = { id: 'biz-1', userId: 20 };
+
+  it('shows the owner today, the last 7 days and the last 30, and no card it has no figure for', async () => {
+    await as({ user: { id: 20 }, bizProfile: business, isAdmin: false, isAdminView: false });
+    const counts = await screen.findByTestId('checkin-counts');
+    expect(counts.textContent).toContain('14');
+    expect(counts.textContent).toContain('61');
+    expect(counts.textContent).toContain('212');
+    expect(screen.queryByText('No-Shows')).toBeNull();
+    expect(screen.queryByText('Total Guests')).toBeNull();
+    expect(screen.queryByText('Awaiting check-in')).toBeNull();
+  });
+
+  it('does not ask for them, or show zeros, for front-desk staff', async () => {
+    const checkIn = await as({ user: { id: 77 }, bizProfile: business, isAdmin: false, isAdminView: false });
+    await waitFor(() => expect(checkIn.recentCheckIns).toHaveBeenCalled());
+    expect(checkIn.todayStats).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('checkin-counts')).toBeNull();
+    expect(screen.queryByText('Checked In Today')).toBeNull();
+  });
+
+  it('says so when they fail, instead of showing zeros', async () => {
+    const { AuthContext } = await import('@/lib/AuthContext');
+    const { checkIn } = await import('@/lib/marketplaceApi');
+    checkIn.todayStats.mockRejectedValue(Object.assign(new Error('down'), { statusCode: 500 }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client: qc },
+      createElement(AuthContext.Provider, { value: { user: { id: 20 }, bizProfile: business, isAdmin: false, isAdminView: false } }, createElement(CheckIn))));
+    expect(await screen.findByTestId('checkin-counts-failed')).toBeTruthy();
+    expect(screen.queryByTestId('checkin-counts')).toBeNull();
+  });
+});
