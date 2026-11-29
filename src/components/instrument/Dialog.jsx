@@ -12,7 +12,9 @@ export function Dialog({ open, onClose, children, title, width = 440 }) {
             style={{
               position: 'fixed', top: '50%', left: '50%',
               translate: '-50% -50%', zIndex: 81,
-              width: Math.min(width, '92vw'),
+              // Math.min(440, '92vw') is NaN, which left every dialog without
+              // a width: on a phone it ran to the edges of the glass.
+              width: `min(${Number(width) || 440}px, 92vw)`,
               background: 'var(--surface-raise)',
               borderRadius: 'var(--r4)', border: '1px solid var(--line-firm)',
               boxShadow: 'var(--d3)', overflow: 'hidden',
