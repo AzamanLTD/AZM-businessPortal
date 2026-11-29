@@ -24,7 +24,7 @@ import { fmtUSDC, fmt, fmtCompact, ORDER_STATUS_META, KYB_STATUS_META } from '@/
 import { getTypeConfig } from '@/lib/businessTypes';
 
 // Instrument components
-import { Card, CardHead, CardBody, Tag, Button, Skel, Empty, Metric, Spark } from '@/components/instrument';
+import { Card, CardHead, CardBody, Tag, Button, Skel, Empty, Metric, Spark, PageHead, StatCard } from '@/components/instrument';
 import { ContainerV, ItemV } from '@/lib/motion';
 import { usePermission } from '@/hooks/usePermission';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
@@ -176,43 +176,21 @@ function FeedFailed({ what }) {
 }
 
 function PageHeader({ title, subtitle, actions }) {
-  return (
-    <header style={{ marginBottom: 16 }}>
-      <div style={{ height: 2, width: 40, borderRadius: 2, background: 'var(--accent)', marginBottom: 12 }} />
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
-        <div style={{ minWidth: 0 }}>
-          <h1 style={{ fontSize: 19, fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.022em', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</h1>
-          {subtitle && <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-3)' }}>{subtitle}</p>}
-        </div>
-        {actions && <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8 }}>{actions}</div>}
-      </div>
-    </header>
-  );
+  return <PageHead title={title} lede={subtitle} actions={actions} />;
 }
 
-// ── Instrument KPI card wrapper (maps old KpiCard API to Instrument) ─────────
-function KpiCard({ label, value, delta, deltaLabel, deltaTone, icon: KpiIcon, loading }) {
-  if (loading) return <Metric label={label} value={0} loading />;
-  const numVal = typeof value === 'string' ? value : Number(value) || 0;
-  const deltaNum = delta != null && typeof delta === 'number' ? delta : null;
-  const deltaStr = deltaLabel || (deltaNum != null ? `${Math.abs(deltaNum)}%` : null);
-
+// The home page's stat tiles, drawn as the kit's tile. `deltaLabel` is the
+// line under the figure; a figure marked 'down' is one to look at.
+function KpiCard({ label, value, deltaLabel, deltaTone, icon, loading }) {
   return (
-    <Card style={{ padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 8 }}>
-        {KpiIcon && <KpiIcon size={11} strokeWidth={1.75} color="var(--text-3)" />}
-        <span className="i-eyebrow">{label}</span>
-      </div>
-      <div className="i-num i-num--metric">{numVal}</div>
-      {deltaStr && (
-        <div style={{
-          marginTop: 8, fontSize: 11,
-          color: deltaTone === 'down' ? 'var(--stop)' : deltaTone === 'up' ? 'var(--go)' : 'var(--text-3)',
-        }}>
-          {deltaStr}
-        </div>
-      )}
-    </Card>
+    <StatCard
+      label={label}
+      value={value}
+      hint={deltaLabel}
+      tone={deltaTone === 'down' ? 'hold' : 'neutral'}
+      icon={icon}
+      loading={loading}
+    />
   );
 }
 

@@ -1,8 +1,12 @@
 import clsx from 'clsx';
 
-export function Card({ raised, flush, className, children, ...props }) {
+/**
+ * A card. It answers the mouse with a soft light in the look's colour, drawn
+ * beneath its content (pass `glow={false}` for one that should stay still).
+ */
+export function Card({ raised, flush, glow = true, className, children, ...props }) {
   return (
-    <div className={clsx('i-card', raised && 'i-card--raised', flush && 'i-card--flush', className)} {...props}>
+    <div className={clsx('i-card', raised && 'i-card--raised', flush && 'i-card--flush', className)} data-glow={glow || undefined} {...props}>
       {children}
     </div>
   );

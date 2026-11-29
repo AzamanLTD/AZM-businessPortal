@@ -20,7 +20,7 @@ import { marketplaceApi, restaurantOpsApi, bookingOpsApi } from '../lib/marketpl
 import { products as productsApi, locations as locationsApi } from '../lib/api';
 import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
-import { Button } from '@/components/instrument';
+import { Button, PageHead } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import {
   byBillRequest, estimateTax, guestsFrom, kitchenTicket, openTabsFrom, priceFor, tabCurrency, tabFrom, tabSubtotal,
@@ -256,15 +256,12 @@ export default function DineInV2() {
       : null;
 
   return (
-    <div data-testid="counter" style={{ maxWidth: 1320, margin: '0 auto', padding: '20px 20px 48px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ height: 2, width: 40, borderRadius: 2, background: 'var(--accent)', marginBottom: 12 }} />
-          <h1 style={{ fontSize: 19, fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.022em', margin: 0 }}>Counter</h1>
-          <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-3)' }}>Table tabs: take the order, send it to the kitchen, take payment.</p>
-        </div>
-        <Button variant="primary" size="sm" icon={Plus} onClick={() => { setOpenTabError(null); setIsNewTabOpen(true); }} data-testid="open-tab">Open a tab</Button>
-      </header>
+    <div data-testid="counter" style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <PageHead
+        title="Counter"
+        lede="Table tabs: take the order, send it to the kitchen, take payment."
+        actions={<Button variant="primary" size="sm" icon={Plus} onClick={() => { setOpenTabError(null); setIsNewTabOpen(true); }} data-testid="open-tab">Open a tab</Button>}
+      />
 
       <section aria-label="Order line">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 10 }}>

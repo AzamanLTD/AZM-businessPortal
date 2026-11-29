@@ -154,6 +154,8 @@ export function homeStandIn(q) {
   ];
   return {
     user, bizProfile, isOwner, isAdmin, rights, failing,
+    // What the other stand-ins need to answer as the same business, to the same person.
+    who: { isOwner, isAdmin, holds, empty, type, bizProfile, user, OWNER_ID },
     routes: routes.map(([pattern, feed, answer]) => ({ verb: 'GET', pattern, feed, full: true, answer: (match, body, url) => answer(url) })),
   };
 }

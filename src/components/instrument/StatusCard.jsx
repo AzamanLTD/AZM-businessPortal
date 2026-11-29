@@ -6,6 +6,6 @@ import { StatCard } from './StatCard';
 
 const TONE = { active: 'go', success: 'go', warning: 'hold', danger: 'stop', info: 'neutral', neutral: 'neutral' };
 
-export function StatusCard({ icon, label, value, status = 'neutral', loading }) {
-  return <StatCard icon={icon} label={label} value={value} tone={TONE[status] || 'neutral'} loading={loading} />;
+export function StatusCard({ icon, label, value, status = 'neutral', loading, failed, hint }) {
+  return <StatCard icon={icon} label={label} value={value} tone={TONE[status] || 'neutral'} loading={loading} failed={failed} hint={hint} />;
 }

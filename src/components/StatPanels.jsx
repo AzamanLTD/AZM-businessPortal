@@ -4,23 +4,24 @@
 // them, so the page crashed on load (Reservations defines its own copies).
 import { Card } from '@/components/instrument';
 
-export function KpiCard({ title, icon: Icon, iconColor, children }) {
+export function KpiCard({ title, icon: Icon, children }) {
   return (
-    <Card className="p-4">
-      <div className="flex items-center gap-2 mb-2">
-        {Icon && <Icon className="w-4 h-4" style={{ color: iconColor }} />}
-        <span className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wide">{title}</span>
+    <div className="i-stat" data-glow>
+      <div className="i-stat__top">
+        <span className="i-stat__label">{title}</span>
+        {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={2} /></span>}
       </div>
       <div className="space-y-1">{children}</div>
-    </Card>
+    </div>
   );
 }
 
-export function KpiCardStat({ value, label, color }) {
+/** A figure in a panel. Its colour is the panel's business: status tones only. */
+export function KpiCardStat({ value, label }) {
   return (
     <div>
-      <span className="text-2xl font-bold text-[var(--text)]" style={color ? { color } : undefined}>{value}</span>
-      {label && <p className="text-xs text-[var(--text-3)]">{label}</p>}
+      <span className="i-stat__value">{value}</span>
+      {label && <p className="i-stat__hint">{label}</p>}
     </div>
   );
 }

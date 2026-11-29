@@ -27,7 +27,8 @@ export default {
         'line-contrast':'var(--line-hard)',
         accent:        'var(--accent)',
         'accent-text': 'var(--accent-text)',
-        tint:          'var(--accent)',
+        // the look's colour as text, an icon or a line: the readable one
+        tint:          'var(--accent-ink)',
         ok:'var(--go)',   'ok-bg':'var(--go-bg)',
         warn:'var(--hold)','warn-bg':'var(--hold-bg)',
         bad:'var(--stop)', 'bad-bg':'var(--stop-bg)',

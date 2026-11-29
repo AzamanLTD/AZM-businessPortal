@@ -1,0 +1,174 @@
+/* ============================================================================
+   THE PAGE KIT — what every page is built from, inside a sheet on the desk:
+   the page head, cards, stat tiles, tabs, tables, and the empty and failed
+   states. Colours come from the look (src/lib/look); status colours never do.
+
+   One rule from the desk holds here too: nothing a page is drawn in may be
+   transformed, filtered or contained, and no card creates a stacking
+   context, or a page's own fixed dialogs would be framed or buried by it.
+   ============================================================================ */
+
+/* Names pages use for tokens that have others. Each was used and never
+   defined, so whatever it coloured fell back to nothing. */
+:root {
+  --info: var(--cool);   --info-bg: var(--cool-bg);   --info-edge: var(--cool-edge);
+  --danger: var(--stop); --danger-bg: var(--stop-bg);
+  --success: var(--go);  --warning: var(--hold);
+  --card: var(--surface); --f-card: var(--surface);
+}
+
+/* ── The page head ───────────────────────────────────────────────────────── */
+.i-page-head {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 14px 20px; margin: 2px 0 22px;
+}
+.i-page-head__text { min-width: 0; flex: 1 1 320px; }
+/* A short length of the page's own woven band: the same pattern as its tab
+   and its spine, so the page and its place on the desk read as one. */
+.i-page-head__thread {
+  display: block; width: 44px; height: 4px; margin-bottom: 12px; border-radius: 2px;
+  background: var(--accent);
+}
+.i-page-head__thread .az-weave { width: 100%; height: 100%; border-radius: inherit; }
+.i-page-head__title {
+  margin: 0; font: 660 26px/1.15 var(--font); letter-spacing: -0.026em; color: var(--text);
+  text-wrap: balance;
+}
+.i-page-head__lede {
+  margin: 6px 0 0; max-width: 68ch;
+  font: 400 13.5px/1.5 var(--font); color: var(--text-2);
+}
+.i-page-head__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.i-page-head__below { flex: 1 0 100%; min-width: 0; }
+@media (max-width: 640px) {
+  .i-page-head__title { font-size: 22px; }
+  .i-page-head { margin-bottom: 16px; }
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+.i-card {
+  border-radius: var(--r4);
+  transition: border-color var(--t-hover) var(--e-io), box-shadow 0.25s var(--e-out);
+}
+.i-card__head {
+  height: auto; min-height: 46px; padding: 10px 14px;
+  font: 620 13px/1.3 var(--font); color: var(--text);
+}
+.i-card__body { padding: 14px; }
+/* Light under the mouse, painted beneath the card's content (a layer over it
+   would tint the words; a layer under it would need a stacking context). */
+.i-card[data-glow]::after { content: none; }
+.i-card[data-glow][data-glow-on] {
+  background-image: radial-gradient(280px circle at var(--gx) var(--gy),
+    color-mix(in oklab, var(--accent) 7%, transparent), transparent 70%);
+}
+.dark .i-card[data-glow][data-glow-on] {
+  background-image: radial-gradient(280px circle at var(--gx) var(--gy),
+    color-mix(in oklab, var(--accent) 11%, transparent), transparent 70%);
+}
+.i-card[data-glow]:hover { border-color: var(--line-firm); }
+/* A card that is a link or a button lifts to meet the press. */
+a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration: none; color: inherit; }
+a.i-card:hover, button.i-card:hover, .i-card[data-press]:hover { box-shadow: var(--d2); border-color: var(--accent-edge); }
+
+/* ── Stat tiles ──────────────────────────────────────────────────────────── */
+.i-stat {
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 16px; border-radius: var(--r4);
+  border: 1px solid var(--line); background-color: var(--surface); box-shadow: var(--d1);
+  transition: border-color var(--t-hover) var(--e-io);
+}
+.i-stat[data-glow]::after { content: none; }
+.i-stat[data-glow][data-glow-on] {
+  background-image: radial-gradient(240px circle at var(--gx) var(--gy),
+    color-mix(in oklab, var(--accent) 8%, transparent), transparent 70%);
+}
+.i-stat:hover { border-color: var(--line-firm); }
+.i-stat__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.i-stat__label {
+  min-width: 0; font: 620 11px/1.3 var(--font); letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--text-3);
+}
+.i-stat__icon {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center; margin: -4px -4px 0 0;
+  border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink);
+  transition: transform 0.35s var(--e-out);
+}
+.i-stat:hover .i-stat__icon { transform: rotate(-6deg) scale(1.06); }
+.i-stat__value {
+  font: 640 26px/1.1 var(--mono); letter-spacing: -0.03em; color: var(--text);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.i-stat__value[data-tone='go'] { color: var(--go); }
+.i-stat__value[data-tone='hold'] { color: var(--hold); }
+.i-stat__value[data-tone='stop'] { color: var(--stop); }
+.i-stat__hint { font: 400 12px/1.4 var(--font); color: var(--text-3); }
+.i-stat__delta {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 8px; border-radius: 11px;
+  font: 620 11.5px/1 var(--font);
+}
+.i-stat__delta[data-way='up'] { background: var(--go-bg); color: var(--go); }
+.i-stat__delta[data-way='down'] { background: var(--stop-bg); color: var(--stop); }
+.i-stat__delta[data-way='flat'] { background: var(--surface-sunk); color: var(--text-3); }
+/* A figure that did not load says so, quietly, and is never a 0. */
+.i-stat__failed { font: 500 12.5px/1.4 var(--font); color: var(--text-3); padding: 6px 0 2px; }
+.i-stat-row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+
+/* ── Empty and failed ────────────────────────────────────────────────────── */
+.i-empty { color: var(--text-2); }
+.i-empty__icon, .i-failed__icon {
+  width: 52px; height: 52px; display: grid; place-items: center; margin-bottom: 6px;
+  border-radius: 18px; background: var(--accent-soft); color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-edge);
+}
+.i-failed {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 36px 20px; text-align: center;
+}
+.i-failed__icon { background: var(--surface-sunk); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line); }
+.i-failed__title { font: 620 14px/1.4 var(--font); color: var(--text); }
+.i-failed__body { max-width: 360px; font: 400 12.5px/1.5 var(--font); color: var(--text-3); }
+/* The short form, inside a card or a tile. */
+.i-failed--inline {
+  flex-direction: row; justify-content: flex-start; gap: 8px; padding: 10px 12px; text-align: left;
+  border-radius: var(--r3); background: var(--surface-sunk); font: 500 12.5px/1.4 var(--font); color: var(--text-2);
+}
+
+/* ── Tabs: a track with the chosen tab lifted out of it ─────────────────── */
+.i-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; max-width: 100%;
+  border-radius: calc(var(--r3) + 3px); background: var(--surface-sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.i-tabs__tab {
+  position: relative; height: 32px; padding: 0 14px; border: 0; border-radius: var(--r3);
+  background: transparent; color: var(--text-2); font: 560 12.5px/1 var(--font); white-space: nowrap;
+  cursor: pointer; transition: color var(--t-hover) var(--e-io);
+}
+.i-tabs__tab:hover { color: var(--text); }
+.i-tabs__tab[data-on] { color: var(--text); }
+.i-tabs__lift {
+  position: absolute; inset: 0; z-index: 0; border-radius: inherit;
+  background: var(--surface); box-shadow: var(--d1), inset 0 -2px 0 var(--accent);
+}
+.i-tabs__words { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
+.i-tabs__count {
+  min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center;
+  border-radius: 9px; background: var(--accent-soft); color: var(--accent-ink); font: 620 10.5px/1 var(--mono);
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────────── */
+.i-table thead th { background: var(--surface-sunk); border-bottom-color: var(--line); height: 34px; }
+.i-table thead th:first-child { border-top-left-radius: var(--r2); }
+.i-table thead th:last-child { border-top-right-radius: var(--r2); }
+.i-table tbody td { height: 44px; }
+.i-table tbody tr:hover { background: color-mix(in oklab, var(--accent-soft) 55%, var(--surface)); }
+
+/* ── Dialogs ─────────────────────────────────────────────────────────────── */
+.i-scrim { position: fixed; inset: 0; z-index: 80; background: oklch(0.14 0.01 var(--n-h) / 0.42); backdrop-filter: blur(3px); }
+.i-dialog__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 16px 18px 12px; font: 640 15px/1.3 var(--font); color: var(--text);
+}
+.i-dialog__body { padding: 4px 18px 18px; }

@@ -1,6 +1,7 @@
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 @import './desk.css';
+@import './kit.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -377,7 +378,7 @@ body {
 
 .i-btn--primary { --btn-bg: var(--accent); --btn-fg: var(--accent-text);
   --btn-line: color-mix(in oklab, var(--accent) 60%, black); }
-.dark .i-btn--primary { --btn-line: oklch(0.62 0.006 70); }
+.dark .i-btn--primary { --btn-line: color-mix(in oklab, var(--accent) 70%, black); }
 .i-btn--ghost { --btn-bg: transparent; --btn-line: transparent; --btn-lip: 0px;
   box-shadow: none; }
 .i-btn--ghost:hover { background: var(--surface-sunk); box-shadow: none; }
