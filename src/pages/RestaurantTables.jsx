@@ -331,7 +331,9 @@ export default function RestaurantTables() {
       await marketplaceApi.addDineInItem(currentTabDetails.id, {
         productId: prod.id,
         name: prod.name,
-        unitPriceUsdc: prod.priceUsdc || prod.price || 10,
+        // No price is sent: for an item on the menu the server takes it from
+        // the product. This used to fall back to a made-up 10 when the
+        // product had none.
         quantity: parseInt(orderQuantity) || 1,
       });
       toast.go(`${prod.name} added to tab`);
