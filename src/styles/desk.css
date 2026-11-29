@@ -297,6 +297,11 @@
   transition: opacity 0.16s ease, visibility 0s linear 0.48s;
 }
 .az-pane__scroll { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 28px; }
+/* A page arrives on its sheet; it does not snap in. Once only: a page that
+   was folded and is opened again is already there. (The lift ends at no
+   transform at all, so a page's own fixed dialogs are never framed by it.) */
+.az-pane__scroll > * { animation: az-arrive 0.46s var(--e-out) backwards; }
+@keyframes az-arrive { from { opacity: 0; transform: translateY(10px); } }
 
 /* The tab standing up from the sheet in use. */
 .az-pane__tab {

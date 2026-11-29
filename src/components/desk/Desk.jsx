@@ -13,7 +13,7 @@
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, m } from 'motion/react';
 import {
   Moon, Palette, Pin, PinOff, Sun, X,
@@ -38,29 +38,29 @@ export function adminRefusal(to) {
   return 'Not available in admin view — the server only authorizes the business owner for this surface.';
 }
 
-function MenuItem({ item, refused, onDesk, onChosen }) {
+function MenuItem({ item, current, refused, onDesk, onChosen }) {
   const Icon = item.icon;
   return (
-    <NavLink
+    <Link
       to={item.to}
-      end={item.to === '/'}
+      aria-current={current ? 'page' : undefined}
       // An admin looking in sees every page the business has; the ones the
       // server would refuse stay in the list, switched off, with the reason.
       onClick={refused ? (e) => e.preventDefault() : onChosen}
       aria-disabled={refused || undefined}
       title={refused ? adminRefusal(item.to) : undefined}
-      className={({ isActive }) => cn('az-menu-item', isActive && 'is-active', refused && 'is-disabled')}
+      className={cn('az-menu-item', current && 'is-active', refused && 'is-disabled')}
       data-glow
     >
       <span className="az-menu-item__icon"><Icon size={15} strokeWidth={2} /></span>
       <span className="az-menu-item__label">{item.label}</span>
       {item.badge != null && item.badge > 0 && <span className="az-menu-item__badge i-num">{item.badge}</span>}
       {onDesk && <span className="az-menu-item__open" title="On the desk" aria-label="On the desk" />}
-    </NavLink>
+    </Link>
   );
 }
 
-function AreaMenu({ domain, isRefused, openKeys, onChosen }) {
+function AreaMenu({ domain, currentTo, isRefused, openKeys, onChosen }) {
   return (
     <nav className="az-drawer__nav" aria-label={domain.label}>
       {domain.groups.map((group) => (
@@ -70,6 +70,7 @@ function AreaMenu({ domain, isRefused, openKeys, onChosen }) {
             <MenuItem
               key={item.to}
               item={item}
+              current={item.to === currentTo}
               refused={isRefused(item.to)}
               onDesk={openKeys.has(pageFor(item.to)?.key) && pageFor(item.to)?.key === item.to}
               onChosen={onChosen}
@@ -103,6 +104,17 @@ export function Desk({
 
   const here = pageFor(location.pathname);
   const hereArea = nav.find((d) => d.id === here?.area)?.id ?? nav[0]?.id ?? null;
+  // The one menu entry that is "here": the longest entry the address starts
+  // with, so Appearance does not also light Profile and brand above it.
+  const currentTo = useMemo(() => {
+    const path = location.pathname;
+    let best = null;
+    nav.forEach((d) => d.groups.forEach((g) => g.items.forEach((i) => {
+      const within = path === i.to || (i.to !== '/' && path.startsWith(`${i.to}/`));
+      if (within && (!best || i.to.length > best.length)) best = i.to;
+    })));
+    return best;
+  }, [nav, location.pathname]);
 
   // The drawer: which area is out, and whether a press or the mouse brought it.
   const [drawer, setDrawer] = useState(null); // { id, by: 'press' | 'mouse' }
@@ -180,7 +192,7 @@ export function Desk({
           {pinned ? <PinOff size={15} /> : <Pin size={15} />}
         </button>
       </header>
-      <AreaMenu domain={shown} isRefused={isRefused} openKeys={openKeys} onChosen={() => { if (!pinned) setDrawer(null); }} />
+      <AreaMenu domain={shown} currentTo={currentTo} isRefused={isRefused} openKeys={openKeys} onChosen={() => { if (!pinned) setDrawer(null); }} />
       <footer className="az-drawer__foot">
         <span>Jump to any page</span>
         <span><kbd className="i-kbd">Ctrl</kbd> <kbd className="i-kbd">K</kbd></span>
@@ -330,7 +342,7 @@ export function Desk({
                 {nav.map((domain) => (
                   <section key={domain.id}>
                     <h3 className="az-phone-menu__area">{domain.label}</h3>
-                    <AreaMenu domain={domain} isRefused={isRefused} openKeys={openKeys} onChosen={() => setPhoneMenu(false)} />
+                    <AreaMenu domain={domain} currentTo={currentTo} isRefused={isRefused} openKeys={openKeys} onChosen={() => setPhoneMenu(false)} />
                   </section>
                 ))}
               </div>
