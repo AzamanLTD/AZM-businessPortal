@@ -5,6 +5,7 @@ import { Card, Button, Tag, Skel, Empty, Spinner } from '@/components/instrument
 import { toast } from '@/lib/toast';
 import { usePermission } from '@/hooks/usePermission';
 import { getSocket } from '@/lib/socket';
+import { ticketsFrom, kitchenSummary } from '@/lib/kitchenBoard';
 import {
   ChefHat,
   Clock,
@@ -199,8 +200,15 @@ export default function RestaurantKitchen() {
     enabled: canView
   });
 
-  const orders = ordersResponse?.data?.orders || [];
-  const stats = statsResponse?.data || { avgTicketTime: 0, queueCount: {}, longestWait: 0 };
+  // Read as the server sends them (lib/kitchenBoard.js). The page read
+  // data.orders and data.queueCount, which are in neither answer.
+  const allTickets = ticketsFrom(ordersResponse);
+  // The server has no station filter, so the station chosen here narrows the
+  // tickets to those with an item for it.
+  const orders = selectedStation === 'ALL'
+    ? allTickets
+    : allTickets.filter((t) => (t.items || []).some((i) => (i.station || t.station || 'HOT') === selectedStation));
+  const stats = kitchenSummary(statsResponse, allTickets);
   const employees = employeesResponse?.employees || [];
 
   // Mutations
@@ -425,7 +433,7 @@ export default function RestaurantKitchen() {
         <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
           <div>
             <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Average Ticket Pace</span>
-            <span className="text-xl font-bold block mt-1 font-mono text-[var(--accent)]">{stats.avgTicketTime || 0}m</span>
+            <span className="text-xl font-bold block mt-1 font-mono text-[var(--accent)]">{stats.avgTicketTime == null ? '—' : `${stats.avgTicketTime}m`}</span>
           </div>
           <TrendingUp className="w-8 h-8 text-[var(--accent)] opacity-30" />
         </Card>
@@ -434,7 +442,7 @@ export default function RestaurantKitchen() {
           <div>
             <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Tickets in Queue</span>
             <span className="text-xl font-bold block mt-1 font-mono text-[var(--hold)]">
-              {Object.values(stats.queueCount || {}).reduce((a, b) => a + b, 0)} Active
+              {stats.activeCount} Active
             </span>
           </div>
           <ListOrdered className="w-8 h-8 text-[var(--hold)] opacity-30" />
@@ -443,7 +451,7 @@ export default function RestaurantKitchen() {
         <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
           <div>
             <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Longest Wait Ticket</span>
-            <span className="text-xl font-bold block mt-1 font-mono text-[var(--stop)]">{stats.longestWait || 0}m</span>
+            <span className="text-xl font-bold block mt-1 font-mono text-[var(--stop)]">{stats.longestWait == null ? '—' : `${stats.longestWait}m`}</span>
           </div>
           <Hourglass className="w-8 h-8 text-[var(--stop)] opacity-30" />
         </Card>

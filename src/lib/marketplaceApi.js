@@ -1,5 +1,6 @@
 import { request } from './apiCore';
 import { readReservationStats, readCheckInStats, readReviewStats, readInvoiceStats } from './statsShapes';
+import { KITCHEN_STATUSES } from './kitchenBoard';
 
 // The counting endpoints each answer in their own shape. Every one comes back
 // from here as `{ stats }`, read by statsShapes.js, so no page has to know.
@@ -86,14 +87,30 @@ export const marketplaceApi = {
   // Location/table are optional only for backwards-compatible callers. When
   // supplied, the server validates ownership and persists the context on the
   // tab; clients do not get to choose billing authority.
-  openDineInTab: (businessProfileId, customerAzamanId, { locationId, tableId } = {}) =>
+  // `currency: 'GHS'` opens a cedi tab: priced from each item's confirmed cedi
+  // price and closed at the counter with cash. Left out, the tab is in USDC
+  // and the guest pays it in the app. A tab cannot change currency later.
+  openDineInTab: (businessProfileId, customerAzamanId, { locationId, tableId, currency } = {}) =>
     request('/api/dine-in/tabs', {
       method: 'POST',
-      body: JSON.stringify({ businessProfileId, customerAzamanId, locationId, tableId }),
+      body: JSON.stringify({ businessProfileId, customerAzamanId, locationId, tableId, ...(currency ? { currency } : {}) }),
     }),
 
-  addDineInItem: (tabId, { productId, name, unitPriceUsdc, quantity }) =>
-    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, quantity }) }),
+  // For an item on the menu the server takes the price from the product (the
+  // confirmed cedi price on a cedi tab) and ignores any price sent. `priceGhs`
+  // is only for a line that is not on the menu, on a cedi tab: an exact string.
+  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity }) =>
+    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity }) }),
+
+  // The guest paid cash at the counter. Only an OPEN tab can be closed this
+  // way. The server works out tax and the total, refuses short cash, and
+  // records the tab and the business's cedi income together or not at all.
+  // The same idempotencyKey replays the same close; it never records twice.
+  cashCloseDineInTab: ({ tabId, cashReceived, idempotencyKey }) =>
+    request('/api/business-os/pos/cash-close-tab', {
+      method: 'POST',
+      body: JSON.stringify({ tabId, cashReceived, idempotencyKey, currency: 'GHS' }),
+    }),
 
   // Tax is server-authoritative for business-side dine-in settlement. The
   // portal may supply an optional tip, but must not submit a tax rate.
@@ -107,7 +124,10 @@ export const marketplaceApi = {
 
   // ── Guests (uses /api/dine-in/guests) ────────────────────────────────────
   getGuests: () => request('/api/dine-in/guests'),
-  searchGuest: (query) => request(`/api/dine-in/guests/search?q=${encodeURIComponent(query)}`),
+  // The server reads `query` (it was sent as `q`, so every search came back
+  // empty). It searches people who have had a tab here before, by username or
+  // AZM-ID; a first-time guest is found by typing their AZM-ID in full.
+  searchGuest: (query) => request(`/api/dine-in/guests/search?query=${encodeURIComponent(query)}`),
 
   // ── Ad Posts (uses /api/ad-posts) ─────────────────────────────────────────
   getAdPosts: (businessProfileId) => request(`/api/ad-posts/active/${businessProfileId}`),
@@ -378,17 +398,30 @@ export const hotelOpsApi = {
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
-  kitchenOrders: (params = {}) => {
-    // Don't send 'ACTIVE' status — backend defaults to NEW+PREPARING
-    const { status, ...rest } = params;
-    const qs = new URLSearchParams(rest).toString();
-    return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
+  // The server takes ONE status, or none for the tickets being cooked
+  // (NEW and PREPARING). It has no "all": that is asked for status by status
+  // and put together here. The old code dropped the status altogether, so the
+  // Served and All tabs showed the cooking queue again. `station` is not a
+  // server filter and is not sent.
+  kitchenOrders: async (params = {}) => {
+    const { status, locationId } = params;
+    const ask = (one) => {
+      const qs = new URLSearchParams({ ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}) }).toString();
+      return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
+    };
+    if (status === 'ALL') {
+      const boards = await Promise.all(KITCHEN_STATUSES.map(ask));
+      const allOrders = boards.flatMap((b) => b?.board?.allOrders || []);
+      return { success: true, board: { allOrders } };
+    }
+    return ask(KITCHEN_STATUSES.includes(status) ? status : null);
   },
   createKitchenOrder: (data) => request('/api/business-os/restaurant/kds', { method: 'POST', body: JSON.stringify(data) }),
   updateOrderStatus: (id, status) => request(`/api/business-os/restaurant/kds/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   bumpKitchenOrder: (id) => request(`/api/business-os/restaurant/kds/${id}/bump`, { method: 'POST' }),
   updateItemStatus: (orderId, itemId, status) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
-  assignChef: (orderId, chefId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ chefId }) }),
+  // The server reads `employeeId` (it was sent as `chefId` and ignored).
+  assignChef: (orderId, employeeId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
   getKitchenStats: () => request('/api/business-os/restaurant/kds/stats'),
 
   // Tables
