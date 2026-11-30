@@ -1,406 +1,237 @@
 /**
- * Settings → Messaging Channels — Section 4, Phase 2
- * Connect WhatsApp Business API and SMS gateway.
- * Configure per-notification-type delivery preference.
- * View monthly send cost.
+ * Messaging: connect WhatsApp Business and an SMS gateway, send a test, see
+ * this month's cost, and choose which channel each kind of message uses.
+ *
+ * The server (routes/businessOSRoutes.js):
+ *   GET  /messaging-config              { waConnected, waPhoneNumber, smsConnected, smsSenderId, ... }
+ *   GET  /messaging-config/preferences  { preferences: { <type>: { app, whatsapp, sms } } }
+ *   GET  /messaging-stats               { whatsapp, sms, messages, failed } (cedi cost as numbers)
+ *   POST /messaging-config/whatsapp | /sms  { action: 'connect' | 'disconnect', ... }   (settings.manage)
+ *   POST /messaging-config/test         { phoneNumber, channel }                         (settings.manage)
+ *   PATCH /messaging-config/preferences { preferences }  merged into the stored row     (settings.manage)
+ * The three GETs find the business by the caller's own ownership, so for anyone
+ * but the owner they answer "not connected" and zeros; the page says so.
+ * Every write goes out with its own method and body (apiCore.request takes
+ * (path, options)).
  */
-import { useState, useEffect } from 'react';
-import { m, AnimatePresence } from 'motion/react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, CalendarCheck, DollarSign, Eye, EyeOff, Info, MessageSquare, Phone, Send, ShoppingBag, Star, XCircle } from 'lucide-react';
 import { request } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';
+import { Card, CardHead, CardBody, PageHead, StatCard, Button, Input, Tag, Switch, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { Card } from '@/components/instrument';
-import {
-  MessageSquare, Phone, CheckCircle2, XCircle, AlertTriangle, RefreshCw,
-  Send, Settings, Eye, EyeOff, Plus, Trash2,
-  Bell, ShoppingBag, CalendarCheck, Star, DollarSign,
-  ChevronRight, Info, Zap, Globe, Copy, Check
-} from 'lucide-react';
+import { Problem } from '@/components/growth/Problem';
+import { ghs, count, useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
 
-// WhatsApp SVG icon (inline)
-const WhatsAppIcon = ({ className }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-  </svg>
-);
-
-const NOTIF_TYPES = [
-  { id: 'booking_confirmed', label: 'Booking Confirmed', icon: CalendarCheck, desc: 'When a reservation/booking is confirmed' },
-  { id: 'order_ready', label: 'Order Ready', icon: ShoppingBag, desc: 'When a customer order is ready for pickup' },
-  { id: 'order_update', label: 'Order Update', icon: Bell, desc: 'Status changes on an order' },
-  { id: 'review_received', label: 'New Review', icon: Star, desc: 'When a customer leaves a review' },
-  { id: 'payment_received', label: 'Payment Received', icon: DollarSign, desc: 'When a payment is confirmed' },
+const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) });
+const NOTIFY = [
+  { id: 'booking_confirmed', label: 'Booking confirmed', icon: CalendarCheck, desc: 'A reservation or booking is confirmed' },
+  { id: 'order_ready', label: 'Order ready', icon: ShoppingBag, desc: 'An order is ready for pickup' },
+  { id: 'order_update', label: 'Order update', icon: Bell, desc: 'An order changes status' },
+  { id: 'review_received', label: 'New review', icon: Star, desc: 'A customer leaves a review' },
+  { id: 'payment_received', label: 'Payment received', icon: DollarSign, desc: 'A payment is confirmed' },
 ];
+const CHANNELS = [{ id: 'app', label: 'In the app' }, { id: 'whatsapp', label: 'WhatsApp' }, { id: 'sms', label: 'SMS' }];
+const DEFAULT_ROUTE = { app: true, whatsapp: false, sms: false };
 
-const CHANNELS = ['app', 'whatsapp', 'sms'];
-const CHANNEL_LABELS = { app: 'In-App', whatsapp: 'WhatsApp', sms: 'SMS' };
-
-function CopyButton({ text }) {
-  const [copied, setCopied] = useState(false);
+function Secret({ label, value, onChange, ...props }) {
+  const [shown, setShown] = useState(false);
+  const id = useId();
   return (
-    <button onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
-      className="p-1 rounded transition-colors" style={{ color: copied ? 'var(--f-ok)' : 'var(--f-text-3)' }}>
-      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-    </button>
-  );
-}
-
-function StatusBadge({ connected }) {
-  return (
-    <span className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full"
-      style={connected ? { background: 'var(--f-ok-bg)', color: 'var(--f-ok)' } : { background: 'var(--f-bad-bg)', color: 'var(--f-bad)' }}>
-      {connected ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-      {connected ? 'Connected' : 'Not connected'}
-    </span>
+    <div className="i-field">
+      <label className="i-label" htmlFor={id}>{label}</label>
+      <div style={{ position: 'relative' }}>
+        <input id={id} className="i-input" type={shown ? 'text' : 'password'} value={value} onChange={onChange} autoComplete="off" style={{ paddingRight: 36, fontFamily: 'var(--mono)' }} {...props} />
+        <button type="button" aria-label={shown ? 'Hide' : 'Show'} onClick={() => setShown((s) => !s)}
+          style={{ position: 'absolute', right: 8, top: '50%', translate: '0 -50%', border: 0, background: 'none', color: 'var(--text-3)', cursor: 'pointer' }}>
+          {shown ? <EyeOff size={15} /> : <Eye size={15} />}
+        </button>
+      </div>
+    </div>
   );
 }
 
 export default function MessagingChannels() {
-  const { bizProfile } = useAuth();
+  const { bizProfile, user } = useAuth() || {};
+  const { ready, may } = useMay();
+  const qc = useQueryClient();
+  const canManage = may('settings.manage');
+  const owner = Boolean(bizProfile && user && bizProfile.userId === user.id);
 
-  // WhatsApp state
-  const [waNumber, setWaNumber] = useState('');
-  const [waApiKey, setWaApiKey] = useState('');
-  const [showWaKey, setShowWaKey] = useState(false);
-  const [waConnected, setWaConnected] = useState(false);
-  const [waConnecting, setWaConnecting] = useState(false);
+  const configQ = useQuery({ queryKey: ['messaging-config'], queryFn: () => request('/api/business-os/messaging-config'), enabled: ready, staleTime: 60_000 });
+  const routingQ = useQuery({ queryKey: ['messaging-routing'], queryFn: () => request('/api/business-os/messaging-config/preferences'), enabled: ready, staleTime: 60_000 });
+  const statsQ = useQuery({ queryKey: ['messaging-stats'], queryFn: () => request('/api/business-os/messaging-stats'), enabled: ready, staleTime: 5 * 60_000 });
+  const cfg = configQ.data || {};
+  const refreshConfig = () => qc.invalidateQueries({ queryKey: ['messaging-config'] });
 
-  // SMS state
-  const [smsApiKey, setSmsApiKey] = useState('');
-  const [smsSenderId, setSmsSenderId] = useState('');
-  const [showSmsKey, setShowSmsKey] = useState(false);
-  const [smsConnected, setSmsConnected] = useState(false);
-  const [smsConnecting, setSmsConnecting] = useState(false);
-
-  // Test send
-  const [testNumber, setTestNumber] = useState('');
-  const [testing, setTesting] = useState(false);
-
-  // Notification routing preferences (per type, per channel)
-  const [notifPrefs, setNotifPrefs] = useState(() => {
-    const defaults = {};
-    NOTIF_TYPES.forEach(t => { defaults[t.id] = { app: true, whatsapp: false, sms: false }; });
-    return defaults;
-  });
-
-  // Monthly messaging cost — fetched from backend
-  const { data: monthlyCost, isLoading: costLoading } = useQuery({
-    queryKey: ['messaging-stats'],
-    queryFn: async () => { const r = await request('/api/business-os/messaging-stats'); return r; },
-    staleTime: 5 * 60_000,
-    retry: 1,
-  });
-
-  // Fetch existing messaging config on mount
-  const { data: msgConfig } = useQuery({
-    queryKey: ['messaging-config'],
-    queryFn: async () => { const r = await request('/api/business-os/messaging-config'); return r; },
-    staleTime: 60_000,
-  });
-
-  // Sync config from backend
+  const [wa, setWa] = useState({ number: '', key: '' });
+  const [sms, setSms] = useState({ sender: '', key: '' });
+  const [test, setTest] = useState({ number: '', channel: 'whatsapp' });
   useEffect(() => {
-    if (msgConfig) {
-      setWaConnected(msgConfig.waConnected || false);
-      setWaNumber(msgConfig.waPhoneNumber || '');
-      setSmsConnected(msgConfig.smsConnected || false);
-      setSmsSenderId(msgConfig.smsSenderId || '');
+    if (configQ.data) {
+      setWa((w) => ({ ...w, number: configQ.data.waPhoneNumber || w.number }));
+      setSms((s) => ({ ...s, sender: configQ.data.smsSenderId || s.sender }));
+      setTest((t) => ({ ...t, channel: configQ.data.waConnected ? 'whatsapp' : 'sms' }));
     }
-  }, [msgConfig]);
+  }, [configQ.data]);
 
-  // Fetch notification routing preferences
-  const { data: routingPrefs } = useQuery({
-    queryKey: ['messaging-routing'],
-    queryFn: async () => { const r = await request('/api/business-os/messaging-config/preferences'); return r; },
-    staleTime: 60_000,
+  const connectWa = useMutation({
+    mutationFn: () => post('/api/business-os/messaging-config/whatsapp', { action: 'connect', phoneNumber: wa.number, apiKey: wa.key }),
+    onSuccess: () => { toast.go('WhatsApp Business connected'); setWa((w) => ({ ...w, key: '' })); refreshConfig(); },
+    onError: (e) => toast.stop(plainError(e, 'WhatsApp could not be connected.')),
   });
-
-  useEffect(() => {
-    if (routingPrefs?.preferences) {
-      setNotifPrefs(prev => {
-        const merged = {};
-        NOTIF_TYPES.forEach(t => {
-          merged[t.id] = { app: true, whatsapp: false, sms: false, ...prev[t.id], ...routingPrefs.preferences[t.id] };
-        });
-        return merged;
-      });
-    }
-  }, [routingPrefs]);
-
-  // Save routing preference changes
-  const savePrefs = useMutation({
-    mutationFn: async (prefs) => {
-      return request('/api/business-os/messaging-config/preferences', 'PATCH', { preferences: prefs });
+  const disconnectWa = useMutation({
+    mutationFn: () => post('/api/business-os/messaging-config/whatsapp', { action: 'disconnect' }),
+    onSuccess: () => { toast.go('WhatsApp disconnected'); refreshConfig(); },
+    onError: (e) => toast.stop(plainError(e, 'WhatsApp could not be disconnected.')),
+  });
+  const connectSms = useMutation({
+    mutationFn: () => post('/api/business-os/messaging-config/sms', { action: 'connect', apiKey: sms.key, senderId: sms.sender, provider: 'africas_talking' }),
+    onSuccess: () => { toast.go('SMS gateway connected'); setSms((s) => ({ ...s, key: '' })); refreshConfig(); },
+    onError: (e) => toast.stop(plainError(e, 'The SMS gateway could not be connected.')),
+  });
+  const disconnectSms = useMutation({
+    mutationFn: () => post('/api/business-os/messaging-config/sms', { action: 'disconnect' }),
+    onSuccess: () => { toast.go('SMS gateway disconnected'); refreshConfig(); },
+    onError: (e) => toast.stop(plainError(e, 'The SMS gateway could not be disconnected.')),
+  });
+  const sendTest = useMutation({
+    mutationFn: () => post('/api/business-os/messaging-config/test', { phoneNumber: test.number, channel: test.channel }),
+    onSuccess: () => { toast.go(`Test message sent to ${test.number}`); refreshConfig(); },
+    onError: (e) => toast.stop(plainError(e, 'The test message could not be sent.')),
+  });
+  const saveRoute = useMutation({
+    mutationFn: (patch) => request('/api/business-os/messaging-config/preferences', { method: 'PATCH', body: JSON.stringify({ preferences: patch }) }),
+    onMutate: async (patch) => {
+      await qc.cancelQueries({ queryKey: ['messaging-routing'] });
+      const before = qc.getQueryData(['messaging-routing']);
+      qc.setQueryData(['messaging-routing'], (old) => ({ ...(old || {}), preferences: { ...(old?.preferences || {}), ...patch } }));
+      return { before };
     },
-    onSuccess: () => toast.go('Routing preferences saved'),
-    onError: (e) => toast.stop(e.message || 'Failed to save preferences'),
+    onError: (e, _patch, ctx) => { qc.setQueryData(['messaging-routing'], ctx?.before); toast.stop(plainError(e, 'The routing could not be saved.')); },
+    onSuccess: () => toast.go('Routing saved'),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['messaging-routing'] }),
   });
 
-  const handleConnectWA = async () => {
-    if (!waNumber || !waApiKey) { toast.stop('Enter phone number and API key'); return; }
-    setWaConnecting(true);
-    try {
-      const r = await request('/api/business-os/messaging-config/whatsapp', 'POST', {
-        action: 'connect', phoneNumber: waNumber, apiKey: waApiKey,
-      });
-      setWaConnected(true);
-      toast.go('WhatsApp Business connected');
-    } catch (e) {
-      toast.stop(e.message || 'Failed to connect WhatsApp');
-    } finally {
-      setWaConnecting(false);
-    }
+  const routes = routingQ.data?.preferences || {};
+  const toggle = (type, channel) => {
+    const current = { ...DEFAULT_ROUTE, ...(routes[type] || {}) };
+    saveRoute.mutate({ [type]: { ...current, [channel]: !current[channel] } });
   };
+  const loading = configQ.isLoading || !ready;
+  const anyConnected = Boolean(cfg.waConnected || cfg.smsConnected);
 
-  const handleConnectSMS = async () => {
-    if (!smsApiKey || !smsSenderId) { toast.stop('Enter API key and sender ID'); return; }
-    setSmsConnecting(true);
-    try {
-      const r = await request('/api/business-os/messaging-config/sms', 'POST', {
-        action: 'connect', apiKey: smsApiKey, senderId: smsSenderId, provider: 'africas_talking',
-      });
-      setSmsConnected(true);
-      toast.go('SMS gateway connected');
-    } catch (e) {
-      toast.stop(e.message || 'Failed to connect SMS gateway');
-    } finally {
-      setSmsConnecting(false);
-    }
-  };
-
-  const handleTestSend = async () => {
-    if (!testNumber) { toast.stop('Enter a phone number'); return; }
-    setTesting(true);
-    try {
-      const channel = waConnected ? 'whatsapp' : 'sms';
-      const r = await request('/api/business-os/messaging-config/test', 'POST', {
-        phoneNumber: testNumber, channel,
-      });
-      toast.go(`Test message sent to ${testNumber}`);
-    } catch (e) {
-      toast.stop(e.message || 'Failed to send test message');
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const togglePref = (type, channel) => {
-    setNotifPrefs(prev => {
-      const updated = { ...prev, [type]: { ...prev[type], [channel]: !prev[type][channel] } };
-      // Persist to backend (debounced by React Query)
-      savePrefs.mutate({ [type]: { ...updated[type] } });
-      return updated;
-    });
-  };
+  const channelCard = ({ icon: Icon, title, blurb, connected, children, onConnect, onDisconnect, busyConnect, busyDisconnect, canConnect }) => (
+    <Card>
+      <CardHead>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ width: 34, height: 34, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><Icon size={17} /></span>
+          <div><h2 className="i-h2">{title}</h2><p className="i-section__lede">{blurb}</p></div>
+        </div>
+        {loading ? <Skel w={90} h={22} /> : <Tag tone={connected ? 'go' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</Tag>}
+      </CardHead>
+      <CardBody>
+        <div style={{ display: 'grid', gap: 12 }}>
+          {children}
+          {connected
+            ? <div><Button variant="outline" icon={XCircle} disabled={!canManage || busyDisconnect} busy={busyDisconnect} onClick={() => { if (window.confirm(`Disconnect ${title}?`)) onDisconnect(); }}>Disconnect</Button></div>
+            : <div><Button variant="primary" disabled={!canManage || !canConnect || busyConnect} busy={busyConnect} onClick={onConnect}>Connect</Button></div>}
+        </div>
+      </CardBody>
+    </Card>
+  );
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--f-text)' }}>Messaging Channels</h1>
-        <p className="text-sm mt-1" style={{ color: 'var(--f-text-3)' }}>
-          Connect WhatsApp Business and SMS to send automated confirmations, alerts, and broadcasts directly to customers.
-        </p>
+    <div style={PAGE_STYLE}>
+      <PageHead title="Messaging" lede="Send confirmations and alerts to customers on WhatsApp and SMS, and choose which channel each message uses." />
+
+      {!owner && ready && (
+        <div className="i-failed i-failed--inline" role="status" data-testid="messaging-owner-note">
+          <Info size={15} style={{ flex: 'none' }} />
+          <span>The server reads the connection and the cost from the owner's own account. When you are not the owner they can show as not connected and zero even if they are not.</span>
+        </div>
+      )}
+      {!canManage && ready && <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>Connecting, testing and routing need the settings.manage right.</p>}
+      {configQ.isError && <Problem error={configQ.error} what="the messaging connections" right="settings.manage" onRetry={() => configQ.refetch()} testId="messaging-config-failed" />}
+
+      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))' }}>
+        {channelCard({
+          icon: Phone, title: 'WhatsApp Business', blurb: 'Booking confirmations, order alerts and broadcasts', connected: Boolean(cfg.waConnected),
+          onConnect: () => connectWa.mutate(), onDisconnect: () => disconnectWa.mutate(), busyConnect: connectWa.isPending, busyDisconnect: disconnectWa.isPending,
+          canConnect: Boolean(wa.number.trim() && wa.key.trim()),
+          children: (
+            <>
+              <Input label="WhatsApp Business number" placeholder="+233 20 000 0000" value={wa.number} onChange={(e) => setWa((w) => ({ ...w, number: e.target.value }))} disabled={!canManage || cfg.waConnected} maxLength={20} />
+              {!cfg.waConnected && <Secret label="API key or access token" value={wa.key} onChange={(e) => setWa((w) => ({ ...w, key: e.target.value }))} disabled={!canManage} />}
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>Needs a WhatsApp Business API account. WhatsApp charges per conversation; see your provider's prices.</p>
+            </>
+          ),
+        })}
+        {channelCard({
+          icon: MessageSquare, title: 'SMS gateway', blurb: "For customers who are not on WhatsApp, sent through Africa's Talking", connected: Boolean(cfg.smsConnected),
+          onConnect: () => connectSms.mutate(), onDisconnect: () => disconnectSms.mutate(), busyConnect: connectSms.isPending, busyDisconnect: disconnectSms.isPending,
+          canConnect: Boolean(sms.sender.trim() && sms.key.trim()),
+          children: (
+            <>
+              <Input label="Sender name" placeholder="AzamanBiz" value={sms.sender} onChange={(e) => setSms((s) => ({ ...s, sender: e.target.value }))} disabled={!canManage || cfg.smsConnected} maxLength={20} />
+              {!cfg.smsConnected && <Secret label="API key" value={sms.key} onChange={(e) => setSms((s) => ({ ...s, key: e.target.value }))} disabled={!canManage} />}
+            </>
+          ),
+        })}
       </div>
 
-      {/* ── WhatsApp ── */}
-      <Card className="overflow-hidden p-0">
-        <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--f-line)' }}>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: '#25D36620' }}>
-              <WhatsAppIcon className="w-5 h-5" style={{ color: '#25D366' }} />
-            </div>
-            <div>
-              <h2 className="font-bold" style={{ color: 'var(--f-text)' }}>WhatsApp Business</h2>
-              <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>Send booking confirmations, order alerts, and broadcasts</p>
-            </div>
-          </div>
-          <StatusBadge connected={waConnected} />
-        </div>
-
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>WhatsApp Business Number</label>
-              <div className="flex items-center gap-2 bg-[var(--f-surface)] border rounded-xl px-4 py-3" style={{ borderColor: 'var(--f-line)' }}>
-                <Phone className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--f-text-3)' }} />
-                <input value={waNumber} onChange={e => setWaNumber(e.target.value)} placeholder="+233 20 000 0000"
-                  className="flex-1 text-sm bg-transparent focus:outline-none" style={{ color: 'var(--f-text)' }} />
+      {anyConnected && (
+        <Card>
+          <CardHead><div><h2 className="i-h2">Send a test message</h2><p className="i-section__lede">Checks that the connection works</p></div></CardHead>
+          <CardBody>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div className="i-field">
+                <label className="i-label" htmlFor="test-channel">Channel</label>
+                <select id="test-channel" className="i-input" value={test.channel} onChange={(e) => setTest((t) => ({ ...t, channel: e.target.value }))}>
+                  {cfg.waConnected && <option value="whatsapp">WhatsApp</option>}
+                  {cfg.smsConnected && <option value="sms">SMS</option>}
+                </select>
               </div>
+              <div style={{ flex: 1, minWidth: 200 }}><Input label="Phone number" placeholder="+233 20 000 0000" value={test.number} onChange={(e) => setTest((t) => ({ ...t, number: e.target.value }))} maxLength={20} /></div>
+              <Button variant="primary" icon={Send} disabled={!canManage || !test.number.trim() || sendTest.isPending} busy={sendTest.isPending} onClick={() => sendTest.mutate()}>Send test</Button>
             </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>API Key / Access Token</label>
-              <div className="flex items-center gap-2 bg-[var(--f-surface)] border rounded-xl px-4 py-3" style={{ borderColor: 'var(--f-line)' }}>
-                <input value={waApiKey} onChange={e => setWaApiKey(e.target.value)} type={showWaKey ? 'text' : 'password'} placeholder="••••••••••••••••"
-                  className="flex-1 text-sm bg-transparent focus:outline-none font-mono" style={{ color: 'var(--f-text)' }} />
-                <button onClick={() => setShowWaKey(v => !v)} style={{ color: 'var(--f-text-3)' }}>
-                  {showWaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 rounded-xl border" style={{ background: 'rgba(61,116,219,0.06)', borderColor: 'rgba(61,116,219,0.2)' }}>
-            <Info className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--f-info)' }} />
-            <p className="text-xs" style={{ color: 'var(--f-text-2)' }}>
-              Requires a WhatsApp Business API account (Meta Cloud API or a provider like Twilio, Vonage, or WhatsTool). 
-              WhatsApp charges per conversation — see your provider's pricing.
-            </p>
-          </div>
-
-          <button onClick={waConnected ? async () => { await request('/api/business-os/messaging-config/whatsapp', 'POST', { action: 'disconnect' }); setWaConnected(false); toast.go('WhatsApp disconnected'); } : handleConnectWA}
-            disabled={waConnecting}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all disabled:opacity-50"
-            style={{ background: waConnected ? 'var(--f-bad)' : '#25D366' }}>
-            {waConnecting ? <RefreshCw className="w-4 h-4 animate-spin" /> : waConnected ? <XCircle className="w-4 h-4" /> : <WhatsAppIcon className="w-4 h-4" />}
-            {waConnected ? 'Disconnect' : waConnecting ? 'Connecting…' : 'Connect WhatsApp'}
-          </button>
-        </div>
-      </Card>
-
-      {/* ── SMS ── */}
-      <Card className="overflow-hidden p-0">
-        <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--f-line)' }}>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'var(--f-info)', opacity: 0.9 }}>
-              <MessageSquare className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h2 className="font-bold" style={{ color: 'var(--f-text)' }}>SMS Gateway</h2>
-              <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>Reach customers who aren't on WhatsApp</p>
-            </div>
-          </div>
-          <StatusBadge connected={smsConnected} />
-        </div>
-
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>Sender ID / From Name</label>
-              <input value={smsSenderId} onChange={e => setSmsSenderId(e.target.value)} placeholder="AzamanBiz"
-                className="w-full bg-[var(--f-surface)] border rounded-xl px-4 py-3 text-sm focus:outline-none" style={{ borderColor: 'var(--f-line)', color: 'var(--f-text)' }} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>API Key</label>
-              <div className="flex items-center gap-2 bg-[var(--f-surface)] border rounded-xl px-4 py-3" style={{ borderColor: 'var(--f-line)' }}>
-                <input value={smsApiKey} onChange={e => setSmsApiKey(e.target.value)} type={showSmsKey ? 'text' : 'password'} placeholder="••••••••••••••••"
-                  className="flex-1 text-sm bg-transparent focus:outline-none font-mono" style={{ color: 'var(--f-text)' }} />
-                <button onClick={() => setShowSmsKey(v => !v)} style={{ color: 'var(--f-text-3)' }}>
-                  {showSmsKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          </div>
-          <button onClick={smsConnected ? async () => { await request('/api/business-os/messaging-config/sms', 'POST', { action: 'disconnect' }); setSmsConnected(false); toast.go('SMS gateway disconnected'); } : handleConnectSMS}
-            disabled={smsConnecting}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all disabled:opacity-50"
-            style={{ background: smsConnected ? 'var(--f-bad)' : 'var(--f-info)' }}>
-            {smsConnecting ? <RefreshCw className="w-4 h-4 animate-spin" /> : smsConnected ? <XCircle className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
-            {smsConnected ? 'Disconnect' : smsConnecting ? 'Connecting…' : 'Connect SMS'}
-          </button>
-        </div>
-      </Card>
-
-      {/* ── Test send ── */}
-      {(waConnected || smsConnected) && (
-        <Card className="p-5 space-y-4">
-          <h3 className="font-bold" style={{ color: 'var(--f-text)' }}>Test Message</h3>
-          <div className="flex gap-3">
-            <input value={testNumber} onChange={e => setTestNumber(e.target.value)} placeholder="+233 20 000 0000"
-              className="flex-1 bg-[var(--f-surface)] border rounded-xl px-4 py-2.5 text-sm focus:outline-none" style={{ borderColor: 'var(--f-line)', color: 'var(--f-text)' }} />
-            <button onClick={handleTestSend} disabled={testing}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
-              style={{ background: 'var(--f-tint-color)' }}>
-              {testing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              Send Test
-            </button>
-          </div>
-          <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>Sends a test "Hello from {bizProfile?.businessName || 'Azaman Business'}" message to verify your connection.</p>
+          </CardBody>
         </Card>
       )}
 
-      {/* ── Monthly cost ── */}
-      {(waConnected || smsConnected) && (
-        <Card className="p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-bold" style={{ color: 'var(--f-text)' }}>This Month's Messaging Cost</h3>
-            <span className="text-xs px-2 py-1 rounded-md" style={{ background: 'var(--f-bg)', color: 'var(--f-text-3)', border: '1px solid var(--f-line)' }}>
-              {new Date().toLocaleDateString('en-GH', { month: 'long', year: 'numeric' })}
-            </span>
+      <section className="i-section">
+        <div className="i-section__head"><div><h2 className="i-h2">This month</h2><p className="i-section__lede">What your messages cost, in cedis</p></div></div>
+        {statsQ.isError ? <Card><Problem error={statsQ.error} what="this month's messaging cost" onRetry={() => statsQ.refetch()} testId="messaging-stats-failed" /></Card> : (
+          <div className="i-stat-row">
+            <StatCard label="WhatsApp" loading={statsQ.isLoading || !ready} value={ghs(statsQ.data?.whatsapp)} />
+            <StatCard label="SMS" loading={statsQ.isLoading || !ready} value={ghs(statsQ.data?.sms)} />
+            <StatCard label="Messages sent" loading={statsQ.isLoading || !ready} value={count(statsQ.data?.messages)} hint={statsQ.data?.failed ? `${count(statsQ.data.failed)} failed` : undefined} />
           </div>
-          {costLoading ? (
-            <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--f-text-3)' }}>
-              <RefreshCw className="w-4 h-4 animate-spin" /> Loading messaging stats…
-            </div>
-          ) : monthlyCost ? (
-            <div className="grid grid-cols-3 gap-4">
-              {[
-                { label: 'WhatsApp', value: `GHS ${(monthlyCost.whatsapp || 0).toFixed(2)}`, color: '#25D366' },
-                { label: 'SMS', value: `GHS ${(monthlyCost.sms || 0).toFixed(2)}`, color: 'var(--f-info)' },
-                { label: 'Total Messages', value: (monthlyCost.messages || 0).toString(), color: 'var(--f-tint-color)' },
-              ].map(item => (
-                <div key={item.label} className="text-center p-3 rounded-xl border" style={{ borderColor: 'var(--f-line)', background: 'var(--f-bg)' }}>
-                  <div className="text-xl font-bold tabular-nums" style={{ color: item.color }}>{item.value}</div>
-                  <div className="text-xs mt-1" style={{ color: 'var(--f-text-3)' }}>{item.label}</div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-6">
-              <p className="text-sm" style={{ color: 'var(--f-text-3)' }}>No messaging data yet this month.</p>
-              <p className="text-xs mt-1" style={{ color: 'var(--f-text-3)' }}>Stats will appear once you start sending messages.</p>
-            </div>
+        )}
+      </section>
+
+      <Card flush>
+        <CardHead><div><h2 className="i-h2">Which channel for which message</h2><p className="i-section__lede">Each change is saved as you make it</p></div></CardHead>
+        {routingQ.isError ? <div style={{ padding: 12 }}><Problem error={routingQ.error} what="the channel routing" onRetry={() => routingQ.refetch()} testId="messaging-routing-failed" /></div>
+          : routingQ.isLoading || !ready ? <CardBody><Skel h={140} /></CardBody> : (
+            <table className="i-table">
+              <thead><tr><th>Message</th>{CHANNELS.map((c) => <th key={c.id} data-numeric>{c.label}</th>)}</tr></thead>
+              <tbody>
+                {NOTIFY.map((n) => {
+                  const route = { ...DEFAULT_ROUTE, ...(routes[n.id] || {}) };
+                  return (
+                    <tr key={n.id}>
+                      <td><div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><n.icon size={14} color="var(--accent-ink)" />{n.label}</div><div style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 22 }}>{n.desc}</div></td>
+                      {CHANNELS.map((c) => (
+                        <td key={c.id} data-numeric><Switch checked={Boolean(route[c.id])} onChange={() => toggle(n.id, c.id)} disabled={c.id === 'app' || !canManage || saveRoute.isPending} /></td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
-        </Card>
-      )}
-
-      {/* ── Notification routing ── */}
-      <Card className="overflow-hidden p-0">
-        <div className="px-6 py-4 border-b" style={{ borderColor: 'var(--f-line)' }}>
-          <h3 className="font-bold" style={{ color: 'var(--f-text)' }}>Notification Routing</h3>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--f-text-3)' }}>Choose which channel each notification type uses</p>
-        </div>
-        <div className="divide-y" style={{ borderColor: 'var(--f-line)' }}>
-          {/* Header row */}
-          <div className="grid grid-cols-4 px-6 py-2">
-            <div className="text-xs font-bold uppercase tracking-wide col-span-1" style={{ color: 'var(--f-text-3)' }}>Notification</div>
-            {CHANNELS.map(ch => (
-              <div key={ch} className="text-xs font-bold uppercase tracking-wide text-center" style={{ color: 'var(--f-text-3)' }}>{CHANNEL_LABELS[ch]}</div>
-            ))}
-          </div>
-          {NOTIF_TYPES.map(type => (
-            <div key={type.id} className="grid grid-cols-4 items-center px-6 py-3.5 hover:bg-az-bg/40 transition-colors">
-              <div className="flex items-center gap-2.5 col-span-1">
-                <type.icon className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--f-tint-color)' }} />
-                <div>
-                  <div className="text-sm font-medium" style={{ color: 'var(--f-text)' }}>{type.label}</div>
-                  <div className="text-xs" style={{ color: 'var(--f-text-3)' }}>{type.desc}</div>
-                </div>
-              </div>
-              {CHANNELS.map(ch => (
-                <div key={ch} className="flex justify-center">
-                  <button
-                    onClick={() => togglePref(type.id, ch)}
-                    disabled={ch === 'app'} // app notifications always on
-                    className="w-5 h-5 rounded border-2 flex items-center justify-center transition-all disabled:cursor-default"
-                    style={notifPrefs[type.id]?.[ch]
-                      ? { background: 'var(--f-tint-color)', borderColor: 'var(--f-tint-color)' }
-                      : { background: 'white', borderColor: 'var(--f-line)' }}>
-                    {notifPrefs[type.id]?.[ch] && <Check className="w-3 h-3 text-white" />}
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-        <div className="px-6 py-4 border-t flex justify-end" style={{ borderColor: 'var(--f-line)' }}>
-          <button onClick={() => toast.go('Notification preferences saved')}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
-            style={{ background: 'var(--f-tint-color)' }}>
-            <CheckCircle2 className="w-4 h-4" /> Save Preferences
-          </button>
-        </div>
       </Card>
     </div>
   );

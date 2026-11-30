@@ -17,13 +17,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 
-const requestMock = vi.fn();
-const toastGo = vi.fn();
-const toastStop = vi.fn();
+// Hoisted: the page now draws with the instrument kit, which imports the toast module first.
+const { requestMock, toastGo, toastStop } = vi.hoisted(() => ({ requestMock: vi.fn(), toastGo: vi.fn(), toastStop: vi.fn() }));
 
 vi.mock('@/lib/apiCore', () => ({ request: (...a) => requestMock(...a) }));
-vi.mock('@/lib/toast', () => ({ toast: { go: toastGo, stop: toastStop } }));
+vi.mock('@/lib/toast', () => ({ toast: { go: toastGo, stop: toastStop }, ToastHost: () => null }));
 vi.mock('@/lib/api', () => ({
   request: (...a) => requestMock(...a),
   businessOSEmployees: { me: () => requestMock() },
@@ -44,7 +44,7 @@ import Developer from '@/pages/settings/Developer';
 function renderPage() {
   return render(
     <AuthContext.Provider value={{ user: { id: 'u1' }, bizProfile: { id: 'b1', userId: 'u1' }, isAdmin: false }}>
-      <Developer />
+      <MemoryRouter><Developer /></MemoryRouter>
     </AuthContext.Provider>
   );
 }
@@ -66,6 +66,17 @@ describe('Developer page — mock-only honesty contract', () => {
   it('states that no real credentials or webhooks are created or changed', () => {
     renderPage();
     expect(screen.getByText(/no real api keys, secrets, or webhooks/i)).toBeTruthy();
+  });
+
+  it('says the same inside Settings, under the Settings head', () => {
+    render(
+      <AuthContext.Provider value={{ user: { id: 'u1' }, bizProfile: { id: 'b1', userId: 'u1' }, isAdmin: false }}>
+        <Developer embedded />
+      </AuthContext.Provider>
+    );
+    expect(screen.getByTestId('preview-banner')).toBeTruthy();
+    expect(screen.getByTestId('preview-badge')).toBeTruthy();
+    expect(screen.queryByTestId('page-head')).toBeNull();
   });
 
   it('disables every action control — nothing can suggest an available operation', () => {

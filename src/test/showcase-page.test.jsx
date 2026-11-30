@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import { createElement } from 'react';
+import React, { createElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Showcase page (/showcase).
@@ -37,12 +39,15 @@ vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi
 
 const { default: Showcase } = await import('@/pages/Showcase');
 
+const page = () => createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+  createElement(MemoryRouter, null, createElement(Showcase)));
+
 beforeEach(() => { state.calls = []; });
 
 describe('Showcase page', () => {
   it('lists the saved slides from { items } and invents nothing', async () => {
     state.perms = ['showcase.manage'];
-    render(createElement(Showcase));
+    render(page());
     await waitFor(() => expect(screen.getByText('Slide 2')).toBeTruthy());
     expect(screen.getByText('Slide 1')).toBeTruthy();
     expect(screen.queryByText(/VIP Oceanside Suite/)).toBeNull();
@@ -54,22 +59,24 @@ describe('Showcase page', () => {
 
   it('opens for showcase.manage alone, and shows editing controls', async () => {
     state.perms = ['showcase.manage'];
-    render(createElement(Showcase));
+    render(page());
     await waitFor(() => expect(screen.getByText('Slide 1')).toBeTruthy());
     expect(screen.getByText('Publish Version')).toBeTruthy();
   });
 
   it('marketing.view alone reads the slides without editing controls', async () => {
     state.perms = ['marketing.view'];
-    render(createElement(Showcase));
+    render(page());
     await waitFor(() => expect(screen.getByText('Slide 1')).toBeTruthy());
     expect(screen.queryByText('Publish Version')).toBeNull();
+    // Saved versions need a showcase right on the server, so they are not offered.
+    expect(screen.queryByText('Version History')).toBeNull();
   });
 
   it('without any showcase right, nothing is fetched', async () => {
     state.perms = ['orders.view'];
-    render(createElement(Showcase));
-    expect(screen.getByText('Access Denied')).toBeTruthy();
+    render(page());
+    expect(screen.getByTestId('showcase-no-right')).toBeTruthy();
     expect(state.calls).toEqual([]);
   });
 });

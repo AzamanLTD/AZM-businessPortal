@@ -18,7 +18,7 @@
 //   ?kyb=PENDING|REJECTED|UNVERIFIED|VERIFIED   the business's verification state
 //
 // ?fail=<feed> turns every route of that feed into a 500. Feeds: analytics,
-// promotions, promo-write, ads, followers, broadcasts, showcase, showcase-write,
+// promotions, promo-write, ads, ads-write, followers, broadcasts, showcase, showcase-write,
 // versions, storefront, sfanalytics, tables, rooms, routes, profile, oracle,
 // locations, location-write, loctables, exceptions, groups, msg-config,
 // msg-prefs, msg-stats, msg-write, templates, team, team-write, notif-prefs,
@@ -41,8 +41,8 @@ const uuid = (n) => {
   const a = next(); const b = next(); const c = next(); const d = next();
   return `${a}-${b.slice(0, 4)}-4${b.slice(5, 8)}-8${c.slice(1, 4)}-${c.slice(4)}${d}`;
 };
-/** A Prisma Decimal reaches the client as a string with the column's scale. */
-const dec = (n, places) => Number(n).toFixed(places);
+/** A Prisma Decimal reaches the client as a JSON number (Prisma.Decimal.prototype.toJSON, src/config/baseServices.js), rounded to the column's scale. */
+const dec = (n, places) => Number(Number(n).toFixed(places));
 /** A @db.Date column serialises as midnight UTC. */
 const dateOnly = (offset) => {
   const d = new Date(Date.now() + offset * DAY);
@@ -253,12 +253,12 @@ export function growthStandIn(q, who) {
     category: CATEGORY, offeredCategories: [], subcategory: null, priceRange: 2, amenities: [], cuisineTypes: [],
     businessMeta: null, description: empty ? null : 'Home-style Ghanaian cooking in the heart of Osu: jollof, waakye, banku and grilled tilapia, cooked to order.',
     website: empty ? null : 'https://chefabby.example', logoUrl: null, coverPhotoUrl: null, adAccentColor: null,
-    stakeBalance: '0.00000000', isVerified: kyb.status === 'VERIFIED', verifiedAt: kyb.status === 'VERIFIED' ? daysAgo(60) : null,
+    stakeBalance: 0, isVerified: kyb.status === 'VERIFIED', verifiedAt: kyb.status === 'VERIFIED' ? daysAgo(60) : null,
     kybStatus: kyb.status, isSuspended: false, isPausedByOwner: false, allowOverbooking: false, groupId: null,
     isPubliclyDiscoverable: true, storefrontDisabled: false,
     phoneNumber: '+233302123456', contactEmail: 'hello@chefabby.example', address: 'Oxford Street, Osu, Accra', country: 'GH',
-    totalEscrows: empty ? 0 : 412, completedEscrows: empty ? 0 : 371, totalVolume: empty ? '0.00000000' : '38210.00000000',
-    averageRating: empty ? '0.00' : '4.60', reviewCount: empty ? 0 : 58, createdAt: daysAgo(420), updatedAt: daysAgo(2),
+    totalEscrows: empty ? 0 : 412, completedEscrows: empty ? 0 : 371, totalVolume: empty ? 0 : 38210,
+    averageRating: empty ? 0 : 4.6, reviewCount: empty ? 0 : 58, createdAt: daysAgo(420), updatedAt: daysAgo(2),
   };
   const escrowAvailable = () => profile.businessMeta?.escrowProtection?.enabled !== false;
 
@@ -346,7 +346,7 @@ export function growthStandIn(q, who) {
   const PROMO_READ = ['marketing.view', 'marketing.promotions.manage'];
   const PROMO_WRITE = ['marketing.publish', 'marketing.promotions.manage'];
   const promoRow = (i, over) => ({
-    id: uuid(1000 + i), businessProfileId: BIZ, code: null, name: '', discountType: 'PERCENT', discountValue: '10.0000',
+    id: uuid(1000 + i), businessProfileId: BIZ, code: null, name: '', discountType: 'PERCENT', discountValue: 10,
     buyQuantity: null, getQuantity: null, scope: 'ORDER', minSpendUsdc: null, applicableProductIds: [],
     startDate: dateOnly(-10), endDate: dateOnly(20), usageLimit: null, perCustomerLimit: null, usageCount: 0,
     isActive: true, notes: null, createdAt: daysAgo(70 - i * 5), updatedAt: daysAgo(30 - i), ...over,
@@ -411,6 +411,13 @@ export function growthStandIn(q, who) {
     { id: uuid(2003), title: 'Weekend feast', message: 'Jollof, grilled tilapia and kelewele for two, this weekend only. Code WEEKEND15.', recipientCount: 214, sentAt: daysAgo(3) },
   ];
 
+  // ── Ads (BusinessAdPost) ────────────────────────────────────────────────────
+  let adPosts = empty ? [] : [
+    { id: uuid(2501), businessProfileId: BIZ, templateType: 'FLASH_SALE', title: 'Jollof and chicken, GH₵ 60 until 3pm', bodyText: 'Our lunch deal is back for today only. Order at the counter or on the app.', mediaUrl: img(18, 'Lunch deal'), ctaLabel: 'Order now', ctaTarget: '/menu', storyId: 41, status: 'ACTIVE', expiresAt: new Date(Date.now() + 9 * 3_600_000).toISOString(), createdAt: hoursAgo(15) },
+    { id: uuid(2502), businessProfileId: BIZ, templateType: 'EVENT', title: 'Live highlife on the patio this Friday, from seven until late, tables are going fast', bodyText: 'Book a table for the evening. Kitchen open until eleven.', mediaUrl: img(160, 'Friday'), ctaLabel: null, ctaTarget: null, storyId: 42, status: 'ACTIVE', expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), createdAt: hoursAgo(22) },
+    { id: uuid(2503), businessProfileId: BIZ, templateType: 'NEW_ITEM', title: 'New: kelewele wraps', bodyText: 'Crispy plantain and grilled chicken in a warm wrap.', mediaUrl: null, ctaLabel: 'See the menu', ctaTarget: '/menu', storyId: 43, status: 'ACTIVE', expiresAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), createdAt: hoursAgo(27) },
+  ];
+
   // ── Showcase slides and saved versions ──────────────────────────────────────
   const SHOWCASE_WORK = ['marketing.publish', 'showcase.manage', 'storefront.manage'];
   const slideRow = (i, hue, label, over = {}) => ({
@@ -452,16 +459,16 @@ export function growthStandIn(q, who) {
   const hours = (open, close, sunday) => Object.fromEntries(DAYS7.map((d) => [d, d === 'sun' ? sunday : `${open}-${close}`]));
   const locRow = (i, over) => ({
     id: uuid(4000 + i), businessProfileId: BIZ, label: '', address: '', city: null, region: null, country: 'GH',
-    latitude: '5.5560000', longitude: '-0.1769000', phoneNumber: null, operatingHours: null, galleryUrls: null,
+    latitude: 5.556, longitude: -0.1769, phoneNumber: null, operatingHours: null, galleryUrls: null,
     isPrimary: false, isActive: true, createdAt: daysAgo(300 - i * 30), updatedAt: daysAgo(10 + i), ...over,
   });
   let locations = empty ? [] : [
-    locRow(1, { label: 'Osu Branch', address: 'Oxford Street, Osu', city: 'Accra', region: 'Greater Accra', latitude: '5.5560000', longitude: '-0.1769000', phoneNumber: '+233302123456', operatingHours: hours('08:00', '22:00', 'closed'), galleryUrls: [img(18, 'Osu'), img(28, 'Osu patio'), img(200, 'Osu bar')], isPrimary: true }),
-    locRow(2, { label: 'Kumasi, Adum', address: 'Harper Road, Adum', city: 'Kumasi', region: 'Ashanti', latitude: '6.6885000', longitude: '-1.6244000', phoneNumber: '+233322200114', operatingHours: hours('09:00', '21:00', '12:00-18:00'), galleryUrls: [img(40, 'Adum')] }),
-    locRow(3, { label: 'Takoradi Market Circle', address: 'Market Circle, near the old post office', city: 'Takoradi', region: 'Western', latitude: '4.8962000', longitude: '-1.7554000', operatingHours: hours('07:00', '19:00', 'closed') }),
-    locRow(4, { label: 'Airport City kiosk', address: 'Airport City, Level 1 food court', city: 'Accra', region: 'Greater Accra', latitude: '5.6037000', longitude: '-0.1870000', phoneNumber: '+233302555010', operatingHours: null, galleryUrls: null }),
-    locRow(5, { label: 'Community 1 Branch with a very long name that has to wrap over two lines on a card', address: 'Plot 14, Community 1 Shopping Centre, off the Tema Motorway roundabout', city: 'Tema', region: 'Greater Accra', latitude: '5.6698000', longitude: '0.0166000', operatingHours: hours('10:00', '23:00', '10:00-23:00'), galleryUrls: [img(330, 'Tema'), img(160, 'Tema 2')] }),
-    locRow(6, { label: 'Tamale pop-up (closed)', address: 'Lamashegu, Tamale', city: 'Tamale', region: 'Northern', latitude: '9.4034000', longitude: '-0.8424000', operatingHours: hours('08:00', '17:00', 'closed'), isActive: false }),
+    locRow(1, { label: 'Osu Branch', address: 'Oxford Street, Osu', city: 'Accra', region: 'Greater Accra', latitude: 5.556, longitude: -0.1769, phoneNumber: '+233302123456', operatingHours: hours('08:00', '22:00', 'closed'), galleryUrls: [img(18, 'Osu'), img(28, 'Osu patio'), img(200, 'Osu bar')], isPrimary: true }),
+    locRow(2, { label: 'Kumasi, Adum', address: 'Harper Road, Adum', city: 'Kumasi', region: 'Ashanti', latitude: 6.6885, longitude: -1.6244, phoneNumber: '+233322200114', operatingHours: hours('09:00', '21:00', '12:00-18:00'), galleryUrls: [img(40, 'Adum')] }),
+    locRow(3, { label: 'Takoradi Market Circle', address: 'Market Circle, near the old post office', city: 'Takoradi', region: 'Western', latitude: 4.8962, longitude: -1.7554, operatingHours: hours('07:00', '19:00', 'closed') }),
+    locRow(4, { label: 'Airport City kiosk', address: 'Airport City, Level 1 food court', city: 'Accra', region: 'Greater Accra', latitude: 5.6037, longitude: -0.187, phoneNumber: '+233302555010', operatingHours: null, galleryUrls: null }),
+    locRow(5, { label: 'Community 1 Branch with a very long name that has to wrap over two lines on a card', address: 'Plot 14, Community 1 Shopping Centre, off the Tema Motorway roundabout', city: 'Tema', region: 'Greater Accra', latitude: 5.6698, longitude: 0.0166, operatingHours: hours('10:00', '23:00', '10:00-23:00'), galleryUrls: [img(330, 'Tema'), img(160, 'Tema 2')] }),
+    locRow(6, { label: 'Tamale pop-up (closed)', address: 'Lamashegu, Tamale', city: 'Tamale', region: 'Northern', latitude: 9.4034, longitude: -0.8424, operatingHours: hours('08:00', '17:00', 'closed'), isActive: false }),
   ];
   let tables = empty ? [] : [
     ...['Table 1', 'Table 2', 'Table 3', 'Table 4', 'Table 5', 'Table 6', 'Table 7', 'Table 8', 'VIP Room', 'Patio 1', 'Patio 2'].map((label, i) => ({ id: uuid(4100 + i), locationId: locations[0].id, label, isActive: true, metadata: null, createdAt: daysAgo(280 - i) })),
@@ -694,7 +701,7 @@ export function growthStandIn(q, who) {
     }),
 
     // ═════════ Marketing: promotions ═════════
-    // routes/businessOSRoutes.js GET /api/business-os/marketing/promotions — requirePermission(marketing.view | marketing.promotions.manage); { data: [BusinessPromotion] } (no success key; Decimals as strings; usage is usageCount)
+    // routes/businessOSRoutes.js GET /api/business-os/marketing/promotions — requirePermission(marketing.view | marketing.promotions.manage); { data: [BusinessPromotion] } (no success key; Decimals as numbers; usage is usageCount)
     r('GET', /^\/api\/business-os\/marketing\/promotions$/, 'promotions', () => need(...PROMO_READ)
       || ok({ data: [...promos].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)) })),
     // routes/businessOSRoutes.js POST /api/business-os/marketing/promotions — requirePermission(marketing.publish | marketing.promotions.manage); create({ ...req.body }); { data: promo }
@@ -703,7 +710,7 @@ export function growthStandIn(q, who) {
       const data = coercePromo(body || {});
       const fault = promoFault('businessPromotion.create', data, true); if (fault) return fault;
       const row = writePromo(promoRow(promos.length + 50, {
-        id: uuid(1500 + (seq += 1)), code: null, name: '', discountValue: '0.0000', startDate: null, endDate: null, isActive: true,
+        id: uuid(1500 + (seq += 1)), code: null, name: '', discountValue: 0, startDate: null, endDate: null, isActive: true,
         createdAt: new Date().toISOString(), notes: null,
       }), data);
       promos = [row, ...promos];
@@ -733,15 +740,34 @@ export function growthStandIn(q, who) {
       return ok({ ok: true });
     }),
 
-    // ═════════ Marketing: ads (the server has no /api/business/ads; the request falls into GET /api/business/:bizId) ═════════
-    // routes/businessRoutes.js GET /:bizId → controllers/businessController.js getBusinessByBizId('ads'): no such business, 404 { success, message }
-    r('GET', /^\/api\/business\/ads$/, 'ads', () => notFound('Business not found.')),
-    // no POST route matches /api/business/ads: index.js's 404 { success, error, path }
-    r('POST', /^\/api\/business\/ads$/, 'ads', (m, body, url) => endpointMissing(url)),
-    // no DELETE route matches /api/business/ads/:id: index.js's 404
-    r('DELETE', /^\/api\/business\/ads\/[^/]+$/, 'ads', (m, body, url) => endpointMissing(url)),
-    // routes/businessRoutes.js GET /:bizId → getBusinessByBizId('followers'): the Marketing page's fallback for follower stats
-    r('GET', /^\/api\/business\/followers$/, 'followers', () => notFound('Business not found.')),
+    // ═════════ Marketing: ads (/api/ad-posts) ═════════
+    // routes/adPostRoutes.js GET /api/ad-posts/active/:businessProfileId — public; { success, ads: [BusinessAdPost] } (those that have not expired, newest first)
+    r('GET', /^\/api\/ad-posts\/active\/([^/]+)$/, 'ads', (m) => ok({ success: true, ads: m[1] === BIZ ? [...adPosts].filter((a) => new Date(a.expiresAt) > new Date()).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)) : [] })),
+    // routes/adPostRoutes.js POST /api/ad-posts — kybGate; controllers/adPostController.js create → services/marketplace/adPostService.js createAdPost: needs title and body, runs 24 hours, trusts the businessProfileId in the body (no ownership check); 201 the BusinessAdPost
+    r('POST', /^\/api\/ad-posts$/, 'ads-write', (m, body) => {
+      const gate = kybGate(); if (gate) return gate;
+      const b = body || {};
+      if (!b.businessProfileId) return invalid('businessProfileId is required.');
+      if (!b.title) return invalid('title is required.');
+      if (!b.bodyText) return invalid('body is required.');
+      if (b.businessProfileId !== BIZ) return invalid('Business not found.');
+      if (profile.isSuspended) return invalid('Cannot post ads while suspended.');
+      const ad = {
+        id: uuid(2600 + (seq += 1)), businessProfileId: BIZ, templateType: b.templateType || 'GENERAL', title: b.title, bodyText: b.bodyText,
+        mediaUrl: b.mediaUrl || profile.logoUrl || null, ctaLabel: b.ctaLabel || null, ctaTarget: b.ctaTarget || null, storyId: 100 + seq,
+        status: 'ACTIVE', expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString(), createdAt: new Date().toISOString(),
+      };
+      adPosts = [ad, ...adPosts];
+      addAudit('AD_PUBLISHED', 'BusinessAdPost', ad.id, { title: ad.title });
+      return created(ad);
+    }),
+    // routes/adPostRoutes.js DELETE /api/ad-posts/:id — protect only; services/businessAdService.js removeAdPost finds the business by the caller's OWN ownership: 400 'Business profile not found.' for staff and admins; { success }
+    r('DELETE', /^\/api\/ad-posts\/([^/]+)$/, 'ads-write', (m) => {
+      if (!isOwner) return invalid('Business profile not found.');
+      if (!adPosts.some((a) => a.id === m[1])) return invalid('Ad post not found.');
+      adPosts = adPosts.filter((a) => a.id !== m[1]);
+      return ok({ success: true });
+    }),
 
     // ═════════ Marketing: followers and broadcasts ═════════
     // routes/businessOSRoutes.js GET /api/business-os/marketing/followers — requirePermission(marketing.view | followers.broadcast); { data: { total, newThisMonth } } (not followerCount / growthRate)
@@ -962,7 +988,7 @@ export function growthStandIn(q, who) {
     })),
 
     // ═════════ Locations ═════════
-    // controllers/businessLocationController.js GET /api/business/locations — owner or locations.manage | restaurant.tables.manage | reservations.view | reservations.manage; 404 'No business profile found.' for an admin; { success, locations: [BusinessLocation + tables(active)] } (all of them, inactive too; latitude and longitude are Decimal strings)
+    // controllers/businessLocationController.js GET /api/business/locations — owner or locations.manage | restaurant.tables.manage | reservations.view | reservations.manage; 404 'No business profile found.' for an admin; { success, locations: [BusinessLocation + tables(active)] } (all of them, inactive too; latitude and longitude are Decimals, so JSON numbers)
     r('GET', /^\/api\/business\/locations$/, 'locations', () => locActor(['locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage'])
       || ok({ success: true, locations: [...locations].sort((a, b) => (Number(b.isPrimary) - Number(a.isPrimary)) || (new Date(a.createdAt) - new Date(b.createdAt))).map(withTables) })),
     // controllers/businessLocationController.js POST /api/business/locations — locations.manage; services/businessLocationService.js createLocation (no label/address check of its own); 201 { success, location }
@@ -1171,8 +1197,8 @@ export function growthStandIn(q, who) {
       const row = {
         id: uuid(8500 + (seq += 1)), businessProfileId: BIZ, userId: account.id, role, status: 'ACTIVE', title: b.title ?? null, department: b.department ?? null,
         payrollType: b.payrollType || 'SALARY', salaryAmount: b.salaryAmount ? dec(b.salaryAmount, 8) : null, hourlyRate: b.hourlyRate ? dec(b.hourlyRate, 8) : null,
-        paymentPreference: b.paymentPreference || 'AZAMAN_BALANCE', smartRouteId: null, permissions: perms, totalShifts: 0, totalHours: '0.00', lateCount: 0, noShowCount: 0,
-        rating: '5.00', ratingCount: 0, accruedWages: dec(0, 8), withdrawnEarly: dec(0, 8), ewaEligible: true, hireDate: new Date().toISOString(), terminationDate: null,
+        paymentPreference: b.paymentPreference || 'AZAMAN_BALANCE', smartRouteId: null, permissions: perms, totalShifts: 0, totalHours: 0, lateCount: 0, noShowCount: 0,
+        rating: 5, ratingCount: 0, accruedWages: dec(0, 8), withdrawnEarly: dec(0, 8), ewaEligible: true, hireDate: new Date().toISOString(), terminationDate: null,
         emergencyContact: b.emergencyContact ?? null, notes: b.notes ?? null, pinCode: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         user: { id: account.id, username: account.username, email: account.email },
       };
@@ -1259,8 +1285,16 @@ export function growthStandIn(q, who) {
       addAudit(profile.isPausedByOwner ? 'BUSINESS_PAUSED' : 'BUSINESS_UNPAUSED', 'BUSINESS_PROFILE', BIZ, { isPausedByOwner: profile.isPausedByOwner });
       return ok({ success: true, isPausedByOwner: profile.isPausedByOwner });
     }),
-    // routes/businessOSRoutes.js GET /api/business-os/export — a zip. DangerZone.jsx sends "Bearer null" (it reads localStorage 'biz_token', which nothing sets), and middleware/authMiddleware.js protect answers that 401
-    r('GET', /^\/api\/business-os\/export$/, 'settings-write', () => ({ status: 401, body: { success: false, message: 'Not authorized: Invalid token.' } })),
+    // routes/businessOSRoutes.js GET /api/business-os/export — requirePermission(settings.manage | finance.export); a zip (application/zip). serve.js can only answer JSON, so the stand-in sends a small JSON file in its place.
+    r('GET', /^\/api\/business-os\/export$/, 'settings-write', () => need('settings.manage', 'finance.export')
+      || ok({ note: 'The real server sends a zip of orders.csv, invoices.csv, reviews.csv, employees.csv, products.csv and manifest.json.' })),
+    // routes/businessRoutes.js GET /api/business/:bizId → controllers/businessController.js getBusinessByBizId — public; { success, business (+ user, escrowProtectionAvailable) }; 404 'Business not found.' for an unknown or suspended one
+    r('GET', /^\/api\/business\/(BIZ-[^/]+)$/, 'profile', (m) => (m[1] !== bizProfile.bizId || profile.isSuspended
+      ? notFound('Business not found.')
+      : ok({
+        success: true,
+        business: { ...profile, escrowProtectionAvailable: escrowAvailable(), user: { id: bizProfile.userId, username: 'abby', profilePictureUrl: null, azamanId: 'AZM-ABBY-20', kycStatus: 'VERIFIED' } },
+      }))),
 
     // ═════════ Verification (KYB) ═════════
     // controllers/businessKybController.js getKybStatus — protect only; finds the business by the caller's OWN ownership: 403 for staff and admins; { success, kybStatus, documents }

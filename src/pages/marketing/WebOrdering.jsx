@@ -1,284 +1,185 @@
 /**
- * Marketing → Web Ordering — Section 5, Phase 2
- * Toggle public web ordering, preview storefront, download QR codes.
+ * Web ordering: the public page where customers order without the app, its
+ * link, and a QR code for each table, room or route.
+ *
+ * What the server sends (routes/businessOSRoutes.js): tables { tables: [{ id, label }] }
+ * (restaurant.tables.manage), rooms { rooms: [{ id, roomNumber }] } (hotel.rooms.view),
+ * routes { templates: [{ id, name }] } (transit.trips.view). The accent is the
+ * business's adAccentColor (PATCH /api/business/profile, settings.manage).
+ * The server has no switch for turning web ordering on or off.
  */
-import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { m, AnimatePresence } from 'motion/react';
+import { useRef, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Check, Copy, Download, ExternalLink, Globe, Info } from 'lucide-react';
+import { QRCodeSVG as QRCode } from 'qrcode.react';
 import { request } from '@/lib/apiCore';
+import { business as businessApi } from '@/lib/api';
 import { storefrontApi } from '@/services/storefrontApi';
 import { useAuth } from '@/lib/AuthContext';
+import { getBusinessType } from '@/lib/businessTypes';
 import { toast } from '@/lib/toast';
-import { Card } from '@/components/instrument';
-import {
-  Globe, QrCode, Eye, Download, ExternalLink, CheckCircle2,
-  Copy, Check, Zap, Info, Image as ImageIcon, RefreshCw
-} from 'lucide-react';
-import { QRCodeSVG as QRCode } from 'qrcode.react';
+import { Card, CardHead, CardBody, PageHead, Button, Skel, Tabs, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import { Problem } from '@/components/growth/Problem';
+import { useMay, plainError, onColour, listRights, PAGE_STYLE } from '@/lib/growthShared';
 
 const PUBLIC_ORDER_BASE = 'https://order.azaman.app';
+const LISTS = {
+  RESTAURANT: { noun: 'table', path: '/api/business-os/restaurant/tables', right: 'restaurant.tables.manage' },
+  HOTEL: { noun: 'room', path: '/api/business-os/hotel/rooms', right: 'hotel.rooms.view' },
+  TRANSIT: { noun: 'route', path: '/api/business-os/transit/routes', right: 'transit.trips.view' },
+};
 
-function CopyBtn({ text }) {
+function CopyButton({ text }) {
   const [copied, setCopied] = useState(false);
   return (
-    <button onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
-      className="p-1.5 rounded-lg transition-colors flex-shrink-0"
-      style={{ color: copied ? 'var(--f-ok)' : 'var(--f-text-3)' }}>
-      {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-    </button>
+    <Button
+      size="sm" variant="ghost" iconOnly icon={copied ? Check : Copy} aria-label="Copy the link"
+      onClick={() => { navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800); }}
+    />
+  );
+}
+
+/** Downloads the QR drawn inside `node` as an SVG file. */
+function downloadQr(node, name) {
+  const svg = node?.querySelector('svg');
+  if (!svg) return;
+  const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-qr.svg`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function QrTile({ item, colour }) {
+  const box = useRef(null);
+  return (
+    <div style={{ display: 'grid', justifyItems: 'center', gap: 8, padding: 14, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
+      <div ref={box} style={{ padding: 8, borderRadius: 'var(--r3)', background: 'white' }}>
+        <QRCode value={item.url} size={96} fgColor={colour} bgColor="white" level="M" />
+      </div>
+      <div style={{ fontWeight: 650, fontSize: 12.5, textAlign: 'center' }}>{item.label}</div>
+      <Button size="xs" variant="ghost" icon={Download} onClick={() => downloadQr(box.current, item.label)}>Download</Button>
+    </div>
   );
 }
 
 export default function WebOrdering() {
-  const { bizProfile, isAdminView } = useAuth();
-  const bizId = bizProfile?.id || bizProfile?._id || 'demo';
-  const [enabled, setEnabled] = useState(false);
-  const [accentColor, setAccentColor] = useState(bizProfile?.adAccentColor || '#6C4FD1');
-  const [storefrontTheme, setStorefrontTheme] = useState(null);
+  const { bizProfile, isAdminView } = useAuth() || {};
+  const { ready, may } = useMay();
+  const [tab, setTab] = useState('setup');
+  const bizId = bizProfile?.id;
+  const type = getBusinessType(bizProfile?.businessType || bizProfile?.category);
+  const list = LISTS[type] || null;
+  const mayList = list ? may(list.right) : false;
+  const canBrand = may('settings.manage') && !isAdminView;
+  const publicUrl = bizId ? `${PUBLIC_ORDER_BASE}/${bizId}` : '';
 
-  // Fetch storefront theme for accent color
-  useEffect(() => {
-    if (!bizProfile?.id) return;
-    if (isAdminView) return; // owner's published layout is owner-only — never fetched in admin view
-    storefrontApi.getPublishedLayout(bizProfile.id).then(data => {
-      if (data?.theme?.tokenSet?.accent) {
-        setAccentColor(data.theme.tokenSet.accent);
-        setStorefrontTheme(data);
-      }
-    }).catch(() => {
-      // Fallback: try public-theme endpoint
-      storefrontApi.listThemes().then(themes => {
-        // Use first theme accent as fallback
-      }).catch(() => {});
-    });
-  }, [bizProfile?.id]);
-  const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('setup');
-
-  const publicUrl = `${PUBLIC_ORDER_BASE}/${bizId}`;
-
-  const isBizType = (types) => types.includes((bizProfile?.businessType || bizProfile?.category || '').toUpperCase());
-  const bizCat = (bizProfile?.businessType || bizProfile?.category || '').toUpperCase();
-  const isRestaurant = isBizType(['RESTAURANT', 'DINE_IN', 'CAFE']);
-  const isHotel = isBizType(['HOTEL']);
-  const isTransit = isBizType(['TRANSIT', 'BUS']);
-
-  // Fetch real tables/rooms/routes for QR code generation
-  const { data: tablesData } = useQuery({
-    queryKey: ['biz-tables'],
-    queryFn: async () => { const r = await request('/api/business-os/restaurant/tables'); return r; },
-    enabled: isRestaurant,
-    staleTime: 5 * 60_000,
+  // The published storefront's colour: used until the business picks its own.
+  const themeQ = useQuery({
+    queryKey: ['web-ordering-theme', bizId], queryFn: () => storefrontApi.getPublishedLayout(bizId), enabled: !!bizId && !isAdminView, retry: false,
   });
-  const { data: roomsData } = useQuery({
-    queryKey: ['biz-rooms'],
-    queryFn: async () => { const r = await request('/api/business-os/hotel/rooms'); return r; },
-    enabled: isHotel,
-    staleTime: 5 * 60_000,
+  const [picked, setPicked] = useState(null);
+  const accent = picked || bizProfile?.adAccentColor || themeQ.data?.theme?.tokenSet?.accent || '#6C4FD1';
+
+  const listQ = useQuery({
+    queryKey: ['web-ordering-list', list?.path], queryFn: () => request(list.path), enabled: ready && !!list && mayList, staleTime: 5 * 60_000,
   });
-  const { data: routesData } = useQuery({
-    queryKey: ['biz-routes'],
-    queryFn: async () => { const r = await request('/api/business-os/transit/routes'); return r; },
-    enabled: isTransit,
-    staleTime: 5 * 60_000,
+  const rows = (() => {
+    const d = listQ.data;
+    if (!d) return [];
+    if (type === 'RESTAURANT') return (d.tables || []).map((t) => ({ id: t.id, label: t.label ? String(t.label) : 'Table', url: `${publicUrl}?table=${t.id}` }));
+    if (type === 'HOTEL') return (d.rooms || []).map((r) => ({ id: r.id, label: `Room ${r.roomNumber}`, url: `${publicUrl}?room=${r.id}` }));
+    return (d.templates || []).map((r) => ({ id: r.id, label: r.name, url: `${publicUrl}?route=${r.id}` }));
+  })();
+  const items = [{ id: 'main', label: 'Main page', url: publicUrl }, ...rows];
+
+  const save = useMutation({
+    mutationFn: () => businessApi.update({ adAccentColor: accent }),
+    onSuccess: () => toast.go('Accent colour saved'),
+    onError: (e) => toast.stop(plainError(e, 'The accent colour could not be saved.')),
   });
 
-  const qrItems = isRestaurant
-    ? (tablesData?.tables || []).map((t, i) => ({ id: t.id || `t${i}`, label: `Table ${t.label || t.tableNumber || i+1}`, url: `${publicUrl}?table=${t.id || i+1}` }))
-    : isHotel
-    ? (roomsData?.rooms || []).map((r, i) => ({ id: r.id || `r${i}`, label: `Room ${r.roomNumber || i+1}`, url: `${publicUrl}?room=${r.id || r.roomNumber || i+1}` }))
-    : isTransit
-    ? (routesData?.routes || []).map((r, i) => ({ id: r.id || `v${i}`, label: r.name || `Route ${i+1}`, url: `${publicUrl}?route=${r.id || i+1}` }))
-    : [{ id: 'main', label: 'Main', url: publicUrl }];
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await request('/api/business/profile', { method: 'PATCH', body: JSON.stringify({ webOrderingEnabled: enabled, adAccentColor: accentColor }) });
-      toast.go('Settings saved');
-    } catch (e) { toast.stop(e.message); }
-    finally { setSaving(false); }
-  };
-
-  const TABS = ['setup', 'qr', 'preview'];
+  const tabs = [{ value: 'setup', label: 'Link and colour' }, { value: 'qr', label: 'QR codes' }, { value: 'preview', label: 'Preview' }];
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-6">
+    <div style={PAGE_STYLE}>
+      <PageHead title="Web ordering" lede="A public page where customers order without the app: share the link or print a QR code.">
+        <Tabs value={tab} onValueChange={setTab} options={tabs} label="Web ordering sections" />
+      </PageHead>
       {isAdminView && <OwnerOnlyRefusal label="Your business profile (the public web-ordering page renders from the owner's profile)" testId="webordering-owner-only" />}
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: 'var(--f-text)' }}>Web Ordering</h1>
-        <p className="text-sm mt-1" style={{ color: 'var(--f-text-3)' }}>
-          A public page for customers to order without the Azaman app — just share the link or a QR code.
-        </p>
-      </div>
 
-      <Card className="p-4 flex items-center gap-3">
-        <Globe className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--f-tint-color)' }} />
-        <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide mb-0.5" style={{ color: 'var(--f-text-3)' }}>Public URL</p>
-          <p className="text-sm font-mono truncate" style={{ color: 'var(--f-text)' }}>{publicUrl}</p>
-        </div>
-        <CopyBtn text={publicUrl} />
-        <a href={publicUrl} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg" style={{ color: 'var(--f-text-3)' }}>
-          <ExternalLink className="w-4 h-4" />
-        </a>
-      </Card>
-
-      <div className="flex gap-1 p-1 rounded-xl w-fit" style={{ background: 'var(--f-bg)' }}>
-        {TABS.map(t => (
-          <button key={t} onClick={() => setActiveTab(t)}
-            className="px-4 py-2 rounded-lg text-sm font-semibold capitalize transition-all"
-            style={activeTab === t ? { background: 'var(--f-tint-color)', color: '#fff' } : { color: 'var(--f-text-3)' }}>
-            {t === 'qr' ? 'QR Codes' : t}
-          </button>
-        ))}
-      </div>
-
-      <AnimatePresence mode="wait">
-        {activeTab === 'setup' && (
-          <m.div key="setup" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-5">
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: enabled ? 'var(--f-ok-bg)' : 'var(--f-bg)' }}>
-                    <Zap className="w-5 h-5" style={{ color: enabled ? 'var(--f-ok)' : 'var(--f-text-3)' }} />
-                  </div>
-                  <div>
-                    <p className="font-semibold" style={{ color: 'var(--f-text)' }}>Enable Web Ordering</p>
-                    <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>Makes your public page live for customers</p>
-                  </div>
+      {tab === 'setup' && (
+        <>
+          <Card>
+            <CardBody>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <Globe size={20} color="var(--accent-ink)" />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Public link</div>
+                  <div style={{ fontFamily: 'var(--mono)', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{publicUrl || 'Not available yet'}</div>
                 </div>
-                <button onClick={() => setEnabled(v => !v)}
-                  className="relative w-12 h-6 rounded-full transition-colors"
-                  style={{ background: enabled ? 'var(--f-ok)' : 'var(--f-line-strong)' }}>
-                  <span className="absolute top-0.5 left-0.5 w-5 h-5 bg-[var(--f-surface)] rounded-full shadow transition-transform"
-                    style={{ transform: enabled ? 'translateX(24px)' : 'translateX(0)' }} />
-                </button>
+                {publicUrl && <CopyButton text={publicUrl} />}
+                {publicUrl && <a className="i-btn i-btn--ghost i-btn--sm i-btn--icon" href={publicUrl} target="_blank" rel="noopener noreferrer" aria-label="Open the page"><ExternalLink size={14} /></a>}
               </div>
-            </Card>
-
-            <Card className="p-5 space-y-4">
-              <h3 className="font-bold" style={{ color: 'var(--f-text)' }}>Page Branding</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>Accent Color</label>
-                  <div className="flex items-center gap-3">
-                    <input type="color" value={accentColor} onChange={e => setAccentColor(e.target.value)}
-                      className="w-12 h-12 rounded-xl border cursor-pointer" style={{ borderColor: 'var(--f-line)' }} />
-                    <div>
-                      <p className="text-sm font-mono font-semibold" style={{ color: 'var(--f-text)' }}>{accentColor}</p>
-                      <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>Buttons and highlights</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>Logo</label>
-                  <div className="flex items-center gap-3">
-                    {bizProfile?.logoUrl
-                      ? <img src={bizProfile.logoUrl} alt="Logo" className="w-12 h-12 rounded-xl object-cover border" style={{ borderColor: 'var(--f-line)' }} />
-                      : <div className="w-12 h-12 rounded-xl border flex items-center justify-center" style={{ borderColor: 'var(--f-line)', background: 'var(--f-bg)' }}>
-                          <ImageIcon className="w-5 h-5" style={{ color: 'var(--f-text-3)' }} />
-                        </div>
-                    }
-                    <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>Set in Settings → Business Info</p>
-                  </div>
-                </div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHead><div><h2 className="i-h2">Accent colour</h2><p className="i-section__lede">Buttons and highlights on your page, and the tint of your card in the marketplace</p></div></CardHead>
+            <CardBody>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <input type="color" value={accent} onChange={(e) => setPicked(e.target.value)} disabled={!canBrand} aria-label="Accent colour" style={{ width: 44, height: 44, border: 0, background: 'transparent' }} />
+                <Input value={accent} onChange={(e) => setPicked(e.target.value)} disabled={!canBrand} style={{ width: 130, fontFamily: 'var(--mono)' }} aria-label="Colour code" />
+                <Button variant="primary" size="sm" onClick={() => save.mutate()} busy={save.isPending} disabled={!canBrand || picked === null}>Save colour</Button>
+                {!canBrand && <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{isAdminView ? 'Only the business can change its colour.' : 'Saving needs the settings.manage right.'}</span>}
               </div>
-            </Card>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 12, color: 'var(--text-3)' }}>
+                <Info size={13} /> The logo is set in Settings. Turning web ordering on or off is not available yet.
+              </div>
+            </CardBody>
+          </Card>
+        </>
+      )}
 
-            <button onClick={handleSave} disabled={saving}
-              className="flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
-              style={{ background: 'var(--f-tint-color)' }}>
-              {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              Save Settings
-            </button>
-          </m.div>
-        )}
+      {tab === 'qr' && (
+        <Card>
+          <CardHead><div><h2 className="i-h2">QR codes</h2><p className="i-section__lede">Print one for the main page{list ? ` and one for each ${list.noun}` : ''}; customers scan to order</p></div></CardHead>
+          <CardBody>
+            {list && !mayList ? (
+              <div className="i-failed i-failed--inline" role="status" data-testid="qr-no-right" style={{ marginBottom: 12 }}>
+                <span>You do not have the right to list your {list.noun}s, so only the main page has a code. It needs {listRights(list.right)}.</span>
+              </div>
+            ) : null}
+            {list && mayList && listQ.isError && <div style={{ marginBottom: 12 }}><Problem error={listQ.error} what={`your ${list.noun}s`} right={list.right} onRetry={() => listQ.refetch()} testId="qr-list-failed" /></div>}
+            {list && mayList && listQ.isLoading ? <Skel h={140} /> : (
+              <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+                {publicUrl ? items.map((item) => <QrTile key={item.id} item={item} colour={accent} />) : null}
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      )}
 
-        {activeTab === 'qr' && (
-          <m.div key="qr" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-5">
-            <Card className="p-5 space-y-4">
-              <div className="flex items-center justify-between">
+      {tab === 'preview' && (
+        <Card>
+          <CardHead><div><h2 className="i-h2">Preview</h2><p className="i-section__lede">The top of your page, in your colour</p></div></CardHead>
+          <CardBody>
+            <div style={{ width: 280, maxWidth: '100%', margin: '0 auto', borderRadius: 28, overflow: 'hidden', border: '1px solid var(--line-firm)' }}>
+              <div style={{ height: 120, display: 'flex', alignItems: 'flex-end', gap: 10, padding: 14, background: `linear-gradient(135deg, ${accent}, color-mix(in oklab, ${accent} 60%, black))`, color: onColour(accent) }}>
+                {bizProfile?.logoUrl
+                  ? <img src={bizProfile.logoUrl} alt="" style={{ width: 40, height: 40, borderRadius: 12, objectFit: 'cover' }} />
+                  : <span style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontWeight: 700, background: 'rgb(255 255 255 / 0.2)' }}>{(bizProfile?.businessName || 'B').charAt(0)}</span>}
                 <div>
-                  <h3 className="font-bold" style={{ color: 'var(--f-text)' }}>QR Codes</h3>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--f-text-3)' }}>Print and place at each table, room, or vehicle</p>
+                  <div style={{ fontWeight: 700 }}>{bizProfile?.businessName || 'Your business'}</div>
+                  <div style={{ fontSize: 12, opacity: 0.8 }}>Order online</div>
                 </div>
-                <button onClick={() => toast.go('Preparing PDF…')}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-white"
-                  style={{ background: 'var(--f-tint-color)' }}>
-                  <Download className="w-3.5 h-3.5" /> Download All
-                </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                {qrItems.map(item => (
-                  <div key={item.id} className="flex flex-col items-center gap-2 p-4 rounded-2xl border group transition-all hover:shadow-md"
-                    style={{ borderColor: 'var(--f-line)', background: 'white' }}>
-                    <div className="rounded-xl overflow-hidden border-4 border-white shadow">
-                      <QRCode value={item.url} size={80} fgColor={accentColor} bgColor="#ffffff" level="M" includeMargin={false} />
-                    </div>
-                    <p className="text-xs font-semibold" style={{ color: 'var(--f-text)' }}>{item.label}</p>
-                    <button onClick={() => toast.go(`QR for ${item.label} ready`)}
-                      className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-semibold opacity-0 group-hover:opacity-100 transition-opacity"
-                      style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-tint-color)' }}>
-                      <Download className="w-3 h-3" /> Download
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </Card>
-
-            <div className="flex items-start gap-3 p-4 rounded-xl border" style={{ background: 'rgba(61,116,219,0.06)', borderColor: 'rgba(61,116,219,0.2)' }}>
-              <Info className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: 'var(--f-info)' }} />
-              <p className="text-xs" style={{ color: 'var(--f-text-2)' }}>
-                Customers scan these QR codes to open your branded ordering page directly — no app download, no account required for browsing.
-                Account creation (phone + OTP) is only prompted at checkout.
-              </p>
+              <div style={{ padding: 16, fontSize: 12.5, color: 'var(--text-3)', minHeight: 120 }}>Your products appear here, as your customers see them.</div>
             </div>
-          </m.div>
-        )}
-
-        {activeTab === 'preview' && (
-          <m.div key="preview" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            <Card className="p-5 space-y-4">
-              <h3 className="font-bold" style={{ color: 'var(--f-text)' }}>Mobile Preview</h3>
-              <div className="flex justify-center">
-                <div className="rounded-[36px] border-8 overflow-hidden shadow-2xl" style={{ borderColor: '#111', width: 280 }}>
-                  <div className="bg-[var(--f-surface)]" style={{ minHeight: 500 }}>
-                    <div className="h-28 flex items-end pb-4 px-4 text-white"
-                      style={{ background: `linear-gradient(135deg, ${accentColor}, ${accentColor}99)` }}>
-                      {bizProfile?.logoUrl
-                        ? <img src={bizProfile.logoUrl} alt="" className="w-10 h-10 rounded-xl mr-3 border-2 border-white/40 object-cover" />
-                        : <div className="w-10 h-10 rounded-xl mr-3 bg-[var(--f-surface)]/20 flex items-center justify-center text-white font-bold">{(bizProfile?.businessName || 'B').charAt(0)}</div>
-                      }
-                      <div>
-                        <p className="font-bold leading-tight">{bizProfile?.businessName || 'Your Business'}</p>
-                        <p className="text-white/70 text-xs">Order online</p>
-                      </div>
-                    </div>
-                    <div className="p-4 space-y-3">
-                      <p className="text-xs font-bold uppercase tracking-wide" style={{ color: '#9A96A3' }}>Popular</p>
-                      {['Grilled Chicken — GHS 18', 'Jollof Rice — GHS 12', 'Kelewele — GHS 8'].map((name, i) => (
-                        <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl border" style={{ borderColor: '#e0e0e0' }}>
-                          <div className="w-11 h-11 rounded-xl flex-shrink-0" style={{ background: accentColor + '20' }} />
-                          <p className="text-xs font-semibold flex-1" style={{ color: '#15141A' }}>{name}</p>
-                          <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-base font-bold" style={{ background: accentColor }}>+</div>
-                        </div>
-                      ))}
-                      <button className="w-full py-3 rounded-xl text-xs font-bold text-white mt-2" style={{ background: accentColor }}>
-                        View Full Menu →
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p className="text-xs text-center" style={{ color: 'var(--f-text-3)' }}>
-                Accent color updates live above. Save your settings to publish changes.
-              </p>
-            </Card>
-          </m.div>
-        )}
-      </AnimatePresence>
+          </CardBody>
+        </Card>
+      )}
     </div>
   );
 }

@@ -1,162 +1,85 @@
 /**
- * Settings → Developer — API Keys & Webhooks (preview surface)
+ * Developer: API keys and webhooks (a preview of what is planned).
  *
- * MOCK-ONLY BY DESIGN. The backend developer API (GET/POST/DELETE
- * /api/developer/api-keys, /webhooks) currently enforces only
- * authentication — no business scoping — and is pending a backend security
- * fix. Until that fix lands, this page must NOT be wired to those endpoints
- * and must NOT let anything on it look like a live credential operation.
- *
- * Honest-refusal rules enforced here (and locked by
- * src/test/developer-mock-only.test.jsx):
- *   • every action control is disabled and says why
- *   • no secret strings are ever generated or displayed as real
- *   • no success feedback exists for actions that did not happen
- *   • the preview status is stated at the top of the page, unmistakably
+ * MOCK-ONLY BY DESIGN. The server's developer API (GET/POST/DELETE
+ * /api/developer/api-keys and /webhooks) enforces only authentication, with no
+ * business scoping (routes/developerRoutes.js), and is waiting on a security
+ * fix. Until then this page is not wired to it and nothing on it may look like
+ * a live credential operation (locked by src/test/developer-mock-only.test.jsx):
+ *   - every action control is disabled and says why
+ *   - no secret strings are generated or shown
+ *   - no success feedback exists for something that did not happen
+ *   - the preview status is stated at the top
+ * `embedded` is Settings drawing it as a tab, under Settings' own head.
  */
-import {
-  Key, Webhook, Shield, AlertTriangle, Clock, Lock,
-} from 'lucide-react';
+import { Clock, Key, Lock, Shield, TriangleAlert, Webhook } from 'lucide-react';
+import { Card, CardHead, CardBody, PageHead, Button, Tag } from '@/components/instrument';
+import { PAGE_STYLE } from '@/lib/growthShared';
 
-const PREVIEW_NOTE =
-  'Preview only — the developer API is not connected yet. Nothing on this page creates, changes, or revokes real API keys, secrets, or webhooks.';
+const PREVIEW_NOTE = 'Preview only. The developer API is not connected yet. Nothing on this page creates, changes or revokes real API keys, secrets or webhooks.';
+const KEY_SCOPES = ['read:orders', 'write:orders', 'read:products', 'read:finance'];
+const WEBHOOK_EVENTS = ['order.created', 'order.completed', 'reservation.confirmed', 'invoice.paid'];
 
-const KEY_SCOPES = [
-  { id: 'read:orders', label: 'Read Orders' },
-  { id: 'write:orders', label: 'Write Orders' },
-  { id: 'read:products', label: 'Read Products' },
-  { id: 'read:finance', label: 'Read Finance' },
-];
+function Unavailable({ label }) {
+  return <Button variant="outline" size="sm" icon={Lock} disabled title={PREVIEW_NOTE} aria-label={`${label}, unavailable (preview only)`}>{label}</Button>;
+}
 
-const WEBHOOK_EVENTS = [
-  { id: 'order.created', label: 'Order Created' },
-  { id: 'order.completed', label: 'Order Completed' },
-  { id: 'reservation.confirmed', label: 'Reservation Confirmed' },
-  { id: 'invoice.paid', label: 'Invoice Paid' },
-];
-
-function PreviewBadge() {
+function Section({ icon: Icon, title, blurb, items, control, note, noteIcon: NoteIcon }) {
   return (
-    <span
-      className="text-xs px-2 py-1 rounded-full font-bold uppercase tracking-wide"
-      style={{ background: 'var(--f-warn-bg, #fef3c7)', color: 'var(--f-warn, #b45309)', border: '1px solid var(--f-warn, #b45309)' }}
-      data-testid="preview-badge"
-    >
-      Preview — not live
-    </span>
+    <Card>
+      <CardHead>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} color="var(--accent-ink)" /><h2 className="i-h2">{title}</h2><Tag>preview</Tag></div>
+      </CardHead>
+      <CardBody>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>{blurb}</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {items.map((id) => <span key={id} style={{ padding: '3px 8px', borderRadius: 'var(--r2)', border: '1px solid var(--line)', background: 'var(--surface-sunk)', color: 'var(--text-3)', fontFamily: 'var(--mono)', fontSize: 11.5 }}>{id}</span>)}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            {control}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-3)' }}><NoteIcon size={13} /> {note}</span>
+          </div>
+        </div>
+      </CardBody>
+    </Card>
   );
 }
 
-/** A disabled control that explains itself instead of suggesting an available action. */
-function UnavailableControl({ icon, label }) {
+export default function Developer({ embedded = false }) {
   return (
-    <button
-      type="button"
-      disabled
-      title={PREVIEW_NOTE}
-      aria-label={`${label} — unavailable (preview only)`}
-      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold cursor-not-allowed opacity-50"
-      style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-3)', border: '1px solid var(--f-line)' }}
-    >
-      <Lock className="w-4 h-4" /> {label}
-    </button>
-  );
-}
+    <div style={embedded ? { display: 'grid', gap: 16 } : PAGE_STYLE}>
+      {embedded ? (
+        <div className="i-section__head">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h2 className="i-h2">Developer</h2>
+            <span data-testid="preview-badge"><Tag tone="hold">Preview, not live</Tag></span>
+          </div>
+        </div>
+      ) : (
+        <PageHead title="Developer" lede="API keys and webhooks for your own integrations, once they are connected." actions={<span data-testid="preview-badge"><Tag tone="hold">Preview, not live</Tag></span>} />
+      )}
 
-function SectionCard({ icon, title, blurb, children }) {
-  return (
-    <section className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface)' }}>
-      <div className="flex items-center gap-2 px-6 py-4 border-b" style={{ borderColor: 'var(--f-line)' }}>
-        {icon}
-        <h2 className="font-bold" style={{ color: 'var(--f-text)' }}>{title}</h2>
-        <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-3)' }}>preview</span>
-      </div>
-      <div className="px-6 py-4 space-y-4">
-        <p className="text-sm" style={{ color: 'var(--f-text-3)' }}>{blurb}</p>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-export default function Developer() {
-  return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
-      {/* Header — preview status stated first */}
-      <div className="flex items-start justify-between gap-4">
+      <div data-testid="preview-banner" className="i-failed i-failed--inline" role="status" style={{ alignItems: 'flex-start' }}>
+        <TriangleAlert size={16} style={{ flex: 'none', marginTop: 1 }} />
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-3" style={{ color: 'var(--f-text)' }}>
-            Developer <PreviewBadge />
-          </h1>
-          <p className="text-sm mt-1" style={{ color: 'var(--f-text-3)' }}>
-            API keys and webhooks for your integrations (planned surface)
-          </p>
+          <div style={{ fontWeight: 650, color: 'var(--text)' }}>This page is a preview. Nothing here is live.</div>
+          <div style={{ marginTop: 2 }}>{PREVIEW_NOTE} A server security fix is needed before the developer API can be connected; until then this page performs no operations and stores no credentials.</div>
         </div>
       </div>
 
-      {/* Unmistakable preview banner */}
-      <div
-        className="rounded-xl p-4 border flex items-start gap-3"
-        style={{ background: 'var(--f-warn-bg, #fef3c7)', borderColor: 'var(--f-warn, #b45309)' }}
-        data-testid="preview-banner"
-      >
-        <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: 'var(--f-warn, #b45309)' }} />
-        <div>
-          <p className="text-sm font-semibold" style={{ color: 'var(--f-warn, #b45309)' }}>
-            This page is a preview — nothing here is live
-          </p>
-          <p className="text-sm mt-1" style={{ color: 'var(--f-text-3)' }}>
-            {PREVIEW_NOTE} A backend security fix is required before the developer API can be
-            connected; until then this page performs no operations and stores no credentials.
-          </p>
-        </div>
-      </div>
+      <Section
+        icon={Key} title="API keys"
+        blurb="Once connected, scoped keys will let your integrations call the Azaman API with exactly the rights you give them. Scopes will look like this:"
+        items={KEY_SCOPES} control={<Unavailable label="Create API key" />} noteIcon={Clock} note="Available after the developer API security fix"
+      />
+      <Section
+        icon={Webhook} title="Webhooks"
+        blurb="Once connected, Azaman will send signed event notifications to your HTTPS addresses. The first events will look like this:"
+        items={WEBHOOK_EVENTS} control={<Unavailable label="Add webhook" />} noteIcon={Shield} note="Signing secrets will be issued by the server, never on this page"
+      />
 
-      {/* API Keys — what the surface will offer, nothing operable */}
-      <SectionCard
-        icon={<Key className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />}
-        title="API Keys"
-        blurb="Once connected, scoped API keys will let your integrations call the AZM API with exactly the permissions you grant. Key scopes will look like this:"
-      >
-        <div className="flex flex-wrap gap-1.5">
-          {KEY_SCOPES.map(s => (
-            <span key={s.id} className="text-xs px-2 py-1 rounded-md font-mono" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-3)', border: '1px solid var(--f-line)' }}>
-              {s.id}
-            </span>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 pt-1">
-          <UnavailableControl icon="key" label="Create API key" />
-          <span className="text-xs flex items-center gap-1" style={{ color: 'var(--f-text-3)' }}>
-            <Clock className="w-3.5 h-3.5" /> Available after the developer API security fix
-          </span>
-        </div>
-      </SectionCard>
-
-      {/* Webhooks — same treatment */}
-      <SectionCard
-        icon={<Webhook className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />}
-        title="Webhooks"
-        blurb="Once connected, AZM will POST signed event notifications to your HTTPS endpoints. The initial event set will look like this:"
-      >
-        <div className="flex flex-wrap gap-1.5">
-          {WEBHOOK_EVENTS.map(ev => (
-            <span key={ev.id} className="text-xs px-2 py-1 rounded-md font-mono" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-3)', border: '1px solid var(--f-line)' }}>
-              {ev.id}
-            </span>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 pt-1">
-          <UnavailableControl icon="webhook" label="Add webhook" />
-          <span className="text-xs flex items-center gap-1" style={{ color: 'var(--f-text-3)' }}>
-            <Shield className="w-3.5 h-3.5" /> Signing secrets will be issued by the backend — never on this page
-          </span>
-        </div>
-      </SectionCard>
-
-      <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>
-        No real API keys, secrets, or webhooks have been created, changed, or revoked by this page.
-      </p>
+      <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>No real API keys, secrets, or webhooks have been created, changed or revoked by this page.</p>
     </div>
   );
 }
