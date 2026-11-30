@@ -15,10 +15,12 @@
  *     (which is a breakdown by category).
  *   - payout destinations belong to a person, not to the business.
  *
- * Two feeds the server cannot answer today (escrow held and payroll owed:
+ * Two feeds the server on main cannot answer (escrow held and payroll owed:
  * businessOSRoutes.js:3828-3842 and :3904-3926 read a model and fields the
- * schema does not have). The page asks them correctly and says "Not
- * available yet" rather than drawing a 0.
+ * schema does not have; fixed on fix/portal-server-faults). The page asks
+ * them correctly and says "Not available yet" rather than drawing a 0 until
+ * the fix is live. Payroll owed is prepared payroll not yet paid; early
+ * wages already drawn are paid, so they are shown beside it, not added in.
  */
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -236,7 +238,11 @@ function OverviewTab() {
         </div>
         <div className="i-stat-row">
           <StatCard label="Held in escrow" icon={Shield} hint="Not yet yours: released when orders are fulfilled" {...feed(escrow, (e) => usdc(e.totalHeld))} />
-          <StatCard label="Payroll owed" icon={Banknote} hint="Pending payroll plus early wages taken" {...feed(owed, (o) => usdc(o.totalLiability))} />
+          <StatCard label="Payroll owed" icon={Banknote}
+            hint={owed.data && owed.data.ewaFloat != null
+              ? `Prepared payroll not yet paid. Early wages drawn since the last payroll: ${usdc(owed.data.ewaFloat)}, already paid.`
+              : 'Prepared payroll not yet paid'}
+            {...feed(owed, (o) => usdc(o.totalLiability))} />
         </div>
       </section>
 
