@@ -239,6 +239,18 @@ export function restaurantStandIn(q, who) {
     };
   };
   const TABLE_STATUSES = ['OPEN', 'SEATED', 'ORDERED', 'EATING', 'BILLING', 'CLEANING'];
+  // RestaurantWaitlistEntry (status is a free string: WAITING, NOTIFIED, SEATED, LEFT, CANCELLED)
+  const wait = (n, partyName, phone, partySize, quoted, status, minsAgo) => ({
+    id: `wl-${n}`, businessProfileId: BIZ, locationId: LOC, partyName, phone, partySize, quotedWaitMinutes: quoted, status,
+    notifiedAt: status === 'NOTIFIED' ? minutesAgo(minsAgo - 5) : null, seatedAt: null, tableId: null, createdAt: minutesAgo(minsAgo), updatedAt: minutesAgo(minsAgo),
+  });
+  const waitlist = empty ? [] : [
+    wait(1, 'Ama Owusu party', '0244123456', 4, 20, 'WAITING', 14),
+    wait(2, 'Kofi Boateng', '0201234567', 2, 10, 'WAITING', 9),
+    wait(3, 'Efua Mensah and colleagues from the Ministries office', null, 9, null, 'WAITING', 4),
+    wait(4, 'Yaw Darko', '0558765432', 3, 15, 'NOTIFIED', 22),
+  ];
+  const waitRow = (w) => ({ ...w, table: w.tableId ? { label: tables.find((t) => t.id === w.tableId)?.label, id: w.tableId } : null });
   // controllers/businessLocationController.js _ownedProfile: no business at all (an admin owns none and is
   // nobody's employee here) is 404, a business without the right is 403
   const actorFor = (...anyOf) => {
@@ -343,6 +355,10 @@ export function restaurantStandIn(q, who) {
     conv(10, 20, 77, 'INTERNAL', [msg(20, 'Please restock plantain before lunch.', 150), msg(77, 'Will do.', 147)]),
   ];
   const userName = (id) => USERS[id];
+  // People who have had a tab here (ids and AZM-IDs as counter.js gives its guests)
+  const GUESTS = [301, 302, 303, 304, 305, 306, 307, 308, 309].map((id) => ({
+    id, username: USERS[id], azamanId: `AZM-${USERS[id].split(/[._]/)[0].toUpperCase().slice(0, 8)}-${id}`,
+  }));
   // services/businessOS/businessDirectMessageService.js — owner, admin looking in, or staff with customers.messages
   const mayReadChats = () => isOwner || isAdmin || holds('customers.messages');
   const summary = (c) => {
@@ -546,6 +562,59 @@ export function restaurantStandIn(q, who) {
         return ok({ success: true });
       } },
 
+    // routes/businessOSRoutes.js PATCH /api/business-os/restaurant/tables/:id/metadata { metadata } — tables.manage; saves the floor-plan layout
+    // { positionX, positionY, shape, seats, rotation } on the table; { success, data: BusinessTable row }; 404 'Table not found'
+    { verb: 'PATCH', pattern: /^\/api\/business-os\/restaurant\/tables\/([^/]+)\/metadata$/, feed: 'tablelayout',
+      answer: when(['restaurant.tables.manage'], (m, body) => {
+        const table = tables.find((t) => t.id === m[1]);
+        if (!table) return fail(404, 'Table not found');
+        table.metadata = body.metadata ?? null;
+        const { tabs, ...row } = table;
+        return ok({ success: true, data: row });
+      }) },
+    // routes/businessOSRoutes.js GET /api/business-os/restaurant/waitlist?status= — tables.manage; ONE status, WAITING when none is asked for;
+    // { success, data:[RestaurantWaitlistEntry + table:{ label, id }|null] } oldest first. NOTE the key is `data`.
+    { verb: 'GET', pattern: /^\/api\/business-os\/restaurant\/waitlist$/, feed: 'waitlist',
+      answer: when(['restaurant.tables.manage'], (m, body, url) => {
+        const status = params(url).get('status') || 'WAITING';
+        return ok({ success: true, data: waitlist.filter((w) => w.status === status).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map(waitRow) });
+      }) },
+    // routes/businessOSRoutes.js POST /api/business-os/restaurant/waitlist { partyName, phone, partySize, quotedWaitMinutes, locationId } — tables.manage;
+    // 201 { success, data }; no name 400 'Party name is required'; a location that is not this business's 404 'Location not found'
+    { verb: 'POST', pattern: /^\/api\/business-os\/restaurant\/waitlist$/, feed: 'waitlistadd',
+      answer: when(['restaurant.tables.manage'], (m, body) => {
+        if (!body.partyName) return fail(400, 'Party name is required');
+        if (body.locationId && body.locationId !== LOC) return fail(404, 'Location not found');
+        const entry = { id: nextId('wl'), businessProfileId: BIZ, locationId: body.locationId ?? null, partyName: body.partyName, phone: body.phone ?? null,
+          partySize: body.partySize || 2, quotedWaitMinutes: body.quotedWaitMinutes ?? null, status: 'WAITING', notifiedAt: null, seatedAt: null,
+          tableId: null, createdAt: nowIso(), updatedAt: nowIso() };
+        waitlist.push(entry);
+        const { table, ...row } = waitRow(entry);
+        return created({ success: true, data: row });
+      }) },
+    // routes/businessOSRoutes.js PATCH /api/business-os/restaurant/waitlist/:id { status, tableId } — tables.manage; status WAITING|NOTIFIED|SEATED|LEFT|CANCELLED;
+    // { success: true } and nothing else; 404 'Entry not found' / 'Table not found'
+    { verb: 'PATCH', pattern: /^\/api\/business-os\/restaurant\/waitlist\/([^/]+)$/, feed: 'waitlistedit',
+      answer: when(['restaurant.tables.manage'], (m, body) => {
+        if (body.status && !['WAITING', 'NOTIFIED', 'SEATED', 'LEFT', 'CANCELLED'].includes(body.status)) return fail(400, 'Invalid waitlist status');
+        if (body.tableId && !tables.some((t) => t.id === body.tableId)) return fail(404, 'Table not found');
+        const entry = waitlist.find((w) => w.id === m[1]);
+        if (!entry) return fail(404, 'Entry not found');
+        if (body.status) entry.status = body.status;
+        if (body.tableId) entry.tableId = body.tableId;
+        if (body.status === 'SEATED') entry.seatedAt = nowIso();
+        if (body.status === 'NOTIFIED') entry.notifiedAt = nowIso();
+        entry.updatedAt = nowIso();
+        return ok({ success: true });
+      }) },
+    // routes/businessOSRoutes.js DELETE /api/business-os/restaurant/waitlist/:id — tables.manage; { success: true } even for an id that is not there
+    { verb: 'DELETE', pattern: /^\/api\/business-os\/restaurant\/waitlist\/([^/]+)$/, feed: 'waitlistdel',
+      answer: when(['restaurant.tables.manage'], (m) => {
+        const at = waitlist.findIndex((w) => w.id === m[1]);
+        if (at !== -1) waitlist.splice(at, 1);
+        return ok({ success: true });
+      }) },
+
     // ── Stock ───────────────────────────────────────────────────────────────
     // routes/businessOSRoutes.js GET /api/business-os/restaurant/inventory — requirePermission('restaurant.inventory.view');
     // { success, items:[InventoryItem + recipeIngredients[{…, product}] + isLowStock + isOutOfStock + totalCostGhs] }, numbers throughout
@@ -693,6 +762,18 @@ export function restaurantStandIn(q, who) {
         if (at === -1) return fail(404, 'Recipe link not found');
         links.splice(at, 1);
         return ok({ success: true });
+      }) },
+
+    // ── Guest book ──────────────────────────────────────────────────────────
+    // routes/dineInRoutes.js GET /api/dine-in/guests/search?query= — requirePermission('restaurant.dinein.manage');
+    // controllers/dineInController.js searchGuests: people who have had a tab here whose username or AZM-ID contains the text,
+    // 10 at most; { success, guests:[{ id, username, azamanId }] }; no text is an empty list. (The plain list is counter.js's.)
+    { verb: 'GET', pattern: /^\/api\/dine-in\/guests\/search$/, feed: 'guestsearch',
+      answer: when(['restaurant.dinein.manage'], (m, body, url) => {
+        const text = (params(url).get('query') || '').toLowerCase();
+        if (!text) return ok({ success: true, guests: [] });
+        const guests = empty ? [] : GUESTS.filter((g) => g.username.toLowerCase().includes(text) || g.azamanId.toLowerCase().includes(text)).slice(0, 10);
+        return ok({ success: true, guests });
       }) },
 
     // ── Customer messages ───────────────────────────────────────────────────

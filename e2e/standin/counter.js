@@ -20,8 +20,11 @@ export function counterStandIn(q) {
 
   // ── The business ────────────────────────────────────────────────────────────
   const img = (hue) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><rect width='160' height='160' fill='hsl(${hue} 45% 82%)'/><circle cx='80' cy='80' r='46' fill='hsl(${hue} 55% 62%)'/></svg>`)}`;
-  const P = (id, name, category, priceUsdc, priceGhs, extra = {}) => ({
-    id, name, category, priceUsdc, priceGhs, imageUrls: extra.noPhoto ? [] : [img(extra.hue ?? 30)],
+  // Decimal columns reach the client as JSON numbers (src/config/baseServices.js sets Decimal.toJSON to
+  // Number); only priceGhs, which the server builds itself as an exact string, stays one. `category` is
+  // the BusinessCategory enum, so food, drink and dessert are all FOOD_BEVERAGE.
+  const P = (id, name, kind, priceUsdc, priceGhs, extra = {}) => ({
+    id, name, category: extra.noCategory ? null : 'FOOD_BEVERAGE', priceUsdc: Number(priceUsdc), priceGhs, imageUrls: extra.noPhoto ? [] : [img(extra.hue ?? 30)],
     isActive: true, isAvailable: extra.soldOut ? false : true, sku: null, barcode: null, stockQty: null,
   });
   // priceGhs is the confirmed cedi price as an exact 2dp string, or null when none is confirmed.
@@ -37,12 +40,17 @@ export function counterStandIn(q) {
     P('p9', 'Bottled water', 'BEVERAGE', '0.80000000', '8.00', { noPhoto: true }),
     P('p10', 'Bofrot (3 pieces)', 'DESSERT', '1.20000000', '15.00', { hue: 36 }),
   ];
-  const locations = [{ id: 'loc-1', name: 'Osu branch', isActive: true }];
   const tables = [
-    { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true },
-    { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true },
-    { id: 'tv', locationId: 'loc-1', label: 'VIP Room', isActive: true },
+    { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
+    { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
+    { id: 'tv', locationId: 'loc-1', label: 'VIP Room', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
   ];
+  // services/businessLocationService.js listMyLocations: every BusinessLocation column plus its active tables
+  const locations = [{
+    id: 'loc-1', businessProfileId: 'biz-1', label: 'Osu branch', address: '14 Oxford Street, Osu', city: 'Accra', region: 'Greater Accra', country: 'GH',
+    latitude: 5.556, longitude: -0.1822, phoneNumber: null, operatingHours: null, galleryUrls: null, isPrimary: true, isActive: true,
+    createdAt: '2026-08-01T09:00:00.000Z', updatedAt: '2026-08-01T09:00:00.000Z', tables,
+  }];
   const people = [
     { id: 301, username: 'ama.serwaa', azamanId: 'AZM-AMA-301' },
     { id: 302, username: 'yawdarko', azamanId: 'AZM-YAW-302' },
@@ -58,16 +66,16 @@ export function counterStandIn(q) {
   let seq = 1;
   const lineFor = (tab, product, quantity) => (tab.currency === 'GHS'
     ? { id: `i${seq++}`, dineInTabId: tab.id, productId: product.id, name: product.name, quantity,
-      unitPriceGhs: product.priceGhs, lineTotalGhs: cedi(pesewas(product.priceGhs) * BigInt(quantity)),
-      unitPriceUsdc: '0', lineTotalUsdc: '0', addedAt: new Date().toISOString(), addedBy: user.id }
+      unitPriceGhs: Number(product.priceGhs), lineTotalGhs: Number(cedi(pesewas(product.priceGhs) * BigInt(quantity))),
+      unitPriceUsdc: 0, lineTotalUsdc: 0, addedAt: new Date().toISOString(), addedBy: user.id }
     : { id: `i${seq++}`, dineInTabId: tab.id, productId: product.id, name: product.name, quantity,
       unitPriceGhs: null, lineTotalGhs: null, unitPriceUsdc: product.priceUsdc,
-      lineTotalUsdc: (Number(product.priceUsdc) * quantity).toFixed(8), addedAt: new Date().toISOString(), addedBy: user.id });
+      lineTotalUsdc: Number((Number(product.priceUsdc) * quantity).toFixed(8)), addedAt: new Date().toISOString(), addedBy: user.id });
   const newTab = (over) => ({
     id: `tab-${seq++}`, businessProfileId: 'biz-1', locationId: null, tableId: null, customerId: 301, status: 'OPEN',
     openedAt: new Date().toISOString(), closedAt: null, currency: null,
     subtotalGhs: null, taxTotalGhs: null, tipGhs: null, grandTotalGhs: null,
-    subtotalUsdc: '0', taxTotalUsdc: '0', tipUsdc: '0', grandTotalUsdc: '0',
+    subtotalUsdc: 0, taxTotalUsdc: 0, tipUsdc: 0, grandTotalUsdc: 0,
     invoiceId: null, paymentMethod: null, cashReceived: null, items: [], billRequestedAt: null, ...over,
   });
   const tabs = [];
@@ -77,7 +85,7 @@ export function counterStandIn(q) {
     const b = newTab({ customerId: 302, locationId: 'loc-1', tableId: 't4', currency: null, openedAt: minutesAgo(18), billRequestedAt: minutesAgo(3) });
     b.items.push(lineFor(b, products[2], 1), lineFor(b, products[7], 2));
     const c = newTab({ customerId: 303, locationId: 'loc-1', tableId: 'tv', currency: null, openedAt: minutesAgo(65), status: 'FINALIZED',
-      subtotalUsdc: '13.00000000', taxTotalUsdc: '0.32500000', grandTotalUsdc: '13.32500000' });
+      subtotalUsdc: 13, taxTotalUsdc: 0.325, grandTotalUsdc: 13.325 });
     c.items.push(lineFor(c, products[0], 2));
     tabs.push(a, b, c);
   }
@@ -130,11 +138,11 @@ export function counterStandIn(q) {
       if (!tab || tab.status !== 'OPEN') return bad('Tab is not open.');
       const subtotal = tab.items.reduce((s, i) => s + Number(i.lineTotalUsdc), 0);
       const tax = taxPreset ? subtotal * Number(taxPreset.value) / 100 : 0;
-      Object.assign(tab, { status: 'FINALIZED', subtotalUsdc: subtotal.toFixed(8), taxTotalUsdc: tax.toFixed(8), grandTotalUsdc: (subtotal + tax).toFixed(8) });
+      Object.assign(tab, { status: 'FINALIZED', subtotalUsdc: Number(subtotal.toFixed(8)), taxTotalUsdc: Number(tax.toFixed(8)), grandTotalUsdc: Number((subtotal + tax).toFixed(8)) });
       return ok(tab);
     })],
     // controllers/businessProductController.js — a menu or retail view right, else 403
-    ['GET', /^\/api\/business\/products/, 'menu', () => (holds('restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage')
+    ['GET', /^\/api\/business\/products$/, 'menu', () => (holds('restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage')
       ? ok({ success: true, products, hasMore: false, nextCursor: null })
       : bad('You do not own a business profile.', 403))],
     // controllers/businessLocationController.js
@@ -170,7 +178,7 @@ export function counterStandIn(q) {
       const cash = pesewas(body.cashReceived);
       if (cash < grand) return bad('Insufficient cash received.', 400, 'INSUFFICIENT_CASH');
       Object.assign(tab, { status: 'PAID', closedAt: new Date().toISOString(), paymentMethod: 'CASH', idempotencyKey: body.idempotencyKey,
-        subtotalGhs: cedi(subtotal), taxTotalGhs: cedi(tax), grandTotalGhs: cedi(grand), cashReceived: cedi(cash) });
+        subtotalGhs: Number(cedi(subtotal)), taxTotalGhs: Number(cedi(tax)), grandTotalGhs: Number(cedi(grand)), cashReceived: Number(cedi(cash)) });
       return ok({ success: true, tab, currency: 'GHS', subtotal: Number(cedi(subtotal)), taxTotal: Number(cedi(tax)), grandTotal: Number(cedi(grand)), change: Number(cedi(cash - grand)) });
     }],
   ];

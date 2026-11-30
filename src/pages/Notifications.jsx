@@ -1,307 +1,211 @@
-import { useState, useMemo, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+/**
+ * Notifications: what has happened to the business, newest first: orders,
+ * tables asking for the bill, bookings and account news.
+ *
+ * Read as the server sends it (controllers/bizNotificationController.js,
+ * services/bizNotificationService.js): { notifications, hasMore, nextCursor,
+ * unreadCount }, twenty to a page, for the OWNER only (staff and an admin
+ * looking in are refused). The server filters by unread only; the groups here
+ * narrow what has been loaded.
+ */
+import { useMemo, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { notifications as notifApi } from '@/lib/api';
-import { Card, Button, Tag, Skel, Empty } from '@/components/instrument';
-import { useBizNotifications } from '@/hooks/useBizNotifications';
-import { cn, relativeTime } from '@/lib/utils';
 import {
-  Bell, CheckCheck, ShoppingBag, Wallet, AlertTriangle,
-  CheckCircle2, XCircle, RotateCcw, ShieldCheck, CalendarCheck, Clock, Check, HelpCircle
+  AlertTriangle, Bell, Ban, CalendarCheck, Check, CheckCheck, CheckCircle2, FileText, Receipt, RotateCcw, ShieldCheck,
+  ShoppingBag, Truck, UtensilsCrossed, Wallet, XCircle,
 } from 'lucide-react';
+import { notifications as notifApi } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { Button, Card, Empty, Failed, PageHead, Skel, Tabs, Tag } from '@/components/instrument';
+import { useBizNotifications } from '@/hooks/useBizNotifications';
+import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
+import { failureText } from '@/lib/restaurantModel';
 
-const FILTER_CHIPS = [
-  { key: 'ALL', label: 'All' },
-  { key: 'NEW_ORDER', label: 'Orders' },
-  { key: 'ORDER_FUNDED', label: 'Payments' },
-  { key: 'ORDER_DISPUTED', label: 'Disputes' },
-  { key: 'INVENTORY_LOW', label: 'Inventory' },
-  { key: 'SHIFT_ALERT', label: 'Shifts' },
-  { key: 'REVIEW_NEW', label: 'Reviews' },
-  { key: 'RESERVATION_PENDING', label: 'Reservations' },
-  { key: 'MAINTENANCE', label: 'Maintenance' }
+// Every type the server can create (enum BizNotifType), with how it reads and where it leads.
+const T = (icon, label, group, tone = 'neutral', go = null) => ({ icon, label, group, tone, go });
+const TYPE_META = {
+  NEW_ORDER: T(ShoppingBag, 'New order', 'orders'),
+  ORDER_FUNDED: T(Wallet, 'Payment', 'orders'),
+  ORDER_SATISFIED: T(CheckCircle2, 'Order satisfied', 'orders'),
+  ORDER_SETTLED: T(CheckCircle2, 'Settled', 'orders', 'go'),
+  ORDER_DISPUTED: T(AlertTriangle, 'Dispute', 'orders', 'stop'),
+  ORDER_REFUNDED: T(RotateCcw, 'Refund', 'orders'),
+  ORDER_CANCELLED: T(XCircle, 'Cancelled', 'orders'),
+  DINE_IN_TAB_OPENED: T(UtensilsCrossed, 'Tab opened', 'tables', 'neutral', '/dine-in'),
+  DINE_IN_TAB_FINALIZED: T(Receipt, 'Bill ready', 'tables', 'hold', '/dine-in'),
+  DINE_IN_TAB_PAID: T(CheckCircle2, 'Tab paid', 'tables', 'go', '/dine-in'),
+  DINE_IN_BILL_REQUESTED: T(Receipt, 'Bill asked for', 'tables', 'hold', '/dine-in'),
+  RESERVATION_NEW: T(CalendarCheck, 'New booking', 'bookings', 'neutral', '/reservations'),
+  RESERVATION_CONFIRMED: T(CalendarCheck, 'Booking confirmed', 'bookings', 'go', '/reservations'),
+  RESERVATION_CHECKED_IN: T(CalendarCheck, 'Checked in', 'bookings', 'go', '/reservations'),
+  RESERVATION_NO_SHOW: T(CalendarCheck, 'No-show', 'bookings', 'stop', '/reservations'),
+  COUNTER_PROPOSAL: T(CalendarCheck, 'Counter-proposal', 'bookings', 'hold', '/reservations'),
+  TRANSIT_BOOKING_NEW: T(Truck, 'New seat booked', 'bookings', 'neutral', '/transit'),
+  TRANSIT_NO_SHOW: T(Truck, 'Seat no-show', 'bookings', 'stop', '/transit'),
+  TRANSIT_REMINDER: T(Truck, 'Trip reminder', 'bookings', 'neutral', '/transit'),
+  KYB_STATUS_CHANGED: T(ShieldCheck, 'Verification', 'account', 'neutral', '/kyb'),
+  INVOICE_SENT: T(FileText, 'Invoice sent', 'account', 'neutral', '/invoices'),
+  INVOICE_PAID: T(FileText, 'Invoice paid', 'account', 'go', '/invoices'),
+  PENALTY_CHARGED: T(AlertTriangle, 'Penalty charged', 'account', 'stop'),
+  PENALTY_REFUNDED: T(RotateCcw, 'Penalty refunded', 'account'),
+  TRUST_LEVEL_CHANGED: T(ShieldCheck, 'Trust level', 'account'),
+  FOLLOWED_BUSINESS: T(Bell, 'New follower', 'account'),
+  AD_POST_CREATED: T(Bell, 'Ad posted', 'account'),
+};
+const FALLBACK = T(Bell, 'Update', 'account');
+
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'unread', label: 'Unread' },
+  { value: 'orders', label: 'Orders' },
+  { value: 'tables', label: 'Tables' },
+  { value: 'bookings', label: 'Bookings' },
+  { value: 'account', label: 'Account' },
 ];
 
-const TYPE_META = {
-  NEW_ORDER: { icon: ShoppingBag, color: 'var(--accent-ink)', label: 'Order' },
-  ORDER_FUNDED: { icon: Wallet, color: 'var(--info)', label: 'Payment' },
-  ORDER_SATISFIED: { icon: CheckCircle2, color: 'var(--accent-ink)', label: 'Settlement' },
-  ORDER_DISPUTED: { icon: AlertTriangle, color: 'var(--stop)', label: 'Dispute' },
-  ORDER_SETTLED: { icon: CheckCircle2, color: 'var(--accent-ink)', label: 'Settled' },
-  ORDER_REFUNDED: { icon: RotateCcw, color: 'var(--info)', label: 'Refund' },
-  ORDER_CANCELLED: { icon: XCircle, color: 'var(--text-3)', label: 'Cancelled' },
-  KYB_STATUS_CHANGED: { icon: ShieldCheck, color: 'var(--info)', label: 'Verification' },
-  INVENTORY_LOW: { icon: AlertTriangle, color: 'var(--hold)', label: 'Inventory' },
-  SHIFT_ALERT: { icon: Clock, color: 'var(--info)', label: 'Shift' },
-  REVIEW_NEW: { icon: HelpCircle, color: 'var(--accent-ink)', label: 'Review' },
-  RESERVATION_PENDING: { icon: CalendarCheck, color: 'var(--info)', label: 'Reservation' },
-  MAINTENANCE: { icon: AlertTriangle, color: 'var(--stop)', label: 'Maintenance' },
-};
+const dayOf = (iso) => new Date(iso).toDateString();
 
 export default function Notifications() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-    const [filter, setFilter] = useState('ALL');
+  const { isOwner, isAdminView } = useAuth();
+  // The server answers the business's owner only; nobody else is asked.
+  const owner = Boolean(isOwner) && !isAdminView;
+  const [filter, setFilter] = useState('all');
 
-  // Activate Real-time notifications
-  useBizNotifications();
+  useBizNotifications({ count: owner });
 
-  // Load notifications from Backend API
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['biz-notifications', filter],
-    queryFn: async () => {
-      const params = {};
-      if (filter !== 'ALL') {
-        params.type = filter;
-      }
-      return notifApi.list(params);
-    }
+  const list = useInfiniteQuery({
+    queryKey: ['biz-notifications', filter === 'unread' ? 'unread' : 'all'],
+    queryFn: ({ pageParam }) => notifApi.list({ ...(pageParam ? { cursor: pageParam } : {}), ...(filter === 'unread' ? { unreadOnly: 'true' } : {}) }),
+    initialPageParam: undefined,
+    getNextPageParam: (last) => (last?.hasMore && last.nextCursor ? last.nextCursor : undefined),
+    enabled: owner,
   });
 
-  const { data: unreadCountData } = useQuery({
-    queryKey: ['biz-notifications-unread-count'],
-    queryFn: () => notifApi.unreadCount()
-  });
+  const loaded = useMemo(() => (list.data?.pages || []).flatMap((p) => p.notifications || []), [list.data]);
+  const unread = list.data?.pages?.[0]?.unreadCount;
+  const rows = useMemo(
+    () => loaded.filter((n) => ['all', 'unread'].includes(filter) || (TYPE_META[n.type] || FALLBACK).group === filter),
+    [loaded, filter],
+  );
 
-  const notificationsList = data?.notifications || data || [];
-  const unreadCount = unreadCountData?.count ?? data?.unreadCount ?? 0;
-
-  // Mark single notification read
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['biz-notifications'] });
+    qc.invalidateQueries({ queryKey: ['biz-notifications-count'] });
+  };
   const markOne = useMutation({
     mutationFn: (id) => notifApi.markRead(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['biz-notifications'] });
-      qc.invalidateQueries({ queryKey: ['biz-notifications-unread-count'] });
-      toast.go('Notification marked as read');
-    },
-    onError: () => {
-      toast.stop('Failed to mark read');
-    }
+    onSuccess: refresh,
+    onError: (err) => toast.stop(err.message || 'Could not mark it read.'),
   });
-
-  // Mark all read
   const markAll = useMutation({
     mutationFn: () => notifApi.markAllRead(),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['biz-notifications'] });
-      qc.invalidateQueries({ queryKey: ['biz-notifications-unread-count'] });
-      toast.go('All notifications marked as read');
-    },
-    onError: () => {
-      toast.stop('Failed to mark all read');
-    }
+    onSuccess: (res) => { toast.go(`${res?.updated ?? 'All'} marked as read`); refresh(); },
+    onError: (err) => toast.stop(err.message || 'Could not mark them read.'),
   });
 
-  // Date grouping helper
-  const groupedNotifications = useMemo(() => {
-    const today = [];
-    const yesterday = [];
-    const older = [];
+  const groups = useMemo(() => {
+    const today = new Date().toDateString();
+    const yesterday = new Date(Date.now() - 86_400_000).toDateString();
+    const out = { Today: [], Yesterday: [], Older: [] };
+    rows.forEach((n) => { out[dayOf(n.createdAt) === today ? 'Today' : dayOf(n.createdAt) === yesterday ? 'Yesterday' : 'Older'].push(n); });
+    return Object.entries(out).filter(([, items]) => items.length > 0);
+  }, [rows]);
 
-    const now = new Date();
-    const todayStr = now.toDateString();
-    const yesterdayDate = new Date();
-    yesterdayDate.setDate(now.getDate() - 1);
-    const yesterdayStr = yesterdayDate.toDateString();
-
-    notificationsList.forEach((n) => {
-      const d = new Date(n.createdAt || n.created_date || Date.now());
-      const dStr = d.toDateString();
-
-      if (dStr === todayStr) {
-        today.push(n);
-      } else if (dStr === yesterdayStr) {
-        yesterday.push(n);
-      } else {
-        older.push(n);
-      }
-    });
-
-    return [
-      { title: 'Today', items: today },
-      { title: 'Yesterday', items: yesterday },
-      { title: 'Older', items: older }
-    ].filter(group => group.items.length > 0);
-  }, [notificationsList]);
-
-  const handleNotificationClick = (n) => {
-    if (!n.isRead) {
-      markOne.mutate(n.id);
-    }
-
-    // deep-links using metadata (orderId → /orders/:id, reservationId → /reservations, employeeId → /employees, vehicleId → /transit-fleet)
+  const open = (n) => {
+    if (!n.isRead) markOne.mutate(n.id);
     const m = n.metadata || {};
-    if (m.orderId) {
-      navigate(`/orders/${m.orderId}`);
-    } else if (m.reservationId) {
-      navigate('/reservations');
-    } else if (m.employeeId) {
-      navigate('/employees');
-    } else if (m.vehicleId) {
-      navigate('/transit-fleet');
-    } else if (n.type === 'KYB_STATUS_CHANGED') {
-      navigate('/kyb');
-    }
+    const meta = TYPE_META[n.type] || FALLBACK;
+    if (m.orderId) navigate(`/orders/${m.orderId}`);
+    else if (meta.go) navigate(meta.go);
   };
 
+  if (!owner) {
+    return (
+      <div data-testid="notifications">
+        <PageHead title="Notifications" lede="What has happened to the business." />
+        <Empty icon={Ban} title="Notifications go to the owner"
+          body="The business's notifications are kept for its owner only. Staff and admins looking in are not sent them." />
+      </div>
+    );
+  }
+
+  const failure = list.isError ? failureText(list.error, 'the notifications') : null;
+
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--line)] pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-[var(--text)] tracking-tight">Notifications Center</h1>
-            {unreadCount > 0 && (
-              <Tag tone="neutral" bg="var(--surface-sunk)">
-                {unreadCount} Unread
-              </Tag>
-            )}
-          </div>
-          <p className="text-sm text-[var(--text-3)] mt-1">
-            Real-time feed of your business events, alerts, and operational signals.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => refetch()}>
-            Refresh
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={unreadCount === 0 || markAll.isPending}
-            onClick={() => markAll.mutate()}
-          >
-            <CheckCheck className="w-4 h-4" /> Mark All Read
-          </Button>
-        </div>
-      </div>
+    <div data-testid="notifications">
+      <PageHead
+        title="Notifications"
+        lede="What has happened to the business, newest first."
+        actions={(
+          <>
+            <Button size="sm" onClick={() => list.refetch()} busy={list.isFetching && !list.isFetchingNextPage}>Refresh</Button>
+            <Button size="sm" variant="primary" icon={CheckCheck} disabled={!unread || markAll.isPending} busy={markAll.isPending} onClick={() => markAll.mutate()}>
+              {unread ? `Mark ${unread} as read` : 'Mark all as read'}
+            </Button>
+          </>
+        )}
+      >
+        <Tabs value={filter} onValueChange={setFilter} label="Show" options={FILTERS.map((f) => (f.value === 'unread' && unread ? { ...f, count: unread } : f))} />
+      </PageHead>
 
-      {/* Filters */}
-      <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none border-b border-[var(--line)]">
-        {FILTER_CHIPS.map((chip) => {
-          const active = filter === chip.key;
-          return (
-            <button
-              key={chip.key}
-              onClick={() => setFilter(chip.key)}
-              className={cn(
-                'px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border',
-                active
-                  ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border-[var(--accent)]'
-                  : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)] hover:text-[var(--text)]'
-              )}
-            >
-              {chip.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Notifications feed */}
-      {isLoading ? (
-        <div className="space-y-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="space-y-3">
-              <Skel className="h-5 w-24" />
-              <div className="space-y-2">
-                <Skel className="h-20 w-full" />
-                <Skel className="h-20 w-full" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : error ? (
-        <Card className="flex flex-col items-center justify-center p-12 text-center border-dashed border-[var(--stop)]">
-          <AlertTriangle className="w-12 h-12 text-[var(--stop)] mb-4" />
-          <h3 className="text-lg font-bold">Failed to load notifications</h3>
-          <p className="text-sm text-[var(--text-3)] mt-1 max-w-sm">
-            We couldn't retrieve your notifications from the backend API.
-          </p>
-          <Button className="mt-4" onClick={() => refetch()}>
-            Retry Connection
-          </Button>
-        </Card>
-      ) : groupedNotifications.length === 0 ? (
-        <Card className="flex items-center justify-center p-16">
-          <Empty
-            icon={Bell}
-            title="All quiet here"
-            description="You don't have any notifications matching the current filter right now."
-          />
-        </Card>
+      {list.isLoading ? (
+        <div style={{ display: 'grid', gap: 10 }}><Skel h={72} /><Skel h={72} /><Skel h={72} /></div>
+      ) : failure ? (
+        <Failed testId="notifications-failed" title={failure.title} body={failure.body} onRetry={() => list.refetch()} />
+      ) : rows.length === 0 ? (
+        <Empty
+          icon={Bell}
+          title={loaded.length > 0 ? 'Nothing of that kind in what is loaded' : filter === 'unread' ? 'Everything has been read' : 'All quiet here'}
+          body={loaded.length > 0 ? 'Load more notifications, or choose another group.' : 'New orders, bills asked for and booking news appear here.'}
+          action={list.hasNextPage ? <Button size="sm" busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>Load more</Button> : undefined}
+        />
       ) : (
-        <div className="space-y-8">
-          {groupedNotifications.map((group) => (
-            <div key={group.title} className="space-y-3 animate-slide-in">
-              <h3 className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider pl-1">
-                {group.title}
-              </h3>
-              <div className="rounded-2xl border border-[var(--line)] overflow-hidden divide-y divide-[var(--line)] bg-[var(--surface)]">
-                {group.items.map((n) => {
-                  const meta = TYPE_META[n.type] || { icon: Bell, color: 'var(--text-3)', label: 'Alert' };
+        <div style={{ display: 'grid', gap: 22 }}>
+          {groups.map(([title, items]) => (
+            <section key={title} className="i-section" aria-label={title}>
+              <div className="i-section__head"><h2 className="i-h2">{title}</h2></div>
+              <Card flush>
+                {items.map((n, index) => {
+                  const meta = TYPE_META[n.type] || FALLBACK;
                   const Icon = meta.icon;
                   return (
                     <div
                       key={n.id}
-                      onClick={() => handleNotificationClick(n)}
-                      className={cn(
-                        'flex items-start gap-4 p-5 hover:bg-[var(--surface-sunk)] cursor-pointer transition-all relative',
-                        !n.isRead && 'bg-[var(--surface-sunk)]/30'
-                      )}
+                      role="button"
+                      tabIndex={0}
+                      data-testid={`notification-${n.id}`}
+                      data-unread={!n.isRead || undefined}
+                      onClick={() => open(n)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') open(n); }}
+                      style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', cursor: 'pointer', borderTop: index ? '1px solid var(--line)' : 'none', background: n.isRead ? 'transparent' : 'var(--accent-soft)' }}
                     >
-                      {/* Left border indicator for unread */}
-                      {!n.isRead && (
-                        <div className="absolute left-0 top-0 bottom-0 w-1 bg-[var(--accent)]" />
-                      )}
-
-                      {/* Icon */}
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                        style={{ background: `${meta.color}15`, border: `1px solid ${meta.color}35` }}
-                      >
-                        <Icon className="w-5 h-5" style={{ color: meta.color }} />
-                      </div>
-
-                      {/* Content */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold uppercase tracking-wider" style={{ color: meta.color }}>
-                            {meta.label}
-                          </span>
-                          <span className="text-[10px] text-[var(--text-3)]">
-                            {relativeTime(n.createdAt || n.created_date)}
-                          </span>
+                      <span style={{ flex: 'none', width: 34, height: 34, borderRadius: 'var(--r3)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--accent-ink)' }}><Icon size={16} /></span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <Tag tone={meta.tone}>{meta.label}</Tag>
+                          <span style={{ font: '400 11.5px/1 var(--font)', color: 'var(--text-3)' }}>{relativeTime(n.createdAt)}</span>
                         </div>
-                        <h4 className="text-sm font-semibold text-[var(--text)] mt-1">
-                          {n.title || 'Notification Alert'}
-                        </h4>
-                        <p className="text-xs text-[var(--text-3)] mt-1 leading-relaxed">
-                          {n.body || n.description}
-                        </p>
+                        <div style={{ marginTop: 6, font: '650 13.5px/1.35 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{n.title}</div>
+                        <div style={{ marginTop: 2, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{n.body}</div>
                       </div>
-
-                      {/* Actions */}
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        {!n.isRead && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              markOne.mutate(n.id);
-                            }}
-                            className="p-1.5 rounded-lg border border-[var(--line)] text-[var(--text-3)] hover:text-[var(--accent-ink)]:border-[var(--accent)] transition-all bg-[var(--surface)]"
-                            title="Mark as read"
-                          >
-                            <Check className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
+                      {!n.isRead && (
+                        <Button size="xs" variant="ghost" iconOnly icon={Check} aria-label="Mark as read" title="Mark as read" onClick={(e) => { e.stopPropagation(); markOne.mutate(n.id); }} />
+                      )}
                     </div>
                   );
                 })}
-              </div>
-            </div>
+              </Card>
+            </section>
           ))}
+          {list.hasNextPage && (
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <Button busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>Load more</Button>
+            </div>
+          )}
         </div>
       )}
     </div>

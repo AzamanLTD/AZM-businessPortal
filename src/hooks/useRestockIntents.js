@@ -33,7 +33,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // from the server-owned unresolved list.
 // =============================================================================
 
-export function useRestockIntents(inventoryApi) {
+// `enabled` is false for someone who may not manage stock: the recovery list is a manage-only route, so it is not asked for.
+export function useRestockIntents(inventoryApi, { enabled = true } = {}) {
     const [unresolved, setUnresolved] = useState([]);
     // The CURRENT dialog operation's server identity. This is a cache, not
     // the authority: lost on reload/termination by design — the recovery
@@ -65,7 +66,7 @@ export function useRestockIntents(inventoryApi) {
 
     // Load the recovery list on mount: this is what makes the intent
     // survive page reloads, tab close and full browser termination.
-    useEffect(() => { refresh(); }, [refresh]);
+    useEffect(() => { if (enabled) refresh(); }, [refresh, enabled]);
 
     // Register-or-reuse: a NEW submit registers a NEW server intent
     // (operation-level identity); a RETRY of the unresolved dialog
