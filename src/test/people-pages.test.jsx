@@ -1,0 +1,268 @@
+// The people-and-money pages (Money with its tabs, Employees, Scheduling,
+// Payroll, Time off) against the stand-in server in e2e/standin/people.js,
+// which answers in the real routes' shapes and with their refusals (each named
+// beside it there), behind e2e/standin/home.js for the caller's own rights.
+//
+// What these pages used to do: read `res.data` where the server sends the body
+// itself (every list empty, every figure $0), read fields the server does not
+// send (fullName, maxWithdrawal, READY), show a failed request as 0 or "No ...",
+// and ask for feeds the person's rights do not allow. Nothing here mocks the
+// portal's own API client: each request goes all the way down to fetch.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LazyMotion, domAnimation } from 'motion/react';
+
+import { AuthContext } from '@/lib/AuthContext';
+import { invalidatePermissionCache } from '@/lib/permissionCache';
+import { ghs, read, usdc } from '@/lib/peopleKit';
+import { homeStandIn } from '../../e2e/standin/home.js';
+import { peopleStandIn } from '../../e2e/standin/people.js';
+import { serve } from '../../e2e/standin/serve.js';
+
+const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
+vi.mock('@/lib/toast', () => ({ toast }));
+
+const { default: Finance } = await import('@/pages/FinanceV2');
+const { default: Employees } = await import('@/pages/employees/Employees');
+const { default: Scheduling } = await import('@/pages/employees/Scheduling');
+const { default: Payroll } = await import('@/pages/employees/Payroll');
+const { default: TimeOff } = await import('@/pages/employees/TimeOff');
+
+let sent;
+
+/** The stand-ins for one person: `as=staff&rights=a,b`, `as=admin`, `fail=feed`, `empty`. */
+function startServer(search = '') {
+  const q = new URLSearchParams(search);
+  const home = homeStandIn(q);
+  const people = peopleStandIn(q, home.who);
+  serve([...home.routes, ...people.routes], { failing: home.failing });
+  const inner = window.fetch;
+  sent = [];
+  const spy = vi.fn(async (input, init = {}) => {
+    sent.push({
+      method: (init.method || 'GET').toUpperCase(),
+      path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''),
+      body: init.body ? JSON.parse(init.body) : undefined,
+    });
+    return inner(input, init);
+  });
+  vi.stubGlobal('fetch', spy);
+  window.fetch = spy;
+  return home;
+}
+
+const asked = (method, pattern) => sent.filter((r) => r.method === method && pattern.test(r.path));
+
+function mount(ui, home, route = '/') {
+  const auth = {
+    user: { id: home.user.id, role: home.user.role }, bizProfile: home.bizProfile,
+    isAdmin: home.isAdmin, isAdminView: home.isAdmin,
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <AuthContext.Provider value={auth}>
+        <LazyMotion features={domAnimation}>
+          <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+        </LazyMotion>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+/** Let every answer arrive (the stand-in answers at once). */
+const settle = () => new Promise((r) => setTimeout(r, 30));
+
+beforeEach(() => { invalidatePermissionCache(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+// ── The reading rules, with no screen ────────────────────────────────────────
+describe('money and answers, read as the server sends them', () => {
+  it('shows each currency as itself and never adds them', () => {
+    expect(usdc(1234.5)).toBe('$1,234.50');
+    expect(usdc('-12')).toBe('-$12.00');
+    expect(ghs('1250.00')).toBe('GH₵ 1,250.00');
+    expect(ghs(95)).not.toContain('$');
+  });
+
+  it('an answer without the part a page reads is a failure, not nothing', () => {
+    expect(() => read({ success: true, data: { employees: [] } }, 'employees', 'array')).toThrow();
+    expect(read({ success: true, employees: [] }, 'employees', 'array')).toEqual([]);
+    expect(() => read({ data: [] }, 'data', 'object')).toThrow();
+  });
+});
+
+// ── Money ────────────────────────────────────────────────────────────────────
+describe('Money', () => {
+  it('overview: dollars and cedis apart, and the two feeds the server cannot answer are "not available yet", not $0', async () => {
+    mount(<Finance />, startServer(), '/finance');
+    expect((await screen.findAllByText('$5,681.26')).length).toBeGreaterThan(0); // revenue, USDC
+    await waitFor(() => expect(screen.getAllByText(/^GH₵ [\d,]+\.\d\d$/).length).toBeGreaterThan(0)); // cedi takings
+    await waitFor(() => expect(screen.getAllByText('Not available yet')).toHaveLength(2)); // escrow held, payroll owed
+    expect(asked('GET', /\/finance\/escrow-held$/)).toHaveLength(1);
+    expect(asked('GET', /\/finance\/payroll-position$/)).toHaveLength(1);
+  });
+
+  it('a failed dashboard says so and draws no $0', async () => {
+    mount(<Finance />, startServer('fail=money'), '/finance');
+    await waitFor(() => expect(screen.getAllByText('Could not be loaded just now.').length).toBeGreaterThanOrEqual(3));
+    expect(screen.queryByText('$0.00')).toBeNull();
+  });
+
+  it('P&L: lines in USDC and a separate table in cedis', async () => {
+    mount(<Finance />, startServer(), '/finance/pnl');
+    const table = await screen.findByTestId('pnl-table');
+    expect(within(table).getByText('SALES')).toBeTruthy();
+    expect(within(table).getAllByText(/^\$[\d,]+\.\d\d$/).length).toBeGreaterThan(2);
+    const cedis = screen.getByTestId('pnl-cedis');
+    expect(within(cedis).getAllByText(/^GH₵ /).length).toBeGreaterThan(0);
+    expect(within(cedis).queryByText(/\$/)).toBeNull();
+    expect(asked('GET', /\/finance\/pl\?days=30$/).length).toBeGreaterThan(0);
+  });
+
+  it('expenses: the ledger comes from GET /ledger, cedi rows stay in cedis', async () => {
+    mount(<Finance />, startServer(), '/finance/expenses');
+    const table = await screen.findByTestId('ledger-table');
+    expect(within(table).getAllByText(/^POS Sale/).length).toBeGreaterThan(0);
+    expect(within(table).getAllByText(/^GH₵ /).length).toBeGreaterThan(0);      // dine-in cash, native cedis
+    expect(asked('GET', /\/business-os\/ledger$/)).toHaveLength(1);
+    expect(await screen.findAllByTestId('recurring-card')).toHaveLength(5);
+  });
+
+  it('a failed ledger is a failure, not "No ledger entries"', async () => {
+    mount(<Finance />, startServer('fail=finance-ledger'), '/finance/expenses');
+    expect(await screen.findByText(/the ledger could not be loaded just now/i)).toBeTruthy();
+    expect(screen.queryByText('No ledger entries')).toBeNull();
+  });
+
+  it('payouts: the owner sees their destinations; one saved before types were required says so', async () => {
+    mount(<Finance />, startServer(), '/finance/payouts');
+    expect(await screen.findByText('Chef Abby MoMo (MTN)')).toBeTruthy();
+    expect(screen.getByText('Needs a type')).toBeTruthy();
+    expect(screen.getAllByTestId('payout-row')).toHaveLength(5);
+  });
+
+  it('staff without finance.view are told so and nothing about money is asked', async () => {
+    mount(<Finance />, startServer('as=staff&rights=shifts.view'), '/finance');
+    expect(await screen.findByText('Money is not open to you')).toBeTruthy();
+    await settle();
+    expect(asked('GET', /\/finance\/|\/ledger|payout-destinations/)).toHaveLength(0);
+  });
+});
+
+// ── Employees ────────────────────────────────────────────────────────────────
+describe('Employees', () => {
+  it('lists the people by username, with their pay in USDC', async () => {
+    mount(<Employees />, startServer());
+    const table = await screen.findByTestId('employees-table');
+    expect(within(table).getByText('ama.owusu')).toBeTruthy();
+    expect(within(table).getByText('$850.00 a month')).toBeTruthy();
+    expect(within(table).getAllByTestId('employee-row')).toHaveLength(14);
+  });
+
+  it('a failed list is a failure: no "No one works here yet", no zero tiles', async () => {
+    mount(<Employees />, startServer('fail=employees'));
+    expect(await screen.findByText(/the employee list could not be loaded just now/i)).toBeTruthy();
+    expect(screen.queryByText('No one works here yet')).toBeNull();
+    expect(screen.getAllByText('Could not be loaded just now.').length).toBe(4);
+  });
+
+  it('staff without employees.view are not asked for the list', async () => {
+    mount(<Employees />, startServer('as=staff&rights=shifts.view'));
+    expect(await screen.findByText('The employee list is not open to you')).toBeTruthy();
+    await settle();
+    expect(asked('GET', /\/business-os\/employees(\?|$)/)).toHaveLength(0);
+  });
+
+  it('changing a title sends the title only, so it does not need the pay right', async () => {
+    const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view';
+    mount(<Employees />, startServer(`as=staff&rights=${rights}`));
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
+    fireEvent.click(await screen.findByText('Edit'));
+    const title = await screen.findByLabelText('Job title');
+    fireEvent.change(title, { target: { value: 'Floor lead' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(asked('PATCH', /\/business-os\/employees\/[^/]+$/)).toHaveLength(1));
+    expect(asked('PATCH', /\/business-os\/employees\/[^/]+$/)[0].body).toEqual({ title: 'Floor lead' });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Saved'));
+  });
+});
+
+// ── Scheduling ───────────────────────────────────────────────────────────────
+describe('Scheduling', () => {
+  it('shows the week and who is on duty, by name', async () => {
+    mount(<Scheduling />, startServer(), '/scheduling');
+    await waitFor(() => expect(screen.getAllByTestId('shift-tile').length).toBeGreaterThan(5));
+    fireEvent.click(screen.getByRole('tab', { name: /On duty now/ }));
+    const rows = await screen.findAllByTestId('duty-row');
+    expect(rows).toHaveLength(4);
+    expect(rows.some((r) => within(r).queryByText('kofi'))).toBe(true);
+  });
+
+  it('a failed schedule is a failure, not an empty week', async () => {
+    mount(<Scheduling />, startServer('fail=shifts'), '/scheduling');
+    expect(await screen.findByText(/the schedule could not be loaded just now/i)).toBeTruthy();
+    expect(screen.queryAllByTestId('shift-tile')).toHaveLength(0);
+  });
+
+  it('staff with shifts.view only are not asked for the employee list', async () => {
+    mount(<Scheduling />, startServer('as=staff&rights=shifts.view'), '/scheduling');
+    await waitFor(() => expect(screen.getAllByTestId('shift-tile').length).toBeGreaterThan(0));
+    await settle();
+    expect(asked('GET', /\/business-os\/employees(\?|$)/)).toHaveLength(0);
+  });
+});
+
+// ── Payroll ──────────────────────────────────────────────────────────────────
+describe('Payroll', () => {
+  it('shows this month’s records by name, in dollars', async () => {
+    mount(<Payroll />, startServer(), '/payroll');
+    const register = await screen.findByTestId('payroll-register');
+    expect(within(register).getByText('ama.owusu')).toBeTruthy();
+    expect(within(register).getAllByText(/^\$[\d,]+\.\d\d$/).length).toBeGreaterThan(5);
+    expect(within(register).queryByText(/GH₵/)).toBeNull();
+  });
+
+  it('failed records are a failure, not "No payroll runs" and not $0', async () => {
+    mount(<Payroll />, startServer('fail=payroll'), '/payroll');
+    expect(await screen.findByText(/the payroll records could not be loaded just now/i)).toBeTruthy();
+    expect(screen.queryByTestId('payroll-register')).toBeNull();
+  });
+
+  it('staff with payroll.view only are not asked for early wage access', async () => {
+    mount(<Payroll />, startServer('as=staff&rights=payroll.view'), '/payroll');
+    await screen.findByTestId('payroll-register');
+    await settle();
+    expect(asked('GET', /\/ewa\//)).toHaveLength(0);
+    expect(screen.queryByRole('tab', { name: /EWA/ })).toBeNull();
+  });
+});
+
+// ── Time off ─────────────────────────────────────────────────────────────────
+describe('Time off', () => {
+  it('shows the waiting requests by name', async () => {
+    mount(<TimeOff />, startServer(), '/time-off');
+    const cards = await screen.findAllByTestId('request-card');
+    expect(cards.length).toBe(5);
+    expect(cards.some((c) => within(c).queryByText('akosua.asante'))).toBe(true);
+  });
+
+  it('a failed list is a failure, not "Nothing waiting"', async () => {
+    mount(<TimeOff />, startServer('fail=timeoff'), '/time-off');
+    expect(await screen.findByText(/the leave requests could not be loaded just now/i)).toBeTruthy();
+    expect(screen.queryByText('Nothing waiting')).toBeNull();
+  });
+
+  it('staff with shifts.view only are not asked for the employee list or the feedback', async () => {
+    mount(<TimeOff />, startServer('as=staff&rights=shifts.view'), '/time-off');
+    await screen.findAllByTestId('request-card');
+    await settle();
+    expect(asked('GET', /\/business-os\/employees(\?|$)/)).toHaveLength(0);
+    expect(asked('GET', /\/business-os\/feedback/)).toHaveLength(0);
+  });
+});

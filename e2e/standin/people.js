@@ -1004,6 +1004,18 @@ export function peopleStandIn(q, who) {
       timeOff.push(row);
       return created({ success: true, request: row });
     }),
+    // routes/businessOSRoutes.js POST /employees/time-off — worker self-service, no permission: the employee is whoever is asking (ACTIVE only), else 400 'You are not an active employee.'; 201 { success, request }
+    R('POST', at(`${B}/employees/time-off`), 'timeoff-write', (m, body) => {
+      const e = employees.find((x) => x.userId === actorId && x.status === 'ACTIVE');
+      if (!e) return invalid('You are not an active employee.');
+      if (!TIME_OFF_TYPES.includes(body.type)) return prismaInvalid('this.prisma.timeOffRequest.create()', `Invalid value for argument \`type\`. Expected TimeOffType (${TIME_OFF_TYPES.join(', ')}).`);
+      const from = new Date(body.startDate); const to = new Date(body.endDate);
+      if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return prismaInvalid('this.prisma.timeOffRequest.create()', 'Invalid value for argument `startDate`: Provided Date object is invalid.');
+      timeOffSeq += 1;
+      const row = { id: uid(4, timeOffSeq), businessProfileId: bizId, employeeId: e.id, userId: e.userId, type: body.type, status: 'PENDING', startDate: from.toISOString(), endDate: to.toISOString(), reason: body.reason ?? null, managerNote: null, isEmergency: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      timeOff.push(row);
+      return created({ success: true, request: row });
+    }),
     // routes/businessOSRoutes.js POST /time-off/:id/approve — requirePermission('shifts.approve_timeoff'); timeOffService.approveTimeOff: PENDING only; { success, request }
     R('POST', at(`${B}/time-off/:id/approve`), 'timeoff-write', need(['shifts.approve_timeoff'], (m, body) => {
       const t = timeOff.find((x) => x.id === m[1]);
@@ -1045,7 +1057,9 @@ export function peopleStandIn(q, who) {
     R('POST', at(`${B}/feedback`), 'feedback-write', need(['feedback.give'], (m, body) => {
       const { fromEmployeeId, toEmployeeId, rating, comment } = body; const tags = body.tags || [];
       if (fromEmployeeId === toEmployeeId) return invalid('Cannot give feedback to yourself.');
-      const from = empById(fromEmployeeId); const to = empById(toEmployeeId);
+      // home.js and counter.js answer GET /employees/me with their own ids ('emp-1', 'e1'): in the harness those stand for the caller's own row here.
+      const own = employees.find((e) => e.userId === actorId);
+      const from = empById(fromEmployeeId) || (own && ['emp-1', 'e1'].includes(fromEmployeeId) ? own : null); const to = empById(toEmployeeId);
       if (!from || !to) return invalid('Employee not found.');
       const badTag = tags.find((t) => !FEEDBACK_TAGS.includes(t));
       if (badTag) return prismaInvalid('tx.employeeFeedback.create()', `Invalid value for argument \`tags\`. Expected FeedbackTag (${FEEDBACK_TAGS.join(', ')}), provided ${badTag}.`);

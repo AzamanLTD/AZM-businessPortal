@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
 import { createElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Payroll disbursement honesty (Financial-Action Integrity milestone, follow-up
@@ -29,70 +31,75 @@ import { createElement } from 'react';
 
 const apiState = { disburseImpl: null, disburseCalls: [] };
 
-const readyRecord = (id, name) => ({
+// A record as GET /payroll sends it (routes/businessOSRoutes.js, payrollService.getPayrollRecords):
+// status is PENDING until it is disbursed; the person is only a username.
+const pendingRecord = (id, username) => ({
   id,
-  status: 'READY',
+  status: 'PENDING',
   payrollType: 'SALARY',
   grossAmount: 120,
+  baseAmount: 120,
+  overtimeAmount: 0,
   deductionAmount: 10,
+  taxAmount: 0,
   ewaDeduction: 0,
   netAmount: 110,
   period: '2026-10',
-  employee: { title: 'Cook', user: { fullName: name } },
+  employee: { role: 'CHEF', title: 'Cook', user: { username, email: `${username}@chefabby.example` } },
 });
 
 vi.mock('@/hooks/usePermission', () => ({
-  usePermission: () => ({ hasPermission: () => true }),
+  usePermission: () => ({ hasPermission: () => true, status: 'resolved', isOwner: true }),
 }));
 
 vi.mock('@/lib/marketplaceApi', () => ({
   payrollApi: {
-    summary: vi.fn(async () => ({ data: { count: 2 } })),
-    list: vi.fn(async () => ({ data: { records: [readyRecord('pr-1', 'Ama Mensah'), readyRecord('pr-2', 'Kofi Boateng')] } })),
-    process: vi.fn(async () => ({})),
+    summary: vi.fn(async () => ({ success: true, summary: { period: '2026-10', totalEmployees: 2, totalGross: 240, totalNet: 220, totalEwa: 0, totalOvertime: 0, pending: 2, processed: 0, failed: 0 } })),
+    list: vi.fn(async () => ({ success: true, records: [pendingRecord('pr-1', 'ama.mensah'), pendingRecord('pr-2', 'kofi.boateng')] })),
+    process: vi.fn(async () => ({ success: true, results: [] })),
     disburse: vi.fn((payload) => {
       apiState.disburseCalls.push(payload);
       return apiState.disburseImpl(payload, apiState.disburseCalls.length);
     }),
   },
   ewaApi: {
-    summary: vi.fn(async () => ({ data: {} })),
-    eligibility: vi.fn(async () => ({ data: {} })),
-    history: vi.fn(async () => ({ data: { withdrawals: [] } })),
+    summary: vi.fn(async () => ({ success: true, summary: { totalEmployees: 0, totalAccrued: 0, totalWithdrawn: 0, totalOutstanding: 0, employees: [] } })),
+    eligibility: vi.fn(async () => ({ success: true, eligibility: { eligible: false, reason: 'Employee is not active.' } })),
+    history: vi.fn(async () => ({ success: true, history: [] })),
     withdraw: vi.fn(),
   },
-  employeeApi: { list: vi.fn(async () => ({ data: { employees: [] } })) },
   financeApi: { payoutDestinations: vi.fn() },
 }));
 
-vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({
+  toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() },
+  ToastHost: () => null,
+}));
 
-vi.mock('@/components/instrument', async () => {
+vi.mock('@/components/instrument', async (importOriginal) => {
+  const actual = await importOriginal();
   const React = await import('react');
-  const passthrough = (tag) => ({ children, ...props }) =>
-    React.createElement(tag, { ...props }, children);
   return {
-    Card: passthrough('div'),
-    Button: ({ children, onClick, disabled, loading, type }) =>
-      React.createElement('button', {
-        onClick, disabled: !!disabled || !!loading, type: type || 'button',
-      }, children),
-    Tag: passthrough('span'),
-    Input: passthrough('input'),
-    Select: passthrough('select'),
-    Dialog: ({ open, children }) => (open ? React.createElement('div', null, children) : null),
-    Empty: passthrough('div'),
-    Skel: passthrough('div'),
-    Avatar: passthrough('div'),
-    StatCard: passthrough('div'),
-    Tooltip: passthrough('div'),
-    Progress: passthrough('div'),
+    ...actual,
+    Dialog: ({ open, onClose, title, children }) =>
+      open ? React.createElement('div', { 'data-testid': 'dialog' },
+        React.createElement('h3', null, title),
+        React.createElement('button', { onClick: onClose }, 'dialog-close'),
+        children) : null,
   };
 });
 
 import { toast } from '@/lib/toast';
 import { financeApi } from '@/lib/marketplaceApi';
 import Payroll from '@/pages/employees/Payroll';
+
+// The page reads through react-query and its head needs a router, so every
+// render gets a fresh client and a router. The kit itself is the real one;
+// only the dialog is a plain element (no exit animation to wait for).
+const render = (ui) => rtlRender(createElement(
+  QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+  createElement(MemoryRouter, null, ui),
+));
 
 function stopTexts() { return toast.stop.mock.calls.map(c => String(c[0])); }
 
@@ -105,13 +112,13 @@ beforeEach(() => {
 });
 
 describe('Payroll disburse-all — honest fan-out reporting', () => {
-  it('reports ALL from the server when every ready payment settles, one call per record', async () => {
+  it('reports ALL from the server when every pending payment settles, one call per record', async () => {
     apiState.disburseImpl = async () => ({ success: true, result: { id: 'x' } });
-    await waitFor(() => screen.getByText('Disburse All Ready Payments'));
-    await act(async () => { fireEvent.click(screen.getByText('Disburse All Ready Payments')); });
+    await waitFor(() => screen.getByText('Disburse all pending payments'));
+    await act(async () => { fireEvent.click(screen.getByText('Disburse all pending payments')); });
 
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
-    expect(toast.go.mock.calls[0][0]).toBe('All 2 ready payroll payments disbursed per the server');
+    expect(toast.go.mock.calls[0][0]).toBe('All 2 pending payroll payments disbursed per the server');
     expect(apiState.disburseCalls.map(c => c.payrollId).sort()).toEqual(['pr-1', 'pr-2']);
   });
 
@@ -122,8 +129,8 @@ describe('Payroll disburse-all — honest fan-out reporting', () => {
       }
       return { success: true, result: { id: payload.payrollId } };
     };
-    await waitFor(() => screen.getByText('Disburse All Ready Payments'));
-    await act(async () => { fireEvent.click(screen.getByText('Disburse All Ready Payments')); });
+    await waitFor(() => screen.getByText('Disburse all pending payments'));
+    await act(async () => { fireEvent.click(screen.getByText('Disburse all pending payments')); });
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     const title = stopTexts()[0];
@@ -139,8 +146,8 @@ describe('Payroll disburse-all — honest fan-out reporting', () => {
       if (payload.payrollId === 'pr-2') throw new TypeError('fetch aborted'); // no statusCode
       return { success: true, result: { id: payload.payrollId } };
     };
-    await waitFor(() => screen.getByText('Disburse All Ready Payments'));
-    await act(async () => { fireEvent.click(screen.getByText('Disburse All Ready Payments')); });
+    await waitFor(() => screen.getByText('Disburse all pending payments'));
+    await act(async () => { fireEvent.click(screen.getByText('Disburse all pending payments')); });
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     const title = stopTexts()[0];

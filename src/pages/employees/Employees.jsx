@@ -1,901 +1,485 @@
-import { useState, useEffect, useMemo } from 'react';
+/**
+ * Employees: everyone who works here, their role, their pay and what they may
+ * do in the portal.
+ *
+ * True to the server (routes/businessOSRoutes.js:400-498, services/businessOS/
+ * employeeService.js):
+ *   - GET /employees answers `{ employees }`, each with `user { id, username,
+ *     email }`; there is no full name or picture, so a person is named by
+ *     their username.
+ *   - each change has its own right: profile fields `employees.update`; pay
+ *     fields (payroll type, salary, hourly rate) also `payroll.process` and
+ *     never on your own record; role `employees.permissions` (its own route);
+ *     suspend/reactivate and terminate `employees.terminate`; rights
+ *     `employees.permissions`. Only changed fields are sent, so changing a
+ *     title never asks for the pay right.
+ *   - pay is USDC (salary a month, or a rate an hour).
+ */
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Ban, CheckCircle2, Edit2, KeyRound, MoreVertical, Search, Shield, Star, Trash2, UserPlus, Users,
+} from 'lucide-react';
+
 import { employeeApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
+import { useAuth } from '@/lib/AuthContext';
 import {
-  Card,
-  Button,
-  Tag,
-  Input,
-  Select,
-  Dialog,
-  Empty,
-  Skel,
-  Avatar,
-  DropdownMenu,
-  Tooltip,
-  Switch,
-  StatCard,
-  Textarea
+  Avatar, Button, Card, CardBody, CardHead, Dialog, DropdownMenu, DropdownMenuItem, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Switch, Tag,
 } from '@/components/instrument';
-import { VirtualizedGrid } from '@/components/instrument';
-import {
-  Users,
-  UserPlus,
-  Search,
-  MoreVertical,
-  Edit2,
-  Trash2,
-  Mail,
-  Phone,
-  Star,
-  Clock,
-  Calendar,
-  DollarSign,
-  Ban,
-  CheckCircle2,
-  Filter
-} from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { dateOnly, failure, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
 
-// r26: OWNER is never assignable — owner authority derives from business
-// ownership (the backend refuses role=OWNER at the service boundary too).
+// The EmployeeRole enum minus OWNER, which is never assignable (employeeService.js:23-31).
 const ROLES = [
-  { value: 'MANAGER', label: 'Manager' },
-  { value: 'SUPERVISOR', label: 'Supervisor' },
-  { value: 'STAFF', label: 'Staff' },
-  { value: 'DRIVER', label: 'Driver' },
-  { value: 'HOUSEKEEPER', label: 'Housekeeper' },
-  { value: 'WAITER', label: 'Waiter' },
-  { value: 'CHEF', label: 'Chef' },
-  { value: 'RECEPTIONIST', label: 'Receptionist' },
-  { value: 'CONCIERGE', label: 'Concierge' },
+  { value: 'MANAGER', label: 'Manager' }, { value: 'SUPERVISOR', label: 'Supervisor' }, { value: 'STAFF', label: 'Staff' },
+  { value: 'DRIVER', label: 'Driver' }, { value: 'HOUSEKEEPER', label: 'Housekeeper' }, { value: 'WAITER', label: 'Waiter' },
+  { value: 'CHEF', label: 'Chef' }, { value: 'RECEPTIONIST', label: 'Receptionist' }, { value: 'CONCIERGE', label: 'Concierge' },
   { value: 'SECURITY', label: 'Security' },
 ];
+const roleLabel = (r) => ROLES.find((x) => x.value === r)?.label || (r === 'OWNER' ? 'Owner' : r);
 
+// EmployeeStatus.
 const STATUSES = [
-  { value: 'ACTIVE', label: 'Active' },
-  { value: 'SUSPENDED', label: 'Suspended' },
-  { value: 'TERMINATED', label: 'Terminated' },
+  { value: 'ACTIVE', label: 'Active', tone: 'go' }, { value: 'ON_LEAVE', label: 'On leave', tone: 'hold' },
+  { value: 'SUSPENDED', label: 'Suspended', tone: 'stop' }, { value: 'TERMINATED', label: 'Left', tone: 'neutral' },
 ];
+const statusOf = (s) => STATUSES.find((x) => x.value === s) || { label: s, tone: 'neutral' };
 
-const PAYROLL_TYPES = [
-  { value: 'SALARY', label: 'Salary' },
-  { value: 'HOURLY', label: 'Hourly' },
-];
+const PAY_TYPES = [{ value: 'HOURLY', label: 'Paid by the hour' }, { value: 'SALARY', label: 'Monthly salary' }];
+const PAY_PREFERENCES = { AZAMAN_BALANCE: 'Azaman balance', MOMO: 'Mobile money', WALLET: 'Wallet', SPLIT: 'Split' };
 
-const STATUS_COLORS = {
-  ACTIVE: 'var(--f-tint-color)',
-  SUSPENDED: 'var(--f-warn)',
-  TERMINATED: 'var(--f-bad)',
+// Rows saved before the dotted keys keep old names; the server reads them as these
+// (config/permissionTemplates.js LEGACY_ALIASES). A name it does not know grants nothing.
+const LEGACY = {
+  manage_employees: ['employees.view', 'employees.create', 'employees.update', 'employees.terminate'],
+  view_finance: ['finance.view'], process_payroll: ['payroll.process'], manage_shifts: ['shifts.view', 'shifts.create', 'shifts.update'],
+  manage_operations: ['storefront.manage'], approve_swaps: ['shifts.approve_swap'], approve_timeoff: ['shifts.approve_timeoff'],
+  view_ledger: ['finance.view'], create_ledger_entry: ['finance.ledger.manage'], view_own_shifts: ['shifts.view'],
+  scan_boarding: ['transit.manifests.manage'], update_housekeeping: ['hotel.housekeeping.manage'], take_orders: ['orders.manage'],
+  send_kitchen_order: ['orders.manage'], update_kitchen_order: ['restaurant.kitchen.manage'], manage_reservations: ['reservations.manage'],
+  check_in_guest: ['hotel.front_desk.manage'], assist_guest: ['hotel.guests.view'], 'team_access.manage': [],
 };
+const expand = (perms) => [...new Set((perms || []).flatMap((p) => LEGACY[p] || [p]))];
 
-const AVAILABLE_PERMISSIONS = [
-  { value: 'employees.view', label: 'View Employees' },
-  { value: 'employees.create', label: 'Add Employees' },
-  { value: 'employees.update', label: 'Edit Employees' },
-  { value: 'employees.terminate', label: 'Terminate Employees' },
-  { value: 'employees.permissions', label: 'Update Permissions' },
-];
+const muted = { font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' };
+const label = { font: '600 11px/1.2 var(--font)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)' };
+
+/** What someone is paid, in USDC. */
+const payOf = (e) => (e.payrollType === 'SALARY'
+  ? (num(e.salaryAmount) != null ? `${usdc(e.salaryAmount)} a month` : 'No salary set')
+  : (num(e.hourlyRate) != null ? `${usdc(e.hourlyRate)} an hour` : 'No rate set'));
+
+const blankAdd = () => ({ azmId: '', role: 'STAFF', title: '', department: '', payrollType: 'HOURLY', pay: '' });
+const exactAmount = (s) => /^\d+(\.\d{1,8})?$/.test(String(s).trim());
 
 export default function Employees() {
-    const { hasPermission, permissions: actorPermissions } = usePermission();
+  const queryClient = useQueryClient();
+  const { user } = useAuth() || {};
+  const { permissions } = usePermission();
+  const { can, unresolved, unknown } = useRights();
+  // Owners and admins hold '*'; with the rights unknown the server decides what may be granted.
+  const unlimited = unknown || (permissions || []).includes('*');
 
-  const [employees, setEmployees] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  // Search & Filter State
-  const [searchQuery, setSearchQuery] = useState('');
+  const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [viewing, setViewing] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [addForm, setAddForm] = useState(blankAdd);
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [granting, setGranting] = useState(null);
+  const [grantForm, setGrantForm] = useState([]);
+  const [ending, setEnding] = useState(null);
 
-  // Modals
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [isEditOpen, setIsEditOpen] = useState(false);
-  const [isPermsOpen, setIsPermsOpen] = useState(false);
-  const [isSelectedOpen, setIsSelectedOpen] = useState(false);
+  const may = {
+    read: can('employees.view'), create: can('employees.create'), update: can('employees.update'),
+    terminate: can('employees.terminate'), rights: can('employees.permissions'), pay: can('payroll.process'),
+  };
 
-  const [selectedEmployee, setSelectedEmployee] = useState(null);
-
-  // Form States
-  const [addForm, setAddForm] = useState({
-    azmId: '',
-    role: 'STAFF',
-    title: '',
-    department: '',
-    payrollType: 'HOURLY',
-    salaryAmount: '',
-    hourlyRate: '',
-    paymentPreference: 'AZAMAN_BALANCE',
+  const list = useQuery({
+    queryKey: ['people', 'employees'],
+    queryFn: async () => read(await employeeApi.list(), 'employees', 'array'),
+    enabled: may.read && !unresolved, retry: false,
+  });
+  // The catalogue of rights and each role's defaults. Any signed-in person may read it.
+  const templates = useQuery({
+    queryKey: ['people', 'permission-templates'],
+    queryFn: async () => {
+      const res = await employeeApi.permissionTemplates();
+      return { keys: read(res, 'permissionKeys', 'object'), roles: read(res, 'employeeTemplates', 'object') };
+    },
+    enabled: may.read && !unresolved, retry: false, staleTime: 5 * 60_000,
   });
 
-  const [editForm, setEditForm] = useState({
-    role: 'STAFF',
-    title: '',
-    department: '',
-    payrollType: 'HOURLY',
-    salaryAmount: '',
-    hourlyRate: '',
-    paymentPreference: 'AZAMAN_BALANCE',
-  });
-
-  const [permissionsForm, setPermissionsForm] = useState([]);
-  const [preservedPermissions, setPreservedPermissions] = useState([]);
-  const [availablePermissions, setAvailablePermissions] = useState(AVAILABLE_PERMISSIONS);
-  // r26/P0-B — backend-authoritative per-role default sets (from
-  // /permission-templates), used to offer ONLY assignable roles.
-  const [roleTemplates, setRoleTemplates] = useState({});
-
-  // r26 — DELEGATION CEILING: the catalog the modal offers is limited to
-  // what the ACTOR may administer. Owners/admins (['*']) see the full
-  // catalog; a manager sees only their own effective permissions (the
-  // backend enforces the same rule — the UI just stops offering grants
-  // the server would refuse).
-  const actorIsUnlimited = !actorPermissions || actorPermissions.includes('*');
-  const catalog = useMemo(() => {
-    if (actorIsUnlimited) return availablePermissions;
-    return availablePermissions.filter((perm) => actorPermissions.includes(perm.value));
-  }, [availablePermissions, actorIsUnlimited, actorPermissions]);
-
-  // r26/P0-B — ROLE EXPOSURE follows the same backend-authoritative ceiling:
-  // a role is offered only when its default template sits inside the actor's
-  // own effective permissions (owners/admins see everything). The UI filter is
-  // a convenience ONLY — the backend enforces the ceiling on both the creation
-  // and role-change routes, and shows the server's refusal if it ever drifts.
+  const catalog = useMemo(() => Object.values(templates.data?.keys || {}).flat().filter((k) => k?.key && k.key !== '*'), [templates.data]);
+  const delegable = useMemo(() => new Set(catalog.filter((k) => unlimited || permissions?.includes(k.key)).map((k) => k.key)), [catalog, unlimited, permissions]);
+  // A role is offered when its default rights sit within the person's own (the server refuses the rest).
   const assignableRoles = useMemo(() => {
-    if (actorIsUnlimited) return ROLES;
-    const templateEntries = Object.entries(roleTemplates);
-    if (!templateEntries.length) return ROLES; // catalog unavailable: unfiltered, backend still guards
-    return ROLES.filter(({ value }) => {
-      const templatePerms = templateEntries.find(([role]) => role === value)?.[1];
-      if (!Array.isArray(templatePerms)) return false;
-      return templatePerms.every((perm) => actorPermissions.includes(perm));
-    });
-  }, [actorIsUnlimited, actorPermissions, roleTemplates]);
+    if (unlimited || !templates.data) return ROLES;
+    return ROLES.filter(({ value }) => (templates.data.roles[value] || []).every((p) => permissions?.includes(p)));
+  }, [unlimited, templates.data, permissions]);
 
-  // Fetch employees
-  const fetchEmployees = async () => {
-    try {
-      setLoading(true);
-      const res = await employeeApi.list();
-      setEmployees(res.data?.employees || []);
-    } catch (err) {
-      toast.stop('Failed to load employee directory');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const employees = list.data || [];
+  const shown = employees.filter((e) => {
+    const q = search.trim().toLowerCase();
+    const hay = `${e.user?.username || ''} ${e.user?.email || ''} ${e.title || ''} ${e.department || ''}`.toLowerCase();
+    return (!q || hay.includes(q)) && (roleFilter === 'ALL' || e.role === roleFilter) && (statusFilter === 'ALL' || e.status === statusFilter);
+  });
+  const rated = employees.filter((e) => num(e.ratingCount) > 0);
+  const avgRating = rated.length ? rated.reduce((s, e) => s + num(e.rating), 0) / rated.length : null;
 
-  useEffect(() => {
-    fetchEmployees();
-    employeeApi.permissionTemplates()
-      .then((res) => {
-        const groups = res.data?.permissionKeys;
-        if (groups && typeof groups === 'object') {
-          const catalog = Object.values(groups)
-            .flat()
-            .filter((item) => item?.key && item.key !== '*')
-            .map((item) => ({ value: item.key, label: item.label || item.key, module: item.module }));
-          if (catalog.length) setAvailablePermissions(catalog);
-        }
-        const templates = res.data?.employeeTemplates;
-        if (templates && typeof templates === 'object') setRoleTemplates(templates);
-      })
-      .catch(() => {
-        // Keep the canonical workforce fallback if the catalog request is unavailable.
-      });
-  }, []);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['people', 'employees'] });
 
-  // Filtered employees for local display (search + dropdown filters)
-  const filteredEmployees = employees.filter((emp) => {
-    const name = emp.user?.fullName || '';
-    const email = emp.user?.email || '';
-    const matchesSearch =
-      name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      email.toLowerCase().includes(searchQuery.toLowerCase());
-
-    const matchesRole = roleFilter === 'ALL' || emp.role === roleFilter;
-    const matchesStatus = statusFilter === 'ALL' || emp.status === statusFilter;
-
-    return matchesSearch && matchesRole && matchesStatus;
+  // ── Changes ──────────────────────────────────────────────────────────────
+  const add = useMutation({
+    mutationFn: (f) => employeeApi.create({
+      azmId: f.azmId.trim(), role: f.role, title: f.title.trim() || undefined, department: f.department.trim() || undefined,
+      payrollType: f.payrollType, ...(f.payrollType === 'SALARY' ? { salaryAmount: f.pay.trim() || undefined } : { hourlyRate: f.pay.trim() || undefined }),
+    }),
+    onSuccess: (res) => { toast.go(`${personName(res?.employee?.user)} was added`); setAdding(false); setAddForm(blankAdd()); refresh(); },
+    onError: (e) => toast.stop(said(e, 'The person was not added.')),
   });
 
-  // Calculate Stat Cards
-  const totalEmployees = employees.length;
-  const activeCount = employees.filter((e) => e.status === 'ACTIVE').length;
-  const suspendedCount = employees.filter((e) => e.status === 'SUSPENDED').length;
-  const avgRating =
-    employees.length > 0
-      ? employees.reduce((sum, e) => sum + (e.rating || 0), 0) / employees.length
-      : 0;
-
-  // Add Employee Submission
-  const handleAddEmployee = async () => {
-    try {
-      const payload = {
-        azmId: addForm.azmId,
-        role: addForm.role,
-        title: addForm.title,
-        department: addForm.department,
-        payrollType: addForm.payrollType,
-        salaryAmount: addForm.payrollType === 'SALARY' ? parseFloat(addForm.salaryAmount || 0) : undefined,
-        hourlyRate: addForm.payrollType === 'HOURLY' ? parseFloat(addForm.hourlyRate || 0) : undefined,
-        paymentPreference: addForm.paymentPreference,
-      };
-
-      await employeeApi.create(payload);
-      toast.go('Employee added successfully');
-      setIsAddOpen(false);
-      // Reset form
-      setAddForm({
-        azmId: '',
-        role: 'STAFF',
-        title: '',
-        department: '',
-        payrollType: 'HOURLY',
-        salaryAmount: '',
-        hourlyRate: '',
-        paymentPreference: 'AZAMAN_BALANCE',
-      });
-      fetchEmployees();
-    } catch (err) {
-      toast.stop(err.response?.data?.message || 'Failed to add employee');
-    }
-  };
-
-  // Edit Employee Submission
-  const handleEditEmployee = async () => {
-    try {
-      // r26/P0-B — role is authority-bearing and rides its DEDICATED route
-      // (PATCH /employees/:id/role, guarded by employees.permissions with a
-      // server-side delegation ceiling). Ordinary profile/compensation
-      // fields stay on the generic employees.update PATCH, which now
-      // refuses `role` outright.
-      const profilePayload = {
-        title: editForm.title,
-        department: editForm.department,
-        payrollType: editForm.payrollType,
-        salaryAmount: editForm.payrollType === 'SALARY' ? parseFloat(editForm.salaryAmount || 0) : undefined,
-        hourlyRate: editForm.payrollType === 'HOURLY' ? parseFloat(editForm.hourlyRate || 0) : undefined,
-        paymentPreference: editForm.paymentPreference,
-      };
-
-      const roleChanged = editForm.role !== selectedEmployee.role;
-      if (roleChanged) {
-        // Server verdict first: a refused role change must not half-apply.
-        const res = await employeeApi.updateRole(selectedEmployee.id, editForm.role);
-        if (res.data?.employee) {
-          setSelectedEmployee((prev) => (prev ? { ...prev, ...res.data.employee } : prev));
-        }
+  const save = useMutation({
+    mutationFn: async ({ person, form }) => {
+      let roleChanged = false;
+      if (form.role !== person.role) { await employeeApi.updateRole(person.id, form.role); roleChanged = true; }
+      const changes = {};
+      if ((form.title || '') !== (person.title || '')) changes.title = form.title.trim();
+      if ((form.department || '') !== (person.department || '')) changes.department = form.department.trim();
+      if (form.paymentPreference !== person.paymentPreference) changes.paymentPreference = form.paymentPreference;
+      if (form.payrollType !== person.payrollType) changes.payrollType = form.payrollType;
+      const was = person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate;
+      if (form.pay.trim() !== '' && num(form.pay) !== num(was)) changes[form.payrollType === 'SALARY' ? 'salaryAmount' : 'hourlyRate'] = form.pay.trim();
+      if (Object.keys(changes).length === 0) return { roleChanged, changed: false };
+      try {
+        await employeeApi.update(person.id, changes);
+      } catch (e) {
+        if (roleChanged) e.roleChanged = true;
+        throw e;
       }
-      await employeeApi.update(selectedEmployee.id, profilePayload);
-      toast.go('Employee updated successfully');
-      setIsEditOpen(false);
-      if (isSelectedOpen) {
-        // Update selected view modal too
-        setSelectedEmployee((prev) => ({ ...prev, ...profilePayload, role: editForm.role }));
-      }
-      fetchEmployees();
-    } catch (err) {
-      toast.stop(err.response?.data?.message || 'Failed to update employee');
-      fetchEmployees();
-    }
-  };
+      return { roleChanged, changed: true };
+    },
+    onSuccess: ({ roleChanged, changed }) => {
+      toast.go(roleChanged || changed ? 'Saved' : 'Nothing was changed');
+      setEditing(null); refresh();
+    },
+    onError: (e) => {
+      toast.stop(e.roleChanged ? 'The role was changed, but the rest was not saved' : 'Not saved', { description: said(e, 'The server refused the change.') });
+      refresh();
+    },
+  });
 
-  // Permissions Submission
-  const handleUpdatePermissions = async () => {
-    try {
-      // Preserved (locked) grants ride along unchanged — the stored set is
-      // authoritative server-side, so omitting them would revoke them.
-      const payload = Array.from(new Set([...permissionsForm, ...preservedPermissions]));
-      await employeeApi.updatePermissions(selectedEmployee.id, payload);
-      toast.go('Permissions updated successfully');
-      setIsPermsOpen(false);
-      fetchEmployees();
-    } catch (err) {
-      toast.stop(err.response?.data?.message || 'Failed to update permissions');
-    }
-  };
+  const setStatus = useMutation({
+    mutationFn: ({ person, to }) => employeeApi.updateStatus(person.id, to),
+    onSuccess: (_, { person, to }) => { toast.go(`${personName(person.user)} is ${to === 'SUSPENDED' ? 'suspended' : 'active again'}`); refresh(); },
+    onError: (e) => toast.stop(said(e, 'The status was not changed.')),
+  });
 
-  // Terminate Employee Action
-  const handleTerminateEmployee = async (id) => {
-    try {
-      await employeeApi.remove(id);
-      toast.go('Employee terminated successfully');
-      if (isSelectedOpen && selectedEmployee?.id === id) {
-        setIsSelectedOpen(false);
-      }
-      fetchEmployees();
-    } catch (err) {
-      toast.stop('Failed to terminate employee');
-    }
-  };
+  const terminate = useMutation({
+    mutationFn: (person) => employeeApi.remove(person.id),
+    onSuccess: (_, person) => { toast.go(`${personName(person.user)} no longer works here`); setEnding(null); setViewing(null); refresh(); },
+    onError: (e) => { setEnding(null); toast.stop(said(e, 'This was not done.')); },
+  });
 
-  // Suspend/Reactivate status toggle
-  const handleToggleStatus = async (emp) => {
-    try {
-      const nextStatus = emp.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-      // r26: status transitions go through the DEDICATED route behind the
-      // employees.terminate authority (the generic PATCH refuses status).
-      await employeeApi.updateStatus(emp.id, nextStatus);
-      toast.go(`Employee ${nextStatus === 'ACTIVE' ? 'reactivated' : 'suspended'}`);
-      fetchEmployees();
-    } catch (err) {
-      toast.stop(err.response?.data?.message || 'Failed to update employee status');
-    }
-  };
+  const grant = useMutation({
+    mutationFn: ({ person, keys }) => employeeApi.updatePermissions(person.id, keys),
+    onSuccess: () => { toast.go('Rights saved'); setGranting(null); refresh(); },
+    onError: (e) => toast.stop('Rights not saved', { description: said(e, 'The server refused the change.') }),
+  });
 
-  // Set up forms for selected user
-  const openEditModal = (emp) => {
-    setSelectedEmployee(emp);
+  // ── Opening the dialogs ─────────────────────────────────────────────────
+  const openEdit = (person) => {
+    setEditing(person);
     setEditForm({
-      role: emp.role || 'STAFF',
-      title: emp.title || '',
-      department: emp.department || '',
-      payrollType: emp.payrollType || 'HOURLY',
-      salaryAmount: emp.salaryAmount || '',
-      hourlyRate: emp.hourlyRate || '',
-      paymentPreference: emp.paymentPreference || 'AZAMAN_BALANCE',
+      role: person.role, title: person.title || '', department: person.department || '',
+      payrollType: person.payrollType || 'HOURLY', paymentPreference: person.paymentPreference || 'AZAMAN_BALANCE',
+      pay: String((person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate) ?? ''),
     });
-    setIsEditOpen(true);
+  };
+  const openRights = (person) => {
+    const stored = expand(person.permissions);
+    setGranting(person);
+    setGrantForm(stored.filter((k) => delegable.has(k)));
+  };
+  const rightsState = granting ? (() => {
+    const stored = expand(granting.permissions);
+    const known = new Set(catalog.map((k) => k.key));
+    return {
+      locked: stored.filter((k) => known.has(k) && !delegable.has(k)),
+      dropped: (granting.permissions || []).filter((p) => !LEGACY[p] && !known.has(p) && p !== '*'),
+    };
+  })() : { locked: [], dropped: [] };
+
+  const submitAdd = (ev) => {
+    ev.preventDefault();
+    if (!addForm.azmId.trim()) { toast.stop('Type their Azaman username or email.'); return; }
+    if (addForm.pay.trim() && !exactAmount(addForm.pay)) { toast.stop('Pay is an amount like 3.50, with up to 8 decimal places.'); return; }
+    add.mutate(addForm);
+  };
+  const submitEdit = (ev) => {
+    ev.preventDefault();
+    if (editForm.pay.trim() && !exactAmount(editForm.pay)) { toast.stop('Pay is an amount like 3.50, with up to 8 decimal places.'); return; }
+    save.mutate({ person: editing, form: editForm });
   };
 
-  const openPermissionsModal = (emp) => {
-    setSelectedEmployee(emp);
-    const stored = emp.effectivePermissions || emp.permissions || [];
-    // Grants made above the actor's ceiling (by the owner) stay VISIBLE and
-    // PRESERVED: they render as locked-on switches the actor can neither
-    // grant nor remove — but resubmitting the form keeps them intact.
-    const delegable = new Set(catalog.map((p) => p.value));
-    setPermissionsForm(Array.from(new Set(stored)).filter((p) => delegable.has(p)));
-    setPreservedPermissions(stored.filter((p) => !delegable.has(p)));
-    setIsPermsOpen(true);
+  const menuFor = (person) => {
+    const items = [];
+    if (may.update) items.push(<DropdownMenuItem key="edit" onClick={() => openEdit(person)}><Edit2 size={14} /> Edit</DropdownMenuItem>);
+    if (may.rights && templates.data) items.push(<DropdownMenuItem key="rights" onClick={() => openRights(person)}><KeyRound size={14} /> Rights</DropdownMenuItem>);
+    if (may.terminate && (person.status === 'ACTIVE' || person.status === 'ON_LEAVE')) {
+      items.push(<DropdownMenuItem key="suspend" onClick={() => setStatus.mutate({ person, to: 'SUSPENDED' })}><Ban size={14} /> Suspend</DropdownMenuItem>);
+    }
+    if (may.terminate && person.status === 'SUSPENDED') {
+      items.push(<DropdownMenuItem key="reactivate" onClick={() => setStatus.mutate({ person, to: 'ACTIVE' })}><CheckCircle2 size={14} /> Reactivate</DropdownMenuItem>);
+    }
+    if (may.terminate && person.status !== 'TERMINATED') {
+      items.push(<DropdownMenuItem key="end" danger onClick={() => setEnding(person)}><Trash2 size={14} /> End employment</DropdownMenuItem>);
+    }
+    return items;
   };
 
-  const togglePermission = (perm) => {
-    setPermissionsForm((prev) =>
-      prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm]
+  // ── States before the list ──────────────────────────────────────────────
+  const head = (
+    <PageHead
+      title="Employees"
+      lede="Everyone who works here: their role, their pay, and what they may do in the portal."
+      actions={may.read && may.create ? <Button variant="primary" icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null}
+    />
+  );
+  if (unresolved) return <div data-testid="employees">{head}<Skel style={{ height: 160 }} /></div>;
+  if (!may.read) {
+    return (
+      <div data-testid="employees">
+        {head}
+        <Card><Empty icon={Shield} title="The employee list is not open to you" body="It needs the “employees.view” right. Ask the owner to add it in Settings, under Team Access." /></Card>
+      </div>
     );
-  };
-
-  const canCreate = hasPermission('employees.create');
-  const canUpdate = hasPermission('employees.update');
-  const canTerminate = hasPermission('employees.terminate');
-  const canPermissions = hasPermission('employees.permissions');
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--f-text)]">Employees</h1>
-          <p className="text-sm text-[var(--f-text-3)] mt-0.5">
-            Manage roles, compensation, schedules, and permissions
-          </p>
-        </div>
-        {canCreate && (
-          <Button data-tour="employees-add" onClick={() => setIsAddOpen(true)}>
-            <UserPlus className="w-4 h-4" /> Add Employee
-          </Button>
-        )}
+    <div data-testid="employees" style={{ display: 'grid', gap: 22 }}>
+      {head}
+
+      <div className="i-stat-row">
+        <StatCard label="People" icon={Users} loading={list.isLoading} failed={list.isError} value={employees.length} hint="Everyone on the list, past and present" />
+        <StatCard label="Active" icon={CheckCircle2} loading={list.isLoading} failed={list.isError} value={employees.filter((e) => e.status === 'ACTIVE').length} tone="go" />
+        <StatCard label="On leave or suspended" icon={Ban} loading={list.isLoading} failed={list.isError}
+          value={employees.filter((e) => e.status === 'ON_LEAVE' || e.status === 'SUSPENDED').length} />
+        <StatCard label="Average rating" icon={Star} loading={list.isLoading} failed={list.isError}
+          value={avgRating == null ? 'No reviews yet' : `${avgRating.toFixed(1)} / 5`} hint={rated.length ? `From ${rated.length} reviewed ${rated.length === 1 ? 'person' : 'people'}` : null} />
       </div>
 
-      {/* Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Employees"
-          value={totalEmployees}
-          icon={Users}
-          loading={loading}
-        />
-        <StatCard
-          label="Active Now"
-          value={activeCount}
-          icon={CheckCircle2}
-          color="var(--f-tint-color)"
-          loading={loading}
-        />
-        <StatCard
-          label="Suspended"
-          value={suspendedCount}
-          icon={Ban}
-          color="var(--f-warn)"
-          loading={loading}
-        />
-        <StatCard
-          label="Avg Rating"
-          value={avgRating > 0 ? `${avgRating.toFixed(1)} ★` : '—'}
-          icon={Star}
-          color="var(--f-warn)"
-          loading={loading}
-        />
-      </div>
-
-      {/* Filter Bar */}
-      <Card className="flex flex-col md:flex-row gap-4 items-center">
-        <div className="relative w-full md:flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--f-text-3)]" />
-          <Input
-            placeholder="Search by name or email..."
-            className="pl-10"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+      <section className="i-section">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+          <div style={{ flex: '1 1 240px' }}><Input icon={Search} placeholder="Search by username, email or title" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search employees" /></div>
+          <div style={{ width: 180 }}><Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every role' }, ...ROLES]} aria-label="Role" /></div>
+          <div style={{ width: 180 }}><Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every status' }, ...STATUSES]} aria-label="Status" /></div>
         </div>
-        <div className="flex gap-3 w-full md:w-auto">
-          <Select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            options={[{ value: 'ALL', label: 'All Roles' }, ...ROLES]}
-            className="w-full md:w-44"
-          />
-          <Select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            options={[{ value: 'ALL', label: 'All Statuses' }, ...STATUSES]}
-            className="w-full md:w-44"
-          />
-        </div>
-      </Card>
 
-      {/* Employee Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skel key={i} className="h-48" />
-          ))}
-        </div>
-      ) : filteredEmployees.length === 0 ? (
-        <Empty
-          icon={Users}
-          description="Try adjusting your filters or search query."
-        />
-      ) : (
-        <div data-tour="employees-grid" style={{ height: 'calc(100vh - 380px)', minHeight: '400px' }} className="rounded-2xl">
-        <VirtualizedGrid
-          items={filteredEmployees}
-          columnCount={3}
-          estimateRowHeight={220}
-          gap={24}
-          renderItem={(emp) => {
-            const user = emp.user || {};
-            const isSuspended = emp.status === 'SUSPENDED';
-            const isTerminated = emp.status === 'TERMINATED';
-
-            return (
-              <Card
-                key={emp.id}
-                hover
-                onClick={() => {
-                  setSelectedEmployee(emp);
-                  setIsSelectedOpen(true);
-                }}
-                className="relative group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <Avatar
-                        src={user.avatarUrl}
-                        name={user.fullName || user.username}
-                        size="lg"
-                      />
-                      <div>
-                        <h3 className="font-bold text-[var(--f-text)] truncate max-w-[150px]">
-                          {user.fullName || user.username || 'Unnamed'}
-                        </h3>
-                        <p className="text-xs text-[var(--f-text-3)] truncate max-w-[150px]">
-                          {emp.title || 'No Title'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div onClick={(e) => e.stopPropagation()}>
-                      <DropdownMenu
-                        trigger={
-                          <button className="p-1.5 rounded-lg hover:bg-[var(--f-surface-sunken)] text-[var(--f-text-3)]">
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
-                        }
-                        items={[
-                          ...(canUpdate
-                            ? [
-                                {
-                                  label: 'Edit Info',
-                                  icon: Edit2,
-                                  onClick: () => openEditModal(emp),
-                                },
-                                {
-                                  label: isSuspended ? 'Reactivate' : 'Suspend',
-                                  icon: isSuspended ? CheckCircle2 : Ban,
-                                  onClick: () => handleToggleStatus(emp),
-                                },
-                              ]
-                            : []),
-                          ...(canPermissions
-                            ? [
-                                {
-                                  label: 'Update Permissions',
-                                  icon: Filter,
-                                  onClick: () => openPermissionsModal(emp),
-                                },
-                              ]
-                            : []),
-                          ...(canTerminate && !isTerminated
-                            ? [
-                                { divider: true },
-                                {
-                                  label: 'Terminate',
-                                  icon: Trash2,
-                                  danger: true,
-                                  onClick: () => handleTerminateEmployee(emp.id),
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 mb-4">
-                    <Tag color={STATUS_COLORS[emp.status] || 'var(--f-text-3)'}>
-                      {emp.status}
-                    </Tag>
-                    <Tag color="var(--f-tint-color)">{emp.role}</Tag>
-                    {emp.department && (
-                      <Tag color="var(--f-text-3)">{emp.department}</Tag>
-                    )}
-                  </div>
-                </div>
-
-                <div className="border-t border-[var(--f-line)] pt-4 mt-auto space-y-2">
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center gap-1.5 text-[var(--f-text-3)]">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{emp.totalHours || 0} hrs worked</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[var(--f-text-3)] justify-end">
-                      <Star className="w-3.5 h-3.5 text-[var(--f-warn)]" />
-                      <span className="font-semibold text-[var(--f-text)]">
-                        {emp.rating ? emp.rating.toFixed(1) : '—'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[var(--f-text-3)]">
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>{emp.totalShifts || 0} shifts</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[var(--f-text-3)] justify-end">
-                      <DollarSign className="w-3.5 h-3.5" />
-                      <span className="font-semibold text-[var(--f-text)]">
-                        {emp.payrollType === 'SALARY'
-                          ? `${emp.salaryAmount || 0}/mo`
-                          : `${emp.hourlyRate || 0}/hr`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+        {list.isLoading ? <Skel style={{ height: 260 }} />
+          : list.isError ? <Card><Failed {...failure(list.error, { what: 'the employee list', right: 'employees.view' })} onRetry={() => list.refetch()} /></Card>
+            : employees.length === 0 ? (
+              <Card><Empty icon={Users} title="No one works here yet" body="Add the people who work with you by their Azaman username or email."
+                action={may.create ? <Button size="sm" icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null} /></Card>
+            ) : shown.length === 0 ? (
+              <Card><Empty icon={Search} title="No one matches" body="Try another search, role or status." /></Card>
+            ) : (
+              <Card flush>
+                <table className="i-table" data-testid="employees-table">
+                  <thead>
+                    <tr><th>Person</th><th>Role</th><th>Status</th><th data-numeric>Pay (USDC)</th><th data-numeric>Rating</th><th data-numeric>Worked</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((e) => {
+                      const st = statusOf(e.status);
+                      const items = menuFor(e);
+                      return (
+                        <tr key={e.id} data-testid="employee-row" onClick={() => setViewing(e)} style={{ cursor: 'pointer' }}>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                              <Avatar name={personName(e.user)} size={30} />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ color: 'var(--text)', fontWeight: 600, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{personName(e.user)}</div>
+                                <div style={{ ...muted, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.user?.email || ''}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ color: 'var(--text)' }}>{roleLabel(e.role)}</div>
+                            <div style={{ ...muted, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[e.title, e.department].filter(Boolean).join(' · ') || 'No title'}</div>
+                          </td>
+                          <td><Tag tone={st.tone}>{st.label}</Tag></td>
+                          <td data-numeric>{payOf(e)}</td>
+                          <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
+                          <td data-numeric>{`${num(e.totalShifts) ?? 0} shifts · ${num(e.totalHours) ?? 0} h`}</td>
+                          <td style={{ textAlign: 'right' }} onClick={(ev) => ev.stopPropagation()}>
+                            {items.length > 0 && (
+                              <DropdownMenu trigger={<Button size="xs" variant="ghost" iconOnly icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
+                                {items}
+                              </DropdownMenu>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </Card>
-            );
-          }}
-        />
-        </div>
-      )}
+            )}
+        {templates.isError && may.rights && (
+          <Failed inline title="The list of rights could not be loaded just now, so rights cannot be changed here." onRetry={() => templates.refetch()} />
+        )}
+      </section>
 
-      {/* Details Modal */}
-      <Dialog
-        open={isSelectedOpen}
-        onClose={() => setIsSelectedOpen(false)}
-        title="Employee Details"
-      >
-        {selectedEmployee && (
-          <div className="space-y-6">
-            <div className="flex items-center gap-4">
-              <Avatar
-                src={selectedEmployee.user?.avatarUrl}
-                name={selectedEmployee.user?.fullName}
-                size="lg"
-              />
+      {/* ── One person ── */}
+      <Dialog open={Boolean(viewing)} onClose={() => setViewing(null)} title={viewing ? personName(viewing.user) : ''} width={560}>
+        {viewing && (
+          <div style={{ display: 'grid', gap: 16 }} data-testid="employee-details">
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Tag tone={statusOf(viewing.status).tone}>{statusOf(viewing.status).label}</Tag>
+              <Tag>{roleLabel(viewing.role)}</Tag>
+              {viewing.department && <Tag>{viewing.department}</Tag>}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14 }}>
+              <div><div style={label}>Title</div><div style={{ color: 'var(--text)' }}>{viewing.title || '—'}</div></div>
+              <div><div style={label}>Email</div><div style={{ color: 'var(--text)', overflowWrap: 'anywhere' }}>{viewing.user?.email || '—'}</div></div>
+              <div><div style={label}>Pay</div><div style={{ color: 'var(--text)' }}>{payOf(viewing)}</div></div>
               <div>
-                <h2 className="text-lg font-bold text-[var(--f-text)]">
-                  {selectedEmployee.user?.fullName || selectedEmployee.user?.username}
-                </h2>
-                <p className="text-sm text-[var(--f-text-3)]">
-                  {selectedEmployee.title} • {selectedEmployee.department}
-                </p>
-                <div className="flex items-center gap-2 mt-1.5">
-                  <Tag color={STATUS_COLORS[selectedEmployee.status]}>
-                    {selectedEmployee.status}
-                  </Tag>
-                  <Tag color="var(--f-tint-color)">{selectedEmployee.role}</Tag>
-                </div>
+                <div style={label}>Paid into</div>
+                <div style={{ color: 'var(--text)' }}>{PAY_PREFERENCES[viewing.paymentPreference] || viewing.paymentPreference}</div>
+                {viewing.paymentPreference && viewing.paymentPreference !== 'AZAMAN_BALANCE' && <div style={muted}>Payroll can only pay into an Azaman balance today.</div>}
               </div>
+              <div><div style={label}>Joined</div><div style={{ color: 'var(--text)' }}>{dateOnly(viewing.hireDate)}</div></div>
+              <div><div style={label}>Rating</div><div style={{ color: 'var(--text)' }}>{num(viewing.ratingCount) > 0 ? `${num(viewing.rating).toFixed(1)} from ${viewing.ratingCount} review${viewing.ratingCount === 1 ? '' : 's'}` : 'No reviews yet'}</div></div>
+              <div><div style={label}>Worked</div><div style={{ color: 'var(--text)' }}>{num(viewing.totalShifts) ?? 0} shifts, {num(viewing.totalHours) ?? 0} hours</div></div>
+              <div><div style={label}>Late / no-show</div><div style={{ color: 'var(--text)' }}>{num(viewing.lateCount) ?? 0} late · {num(viewing.noShowCount) ?? 0} missed</div></div>
+              {viewing.terminationDate && <div><div style={label}>Left on</div><div style={{ color: 'var(--text)' }}>{dateOnly(viewing.terminationDate)}</div></div>}
             </div>
-
-            <div className="grid grid-cols-2 gap-4 border-t border-b border-[var(--f-line)] py-4">
-              <div className="space-y-1">
-                <span className="text-xs text-[var(--f-text-3)] block uppercase font-semibold">
-                  Compensation
-                </span>
-                <span className="text-sm text-[var(--f-text)] font-semibold">
-                  {selectedEmployee.payrollType === 'SALARY'
-                    ? `${selectedEmployee.salaryAmount || 0} USDC / month`
-                    : `${selectedEmployee.hourlyRate || 0} USDC / hour`}
-                </span>
-              </div>
-              <div className="space-y-1">
-                <span className="text-xs text-[var(--f-text-3)] block uppercase font-semibold">
-                  Hire Date
-                </span>
-                <span className="text-sm text-[var(--f-text)]">
-                  {selectedEmployee.hireDate
-                    ? new Date(selectedEmployee.hireDate).toLocaleDateString()
-                    : '—'}
-                </span>
-              </div>
-              <div className="space-y-1">
-                <span className="text-xs text-[var(--f-text-3)] block uppercase font-semibold">
-                  Email
-                </span>
-                <span className="text-sm text-[var(--f-text)] flex items-center gap-1 truncate">
-                  <Mail className="w-3.5 h-3.5 text-[var(--f-text-3)]" />
-                  {selectedEmployee.user?.email || '—'}
-                </span>
-              </div>
-              <div className="space-y-1">
-                <span className="text-xs text-[var(--f-text-3)] block uppercase font-semibold">
-                  Rating
-                </span>
-                <span className="text-sm text-[var(--f-warn)] flex items-center gap-1 font-semibold">
-                  <Star className="w-3.5 h-3.5 fill-[var(--f-warn)]" />
-                  {selectedEmployee.rating ? selectedEmployee.rating.toFixed(1) : 'No reviews'}
-                </span>
-              </div>
+            {viewing.notes && <p style={muted}>{viewing.notes}</p>}
+            <div>
+              <div style={{ ...label, marginBottom: 6 }}>Rights</div>
+              {(viewing.permissions || []).length === 0
+                ? <p style={muted}>None. They can use their own worker screens only.</p>
+                : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{viewing.permissions.map((p) => <Tag key={p}>{catalog.find((k) => k.key === p)?.label || p}</Tag>)}</div>}
             </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div className="text-center p-3 rounded-xl bg-[var(--f-surface)] border border-[var(--f-line)]">
-                <p className="text-xs text-[var(--f-text-3)] font-semibold">SHIFTS</p>
-                <p className="text-lg font-bold text-[var(--f-text)] mt-1">
-                  {selectedEmployee.totalShifts || 0}
-                </p>
-              </div>
-              <div className="text-center p-3 rounded-xl bg-[var(--f-surface)] border border-[var(--f-line)]">
-                <p className="text-xs text-[var(--f-text-3)] font-semibold">HOURS</p>
-                <p className="text-lg font-bold text-[var(--f-text)] mt-1">
-                  {selectedEmployee.totalHours || 0}
-                </p>
-              </div>
-              <div className="text-center p-3 rounded-xl bg-[var(--f-surface)] border border-[var(--f-line)]">
-                <p className="text-xs text-[var(--f-text-3)] font-semibold">DELAYS</p>
-                <p className="text-lg font-bold text-[var(--f-bad)] mt-1">
-                  {selectedEmployee.lateCount || 0} Late / {selectedEmployee.noShowCount || 0} No-Show
-                </p>
-              </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => setViewing(null)}>Close</Button>
+              {may.update && <Button variant="primary" icon={Edit2} onClick={() => { const p = viewing; setViewing(null); openEdit(p); }}>Edit</Button>}
             </div>
+          </div>
+        )}
+      </Dialog>
 
-            {selectedEmployee.permissions && selectedEmployee.permissions.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs text-[var(--f-text-3)] uppercase font-semibold">
-                  Permissions
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedEmployee.permissions.map((perm) => (
-                    <Tag key={perm} color="var(--f-tint-color)">
-                      {perm}
-                    </Tag>
-                  ))}
-                </div>
+      {/* ── Add ── */}
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add an employee" width={520}>
+        <form onSubmit={submitAdd} style={{ display: 'grid', gap: 12 }}>
+          <Input label="Azaman username or email" placeholder="e.g. ama.owusu" value={addForm.azmId} onChange={(e) => setAddForm({ ...addForm, azmId: e.target.value })} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Select label="Role" value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} options={assignableRoles} hint="Sets their starting rights" />
+            <Input label="Job title" placeholder="e.g. Head chef" value={addForm.title} onChange={(e) => setAddForm({ ...addForm, title: e.target.value })} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Input label="Department" placeholder="e.g. Kitchen" value={addForm.department} onChange={(e) => setAddForm({ ...addForm, department: e.target.value })} />
+            <Select label="Pay" value={addForm.payrollType} onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })} options={PAY_TYPES} />
+          </div>
+          <Input label={addForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" placeholder="0.00" value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={add.isPending}>Add employee</Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* ── Edit ── */}
+      <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} title={editing ? `Edit ${personName(editing.user)}` : ''} width={520}>
+        {editing && editForm && (
+          <form onSubmit={submitEdit} style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              {may.rights
+                ? <Select label="Role" value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                    options={assignableRoles.some((r) => r.value === editing.role) ? assignableRoles : [{ value: editing.role, label: roleLabel(editing.role) }, ...assignableRoles]}
+                    hint="A new role resets their rights to the role's own" />
+                : <Input label="Role" value={roleLabel(editing.role)} readOnly hint="Changing a role needs “employees.permissions”" />}
+              <Input label="Job title" value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <Input label="Department" value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} />
+              <Select label="Paid into" value={editForm.paymentPreference} onChange={(e) => setEditForm({ ...editForm, paymentPreference: e.target.value })}
+                options={[...new Set(['AZAMAN_BALANCE', editing.paymentPreference || 'AZAMAN_BALANCE'])].map((v) => ({ value: v, label: PAY_PREFERENCES[v] || v }))}
+                hint="Payroll can only pay into an Azaman balance today" />
+            </div>
+            {may.pay && editing.userId !== user?.id ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Select label="Pay" value={editForm.payrollType} onChange={(e) => setEditForm({ ...editForm, payrollType: e.target.value, pay: '' })} options={PAY_TYPES} />
+                <Input label={editForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
+              </div>
+            ) : (
+              <p style={muted}>Pay: {payOf(editing)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={save.isPending}>Save</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+
+      {/* ── Rights ── */}
+      <Dialog open={Boolean(granting)} onClose={() => setGranting(null)} title={granting ? `Rights for ${personName(granting.user)}` : ''} width={620}>
+        {granting && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            {!unlimited && <p style={muted}>You can only give rights you hold yourself.</p>}
+            <div style={{ display: 'grid', gap: 14, maxHeight: '52vh', overflowY: 'auto', paddingRight: 4 }}>
+              {Object.entries(templates.data?.keys || {}).map(([group, keys]) => {
+                const mine = keys.filter((k) => delegable.has(k.key));
+                if (mine.length === 0) return null;
+                return (
+                  <Card key={group}>
+                    <CardHead><div style={label}>{keys[0]?.module || group}</div></CardHead>
+                    <CardBody style={{ display: 'grid', gap: 8 }}>
+                      {mine.map((k) => (
+                        <label key={k.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
+                          <span><span style={{ color: 'var(--text)', font: '560 13px/1.3 var(--font)' }}>{k.label}</span> <span style={{ ...muted, fontFamily: 'var(--mono)' }}>{k.key}</span></span>
+                          <Switch checked={grantForm.includes(k.key)} onChange={(on) => setGrantForm((f) => (on ? [...new Set([...f, k.key])] : f.filter((x) => x !== k.key)))} />
+                        </label>
+                      ))}
+                    </CardBody>
+                  </Card>
+                );
+              })}
+            </div>
+            {rightsState.locked.length > 0 && (
+              <div>
+                <div style={{ ...label, marginBottom: 6 }}>Given by the owner, beyond your own rights</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{rightsState.locked.map((p) => <Tag key={p}>{p}</Tag>)}</div>
+                <p style={{ ...muted, marginTop: 6 }}>They stay as they are when you save.</p>
               </div>
             )}
-
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="secondary" onClick={() => setIsSelectedOpen(false)}>
-                Close
-              </Button>
-              {canUpdate && (
-                <Button onClick={() => openEditModal(selectedEmployee)}>
-                  <Edit2 className="w-4 h-4" /> Edit Profile
-                </Button>
-              )}
+            {rightsState.dropped.length > 0 && (
+              <p style={muted}>Old names that grant nothing ({rightsState.dropped.join(', ')}) are cleared when you save.</p>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => setGranting(null)}>Cancel</Button>
+              <Button variant="primary" busy={grant.isPending} onClick={() => grant.mutate({ person: granting, keys: [...new Set([...grantForm, ...rightsState.locked])] })}>Save rights</Button>
             </div>
           </div>
         )}
       </Dialog>
 
-      {/* Add Modal */}
-      <Dialog
-        open={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
-        title="Add New Employee"
-      >
-        <div className="space-y-4">
-          <Input
-            label="AZM Username (e.g. username)"
-            placeholder="Search by username..."
-            value={addForm.azmId}
-            onChange={(e) => setAddForm({ ...addForm, azmId: e.target.value })}
-          />
-          <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Role"
-              value={addForm.role}
-              onChange={(e) => setAddForm({ ...addForm, role: e.target.value })}
-              options={assignableRoles}
-            />
-            <Input
-              label="Job Title"
-              placeholder="e.g. Front Desk Manager"
-              value={addForm.title}
-              onChange={(e) => setAddForm({ ...addForm, title: e.target.value })}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Department"
-              placeholder="e.g. Operations"
-              value={addForm.department}
-              onChange={(e) => setAddForm({ ...addForm, department: e.target.value })}
-            />
-            <Select
-              label="Payroll Type"
-              value={addForm.payrollType}
-              onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })}
-              options={PAYROLL_TYPES}
-            />
-          </div>
-          {addForm.payrollType === 'SALARY' ? (
-            <Input
-              label="Monthly Salary (USDC)"
-              type="number"
-              placeholder="e.g. 3000"
-              value={addForm.salaryAmount}
-              onChange={(e) => setAddForm({ ...addForm, salaryAmount: e.target.value })}
-            />
-          ) : (
-            <Input
-              label="Hourly Rate (USDC)"
-              type="number"
-              placeholder="e.g. 15"
-              value={addForm.hourlyRate}
-              onChange={(e) => setAddForm({ ...addForm, hourlyRate: e.target.value })}
-            />
-          )}
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--f-line)]">
-            <Button variant="secondary" onClick={() => setIsAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleAddEmployee}>Create Employee</Button>
-          </div>
-        </div>
-      </Dialog>
-
-      {/* Edit Modal */}
-      <Dialog
-        open={isEditOpen}
-        onClose={() => setIsEditOpen(false)}
-        title="Edit Employee Profile"
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Role"
-              value={editForm.role}
-              onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
-              options={assignableRoles}
-            />
-            <Input
-              label="Job Title"
-              placeholder="e.g. Front Desk Manager"
-              value={editForm.title}
-              onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Department"
-              placeholder="e.g. Operations"
-              value={editForm.department}
-              onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
-            />
-            <Select
-              label="Payroll Type"
-              value={editForm.payrollType}
-              onChange={(e) => setEditForm({ ...editForm, payrollType: e.target.value })}
-              options={PAYROLL_TYPES}
-            />
-          </div>
-          {editForm.payrollType === 'SALARY' ? (
-            <Input
-              label="Monthly Salary (USDC)"
-              type="number"
-              placeholder="e.g. 3000"
-              value={editForm.salaryAmount}
-              onChange={(e) => setEditForm({ ...editForm, salaryAmount: e.target.value })}
-            />
-          ) : (
-            <Input
-              label="Hourly Rate (USDC)"
-              type="number"
-              placeholder="e.g. 15"
-              value={editForm.hourlyRate}
-              onChange={(e) => setEditForm({ ...editForm, hourlyRate: e.target.value })}
-            />
-          )}
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--f-line)]">
-            <Button variant="secondary" onClick={() => setIsEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleEditEmployee}>Save Changes</Button>
-          </div>
-        </div>
-      </Dialog>
-
-      {/* Permissions Modal */}
-      <Dialog
-        open={isPermsOpen}
-        onClose={() => setIsPermsOpen(false)}
-        title="Update Employee Permissions"
-      >
-        <div className="space-y-4">
-          <p className="text-xs text-[var(--f-text-3)] mb-4">
-            Grant or restrict explicit permissions for {selectedEmployee?.user?.fullName || selectedEmployee?.user?.username}.
-          </p>
-
-          <div className="space-y-3">
-            {catalog.map((perm) => {
-              const isChecked = permissionsForm.includes(perm.value);
-              return (
-                <div
-                  key={perm.value}
-                  className="flex items-center justify-between p-3 rounded-xl bg-[var(--f-surface)] border border-[var(--f-line)]"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-[var(--f-text)]">
-                      {perm.label}
-                    </p>
-                    <p className="text-xs text-[var(--f-text-3)]">
-                      {perm.value}
-                    </p>
-                  </div>
-                  <Switch
-                    checked={isChecked}
-                    onChange={() => togglePermission(perm.value)}
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          {preservedPermissions.length > 0 && (
-            <div className="space-y-2 p-3 rounded-xl bg-[var(--f-surface)] border border-dashed border-[var(--f-line)]">
-              <p className="text-xs font-semibold text-[var(--f-text-2)]">
-                Granted above your delegation ceiling — locked
-              </p>
-              {preservedPermissions.map((perm) => (
-                <p key={perm} className="text-xs text-[var(--f-text-3)] font-mono">
-                  {perm}
-                </p>
-              ))}
-              <p className="text-[10px] text-[var(--f-text-3)]">
-                These stay on the employee. Only a business owner or admin can change them.
-              </p>
+      {/* ── End employment ── */}
+      <Dialog open={Boolean(ending)} onClose={() => setEnding(null)} title="End this employment?">
+        {ending && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <p style={muted}>{personName(ending.user)} will be marked as having left and lose every right in the portal. Their record, shifts and pay history stay.</p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => setEnding(null)}>Keep them</Button>
+              <Button variant="danger" busy={terminate.isPending} onClick={() => terminate.mutate(ending)}>End employment</Button>
             </div>
-          )}
-
-          {!actorIsUnlimited && (
-            <p className="text-[10px] text-[var(--f-text-3)]">
-              You can only grant permissions you hold yourself (delegation ceiling).
-            </p>
-          )}
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--f-line)]">
-            <Button variant="secondary" onClick={() => setIsPermsOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleUpdatePermissions}>Save Permissions</Button>
           </div>
-        </div>
+        )}
       </Dialog>
     </div>
   );
