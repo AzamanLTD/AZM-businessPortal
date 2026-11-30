@@ -3,8 +3,9 @@ name: Business Portal CI
 on:
   push:
     branches: [main]
+  # Every pull request gets the full checks, whatever its base: stacked
+  # branches used to get none (only pull requests into main ran CI).
   pull_request:
-    branches: [main]
   merge_group:
   workflow_dispatch:
 
