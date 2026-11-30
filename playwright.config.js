@@ -6,6 +6,9 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'e2e',
+  // e2e/real is the vitest real-backend suite (npm run test:real), and
+  // e2e/standin holds stand-in servers: neither is a Playwright spec.
+  testIgnore: ['**/real/**', '**/standin/**'],
   timeout: 30_000,
   fullyParallel: false,
   workers: 1,
