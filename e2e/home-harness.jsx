@@ -28,7 +28,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { LazyMotion, domAnimation } from 'motion/react';
+import { LazyMotion, domMax } from 'motion/react';
 
 import '../src/styles/instrument.css';
 import '@fontsource-variable/geist';
@@ -53,7 +53,7 @@ const auth = {
 createRoot(document.getElementById('root')).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <AuthContext.Provider value={auth}>
-      <LazyMotion features={domAnimation} strict>
+      <LazyMotion features={domMax} strict>
         <MemoryRouter>
           <div style={{ maxWidth: 1180, margin: '0 auto', padding: '20px 20px 60px' }}>
             <Dashboard />

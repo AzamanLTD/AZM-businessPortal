@@ -150,7 +150,7 @@ export default function RetailInventory() {
               className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === tab.key
                   ? 'border-emerald-500 text-[var(--go)]'
-                  : 'border-transparent text-[var(--text-2)]:text-[var(--text)]'
+                  : 'border-transparent text-[var(--text-2)] hover:text-[var(--text)]'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -276,7 +276,7 @@ function OverviewTab({ lowStockItems, loading }) {
               </thead>
               <tbody>
                 {products.slice(0, 30).map(product => (
-                  <tr key={product.id} className="border-b border-line/30:bg-[var(--surface)]/50">
+                  <tr key={product.id} className="border-b border-line/30 hover:bg-[var(--surface)]/50">
                     <td className="py-2 pr-3 text-[var(--text)]">{product.name}</td>
                     {editingId === product.id ? (
                       <>
@@ -483,7 +483,7 @@ function PurchaseOrdersTab({ suppliers }) {
       ) : (
         <div className="space-y-2">
           {purchaseOrders.map(po => (
-            <Card key={po.id} className="p-4 cursor-pointer:border-line/60 transition-colors" onClick={() => setSelectedPO(po)}>
+            <Card key={po.id} className="p-4 cursor-pointer hover:border-line/60 transition-colors" onClick={() => setSelectedPO(po)}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-[var(--go)]/15 flex items-center justify-center flex-shrink-0">
@@ -661,7 +661,7 @@ function StockCountTab() {
           ) : (
             <div className="space-y-2">
               {stockCounts.map(sc => (
-                <Card key={sc.id} className="p-4 cursor-pointer:border-line/60 transition-colors" onClick={() => setSelectedCount(sc.id)}>
+                <Card key={sc.id} className="p-4 cursor-pointer hover:border-line/60 transition-colors" onClick={() => setSelectedCount(sc.id)}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-[var(--accent)]/15 flex items-center justify-center flex-shrink-0">

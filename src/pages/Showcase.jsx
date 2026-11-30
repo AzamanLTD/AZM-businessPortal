@@ -269,7 +269,7 @@ export default function Showcase() {
             </div>
 
             {/* Upload area */}
-            <label className="flex flex-col items-center justify-center border-2 border-dashed border-line rounded-lg py-8 px-4:border-tint cursor-pointer transition-all bg-[var(--surface-sunk)]">
+            <label className="flex flex-col items-center justify-center border-2 border-dashed border-line rounded-lg py-8 px-4 hover:border-tint cursor-pointer transition-all bg-[var(--surface-sunk)]">
               <Upload className="w-8 h-8 text-[var(--text-3)] mb-2" />
               <span className="text-sm font-semibold" style={{ color: 'var(--accent-ink)' }}>
                 {uploading ? 'Processing & uploading slide...' : 'Upload Showcase Slide Image'}
@@ -286,7 +286,7 @@ export default function Showcase() {
             ) : (
               <div className="space-y-2">
                 {slides.map((slide, idx) => (
-                  <div key={slide.id || idx} className="flex items-center gap-3 p-2.5 rounded-md border border-line bg-[var(--surface-raise)]:shadow-sm transition-all">
+                  <div key={slide.id || idx} className="flex items-center gap-3 p-2.5 rounded-md border border-line bg-[var(--surface-raise)] hover:shadow-sm transition-all">
                     <img src={slide.mediaUrl} className="w-16 h-12 object-cover rounded-sm" alt="" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold">Slide {idx + 1}</p>
@@ -294,15 +294,15 @@ export default function Showcase() {
                     </div>
                     {canPublish && <div className="flex items-center gap-1">
                       <button onClick={() => handleMoveSlide(idx, -1)} disabled={idx === 0}
-                        className="p-1.5 rounded-sm text-[var(--text-3)]:bg-[var(--surface-sunk)] disabled:opacity-30">
+                        className="p-1.5 rounded-sm text-[var(--text-3)] hover:bg-[var(--surface-sunk)] disabled:opacity-30">
                         <ArrowUp className="w-4 h-4" />
                       </button>
                       <button onClick={() => handleMoveSlide(idx, 1)} disabled={idx === slides.length - 1}
-                        className="p-1.5 rounded-sm text-[var(--text-3)]:bg-[var(--surface-sunk)] disabled:opacity-30">
+                        className="p-1.5 rounded-sm text-[var(--text-3)] hover:bg-[var(--surface-sunk)] disabled:opacity-30">
                         <ArrowDown className="w-4 h-4" />
                       </button>
                       <button onClick={() => handleRemoveSlide(slide.id)}
-                        className="p-1.5 rounded-sm text-[var(--stop)]:bg-[var(--f-bad-bg)]">
+                        className="p-1.5 rounded-sm text-[var(--stop)] hover:bg-[var(--f-bad-bg)]">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>}
@@ -346,7 +346,7 @@ export default function Showcase() {
                   <p className="text-xs text-[var(--text-3)]">Publish snapshots and revert to any saved version</p>
                 </div>
               </div>
-              <button onClick={() => setShowVersionModal(false)} className="p-2 rounded-sm:bg-[var(--surface-sunk)] text-[var(--text-3)]">
+              <button onClick={() => setShowVersionModal(false)} className="p-2 rounded-sm hover:bg-[var(--surface-sunk)] text-[var(--text-3)]">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -367,7 +367,7 @@ export default function Showcase() {
                 versions.map((v, idx) => (
                   <div
                     key={v.id}
-                    className="flex items-start gap-3 p-4 rounded-md border border-line bg-[var(--surface-raise)]:shadow-sm transition-shadow"
+                    className="flex items-start gap-3 p-4 rounded-md border border-line bg-[var(--surface-raise)] hover:shadow-sm transition-shadow"
                   >
                     {/* Version icon */}
                     <div className="flex flex-col items-center">

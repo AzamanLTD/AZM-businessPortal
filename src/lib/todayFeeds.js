@@ -5,6 +5,10 @@
  * figures the home page shows. None can tell "nothing" from "not asked":
  * the page asks only for a person who may read the feed, and shows a failed
  * feed as failed.
+ *
+ * Each reader answers null for an answer not in the route's shape (an empty
+ * body, an error page served as 200): that is a failure to read, and the
+ * page shows it as one. It is never read as zero.
  */
 
 import { openTabsFrom } from './counterModel';
@@ -19,12 +23,14 @@ export function localDate(now = new Date()) {
 
 // GET /api/business-os/restaurant/kds → { success, board: { allOrders, ... } } (tickets being cooked)
 export function kitchenToday(response, now = Date.now()) {
+  if (!Array.isArray(response?.board?.allOrders)) return null;
   const { activeCount, longestWait } = kitchenSummary(null, ticketsFrom(response), now);
   return { cooking: activeCount, longestWait };
 }
 
 // GET /api/dine-in/tabs → { success, tabs } (OPEN and FINALIZED)
 export function tabsToday(response) {
+  if (!Array.isArray(response?.tabs)) return null;
   const tabs = openTabsFrom(response);
   return {
     open: tabs.length,
@@ -36,20 +42,23 @@ export function tabsToday(response) {
 // GET /api/business-os/restaurant/86ed-items → { success, items }
 // GET /api/business-os/retail/low-stock      → { success, items }
 export function itemsToday(response) {
-  const items = Array.isArray(response?.items) ? response.items : [];
+  if (!Array.isArray(response?.items)) return null;
+  const { items } = response;
   return { count: items.length, names: items.map((i) => i?.name).filter(Boolean).slice(0, 3) };
 }
 
 // GET /api/business-os/hotel/front-desk?date=YYYY-MM-DD → { success, overview: { arrivals, departures, inHouse, availableRooms, ... } }
 export function frontDeskToday(response) {
-  const o = response?.overview || {};
+  const o = response?.overview;
+  if (!o || typeof o !== 'object') return null;
   const n = (v) => Number(v) || 0;
   return { arrivals: n(o.arrivals), departures: n(o.departures), inHouse: n(o.inHouse), availableRooms: n(o.availableRooms) };
 }
 
 // GET /api/business-os/hotel/housekeeping → { success, board: { pending, inProgress, completed, inspected, failed } } (each a list)
 export function housekeepingToday(response) {
-  const b = response?.board || {};
+  const b = response?.board;
+  if (!b || typeof b !== 'object') return null;
   const len = (v) => (Array.isArray(v) ? v.length : 0);
   return { toClean: len(b.pending) + len(b.inProgress), toInspect: len(b.completed), failed: len(b.failed) };
 }
@@ -62,7 +71,8 @@ export function housekeepingToday(response) {
  * capacity is not known: a bar is not drawn from a guess.
  */
 export function nextDepartures(response, now = Date.now(), limit = 3) {
-  const trips = Array.isArray(response?.trips) ? response.trips : [];
+  if (!Array.isArray(response?.trips)) return null;
+  const { trips } = response;
   return trips
     .filter((t) => ['SCHEDULED', 'BOARDING'].includes(t.status))
     .map((t) => ({ t, at: new Date(t.departureAt).getTime() }))

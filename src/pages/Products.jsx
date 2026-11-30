@@ -193,7 +193,7 @@ export default function Products() {
     mutationFn: (data) => request('/api/business/catalog/sections', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => {
       toast.go('Catalog section created');
-      qc.invalidateQueries(['catalog-sections']);
+      qc.invalidateQueries({ queryKey: ['catalog-sections'] });
       closeSectionModal();
     },
     onError: (e) => setFormError(e.message),
@@ -203,7 +203,7 @@ export default function Products() {
     mutationFn: ({ id, data }) => request(`/api/business/catalog/sections/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     onSuccess: () => {
       toast.go('Catalog section updated');
-      qc.invalidateQueries(['catalog-sections']);
+      qc.invalidateQueries({ queryKey: ['catalog-sections'] });
       closeSectionModal();
     },
     onError: (e) => setFormError(e.message),
@@ -213,7 +213,7 @@ export default function Products() {
     mutationFn: (id) => request(`/api/business/catalog/sections/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.go('Catalog section deleted');
-      qc.invalidateQueries(['catalog-sections']);
+      qc.invalidateQueries({ queryKey: ['catalog-sections'] });
     },
     onError: (e) => toast.stop(e.message),
   });
@@ -224,7 +224,7 @@ export default function Products() {
     onSuccess: (newProduct) => {
       toast.go('Product created');
       handlePostSaveRecipe(newProduct.id);
-      qc.invalidateQueries(['products']);
+      qc.invalidateQueries({ queryKey: ['products'] });
       closeProductModal();
     },
     onError: (e) => setFormError(e.message),
@@ -235,7 +235,7 @@ export default function Products() {
     onSuccess: (_, { id }) => {
       toast.go('Product updated');
       handlePostSaveRecipe(id);
-      qc.invalidateQueries(['products']);
+      qc.invalidateQueries({ queryKey: ['products'] });
       closeProductModal();
     },
     onError: (e) => setFormError(e.message),
@@ -245,7 +245,7 @@ export default function Products() {
     mutationFn: (id) => productsApi.remove(id),
     onSuccess: () => {
       toast.go('Product deleted');
-      qc.invalidateQueries(['products']);
+      qc.invalidateQueries({ queryKey: ['products'] });
     },
     onError: (e) => toast.stop(e.message),
   });
@@ -254,7 +254,7 @@ export default function Products() {
   const toggle86Mutation = useMutation({
     mutationFn: ({ productId, isSoldOut }) => restaurantOpsApi.toggle86({ productId, isSoldOut }),
     onSuccess: () => {
-      qc.invalidateQueries(['sold-out-items']);
+      qc.invalidateQueries({ queryKey: ['sold-out-items'] });
       toast.go('Availability status toggled');
     },
     onError: (e) => toast.stop(e.message),
@@ -279,7 +279,7 @@ export default function Products() {
           });
         }
       }
-      qc.invalidateQueries(['recipes']);
+      qc.invalidateQueries({ queryKey: ['recipes'] });
     } catch (err) {
       console.error('Failed to sync ingredients:', err);
     }
@@ -321,7 +321,7 @@ export default function Products() {
     // Failures are part of the outcome the operator must see.
     const outcome = describeBulkPriceOutcome(successCount, failCount);
     toast[outcome.tone](outcome.message, outcome.description ? { description: outcome.description } : undefined);
-    qc.invalidateQueries(['products']);
+    qc.invalidateQueries({ queryKey: ['products'] });
     setBulkModal(null);
     setBulkPricePercent('');
   };
@@ -339,7 +339,7 @@ export default function Products() {
 
       await productsApi.create(duplicateData);
       toast.go(`Duplicated ${product.name}`);
-      qc.invalidateQueries(['products']);
+      qc.invalidateQueries({ queryKey: ['products'] });
     } catch (err) {
       toast.stop(`Duplication failed: ${err.message}`);
     }
@@ -366,7 +366,7 @@ export default function Products() {
         body: JSON.stringify({ displayOrder: originalOrder }),
       });
       toast.go('Section order updated');
-      qc.invalidateQueries(['catalog-sections']);
+      qc.invalidateQueries({ queryKey: ['catalog-sections'] });
     } catch (err) {
       toast.stop('Failed to reorder sections');
     }
@@ -723,7 +723,7 @@ export default function Products() {
                 .map((section, idx) => (
                   <div
                     key={section.id}
-                    className="flex items-center justify-between p-3 rounded-xl border border-[var(--line)] bg-[var(--surface)]:border-[var(--accent)] transition-all"
+                    className="flex items-center justify-between p-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] hover:border-[var(--accent)] transition-all"
                   >
                     <div className="flex-1 min-w-0 pr-2">
                       <p className="text-xs font-bold text-[var(--text)] truncate">{section.name}</p>
@@ -741,20 +741,20 @@ export default function Products() {
                           <button
                             onClick={() => handleReorderSection(section, 'up')}
                             disabled={idx === 0}
-                            className="p-1 rounded bg-[var(--f-ink-900)]:bg-[var(--line)] disabled:opacity-30 text-[var(--text-3)]"
+                            className="p-1 rounded bg-[var(--f-ink-900)] hover:bg-[var(--line)] disabled:opacity-30 text-[var(--text-3)]"
                           >
                             <ChevronUp className="w-3 h-3" />
                           </button>
                           <button
                             onClick={() => handleReorderSection(section, 'down')}
                             disabled={idx === sectionsList.length - 1}
-                            className="p-1 rounded bg-[var(--f-ink-900)]:bg-[var(--line)] disabled:opacity-30 text-[var(--text-3)]"
+                            className="p-1 rounded bg-[var(--f-ink-900)] hover:bg-[var(--line)] disabled:opacity-30 text-[var(--text-3)]"
                           >
                             <ChevronDown className="w-3 h-3" />
                           </button>
                           <button
                             onClick={() => openEditSection(section)}
-                            className="p-1 rounded bg-[var(--f-ink-900)]:bg-[var(--line)] text-[var(--accent-ink)]"
+                            className="p-1 rounded bg-[var(--f-ink-900)] hover:bg-[var(--line)] text-[var(--accent-ink)]"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
@@ -764,7 +764,7 @@ export default function Products() {
                                 deleteSectionMutation.mutate(section.id);
                               }
                             }}
-                            className="p-1 rounded bg-[var(--f-ink-900)]:bg-[var(--stop)]/20 text-[var(--stop)]"
+                            className="p-1 rounded bg-[var(--f-ink-900)] hover:bg-[var(--stop)]/20 text-[var(--stop)]"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -891,7 +891,7 @@ export default function Products() {
                             <button
                               onClick={() => handleDuplicateProduct(product)}
                               title="Duplicate listing"
-                              className="p-1.5 rounded-xl bg-[var(--f-ink-900)]:bg-[var(--line)] text-[var(--text-3)] transition-colors"
+                              className="p-1.5 rounded-xl bg-[var(--f-ink-900)] hover:bg-[var(--line)] text-[var(--text-3)] transition-colors"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -904,7 +904,7 @@ export default function Products() {
                                   deleteProductMutation.mutate(product.id);
                                 }
                               }}
-                              className="p-1.5 rounded-xl bg-[var(--f-ink-900)]:bg-[var(--stop)]/10 text-[var(--stop)] transition-colors"
+                              className="p-1.5 rounded-xl bg-[var(--f-ink-900)] hover:bg-[var(--stop)]/10 text-[var(--stop)] transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -966,7 +966,7 @@ export default function Products() {
                 onChange={(e) => setSectionForm(sf => ({ ...sf, imageUrl: e.target.value }))}
                 className="flex-1"
               />
-              <label className="px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)]:border-[var(--accent)] text-xs text-[var(--text-3)] cursor-pointer flex items-center justify-center">
+              <label className="px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] hover:border-[var(--accent)] text-xs text-[var(--text-3)] cursor-pointer flex items-center justify-center">
                 <input
                   type="file"
                   accept="image/*"
@@ -1120,7 +1120,7 @@ export default function Products() {
                     <button
                       type="button"
                       onClick={() => removeVariantRow(index)}
-                      className="p-2.5 rounded-xl:bg-[var(--stop)]/10 text-[var(--stop)]"
+                      className="p-2.5 rounded-xl hover:bg-[var(--stop)]/10 text-[var(--stop)]"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1166,7 +1166,7 @@ export default function Products() {
                       <button
                         type="button"
                         onClick={() => removeModifierGroup(groupIndex)}
-                        className="p-2.5 rounded-xl:bg-[var(--stop)]/10 text-[var(--stop)]"
+                        className="p-2.5 rounded-xl hover:bg-[var(--stop)]/10 text-[var(--stop)]"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1193,7 +1193,7 @@ export default function Products() {
                           <button
                             type="button"
                             onClick={() => removeModifierOption(groupIndex, optIndex)}
-                            className="p-2 text-[var(--stop)]:bg-[var(--stop)]/10 rounded"
+                            className="p-2 text-[var(--stop)] hover:bg-[var(--stop)]/10 rounded"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -1202,7 +1202,7 @@ export default function Products() {
                       <button
                         type="button"
                         onClick={() => addModifierOption(groupIndex)}
-                        className="text-xs font-bold text-[var(--accent-ink)] flex items-center gap-1:underline"
+                        className="text-xs font-bold text-[var(--accent-ink)] flex items-center gap-1 hover:underline"
                       >
                         <Plus className="w-3.5 h-3.5" /> Add Choice Option
                       </button>
@@ -1260,7 +1260,7 @@ export default function Products() {
                       <button
                         type="button"
                         onClick={() => setInlineIngredients(items => items.filter((_, idx) => idx !== index))}
-                        className="p-2.5 rounded-xl:bg-[var(--stop)]/10 text-[var(--stop)]"
+                        className="p-2.5 rounded-xl hover:bg-[var(--stop)]/10 text-[var(--stop)]"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1284,14 +1284,14 @@ export default function Products() {
                   <button
                     type="button"
                     onClick={() => removeProductImage(idx)}
-                    className="absolute top-1 right-1 w-5 h-5 bg-[var(--stop)] rounded-full flex items-center justify-center text-[var(--text)]:scale-110 transition-transform"
+                    className="absolute top-1 right-1 w-5 h-5 bg-[var(--stop)] rounded-full flex items-center justify-center text-[var(--text)] hover:scale-110 transition-transform"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}
               {productForm.imageUrls.length < MAX_IMAGES && (
-                <label className={`aspect-square rounded-xl border-2 border-dashed border-[var(--line)] flex flex-col items-center justify-center transition-colors ${uploading ? 'opacity-60' : 'cursor-pointer:border-[var(--accent)]'}`}>
+                <label className={`aspect-square rounded-xl border-2 border-dashed border-[var(--line)] flex flex-col items-center justify-center transition-colors ${uploading ? 'opacity-60' : 'cursor-pointer hover:border-[var(--accent)]'}`}>
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"

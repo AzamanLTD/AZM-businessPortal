@@ -134,6 +134,9 @@ export const businessOS = {
   addHoursException: (locationId, data) => request(`/api/business-os/locations/${locationId}/hours-exceptions`, { method: 'POST', body: JSON.stringify(data) }),
   deleteHoursException: (locationId, exceptionId) => request(`/api/business-os/locations/${locationId}/hours-exceptions/${exceptionId}`, { method: 'DELETE' }),
   togglePause: (paused) => request('/api/business-os/pause', { method: 'PATCH', body: JSON.stringify({ paused }) }),
+  // The business's look in its portals (businessMeta.portalLook): settings.manage.
+  savePortalLook: (look) => request('/api/business-os/portal-look', { method: 'PUT', body: JSON.stringify({ look }) }),
+  clearPortalLook: () => request('/api/business-os/portal-look', { method: 'DELETE' }),
 };
 
 export const businessOSEmployees = {

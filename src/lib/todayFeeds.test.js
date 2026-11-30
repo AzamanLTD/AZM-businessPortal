@@ -42,12 +42,27 @@ describe('open tabs', () => {
   });
 });
 
+describe("an answer not in the route's shape", () => {
+  it('is read as nothing at all, never as zero', () => {
+    for (const odd of [undefined, null, {}, { message: 'Request failed' }, { success: true, data: [] }]) {
+      expect(kitchenToday(odd)).toBe(null);
+      expect(tabsToday(odd)).toBe(null);
+      expect(itemsToday(odd)).toBe(null);
+      expect(frontDeskToday(odd)).toBe(null);
+      expect(housekeepingToday(odd)).toBe(null);
+      expect(nextDepartures(odd)).toBe(null);
+    }
+  });
+});
+
 describe('sold-out and low-stock items', () => {
   it('counts them and names the first three', () => {
     const items = [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }];
     expect(itemsToday({ success: true, items })).toEqual({ count: 4, names: ['A', 'B', 'C'] });
     expect(itemsToday({ success: true, items: [] })).toEqual({ count: 0, names: [] });
-    expect(itemsToday(undefined)).toEqual({ count: 0, names: [] });
+    // An answer not in the route's shape cannot be read, and is not read as zero.
+    expect(itemsToday(undefined)).toBe(null);
+    expect(itemsToday({ message: 'Bad gateway' })).toBe(null);
   });
 });
 

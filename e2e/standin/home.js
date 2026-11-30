@@ -110,7 +110,7 @@ export function homeStandIn(q) {
       : { status: 404, body: { success: false, message: 'Business profile not found.' } })],
     // ── "today" feeds ──
     // routes/businessOSRoutes.js — restaurant.kitchen.view or .manage; no status = the tickets being cooked
-    [/\/api\/business-os\/restaurant\/kds(\?|$)/, 'kitchen', () => (holds('restaurant.kitchen.view', 'restaurant.kitchen.manage')
+    [/\/api\/business-os\/restaurant\/kds(\?(?![^#]*status=)[^#]*)?$/, 'kitchen', () => (holds('restaurant.kitchen.view')
       ? ok({ success: true, board: { allOrders: empty ? [] : [
         { id: 'k1', ticketNumber: 7, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 24 * 60_000).toISOString(), items: [{ id: 'a', station: 'GRILL', status: 'NEW' }] },
         { id: 'k2', ticketNumber: 8, status: 'PREPARING', station: 'HOT', sentAt: new Date(Date.now() - 6 * 60_000).toISOString(), items: [{ id: 'b', station: 'BAR', status: 'NEW' }] },

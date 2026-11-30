@@ -471,7 +471,7 @@ export default function RestaurantInventory() {
                 const dummyOrder = 'ORD-' + Math.floor(1000 + Math.random() * 9000);
                 deductMutation.mutate(dummyOrder);
               }}
-              className="flex items-center gap-1.5 border-[var(--line)]:border-[var(--accent)] text-xs text-[var(--text-3)]"
+              className="flex items-center gap-1.5 border-[var(--line)] hover:border-[var(--accent)] text-xs text-[var(--text-3)]"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Test Deduct Order
@@ -523,13 +523,13 @@ export default function RestaurantInventory() {
                           setRestockItem(item);
                           setRestockQty('');
                         }}
-                        className="flex-1 bg-[var(--accent)]:bg-[#00c870] text-[var(--accent-text)] text-xs font-semibold py-1 rounded-lg transition-colors"
+                        className="flex-1 bg-[var(--accent)] hover:brightness-110 text-[var(--accent-text)] text-xs font-semibold py-1 rounded-lg transition-colors"
                       >
                         Restock
                       </button>
                       <button
                         onClick={() => quick86Mutation.mutate(item)}
-                        className="px-2 py-1 bg-[rgba(239,68,68,0.1)]:bg-[var(--stop)] text-[var(--stop)]:text-[var(--text)] rounded-lg text-xs font-semibold transition-colors border border-[rgba(239,68,68,0.2)]"
+                        className="px-2 py-1 bg-[rgba(239,68,68,0.1)] hover:bg-[var(--stop)] text-[var(--stop)] hover:text-[var(--text)] rounded-lg text-xs font-semibold transition-colors border border-[rgba(239,68,68,0.2)]"
                         title="Mark item out of stock (86 menu)"
                       >
                         86 Item
@@ -594,7 +594,7 @@ export default function RestaurantInventory() {
             className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
               activeTab === 'stock'
                 ? 'border-[var(--accent)] text-[var(--accent-ink)]'
-                : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
+                : 'border-transparent text-[var(--text-3)] hover:text-[var(--text)]'
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -605,7 +605,7 @@ export default function RestaurantInventory() {
             className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
               activeTab === 'recipes'
                 ? 'border-[var(--accent)] text-[var(--accent-ink)]'
-                : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
+                : 'border-transparent text-[var(--text-3)] hover:text-[var(--text)]'
             }`}
           >
             <Scale className="w-4 h-4" />
@@ -626,7 +626,7 @@ export default function RestaurantInventory() {
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
                   filterCat === cat
                     ? 'bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)] font-bold'
-                    : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:text-[var(--text)]'
+                    : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)] hover:text-[var(--text)]'
                 }`}
               >
                 {cat}
@@ -663,7 +663,7 @@ export default function RestaurantInventory() {
                       return (
                         <Card
                           key={item.id}
-                          className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--surface)] p-4:border-[var(--accent)]/40 transition-colors"
+                          className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--surface)] p-4 hover:border-[var(--accent)]/40 transition-colors"
                         >
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -770,7 +770,7 @@ export default function RestaurantInventory() {
                       className={`cursor-pointer transition-all border p-4 ${
                         selectedProduct?.id === product.id
                           ? 'border-[var(--accent)] bg-[rgba(168,85,247,0.02)]'
-                          : 'bg-[var(--surface)] border-[var(--line)]:border-[var(--accent)]/40'
+                          : 'bg-[var(--surface)] border-[var(--line)] hover:border-[var(--accent)]/40'
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -849,7 +849,7 @@ export default function RestaurantInventory() {
                   </div>
                   <button
                     onClick={() => setSelectedProduct(null)}
-                    className="p-1.5:bg-[var(--line)] rounded-lg text-[var(--text-3)] transition-colors"
+                    className="p-1.5 hover:bg-[var(--line)] rounded-lg text-[var(--text-3)] transition-colors"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -904,7 +904,7 @@ export default function RestaurantInventory() {
                                     productId: selectedProduct.id,
                                     itemId: ing.inventoryItemId || ing.id
                                   })}
-                                  className="text-[var(--stop)]:bg-[rgba(239,68,68,0.1)] p-1.5 rounded-lg transition-colors"
+                                  className="text-[var(--stop)] hover:bg-[rgba(239,68,68,0.1)] p-1.5 rounded-lg transition-colors"
                                   title="Unlink ingredient"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />

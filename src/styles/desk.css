@@ -73,6 +73,9 @@
 :root[data-weave='off'] .az-weave { display: none; }
 
 /* ── Light that follows the mouse (see components/desk/glow.js) ──────────── */
+/* Not inherited: setting them on a card every frame must not restyle everything in it. */
+@property --gx { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --gy { syntax: '<length>'; inherits: false; initial-value: 0px; }
 [data-glow]::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit;
   pointer-events: none; opacity: 0; transition: opacity 0.35s ease;
@@ -298,15 +301,19 @@
 }
 .az-pane__scroll { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 28px; }
 /* A page arrives on its sheet; it does not snap in. Once only: a page that
-   was folded and is opened again is already there. (The lift ends at no
-   transform at all, so a page's own fixed dialogs are never framed by it.) */
-.az-pane__scroll > * { animation: az-arrive 0.46s var(--e-out) backwards; }
-@keyframes az-arrive { from { opacity: 0; transform: translateY(10px); } }
+   was folded and is opened again is already there. Opacity alone: a
+   transform, even for a moment, would frame a page's own fixed dialogs. */
+.az-pane__scroll > * { animation: az-arrive 0.36s var(--e-out) backwards; }
+.az-stack[data-compact] .az-pane__scroll > * { animation: none; }
+@keyframes az-arrive { from { opacity: 0; } }
+/* A sheet stepped off a narrow desk: still open, not drawn. */
+.az-pane[data-overflow] { display: none; }
+.az-pane__body:focus { outline: none; }
 
 /* The tab standing up from the sheet in use. */
 .az-pane__tab {
   position: absolute; left: 0; top: calc(var(--strip-h) - var(--tab-h));
-  height: calc(var(--tab-h) + 1px); max-width: min(380px, calc(100% - 300px));
+  height: calc(var(--tab-h) + 1px); max-width: min(380px, max(150px, calc(100% - 500px)));
   display: flex; align-items: center; gap: 8px; padding: 0 8px 1px 13px;
   border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r4) var(--r4) 0 0;
   background: var(--bg); z-index: 2;
@@ -402,14 +409,16 @@
 
 /* ── The tools at the top right ──────────────────────────────────────────── */
 .az-tools {
-  position: absolute; top: 0; left: 0; right: 0; height: var(--strip-h); z-index: 5;
+  position: absolute; top: 0; left: 0; right: 0; height: var(--strip-h); z-index: 40;
   display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding-bottom: 8px;
   pointer-events: none;
 }
 .az-tools > * { pointer-events: auto; }
 .az-tools__gap { flex: 1; pointer-events: none; }
 .az-tools .az-tools__menu, .az-tools .az-tools__sheets { display: none; position: relative; }
-.az-main:has(.az-stack[data-compact]) .az-tools .az-tools__sheets { display: block; }
+/* The open pages are listed from the top when some are not on the desk as spines. */
+.az-main[data-compact] .az-tools .az-tools__sheets,
+.az-main[data-overflow] .az-tools .az-tools__sheets { display: block; }
 
 .az-icon-btn {
   position: relative; width: 34px; height: 34px; flex: none; display: grid; place-items: center;

@@ -34,7 +34,7 @@ export default function DangerZone() {
     mutationFn: (paused) => businessOS.togglePause(paused),
     onSuccess: (data) => {
       toast.go(data.isPausedByOwner ? 'Business paused — new orders and bookings are suspended.' : 'Business resumed — accepting orders and bookings again.');
-      qc.invalidateQueries(['bizProfile']);
+      qc.invalidateQueries({ queryKey: ['bizProfile'] });
       setShowPauseConfirm(false);
     },
     onError: (e) => toast.stop('Failed: ' + e.message),

@@ -108,7 +108,7 @@ export default function Finance() {
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                   range === r.key
                     ? 'bg-[var(--accent)] text-[var(--accent-text)]'
-                    : 'text-[var(--text-3)]:text-[var(--text)]'
+                    : 'text-[var(--text-3)] hover:text-[var(--text)]'
                 }`}
               >
                 {r.label}
@@ -129,7 +129,7 @@ export default function Finance() {
               className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 tab === t.key
                   ? 'border-[var(--accent)] text-[var(--text)]'
-                  : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
+                  : 'border-transparent text-[var(--text-3)] hover:text-[var(--text)]'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -559,7 +559,7 @@ function ExpensesTab({ canManage }) {
             className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               filter === 'ALL'
                 ? 'bg-[var(--accent)] text-[var(--accent-text)]'
-                : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--line)]:text-[var(--text)]'
+                : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--line)] hover:text-[var(--text)]'
             }`}
           >
             All Sources
@@ -571,7 +571,7 @@ function ExpensesTab({ canManage }) {
               className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                 filter === key
                   ? 'text-[var(--text)]'
-                  : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--line)]:text-[var(--text)]'
+                  : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--line)] hover:text-[var(--text)]'
               }`}
               style={filter === key ? { background: b.color } : {}}
             >
@@ -601,7 +601,7 @@ function ExpensesTab({ canManage }) {
                   const src = e.sourceType || e.source || 'MANUAL';
                   const badge = SOURCE_BADGES[src] || { color: 'var(--text-3)', label: src };
                   return (
-                    <tr key={e.id || i} className="border-b border-[var(--line)]/50:bg-[var(--surface)]/50">
+                    <tr key={e.id || i} className="border-b border-[var(--line)]/50 hover:bg-[var(--surface)]/50">
                       <td className="py-2.5 px-4 text-[var(--text-3)]">{fmtDate(e.createdAt || e.date)}</td>
                       <td className="py-2.5 px-4 text-[var(--text)]">{e.category || '—'}</td>
                       <td className="py-2.5 px-4">
@@ -616,7 +616,7 @@ function ExpensesTab({ canManage }) {
                           {src === 'MANUAL' && (
                             <button
                               onClick={() => handleDeleteEntry(e.id)}
-                              className="text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+                              className="text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -679,7 +679,7 @@ function ExpensesTab({ canManage }) {
                       <Switch checked={r.isActive} onChange={() => handleToggleRecurring(r)} />
                       <button
                         onClick={() => handleDeleteRecurring(r.id)}
-                        className="text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+                        className="text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

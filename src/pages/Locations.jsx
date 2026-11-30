@@ -201,7 +201,7 @@ export default function Locations() {
                 </div>
               ))}
               {form.galleryUrls.length < 10 && (
-                <label className='aspect-square rounded-xl border-2 border-dashed border-[var(--line)] flex flex-col items-center justify-center cursor-pointer:border-[var(--accent)]'>
+                <label className='aspect-square rounded-xl border-2 border-dashed border-[var(--line)] flex flex-col items-center justify-center cursor-pointer hover:border-[var(--accent)]'>
                   <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} className="hidden" />
                   {uploading
                     ? <div className='w-4 h-4 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin'/>
@@ -248,7 +248,7 @@ function HolidayHours({ locId }) {
     mutationFn: (data) => businessOS.addHoursException(locId, data),
     onSuccess: () => {
       toast.go('Exception added');
-      qc.invalidateQueries(['hours-exceptions', locId]);
+      qc.invalidateQueries({ queryKey: ['hours-exceptions', locId] });
       setNewExc({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' });
       setShowForm(false);
     },
@@ -259,7 +259,7 @@ function HolidayHours({ locId }) {
     mutationFn: (excId) => businessOS.deleteHoursException(locId, excId),
     onSuccess: () => {
       toast.go('Exception removed');
-      qc.invalidateQueries(['hours-exceptions', locId]);
+      qc.invalidateQueries({ queryKey: ['hours-exceptions', locId] });
     },
     onError: (e) => toast.stop(e.message),
   });
@@ -272,7 +272,7 @@ function HolidayHours({ locId }) {
         </span>
         <button
           onClick={() => setShowForm(!showForm)}
-          className="text-xs text-[var(--accent-ink)]:underline"
+          className="text-xs text-[var(--accent-ink)] hover:underline"
         >
           {showForm ? 'Cancel' : '+ Add Exception'}
         </button>
@@ -299,7 +299,7 @@ function HolidayHours({ locId }) {
               {exc.note && <span className="text-[var(--text-3)] truncate">· {exc.note}</span>}
               <button
                 onClick={() => delMut.mutate(exc.id)}
-                className="ml-auto text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+                className="ml-auto text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -455,7 +455,7 @@ function LocationCard({ loc, onEdit, onDelete, expandedTables, setExpandedTables
                   {t.label}
                   <button
                     onClick={() => { if (confirm(`Remove table "${t.label}"?`)) deleteTableMut.mutate(t.id); }}
-                    className="text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+                    className="text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
                   >×</button>
                 </span>
               ))}

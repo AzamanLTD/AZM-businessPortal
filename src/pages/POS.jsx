@@ -136,7 +136,7 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
           <div className="grid grid-cols-3 gap-2">
             {METHODS.map(m => (
               <button key={m.id} onClick={() => setMethod(m.id)}
-                className={cn('flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 text-xs font-semibold transition-all', method === m.id ? 'border-current' : 'border-gray-200 text-[var(--text-3)]:border-gray-300')}
+                className={cn('flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 text-xs font-semibold transition-all', method === m.id ? 'border-current' : 'border-gray-200 text-[var(--text-3)] hover:border-gray-300')}
                 style={method === m.id ? { borderColor: 'var(--f-tint-color)', color: 'var(--f-tint-color)', background: 'var(--f-surface-sunken)' } : {}}>
                 <m.icon className="w-5 h-5" />{m.label}
               </button>
@@ -394,7 +394,7 @@ export default function POS() {
                   <m.button key={product.id}
                     variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
                     onClick={() => addToCart(product)}
-                    className="group relative flex flex-col bg-[var(--f-surface)] border rounded-2xl overflow-hidden shadow-sm:shadow-md transition-all active:scale-[0.97] text-left"
+                    className="group relative flex flex-col bg-[var(--f-surface)] border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all active:scale-[0.97] text-left"
                     style={{ borderColor: 'var(--f-line)' }}>
                     <div className="aspect-square relative overflow-hidden" style={{ background: 'var(--f-bg)' }}>
                       {product.imageUrl
@@ -468,7 +468,7 @@ export default function POS() {
                   <p className="text-xs tabular-nums" style={{ color: 'var(--f-text-3)' }}>{fmt(item.price)}</p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <button onClick={() => updateQty(item.id, -1)} className="w-7 h-7 rounded-lg border flex items-center justify-center transition-colors:bg-bad-bg:border-bad"
+                  <button onClick={() => updateQty(item.id, -1)} className="w-7 h-7 rounded-lg border flex items-center justify-center transition-colors hover:bg-bad-bg:border-bad"
                     style={{ background: 'var(--f-bg)', borderColor: 'var(--f-line)', color: 'var(--f-text-2)' }}>
                     <Minus className="w-3 h-3" />
                   </button>

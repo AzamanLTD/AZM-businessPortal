@@ -627,7 +627,7 @@ export default function RestaurantTables() {
                         </Button>
                         <button
                           onClick={() => handleRemoveWaitlist(item.id)}
-                          className="p-1 text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+                          className="p-1 text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -678,7 +678,7 @@ export default function RestaurantTables() {
                 </div>
                 <button
                   onClick={() => setActiveTabTable(null)}
-                  className="p-1 rounded-lg:bg-[var(--line)] text-[var(--text-3)] transition-colors"
+                  className="p-1 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -697,7 +697,7 @@ export default function RestaurantTables() {
                       className={`py-1 px-1.5 text-center rounded-lg text-[10px] font-bold border transition-all ${
                         activeTabTable.status === statusKey
                           ? 'border-[var(--accent)] bg-[var(--surface-sunk)]'
-                          : 'border-[var(--line)] bg-transparent:border-[var(--text-3)]'
+                          : 'border-[var(--line)] bg-transparent hover:border-[var(--text-3)]'
                       }`}
                     >
                       <span className="block w-1.5 h-1.5 rounded-full mx-auto mb-1" style={{ backgroundColor: meta.color }} />
@@ -856,7 +856,7 @@ export default function RestaurantTables() {
                   <p className="text-xs text-[var(--text-3)] text-center py-2">No registered tables.</p>
                 ) : (
                   tables.map(t => (
-                    <div key={t.id} className="flex items-center justify-between py-1 px-1.5 rounded-lg:bg-[var(--surface)]/50 text-xs">
+                    <div key={t.id} className="flex items-center justify-between py-1 px-1.5 rounded-lg hover:bg-[var(--surface)]/50 text-xs">
                       <span>{t.label || `Table ${t.tableNumber}`}</span>
                       <button
                         onClick={() => {
@@ -864,7 +864,7 @@ export default function RestaurantTables() {
                             deleteTableMut.mutate(t.id);
                           }
                         }}
-                        className="text-[var(--text-3)]:text-[var(--stop)] p-1"
+                        className="text-[var(--text-3)] hover:text-[var(--stop)] p-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -894,7 +894,7 @@ export default function RestaurantTables() {
                 className={`py-2 px-3 border rounded-xl text-xs font-semibold transition-all ${
                   configForm.shape === 'rectangle'
                     ? 'border-[var(--accent)] bg-[var(--surface-sunk)]'
-                    : 'border-[var(--line)]:border-[var(--text-3)]'
+                    : 'border-[var(--line)] hover:border-[var(--text-3)]'
                 }`}
                 onClick={() => setConfigForm({ ...configForm, shape: 'rectangle' })}
               >
@@ -905,7 +905,7 @@ export default function RestaurantTables() {
                 className={`py-2 px-3 border rounded-xl text-xs font-semibold transition-all ${
                   configForm.shape === 'round'
                     ? 'border-[var(--accent)] bg-[var(--surface-sunk)]'
-                    : 'border-[var(--line)]:border-[var(--text-3)]'
+                    : 'border-[var(--line)] hover:border-[var(--text-3)]'
                 }`}
                 onClick={() => setConfigForm({ ...configForm, shape: 'round' })}
               >

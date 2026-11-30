@@ -55,7 +55,7 @@ export default function KYB() {
     mutationFn: (documents) => kybApi.submit(documents),
     onSuccess: (res) => {
       toast.go(`${res.documents?.length || 0} document${res.documents?.length !== 1 ? 's' : ''} submitted for review`);
-      qc.invalidateQueries(['kyb-status']);
+      qc.invalidateQueries({ queryKey: ['kyb-status'] });
       setUrls({});
     },
     onError: (e) => toast.stop(e.message),
@@ -143,7 +143,7 @@ export default function KYB() {
               <Card key={value} className="p-0 overflow-hidden">
                 {/* Row header */}
                 <button
-                  className="w-full flex items-center gap-4 px-5 py-4:bg-[var(--f-ink-900)] transition-colors text-left"
+                  className="w-full flex items-center gap-4 px-5 py-4 hover:bg-[var(--f-ink-900)] transition-colors text-left"
                   onClick={() => setExpanded(isExpanded ? null : value)}
                 >
                   <div className="flex-shrink-0">
@@ -190,7 +190,7 @@ export default function KYB() {
                           )}
                           {isCloudinaryConfigured() && (
                             <div className="flex items-center gap-3">
-                              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${uploadingType === value ? 'opacity-60 border-[var(--line)] text-[var(--text-3)]' : 'cursor-pointer border-[var(--accent)] text-[var(--accent-ink)]:bg-[var(--f-ok-bg)]'}`}>
+                              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${uploadingType === value ? 'opacity-60 border-[var(--line)] text-[var(--text-3)]' : 'cursor-pointer border-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--f-ok-bg)]'}`}>
                                 <input
                                   type="file"
                                   accept="image/jpeg,image/png,image/webp"

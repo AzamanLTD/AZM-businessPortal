@@ -26,7 +26,8 @@ const card = {
 const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
 
 function Tile({ id, to, label, query, read, value, hint, tone }) {
-  const data = query.data ? read(query.data) : null;
+  // A feed that failed after it loaded is shown as failed, not as its last answer.
+  const data = query.data && !query.isError ? read(query.data) : null;
   return (
     <Link to={to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -58,7 +59,7 @@ const day = (ms, now) => {
 
 function Departures({ query }) {
   const now = Date.now();
-  const trips = query.data ? nextDepartures(query.data, now) : [];
+  const trips = query.data ? nextDepartures(query.data, now) : null;
   return (
     <section data-testid="today-departures" aria-label="Next departures" style={{ ...card, gridColumn: '1 / -1' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -67,7 +68,7 @@ function Departures({ query }) {
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 64 }} />
-      ) : query.isError || !query.data ? (
+      ) : query.isError || !trips ? (
         <div data-testid="today-departures-failed" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>The trips could not be loaded just now.</div>
       ) : trips.length === 0 ? (
         <div data-testid="today-departures-none" style={{ fontSize: 13, color: 'var(--text-3)' }}>No trips are scheduled.</div>

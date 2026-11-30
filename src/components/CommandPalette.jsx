@@ -220,7 +220,7 @@ export function CommandPalette({ isOpen, onClose }) {
                             onMouseEnter={() => setSelectedIndex(item.globalIndex)}
                             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-left transition-all ${
                               isSelected 
-                                ? 'bg-tint text-[var(--f-text)] shadow-sm' 
+                                ? 'bg-accent text-accent-text shadow-sm' 
                                 : 'text-ink-2 hover:bg-surface-sunken hover:text-ink'
                             }`}
                           >

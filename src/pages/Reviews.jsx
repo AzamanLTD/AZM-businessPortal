@@ -312,7 +312,7 @@ export default function Reviews() {
           <div className="flex items-center gap-1.5 overflow-x-auto">
             <button
               onClick={() => { setActiveTab('all'); setPage(0); }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border border-[var(--accent)]' : 'text-[var(--text-3)]:bg-[var(--surface-sunk)]'}`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border border-[var(--accent)]' : 'text-[var(--text-3)] hover:bg-[var(--surface-sunk)]'}`}
             >
               All Ratings
             </button>
@@ -320,7 +320,7 @@ export default function Reviews() {
               <button
                 key={star}
                 onClick={() => { setActiveTab(String(star)); setPage(0); }}
-                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === String(star) ? 'bg-[var(--hold)]/10 text-[var(--hold)] border border-[var(--hold)]/30' : 'text-[var(--text-3)]:bg-[var(--surface-sunk)]'}`}
+                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === String(star) ? 'bg-[var(--hold)]/10 text-[var(--hold)] border border-[var(--hold)]/30' : 'text-[var(--text-3)] hover:bg-[var(--surface-sunk)]'}`}
               >
                 {star} ★
               </button>
@@ -523,7 +523,7 @@ export default function Reviews() {
             <Button type="button" variant="secondary" onClick={() => setFlagModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" className="bg-[var(--stop)] border-[var(--stop)]:bg-[var(--stop)]/90 text-[var(--text)]">
+            <Button type="submit" className="bg-[var(--stop)] border-[var(--stop)] hover:bg-[var(--stop)]/90 text-[var(--text)]">
               Escalate to Admin
             </Button>
           </div>

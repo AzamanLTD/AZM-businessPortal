@@ -4,10 +4,13 @@
  * A folded page still tells you its one figure: tickets cooking, tabs open,
  * rooms to clean. Each figure is the same request the home page's "today"
  * strip makes (same key, so the two share one answer), made only for someone
- * with the right the server asks for, and only while that page is on the desk.
- * A figure that did not load says so; it is never shown as 0.
+ * with the right the page itself asks for (so a page someone is refused never
+ * has its figure fetched), and only while that page is on the desk. A figure
+ * that did not load, or came back in a shape the reader does not know, says
+ * so; it is never shown as 0, and never as the last figure that did load.
  */
 import { useQueries } from '@tanstack/react-query';
+import { gateFor } from '@/lib/routeGates';
 import {
   hotelOpsApi, marketplaceApi, restaurantOpsApi, retailApi, transit as transitApi,
 } from '@/lib/marketplaceApi';
@@ -25,6 +28,7 @@ export const SPINE_FEEDS = {
     ask: () => restaurantOpsApi.kitchenOrders({}),
     show: (response) => {
       const d = kitchenToday(response);
+      if (!d) return null;
       return {
         figure: d.cooking,
         tone: d.longestWait != null && d.longestWait >= 20 ? 'stop' : null,
@@ -38,6 +42,7 @@ export const SPINE_FEEDS = {
     ask: () => marketplaceApi.getOpenTabs(),
     show: (response) => {
       const d = tabsToday(response);
+      if (!d) return null;
       return {
         figure: d.open,
         tone: d.askedForBill > 0 ? 'hold' : null,
@@ -53,6 +58,7 @@ export const SPINE_FEEDS = {
     ask: () => hotelOpsApi.getFrontDesk({ date: localDate() }),
     show: (response) => {
       const d = frontDeskToday(response);
+      if (!d) return null;
       return {
         figure: d.arrivals,
         tone: null,
@@ -66,6 +72,7 @@ export const SPINE_FEEDS = {
     ask: () => hotelOpsApi.getHousekeepingTasks(),
     show: (response) => {
       const d = housekeepingToday(response);
+      if (!d) return null;
       return {
         figure: d.toClean,
         tone: d.failed > 0 ? 'stop' : null,
@@ -80,6 +87,7 @@ export const SPINE_FEEDS = {
     ask: () => transitApi.list(),
     show: (response) => {
       const trips = nextDepartures(response, Date.now(), 20);
+      if (!trips) return null;
       const first = trips[0];
       return {
         figure: trips.length,
@@ -97,6 +105,7 @@ export const SPINE_FEEDS = {
     ask: () => retailApi.lowStock(),
     show: (response) => {
       const d = itemsToday(response);
+      if (!d) return null;
       return {
         figure: d.count,
         tone: d.count > 0 ? 'hold' : null,
@@ -112,7 +121,8 @@ export const SPINE_FEEDS = {
  * @returns {Record<string, {state:'loading'|'failed'|'ready', figure?:number, tone?:string|null, line:string}>}
  */
 export function useSpineFigures(keys, may) {
-  const wanted = keys.filter((key) => SPINE_FEEDS[key] && may(SPINE_FEEDS[key].perm));
+  // The page's own gate decides: a figure is not fetched for a page this person may not open.
+  const wanted = keys.filter((key) => SPINE_FEEDS[key] && may(gateFor(key)?.permission || SPINE_FEEDS[key].perm));
   const answers = useQueries({
     queries: wanted.map((key) => ({
       queryKey: ['home-today', SPINE_FEEDS[key].id],
@@ -125,16 +135,14 @@ export function useSpineFigures(keys, may) {
   const figures = {};
   wanted.forEach((key, i) => {
     const answer = answers[i];
-    if (answer.data !== undefined) {
-      try {
-        figures[key] = { state: 'ready', ...SPINE_FEEDS[key].show(answer.data) };
-        return;
-      } catch {
-        // An answer in a shape this page does not know is a failure, not a zero.
-      }
-      figures[key] = { state: 'failed', line: 'Could not be read just now.' };
-    } else if (answer.isError) {
+    if (answer.isError) {
+      // Even when an earlier answer is still held: it is no longer true.
       figures[key] = { state: 'failed', line: 'Could not be loaded just now.' };
+    } else if (answer.data !== undefined) {
+      let shown = null;
+      try { shown = SPINE_FEEDS[key].show(answer.data); } catch { shown = null; }
+      // An answer in a shape the reader does not know is a failure, not a zero.
+      figures[key] = shown ? { state: 'ready', ...shown } : { state: 'failed', line: 'Could not be read just now.' };
     } else {
       figures[key] = { state: 'loading', line: 'Loading…' };
     }

@@ -138,8 +138,8 @@ export default function Reservations() {
     mutationFn: (id) => reservations.confirm(id),
     onSuccess: () => {
       toast.go('Reservation confirmed');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['reservation-stats'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -150,8 +150,8 @@ export default function Reservations() {
       toast.go('Reservation cancelled');
       setCancelReservation(null);
       setCancelReason('');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['reservation-stats'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -160,8 +160,8 @@ export default function Reservations() {
     mutationFn: (id) => reservations.checkIn(id),
     onSuccess: () => {
       toast.go('Guest checked in successfully');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['reservation-stats'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -170,8 +170,8 @@ export default function Reservations() {
     mutationFn: (id) => reservations.checkOut(id),
     onSuccess: () => {
       toast.go('Guest checked out successfully');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['reservation-stats'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -184,8 +184,8 @@ export default function Reservations() {
       const outcome = describeNoShowOutcome(data);
       toast.go(outcome.message, { description: outcome.description });
       setNoShowReservation(null);
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['reservation-stats'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -197,7 +197,7 @@ export default function Reservations() {
       setRescheduleReservation(null);
       setRescheduleDate('');
       setRescheduleNotes('');
-      qc.invalidateQueries(['reservations']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -206,8 +206,8 @@ export default function Reservations() {
     mutationFn: ({ id, accept }) => bookingOpsApi.respondReschedule(id, accept),
     onSuccess: (_, variables) => {
       toast.go(variables.accept ? 'Reschedule proposal accepted' : 'Reschedule proposal rejected');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      qc.invalidateQueries({ queryKey: ['reservations'] });
+      qc.invalidateQueries({ queryKey: ['reservation-stats'] });
     },
     onError: (e) => toast.stop(e.message || 'Action failed'),
   });
@@ -217,7 +217,7 @@ export default function Reservations() {
     onSuccess: (data, allowed) => {
       setOverbookingAllowed(allowed);
       toast.go(allowed ? 'Overbooking is now enabled' : 'Overbooking is now disabled');
-      qc.invalidateQueries(['bookingDashboard']);
+      qc.invalidateQueries({ queryKey: ['bookingDashboard'] });
     },
     onError: (e) => toast.stop(e.message || 'Failed to update settings'),
   });
@@ -345,7 +345,7 @@ export default function Reservations() {
           <Button
             variant="secondary"
             onClick={() => refetch()}
-            className="p-2.5 rounded-xl border border-[var(--line)] text-[var(--text-3)]:text-[var(--text)]"
+            className="p-2.5 rounded-xl border border-[var(--line)] text-[var(--text-3)] hover:text-[var(--text)]"
             title="Reload Data"
           >
             <RefreshCw className="w-4 h-4" />
@@ -516,21 +516,21 @@ export default function Reservations() {
                 <div className="flex items-center gap-2">
                   <button 
                     onClick={prevMonth}
-                    className="p-1.5 rounded-lg border border-[var(--line)]:bg-[var(--f-bg)] transition"
+                    className="p-1.5 rounded-lg border border-[var(--line)] hover:bg-[var(--f-bg)] transition"
                   >
-                    <ChevronLeft className="w-4 h-4 text-[var(--text-3)]:text-[var(--text)]" />
+                    <ChevronLeft className="w-4 h-4 text-[var(--text-3)] hover:text-[var(--text)]" />
                   </button>
                   <button 
                     onClick={() => setCurrentDate(new Date())}
-                    className="px-2.5 py-1 text-xs font-semibold border border-[var(--line)] rounded-lg:bg-[var(--f-bg)] transition"
+                    className="px-2.5 py-1 text-xs font-semibold border border-[var(--line)] rounded-lg hover:bg-[var(--f-bg)] transition"
                   >
                     Today
                   </button>
                   <button 
                     onClick={nextMonth}
-                    className="p-1.5 rounded-lg border border-[var(--line)]:bg-[var(--f-bg)] transition"
+                    className="p-1.5 rounded-lg border border-[var(--line)] hover:bg-[var(--f-bg)] transition"
                   >
-                    <ChevronRight className="w-4 h-4 text-[var(--text-3)]:text-[var(--text)]" />
+                    <ChevronRight className="w-4 h-4 text-[var(--text-3)] hover:text-[var(--text)]" />
                   </button>
                 </div>
               </div>
@@ -619,7 +619,7 @@ export default function Reservations() {
                 const hasProposedReschedule = res.proposedStartDatetime ? true : false;
 
                 return (
-                  <Card key={res.id} className="p-5 border-[var(--line)] bg-[var(--surface)]:border-slate-700 transition duration-150">
+                  <Card key={res.id} className="p-5 border-[var(--line)] bg-[var(--surface)] hover:border-slate-700 transition duration-150">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       {/* Left: Customer + Location Context */}
                       <div className="flex items-start gap-4">
@@ -717,7 +717,7 @@ export default function Reservations() {
                                 variant="primary"
                                 onClick={() => respondRescheduleMutation.mutate({ id: res.id, accept: true })}
                                 disabled={respondRescheduleMutation.isPending}
-                                className="px-2.5 py-1 text-[10px] bg-[var(--go)] text-[var(--text)]:bg-ok h-7"
+                                className="px-2.5 py-1 text-[10px] bg-[var(--go)] text-[var(--text)] hover:bg-ok h-7"
                               >
                                 Accept Prop
                               </Button>
@@ -726,7 +726,7 @@ export default function Reservations() {
                                 variant="secondary"
                                 onClick={() => respondRescheduleMutation.mutate({ id: res.id, accept: false })}
                                 disabled={respondRescheduleMutation.isPending}
-                                className="px-2.5 py-1 text-[10px] text-[var(--stop)] border-[var(--stop)]/40:bg-[var(--stop)]/10 h-7"
+                                className="px-2.5 py-1 text-[10px] text-[var(--stop)] border-[var(--stop)]/40 hover:bg-[var(--stop)]/10 h-7"
                               >
                                 Decline Prop
                               </Button>
@@ -754,7 +754,7 @@ export default function Reservations() {
                               variant="outline"
                               onClick={() => checkInMutation.mutate(res.id)}
                               disabled={checkInMutation.isPending}
-                              className="text-xs h-8 border-[var(--info)] text-[var(--info)]:bg-[var(--info)]/10"
+                              className="text-xs h-8 border-[var(--info)] text-[var(--info)] hover:bg-[var(--info)]/10"
                             >
                               Check-In Guest
                             </Button>
@@ -766,7 +766,7 @@ export default function Reservations() {
                               variant="outline"
                               onClick={() => checkOutMutation.mutate(res.id)}
                               disabled={checkOutMutation.isPending}
-                              className="text-xs h-8 border-[var(--go)] text-[var(--go)]:bg-[var(--go)]/10"
+                              className="text-xs h-8 border-[var(--go)] text-[var(--go)] hover:bg-[var(--go)]/10"
                             >
                               Check-Out
                             </Button>
@@ -781,7 +781,7 @@ export default function Reservations() {
                                 setRescheduleReservation(res);
                                 setRescheduleDate(res.scheduledFor ? new Date(res.scheduledFor).toISOString().slice(0, 16) : '');
                               }}
-                              className="text-xs h-8 text-[var(--hold)] border-[var(--hold)]/20:bg-[var(--hold)]/5"
+                              className="text-xs h-8 text-[var(--hold)] border-[var(--hold)]/20 hover:bg-[var(--hold)]/5"
                             >
                               Reschedule
                             </Button>
@@ -793,7 +793,7 @@ export default function Reservations() {
                               size="sm"
                               variant="secondary"
                               onClick={() => setNoShowReservation(res)}
-                              className="text-xs h-8 text-[var(--stop)] border-[var(--stop)]/20:bg-[var(--stop)]/5"
+                              className="text-xs h-8 text-[var(--stop)] border-[var(--stop)]/20 hover:bg-[var(--stop)]/5"
                             >
                               No-Show
                             </Button>
@@ -803,7 +803,7 @@ export default function Reservations() {
                           {['PENDING', 'CONFIRMED'].includes(res.status) && (
                             <button
                               onClick={() => setCancelReservation(res)}
-                              className="p-2 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--stop)] transition-colors h-8 w-8 flex items-center justify-center border border-slate-800"
+                              className="p-2 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--stop)] transition-colors h-8 w-8 flex items-center justify-center border border-slate-800"
                               title="Decline/Cancel Booking"
                             >
                               <XCircle className="w-4 h-4" />
@@ -832,7 +832,7 @@ export default function Reservations() {
                 </div>
                 <button
                   onClick={() => setShowSlotsPanel(false)}
-                  className="text-xs font-bold text-[var(--text-3)]:text-[var(--text)]"
+                  className="text-xs font-bold text-[var(--text-3)] hover:text-[var(--text)]"
                 >
                   Close
                 </button>
@@ -940,7 +940,7 @@ export default function Reservations() {
                 variant="primary"
                 onClick={() => cancelMutation.mutate({ id: cancelReservation.id, reason: cancelReason })}
                 disabled={cancelMutation.isPending || !cancelReason}
-                className="bg-[var(--stop)] text-[var(--text)]:bg-red-600"
+                className="bg-[var(--stop)] text-[var(--text)] hover:bg-red-600"
               >
                 Confirm Cancellation
               </Button>
@@ -1076,7 +1076,7 @@ export default function Reservations() {
                 variant="primary"
                 onClick={() => noShowMutation.mutate(noShowReservation.id)}
                 disabled={noShowMutation.isPending}
-                className="bg-[var(--stop)] text-[var(--text)]:bg-red-600"
+                className="bg-[var(--stop)] text-[var(--text)] hover:bg-red-600"
               >
                 Confirm Penalty Deduction
               </Button>

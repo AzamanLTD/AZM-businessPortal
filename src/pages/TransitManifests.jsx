@@ -162,7 +162,7 @@ export default function TransitManifests() {
         {selectedTrip && (
           <button
             onClick={() => { setShowIrops(true); loadVehicles(); }}
-            className="bg-tint text-ink font-bold hover:bg-tint/90 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold"
+            className="bg-accent text-accent-text font-bold hover:brightness-110 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold"
             style={{ background: 'var(--f-bad-bg)', color: 'var(--stop)', border: '1px solid var(--stop)' }}
           >
             <AlertTriangle className="w-4 h-4" />
@@ -180,7 +180,7 @@ export default function TransitManifests() {
           <button
             key={trip.id}
             onClick={() => loadManifest(trip.id)}
-            className={`px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all ${selectedTrip === trip.id ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border-[var(--accent)]' : 'text-[var(--text-3)] border-[var(--line)]:bg-[var(--surface-sunk)]'}`}
+            className={`px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all ${selectedTrip === trip.id ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border-[var(--accent)]' : 'text-[var(--text-3)] border-[var(--line)] hover:bg-[var(--surface-sunk)]'}`}
           >
             <MapPin className="w-3.5 h-3.5 inline mr-1.5" />
             {trip.origin} → {trip.destination}
@@ -207,14 +207,14 @@ export default function TransitManifests() {
           <div className="flex gap-2 border-b border-[var(--line)]">
             <button
               onClick={() => setActiveTab('passengers')}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'passengers' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'passengers' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-transparent text-[var(--text-3)] hover:text-[var(--text)]'}`}
             >
               <Users className="w-4 h-4 inline mr-1.5" />
               Passengers
             </button>
             <button
               onClick={() => setActiveTab('cargo')}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'cargo' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
+              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'cargo' ? 'border-[var(--accent)] text-[var(--accent-ink)]' : 'border-transparent text-[var(--text-3)] hover:text-[var(--text)]'}`}
             >
               <Package className="w-4 h-4 inline mr-1.5" />
               Cargo ({cargo.length})
@@ -308,7 +308,7 @@ export default function TransitManifests() {
               </div>
 
               <div className="flex justify-end">
-                <Button onClick={() => setShowCargoModal(true)} className="bg-tint text-ink font-bold hover:bg-tint/90 flex items-center gap-2">
+                <Button onClick={() => setShowCargoModal(true)} className="bg-accent text-accent-text font-bold hover:brightness-110 flex items-center gap-2">
                   <Plus className="w-4 h-4" />
                   Add Cargo Parcel
                 </Button>
@@ -340,7 +340,7 @@ export default function TransitManifests() {
                           {canAdvance && (
                             <button
                               onClick={() => advanceCargoStatus(parcel.id, parcel.status)}
-                              className="p-1.5 rounded-lg:bg-[var(--surface-sunk)] text-[var(--accent-ink)]"
+                              className="p-1.5 rounded-lg hover:bg-[var(--surface-sunk)] text-[var(--accent-ink)]"
                               title="Advance status"
                             >
                               <ArrowRight className="w-4 h-4" />
@@ -427,7 +427,7 @@ export default function TransitManifests() {
             </label>
             <div className="flex gap-2 pt-2">
               <Button variant="ghost" onClick={() => setShowCargoModal(false)} className="flex-1">Cancel</Button>
-              <Button onClick={handleAddCargo} className="bg-tint text-ink font-bold hover:bg-tint/90 flex-1">Add Parcel</Button>
+              <Button onClick={handleAddCargo} className="bg-accent text-accent-text font-bold hover:brightness-110 flex-1">Add Parcel</Button>
             </div>
           </div>
         </Sheet>
@@ -458,7 +458,7 @@ export default function TransitManifests() {
               <Button
                 onClick={handleIropsReassign}
                 disabled={iropsLoading || !iropsVehicle}
-                className="bg-tint text-ink font-bold hover:bg-tint/90 flex-1"
+                className="bg-accent text-accent-text font-bold hover:brightness-110 flex-1"
                 style={{ background: 'var(--stop)', color: 'white' }}
               >
                 {iropsLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}

@@ -352,7 +352,7 @@ export default function HotelFrontDesk() {
                   <Empty icon={Calendar} title="No arrivals remaining" description="All expected guests for today have been checked in or cancelled." />
                 ) : (
                   arrivals.map(guest => (
-                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)]:border-[var(--accent)] transition-all">
+                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)] hover:border-[var(--accent)] transition-all">
                       <div className="flex justify-between items-start mb-2">
                         <div>
                           <p className="font-semibold text-sm text-[var(--text)]">{guest.customer?.username || guest.customerName || 'Guest'}</p>
@@ -370,7 +370,7 @@ export default function HotelFrontDesk() {
                           size="sm"
                           disabled={actionPending}
                           onClick={() => handleCheckIn(guest.id)}
-                          className="px-3 py-1 bg-[var(--accent)] text-[var(--accent-text)]:bg-[var(--accent)] opacity-90:opacity-100 flex items-center gap-1 text-xs"
+                          className="px-3 py-1 bg-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent)] opacity-90 hover:opacity-100 flex items-center gap-1 text-xs"
                         >
                           <LogIn size={12} /> Check In
                         </Button>
@@ -395,7 +395,7 @@ export default function HotelFrontDesk() {
                   <Empty icon={BedDouble} title="No active guests" description="There are currently no guests registered in-house." />
                 ) : (
                   inHouse.map(guest => (
-                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)]:border-[var(--info)] transition-all">
+                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)] hover:border-[var(--info)] transition-all">
                       <div className="flex justify-between items-start mb-2">
                         <div>
                           <p className="font-semibold text-sm text-[var(--text)]">{guest.customer?.username || guest.customerName || 'Guest'}</p>
@@ -412,7 +412,7 @@ export default function HotelFrontDesk() {
                           size="sm"
                           variant="ghost"
                           onClick={() => openMoveRoomModal(guest)}
-                          className="px-2 py-1 text-xs text-[var(--text-3)]:text-[var(--text)] border border-[var(--line)] flex items-center gap-1"
+                          className="px-2 py-1 text-xs text-[var(--text-3)] hover:text-[var(--text)] border border-[var(--line)] flex items-center gap-1"
                         >
                           <Move size={12} /> Move Room
                         </Button>
@@ -437,7 +437,7 @@ export default function HotelFrontDesk() {
                   <Empty icon={Calendar} title="No departures today" description="No departures are scheduled or outstanding for today." />
                 ) : (
                   departures.map(guest => (
-                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)]:border-[var(--hold)] transition-all">
+                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)] hover:border-[var(--hold)] transition-all">
                       <div className="flex justify-between items-start mb-2">
                         <div>
                           <p className="font-semibold text-sm text-[var(--text)]">{guest.customer?.username || guest.customerName || 'Guest'}</p>
@@ -455,7 +455,7 @@ export default function HotelFrontDesk() {
                           size="sm"
                           disabled={actionPending}
                           onClick={() => openCheckoutConfirm(guest)}
-                          className="px-3 py-1 bg-[var(--hold)] text-[var(--text)]:bg-[var(--hold)] opacity-90:opacity-100 flex items-center gap-1 text-xs"
+                          className="px-3 py-1 bg-[var(--hold)] text-[var(--text)] hover:bg-[var(--hold)] opacity-90 hover:opacity-100 flex items-center gap-1 text-xs"
                         >
                           <LogOut size={12} /> Check Out
                         </Button>
@@ -609,7 +609,7 @@ export default function HotelFrontDesk() {
                                           >
                                             <div
                                               style={{ backgroundColor: cellColor }}
-                                              className="h-9 rounded flex items-center justify-center text-[10px] font-bold text-[var(--text)] cursor-pointer:brightness-95 transition-all shadow-sm"
+                                              className="h-9 rounded flex items-center justify-center text-[10px] font-bold text-[var(--text)] cursor-pointer hover:brightness-95 transition-all shadow-sm"
                                             >
                                               {status.slice(0, 3)}
                                             </div>
@@ -626,7 +626,7 @@ export default function HotelFrontDesk() {
                                                 setWalkInOpen(true);
                                               }
                                             }}
-                                            className="h-9 rounded flex items-center justify-center text-[10px] font-bold text-[var(--text)] cursor-pointer:brightness-95 transition-all shadow-sm"
+                                            className="h-9 rounded flex items-center justify-center text-[10px] font-bold text-[var(--text)] cursor-pointer hover:brightness-95 transition-all shadow-sm"
                                             title={status === 'AVAILABLE' ? 'Click to Book for this date' : status}
                                           >
                                             {status.slice(0, 3)}
@@ -874,7 +874,7 @@ export default function HotelFrontDesk() {
             <Button
               onClick={handleCheckOut}
               disabled={actionPending}
-              className="bg-[var(--hold)]:bg-[var(--hold)] text-[var(--text)]"
+              className="bg-[var(--hold)] hover:bg-[var(--hold)] text-[var(--text)]"
             >
               Confirm Checkout
             </Button>

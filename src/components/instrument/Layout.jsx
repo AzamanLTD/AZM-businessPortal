@@ -73,7 +73,7 @@ export function Layout({ renderPage, home = '/', only }) {
   // A page as it lies in a sheet: admin view's honesty about what the server
   // will answer, and a crash in one page that stays in that page.
   const renderSheet = useCallback((sheetLocation) => (
-    <SectionBoundary label="This page">
+    <SectionBoundary label="This page" resetKey={`${sheetLocation.pathname}${sheetLocation.search}`}>
       <AdminContractGate route={sheetLocation.pathname}>
         <AdminContextBanner />
         {renderPage(sheetLocation)}

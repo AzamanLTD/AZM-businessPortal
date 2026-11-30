@@ -42,7 +42,7 @@ export default function NotificationPrefs() {
     mutationFn: (preferences) => businessOS.updateNotificationPrefs(preferences),
     onSuccess: () => {
       toast.go('Notification preferences saved');
-      qc.invalidateQueries(['notification-prefs']);
+      qc.invalidateQueries({ queryKey: ['notification-prefs'] });
     },
     onError: (e) => toast.stop('Failed to save: ' + e.message),
   });

@@ -96,6 +96,12 @@ export class SectionBoundary extends React.Component {
     console.warn(`[SectionBoundary: ${this.props.label}]`, error, info);
   }
 
+  // `resetKey` (a sheet's address, say): when it changes, what failed is
+  // drawn again, so one broken page does not stay broken on the next.
+  componentDidUpdate(prev) {
+    if (this.state.hasError && prev.resetKey !== this.props.resetKey) this.setState({ hasError: false });
+  }
+
   render() {
     if (this.state.hasError) {
       const label = this.props.label || 'This section';

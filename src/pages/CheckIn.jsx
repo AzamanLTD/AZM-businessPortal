@@ -84,8 +84,8 @@ export default function CheckIn() {
         held: false,
       });
       toast.go('Check-in successful!');
-      qc.invalidateQueries(['checkin-stats']);
-      qc.invalidateQueries(['checkin-recent']);
+      qc.invalidateQueries({ queryKey: ['checkin-stats'] });
+      qc.invalidateQueries({ queryKey: ['checkin-recent'] });
       setToken('');
     },
     onError: (e) => toast.stop(e.message),
@@ -109,8 +109,8 @@ export default function CheckIn() {
         held: !!data?.paymentHeld,
       });
       toast.go('Checked in by ID check');
-      qc.invalidateQueries(['checkin-stats']);
-      qc.invalidateQueries(['checkin-recent']);
+      qc.invalidateQueries({ queryKey: ['checkin-stats'] });
+      qc.invalidateQueries({ queryKey: ['checkin-recent'] });
       setIdCheck(null);
       setIdMatched(false);
       setSearchResults(null);
@@ -129,8 +129,8 @@ export default function CheckIn() {
         held: false,
       });
       toast.go('Check-in successful!');
-      qc.invalidateQueries(['checkin-stats']);
-      qc.invalidateQueries(['checkin-recent']);
+      qc.invalidateQueries({ queryKey: ['checkin-stats'] });
+      qc.invalidateQueries({ queryKey: ['checkin-recent'] });
       setSearchResults(null);
       setAzamanId('');
     },
@@ -190,7 +190,7 @@ export default function CheckIn() {
                 onClick={() => setMode('scan')}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all',
-                  mode === 'scan' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)]:text-[var(--text-3)]'
+                  mode === 'scan' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)] hover:text-[var(--text-3)]'
                 )}
               >
                 <QrCode className="w-3.5 h-3.5" /> QR Token
@@ -199,7 +199,7 @@ export default function CheckIn() {
                 onClick={() => setMode('search')}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all',
-                  mode === 'search' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)]:text-[var(--text-3)]'
+                  mode === 'search' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)] hover:text-[var(--text-3)]'
                 )}
               >
                 <Search className="w-3.5 h-3.5" /> AZM-ID

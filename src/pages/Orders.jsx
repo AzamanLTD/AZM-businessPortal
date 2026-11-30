@@ -97,8 +97,8 @@ export default function Orders() {
       // actually transitioned, never the requested count.
       const outcome = describeBulkStatusOutcome(data, variables.ids.length);
       toast.go(outcome.message, outcome.description ? { description: outcome.description } : undefined);
-      qc.invalidateQueries(['orders']);
-      qc.invalidateQueries(['orders-stats']);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['orders-stats'] });
       setSelectedIds([]);
     },
     onError: (err) => toast.stop(err.message || 'Failed to update orders'),

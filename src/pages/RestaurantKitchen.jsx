@@ -33,10 +33,10 @@ const STATION_COLORS = {
   GRILL: 'var(--stop)',
   FRY: 'var(--hold)',
   SAUTE: 'var(--info)',
-  COLD: 'var(--accent)',
-  BAR: 'var(--accent)',
+  COLD: 'var(--accent-ink)',
+  BAR: 'var(--accent-ink)',
   EXPEDITE: 'var(--go)',
-  DESSERT: 'var(--accent)'
+  DESSERT: 'var(--accent-ink)'
 };
 
 const ORDER_STATUS_COLORS = {
@@ -216,8 +216,8 @@ export default function RestaurantKitchen() {
     mutationFn: (orderId) => restaurantApi.bumpKitchenOrder(orderId),
     onSuccess: () => {
       toast.go('Order bumped successfully');
-      queryClient.invalidateQueries(['kitchenOrders']);
-      queryClient.invalidateQueries(['kdsStats']);
+      queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
+      queryClient.invalidateQueries({ queryKey: ['kdsStats'] });
     },
     onError: (err) => {
       toast.stop(`Failed to bump order: ${err.message}`);
@@ -227,8 +227,8 @@ export default function RestaurantKitchen() {
   const itemStatusMutation = useMutation({
     mutationFn: ({ orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status),
     onSuccess: () => {
-      queryClient.invalidateQueries(['kitchenOrders']);
-      queryClient.invalidateQueries(['kdsStats']);
+      queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
+      queryClient.invalidateQueries({ queryKey: ['kdsStats'] });
     },
     onError: (err) => {
       toast.stop(`Failed to update item status: ${err.message}`);
@@ -239,7 +239,7 @@ export default function RestaurantKitchen() {
     mutationFn: ({ orderId, chefId }) => restaurantApi.assignChef(orderId, chefId),
     onSuccess: () => {
       toast.go('Chef assigned');
-      queryClient.invalidateQueries(['kitchenOrders']);
+      queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
     },
     onError: (err) => {
       toast.stop(`Failed to assign chef: ${err.message}`);
@@ -287,14 +287,14 @@ export default function RestaurantKitchen() {
             }
           }
         });
-        queryClient.invalidateQueries(['kitchenOrders']);
-        queryClient.invalidateQueries(['kdsStats']);
+        queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
+        queryClient.invalidateQueries({ queryKey: ['kdsStats'] });
       }
     };
 
     const handleUpdateOrder = () => {
-      queryClient.invalidateQueries(['kitchenOrders']);
-      queryClient.invalidateQueries(['kdsStats']);
+      queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
+      queryClient.invalidateQueries({ queryKey: ['kdsStats'] });
     };
 
     socket.on('kds_new_order', handleNewOrder);
@@ -475,19 +475,19 @@ export default function RestaurantKitchen() {
           <div className="flex border border-[var(--line)] rounded-xl overflow-hidden p-1 bg-[var(--f-bg)]">
             <button
               onClick={() => setActiveTab('active')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'active' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)]:text-[var(--accent-text)]'}`}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'active' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)] hover:text-[var(--text)]'}`}
             >
               Active Kitchen Queue
             </button>
             <button
               onClick={() => setActiveTab('served')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'served' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)]:text-[var(--accent-text)]'}`}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'served' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)] hover:text-[var(--text)]'}`}
             >
               Completed / Served Lane
             </button>
             <button
               onClick={() => setActiveTab('all')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)]:text-[var(--accent-text)]'}`}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--accent)] text-[var(--accent-text)]' : 'text-[var(--text-3)] hover:text-[var(--text)]'}`}
             >
               All Tickets (History)
             </button>
@@ -513,7 +513,7 @@ export default function RestaurantKitchen() {
           <span className="text-xs font-semibold text-[var(--text-3)] mr-2 uppercase tracking-wider">Stations:</span>
           <button
             onClick={() => setSelectedStation('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${selectedStation === 'ALL' ? 'bg-[var(--accent)] text-[var(--accent-text)] border-transparent' : 'border-[var(--line)] text-[var(--text-3)]:text-[var(--accent-text)]'}`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${selectedStation === 'ALL' ? 'bg-[var(--accent)] text-[var(--accent-text)] border-transparent' : 'border-[var(--line)] text-[var(--text-3)] hover:text-[var(--text)]'}`}
           >
             ALL STATIONS
           </button>
@@ -524,13 +524,13 @@ export default function RestaurantKitchen() {
                 <button
                   onClick={() => setSelectedStation(st)}
                   className={`px-3 py-1.5 text-xs font-bold transition-all`}
-                  style={selectedStation === st ? { background: STATION_COLORS[st] || 'var(--accent)', color: 'var(--accent-text)' } : { color: STATION_COLORS[st] || 'var(--text)' }}
+                  style={selectedStation === st ? { background: `color-mix(in oklab, ${STATION_COLORS[st] || 'var(--accent)'} 18%, var(--surface))`, borderColor: STATION_COLORS[st] || 'var(--accent)', color: 'var(--text)' } : { color: STATION_COLORS[st] || 'var(--text)' }}
                 >
                   {st} {hasActiveOrders && '•'}
                 </button>
                 <button
                   onClick={() => handleRemoveStation(st)}
-                  className="px-1.5 py-1.5 text-[10px] text-[var(--text-3)]:text-[var(--stop)]:bg-[var(--line)] border-l border-[var(--line)]"
+                  className="px-1.5 py-1.5 text-[10px] text-[var(--text-3)] hover:text-[var(--stop)]:bg-[var(--line)] border-l border-[var(--line)]"
                   title={`Remove ${st}`}
                 >
                   ✕
@@ -707,7 +707,7 @@ export default function RestaurantKitchen() {
                                   ? 'bg-[var(--go)] text-black border-transparent'
                                   : isItemPreparing
                                   ? 'bg-[var(--hold)] text-black border-transparent'
-                                  : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:border-[var(--accent)]'
+                                  : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)] hover:border-[var(--accent)]'
                               }`}
                               title={`Change Status (Current: ${item.status || 'NEW'})`}
                             >
@@ -724,7 +724,7 @@ export default function RestaurantKitchen() {
                             {/* 86 Toggle */}
                             <button
                               onClick={() => handleToggle86(item.name)}
-                              className="p-1 rounded bg-[var(--f-bg)]:bg-[var(--stop)]:text-black border border-[var(--line)] text-[var(--text-3)] text-[10px]"
+                              className="p-1 rounded bg-[var(--f-bg)] hover:bg-[var(--stop)]:text-black border border-[var(--line)] text-[var(--text-3)] text-[10px]"
                               title="Toggle 86'ed (Out of Stock)"
                             >
                               86

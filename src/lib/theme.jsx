@@ -1,14 +1,14 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
+import { MotionConfig } from 'motion/react';
 import { useAuth } from '@/lib/AuthContext';
+import { businessOS } from '@/lib/api';
 import { getBusinessType } from '@/lib/businessTypes';
 import {
   defaultLook, deriveLook, matchesPreset, normalizeComfort, normalizeLook,
 } from '@/lib/look/looks';
-import {
-  clearStoredLook, readComfort, readStoredLook, writeComfort, writeStoredLook,
-} from '@/lib/look/store';
+import { readComfort, writeComfort } from '@/lib/look/store';
 
 const ThemeCtx = createContext(null);
 
@@ -16,6 +16,9 @@ const DARK_QUERY = '(prefers-color-scheme: dark)';
 const deviceIsDark = () => {
   try { return !!window.matchMedia?.(DARK_QUERY).matches; } catch { return false; }
 };
+
+/** How long a change rests before it is saved: a colour dragged across the picker is one save. */
+const SAVE_AFTER_MS = 700;
 
 /** Puts a derived look on the document: variables, attributes, the dark class. */
 export function applyLook(root, derived, { dark, motion }) {
@@ -25,35 +28,64 @@ export function applyLook(root, derived, { dark, motion }) {
   root.setAttribute('data-motion', motion);
 }
 
-const businessOf = (profile) => ({
-  key: profile?.id || profile?.bizId || null,
-  type: getBusinessType(profile?.category || profile?.businessType || profile?.business_type || 'GENERAL'),
-  // Not sent by the server yet. Read here so the day it is, every device of
-  // the business follows it without a change to this file.
-  served: profile?.businessMeta?.portalLook || null,
+/**
+ * The business's look as the server keeps it (businessMeta.portalLook, sent
+ * with GET /api/business/me to the owner and to staff), or where the business
+ * starts: the colour of its trade.
+ */
+const businessOf = (profile) => {
+  const starting = defaultLook(getBusinessType(profile?.category || profile?.businessType || profile?.business_type || 'GENERAL'));
+  const raw = profile?.businessMeta?.portalLook;
+  const saved = raw && typeof raw === 'object' ? normalizeLook(raw, starting) : null;
+  return { key: profile?.id || profile?.bizId || null, starting, saved };
+};
+
+const signatureOf = (look) => (look ? JSON.stringify(look) : null);
+
+const heldFor = (business) => ({
+  key: business.key,
+  look: business.saved || business.starting,
+  starting: business.starting,
+  saved: business.saved,
+  // What the profile said when this was taken from it: a new answer from the
+  // server is taken again, but a save or a reset made here is not undone by
+  // a profile that has not been fetched again yet.
+  servedSig: signatureOf(business.saved),
+  dirty: false,
 });
 
-const lookFor = ({ key, type, served }) => {
-  const fallback = normalizeLook(served, defaultLook(type));
-  const stored = readStoredLook(key);
-  return { look: stored ? normalizeLook(stored, fallback) : fallback, fallback, own: !!stored };
-};
+const reasonOf = (err) => (err?.status === 404
+  ? 'The server does not keep looks yet.'
+  : err?.body?.message || err?.message || 'The server did not answer.');
 
 /**
  * The portal's look and the person's comfort, applied to the document.
  *
- * Mounted above the router so the sign-in page is dressed too. A business's
- * look follows the business: switching business (an admin looking in) swaps
- * it in the same render.
+ * The look belongs to the business and is kept on the server, so every device
+ * of everyone who works there sees it. A change shows at once and is saved a
+ * moment later; `saving` says whether it was. Light or dark, movement and the
+ * pinned menu are each person's own, kept on their device.
+ *
+ * Mounted above the router so the sign-in page is dressed too.
  */
 export function ThemeProvider({ children }) {
-  const profile = (useAuth() || {}).bizProfile || null;
+  const auth = useAuth() || {};
+  const profile = auth.bizProfile || null;
+  const refreshProfile = auth.refreshProfile;
   const business = useMemo(() => businessOf(profile), [profile]);
 
-  const [held, setHeld] = useState(() => ({ key: business.key, ...lookFor(business) }));
-  // A different business: take its look now, not after an effect, so one
-  // business's colours are never painted around another's pages.
-  if (held.key !== business.key) setHeld({ key: business.key, ...lookFor(business) });
+  const [held, setHeld] = useState(() => heldFor(business));
+  const [saving, setSaving] = useState({ state: 'idle', message: null });
+  // Another business (an admin switching), or the server's look changed
+  // (another device saved one): take it now, unless this screen holds a
+  // change of its own that is not saved yet.
+  const servedSignature = signatureOf(business.saved);
+  if (held.key !== business.key) {
+    setHeld(heldFor(business));
+    setSaving({ state: 'idle', message: null });
+  } else if (servedSignature !== held.servedSig && !held.dirty) {
+    setHeld(heldFor(business));
+  }
 
   const [trying, setTrying] = useState(null);
   const [comfort, setComfortState] = useState(readComfort);
@@ -76,30 +108,85 @@ export function ThemeProvider({ children }) {
     applyLook(document.documentElement, derived, { dark, motion: comfort.motion });
   }, [derived, dark, comfort.motion]);
 
+  // ── Saving ──
+  const timer = useRef(0);
+  const attempt = useRef(0);
+  const keyRef = useRef(held.key);
+  keyRef.current = held.key;
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const save = useCallback(async (look) => {
+    const mine = ++attempt.current;
+    const forKey = keyRef.current;
+    setSaving({ state: 'saving', message: null });
+    try {
+      const answer = await businessOS.savePortalLook(look);
+      if (mine !== attempt.current || forKey !== keyRef.current) return;
+      const kept = normalizeLook(answer?.look || look, look);
+      setHeld((h) => (h.key === forKey ? { ...h, saved: kept, dirty: JSON.stringify(h.look) !== JSON.stringify(kept) } : h));
+      setSaving({ state: 'saved', message: null });
+      refreshProfile?.();
+    } catch (err) {
+      if (mine !== attempt.current || forKey !== keyRef.current) return;
+      setSaving({ state: 'failed', message: reasonOf(err) });
+    }
+  }, [refreshProfile]);
+
+  // What is held right now, read synchronously so quick changes compose.
+  const heldRef = useRef(held);
+  heldRef.current = held;
+
   const setLook = useCallback((patch) => {
     setTrying(null);
-    setHeld((h) => {
-      // A look keeps a preset's name only while it is exactly that preset:
-      // changing one thing by hand makes it the business's own.
-      const next = normalizeLook({ ...h.look, ...patch }, h.fallback);
-      const look = matchesPreset(next) ? next : { ...next, preset: null };
-      writeStoredLook(h.key, look);
-      return { ...h, look, own: true };
-    });
+    const h = heldRef.current;
+    // A look keeps a preset's name only while it is exactly that preset:
+    // changing one thing by hand makes it the business's own.
+    const merged = normalizeLook({ ...h.look, ...patch }, h.starting);
+    const next = matchesPreset(merged) ? merged : { ...merged, preset: null };
+    heldRef.current = { ...h, look: next, dirty: true };
+    setHeld((current) => (current.key === h.key ? { ...current, look: next, dirty: true } : current));
+    setSaving({ state: 'pending', message: null });
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => save(next), SAVE_AFTER_MS);
+  }, [save]);
+
+  /** Save again what is on the screen (after a failure). */
+  const retrySave = useCallback(() => {
+    window.clearTimeout(timer.current);
+    save(held.look);
+  }, [save, held.look]);
+
+  /** Put back the look the server has, dropping a change that was not saved. */
+  const revertLook = useCallback(() => {
+    window.clearTimeout(timer.current);
+    attempt.current += 1;
+    setHeld((h) => ({ ...h, look: h.saved || h.starting, dirty: false }));
+    setSaving({ state: 'idle', message: null });
   }, []);
 
-  const resetLook = useCallback(() => {
+  /** Go back to where the business started: the server forgets its look. */
+  const resetLook = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    const mine = ++attempt.current;
+    const forKey = keyRef.current;
     setTrying(null);
-    setHeld((h) => {
-      clearStoredLook(h.key);
-      return { ...h, look: h.fallback, own: false };
-    });
-  }, []);
+    setSaving({ state: 'saving', message: null });
+    try {
+      await businessOS.clearPortalLook();
+      if (mine !== attempt.current || forKey !== keyRef.current) return;
+      setHeld((h) => ({ ...h, look: h.starting, saved: null, dirty: false }));
+      setSaving({ state: 'saved', message: null });
+      refreshProfile?.();
+    } catch (err) {
+      if (mine !== attempt.current || forKey !== keyRef.current) return;
+      setSaving({ state: 'failed', message: reasonOf(err) });
+    }
+  }, [refreshProfile]);
 
   /** Show a look without keeping it (a preset under the mouse). `null` puts the kept one back. */
   const tryLook = useCallback((look) => {
-    setTrying(look ? normalizeLook(look, held.fallback) : null);
-  }, [held.fallback]);
+    setTrying(look ? normalizeLook(look, held.starting) : null);
+  }, [held.starting]);
 
   const setComfort = useCallback((patch) => {
     setComfortState((c) => {
@@ -117,24 +204,34 @@ export function ThemeProvider({ children }) {
     toggle,
     setVertical,
     look: held.look,
-    isOwnLook: held.own,
+    // The business has a look of its own (saved, or being changed here).
+    isOwnLook: !!held.saved || held.dirty,
+    unsaved: held.dirty,
+    saving,
     setLook,
+    retrySave,
+    revertLook,
     resetLook,
     tryLook,
     report: derived.report,
     comfort,
     setComfort,
-  }), [dark, toggle, setVertical, held.look, held.own, setLook, resetLook, tryLook, derived.report, comfort, setComfort]);
+  }), [dark, toggle, setVertical, held.look, held.saved, held.dirty, saving, setLook, retrySave, revertLook, resetLook, tryLook, derived.report, comfort, setComfort]);
 
-  return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>;
+  return (
+    <ThemeCtx.Provider value={value}>
+      <MotionConfig reducedMotion={comfort.motion === 'calm' ? 'always' : 'user'}>{children}</MotionConfig>
+    </ThemeCtx.Provider>
+  );
 }
 
 // A component drawn without the provider (a test, a harness) still gets a
 // working answer: the document's own class, and switches that do nothing.
 const noop = () => {};
 const BARE = {
-  toggle: noop, setVertical: noop, setLook: noop, resetLook: noop, tryLook: noop, setComfort: noop,
-  look: defaultLook(), isOwnLook: false, report: deriveLook(defaultLook(), false).report,
+  toggle: noop, setVertical: noop, setLook: noop, resetLook: noop, retrySave: noop, revertLook: noop,
+  tryLook: noop, setComfort: noop, look: defaultLook(), isOwnLook: false, unsaved: false,
+  saving: { state: 'idle', message: null }, report: deriveLook(defaultLook(), false).report,
   comfort: normalizeComfort(null),
 };
 

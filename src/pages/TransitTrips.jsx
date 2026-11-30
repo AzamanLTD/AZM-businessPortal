@@ -103,19 +103,19 @@ export default function TransitTrips() {
 
   const createMut = useMutation({
     mutationFn: (d) => transitApi.create(d),
-    onSuccess: () => { toast.go('Trip created'); qc.invalidateQueries(['transit-trips']); closeModal(); },
+    onSuccess: () => { toast.go('Trip created'); qc.invalidateQueries({ queryKey: ['transit-trips'] }); closeModal(); },
     onError: (e) => setFormError(e.message),
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, data }) => transitApi.update(id, data),
-    onSuccess: () => { toast.go('Trip updated'); qc.invalidateQueries(['transit-trips']); closeModal(); },
+    onSuccess: () => { toast.go('Trip updated'); qc.invalidateQueries({ queryKey: ['transit-trips'] }); closeModal(); },
     onError: (e) => setFormError(e.message),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id) => transitApi.remove(id),
-    onSuccess: () => { toast.go('Trip deleted'); qc.invalidateQueries(['transit-trips']); },
+    onSuccess: () => { toast.go('Trip deleted'); qc.invalidateQueries({ queryKey: ['transit-trips'] }); },
     onError: (e) => toast.stop(e.message),
   });
 
@@ -205,7 +205,7 @@ export default function TransitTrips() {
       await transitOpsApi.generateTrips(payload);
       toast.go('Trips generated successfully');
       setGenerateTripsOpen(false);
-      qc.invalidateQueries(['transit-trips']);
+      qc.invalidateQueries({ queryKey: ['transit-trips'] });
     } catch (err) {
       toast.stop('Failed to generate trips');
     }
@@ -232,7 +232,7 @@ export default function TransitTrips() {
       toast.go('Trip cancelled and refunds processed');
       setCancelPreviewOpen(false);
       setSelectedTripToCancel(null);
-      qc.invalidateQueries(['transit-trips']);
+      qc.invalidateQueries({ queryKey: ['transit-trips'] });
     } catch (err) {
       toast.stop('Failed to complete trip cancellation');
     }
@@ -260,7 +260,7 @@ export default function TransitTrips() {
       });
       toast.go('Trip marked as DELAYED with updated ETA');
       setDelayModalOpen(false);
-      qc.invalidateQueries(['transit-trips']);
+      qc.invalidateQueries({ queryKey: ['transit-trips'] });
     } catch (err) {
       toast.stop('Failed to update trip delay info');
     }
@@ -350,7 +350,7 @@ export default function TransitTrips() {
         <div className="flex items-center gap-1.5">
           <button
             onClick={(e) => { e.stopPropagation(); setSeatEditorFor(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--info)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--info)] transition-colors"
             title="Edit seat map"
           >
             <Grid3x3 className="w-3.5 h-3.5" />
@@ -358,7 +358,7 @@ export default function TransitTrips() {
           
           <button
             onClick={(e) => { e.stopPropagation(); openDelayModal(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--hold)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--hold)] transition-colors"
             title="Mark Delay / ETA"
           >
             <Clock className="w-3.5 h-3.5" />
@@ -366,7 +366,7 @@ export default function TransitTrips() {
 
           <button
             onClick={(e) => { e.stopPropagation(); openEdit(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--accent-ink)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--accent-ink)] transition-colors"
             title="Edit trip"
           >
             <Pencil className="w-3.5 h-3.5" />
@@ -374,7 +374,7 @@ export default function TransitTrips() {
 
           <button
             onClick={(e) => { e.stopPropagation(); handleRequestCancel(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
             title="Cancel Trip & Refunds"
           >
             <XCircle className="w-3.5 h-3.5" />
@@ -385,7 +385,7 @@ export default function TransitTrips() {
               e.stopPropagation();
               if (confirm(`Delete trip "${r.routeName}"? This cannot be undone.`)) deleteMut.mutate(r.id);
             }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--stop)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--stop)] transition-colors"
             title="Delete trip"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -440,7 +440,7 @@ export default function TransitTrips() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {templates.map(t => (
                 <div key={t.id} className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] relative group">
-                  <button onClick={() => handleDeleteTemplate(t.id)} className="absolute top-3.5 right-3.5 p-1 rounded:bg-[var(--f-bad-bg)] text-[var(--text-3)]:text-[var(--stop)] transition-colors">
+                  <button onClick={() => handleDeleteTemplate(t.id)} className="absolute top-3.5 right-3.5 p-1 rounded hover:bg-[var(--f-bad-bg)] text-[var(--text-3)] hover:text-[var(--stop)] transition-colors">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                   <p className="font-bold text-xs text-[var(--text)]">{t.name}</p>
@@ -648,7 +648,7 @@ export default function TransitTrips() {
 
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" onClick={() => { setCancelPreviewOpen(false); setSelectedTripToCancel(null); }}>Keep Trip Active</Button>
-            <Button variant="danger" className="bg-[var(--stop)] text-[var(--text)]:bg-red-700" onClick={confirmTripCancellation}>Confirm Cancellation</Button>
+            <Button variant="danger" className="bg-[var(--stop)] text-[var(--text)] hover:bg-red-700" onClick={confirmTripCancellation}>Confirm Cancellation</Button>
           </div>
         </div>
       </Dialog>
@@ -739,8 +739,8 @@ function SeatMapEditor({ trip, onClose }) {
       const cols = Math.max(...seats.map(s => s.col || 1), 1);
       await transitApi.updateSeatMap(trip.id, { layout: seats, rows, cols, tierFares });
       toast.go('Seat map saved');
-      qc.invalidateQueries(['transit-trips']);
-      qc.invalidateQueries(['seat-map', trip.id]);
+      qc.invalidateQueries({ queryKey: ['transit-trips'] });
+      qc.invalidateQueries({ queryKey: ['seat-map', trip.id] });
       onClose();
     } catch (e) {
       toast.stop(e.message);

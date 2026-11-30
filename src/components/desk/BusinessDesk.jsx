@@ -5,6 +5,7 @@
  */
 import { useCallback, useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
+import { LayoutGrid } from 'lucide-react';
 
 import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { resolveNav } from '@/lib/nav';
@@ -30,7 +31,15 @@ export function adminRefusal(to) {
 export function BusinessDesk({
   navProps, brandName = 'Azaman', brandShort = 'AZ', user, onLogout, scope, home, only, renderPage,
 }) {
-  const nav = useMemo(() => resolveNav(navProps), [navProps]);
+  // With only some pages open to this desk (an admin before choosing a
+  // business), the menu lists exactly those.
+  const nav = useMemo(() => {
+    if (!only) return resolveNav(navProps);
+    return [{
+      id: 'today', label: 'Marketplace', icon: LayoutGrid,
+      groups: [{ label: 'Marketplace', items: only.map((to) => ({ to, label: 'Marketplace overview', icon: LayoutGrid })) }],
+    }];
+  }, [navProps, only]);
 
   // An admin looking in sees every page the business has; the ones the server
   // would refuse stay in the menu, switched off, with the reason.

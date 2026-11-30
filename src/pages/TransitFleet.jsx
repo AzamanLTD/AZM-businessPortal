@@ -263,7 +263,7 @@ export default function TransitFleet() {
                       <span className="font-semibold text-[var(--text)]">{m.vehicle?.licensePlate || 'Unknown Vehicle'}</span>
                       <span className="text-[var(--text-3)]">— {m.description}</span>
                     </div>
-                    <Button size="sm" variant="outline" className="h-7 text-xs border-[var(--stop)] text-[var(--stop)]:bg-[var(--stop)]/10" onClick={() => handleUpdateMaintStatus(m.id, 'COMPLETED')}>
+                    <Button size="sm" variant="outline" className="h-7 text-xs border-[var(--stop)] text-[var(--stop)] hover:bg-[var(--stop)]/10" onClick={() => handleUpdateMaintStatus(m.id, 'COMPLETED')}>
                       Resolve
                     </Button>
                   </div>
@@ -551,7 +551,7 @@ export default function TransitFleet() {
             {/* Grid rows */}
             <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${seatCols}, minmax(0, 1fr))` }}>
               {seatGrid.map((seat, index) => {
-                let cellColorClass = 'border-[var(--line)]:border-[var(--accent)] text-[var(--text)]';
+                let cellColorClass = 'border-[var(--line)] hover:border-[var(--accent)] text-[var(--text)]';
                 let cellBg = 'bg-[var(--surface-sunk)]';
                 
                 if (seat.type === 'WINDOW') {

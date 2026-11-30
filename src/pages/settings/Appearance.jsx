@@ -13,11 +13,13 @@
  * A colour is never accepted blind: what is written on it is chosen for
  * contrast (src/lib/look/color.js), and this page shows the result.
  *
- * The look is kept on this device for now. The server has nowhere to hold a
- * business's look yet, and this page says so instead of implying it travels.
+ * The look is kept on the server, for the business (businessMeta.portalLook),
+ * so every device of everyone who works there sees it. A change shows at once
+ * and is saved a moment later; the page says whether it was, and never says
+ * "saved" until the server has answered.
  */
-import { useState } from 'react';
-import { Check, Info, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, CloudOff, Info, LoaderCircle, RotateCcw, Undo2 } from 'lucide-react';
 
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
@@ -83,9 +85,11 @@ export default function Appearance() {
   const { bizProfile, isAdminView } = useAuth() || {};
   const { isOwner, hasPermission } = usePermission();
   const {
-    theme, look, setLook, resetLook, tryLook, isOwnLook, report, comfort, setComfort,
+    theme, look, setLook, resetLook, retrySave, revertLook, tryLook, isOwnLook, unsaved, saving, report, comfort, setComfort,
   } = useTheme();
   const dark = theme === 'dark';
+  // A look being tried under the mouse is put away when the page goes.
+  useEffect(() => () => tryLook(null), [tryLook]);
 
   // The business's look is the owner's to set, or staff's who may manage settings.
   const maySet = !isAdminView && (isOwner || hasPermission('settings.manage'));
@@ -205,17 +209,49 @@ export default function Appearance() {
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          <Button variant="ghost" icon={RotateCcw} disabled={!isOwnLook} onClick={resetLook} data-testid="look-reset">
+          <Button variant="ghost" icon={RotateCcw} disabled={!isOwnLook || saving.state === 'saving'} onClick={resetLook} data-testid="look-reset">
             Back to the starting look
           </Button>
         </div>
       </fieldset>
 
-      <div className="az-look__note" role="note" data-testid="look-where">
-        <Info size={15} style={{ flex: 'none', marginTop: 2 }} />
-        <span>
-          The look is kept on this device, for {business}. Another device signs in with the starting look until it is chosen there too.
-        </span>
+      {/* Whether the look is saved: said only from what the server answered. */}
+      <div className="az-look__note" role="status" aria-live="polite" data-testid="look-where" data-state={saving.state}>
+        {saving.state === 'failed' ? (
+          <>
+            <CloudOff size={15} style={{ flex: 'none', marginTop: 2, color: 'var(--stop)' }} />
+            <span style={{ flex: 1 }}>
+              <strong style={{ color: 'var(--text)' }}>Not saved.</strong> {saving.message} {unsaved
+                ? 'The change shows on this screen only, until it is saved or put back.'
+                : 'Nothing was changed.'}
+            </span>
+            {unsaved && (
+              <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <Button size="sm" icon={RotateCcw} onClick={retrySave} data-testid="look-retry">Try again</Button>
+                <Button size="sm" variant="ghost" icon={Undo2} onClick={revertLook} data-testid="look-revert">Put back the saved look</Button>
+              </span>
+            )}
+          </>
+        ) : saving.state === 'saving' || saving.state === 'pending' ? (
+          <>
+            <LoaderCircle size={15} className="animate-spin" style={{ flex: 'none', marginTop: 2 }} />
+            <span>Saving for everyone at {business}…</span>
+          </>
+        ) : saving.state === 'saved' ? (
+          <>
+            <Check size={15} style={{ flex: 'none', marginTop: 2, color: 'var(--go)' }} />
+            <span>Saved. Everyone at {business} sees this look, on every device.</span>
+          </>
+        ) : (
+          <>
+            <Info size={15} style={{ flex: 'none', marginTop: 2 }} />
+            <span>
+              {isOwnLook
+                ? `This is ${business}'s look: everyone who works there sees it, on every device.`
+                : `${business} is in its starting look. A look chosen here is saved for everyone who works there.`}
+            </span>
+          </>
+        )}
       </div>
 
       <section className="az-look__part" aria-label="Your comfort" style={{ borderTop: '1px solid var(--line)', paddingTop: 20 }}>

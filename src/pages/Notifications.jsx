@@ -189,7 +189,7 @@ export default function Notifications() {
                 'px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border',
                 active
                   ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border-[var(--accent)]'
-                  : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:text-[var(--text)]'
+                  : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)] hover:text-[var(--text)]'
               )}
             >
               {chip.label}
@@ -246,7 +246,7 @@ export default function Notifications() {
                       key={n.id}
                       onClick={() => handleNotificationClick(n)}
                       className={cn(
-                        'flex items-start gap-4 p-5:bg-[var(--surface-sunk)] cursor-pointer transition-all relative',
+                        'flex items-start gap-4 p-5 hover:bg-[var(--surface-sunk)] cursor-pointer transition-all relative',
                         !n.isRead && 'bg-[var(--surface-sunk)]/30'
                       )}
                     >
@@ -289,7 +289,7 @@ export default function Notifications() {
                               e.stopPropagation();
                               markOne.mutate(n.id);
                             }}
-                            className="p-1.5 rounded-lg border border-[var(--line)] text-[var(--text-3)]:text-[var(--accent-ink)]:border-[var(--accent)] transition-all bg-[var(--surface)]"
+                            className="p-1.5 rounded-lg border border-[var(--line)] text-[var(--text-3)] hover:text-[var(--accent-ink)]:border-[var(--accent)] transition-all bg-[var(--surface)]"
                             title="Mark as read"
                           >
                             <Check className="w-4 h-4" />

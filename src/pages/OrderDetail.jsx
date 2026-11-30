@@ -100,8 +100,8 @@ export default function OrderDetail() {
     onSuccess: () => {
       toast.go('Delivery notes saved and order marked as delivered');
       setIsEditingNotes(false);
-      qc.invalidateQueries(['order', id]);
-      qc.invalidateQueries(['orders']);
+      qc.invalidateQueries({ queryKey: ['order', id] });
+      qc.invalidateQueries({ queryKey: ['orders'] });
     },
     onError: (err) => {
       toast.stop(err.message || 'Failed to update delivery status');
@@ -113,8 +113,8 @@ export default function OrderDetail() {
     mutationFn: (reason) => bookingOpsApi.refundOrder(id, reason),
     onSuccess: () => {
       toast.go('Refund initiated successfully');
-      qc.invalidateQueries(['order', id]);
-      qc.invalidateQueries(['orders']);
+      qc.invalidateQueries({ queryKey: ['order', id] });
+      qc.invalidateQueries({ queryKey: ['orders'] });
       setRefundModal(false);
       setRefundReason('');
     },
@@ -193,7 +193,7 @@ export default function OrderDetail() {
     <div className="p-6 max-w-5xl mx-auto space-y-6 ">
       {/* Back Header */}
       <div className="flex items-center justify-between">
-        <Link to="/orders" className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-3)]:text-[var(--text)] transition-colors">
+        <Link to="/orders" className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--text-3)] hover:text-[var(--text)] transition-colors">
           <ArrowLeft className="w-4 h-4" />
           Back to Orders
         </Link>
@@ -339,7 +339,7 @@ export default function OrderDetail() {
                   ) : !isEditingNotes ? (
                     <button
                       onClick={() => setIsEditingNotes(true)}
-                      className="text-xs text-[var(--accent-ink)]:underline flex items-center gap-1"
+                      className="text-xs text-[var(--accent-ink)] hover:underline flex items-center gap-1"
                     >
                       <Edit3 className="w-3 h-3" /> Edit
                     </button>
@@ -347,14 +347,14 @@ export default function OrderDetail() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => setIsEditingNotes(false)}
-                        className="text-xs text-[var(--text-3)]:underline"
+                        className="text-xs text-[var(--text-3)] hover:underline"
                       >
                         Cancel
                       </button>
                       <button
                         onClick={() => markDeliveredMutation.mutate(deliveryNotes)}
                         disabled={markDeliveredMutation.isPending}
-                        className="text-xs text-[var(--accent-ink)]:underline font-bold disabled:opacity-50"
+                        className="text-xs text-[var(--accent-ink)] hover:underline font-bold disabled:opacity-50"
                       >
                         Save & Mark Delivered
                       </button>
@@ -418,7 +418,7 @@ export default function OrderDetail() {
               {['PAID', 'DELIVERED', 'HELD', 'DISPUTED'].includes(currentStatus) && hasPermission('orders.refund') && (
                 <Button 
                   variant="danger" 
-                  className="w-full justify-center bg-transparent text-[var(--stop)] border-[var(--stop)]:bg-[var(--stop)]/10"
+                  className="w-full justify-center bg-transparent text-[var(--stop)] border-[var(--stop)] hover:bg-[var(--stop)]/10"
                   onClick={() => setRefundModal(true)}
                 >
                   <CornerUpLeft className="w-4 h-4" />

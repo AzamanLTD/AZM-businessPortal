@@ -72,7 +72,7 @@ export default function BusinessGroups() {
           Business Groups let you manage multiple brands side-by-side with consolidated revenue, headcount, and performance data.
           This view becomes available once you have more than one business registered under your account.
         </p>
-        <div className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-[var(--text)]" style={{ background: 'var(--accent)' }}>
+        <div className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-[var(--accent-text)]" style={{ background: 'var(--accent)' }}>
           <Plus className="w-4 h-4" /> Register another business to get started
         </div>
       </div>
@@ -92,7 +92,7 @@ export default function BusinessGroups() {
         </p>
         <button
           onClick={() => refetch()}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-[var(--text)] transition-opacity:opacity-90"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-[var(--text)] transition-opacity hover:opacity-90"
           style={{ background: 'var(--accent)' }}
         >
           <RefreshCw className="w-4 h-4" /> Retry

@@ -156,7 +156,7 @@ export default function TransitCargo() {
                 </div>
                 {item.description && <p className="text-xs text-[var(--text-3)] truncate">{item.description}</p>}
                 {item.proofOfDeliveryUrl && (
-                  <a href={item.proofOfDeliveryUrl} target="_blank" rel="noopener" className="flex items-center gap-1 text-xs text-[var(--info)]:underline">
+                  <a href={item.proofOfDeliveryUrl} target="_blank" rel="noopener" className="flex items-center gap-1 text-xs text-[var(--info)] hover:underline">
                     <Link className="w-3 h-3" /> Proof of delivery
                   </a>
                 )}

@@ -157,6 +157,7 @@ export function deriveLook(look, dark) {
   );
 
   const tone = (l, c) => oklchToHex({ l, c: grey ? 0 : Math.min(brand.c, c), h: brand.h });
+  const soft = dark ? tone(0.27, 0.06) : tone(0.955, 0.04);
   const beside = (turn) => (grey
     ? oklchToHex({ l: Math.min(0.9, Math.max(0.2, shown.l + turn / 200)), c: 0, h: 0 })
     : oklchToHex({ l: dark ? Math.min(0.78, Math.max(0.6, shown.l)) : Math.min(0.7, Math.max(0.5, shown.l)), c: shown.c * 0.9, h: shown.h + turn }));
@@ -166,9 +167,10 @@ export function deriveLook(look, dark) {
       '--accent': fill,
       '--accent-text': on.text,
       // The colour as text or an icon on a surface: readable, same hue.
-      '--accent-ink': withContrast(fill, worst, 4.5),
+      // Readable on the surfaces and on its own tint (a selected row).
+      '--accent-ink': withContrast(withContrast(fill, worst, 4.5), soft, 4.5),
       '--accent-on-rail': withContrast(fill, railGround, 3.2),
-      '--accent-soft': dark ? tone(0.27, 0.06) : tone(0.955, 0.04),
+      '--accent-soft': soft,
       '--accent-edge': dark ? tone(0.42, 0.09) : tone(0.86, 0.08),
       '--accent-2': beside(42),
       '--accent-3': beside(-34),

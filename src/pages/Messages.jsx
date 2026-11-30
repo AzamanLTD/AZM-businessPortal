@@ -76,8 +76,8 @@ export default function Messages() {
     }),
     onSuccess: () => {
       setInputText('');
-      qc.invalidateQueries(['chat-thread', selectedUser?.id, businessId]);
-      qc.invalidateQueries(['business-inbox', businessId]);
+      qc.invalidateQueries({ queryKey: ['chat-thread', selectedUser?.id, businessId] });
+      qc.invalidateQueries({ queryKey: ['business-inbox', businessId] });
     },
     onError: (e) => toast.stop(e.message || 'Failed to send message'),
   });
@@ -106,9 +106,9 @@ export default function Messages() {
     if (!socket) return;
 
     const handleNewMessage = () => {
-      qc.invalidateQueries(['business-inbox', businessId]);
+      qc.invalidateQueries({ queryKey: ['business-inbox', businessId] });
       if (selectedUser?.id) {
-        qc.invalidateQueries(['chat-thread', selectedUser.id, businessId]);
+        qc.invalidateQueries({ queryKey: ['chat-thread', selectedUser.id, businessId] });
       }
     };
 
@@ -161,7 +161,7 @@ export default function Messages() {
         <h2 className="text-lg font-semibold text-ink">Could not load messages</h2>
         <button 
           onClick={() => refetchInbox()} 
-          className="flex items-center gap-2 px-4 py-2 bg-tint text-[var(--text)] rounded-md font-semibold:brightness-110 transition-all"
+          className="flex items-center gap-2 px-4 py-2 bg-accent text-accent-text rounded-md font-semibold hover:brightness-110 transition-all"
         >
           <RefreshCw className="w-4 h-4" /> Retry
         </button>
@@ -175,7 +175,7 @@ export default function Messages() {
       <Card className="w-72 flex flex-col h-full border border-line p-4 bg-[var(--surface)]/40">
         <div className="flex items-center justify-between mb-4 flex-shrink-0">
           <h2 className="text-lg font-bold text-ink">Messages</h2>
-          <button className="p-1.5 rounded-md bg-[var(--surface-sunk)] text-tint:brightness-95 transition-all" title="New Message">
+          <button className="p-1.5 rounded-md bg-[var(--surface-sunk)] text-tint hover:brightness-95 transition-all" title="New Message">
             <Plus className="w-4.5 h-4.5" />
           </button>
         </div>
@@ -212,7 +212,7 @@ export default function Messages() {
                   className={`w-full flex items-center gap-3 p-3 rounded-md border transition-all text-left group relative ${
                     isSelected 
                       ? 'bg-[var(--surface-sunk)] border-tint text-ink' 
-                      : 'border-line/50:bg-[var(--surface-sunk)] text-[var(--text-2)]:text-ink'
+                      : 'border-line/50 hover:bg-[var(--surface-sunk)] text-[var(--text-2)] hover:text-ink'
                   }`}
                 >
                   <div className="w-10 h-10 rounded-full bg-[var(--surface-sunk)] text-tint border border-tint/15 flex items-center justify-center font-bold text-sm flex-shrink-0">
@@ -226,7 +226,7 @@ export default function Messages() {
                     <p className="text-xs text-[var(--text-2)] truncate mt-0.5">{conv.lastMessage || 'No message content'}</p>
                   </div>
                   {conv.unreadCount > 0 && (
-                    <span className="absolute right-3 bottom-3 w-5 h-5 rounded-full bg-tint text-[var(--text)] font-bold text-[10px] flex items-center justify-center shadow-sm">
+                    <span className="absolute right-3 bottom-3 w-5 h-5 rounded-full bg-accent text-accent-text font-bold text-[10px] flex items-center justify-center shadow-sm">
                       {conv.unreadCount}
                     </span>
                   )}
@@ -257,7 +257,7 @@ export default function Messages() {
               {/* Settings cog for Quick Replies */}
               <button 
                 onClick={() => setShowSettings(!showSettings)} 
-                className="p-1.5 rounded-md text-[var(--text-2)]:bg-[var(--surface-sunk)]:text-ink transition-colors"
+                className="p-1.5 rounded-md text-[var(--text-2)] hover:bg-[var(--surface-sunk)]:text-ink transition-colors"
                 title="Quick reply templates"
               >
                 <SettingsIcon className="w-4.5 h-4.5" />
@@ -293,7 +293,7 @@ export default function Messages() {
                     >
                       <div className={`max-w-[70%] p-3 rounded-lg text-sm relative group ${
                         isSentByMe 
-                          ? 'bg-tint text-[var(--text)] rounded-br-none shadow-sm' 
+                          ? 'bg-accent text-accent-text rounded-br-none shadow-sm' 
                           : 'bg-[var(--surface)] border border-line text-ink rounded-bl-none'
                       }`}>
                         <p className="leading-relaxed">{msg.text}</p>
@@ -319,7 +319,7 @@ export default function Messages() {
                 >
                   <div className="flex items-center justify-between border-b border-line pb-2 mb-3">
                     <h4 className="font-bold text-sm text-ink">Manage Templates</h4>
-                    <button onClick={() => setShowSettings(false)} className="text-[var(--text-2)]:text-ink">
+                    <button onClick={() => setShowSettings(false)} className="text-[var(--text-2)] hover:text-ink">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -327,7 +327,7 @@ export default function Messages() {
                     {quickReplies.map((reply, idx) => (
                       <div key={idx} className="flex items-center justify-between p-2 rounded bg-[var(--surface-sunk)] border border-line/40 text-sm">
                         <span className="truncate flex-1 text-[var(--text-2)]">{reply}</span>
-                        <button onClick={() => removeTemplate(idx)} className="text-[var(--stop)]:text-red-600 text-xs font-semibold ml-2">Delete</button>
+                        <button onClick={() => removeTemplate(idx)} className="text-[var(--stop)] hover:text-red-600 text-xs font-semibold ml-2">Delete</button>
                       </div>
                     ))}
                   </div>
@@ -338,7 +338,7 @@ export default function Messages() {
                       placeholder="Add custom template..."
                       className="flex-1 text-xs bg-[var(--surface-sunk)] border border-line rounded px-2 py-1.5 outline-none text-ink focus:border-tint"
                     />
-                    <button onClick={addTemplate} className="px-3 py-1.5 bg-tint text-[var(--text)] text-xs font-semibold rounded:brightness-110 transition-all">Add</button>
+                    <button onClick={addTemplate} className="px-3 py-1.5 bg-accent text-accent-text text-xs font-semibold rounded hover:brightness-110 transition-all">Add</button>
                   </div>
                 </m.div>
               )}
@@ -350,7 +350,7 @@ export default function Messages() {
               <div className="flex justify-between items-center">
                 <button 
                   onClick={() => setShowTemplates(!showTemplates)}
-                  className="text-xs text-tint font-semibold:underline flex items-center gap-1 bg-[var(--surface-sunk)] px-2 py-1 rounded"
+                  className="text-xs text-tint font-semibold hover:underline flex items-center gap-1 bg-[var(--surface-sunk)] px-2 py-1 rounded"
                 >
                   ⚡ Quick Reply
                 </button>
@@ -369,7 +369,7 @@ export default function Messages() {
                             setInputText(reply);
                             setShowTemplates(false);
                           }}
-                          className="w-full text-left text-xs p-2:bg-[var(--surface-sunk)] rounded text-[var(--text-2)]:text-ink transition-colors truncate"
+                          className="w-full text-left text-xs p-2 hover:bg-[var(--surface-sunk)] rounded text-[var(--text-2)] hover:text-ink transition-colors truncate"
                         >
                           {reply}
                         </button>
@@ -390,7 +390,7 @@ export default function Messages() {
                 <button 
                   onClick={handleSend}
                   disabled={sendMessageMutation.isLoading || !inputText.trim()}
-                  className="px-4 py-2 bg-tint text-[var(--text)] rounded-md font-semibold:brightness-110 transition-all disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center"
+                  className="px-4 py-2 bg-accent text-accent-text rounded-md font-semibold hover:brightness-110 transition-all disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center"
                 >
                   <Send className="w-4 h-4" />
                 </button>

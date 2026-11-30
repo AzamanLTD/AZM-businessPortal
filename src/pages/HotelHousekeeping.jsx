@@ -14,6 +14,7 @@ import {
   Switch
 } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
+import { usePaneActive } from '@/lib/paneActive';
 import { request } from '@/lib/apiCore';
 import {
   Sparkles,
@@ -214,12 +215,15 @@ export default function HotelHousekeeping() {
     }
   }, [selectedTask, toast]);
 
-  // Initial and Polling Loads
+  // Initial and Polling Loads. Folded on the desk, the page stops asking;
+  // opened again, it asks at once.
+  const inUse = usePaneActive();
   useEffect(() => {
+    if (!inUse) return undefined;
     loadData();
     const interval = setInterval(loadData, 30000);
     return () => clearInterval(interval);
-  }, [loadData]);
+  }, [loadData, inUse]);
 
   // Housekeeper filter dropdown list
   const housekeepers = employees.filter(
@@ -581,7 +585,7 @@ export default function HotelHousekeeping() {
                           setSelectedTask(task);
                           setDetailModalOpen(true);
                         }}
-                        className="p-4 border-[var(--line)]:border-[var(--accent)] flex flex-col gap-3 shadow-md"
+                        className="p-4 border-[var(--line)] hover:border-[var(--accent)] flex flex-col gap-3 shadow-md"
                       >
                         {/* Title & Priority Tag */}
                         <div className="flex items-start justify-between">
@@ -710,7 +714,7 @@ export default function HotelHousekeeping() {
                     <div
                       key={index}
                       onClick={() => handleToggleChecklistItem(index)}
-                      className="flex items-start gap-3 p-2 rounded-lg:bg-[var(--line)]/20 cursor-pointer transition-colors"
+                      className="flex items-start gap-3 p-2 rounded-lg hover:bg-[var(--line)]/20 cursor-pointer transition-colors"
                     >
                       {item.completed ? (
                         <CheckSquare className="w-4 h-4 text-[var(--accent-ink)] mt-0.5 flex-shrink-0" />
@@ -825,13 +829,13 @@ export default function HotelHousekeeping() {
                     <div className="flex gap-2 justify-end">
                       <Button
                         onClick={() => handleInspection(selectedTask.id, false)}
-                        className="bg-[var(--stop)] text-[var(--text)]:bg-bad border-none px-4 py-2"
+                        className="bg-[var(--stop)] text-[var(--text)] hover:bg-bad border-none px-4 py-2"
                       >
                         Fail Inspection
                       </Button>
                       <Button
                         onClick={() => handleInspection(selectedTask.id, true)}
-                        className="bg-[var(--go)] text-black:bg-ok border-none px-4 py-2"
+                        className="bg-[var(--go)] text-black hover:bg-ok border-none px-4 py-2"
                       >
                         Pass Inspection
                       </Button>

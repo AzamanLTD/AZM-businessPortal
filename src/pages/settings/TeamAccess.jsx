@@ -78,7 +78,7 @@ export default function TeamAccess() {
     mutationFn: (data) => businessOSEmployees.create(data),
     onSuccess: () => {
       toast.go('Team member added');
-      qc.invalidateQueries(['business-employees']);
+      qc.invalidateQueries({ queryKey: ['business-employees'] });
       setShowInvite(false);
       setInviteForm({ handle: '', role: 'STAFF', permissions: employeeTemplates.STAFF || [] });
     },
@@ -93,7 +93,7 @@ export default function TeamAccess() {
       : businessOSEmployees.update(id, data)),
     onSuccess: () => {
       toast.go('Role updated');
-      qc.invalidateQueries(['business-employees']);
+      qc.invalidateQueries({ queryKey: ['business-employees'] });
     },
     onError: (e) => toast.stop('Failed: ' + e.message),
   });
@@ -103,7 +103,7 @@ export default function TeamAccess() {
     mutationFn: (id) => businessOSEmployees.remove(id),
     onSuccess: () => {
       toast.go('Access revoked');
-      qc.invalidateQueries(['business-employees']);
+      qc.invalidateQueries({ queryKey: ['business-employees'] });
     },
     onError: (e) => toast.stop('Failed: ' + e.message),
   });
@@ -115,7 +115,7 @@ export default function TeamAccess() {
     mutationFn: ({ id, permissions }) => businessOSEmployees.setPermissions(id, permissions),
     onSuccess: () => {
       toast.go('Permissions updated');
-      qc.invalidateQueries(['business-employees']);
+      qc.invalidateQueries({ queryKey: ['business-employees'] });
     },
     onError: (e) => toast.stop('Failed: ' + e.message),
   });

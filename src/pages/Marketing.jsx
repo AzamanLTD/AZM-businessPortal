@@ -572,7 +572,7 @@ export default function Marketing() {
                         {adForm.mediaUrl && (
                           <img src={adForm.mediaUrl} className="w-16 h-16 object-cover rounded-xl border border-[var(--line)]" alt="Ad thumb" />
                         )}
-                        <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-[var(--line)] rounded-xl py-6:border-[var(--accent)] cursor-pointer transition-all">
+                        <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-[var(--line)] rounded-xl py-6 hover:border-[var(--accent)] cursor-pointer transition-all">
                           <Upload className="w-5 h-5 text-[var(--text-3)] mb-1" />
                           <span className="text-xs font-bold text-[var(--accent-ink)]">
                             {uploadingAdMedia ? 'Uploading image...' : 'Upload Campaign Photo'}
@@ -823,7 +823,7 @@ export default function Marketing() {
                         </div>
                       </div>
                       <button
-                        className="px-4 py-2 rounded-xl text-xs font-bold text-[var(--f-ink-900)] transition-all:opacity-90"
+                        className="px-4 py-2 rounded-xl text-xs font-bold text-[var(--f-ink-900)] transition-all hover:opacity-90"
                         style={{ backgroundColor: accentColor }}
                       >
                         Book Now

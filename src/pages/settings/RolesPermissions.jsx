@@ -51,7 +51,7 @@ export default function RolesPermissions() {
     mutationFn: (data) => businessOS.savePermissionTemplate(data),
     onSuccess: () => {
       toast.go('Custom template saved');
-      qc.invalidateQueries(['permission-templates']);
+      qc.invalidateQueries({ queryKey: ['permission-templates'] });
       setCustomTemplateName('');
       setCustomTemplateDesc('');
       setSelectedPerms(new Set());

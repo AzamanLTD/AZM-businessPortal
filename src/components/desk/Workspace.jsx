@@ -103,7 +103,7 @@ const sameFigure = (a, b) => a === b || (!!a && !!b && a.state === b.state && a.
 
 /** One sheet: its tab, its spine, and the page on it. @param {any} props */
 function PaneView({
-  pane, active, isHome, arrive, figure, renderPage, onOpen, onClose, onNavigate, onPeek,
+  pane, active, isHome, arrive, figure, overflow, renderPage, onOpen, onClose, onNavigate, onPeek,
 }) {
   const page = pageByKey(pane.key);
   // A sheet laid down now starts as a spine and opens on the next frame, so
@@ -114,6 +114,17 @@ function PaneView({
     const id = requestAnimationFrame(() => setSettled(true));
     return () => cancelAnimationFrame(id);
   }, [settled]);
+
+  // The sheet that opens takes the focus the spine had (the spine is gone,
+  // and the sheet that folded can no longer be reached).
+  const body = useRef(null);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current && body.current && !body.current.contains(document.activeElement)) {
+      body.current.focus({ preventScroll: true });
+    }
+    wasActive.current = active;
+  }, [active]);
 
   const content = useMemo(
     () => (pane.asleep ? null : renderPage(pane.location)),
@@ -127,6 +138,7 @@ function PaneView({
     <section
       className="az-pane"
       data-active={active && settled ? 'true' : 'false'}
+      data-overflow={overflow || undefined}
       data-key={pane.key}
       data-testid={`pane-${pane.key}`}
       aria-label={page.label}
@@ -152,7 +164,7 @@ function PaneView({
         <Spine page={page} pane={pane} figure={figure} isHome={isHome} onOpen={onOpen} onClose={onClose} onPeek={onPeek} />
         {/* `inert`: a folded sheet is on the page but cannot be reached, by a
             pointer, the Tab key or a screen reader. */}
-        <div className="az-pane__body" {.../** @type {any} */ (active ? {} : { inert: '' })}>
+        <div ref={body} tabIndex={-1} className="az-pane__body" {.../** @type {any} */ (active ? {} : { inert: '' })}>
           <div className="az-pane__scroll">
             {content && (
               <PaneScope paneKey={pane.key} location={pane.location} active={active} onNavigate={onNavigate}>
@@ -172,7 +184,7 @@ function PaneView({
  * @param {any} a
  * @param {any} b
  */
-const samePane = (a, b) => a.pane === b.pane && a.active === b.active && a.isHome === b.isHome && a.renderPage === b.renderPage
+const samePane = (a, b) => a.pane === b.pane && a.active === b.active && a.isHome === b.isHome && a.overflow === b.overflow && a.renderPage === b.renderPage
   && a.onOpen === b.onOpen && a.onClose === b.onClose && a.onNavigate === b.onNavigate && a.onPeek === b.onPeek
   && sameFigure(a.figure, b.figure);
 
@@ -233,14 +245,13 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
   })));
   const stackRef = useRef(stack);
   stackRef.current = stack;
-  const most = useRef(MOST_PANES);
   const started = useRef(false);
   useEffect(() => { started.current = true; }, []);
 
   // The address moved: bring that page's sheet forward, or lay one down.
   const here = `${location.pathname}${location.search}${location.hash}#${location.key}`;
   useLayoutEffect(() => {
-    if (page) dispatch({ type: 'visit', key: page.key, location: slim(location), most: most.current });
+    if (page) dispatch({ type: 'visit', key: page.key, location: slim(location), most: MOST_PANES });
     // `location` is read through `here`, which changes exactly when it does.
   }, [here, page?.key]);
 
@@ -260,11 +271,19 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
   const fits = room == null || compact
     ? MOST_PANES
     : Math.max(1, Math.min(MOST_PANES, Math.floor((room - NARROWEST_SHEET) / (SPINE + GAP)) + 1));
-  useEffect(() => {
-    most.current = fits;
-    dispatch({ type: 'trim', most: fits });
-  }, [fits]);
-  const sheetWidth = room == null || compact ? null : room - (stack.panes.length - 1) * (SPINE + GAP);
+  // When the desk narrows, the sheets used longest ago step off it (they stay
+  // open, with what is on them, and are listed under the open-pages button);
+  // when it widens they come back. Home, the sheet in use and the one used
+  // just before it always stay.
+  const overflow = useMemo(() => {
+    if (compact || stack.panes.length <= fits) return new Set();
+    const keep = new Set([stack.home, stack.activeKey]);
+    [...stack.panes].filter((p) => !keep.has(p.key)).sort((a, b) => b.used - a.used)
+      .forEach((p) => { if (keep.size < fits) keep.add(p.key); });
+    return new Set(stack.panes.filter((p) => !keep.has(p.key)).map((p) => p.key));
+  }, [compact, fits, stack.panes, stack.home, stack.activeKey]);
+  const shown = stack.panes.length - overflow.size;
+  const sheetWidth = room == null || compact ? null : room - (shown - 1) * (SPINE + GAP);
 
   const open = useCallback((key) => {
     const pane = stackRef.current.panes.find((p) => p.key === key);
@@ -275,6 +294,8 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
     const now = stackRef.current;
     if (key === now.home) return;
     const next = now.activeKey === key ? neighbourOf(now, key) : null;
+    window.clearTimeout(peekTimer.current);
+    setPeek(null);
     dispatch({ type: 'close', key });
     if (next) navigate(hrefOf(next.location), { replace: true, state: next.location.state });
   }, [navigate]);
@@ -302,7 +323,11 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
   // Alt+1..8 a sheet by its place, Alt+[ and Alt+] the one beside, Alt+W closes.
   useEffect(() => {
     const onKey = (e) => {
-      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+      // On a Mac, Option with a digit or a bracket types a character: a person
+      // typing in a field keeps their keys.
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       const now = stackRef.current;
       const at = now.panes.findIndex((p) => p.key === now.activeKey);
       let key = null;
@@ -345,13 +370,14 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
   const figures = useSpineFigures(compact ? [] : folded, may);
 
   useEffect(() => {
-    onStack?.({ panes: stack.panes, activeKey: stack.activeKey, open, close: shut });
-  }, [onStack, stack.panes, stack.activeKey, open, shut]);
-
-  if (!page) return <Navigate to={home} replace />;
+    onStack?.({ panes: stack.panes, activeKey: stack.activeKey, open, close: shut, overflow: overflow.size });
+  }, [onStack, stack.panes, stack.activeKey, open, shut, overflow.size]);
 
   return (
-    <div className="az-main" ref={mainEl}>
+    <div className="az-main" ref={mainEl} data-compact={compact || undefined} data-overflow={overflow.size > 0 || undefined}>
+      {/* An address with no page goes home. The stack stays drawn meanwhile, so
+          it is measured from the first render and no sheet loses its state. */}
+      {!page && <Navigate to={home} replace />}
       {tools && <div className="az-tools">{tools}</div>}
       <div
         ref={stackEl}
@@ -371,6 +397,7 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
             isHome={pane.key === stack.home}
             arrive={started.current}
             figure={figures[pane.key]}
+            overflow={overflow.has(pane.key)}
             renderPage={renderPage}
             onOpen={open}
             onClose={shut}

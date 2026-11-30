@@ -476,7 +476,7 @@ export default function HotelRooms() {
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
             activeTab === 'inventory'
               ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
-              : 'text-[var(--text-3)]:text-[var(--text)]'
+              : 'text-[var(--text-3)] hover:text-[var(--text)]'
           }`}
         >
           <BedDouble className="w-4 h-4" />
@@ -487,7 +487,7 @@ export default function HotelRooms() {
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
             activeTab === 'rates'
               ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-sm'
-              : 'text-[var(--text-3)]:text-[var(--text)]'
+              : 'text-[var(--text-3)] hover:text-[var(--text)]'
           }`}
         >
           <Calendar className="w-4 h-4" />
@@ -703,7 +703,7 @@ export default function HotelRooms() {
                     const defaultPrice = getDefaultPriceForType(type.value);
 
                     return (
-                      <tr key={type.value} className="border-b border-[var(--line)]:bg-[var(--line)]/10">
+                      <tr key={type.value} className="border-b border-[var(--line)] hover:bg-[var(--line)]/10">
                         <td className="p-3 text-sm font-bold sticky left-0 bg-[var(--surface)] border-r border-[var(--line)] z-10">
                           {type.label}
                           <p className="text-[10px] text-[var(--text-3)] font-normal">
@@ -727,7 +727,7 @@ export default function HotelRooms() {
                               }}
                               className={`p-3 text-center cursor-pointer transition-all border-r border-[var(--line)]/50 ${
                                 isOverridden
-                                  ? 'bg-[var(--accent)]/15:bg-[var(--accent)]/25 text-[var(--accent-ink)]'
+                                  ? 'bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 text-[var(--accent-ink)]'
                                   : 'hover:bg-[var(--line)]/30 text-[var(--text)]'
                               }`}
                             >
@@ -838,7 +838,7 @@ export default function HotelRooms() {
                     className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${
                       isSelected
                         ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-text)]'
-                        : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-3)]:border-[var(--accent)]'
+                        : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-3)] hover:border-[var(--accent)]'
                     }`}
                   >
                     {am}
@@ -967,7 +967,7 @@ export default function HotelRooms() {
                     className={`text-[10px] px-2 py-1 rounded font-bold transition-all ${
                       selectedRoom.status === st
                         ? 'bg-[var(--accent)] text-[var(--accent-text)]'
-                        : 'bg-[var(--surface)] border border-[var(--line)] text-[var(--text-3)]:text-[var(--text)]'
+                        : 'bg-[var(--surface)] border border-[var(--line)] text-[var(--text-3)] hover:text-[var(--text)]'
                     }`}
                   >
                     {STATUS_META[st].label}
@@ -987,7 +987,7 @@ export default function HotelRooms() {
                   variant="outline"
                   size="sm"
                   type="button"
-                  className="border-[var(--stop)] text-[var(--stop)]:bg-[var(--stop)]/10 text-xs px-2 py-1.5 h-8"
+                  className="border-[var(--stop)] text-[var(--stop)] hover:bg-[var(--stop)]/10 text-xs px-2 py-1.5 h-8"
                   onClick={() => setIsBlockModalOpen(true)}
                 >
                   Configure Block
@@ -1074,7 +1074,7 @@ export default function HotelRooms() {
                       className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${
                         isSelected
                           ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-text)]'
-                          : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-3)]:border-[var(--accent)]'
+                          : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-3)] hover:border-[var(--accent)]'
                       }`}
                       disabled={!canManage}
                     >

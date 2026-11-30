@@ -202,7 +202,7 @@ export default function Invoices() {
           <Button onClick={() => setTaxSectionOpen(prev => !prev)} variant="secondary" className="flex items-center gap-1.5">
             Tax Presets {taxSectionOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </Button>
-          <Button onClick={() => setShowCreate(true)} className="bg-[var(--info)]:opacity-90">
+          <Button onClick={() => setShowCreate(true)} className="bg-[var(--info)] hover:opacity-90">
             <Plus className="w-4 h-4" /> New Invoice
           </Button>
         </div>
@@ -548,7 +548,7 @@ function CustomerLookup({ customer, onSelect, onClear }) {
           <p className="text-sm font-semibold text-[var(--text)] truncate">{customer.username}</p>
           <p className="text-xs text-[var(--text-3)] f-mono truncate">{customer.azamanId}</p>
         </div>
-        <button onClick={onClear} className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--text)] transition-colors">
+        <button onClick={onClear} className="p-1.5 rounded-lg hover:bg-[var(--line)] text-[var(--text-3)] hover:text-[var(--text)] transition-colors">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -742,7 +742,7 @@ function CreateInvoiceModal({ onClose, onCreated }) {
                 <div className="w-24 text-right text-sm font-semibold text-[var(--text)] f-mono py-2">{fmtUSDC(lineTotals[i])}</div>
                 <button
                   onClick={() => removeLine(i)} disabled={lineItems.length === 1}
-                  className="p-2 rounded-lg text-[var(--text-3)]:text-[var(--stop)] disabled:opacity-30 transition-colors"
+                  className="p-2 rounded-lg text-[var(--text-3)] hover:text-[var(--stop)] disabled:opacity-30 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -750,7 +750,7 @@ function CreateInvoiceModal({ onClose, onCreated }) {
             ))}
           </div>
           <div className="flex items-center justify-between">
-            <button onClick={addLine} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]:opacity-80 transition-colors">
+            <button onClick={addLine} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:opacity-80 transition-colors">
               <Plus className="w-3.5 h-3.5" /> Add Item
             </button>
             <span className="text-xs text-[var(--text-3)]">Subtotal: <span className="font-bold text-[var(--text)] f-mono">{fmtUSDC(subtotal)}</span></span>
@@ -795,13 +795,13 @@ function CreateInvoiceModal({ onClose, onCreated }) {
                 className="w-24 bg-[var(--f-bg)] border border-[var(--line)] rounded-lg px-2 py-2 text-sm text-[var(--text)] text-right outline-none focus:border-[var(--accent)]"
               />
               <div className="w-24 text-right text-sm font-semibold text-[var(--text)] f-mono py-2">{fmtUSDC(taxComputed[i])}</div>
-              <button onClick={() => removeTax(i)} className="p-2 rounded-lg text-[var(--text-3)]:text-[var(--stop)] transition-colors">
+              <button onClick={() => removeTax(i)} className="p-2 rounded-lg text-[var(--text-3)] hover:text-[var(--stop)] transition-colors">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ))}
           <div className="flex items-center justify-between">
-            <button onClick={addTax} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)]:opacity-80 transition-colors">
+            <button onClick={addTax} className="flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:opacity-80 transition-colors">
               <Plus className="w-3.5 h-3.5" /> Add Manual Tax
             </button>
             {taxTotal > 0 && <span className="text-xs text-[var(--text-3)]">Tax total: <span className="font-bold text-[var(--text)] f-mono">{fmtUSDC(taxTotal)}</span></span>}
@@ -854,10 +854,10 @@ function CreateInvoiceModal({ onClose, onCreated }) {
 
       <div className="flex gap-3 mt-4 pt-4 border-t border-[var(--line)]">
         <Button variant="secondary" onClick={onClose} className="flex-1">Cancel</Button>
-        <Button onClick={handleCreate} className="flex-1 bg-[var(--surface)] text-[var(--text)] border border-[var(--line)]:bg-[var(--line)]">
+        <Button onClick={handleCreate} className="flex-1 bg-[var(--surface)] text-[var(--text)] border border-[var(--line)] hover:bg-[var(--line)]">
           Save as Draft
         </Button>
-        <Button onClick={handleSend} className="flex-1 bg-[var(--info)] text-[var(--text)]:opacity-90">
+        <Button onClick={handleSend} className="flex-1 bg-[var(--info)] text-[var(--text)] hover:opacity-90">
           <Send className="w-4 h-4 mr-1" /> Create &amp; Send
         </Button>
       </div>
@@ -1019,7 +1019,7 @@ function InvoiceDetailModal({ invoiceId, onClose, onSend, onVoid, sending }) {
         </Button>
         <Button variant="secondary" onClick={onClose} className="flex-1">Close</Button>
         {inv?.status === 'DRAFT' && (
-          <Button onClick={() => onSend(inv.id)} className="flex-1 bg-[var(--info)]:opacity-95">
+          <Button onClick={() => onSend(inv.id)} className="flex-1 bg-[var(--info)] hover:opacity-95">
             <Send className="w-4 h-4 mr-1" /> Send Invoice
           </Button>
         )}
@@ -1211,7 +1211,7 @@ function TaxPresetsSection() {
                 </Button>
                 <button
                   onClick={() => { if (confirm(`Delete preset "${p.name}"?`)) deleteMut.mutate(p.id); }}
-                  className="p-1.5 rounded-lg text-[var(--text-3)]:text-[var(--stop)]:bg-[var(--f-bad-bg)] transition-all"
+                  className="p-1.5 rounded-lg text-[var(--text-3)] hover:text-[var(--stop)]:bg-[var(--f-bad-bg)] transition-all"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

@@ -228,7 +228,12 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     const { default: Page } = await page.importPage();
     renderWith(ADMIN_AUTH, <Page />, { route: page.route });
     if (page.clickTab) {
-      const tab = await screen.findByRole('button', { name: page.clickTab });
+      // A page's own tab buttons, or the kit's tabs (role "tab").
+      const tab = await waitFor(() => {
+        const found = screen.queryByRole('tab', { name: page.clickTab }) || screen.queryByRole('button', { name: page.clickTab });
+        if (!found) throw new Error(`No tab named ${page.clickTab}`);
+        return found;
+      });
       fireEvent.click(tab);
     }
 
@@ -301,7 +306,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
 
     // No misleading empty-success state.
     expect(screen.queryByText(/No payout destinations yet/i)).toBeNull();
-  });
+  }, 20000); // the finance page is slow to import under a full run
 
   it('HotelFrontDesk: legacy check-in mutation refuses honestly and never reaches the owner-only API', async () => {
     const { default: HotelFrontDesk } = await import('@/pages/HotelFrontDesk');

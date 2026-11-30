@@ -123,15 +123,19 @@ export const DOMAINS = [
 ];
 
 /** Single gating function. Layout must not re-derive vertical booleans. */
-export function resolveNav({ businessType, hasPermission, isOwner, counts = {} }) {
+export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {} }) {
   // Nav visibility mirrors the backend contract: `perm` is the exact key
   // requirePermission() enforces on that surface; `ownerOnly` marks surfaces
   // the backend scopes by business ownership. Hiding nav is UX only — the
   // server enforces either way.
+  // An admin looking in sees every page the business has: the ones the
+  // server would refuse them stay listed and are switched off, with the
+  // reason, by the desk (src/lib/adminContract.js). Hiding them would
+  // pretend the business has no such page.
   const allow = n =>
     (!n.vertical || n.vertical.includes(businessType)) &&
-    (n.ownerOnly ? isOwner : true) &&
-    (!n.perm || isOwner || hasPermission(n.perm));
+    (n.ownerOnly ? (isOwner || isAdminView) : true) &&
+    (!n.perm || isOwner || isAdminView || hasPermission(n.perm));
 
   return DOMAINS
     .filter(allow)

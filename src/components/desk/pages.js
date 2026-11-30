@@ -70,7 +70,9 @@ export function crumbFor(page, pathname) {
   if (CRUMBS[path]) return CRUMBS[path];
   const rest = path.slice(page.key.length).replace(/^\//, '');
   if (!rest) return null;
-  const last = decodeURIComponent(rest.split('/').pop());
+  const raw = rest.split('/').pop();
+  let last = raw;
+  try { last = decodeURIComponent(raw); } catch { /* a malformed address: show it as it is */ }
   // A record's id is long and means nothing to read: show its tail.
   return last.length > 12 ? `…${last.slice(-6)}` : last;
 }

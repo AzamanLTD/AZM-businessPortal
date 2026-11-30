@@ -449,7 +449,7 @@ export default function Analytics() {
                   const risk = c.churnScore > 3 ? 'high' : c.churnScore > 2 ? 'medium' : 'low';
                   const riskColor = risk === 'high' ? 'var(--stop)' : risk === 'medium' ? 'var(--hold)' : 'var(--info)';
                   return (
-                    <div key={c.uid} className="flex items-center gap-3 p-3 rounded-md border border-line:bg-[var(--surface-sunk)] transition-colors">
+                    <div key={c.uid} className="flex items-center gap-3 p-3 rounded-md border border-line hover:bg-[var(--surface-sunk)] transition-colors">
                       <div className="w-8 h-8 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center text-tint font-bold text-xs flex-shrink-0">
                         {c.name.slice(0,2).toUpperCase()}
                       </div>
@@ -600,7 +600,7 @@ export default function Analytics() {
               return (
                 <div className="space-y-2">
                   {top.map((t, i) => (
-                    <div key={t.name} className="flex items-center gap-3 p-3 rounded-md border border-line:bg-[var(--surface-raise)] transition-colors">
+                    <div key={t.name} className="flex items-center gap-3 p-3 rounded-md border border-line hover:bg-[var(--surface-raise)] transition-colors">
                       <span className="text-lg font-bold text-[var(--text-3)] w-6 text-center flex-shrink-0">{i + 1}</span>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold text-ink truncate">{t.name}</p>
