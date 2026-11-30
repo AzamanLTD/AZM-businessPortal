@@ -28,6 +28,7 @@ import {
   Skel, Switch, Tabs,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { safeImageUrl } from '@/lib/safeUrl';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import {
   num, usdc, count, useMay, plainError, isRefusal, formatDateOnly, onColour, PAGE_STYLE,
@@ -85,8 +86,11 @@ const stateOf = (p) => {
 };
 
 export default function Marketing() {
-  const { bizProfile } = useAuth() || {};
+  const { bizProfile, isOwner } = useAuth() || {};
   const { ready, may } = useMay();
+  // DELETE /api/ad-posts/:id removes an ad only for the business's owner
+  // (adPostService removeAdPost checks the caller's own user), so only the
+  // owner is offered "Remove".
   const qc = useQueryClient();
   const bizId = bizProfile?.id;
   const [tab, setTab] = useState('promotions');
@@ -327,7 +331,7 @@ export default function Marketing() {
                 <Input label="Title" value={ad.title} onChange={setA('title')} maxLength={200} required />
                 <Textarea label="Text" rows={3} value={ad.bodyText} onChange={setA('bodyText')} maxLength={2000} required />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  {ad.mediaUrl && <img src={ad.mediaUrl} alt="Ad" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r3)' }} />}
+                  {safeImageUrl(ad.mediaUrl) && <img src={safeImageUrl(ad.mediaUrl)} alt="Ad" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r3)' }} />}
                   <label className="i-btn i-btn--outline i-btn--sm" style={{ cursor: 'pointer' }}>
                     <Upload size={14} /> {uploading ? 'Uploading' : ad.mediaUrl ? 'Change picture' : 'Add a picture'}
                     <input type="file" accept="image/*" onChange={uploadAd} style={{ display: 'none' }} />
@@ -351,13 +355,13 @@ export default function Marketing() {
                     <div style={{ display: 'grid' }}>
                       {ads.map((a) => (
                         <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
-                          {a.mediaUrl ? <img src={a.mediaUrl} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--r2)' }} /> : <ImageIcon size={20} color="var(--text-3)" />}
+                          {safeImageUrl(a.mediaUrl) ? <img src={safeImageUrl(a.mediaUrl)} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--r2)' }} /> : <ImageIcon size={20} color="var(--text-3)" />}
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontWeight: 650, fontSize: 13 }}>{a.title}</div>
                             <div style={{ fontSize: 12, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.bodyText}</div>
                             <div style={{ fontSize: 11.5, color: 'var(--text-3)', display: 'flex', gap: 6, alignItems: 'center' }}><Clock size={11} /> Ends {new Date(a.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
                           </div>
-                          <Button size="xs" variant="ghost" onClick={() => removeAd.mutate(a.id)} disabled={removeAd.isPending}>Remove</Button>
+                          {isOwner && <Button size="xs" variant="ghost" onClick={() => removeAd.mutate(a.id)} disabled={removeAd.isPending}>Remove</Button>}
                         </div>
                       ))}
                     </div>

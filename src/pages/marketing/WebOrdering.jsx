@@ -22,6 +22,7 @@ import { Card, CardHead, CardBody, PageHead, Button, Skel, Tabs, Input } from '@
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { Problem } from '@/components/growth/Problem';
 import { useMay, plainError, onColour, listRights, PAGE_STYLE } from '@/lib/growthShared';
+import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
 const PUBLIC_ORDER_BASE = 'https://order.azaman.app';
 const LISTS = {
@@ -121,7 +122,7 @@ export default function WebOrdering() {
                   <div style={{ fontFamily: 'var(--mono)', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{publicUrl || 'Not available yet'}</div>
                 </div>
                 {publicUrl && <CopyButton text={publicUrl} />}
-                {publicUrl && <a className="i-btn i-btn--ghost i-btn--sm i-btn--icon" href={publicUrl} target="_blank" rel="noopener noreferrer" aria-label="Open the page"><ExternalLink size={14} /></a>}
+                {safeUrl(publicUrl) && <a className="i-btn i-btn--ghost i-btn--sm i-btn--icon" href={safeUrl(publicUrl)} target="_blank" rel="noopener noreferrer" aria-label="Open the page"><ExternalLink size={14} /></a>}
               </div>
             </CardBody>
           </Card>
@@ -167,8 +168,8 @@ export default function WebOrdering() {
           <CardBody>
             <div style={{ width: 280, maxWidth: '100%', margin: '0 auto', borderRadius: 28, overflow: 'hidden', border: '1px solid var(--line-firm)' }}>
               <div style={{ height: 120, display: 'flex', alignItems: 'flex-end', gap: 10, padding: 14, background: `linear-gradient(135deg, ${accent}, color-mix(in oklab, ${accent} 60%, black))`, color: onColour(accent) }}>
-                {bizProfile?.logoUrl
-                  ? <img src={bizProfile.logoUrl} alt="" style={{ width: 40, height: 40, borderRadius: 12, objectFit: 'cover' }} />
+                {safeImageUrl(bizProfile?.logoUrl)
+                  ? <img src={safeImageUrl(bizProfile.logoUrl)} alt="" style={{ width: 40, height: 40, borderRadius: 12, objectFit: 'cover' }} />
                   : <span style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontWeight: 700, background: 'rgb(255 255 255 / 0.2)' }}>{(bizProfile?.businessName || 'B').charAt(0)}</span>}
                 <div>
                   <div style={{ fontWeight: 700 }}>{bizProfile?.businessName || 'Your business'}</div>

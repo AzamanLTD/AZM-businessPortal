@@ -100,7 +100,8 @@ describe('the business’s look', () => {
   });
 
   it('a save that fails says so, keeps the change on this screen, and can be tried again or put back', async () => {
-    api.savePortalLook.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 403, body: { message: 'You do not have permission for this.' } }));
+    // As apiCore throws it: the server's words as the message, the status as statusCode.
+    api.savePortalLook.mockRejectedValueOnce(Object.assign(new Error('You do not have permission for this.'), { statusCode: 403 }));
     mount();
     fireEvent.click(screen.getByTestId('look-kakum'));
     await waitFor(() => expect(status()).toHaveAttribute('data-state', 'failed'), { timeout: 2000 });
@@ -114,7 +115,7 @@ describe('the business’s look', () => {
 
   it('putting back the saved look drops the change that was not saved', async () => {
     auth.bizProfile = restaurant({ portalLook: presetLook('atlantic') });
-    api.savePortalLook.mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+    api.savePortalLook.mockRejectedValue(Object.assign(new Error('Not found'), { statusCode: 404 }));
     mount();
     fireEvent.click(screen.getByTestId('look-hibiscus'));
     await waitFor(() => expect(status()).toHaveTextContent(/The server does not keep looks yet/), { timeout: 2000 });
@@ -141,6 +142,17 @@ describe('the business’s look', () => {
     await waitFor(() => expect(api.clearPortalLook).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(token('--accent')).toBe('#d9622b'));
     expect(status()).toHaveTextContent(/Saved\./);
+  });
+
+  it('a change not yet saved is dropped when another business comes on screen, never saved for it', async () => {
+    const view = mount();
+    fireEvent.click(screen.getByTestId('look-atlantic'));
+    expect(api.savePortalLook).not.toHaveBeenCalled();
+    auth.bizProfile = { id: 'biz-10', businessName: 'Volta Stays', category: 'HOTEL', businessMeta: null };
+    view.rerender(<ThemeProvider><Appearance /></ThemeProvider>);
+    await new Promise((r) => setTimeout(r, 900));
+    expect(api.savePortalLook).not.toHaveBeenCalled();
+    expect(status()).not.toHaveAttribute('data-state', 'failed');
   });
 
   it('one business’s look is not another’s', () => {

@@ -19,6 +19,7 @@ import { toast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
+import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
 const SHOWCASE_WORK = ['marketing.publish', 'showcase.manage', 'storefront.manage'];
 
@@ -30,8 +31,8 @@ function Preview({ slides, name }) {
       <div style={{ position: 'relative', aspectRatio: '4 / 5', borderRadius: 18, overflow: 'hidden', background: 'var(--surface-sunk)' }}>
         {current ? (
           current.mediaType === 'VIDEO'
-            ? <video src={current.mediaUrl} muted playsInline controls style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            : <img src={current.mediaUrl} alt={current.caption || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ? <video src={safeUrl(current.mediaUrl) || undefined} muted playsInline controls style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            : <img src={safeImageUrl(current.mediaUrl) || undefined} alt={current.caption || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         ) : (
           <div style={{ height: '100%', display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center', color: 'var(--text-3)', fontSize: 12 }}>
             No slides yet. Your business page opens with your cover photo until you add some.
@@ -51,7 +52,7 @@ function Preview({ slides, name }) {
               key={s.id || i} type="button" aria-label={`Show slide ${i + 1}`} onClick={() => setActive(i)}
               style={{ flex: 'none', width: 44, height: 44, padding: 0, overflow: 'hidden', borderRadius: 10, border: `1.5px solid ${i === active ? 'var(--accent)' : 'var(--line)'}`, background: 'none' }}
             >
-              <img src={s.thumbnailUrl || s.mediaUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={safeImageUrl(s.thumbnailUrl || s.mediaUrl) || undefined} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </button>
           ))}
         </div>
@@ -191,7 +192,7 @@ export default function Showcase() {
                       <div style={{ display: 'grid', gap: 8 }}>
                         {slides.map((slide, i) => (
                           <div key={slide.id || i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 8, borderRadius: 'var(--r3)', border: '1px solid var(--line)' }}>
-                            <img src={slide.thumbnailUrl || slide.mediaUrl} alt="" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 'var(--r2)' }} />
+                            <img src={safeImageUrl(slide.thumbnailUrl || slide.mediaUrl) || undefined} alt="" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 'var(--r2)' }} />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontWeight: 650, fontSize: 13 }}>Slide {i + 1}</div>
                               <div style={{ fontSize: 12, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{slide.caption || (slide.mediaType === 'VIDEO' ? 'Video' : 'No caption')}</div>

@@ -170,6 +170,28 @@ export function registerOrdersTests() {
         mountPage(OrderDetail, DETAIL('o28'));
         expect((await screen.findByTestId('order-total', {}, { timeout: 4000 })).textContent).toBe('GH₵ 120.00');
         expect(within(screen.getByTestId('order-payment')).getByText(/Paid in cash/)).toBeTruthy();
+        // Its lines, in cedis like the order.
+        const lines = screen.getAllByTestId('order-line');
+        expect(lines).toHaveLength(2);
+        expect(lines[0].textContent).toMatch(/1× Jollof rice with grilled chicken/);
+        expect(lines[0].textContent).toContain('GH₵ 95.00');
+        expect(screen.getByTestId('order-lines').textContent).not.toContain('$');
+      });
+
+      it('shows the lines the server sends with an order, each with its quantity, note and amounts', async () => {
+        mountPage(OrderDetail, DETAIL('o3'));
+        const lines = within(await screen.findByTestId('order-lines', {}, { timeout: 4000 })).getAllByTestId('order-line');
+        expect(lines.map((l) => l.textContent.split('$')[0])).toEqual([
+          '2× Jollof rice with grilled chickenOne without pepper', '2× Banku and tilapia', '5× Kelewele',
+        ]);
+        expect(lines[1].textContent).toContain('$8.00');
+        expect(lines[1].textContent).toContain('$16.00');
+      });
+
+      it('a single-product order has no lines and shows no empty list', async () => {
+        mountPage(OrderDetail, DETAIL('o4'));
+        await screen.findByTestId('order-summary', {}, { timeout: 4000 });
+        expect(screen.queryByTestId('order-lines')).toBeNull();
       });
 
       it('tells a missing order apart from a failed load', async () => {

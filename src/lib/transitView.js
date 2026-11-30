@@ -93,8 +93,8 @@ export const TRIP_STATUS = {
 };
 export const tripStatus = (s) => TRIP_STATUS[String(s || '').toUpperCase()] || { label: humanize(s) || 'Unknown', tone: 'neutral' };
 
-const OPEN_TRIP = ['SCHEDULED', 'BOARDING', 'DELAYED', 'ACTIVE'];
-export const isOpenTrip = (status) => OPEN_TRIP.includes(String(status || '').toUpperCase());
+export const OPEN_TRIP_STATUSES = ['SCHEDULED', 'BOARDING', 'DELAYED', 'ACTIVE'];
+export const isOpenTrip = (status) => OPEN_TRIP_STATUSES.includes(String(status || '').toUpperCase());
 
 // ── what went wrong ─────────────────────────────────────────────────────────
 

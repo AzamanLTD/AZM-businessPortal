@@ -82,6 +82,23 @@ export function identityOf(session) {
  */
 export const AuthContext = createContext(null);
 
+// Key-order-independent JSON, so two answers with the same content compare
+// equal whatever order the server wrote their fields in.
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Whether two profile answers say the same thing (same business, same content). */
+export function sameProfile(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.id !== b.id) return false;
+  return stableJson(a) === stableJson(b);
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [bizProfile, setBizProfile] = useState(null);
@@ -115,6 +132,9 @@ export function AuthProvider({ children }) {
   const pendingSwitch = useRef(null);
   // The business on screen, read by loadProfile without waiting for a render.
   const shownBusiness = useRef(null);
+  // Each profile read takes a number; only the latest read may apply its
+  // answer, so an older answer arriving late never overwrites a newer one.
+  const profileSeq = useRef(0);
 
   const nameOf = (list, id) => (list || []).find(b => b.id === id)?.businessName || 'the selected business';
 
@@ -237,17 +257,26 @@ export function AuthProvider({ children }) {
   // shown so far belongs to the old one: the cache is dropped, the new
   // business is taken, and the person is told, never left reading one
   // business's figures under another's name.
+  //
+  // The profile object is replaced only when the answer says something new:
+  // the check below runs after every focus and every saved change, and pages
+  // that seed a form from the profile must not see a "new" profile (and lose
+  // what the person was typing) when nothing changed.
   const loadProfile = useCallback(async () => {
+    const seq = ++profileSeq.current;
     const data = await business.me();
-    const next = data.business || null;
+    if (seq !== profileSeq.current) return data; // a newer read owns the answer
+    const answer = data.business || null;
     const was = shownBusiness.current;
-    if (was && next && was.id !== next.id) {
+    if (was && answer && was.id !== answer.id) {
       await queryClient.cancelQueries();
       queryClient.removeQueries();
-      setBusinessMoved({ fromName: was.businessName || 'your business', toName: next.businessName || 'another business' });
+      if (seq !== profileSeq.current) return data;
+      setBusinessMoved({ fromName: was.businessName || 'your business', toName: answer.businessName || 'another business' });
     }
+    const next = sameProfile(was, answer) ? was : answer;
     shownBusiness.current = next;
-    setBizProfile(next);
+    setBizProfile((current) => (sameProfile(current, next) ? current : next));
     return data;
   }, []);
 
@@ -371,6 +400,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('biz_user');
     localStorage.removeItem(SELECTED_BIZ_KEY);
     setUser(null);
+    profileSeq.current++;
     shownBusiness.current = null;
     setBusinessMoved(null);
     setBizProfile(null);
@@ -386,6 +416,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshProfile = useCallback(() => loadProfile(), [loadProfile]);
+  const clearBusinessMoved = useCallback(() => setBusinessMoved(null), []);
+  const clearPendingEntry = useCallback(() => setPendingEntry(null), []);
+  const clearSwitchError = useCallback(() => setSwitchError(null), []);
 
   // True while an admin is actually scoped to a business (impersonation
   // active). Consumers use this for context indicators and contract gates.
@@ -401,9 +434,7 @@ export function AuthProvider({ children }) {
       isAdmin, isAdminView, isOwner,
       adminBusinesses, selectedBusinessId, selectBusiness,
       switching, switchError, pendingEntry,
-      businessMoved, clearBusinessMoved: useCallback(() => setBusinessMoved(null), []),
-      clearPendingEntry: useCallback(() => setPendingEntry(null), []),
-      clearSwitchError: () => setSwitchError(null),
+      businessMoved, clearBusinessMoved, clearPendingEntry, clearSwitchError,
     }}>
       {children}
     </AuthContext.Provider>

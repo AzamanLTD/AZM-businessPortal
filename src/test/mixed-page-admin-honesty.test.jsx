@@ -19,8 +19,22 @@ import { AuthContext } from '@/lib/AuthContext';
 const ADMIN_AUTH = { isAdminView: true, isAdmin: true, bizProfile: { id: 'biz-1', businessName: 'Scoped Biz', category: 'RESTAURANT' }, user: { id: 'admin-1', role: 'ADMIN' } };
 const OWNER_AUTH = { isAdminView: false, isAdmin: false, bizProfile: { id: 'biz-1', businessName: 'Test Biz', category: 'RESTAURANT' }, user: { id: 'owner-1' } };
 
+/**
+ * Waits until every query the page started has settled: a request wrongly
+ * wired to run would have been made (and answered) by then. This waits on
+ * the page's own work, not on the clock.
+ */
+async function settled() {
+  await waitFor(() => {
+    expect(lastClient.isFetching()).toBe(0);
+    expect(lastClient.isMutating()).toBe(0);
+  }, { timeout: 10_000 });
+}
+
+let lastClient = null;
 function renderWith(auth, ui, { route = '/' } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  lastClient = qc;
   return render(
     <QueryClientProvider client={qc}>
       <AuthContext.Provider value={auth}>
@@ -219,8 +233,19 @@ const PAGES = [
 describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () => {
   // A page imported for the first time is transformed with everything under
   // it; with the whole suite running beside this file, that alone passed the
-  // first cases' 20 seconds. Import every page once, up front, with time to spare.
-  beforeAll(async () => { for (const page of PAGES) await page.importPage(); }, 240_000);
+  // cases' time. Import every page every case below uses once, up front, with
+  // time to spare, so no case pays for a first import on its own clock.
+  beforeAll(async () => {
+    for (const page of PAGES) await page.importPage();
+    await import('@/pages/OrderDetail');
+    await import('@/pages/ExperienceStudio');
+    await import('@/pages/Finance');
+    await import('@/pages/HotelFrontDesk');
+    await import('@/pages/Orders');
+    await import('@/services/storefrontApi');
+    await import('@/lib/api');
+    await import('@/lib/marketplaceApi');
+  }, 240_000);
   beforeEach(() => { vi.clearAllMocks(); });
 
   it.each(PAGES.map(p => [p.name, p]))('%s: refusal rendered, owner-only request never issued', async (_n, page) => {
@@ -241,8 +266,8 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     for (const testid of page.refusals) {
       await waitFor(() => expect(screen.getByTestId(testid)).toBeTruthy(), { timeout: 3000 });
     }
-    // Give any wrongly-wired query a moment to (not) fire.
-    await new Promise(r => setTimeout(r, 120));
+    // Let every query the page started run: a wrongly wired one would have fired by then.
+    await settled();
     for (const testid of page.refusals) {
       expect(screen.getByTestId(testid).textContent).toMatch(/owner-only/i);
       expect(screen.getByTestId(testid).textContent).toMatch(/server refusal/i);
@@ -256,9 +281,8 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     if (page.noFakeEmpty) {
       expect(screen.queryByText(page.noFakeEmpty)).toBeNull();
     }
-  // Each case imports a whole page for the first time. With the full suite
-  // running beside it, the first import alone can take longer than the
-  // default 5 seconds, and the case failed on the clock, not on the page.
+  // The pages are imported in beforeAll; this budget is for rendering a whole
+  // page and letting its queries settle with the full suite running beside it.
   }, 20_000);
 
   it('OrderDetail renders an explicit refusal instead of "Order Not Found" in admin view', async () => {
@@ -280,7 +304,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     // The category resolves RESTAURANT → the live preview would fire for an
     // owner; for an admin it must NEVER be issued.
     const { products } = await import('@/lib/api');
-    await new Promise(r => setTimeout(r, 150));
+    await settled();
     expect(products.list).not.toHaveBeenCalled();
     expect(storefrontApi.getExperience).not.toHaveBeenCalled();
   });
@@ -297,7 +321,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
 
     // The owner-only payout-destinations request is NEVER issued (loading
     // settles immediately instead of firing the guarded fetch).
-    await new Promise(r => setTimeout(r, 150));
+    await settled();
     const payoutCalls = mockCoreRequest.mock.calls.filter(([url]) => String(url).includes('payout-destinations'));
     expect(payoutCalls).toEqual([]);
     const marketplaceCalls = mockRequest.mock.calls.filter(([url]) => String(url).includes('payout-destinations'));
@@ -305,7 +329,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
 
     // No misleading empty-success state.
     expect(screen.queryByText(/No payout destinations yet/i)).toBeNull();
-  }, 20000); // the finance page is slow to import under a full run
+  });
 
   it('HotelFrontDesk: legacy check-in and check-out are off in admin view and never reach the owner-only API', async () => {
     const { default: HotelFrontDesk } = await import('@/pages/HotelFrontDesk');
@@ -323,7 +347,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     expect(resApi.checkOut).not.toHaveBeenCalled();
     // No misleading empty state.
     expect(screen.queryByText('No arrivals')).toBeNull();
-  }, 20000); // the page is slow to import under a full run
+  });
 
   it('contrast: the same surfaces behave normally in owner view (no refusal shown)', async () => {
     const { default: Orders } = await import('@/pages/Orders');
@@ -333,8 +357,8 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     orders.stats.mockResolvedValueOnce({ success: true, stats: { totalOrders: 0, completedOrders: 0, pendingOrders: 0, disputedOrders: 0, cancelledOrders: 0, totalRevenue: 0, revenue: { GHS: '0.00', USDC: '0.00000000', counts: { GHS: 0, USDC: 0 } }, headline: null, revenueBasis: 'PER_CURRENCY' } });
     renderWith(OWNER_AUTH, <Orders />, { route: '/orders' });
     // Owner view: no refusal — the owner IS authorized to call the feed.
-    await new Promise(r => setTimeout(r, 150));
+    await waitFor(() => expect(orders.listAll).toHaveBeenCalled());
+    await settled();
     expect(screen.queryByTestId('orders-owner-only-kpis')).toBeNull();
-    expect(orders.listAll).toHaveBeenCalled();
   });
 });

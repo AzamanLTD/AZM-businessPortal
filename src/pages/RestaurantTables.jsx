@@ -287,13 +287,27 @@ export default function RestaurantTables() {
                                 {tab.items.map((item) => (
                                   <tr key={item.id}>
                                     <td>{item.quantity}× {item.name}</td>
-                                    <td data-numeric>{moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency)}</td>
+                                    <td data-numeric>
+                                      {total.unpriced.includes(item)
+                                        ? <span style={{ color: 'var(--stop-ink, var(--text-3))' }}>{total.currency === 'GHS' ? 'No cedi price' : 'No price'}</span>
+                                        : moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency)}
+                                    </td>
                                   </tr>
                                 ))}
                                 <tr>
                                   <td style={{ fontWeight: 650 }}>Total so far</td>
-                                  <td data-numeric style={{ fontWeight: 650 }}>{moneyIn(total.total, total.currency)}</td>
+                                  <td data-numeric style={{ fontWeight: 650 }} data-testid="tab-total">
+                                    {total.total == null ? 'Cannot be given' : moneyIn(total.total, total.currency)}
+                                  </td>
                                 </tr>
+                                {total.total == null && (
+                                  <tr>
+                                    <td colSpan={2} data-testid="tab-total-unpriced" style={{ font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>
+                                      The total cannot be given: {total.unpriced.map((i) => i.name || 'an item').join(', ')}
+                                      {total.unpriced.length === 1 ? ' has' : ' have'} no {total.currency === 'GHS' ? 'cedi ' : ''}price on this tab.
+                                    </td>
+                                  </tr>
+                                )}
                               </tbody>
                             </table>
                           )}

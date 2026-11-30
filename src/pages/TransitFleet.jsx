@@ -18,6 +18,7 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { safeImageUrl } from '@/lib/safeUrl';
 import VehicleSeatEditor from '@/components/transit/VehicleSeatEditor';
 import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import {
@@ -199,9 +200,9 @@ export default function TransitFleet() {
                   </div>
                   <Tag tone={state.tone}>{state.label}</Tag>
                 </div>
-                {v.imageUrl && (
+                {safeImageUrl(v.imageUrl) && (
                   <img
-                    src={v.imageUrl} alt={vehicleName(v)}
+                    src={safeImageUrl(v.imageUrl)} alt={vehicleName(v)}
                     style={{ width: '100%', height: 112, objectFit: 'cover', borderRadius: 'var(--r3)', margin: '12px 0 0', background: 'var(--surface-sunk)' }}
                   />
                 )}

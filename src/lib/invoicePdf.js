@@ -13,8 +13,14 @@
 // The invoice's own currency: a cedi invoice (currency 'GHS') keeps its money
 // in the *Ghs columns of the invoice, its lines and its taxes, and leaves the
 // USDC ones at 0; it is never printed as dollars.
+//
+// An amount the invoice does not carry is null here, never 0: the customer's
+// copy says "Not available" for it, and without a total no PDF is made at all.
+export const NOT_AVAILABLE = 'Not available';
 function fmtMoney(n, cedi) {
-  const v = Number(n) || 0;
+  if (n == null || n === '') return null;
+  const v = Number(n);
+  if (!Number.isFinite(v)) return null;
   const grouped = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return cedi ? `GH₵ ${grouped}` : `$${grouped}`;
 }
@@ -58,12 +64,16 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
   const taxLines = invoice.taxLines || [];
 
   const cedi = invoice.currency === 'GHS';
-  const money = (usdc, ghs) => fmtMoney(cedi ? ghs : usdc, cedi);
+  const money = (usdc, ghs) => fmtMoney(cedi ? ghs : usdc, cedi) ?? NOT_AVAILABLE;
+  // The total is what the customer is asked to pay: without it there is no invoice to print.
+  const billTotal = fmtMoney(cedi ? invoice.billTotalGhs : invoice.billTotalUsdc, cedi);
+  if (billTotal == null) {
+    throw new Error(`This invoice has no ${cedi ? 'cedi' : 'USDC'} total, so no PDF was made: a missing amount is never printed as 0.`);
+  }
   const subtotal = money(invoice.subtotalUsdc, invoice.subtotalGhs);
-  const billTotal = money(invoice.billTotalUsdc, invoice.billTotalGhs);
   const paidFigure = cedi ? invoice.customerPaidGhs : invoice.customerPaidUsdc;
   const paidAmount = invoice.status === 'PAID' && paidFigure != null
-    ? fmtMoney(paidFigure, cedi)
+    ? (fmtMoney(paidFigure, cedi) ?? NOT_AVAILABLE)
     : billTotal;
 
   const tipFigure = cedi ? invoice.tipGhs : invoice.tipUsdc;

@@ -212,6 +212,10 @@ export function growthStandIn(q, who) {
   const BIZ = bizProfile.id;
   const IDEAL = q.has('ideal');
   const NO_CHURN = q.has('nochurn');
+  // ?fixed=analytics-paid: customer analytics as the fixed server answers them
+  // (fix/portal-integration-faults): paid, delivered and completed orders only,
+  // with revenue and order counts per currency.
+  const PAID_TOTALS = (q.get('fixed') || '').split(',').includes('analytics-paid');
   const CATEGORY = CATEGORY_OF[type] || 'OTHER';
 
   // The caller is the business's owner, or staff with the right (services/businessActor).
@@ -252,7 +256,8 @@ export function growthStandIn(q, who) {
     id: BIZ, userId: bizProfile.userId, bizId: bizProfile.bizId, businessName: bizProfile.businessName,
     category: CATEGORY, offeredCategories: [], subcategory: null, priceRange: 2, amenities: [], cuisineTypes: [],
     businessMeta: null, description: empty ? null : 'Home-style Ghanaian cooking in the heart of Osu: jollof, waakye, banku and grilled tilapia, cooked to order.',
-    website: empty ? null : 'https://chefabby.example', logoUrl: null, coverPhotoUrl: null, adAccentColor: null,
+    // ?website=unsafe: a website someone saved as a script link (the server keeps what it is sent).
+    website: empty ? null : (q.get('website') === 'unsafe' ? 'javascript:alert(document.cookie)' : 'https://chefabby.example'), logoUrl: null, coverPhotoUrl: null, adAccentColor: null,
     stakeBalance: 0, isVerified: kyb.status === 'VERIFIED', verifiedAt: kyb.status === 'VERIFIED' ? daysAgo(60) : null,
     kybStatus: kyb.status, isSuspended: false, isPausedByOwner: false, allowOverbooking: false, groupId: null,
     isPubliclyDiscoverable: true, storefrontDisabled: false,
@@ -696,6 +701,21 @@ export function growthStandIn(q, who) {
       list.forEach((o) => { (byCustomer[o.customerId] = byCustomer[o.customerId] || []).push(o); });
       const customers = Object.keys(byCustomer).length;
       const repeatRate = (Object.values(byCustomer).filter((a) => a.length > 1).length / Math.max(customers, 1)) * 100;
+      if (PAID_TOTALS) {
+        const paid = list.filter((o) => ['PAID', 'DELIVERED', 'COMPLETED'].includes(o.status));
+        const ghsOrders = paid.filter((o) => o.currency === 'GHS');
+        const usdcOrders = paid.filter((o) => o.currency !== 'GHS');
+        const revenueUsdc = usdcOrders.reduce((s, o) => s + parseFloat(o.amountUsdc || 0), 0);
+        const revenueGhs = ghsOrders.reduce((s, o) => s + parseFloat(o.amountGhs || 0), 0);
+        const paidCustomers = new Set(paid.map((o) => o.customerId)).size;
+        return ok({ data: {
+          totalOrders: paid.length, uniqueCustomers: paidCustomers, repeatRate,
+          avgOrderValue: usdcOrders.length ? revenueUsdc / usdcOrders.length : 0,
+          avgOrderValueGhs: ghsOrders.length ? revenueGhs / ghsOrders.length : 0,
+          revenueUsdc: revenueUsdc.toFixed(8), revenueGhs: revenueGhs.toFixed(2), ordersUsdc: usdcOrders.length, ordersGhs: ghsOrders.length,
+          avgRating: reviewSum / Math.max(reviewCount, 1), reviewCount,
+        } });
+      }
       const avgOrderValue = list.reduce((s, o) => s + parseFloat(o.amountUsdc || 0), 0) / Math.max(list.length, 1);
       return ok({ data: { totalOrders: list.length, uniqueCustomers: customers, repeatRate, avgOrderValue, avgRating: reviewSum / Math.max(reviewCount, 1), reviewCount } });
     }),

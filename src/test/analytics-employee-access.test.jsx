@@ -86,7 +86,10 @@ describe('Analytics: someone with analytics.view and no orders right', () => {
     await waitFor(() => expect(within(tile('Orders, 30 days')).getByText('37')).toBeTruthy());
     expect(calls('/api/business/orders')).toHaveLength(0);
     expect(calls('/analytics/customer')).toHaveLength(1);
-    expect(within(tile('Revenue, 30 days')).getByText('$925.00')).toBeTruthy();
+    // The server's totals count every order, cancelled and refunded too: no revenue is made from them
+    // (25 x 37 = $925.00 would be that sum, not the completed orders' revenue).
+    expect(within(tile('Revenue, 30 days')).getByText('Not available')).toBeTruthy();
+    expect(within(tile('Revenue, 30 days')).queryByText('$925.00')).toBeNull();
     expect(screen.getByTestId('analytics-limited-notice').textContent).toMatch(/orders\.view/);
     for (const id of ['analytics-unavailable-revenue', 'analytics-unavailable-dow', 'analytics-unavailable-comparisons', 'analytics-unavailable-products']) {
       expect(screen.getByTestId(id)).toBeTruthy();

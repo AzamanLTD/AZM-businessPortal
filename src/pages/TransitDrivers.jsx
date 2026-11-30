@@ -19,7 +19,7 @@ import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, Dialog, Empty, PageHead, Select, Skel, StatCard, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
-import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleName } from '@/lib/transitView';
+import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleName, when } from '@/lib/transitView';
 
 const STATUS = {
   ASSIGNED: { label: 'Assigned', tone: 'neutral' },
@@ -257,7 +257,8 @@ export default function TransitDrivers() {
             label="Trip to move"
             value={form.sourceTripId}
             onChange={(e) => setForm({ sourceTripId: e.target.value, targetVehicleId: '' })}
-            options={[{ value: '', label: 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: `${t.routeName}, ${clock(t.departureAt)}` }))]}
+            // The trips listed span the next days: each says its date as well as its time.
+            options={[{ value: '', label: 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: `${t.routeName}, ${when(t.departureAt)}` }))]}
           />
           {openTrips.length === 0 && ready && !rosterQ.isLoading && (
             <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>Only trips with a driver assigned in the next {DAYS_AHEAD} days are listed here.</div>

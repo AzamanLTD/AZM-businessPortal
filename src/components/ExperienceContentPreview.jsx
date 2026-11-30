@@ -1,4 +1,5 @@
 import { BedDouble, BusFront, ImageOff, Layers3, Package, Utensils } from 'lucide-react';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 function money(value) {
   const amount = Number(value);
@@ -19,7 +20,8 @@ function Card({ children }) {
   );
 }
 
-function ImageTile({ src, label }) {
+function ImageTile({ src: given, label }) {
+  const src = safeImageUrl(given);
   return src ? (
     <img src={src} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
   ) : (

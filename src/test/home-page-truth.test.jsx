@@ -62,7 +62,7 @@ let asked;
  * scoped to the business. `failing` feeds answer 500; `odd` feeds answer 200 in
  * a shape the route never sends.
  */
-function serve({ rights = null, admin = false, failing = [], odd = [] } = {}) {
+function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [] } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   // resolveBusinessActor: the owner or staff with the right; an admin is not an actor.
@@ -139,12 +139,21 @@ function serve({ rights = null, admin = false, failing = [], odd = [] } = {}) {
     }],
     // hotel.housekeeping.manage; each state is a list of tasks
     [/\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage') ? json(200, { success: true, board: { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [], failed: [] } }) : refused())],
-    // transit.trips.view or .manage, else 404
-    [/\/marketplace\/business\/trips/, 'trips', () => (actsFor('transit.trips.view', 'transit.trips.manage') ? json(200, { success: true, trips: [
-      { id: 'tr1', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra-Kumasi', departureAt: new Date(Date.now() + 2 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
-      { id: 'tr2', origin: 'Accra', destination: 'Cape Coast', routeName: 'Accra-Cape Coast', departureAt: new Date(Date.now() + 5 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '9', vehicle: null, _count: { bookings: 4, seats: 6 } },
-      { id: 'tr0', origin: 'Accra', destination: 'Tema', routeName: 'Accra-Tema', departureAt: new Date(Date.now() - 26 * 3600_000).toISOString(), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
-    ] }) : json(404, { success: false, message: 'Business profile not found.' }))],
+    // transit.trips.view or .manage, else 404. controllers/marketplaceController.js
+    // listMyTransitTrips: ?status= filters, departureAt ascending, take 100.
+    [/\/marketplace\/business\/trips/, 'trips', (path) => {
+      if (!actsFor('transit.trips.view', 'transit.trips.manage')) return json(404, { success: false, message: 'Business profile not found.' });
+      const all = manyTrips
+        ? Array.from({ length: 130 }, (_, i) => ({ id: `m${i}`, origin: 'Accra', destination: 'Kumasi', routeName: 'Accra-Kumasi', departureAt: new Date(Date.now() + (i + 1) * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 1, seats: 1 } }))
+        : [
+          { id: 'tr1', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra-Kumasi', departureAt: new Date(Date.now() + 2 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
+          { id: 'tr2', origin: 'Accra', destination: 'Cape Coast', routeName: 'Accra-Cape Coast', departureAt: new Date(Date.now() + 5 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '9', vehicle: null, _count: { bookings: 4, seats: 6 } },
+          { id: 'tr0', origin: 'Accra', destination: 'Tema', routeName: 'Accra-Tema', departureAt: new Date(Date.now() - 26 * 3600_000).toISOString(), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
+        ];
+      const status = new URLSearchParams(path.split('?')[1] || '').get('status');
+      const trips = (status ? all.filter((t) => t.status === status) : all).sort((a, b) => a.departureAt.localeCompare(b.departureAt)).slice(0, 100);
+      return json(200, { success: true, trips });
+    }],
     // requirePermission('retail.view') only
     [/\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view') ? json(200, { success: true, items: [
       { id: 'r1', name: 'Shea butter 250g', stockQty: 2, lowStockThreshold: 5 }, { id: 'r2', name: 'Black soap', stockQty: 0, lowStockThreshold: 5 },
@@ -156,6 +165,8 @@ function serve({ rights = null, admin = false, failing = [], odd = [] } = {}) {
     for (const [pattern, feed, answer] of routes) {
       if (!pattern.test(path)) continue;
       if (feed && failing.includes(feed)) return json(500, { success: false, message: 'Internal error' });
+      // middleware/kybGateMiddleware.js: a business not yet verified
+      if (feed && unverified.includes(feed)) return json(403, { success: false, code: 'KYB_REQUIRED', message: 'Business verification required to access this feature.' });
       if (feed && odd.includes(feed)) return json(200, { success: true });
       return answer(path);
     }
@@ -523,8 +534,21 @@ describe('today, by the kind of business', () => {
     // A trip that has run is not a next departure.
     expect(screen.queryByTestId('departure-tr0')).toBeNull();
     expect(screen.queryByText('Transit Revenue')).toBeNull();
-    // The trips are asked for once, for the figures and the departures together.
-    expect(asked.filter((p) => p.includes('/marketplace/business/trips'))).toHaveLength(1);
+    // The trips are asked for by status, once each, for the figures and the departures together.
+    const tripAsks = asked.filter((p) => p.includes('/marketplace/business/trips'));
+    expect(tripAsks.filter((p) => p.endsWith('?status=SCHEDULED'))).toHaveLength(1);
+    expect(tripAsks.filter((p) => p.endsWith('?status=BOARDING'))).toHaveLength(1);
+    expect(tripAsks).toHaveLength(2);
+    expect(screen.getByTestId('home-active-trips').textContent).toMatch(/Active Trips\s*2Scheduled \+ boarding/);
+  });
+
+  it('a full answer from the server (100 trips) is "100+" and "at least", never an exact count', async () => {
+    serve({ manyTrips: true });
+    open({ type: 'TRANSIT' });
+    await waitFor(() => expect(screen.getByTestId('home-active-trips').textContent).toContain('100+'));
+    expect(screen.getByTestId('home-active-trips').textContent).toContain('at least');
+    expect(screen.getByTestId('home-seats-taken').textContent).toContain('At least 100');
+    expect(await screen.findByTestId('today-departures-capped')).toBeTruthy();
   });
 
   it('a shop sees what is running low', async () => {
@@ -565,6 +589,16 @@ describe('today, by the kind of business', () => {
     expect(screen.queryByTestId('today-low-stock')).toBeNull();
     expect(askedFor('/retail/low-stock')).toBe(false);
   });
+
+  it('a feed refused because the business is not verified says so and points to verification, not to a right', async () => {
+    serve({ unverified: ['kitchen'] });
+    open();
+    const unverified = await screen.findByTestId('today-kitchen-unverified', {}, { timeout: 6000 });
+    expect(unverified.textContent).toMatch(/verified/);
+    expect(screen.queryByTestId('today-kitchen-refused')).toBeNull();
+    expect(screen.getByTestId('today-kitchen').getAttribute('href')).toBe('/kyb');
+    expect(screen.getByTestId('today-kitchen').textContent).not.toMatch(/needs restaurant.kitchen.view/);
+  }, 10_000);
 
   it('says a feed could not be loaded, and does not show 0 in its place', async () => {
     serve({ failing: ['kitchen'] });

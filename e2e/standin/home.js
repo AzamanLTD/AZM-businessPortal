@@ -137,15 +137,19 @@ export function homeStandIn(q) {
         ? { total: 0, average: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } }
         : { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } })
       : refused("You do not have permission to see this business's reviews."))],
-    // controllers/marketplaceController.js listMyTransitTrips — transit.trips.view or .manage, else 404
-    [/\/api\/marketplace\/business\/trips/, 'trips', () => (holds('transit.trips.view', 'transit.trips.manage')
-      ? ok({ success: true, trips: empty ? [] : [
+    // controllers/marketplaceController.js listMyTransitTrips — transit.trips.view or .manage, else 404;
+    // ?status= keeps one status; departureAt ascending; take 100
+    [/\/api\/marketplace\/business\/trips/, 'trips', (url) => {
+      if (!holds('transit.trips.view', 'transit.trips.manage')) return { status: 404, body: { success: false, message: 'Business profile not found.' } };
+      const all = empty ? [] : [
         { id: 't1', routeName: 'Accra - Kumasi', origin: 'Accra', destination: 'Kumasi', departureAt: inHours(2), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
         { id: 't2', routeName: 'Accra - Cape Coast', origin: 'Accra', destination: 'Cape Coast', departureAt: inHours(5), status: 'SCHEDULED', fareUsdc: '9', vehicle: { capacity: 30 }, _count: { bookings: 22, seats: 30 } },
         { id: 't4', routeName: 'Accra - Tamale', origin: 'Accra', destination: 'Tamale', departureAt: inHours(26), status: 'SCHEDULED', fareUsdc: '20', vehicle: null, _count: { bookings: 4, seats: 6 } },
         { id: 't3', routeName: 'Accra - Tema', origin: 'Accra', destination: 'Tema', departureAt: inHours(-26), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
-      ] })
-      : { status: 404, body: { success: false, message: 'Business profile not found.' } })],
+      ];
+      const status = new URL(url, 'http://localhost').searchParams.get('status');
+      return ok({ success: true, trips: status ? all.filter((t) => t.status === status) : all });
+    }],
     // ── "today" feeds ──
     // routes/businessOSRoutes.js GET /restaurant/kds — requirePermission('restaurant.kitchen.view') (the manage right alone is refused);
     // no status = the tickets being cooked (NEW and PREPARING). A ticket and its items are the KitchenOrder and KitchenOrderItem rows; the

@@ -249,6 +249,41 @@ describe('housekeeping', () => {
     expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)[0].body).toEqual({ itemIndex: 5, done: true });
   });
 
+  it('the last tick completes the task and makes the room ready, not left "being cleaned"', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
+    fireEvent.click(card);
+    const dialog = await screen.findByTestId('task-dialog');
+    expect(within(dialog).getByText('Being cleaned')).toBeTruthy();
+    for (const [n, name] of [[1, /Empty bins and replace liners/], [2, /Check minibar and restock/], [3, /Replace towels/]]) {
+      await waitFor(() => expect(within(dialog).getByRole('button', { name }).disabled).toBe(false));
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      await waitFor(() => expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)).toHaveLength(n));
+    }
+    // The server's last tick completes the task without freeing the room; the page completes it.
+    await waitFor(() => expect(asked('POST', /housekeeping\/[^/]+\/complete$/)).toHaveLength(1));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Checklist done: marked done, waiting for an inspector'));
+    // The room's real state, read back from the server.
+    await waitFor(() => expect(within(screen.getByTestId('task-dialog')).queryByText('Being cleaned')).toBeNull());
+    expect(screen.queryByTestId('room-still-cleaning')).toBeNull();
+  });
+
+  it('when making the room ready fails after the last tick, says so and keeps "Mark done" offered', async () => {
+    mount(<HotelHousekeeping />, startServer('fail=hk-complete'));
+    const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
+    fireEvent.click(card);
+    const dialog = await screen.findByTestId('task-dialog');
+    for (const [n, name] of [[1, /Empty bins and replace liners/], [2, /Check minibar and restock/], [3, /Replace towels/]]) {
+      await waitFor(() => expect(within(dialog).getByRole('button', { name }).disabled).toBe(false));
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      await waitFor(() => expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)).toHaveLength(n));
+    }
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('The checklist is done, but the room was not made ready', expect.anything()));
+    const still = await screen.findByTestId('room-still-cleaning');
+    expect(within(still).getByRole('button', { name: 'Mark done' })).toBeTruthy();
+    expect(within(screen.getByTestId('task-dialog')).getByText('Being cleaned')).toBeTruthy();
+  });
+
   it('does not ask a housekeeper for the team list, and says what they cannot do', async () => {
     mount(<HotelHousekeeping />, startServer('as=staff&rights=hotel.housekeeping.manage,hotel.rooms.view'));
     const cards = await screen.findAllByTestId('task-card');

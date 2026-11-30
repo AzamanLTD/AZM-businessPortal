@@ -25,6 +25,7 @@ import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import { isOpenTrip, serverSaid, toNum, usd, useRights, when } from '@/lib/transitView';
+import { safeUrl } from '@/lib/safeUrl';
 
 const COLUMNS = [
   { key: 'PENDING', label: 'Waiting', tone: 'neutral' },
@@ -197,8 +198,8 @@ export default function TransitCargo() {
                       )}
                       {p.loadedAt && <div style={{ display: 'flex', alignItems: 'center', gap: 4, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}><Clock size={11} /> Loaded {when(p.loadedAt)}</div>}
                       {p.deliveredAt && <div style={{ display: 'flex', alignItems: 'center', gap: 4, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--go)' }}><CheckCircle2 size={11} /> Delivered {when(p.deliveredAt)}</div>}
-                      {p.proofOfDeliveryUrl && (
-                        <a href={p.proofOfDeliveryUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '500 var(--t-xs)/1.4 var(--font)', color: 'var(--accent-ink)' }}>
+                      {safeUrl(p.proofOfDeliveryUrl) && (
+                        <a href={safeUrl(p.proofOfDeliveryUrl)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '500 var(--t-xs)/1.4 var(--font)', color: 'var(--accent-ink)' }}>
                           <LinkIcon size={11} /> Proof of delivery
                         </a>
                       )}

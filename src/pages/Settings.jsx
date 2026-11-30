@@ -6,7 +6,7 @@
 // settings.manage; an admin looking in is refused). The server keeps only the
 // fields in services/businessService.js UPDATABLE_FIELDS: businessMeta is not
 // among them, so the page does not send it.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Bell, Building2, Code2, Eye, History, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from 'lucide-react';
 import { business as businessApi } from '@/lib/api';
@@ -23,6 +23,7 @@ import TeamAccess from '@/pages/settings/TeamAccess';
 import BusinessMeta from '@/pages/settings/BusinessMeta';
 import Developer from '@/pages/settings/Developer';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 // The categories the server accepts (services/businessService.js VALID_CATEGORIES).
 const CATEGORIES = [
@@ -51,14 +52,35 @@ function ProfileTab() {
   const { bizProfile, refreshProfile, isAdminView } = useAuth() || {};
   const { may } = useMay();
   const canManage = may('settings.manage') && !isAdminView;
-  const [form, setForm] = useState(() => formOf(bizProfile));
+  const [form, setFormState] = useState(() => formOf(bizProfile));
+  // Whether the person has changed the form since it was last filled from the
+  // profile. The profile is re-read after every focus and every save; an
+  // untouched form follows it, a touched one keeps what the person typed.
+  // Only another business (another id) always refills the form.
+  const [touched, setTouched] = useState(false);
+  const seededFor = useRef(bizProfile?.id ?? null);
   const [preview, setPreview] = useState(false);
-  useEffect(() => { setForm(formOf(bizProfile)); }, [bizProfile]);
+  useEffect(() => {
+    const id = bizProfile?.id ?? null;
+    if (id !== seededFor.current) {
+      seededFor.current = id;
+      setTouched(false);
+      setFormState(formOf(bizProfile));
+      return;
+    }
+    if (!touched) setFormState(formOf(bizProfile));
+  }, [bizProfile, touched]);
+  const setForm = (update) => { setTouched(true); setFormState(update); };
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const save = useMutation({
     mutationFn: () => businessApi.update({ ...form, adAccentColor: form.adAccentColor || null }),
-    onSuccess: () => { toast.go('Settings saved'); refreshProfile?.(); },
+    onSuccess: async () => {
+      toast.go('Settings saved');
+      // Saved: the form may follow the profile again once the saved profile
+      // is back (if the re-read fails, the form keeps the saved values).
+      try { await refreshProfile?.(); setTouched(false); } catch { /* keep the form as saved */ }
+    },
     onError: (e) => toast.stop(plainError(e, 'The settings could not be saved.')),
   });
 
@@ -76,7 +98,7 @@ function ProfileTab() {
           <CardBody>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <span style={{ width: 64, height: 64, borderRadius: 18, overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', fontWeight: 700, fontSize: 22 }}>
-                {form.logoUrl ? <img src={form.logoUrl} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.businessName || 'B').charAt(0)}
+                {safeImageUrl(form.logoUrl) ? <img src={safeImageUrl(form.logoUrl)} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.businessName || 'B').charAt(0)}
               </span>
               <Input placeholder="Logo address" value={form.logoUrl} onChange={set('logoUrl')} disabled={!canManage} />
             </div>
@@ -86,7 +108,7 @@ function ProfileTab() {
           <CardHead><h2 className="i-h2">Cover photo</h2></CardHead>
           <CardBody>
             <div style={{ display: 'grid', gap: 10 }}>
-              {form.coverPhotoUrl && <img src={form.coverPhotoUrl} alt="Cover" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 'var(--r3)' }} />}
+              {safeImageUrl(form.coverPhotoUrl) && <img src={safeImageUrl(form.coverPhotoUrl)} alt="Cover" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 'var(--r3)' }} />}
               <Input placeholder="Cover photo address" value={form.coverPhotoUrl} onChange={set('coverPhotoUrl')} disabled={!canManage} />
             </div>
           </CardBody>

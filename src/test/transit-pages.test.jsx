@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, keepPreviousData } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
@@ -19,6 +19,7 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home';
 import { transitStandIn } from '../../e2e/standin/transit';
 import { serve } from '../../e2e/standin/serve';
+import { formatDateTime } from '@/lib/utils';
 import TransitTrips from '@/pages/TransitTrips';
 import TransitFleet from '@/pages/TransitFleet';
 import TransitDrivers from '@/pages/TransitDrivers';
@@ -72,13 +73,13 @@ const tripList = (stand) => ({
   },
 });
 
-function open(Page, search = '', { route = '/', extraRoutes = () => [] } = {}) {
+function open(Page, search = '', { route = '/', extraRoutes = () => [], queries = {} } = {}) {
   const home = install(search, extraRoutes);
   const auth = {
     user: home.user, bizProfile: home.bizProfile, isAdmin: home.isAdmin, isAdminView: home.isAdmin, isOwner: home.isOwner, authed: true, loading: false,
   };
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, ...queries }, mutations: { retry: false } } })}>
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
           <MemoryRouter initialEntries={[route]}><Page /></MemoryRouter>
@@ -114,6 +115,30 @@ describe('Trips', () => {
     await waitFor(() => expect(within(figure('Trips')).getByText('4')).toBeTruthy());
     expect(within(figure('Open')).getByText('3')).toBeTruthy();
     expect(within(figure('Seats taken')).getByText('67')).toBeTruthy();
+  }, T);
+
+  it('a full list (the server sends 100 at most) is "100+", and the open trips are asked for by status', async () => {
+    // 130 trips: 90 completed long ago, 40 scheduled. Oldest first, as the server sends them, 100 at most.
+    const many = () => [{
+      verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+      answer: (m, b, url) => {
+        const status = new URL(url, 'http://localhost').searchParams.get('status');
+        const all = Array.from({ length: 130 }, (_, i) => ({
+          id: `m${i}`, routeName: `Route ${i}`, origin: 'Accra', destination: 'Kumasi',
+          departureAt: new Date(Date.now() + (i - 90) * 3600_000).toISOString(),
+          status: i < 90 ? 'COMPLETED' : 'SCHEDULED', fareUsdc: '5', vehicle: null, availableSeats: 10, _count: { bookings: 1, seats: 2 },
+        }));
+        return { status: 200, body: { success: true, trips: (status ? all.filter((t) => t.status === status) : all).slice(0, 100) } };
+      },
+    }];
+    open(TransitTrips, '', { route: '/transit', extraRoutes: many });
+    await waitFor(() => expect(within(figure('Trips')).getByText('100+')).toBeTruthy());
+    expect(screen.getByTestId('trips-list-capped')).toBeTruthy();
+    // Counted from the 100 rows that came back, only 10 would be open; asked by status, all 40 are.
+    await waitFor(() => expect(within(figure('Open')).getByText('40')).toBeTruthy());
+    expect(within(figure('Seats taken')).getByText('80')).toBeTruthy();
+    expect(askedFor('/marketplace/business/trips?status=SCHEDULED')).toBe(true);
+    expect(askedFor('/marketplace/business/trips?status=BOARDING')).toBe(true);
   }, T);
 
   it('says the list failed, and shows no 0 and no "No trips scheduled"', async () => {
@@ -313,6 +338,10 @@ describe('Drivers', () => {
     const tripSelect = await screen.findByLabelText('Trip to move');
     const vehicleSelect = await screen.findByLabelText('Replacement vehicle');
     const trip = standInSays('GET', '/api/business-os/transit/trips').find((t) => t.status === 'BOARDING');
+    // Each trip offered says its day as well as its time: the list spans several days.
+    const option = [...tripSelect.querySelectorAll('option')].find((o) => o.value === trip.id);
+    expect(option.textContent).toContain(formatDateTime(trip.departureAt));
+    expect(option.textContent).toMatch(/\d{4}|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec/);
     fireEvent.change(tripSelect, { target: { value: trip.id } });
     // the car is out of service and is not offered
     expect(within(vehicleSelect).queryByText(/Corolla/)).toBeNull();
@@ -372,6 +401,14 @@ describe('Cargo', () => {
     expect(askedFor('/marketplace/business/trips')).toBe(false);
     expect(screen.getByText(/need the right to see trips/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /New parcel/ })).toBeNull();
+  }, T);
+
+  it('links a parcel\u2019s proof of delivery only when it is an http(s) address', async () => {
+    open(TransitCargo, 'proof=unsafe', { route: '/transit-cargo' });
+    expect((await screen.findAllByText('Bag of shea butter')).length).toBeGreaterThan(0);
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(screen.queryByText('Proof of delivery', { exact: false })).toBeTruthy(); // the other parcel's https proof
+    expect(document.querySelectorAll('a[href^="https://res.cloudinary.com"]').length).toBe(1);
   }, T);
 
   it('moves a parcel one step and attaches proof only with a web address', async () => {
@@ -441,6 +478,35 @@ describe('Manifests', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Cargo/ }));
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
     expect(screen.getByText('$18.00 USDC')).toBeTruthy();
+  }, T);
+
+  it("switching trips never shows the last trip's parcels under the new one, and adds a parcel only to the trip on screen", async () => {
+    // As the app's own client does: keep the previous answer while the next loads.
+    open(TransitManifests, '', { route: '/transit-manifests', queries: { placeholderData: keepPreviousData } });
+    await chooseFirstKumasiTrip();
+    await screen.findByText('Ama Owusu');
+    fireEvent.click(screen.getByRole('tab', { name: /Cargo/ }));
+    expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
+    const first = document.querySelector('button[aria-pressed="true"]');
+    const other = [...document.querySelectorAll('button[aria-pressed]')].find((b) => b !== first && b.textContent !== first.textContent);
+    fireEvent.click(other);
+    fireEvent.click(screen.getByRole('tab', { name: /Cargo/ }));
+    // While the other trip's parcels load, nothing of the first trip is shown, and nothing can be added.
+    expect(screen.queryByText('Carton of Kente cloth (6 pieces)')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add parcel' }).disabled).toBe(true);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add parcel' }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Add parcel' }));
+    fireEvent.change(await screen.findByLabelText('Sender'), { target: { value: 'Kojo' } });
+    fireEvent.change(screen.getByLabelText('Receiver'), { target: { value: 'Esi' } });
+    fireEvent.change(screen.getByLabelText('Receiver phone'), { target: { value: '0244000000' } });
+    fireEvent.change(screen.getByLabelText('What it is'), { target: { value: 'Box' } });
+    fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Price (USDC)'), { target: { value: '3' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add parcel' }));
+    await waitFor(() => expect(asked.some((r) => r.method === 'POST' && r.path.endsWith('/transit/cargo'))).toBe(true));
+    const posted = asked.find((r) => r.method === 'POST' && r.path.endsWith('/transit/cargo')).body.transitTripId;
+    const shown = asked.filter((r) => r.method === 'GET' && r.path.includes('/transit/manifests/')).at(-1).path.split('/').pop();
+    expect(posted).toBe(shown);
   }, T);
 
   it('says the manifest failed, never "No passengers booked yet"', async () => {

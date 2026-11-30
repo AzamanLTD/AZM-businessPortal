@@ -73,6 +73,60 @@ export function housekeepingToday(response) {
 }
 
 /**
+ * The most trips GET /api/marketplace/business/trips sends in one answer
+ * (controllers/marketplaceController.js listMyTransitTrips: take 100). A list
+ * that comes back this long may have more trips the server did not send, so a
+ * count made from it is "at least", never exact.
+ */
+export const TRIP_ANSWER_CAP = 100;
+
+/** The trips still to leave, as nextDepartures reads them. */
+export const UPCOMING_TRIP_STATUSES = ['SCHEDULED', 'BOARDING'];
+
+/**
+ * The trips in these statuses, one request per status (the route filters on
+ * ?status=), merged into { success, trips, capped }. `capped` is true when any
+ * answer came back full (see TRIP_ANSWER_CAP). Each answer is also filtered
+ * to its own status here, so a server that ignores the filter (and sends all
+ * trips) still gives the right list, capped when it is full. An answer not in
+ * the route's shape makes the whole result unreadable ({ trips: null }),
+ * never a partial list.
+ *
+ * @param {(params: object) => Promise<any>} list   transit.list from marketplaceApi
+ */
+export async function tripsByStatus(list, statuses = UPCOMING_TRIP_STATUSES) {
+  const answers = await Promise.all(statuses.map((status) => list({ status })));
+  const byId = new Map();
+  let capped = false;
+  for (let i = 0; i < answers.length; i += 1) {
+    const rows = answers[i]?.trips;
+    if (!Array.isArray(rows)) return { success: false, trips: null, capped: false };
+    if (rows.length >= TRIP_ANSWER_CAP) capped = true;
+    for (const t of rows) {
+      if (t && String(t.status || '').toUpperCase() === statuses[i]) byId.set(t.id, t);
+    }
+  }
+  return { success: true, trips: [...byId.values()], capped };
+}
+
+/** The upcoming trips (scheduled and boarding): the home page, the desk spine and the trip figures share this answer. */
+export const askUpcomingTrips = (list) => tripsByStatus(list, UPCOMING_TRIP_STATUSES);
+
+/**
+ * How many trips are still to leave and the first of them, from an
+ * askUpcomingTrips answer: { count, capped, first } (null when unreadable).
+ * With `capped` the count is "at least" (the server sent a full answer).
+ */
+export function upcomingSummary(response, now = Date.now()) {
+  const all = nextDepartures(response, now, Infinity);
+  if (!all) return null;
+  return { count: all.length, capped: Boolean(response.capped), first: all[0] || null };
+}
+
+/** A count from a list that may be capped: '100+' when it may be more, else the number. */
+export const countText = (n, capped) => `${Number(n).toLocaleString('en-US')}${capped ? '+' : ''}`;
+
+/**
  * The next departures, soonest first.
  * GET /api/marketplace/business/trips → { success, trips: [{ origin, destination, departureAt, status,
  *                                                            vehicle: { capacity }, _count: { seats } }] }

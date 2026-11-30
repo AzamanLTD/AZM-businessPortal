@@ -6,7 +6,7 @@
 // shows a failure and never a zero; someone without the right is not asked for what they
 // cannot read.
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -20,7 +20,7 @@ import { restaurantStandIn } from '../../e2e/standin/restaurant';
 import { serve } from '../../e2e/standin/serve';
 import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState, usd } from '@/lib/restaurantModel';
 
-import RestaurantKitchen from '@/pages/RestaurantKitchen';
+import RestaurantKitchen, { TicketTimer } from '@/pages/RestaurantKitchen';
 import RestaurantTables from '@/pages/RestaurantTables';
 import RestaurantInventory from '@/pages/RestaurantInventory';
 import Guests from '@/pages/Guests';
@@ -36,10 +36,10 @@ const hit = (verb, path) => lines().some((l) => { const [, v, p] = l.split(' ');
 const touched = (fragment) => lines().some((l) => l.split(' ')[2]?.includes(fragment));
 const bodyOf = (verb, path) => sent.find((s) => s.method === verb && s.url.split('?')[0].endsWith(path))?.body;
 
-function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/' } = {}) {
+function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', extra = '' } = {}) {
   invalidatePermissionCache();
   try { window.localStorage.removeItem('admin_selected_biz'); } catch { /* none */ }
-  const q = new URLSearchParams();
+  const q = new URLSearchParams(extra);
   if (as !== 'owner') q.set('as', as);
   if (rights !== undefined) q.set('rights', rights);
   if (fail) q.set('fail', fail);
@@ -109,8 +109,16 @@ describe('what the pages share', () => {
   it('adds a tab up in its own currency and never mixes the two', () => {
     const ghs = { currency: 'GHS', items: [{ lineTotalGhs: 190, lineTotalUsdc: 0 }, { lineTotalGhs: 25.5, lineTotalUsdc: 0 }] };
     const usdc = { currency: null, items: [{ lineTotalGhs: null, lineTotalUsdc: 8 }, { lineTotalGhs: null, lineTotalUsdc: 4 }] };
-    expect(tabTotal(ghs)).toEqual({ currency: 'GHS', total: 215.5 });
-    expect(tabTotal(usdc)).toEqual({ currency: 'USDC', total: 12 });
+    expect(tabTotal(ghs)).toEqual({ currency: 'GHS', total: 215.5, unpriced: [] });
+    expect(tabTotal(usdc)).toEqual({ currency: 'USDC', total: 12, unpriced: [] });
+  });
+
+  it('gives no total for a cedi tab with a line that has no cedi price, and names the line', () => {
+    const jollof = { name: 'Jollof', lineTotalGhs: 190, lineTotalUsdc: 0 };
+    const wine = { name: 'Imported wine', lineTotalGhs: null, lineTotalUsdc: 0 };
+    const result = tabTotal({ currency: 'GHS', items: [jollof, wine] });
+    expect(result.total).toBeNull();
+    expect(result.unpriced).toEqual([wine]);
   });
 
   it('reads a table from its tab: no tab is free, and a counter tab is the counter\'s', () => {
@@ -129,6 +137,18 @@ describe('what the pages share', () => {
 });
 
 describe('Kitchen', () => {
+  it('a ticket timer survives its ticket being cancelled (the same hooks on every render)', () => {
+    const sentAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = render(<TicketTimer ticket={{ id: 'k1', status: 'PREPARING', sentAt, prepTimeMinutes: 20 }} />);
+    expect(view.container.textContent).toMatch(/^5:/);
+    expect(() => view.rerender(<TicketTimer ticket={{ id: 'k1', status: 'CANCELLED', sentAt, prepTimeMinutes: 20 }} />)).not.toThrow();
+    expect(view.container.textContent).toBe('');
+    view.rerender(<TicketTimer ticket={{ id: 'k1', status: 'SERVED', sentAt, servedAt: new Date().toISOString(), prepTimeMinutes: 20 }} />);
+    expect(view.container.textContent).toMatch(/^5:/);
+    errors.mockRestore();
+  });
+
   it('shows the tickets with their items, and the figures the server counted', async () => {
     mount(RestaurantKitchen);
     expect(await screen.findByText('#7')).toBeTruthy();
@@ -239,6 +259,17 @@ describe('Floor plan', () => {
     expect(touched('/api/dine-in/tabs/')).toBe(false);
   });
 
+  it('a cedi tab with a line that has no cedi price gives no total and names the line', async () => {
+    mount(RestaurantTables, { extra: 'unpriced=1' });
+    fireEvent.click(await screen.findByTestId('table-t6'));
+    expect(await screen.findByText(/1× Imported wine/)).toBeTruthy();
+    expect(screen.getByTestId('tab-total').textContent).toBe('Cannot be given');
+    expect(screen.getByTestId('tab-total-unpriced').textContent).toMatch(/Imported wine has no cedi price/);
+    // The partial sum of the priced lines is never shown as the total.
+    expect(screen.queryByText('GH₵ 251.50')).toBeNull();
+    expect(screen.getByText('No cedi price')).toBeTruthy();
+  });
+
   it('leaves a counter tab to the counter and does not offer to overwrite its status', async () => {
     mount(RestaurantTables);
     fireEvent.click(await screen.findByTestId('table-t6'));
@@ -335,17 +366,33 @@ describe('Stock', () => {
     expect(screen.queryByText(/No dishes yet/i)).toBeNull();
   });
 
-  it('sends only what the server saves when an ingredient is edited', async () => {
+  it('editing an ingredient sends only what the person changed, and never the stock', async () => {
     mount(RestaurantInventory);
     const row = await screen.findByTestId('stock-inv-1');
     fireEvent.click(within(row).getByRole('button', { name: /Edit Chicken thighs/ }));
-    const stock = await screen.findByLabelText(/Counted stock/);
-    fireEvent.change(stock, { target: { value: '20' } });
-    fireEvent.submit(stock.closest('form'));
+    const supplier = await screen.findByLabelText('Supplier');
+    // The stock is not offered here: writing back the figure read when the form opened would undo sales since.
+    expect(screen.queryByLabelText(/Counted stock/)).toBeNull();
+    expect(screen.getByTestId('edit-stock-note').textContent).toMatch(/Restock .* Adjust/);
+    fireEvent.change(supplier, { target: { value: 'Makola cold store' } });
+    fireEvent.submit(supplier.closest('form'));
     await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/inventory/inv-1')).toBe(true));
-    const body = bodyOf('PATCH', '/inventory/inv-1');
-    expect(Object.keys(body).sort()).toEqual(['category', 'costPerUnit', 'currentStock', 'minimumStock', 'supplier']);
-    expect(body.currentStock).toBe(20);
+    expect(bodyOf('PATCH', '/inventory/inv-1')).toEqual({ supplier: 'Makola cold store' });
+  });
+
+  it('adjusts stock by a change the server applies to the stock as it is, not by a figure read earlier', async () => {
+    mount(RestaurantInventory);
+    const row = await screen.findByTestId('stock-inv-1');
+    fireEvent.click(within(row).getByRole('button', { name: /Adjust Chicken thighs/ }));
+    const input = await screen.findByLabelText(/Change by/);
+    fireEvent.change(input, { target: { value: '1e3' } });
+    fireEvent.submit(input.closest('form'));
+    expect(await screen.findByText(/Enter the change as a plain number/)).toBeTruthy();
+    expect(hit('PATCH', '/api/business-os/restaurant/inventory/inv-1')).toBe(false);
+    fireEvent.change(input, { target: { value: '-2.5' } });
+    fireEvent.submit(input.closest('form'));
+    await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/inventory/inv-1')).toBe(true));
+    expect(bodyOf('PATCH', '/inventory/inv-1')).toEqual({ adjustment: -2.5 });
   });
 
   it('refuses a quantity the server would refuse, and still restocks after it', async () => {

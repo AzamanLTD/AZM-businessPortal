@@ -213,7 +213,9 @@ export function restaurantStandIn(q, who) {
     tableRow('t4', 'Table 4', plan(300, 20, 'rectangle', 6), [tab('tab-5', 't4', 'OPEN', 302, 'yawdarko', 18, [tabItem('tab-5', 1, 'Banku and tilapia', 1, 8), tabItem('tab-5', 2, 'Fresh pineapple juice', 2, 2)])]),
     tableRow('t5', 'Table 5', null, [tab('tab-t5', 't5', 'CLEANING', 303, 'efua_m', 75, [tabItem('tab-t5', 1, 'Kelewele', 1, 2)])]),
     tableRow('t6', 'Table 6', plan(440, 20, 'round', 4), [tab('tab-1', 't6', 'OPEN', 301, 'ama.serwaa', 42, [
-      tabItem('tab-1', 1, 'Jollof rice with grilled chicken', 2, 0, 95, 'p1'), tabItem('tab-1', 2, 'Sobolo', 2, 0, 18, 'p7'), tabItem('tab-1', 3, 'Kelewele', 1, 0, 25.5, 'p4')], { currency: 'GHS' })]),
+      tabItem('tab-1', 1, 'Jollof rice with grilled chicken', 2, 0, 95, 'p1'), tabItem('tab-1', 2, 'Sobolo', 2, 0, 18, 'p7'), tabItem('tab-1', 3, 'Kelewele', 1, 0, 25.5, 'p4'),
+      // ?unpriced=1: a line with no cedi price on the cedi tab (an item priced in dollars only).
+      ...(q.get('unpriced') === '1' ? [tabItem('tab-1', 4, 'Imported wine', 1, 0, null, 'p9')] : [])], { currency: 'GHS' })]),
     tableRow('t7', 'Table 7', null, [tab('tab-t7', 't7', 'ORDERED', 304, 'kwesi', 9, [tabItem('tab-t7', 1, 'Waakye special', 2, 5)])]),
     tableRow('t8', 'Table 8', null, [tab('tab-t8', 't8', 'BILLING', 305, 'akua.frimpong', 95, [tabItem('tab-t8', 1, 'Jollof rice with grilled chicken', 3, 6.5), tabItem('tab-t8', 2, 'Sobolo', 3, 1.5)])]),
     tableRow('t9', 'Table 9', null),

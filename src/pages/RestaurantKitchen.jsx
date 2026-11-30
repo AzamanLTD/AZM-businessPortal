@@ -63,7 +63,7 @@ const playAlertSound = (type = 'new-order') => {
  * waiting to be served) runs against its target when the server has one; a
  * finished one shows how long it took.
  */
-function TicketTimer({ ticket, onThreshold }) {
+export function TicketTimer({ ticket, onThreshold }) {
   const finished = ticket.status === 'SERVED' || ticket.status === 'CANCELLED';
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -74,19 +74,22 @@ function TicketTimer({ ticket, onThreshold }) {
   }, [finished, ticket.sentAt]);
 
   const end = ticket.status === 'SERVED' ? ticket.servedAt : ticket.status === 'CANCELLED' ? null : now;
-  if (!end) return null;
-  const seconds = Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000));
+  const seconds = end ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : 0;
   const mins = Math.floor(seconds / 60);
   const target = ticket.prepTimeMinutes || null;
-  const late = !finished && target != null && mins >= target;
-  const warning = !finished && !late && target != null && mins >= target * 0.75;
+  const late = Boolean(end) && !finished && target != null && mins >= target;
+  const warning = Boolean(end) && !finished && !late && target != null && mins >= target * 0.75;
 
+  // Every hook runs on every render, before anything returns early: a ticket
+  // that becomes cancelled (no end time) must not change the hook order.
   const last = useRef({ late, warning });
   useEffect(() => {
     if (late && !last.current.late) onThreshold?.('overtime');
     else if (warning && !last.current.warning) onThreshold?.('warning');
     last.current = { late, warning };
   }, [late, warning, onThreshold]);
+
+  if (!end) return null;
 
   const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished ? 'var(--text-3)' : 'var(--go)';
   return (

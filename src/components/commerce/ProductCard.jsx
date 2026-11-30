@@ -8,6 +8,7 @@ import { Copy, Package, Pencil, PowerOff } from 'lucide-react';
 import { Button, Card, CardBody, Switch, Tag } from '@/components/instrument';
 import { fmtCedi, fmtDollar } from '@/lib/commerceMoney';
 import { asList, categoryLabel, tagLabel } from '@/lib/productsModel';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -29,8 +30,8 @@ export default function ProductCard({
     <Card data-testid={`product-${product.id}`} style={{ display: 'flex', flexDirection: 'column', minWidth: 0, opacity: inactive ? 0.72 : 1 }}>
       <CardBody style={{ display: 'flex', gap: 12, flex: 1, minWidth: 0 }}>
         <div style={{ width: 64, height: 64, flex: 'none', borderRadius: 'var(--r3)', overflow: 'hidden', background: 'var(--surface-sunk)', display: 'grid', placeItems: 'center', border: '1px solid var(--line)' }}>
-          {photo
-            ? <img src={photo} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          {safeImageUrl(photo)
+            ? <img src={safeImageUrl(photo)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             : <Package size={22} strokeWidth={1.5} color="var(--text-3)" />}
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 4, alignContent: 'start' }}>

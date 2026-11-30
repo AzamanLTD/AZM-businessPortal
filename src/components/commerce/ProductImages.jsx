@@ -9,6 +9,7 @@ import { Button, Input } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { isCloudinaryConfigured, uploadImageToCloudinary, validateImageFile } from '@/lib/cloudinary';
 import { MAX_IMAGES } from '@/lib/productsModel';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 /** One upload at a time; resolves to the picture's address, or null after saying why not. */
 export function useImageUpload() {
@@ -74,7 +75,7 @@ export default function ProductImages({ urls, onChange }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 8 }}>
           {urls.map((url, i) => (
             <div key={`${url}-${i}`} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r3)', overflow: 'hidden', background: 'var(--surface-sunk)', border: '1px solid var(--line)' }}>
-              <img src={url} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {safeImageUrl(url) && <img src={safeImageUrl(url)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
               {i === 0 && (
                 <span style={{ position: 'absolute', left: 4, bottom: 4, padding: '1px 6px', borderRadius: 'var(--r2)', background: 'var(--accent)', color: 'var(--accent-text)', font: '620 10px/1.5 var(--font)' }}>Cover</span>
               )}

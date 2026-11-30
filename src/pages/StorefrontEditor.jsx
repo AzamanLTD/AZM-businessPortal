@@ -22,6 +22,7 @@ import QrCodePanel from '@/components/QrCodePanel';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTemplate, QrCode, BarChart3, ExternalLink, Copy, Undo2, Redo2 } from 'lucide-react';
 import { usePaneActive } from '@/lib/paneActive';
+import { openSafe } from '@/lib/safeUrl';
 
 export default function StorefrontEditor() {
   const inUse = usePaneActive();
@@ -215,7 +216,7 @@ export default function StorefrontEditor() {
             <button onClick={() => {
               const url = `https://azaman.app/storefront/${bizProfile?.id}`;
               navigator.clipboard.writeText(url);
-              navigator.open?.(url, '_blank') || window.open(url, '_blank');
+              openSafe(url);
             }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
               style={{ color: 'var(--text)', borderColor: 'var(--line)' }}>

@@ -120,7 +120,10 @@ export default function MessagingChannels() {
     saveRoute.mutate({ [type]: { ...current, [channel]: !current[channel] } });
   };
   const loading = configQ.isLoading || !ready;
-  const anyConnected = Boolean(cfg.waConnected || cfg.smsConnected);
+  // Whether each channel is connected is known only from an answer that
+  // arrived. A failed read is not "Not connected", and Connect waits for it.
+  const known = configQ.isSuccess && Boolean(configQ.data) && typeof configQ.data === 'object';
+  const anyConnected = known && Boolean(cfg.waConnected || cfg.smsConnected);
 
   const channelCard = ({ icon: Icon, title, blurb, connected, children, onConnect, onDisconnect, busyConnect, busyDisconnect, canConnect }) => (
     <Card>
@@ -129,14 +132,19 @@ export default function MessagingChannels() {
           <span style={{ width: 34, height: 34, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><Icon size={17} /></span>
           <div><h2 className="i-h2">{title}</h2><p className="i-section__lede">{blurb}</p></div>
         </div>
-        {loading ? <Skel w={90} h={22} /> : <Tag tone={connected ? 'go' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</Tag>}
+        {loading ? <Skel w={90} h={22} />
+          : !known ? <Tag tone="stop">Not known</Tag>
+            : <Tag tone={connected ? 'go' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</Tag>}
       </CardHead>
       <CardBody>
         <div style={{ display: 'grid', gap: 12 }}>
           {children}
+          {!known && !loading && (
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>Whether {title} is connected could not be read, so it cannot be connected or disconnected until it is.</p>
+          )}
           {connected
-            ? <div><Button variant="outline" icon={XCircle} disabled={!canManage || busyDisconnect} busy={busyDisconnect} onClick={() => { if (window.confirm(`Disconnect ${title}?`)) onDisconnect(); }}>Disconnect</Button></div>
-            : <div><Button variant="primary" disabled={!canManage || !canConnect || busyConnect} busy={busyConnect} onClick={onConnect}>Connect</Button></div>}
+            ? <div><Button variant="outline" icon={XCircle} disabled={!known || !canManage || busyDisconnect} busy={busyDisconnect} onClick={() => { if (window.confirm(`Disconnect ${title}?`)) onDisconnect(); }}>Disconnect</Button></div>
+            : <div><Button variant="primary" disabled={!known || !canManage || !canConnect || busyConnect} busy={busyConnect} onClick={onConnect}>Connect</Button></div>}
         </div>
       </CardBody>
     </Card>

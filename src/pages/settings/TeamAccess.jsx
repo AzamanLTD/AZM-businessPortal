@@ -9,7 +9,14 @@
 // someone marks them TERMINATED; they stay on the list. A role change needs
 // employees.permissions (PATCH .../role), as does editing rights; a grant of '*'
 // is always refused for an employee.
-import { useState } from 'react';
+//
+// A role change resets the person's rights to the new role's own (the server
+// reseeds them), so it is confirmed first, naming the rights that would be
+// lost. Only what the person making the change may grant is offered: roles
+// whose rights they hold, and rights they hold (the server refuses the rest).
+// Nobody is added until the roles and their rights are known: a failed read
+// would otherwise add the person with no rights at all.
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
 import { businessOSEmployees, businessOS } from '@/lib/api';
@@ -17,6 +24,7 @@ import { Card, CardBody, Button, Input, Tag, Dialog, Empty, Skel } from '@/compo
 import { toast } from '@/lib/toast';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError } from '@/lib/growthShared';
+import { usePermission } from '@/hooks/usePermission';
 
 // Employee roles as the server names them (MANAGER, WAITER...): shown in words.
 export const roleLabel = (role) => String(role || '')
@@ -29,7 +37,7 @@ const MANAGEMENT = new Set(['OWNER', 'MANAGER', 'SUPERVISOR']);
 const nameOf = (emp) => emp.user?.username || emp.user?.email || 'this person';
 
 function Row({
-  emp, canRole, canRemove, canRights, roles, onRole, onRemove, expanded, onExpand, catalog, templates, onSave, savingId,
+  emp, canRole, canRemove, canRights, roles, onRole, onRemove, expanded, onExpand, catalog, templates, onSave, savingId, grantable,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState([]);
@@ -69,7 +77,7 @@ function Row({
                 className="i-input" value={emp.role} onChange={(e) => onRole(emp.id, e.target.value)} aria-label={`Role of ${name}`}
                 style={{ width: 'auto', height: 28, fontSize: 12.5 }}
               >
-                {roles.includes(emp.role) ? null : <option value={emp.role}>{roleLabel(emp.role)}</option>}
+                {roles.includes(emp.role) ? null : <option value={emp.role} disabled>{roleLabel(emp.role)}</option>}
                 {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
               </select>
             )}
@@ -92,7 +100,7 @@ function Row({
             {Object.keys(templates).length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Start from</span>
-                {Object.entries(templates).map(([role, list]) => (
+                {Object.entries(templates).filter(([role]) => roles.includes(role)).map(([role, list]) => (
                   <Button key={role} size="xs" variant="outline" disabled={saving} onClick={() => { setDraft([...list]); setError(null); }}>{roleLabel(role)}</Button>
                 ))}
               </div>
@@ -102,15 +110,20 @@ function Row({
                 <div key={group}>
                   <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-3)', marginBottom: 4 }}>{group}</div>
                   <div style={{ display: 'grid', gap: 4, gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
-                    {keys.map((k) => (
-                      <label key={k.key} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5 }} title={k.key}>
-                        <input
-                          type="checkbox" checked={draft.includes(k.key)} disabled={saving}
-                          onChange={() => setDraft((d) => (d.includes(k.key) ? d.filter((x) => x !== k.key) : [...d, k.key]))}
-                        />
-                        <span>{k.label}</span>
-                      </label>
-                    ))}
+                    {keys.map((k) => {
+                      // A right the person editing does not hold is shown, never offered.
+                      const mine = grantable(k.key);
+                      return (
+                        <label key={k.key} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, opacity: mine ? 1 : 0.55 }}
+                          title={mine ? k.key : `${k.key}: you do not hold this right, so you cannot give or take it`}>
+                          <input
+                            type="checkbox" checked={draft.includes(k.key)} disabled={saving || !mine}
+                            onChange={() => setDraft((d) => (d.includes(k.key) ? d.filter((x) => x !== k.key) : [...d, k.key]))}
+                          />
+                          <span>{k.label}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
@@ -135,17 +148,31 @@ export default function TeamAccess() {
   const canRole = may('employees.permissions');
   const canRemove = may('employees.terminate');
   const canRights = may('employees.permissions');
+  // What this person may grant: the rights they hold (all, for the owner).
+  // While their rights are unknown the server decides, and its refusal is shown.
+  const { permissions: myRights = [], status: rightsStatus } = usePermission() || {};
+  const unlimited = myRights.includes('*') || rightsStatus === 'unavailable';
+  const grantable = (key) => unlimited || myRights.includes(key);
 
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ handle: '', role: 'STAFF' });
+  const [form, setForm] = useState({ handle: '', role: '' });
   const [open, setOpen] = useState({});
+  const [roleChange, setRoleChange] = useState(null); // { emp, role } waiting for a yes
 
   const teamQ = useQuery({ queryKey: ['business-employees'], queryFn: () => businessOSEmployees.list(), enabled: ready && canView });
   const templatesQ = useQuery({ queryKey: ['permission-templates'], queryFn: businessOS.getPermissionTemplates, enabled: ready });
   const employees = teamQ.data?.employees || [];
+  const rolesKnown = Boolean(templatesQ.data && templatesQ.data.employeeTemplates && typeof templatesQ.data.employeeTemplates === 'object');
   const catalog = templatesQ.data?.permissionKeys || {};
-  const roleTemplates = templatesQ.data?.employeeTemplates || {};
-  const roles = Object.keys(roleTemplates);
+  const roleTemplates = rolesKnown ? templatesQ.data.employeeTemplates : {};
+  // A role is offered when every right it starts with is one this person holds.
+  const roles = useMemo(
+    () => Object.keys(roleTemplates).filter((r) => (roleTemplates[r] || []).every((k) => unlimited || myRights.includes(k))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [roleTemplates, unlimited, myRights],
+  );
+  const labelOf = (key) => Object.values(catalog).flat().find((k) => k?.key === key)?.label || key;
+  const addRole = roles.includes(form.role) ? form.role : (roles.includes('STAFF') ? 'STAFF' : roles[0] || '');
   const refresh = () => qc.invalidateQueries({ queryKey: ['business-employees'] });
 
   const add = useMutation({
@@ -176,8 +203,10 @@ export default function TeamAccess() {
   const team = current.filter((e) => !MANAGEMENT.has(e.role));
   const gone = employees.filter((e) => e.status === 'TERMINATED');
   const rowProps = {
-    canRole, canRemove, canRights, roles, templates: roleTemplates, catalog, savingId: setRights.isPending ? setRights.variables?.id : null,
-    onRole: (id, role) => changeRole.mutate({ id, role }),
+    canRole: canRole && rolesKnown, canRemove, canRights, roles, templates: roleTemplates, catalog, grantable,
+    savingId: setRights.isPending ? setRights.variables?.id : null,
+    // Nothing changes until the person says yes (see the dialog below).
+    onRole: (id, role) => { const emp = employees.find((e) => e.id === id); if (emp && role !== emp.role) setRoleChange({ emp, role }); },
     onRemove: (emp) => { if (window.confirm(`Remove ${nameOf(emp)}? They lose access to the portal.`)) remove.mutate(emp.id); },
     onSave: (id, permissions) => setRights.mutateAsync({ id, permissions }),
     onExpand: (id) => setOpen((o) => ({ ...o, [id]: !o[id] })),
@@ -211,23 +240,68 @@ export default function TeamAccess() {
         <div style={{ display: 'grid', gap: 14 }}>
           <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>They need an Azaman account. Enter their username or the email on it.</p>
           <Input label="Azaman username or email" placeholder="ama.owusu or ama@example.com" value={form.handle} onChange={(e) => setForm((f) => ({ ...f, handle: e.target.value }))} />
-          <div className="i-field">
-            <label className="i-label" htmlFor="team-role">Role</label>
-            <select id="team-role" className="i-input" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
-              {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-            </select>
-            <div className="i-field__hint">{(roleTemplates[form.role] || []).length} rights to start with</div>
-          </div>
+          {templatesQ.isError || (templatesQ.isSuccess && !rolesKnown) ? (
+            <Problem error={templatesQ.error || new Error('The roles came back in a shape this page does not know.')} what="the roles and their rights"
+              onRetry={() => templatesQ.refetch()} testId="team-roles-failed" />
+          ) : !rolesKnown ? (
+            <Skel h={56} />
+          ) : roles.length === 0 ? (
+            <p data-testid="team-no-grantable-role" style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>
+              Every role starts with rights you do not hold, so you cannot add anyone. The owner can.
+            </p>
+          ) : (
+            <div className="i-field">
+              <label className="i-label" htmlFor="team-role">Role</label>
+              <select id="team-role" className="i-input" value={addRole} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+                {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+              </select>
+              <div className="i-field__hint">{(roleTemplates[addRole] || []).length} rights to start with</div>
+            </div>
+          )}
           <Button
-            variant="primary" icon={Mail} busy={add.isPending}
+            variant="primary" icon={Mail} busy={add.isPending} disabled={!rolesKnown || !addRole}
             onClick={() => {
+              if (!rolesKnown || !addRole) return toast.stop('The roles are not known yet, so no one can be added.');
               if (!form.handle.trim()) return toast.stop('Enter their Azaman username or email.');
-              add.mutate({ azmId: form.handle.trim(), role: form.role, permissions: roleTemplates[form.role] || [] });
+              add.mutate({ azmId: form.handle.trim(), role: addRole, permissions: roleTemplates[addRole] });
             }}
           >
             Add to the team
           </Button>
         </div>
+      </Dialog>
+
+      <Dialog open={Boolean(roleChange)} onClose={() => setRoleChange(null)} title="Change role" width={460}>
+        {roleChange && (() => {
+          const { emp, role } = roleChange;
+          const next = roleTemplates[role] || [];
+          const lost = (emp.permissions || []).filter((k) => !next.includes(k));
+          return (
+            <div data-testid="role-change-confirm" style={{ display: 'grid', gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13 }}>
+                Change {nameOf(emp)} from {roleLabel(emp.role)} to {roleLabel(role)}? Their rights are reset to
+                the {roleLabel(role)} role's own {next.length} right{next.length === 1 ? '' : 's'}.
+              </p>
+              {lost.length > 0 ? (
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 650, marginBottom: 6 }}>They lose {lost.length} right{lost.length === 1 ? '' : 's'}:</div>
+                  <div data-testid="role-change-lost" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {lost.map((k) => <Tag key={k} tone="stop">{labelOf(k)}</Tag>)}
+                  </div>
+                </div>
+              ) : (
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>They lose none of the rights they hold now.</p>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <Button variant="ghost" size="sm" onClick={() => setRoleChange(null)}>Keep {roleLabel(emp.role)}</Button>
+                <Button variant="primary" size="sm" busy={changeRole.isPending}
+                  onClick={() => { changeRole.mutate({ id: emp.id, role }); setRoleChange(null); }}>
+                  Change to {roleLabel(role)}
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       </Dialog>
     </div>
   );

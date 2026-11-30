@@ -36,6 +36,11 @@ export function counterStandIn(q, who = null) {
   // as an exact 2dp string, is a string, and it is attached by the list (null when no cedi price is
   // confirmed). `category` is the BusinessCategory enum (FOOD_BEVERAGE, RETAIL, ...).
   const products = who?.products || buildProductRows({ empty: q.has('empty'), bizId: bizProfile.id, bizName: bizProfile.businessName });
+  // ?branches=2: a second branch, East Legon, and two menu items sold only there.
+  const twoBranches = q.get('branches') === '2';
+  if (twoBranches && !who?.products) {
+    for (const p of products) if (p.id === 'p5' || p.id === 'p6') p.locationId = 'loc-2';
+  }
   const productById = (id) => products.find((p) => p.id === id);
   const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
   const tables = [
@@ -49,6 +54,13 @@ export function counterStandIn(q, who = null) {
     latitude: 5.556, longitude: -0.1822, phoneNumber: null, operatingHours: null, galleryUrls: null, isPrimary: true, isActive: true,
     createdAt: '2026-08-01T09:00:00.000Z', updatedAt: '2026-08-01T09:00:00.000Z', tables,
   }];
+  if (q.get('branches') === '2') {
+    locations.push({
+      id: 'loc-2', businessProfileId: 'biz-1', label: 'East Legon branch', address: '3 Lagos Avenue, East Legon', city: 'Accra', region: 'Greater Accra', country: 'GH',
+      latitude: 5.635, longitude: -0.155, phoneNumber: null, operatingHours: null, galleryUrls: null, isPrimary: false, isActive: true,
+      createdAt: '2026-09-01T09:00:00.000Z', updatedAt: '2026-09-01T09:00:00.000Z', tables: [],
+    });
+  }
   const people = [
     { id: 301, username: 'ama.serwaa', azamanId: 'AZM-AMA-301' },
     { id: 302, username: 'yawdarko', azamanId: 'AZM-YAW-302' },

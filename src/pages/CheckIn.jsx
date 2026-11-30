@@ -28,6 +28,7 @@ import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { RESERVATION_READ, loadFailure, readRecentCheckIns, useRights, usdc } from '@/lib/hotelModel';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 // The search answers { customer: { username, azamanId, profilePictureUrl },
 // reservations: [{ id, reservationRef, startDatetime, status, paid }],
@@ -297,8 +298,8 @@ export default function CheckIn() {
         {idCheck && view && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8 }}>
-              {view.photoUrl ? (
-                <img src={view.photoUrl} alt="The guest's Azaman photo" style={{ width: 112, height: 112, borderRadius: 'var(--r4)', objectFit: 'cover', border: '1px solid var(--line)' }} />
+              {safeImageUrl(view.photoUrl) ? (
+                <img src={safeImageUrl(view.photoUrl)} alt="The guest's Azaman photo" style={{ width: 112, height: 112, borderRadius: 'var(--r4)', objectFit: 'cover', border: '1px solid var(--line)' }} />
               ) : (
                 <div style={{ ...BOX, width: 112, height: 112, justifyContent: 'center', textAlign: 'center', ...SUB, padding: 12 }}>
                   No photo on this account. Rely on the ID card.

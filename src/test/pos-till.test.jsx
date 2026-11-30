@@ -23,7 +23,9 @@ import { serve } from '../../e2e/standin/serve';
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast }));
 
-const { default: POS } = await import('@/pages/POS');
+const { default: POS, ReceiptModal } = await import('@/pages/POS');
+const { notRecordedKey } = await import('@/lib/posOutbox');
+const { receiptAmounts } = await import('@/lib/posCheckout');
 
 let sent = [];
 function mount(search = '') {
@@ -88,6 +90,42 @@ describe('the till', () => {
     mount('as=staff&rights=orders.manage,restaurant.menu.view');
     await waitFor(() => expect(item('Kelewele')).toBeTruthy());
     expect(sent.some((r) => r.path.startsWith('/api/business-os/tax-presets'))).toBe(false);
+  });
+
+  it('shows the cashier the queued sales the server refused for good, with their receipts void, and only their own', async () => {
+    localStorage.clear();
+    const sale = (id, person) => ({ id, type: 'CREATE_ORDER', payload: {}, ts: Date.now() - 60_000, status: 'NOT_RECORDED', refusals: 3,
+      lastReason: 'POS settlement is not available.', receipt: { items: [{ name: 'Kelewele', qty: 2, price: 25.5 }], total: 51, currency: 'GHS' }, person });
+    localStorage.setItem(notRecordedKey('biz-1', 20), JSON.stringify([sale('s-owner', 'owner')]));
+    localStorage.setItem(notRecordedKey('biz-1', 77), JSON.stringify([sale('s-staff', 'staff')]));
+    // The old queue, tied to no business or person, is not this cashier's.
+    localStorage.setItem('az_pos_outbox', JSON.stringify([{ id: 'old', type: 'CREATE_ORDER', payload: {} }]));
+    mount();
+    const banner = await screen.findByTestId('pos-not-recorded');
+    const rows = within(banner).getAllByTestId('pos-not-recorded-sale');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/Receipt void/);
+    expect(rows[0].textContent).toMatch(/2× Kelewele/);
+    expect(rows[0].textContent).toContain('GH₵ 51.00');
+    expect(rows[0].textContent).toMatch(/POS settlement is not available/);
+    expect(screen.queryByText(/queued/)).toBeNull();
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Seen' }));
+    await waitFor(() => expect(screen.queryByTestId('pos-not-recorded')).toBeNull());
+    expect(JSON.parse(localStorage.getItem(notRecordedKey('biz-1', 77)))).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it('a receipt prints a server total in the currency the server sent, never a USDC total as cedis', () => {
+    render(
+      <LazyMotion features={domAnimation}>
+        <ReceiptModal bizName="Chef Abby Kitchen" onClose={() => {}} order={{
+          items: [{ name: 'Kelewele', qty: 2, price: 25.5 }], paymentMethod: 'CASH', cashGiven: 0,
+          amounts: receiptAmounts({ computedGrand: '3.40', computedSubtotal: '3.40', computedTax: '0', change: '0', order: { currency: null, amountUsdc: 3.4 } }, { subtotal: 51, tax: 0, total: 51 }),
+        }} />
+      </LazyMotion>,
+    );
+    expect(screen.getByTestId('receipt-total').textContent).toBe('$3.40');
+    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/recorded this sale in USDC/);
   });
 
   it('says the menu is not open to someone without a menu right, not "No items found"', async () => {

@@ -69,7 +69,7 @@ describe('shortcuts', () => {
 describe('every page that listens for keys beyond itself asks whether it is in use', () => {
   // The frame's own listeners (the desk, the jump palette) are meant to hear
   // everything; so is the shortcut library, which does the asking for its callers.
-  const FRAME = ['components/desk/', 'lib/command.jsx', 'lib/keys.jsx', 'components/CommandPalette.jsx'];
+  const FRAME = ['components/desk/', 'lib/command.jsx', 'lib/keys.jsx'];
   const GLOBAL_KEYS = /\b(?:window|document)\.addEventListener\(\s*['"]key(?:down|up|press)['"]/;
 
   const files = [];

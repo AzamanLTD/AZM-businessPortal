@@ -4,6 +4,7 @@ import { business as businessApi, products as productsApi } from '@/lib/api';
 import { Dialog, Skel, Tag, Failed } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';
 import { usdc, ghs, count, num, statusOf } from '@/lib/growthShared';
+import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
 /**
  * The business as a customer sees it in the app: logo (or initial), verified
@@ -34,7 +35,7 @@ export default function PublicProfilePreview({ open, onClose, bizId }) {
         <div style={{ display: 'grid', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <span style={{ width: 56, height: 56, borderRadius: 16, overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', fontWeight: 700, fontSize: 20 }}>
-              {biz.logoUrl ? <img src={biz.logoUrl} alt={biz.businessName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (biz.businessName || 'B').charAt(0).toUpperCase()}
+              {safeImageUrl(biz.logoUrl) ? <img src={safeImageUrl(biz.logoUrl)} alt={biz.businessName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (biz.businessName || 'B').charAt(0).toUpperCase()}
             </span>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 15 }}>
@@ -45,8 +46,8 @@ export default function PublicProfilePreview({ open, onClose, bizId }) {
             </div>
           </div>
           {biz.description && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5 }}>{biz.description}</p>}
-          {biz.website && (
-            <a href={biz.website} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--accent-ink)' }}>
+          {safeUrl(biz.website) && (
+            <a href={safeUrl(biz.website)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--accent-ink)' }}>
               <Globe size={13} /> {biz.website}
             </a>
           )}
@@ -69,8 +70,8 @@ export default function PublicProfilePreview({ open, onClose, bizId }) {
                       {products.map((p) => (
                         <div key={p.id} style={{ borderRadius: 'var(--r3)', overflow: 'hidden', border: '1px solid var(--line)' }}>
                           <div style={{ aspectRatio: '1', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
-                            {Array.isArray(p.imageUrls) && p.imageUrls[0]
-                              ? <img src={p.imageUrls[0]} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            {Array.isArray(p.imageUrls) && safeImageUrl(p.imageUrls[0])
+                              ? <img src={safeImageUrl(p.imageUrls[0])} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                               : <Package size={22} color="var(--text-3)" />}
                           </div>
                           <div style={{ padding: 8 }}>

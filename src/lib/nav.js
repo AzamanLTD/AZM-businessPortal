@@ -38,7 +38,7 @@ export const DOMAINS = [
       ]},
       { label:'Front line', vertical:['TRANSIT'], items:[
         { to:'/transit-fleet',   label:'Fleet',     icon:Bus, perm:'transit.fleet.view' },
-        { to:'/transit',         label:'Trips',     icon:Route, perm:'transit.trips.view' },
+        { to:'/transit',         label:'Trips',     icon:Route, perm:['transit.trips.view', 'transit.trips.manage'] },
         { to:'/transit-drivers', label:'Drivers',   icon:UserCog, perm:'transit.drivers.manage' },
         { to:'/transit-manifests', label:'Manifests', icon:ClipboardList, perm:'transit.manifests.view' },
         { to:'/transit-cargo',   label:'Cargo',     icon:Package, perm:'transit.cargo.view' },
@@ -49,7 +49,7 @@ export const DOMAINS = [
     id:'bookings', label:'Bookings', icon:CalendarCheck, verticals:null,
     groups:[
       { label:'Demand', items:[
-        { to:'/reservations', label:'Reservations', icon:CalendarCheck, perm:'reservations.view' },
+        { to:'/reservations', label:'Reservations', icon:CalendarCheck, perm:['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'] },
         { to:'/orders',       label:'Orders',       icon:Receipt, perm:['orders.view', 'orders.manage'] },
         { to:'/invoices',     label:'Invoices',     icon:Receipt, perm:['invoices.view', 'invoices.manage'] },
       ]},

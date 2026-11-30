@@ -12,7 +12,9 @@
 // every column, plus customer { id, username, profilePictureUrl, azamanId },
 // product { id, name, slug, imageUrls }, escrow { id, status, amountUsdc, feeUsdc,
 // fundedAt, settledAt, payerSatisfied, payeeSatisfied } and ticket { id, name,
-// status }. It has no lines (BusinessOrderItem is not included) and no `items`.
+// status }, and `items`: the order's BusinessOrderItem lines { id, productId, name,
+// unitPrice, quantity, notes, lineTotal } in the order's currency, oldest first
+// (none for a single-product order, which keeps `product`).
 // Decimal columns are JSON NUMBERS (src/config/baseServices.js:13); the
 // statistics' per-currency `revenue` strings are the server's own.
 // =============================================================================
@@ -95,9 +97,27 @@ export function buildOrderRows({ empty = false, bizId = 'biz-1', bizName = 'Chef
         payerSatisfied: escrowState === 'SETTLED', payeeSatisfied: escrowState === 'SETTLED' || status === 'DELIVERED',
       } : null,
       ticket: null,
+      items: LINES[`o${i}`] || [],
     };
   });
 }
+
+// The lines of the orders made from a cart (the rest are single-product orders).
+// o3 is in USDC (39.00 in all), o28 in cedis (120.00 in all).
+const line = (orderId, n, productId, name, unitPrice, quantity, notes = null) => ({
+  id: `${orderId}-l${n}`, productId, name, unitPrice, quantity, notes, lineTotal: r8(unitPrice * quantity),
+});
+const LINES = {
+  o3: [
+    line('o3', 1, 'p1', 'Jollof rice with grilled chicken', 6.5, 2, 'One without pepper'),
+    line('o3', 2, 'p3', 'Banku and tilapia', 8, 2),
+    line('o3', 3, 'p4', 'Kelewele', 2, 5),
+  ],
+  o28: [
+    line('o28', 1, 'p1', 'Jollof rice with grilled chicken', 95, 1),
+    line('o28', 2, 'p4', 'Kelewele', 25, 1),
+  ],
+};
 
 // ── GET /api/business/orders ─────────────────────────────────────────────────
 // services/businessOrderService.js listOrdersForBusiness: newest first (createdAt, then id,

@@ -58,6 +58,13 @@ export async function logoutBusinessSession() {
 
 import { invalidatePermissionCache } from './permissionCache';
 
+/** Whether a refusal names the right it wanted (middleware/requirePermission.js: requiredPermission, "Required: x"). */
+export function namesARight(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.requiredPermission != null && data.requiredPermission !== '') return true;
+  return typeof data.message === 'string' && /\bRequired:\s*[a-z_]+\.[a-z_.]+/i.test(data.message);
+}
+
 // A 401 that asks for a second factor is not an expired session: the backend
 // answers 401 for an action-bound step-up challenge (STEP_UP_REQUIRED), a
 // missing or wrong authenticator code or password, and from the step-up grant
@@ -145,11 +152,13 @@ export async function request(path, options = {}) {
     // generic failures.
     err.statusCode = res.status;
     if (data.code) err.code = data.code;
-    // A 403 from the permission authority proves the cached permission view
-    // is stale (revoked role/permission, suspended employment). Invalidate
-    // the client cache so usePermission refetches the real server set —
-    // server-refusal-driven convergence, not speculative client policy.
-    if (res.status === 403) invalidatePermissionCache();
+    if (data.requiredPermission !== undefined) err.requiredPermission = data.requiredPermission;
+    // A 403 that names a right (requirePermission's refusal) proves the
+    // cached permission view is stale (revoked role/permission). Invalidate
+    // it so usePermission asks the server for the real set once. Other 403s
+    // (business not verified, owner-only, admin view) say nothing about the
+    // person's rights and do not cost a request.
+    if (res.status === 403 && namesARight(data)) invalidatePermissionCache();
     if (res.status === 402) {
       err.violations = data.violations; err.tier = data.tier; err.stakedBalance = data.stakedBalance;
     }

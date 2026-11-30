@@ -28,13 +28,17 @@ const card = (id) => screen.getByTestId(`product-${id}`);
 const figure = (name) => screen.getByTestId(`figure-${name}`);
 const settle = () => new Promise((r) => setTimeout(r, 60));
 
+// Each wait is for something the page does (a row drawn, an answer shown),
+// with room for a machine busy running the whole suite; none waits on a clock.
+const BUSY = { timeout: 10_000 };
+
 async function loaded() {
-  await waitFor(() => expect(screen.getByTestId('product-p1')).toBeTruthy());
+  await waitFor(() => expect(screen.getByTestId('product-p1')).toBeTruthy(), BUSY);
 }
 
 async function openEditorFor(name) {
-  fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }));
-  return screen.findByTestId('product-editor');
+  fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }, BUSY));
+  return screen.findByTestId('product-editor', {}, BUSY);
 }
 
 /** The option of an ingredient select whose words start with `name`. */
@@ -128,6 +132,18 @@ export function registerProductsTests() {
 
     // ── (c) ingredients and the sold-out switch ─────────────────────────────
     describe('changes, as the server takes them', () => {
+      // The first editor opened in a run evaluates its whole module graph and
+      // builds the stand-ins' first answers. That is done here once, off every
+      // case's clock, so no case below pays for it.
+      beforeAll(async () => {
+        const view = mountPage(Products, { route: '/products' });
+        const WARM = { timeout: 60_000 };
+        await waitFor(() => expect(screen.getByTestId('product-p1')).toBeTruthy(), WARM);
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit Kelewele' }, WARM));
+        await screen.findByLabelText('Ingredient 1 stock item', {}, WARM);
+        view.unmount();
+      }, 120_000);
+
       it('opens the ingredient editor without crashing and lists the stock with its currentStock', async () => {
         mountPage(Products, { route: '/products' });
         await loaded();
@@ -148,7 +164,7 @@ export function registerProductsTests() {
         const sent = recordBodies();
         const editor = await openEditorFor('Kelewele');
         // commerce.js links Kelewele to 2 plantains and 0.01 kg of scotch bonnet.
-        const first = await within(editor).findByLabelText('Ingredient 1 stock item');
+        const first = await within(editor).findByLabelText('Ingredient 1 stock item', {}, BUSY);
         const second = within(editor).getByLabelText('Ingredient 2 stock item');
         expect(first.selectedOptions[0].textContent).toMatch(/^Plantain/);
         expect(second.selectedOptions[0].textContent).toMatch(/^Scotch bonnet pepper/);
@@ -162,7 +178,9 @@ export function registerProductsTests() {
         fireEvent.change(within(editor).getByLabelText('Ingredient 2 quantity'), { target: { value: '0.1' } });
         fireEvent.click(within(editor).getByRole('button', { name: 'Save product' }));
 
-        await waitFor(() => expect(screen.queryByTestId('product-editor')).toBeNull());
+        // The save is done when the server has the product and both recipe changes, and the editor has closed.
+        await waitFor(() => expect(askedWith('DELETE', `/restaurant/recipes/p4/link/${scotchId}`)).toBe(true), BUSY);
+        await waitFor(() => expect(screen.queryByTestId('product-editor')).toBeNull(), BUSY);
         expect(askedWith('PATCH', '/api/business/products/p4')).toBe(true);
         const links = sent.filter((s) => s.method === 'POST' && s.url.includes('/restaurant/recipes/p4/link'));
         expect(links.map((s) => s.body)).toEqual([{ inventoryItemId: tomatoes.value, quantityRequired: 0.1 }]);
@@ -201,6 +219,37 @@ export function registerProductsTests() {
         const toggle = sent.find((s) => s.url.includes('/restaurant/toggle-86'));
         expect(toggle.method).toBe('POST');
         expect(toggle.body).toEqual({ productId: 'p1', is86ed: true });
+      });
+
+      it('a price change for a section, with a branch chosen, changes its items at every branch and says which', async () => {
+        const sent = (mountPage(Products, { route: '/products', extra: 'branches=2' }), recordBodies());
+        await loaded();
+        fireEvent.change(await screen.findByRole('combobox', { name: 'Branch' }), { target: { value: 'loc-1' } });
+        await waitFor(() => expect(asked('/api/business/products?limit=50&locationId=loc-1')).toBe(true));
+        // Red red (p5) is sold only at the other branch: not in the list on screen.
+        await waitFor(() => expect(screen.queryByTestId('product-p5')).toBeNull());
+        fireEvent.click(screen.getByRole('button', { name: /Change prices/ }));
+        const dialog = await screen.findByTestId('bulk-price-dialog');
+        fireEvent.change(within(dialog).getByLabelText('Section'), { target: { value: 'sec-3' } });
+        fireEvent.change(within(dialog).getByLabelText('Percentage change'), { target: { value: '10' } });
+        const preview = await within(dialog).findByTestId('bulk-price-preview');
+        // Mains: p1, p3, p5, p6 (p5, p6 at East Legon) and the switched-off p11, all with a USDC price.
+        await waitFor(() => expect(preview.textContent).toMatch(/5 of 5 items would change, at every branch/));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Change prices' }));
+        await waitFor(() => expect(sent.filter((r) => r.method === 'PATCH' && /\/api\/business\/products\/p\d+$/.test(r.url)).length).toBe(5));
+        expect(sent.some((r) => r.method === 'PATCH' && r.url.endsWith('/api/business/products/p5'))).toBe(true);
+      });
+
+      it('the price change names the items it does not change, and why', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        fireEvent.click(screen.getByRole('button', { name: /Change prices/ }));
+        const dialog = await screen.findByTestId('bulk-price-dialog');
+        fireEvent.change(within(dialog).getByLabelText('Section'), { target: { value: 'sec-4' } });
+        // 0.8 * 1.004 rounds back to 0.80: the water's price stays the same.
+        fireEvent.change(within(dialog).getByLabelText('Percentage change'), { target: { value: '0.4' } });
+        const unchanged = await within(dialog).findByTestId('bulk-price-unchanged');
+        expect(unchanged.textContent).toMatch(/Bottled water \(the price stays the same\)/);
       });
 
       it('taking a product off the menu asks first, then deactivates it', async () => {

@@ -15,7 +15,7 @@ import {
   hotelOpsApi, marketplaceApi, restaurantOpsApi, retailApi, transit as transitApi,
 } from '@/lib/marketplaceApi';
 import {
-  frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
+  askUpcomingTrips, countText, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, tabsToday, upcomingSummary,
 } from '@/lib/todayFeeds';
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -84,15 +84,17 @@ export const SPINE_FEEDS = {
   '/transit': {
     id: 'trips',
     perm: ['transit.trips.view', 'transit.trips.manage'],
-    ask: () => transitApi.list(),
+    // Asked by status (scheduled, boarding): a count from the whole trip list
+    // would be a count of its first 100 rows. A full answer is "100+".
+    ask: () => askUpcomingTrips(transitApi.list),
     show: (response) => {
-      const trips = nextDepartures(response, Date.now(), 20);
-      if (!trips) return null;
-      const first = trips[0];
+      const d = upcomingSummary(response, Date.now());
+      if (!d) return null;
+      const { first } = d;
       return {
-        figure: trips.length,
+        figure: countText(d.count, d.capped),
         tone: first?.late ? 'hold' : null,
-        line: !first ? 'No trips are scheduled.'
+        line: !first ? (d.capped ? 'None to leave among the first 100 trips the server sent.' : 'No trips are scheduled.')
           : first.boarding ? `${first.title} is boarding now.`
             : first.late ? `${first.title} was due at ${clock(first.departsAt)}.`
               : `Next: ${first.title} at ${clock(first.departsAt)}.`,

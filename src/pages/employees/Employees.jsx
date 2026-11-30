@@ -141,9 +141,13 @@ export default function Employees() {
 
   // ── Changes ──────────────────────────────────────────────────────────────
   const add = useMutation({
+    // Pay is set only by someone with the payroll right (payroll.process);
+    // without it nothing about pay is sent and the server's defaults apply.
     mutationFn: (f) => employeeApi.create({
       azmId: f.azmId.trim(), role: f.role, title: f.title.trim() || undefined, department: f.department.trim() || undefined,
-      payrollType: f.payrollType, ...(f.payrollType === 'SALARY' ? { salaryAmount: f.pay.trim() || undefined } : { hourlyRate: f.pay.trim() || undefined }),
+      ...(may.pay
+        ? { payrollType: f.payrollType, ...(f.payrollType === 'SALARY' ? { salaryAmount: f.pay.trim() || undefined } : { hourlyRate: f.pay.trim() || undefined }) }
+        : {}),
     }),
     onSuccess: (res) => { toast.go(`${personName(res?.employee?.user)} was added`); setAdding(false); setAddForm(blankAdd()); refresh(); },
     onError: (e) => toast.stop(said(e, 'The person was not added.')),
@@ -394,9 +398,11 @@ export default function Employees() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Input label="Department" placeholder="e.g. Kitchen" value={addForm.department} onChange={(e) => setAddForm({ ...addForm, department: e.target.value })} />
-            <Select label="Pay" value={addForm.payrollType} onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })} options={PAY_TYPES} />
+            {may.pay && <Select label="Pay" value={addForm.payrollType} onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })} options={PAY_TYPES} />}
           </div>
-          <Input label={addForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" placeholder="0.00" value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
+          {may.pay
+            ? <Input label={addForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" placeholder="0.00" value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
+            : <p style={muted} data-testid="add-pay-no-right">Pay is set by someone with the payroll right (“payroll.process”).</p>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
             <Button type="submit" variant="primary" busy={add.isPending}>Add employee</Button>

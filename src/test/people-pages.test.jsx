@@ -227,6 +227,33 @@ describe('Employees', () => {
     expect(asked('PATCH', /\/business-os\/employees\/[^/]+$/)[0].body).toEqual({ department: 'Front of house' });
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Saved'));
   });
+
+  it('adding someone without the payroll right offers no pay fields and sends no pay', async () => {
+    mount(<Employees />, startServer('as=staff&rights=employees.view,employees.create'));
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getAllByText('Add employee')[0]);
+    expect(await screen.findByTestId('add-pay-no-right')).toBeTruthy();
+    expect(screen.queryByLabelText('Pay')).toBeNull();
+    expect(screen.queryByLabelText(/Salary a month|Rate an hour/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Azaman username or email'), { target: { value: 'maame.serwaa' } });
+    fireEvent.click(screen.getAllByText('Add employee').at(-1));
+    await waitFor(() => expect(asked('POST', /\/business-os\/employees$/)).toHaveLength(1));
+    const body = asked('POST', /\/business-os\/employees$/)[0].body;
+    expect(body).not.toHaveProperty('payrollType');
+    expect(body).not.toHaveProperty('salaryAmount');
+    expect(body).not.toHaveProperty('hourlyRate');
+  });
+
+  it('adding someone with the payroll right sends the pay typed', async () => {
+    mount(<Employees />, startServer());
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getAllByText('Add employee')[0]);
+    fireEvent.change(await screen.findByLabelText('Azaman username or email'), { target: { value: 'maame.serwaa' } });
+    fireEvent.change(screen.getByLabelText('Rate an hour (USDC)'), { target: { value: '4.50' } });
+    fireEvent.click(screen.getAllByText('Add employee').at(-1));
+    await waitFor(() => expect(asked('POST', /\/business-os\/employees$/)).toHaveLength(1));
+    expect(asked('POST', /\/business-os\/employees$/)[0].body).toMatchObject({ payrollType: 'HOURLY', hourlyRate: '4.50' });
+  });
 });
 
 // ── Scheduling ───────────────────────────────────────────────────────────────

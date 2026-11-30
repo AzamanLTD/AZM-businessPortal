@@ -39,11 +39,20 @@ export const moneyIn = (value, currency) => (currency === 'GHS' ? cedi(value) : 
  * What a table tab is worth, in the tab's own currency. A cedi tab keeps its
  * money in the *Ghs columns (and its *Usdc columns are 0), a USDC tab in the
  * *Usdc ones, and the two are never added together.
+ *
+ * A line with no price in the tab's currency (a cedi tab holding an item that
+ * has no cedi price) is never counted as 0: the total is then null and
+ * `unpriced` names those lines, so the page can say the total cannot be given
+ * rather than show a partial sum as the total.
  */
 export function tabTotal(tab) {
   const ghs = tab?.currency === 'GHS';
-  const sum = (tab?.items || []).reduce((s, i) => s + (asNumber(ghs ? i.lineTotalGhs : i.lineTotalUsdc) ?? 0), 0);
-  return { currency: ghs ? 'GHS' : 'USDC', total: Math.round(sum * 1e8) / 1e8 };
+  const items = tab?.items || [];
+  const unpriced = items.filter((i) => asNumber(ghs ? i.lineTotalGhs : i.lineTotalUsdc) == null);
+  const currency = ghs ? 'GHS' : 'USDC';
+  if (unpriced.length) return { currency, total: null, unpriced };
+  const sum = items.reduce((s, i) => s + asNumber(ghs ? i.lineTotalGhs : i.lineTotalUsdc), 0);
+  return { currency, total: Math.round(sum * 1e8) / 1e8, unpriced: [] };
 }
 
 // ── The floor plan ────────────────────────────────────────────────────────────

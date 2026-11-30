@@ -5,7 +5,8 @@
 import { Card } from '@/components/instrument';
 import RetailCollectionBoxPreview from './RetailCollectionBoxPreview';
 import { useState } from 'react';
-import { sanitizeStorefrontPreviewHtml } from '@/lib/storefrontPreviewSanitizer';
+import { buildSandboxedPreviewDocument } from '@/lib/storefrontPreviewSanitizer';
+import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 import { Smartphone, Star, MapPin, Phone, MessageCircle, ShoppingBag, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "lucide-react";
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 
@@ -37,8 +38,8 @@ function HeroHeader({ props, business, tokens }) {
   return (
     <div style={{ height: px(height), background: bg, position: 'relative', overflow: 'hidden', flexShrink: 0 }}>
       <div style={{ position: 'absolute', inset: 0, background: `#000000${overlayAlpha}` }} />
-      {!props.mediaUrl && business?.coverPhotoUrl && (
-        <img src={business.coverPhotoUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+      {!props.mediaUrl && safeImageUrl(business?.coverPhotoUrl) && (
+        <img src={safeImageUrl(business.coverPhotoUrl)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
       )}
       <div style={{ position: 'absolute', left: px(previewTokens.hero.sideInsetDp), right: px(previewTokens.hero.sideInsetDp), bottom: px(previewTokens.hero.bottomInsetDp), zIndex: 1 }}>
         {props.title && <p style={{ color: '#fff', fontSize: typePx('heroTitle'), fontWeight: 700, lineHeight: 1.3, marginBottom: px(previewTokens.hero.titleBottomGapDp) }}>{props.title}</p>}
@@ -199,11 +200,11 @@ function VideoPlayer({ props, tokens }) {
   const hasMedia = Boolean(props.posterUrl || props.videoUrl);
   return (
     <div style={{ marginLeft: spacing('block'), marginRight: spacing('block'), marginBottom: spacing('tight'), borderRadius: videoPx('radiusDp'), height: videoPx('heightDp'), background: `${accent}15`, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      {props.posterUrl && (
-        <img src={props.posterUrl} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+      {safeImageUrl(props.posterUrl) && (
+        <img src={safeImageUrl(props.posterUrl)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
       )}
-      {props.videoUrl && (
-        <video src={props.videoUrl} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} muted={props.muted} loop={props.loop} autoPlay={props.autoplay} />
+      {safeUrl(props.videoUrl) && (
+        <video src={safeUrl(props.videoUrl)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} muted={props.muted} loop={props.loop} autoPlay={props.autoplay} />
       )}
       {hasMedia ? (
         <div style={{ position: 'relative', zIndex: 1, width: videoPx('playButtonDp'), height: videoPx('playButtonDp'), borderRadius: '50%', background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -304,13 +305,25 @@ function AnimatedCounter({ props, tokens }) {
 // ── NITRO GOLD renderers ──
 
 function CustomHtml({ props, tokens }) {
-  // Draft HTML is untrusted: only a safe subset is rendered here (no scripts,
-  // event handlers, styles or unsafe links). The app sanitizes again on render.
+  // Draft HTML is untrusted. It is cleaned to a safe subset (no scripts, event
+  // handlers, styles or unsafe links) AND shown inside an iframe sandboxed with
+  // no script permission and no same-origin access, so anything the cleaner
+  // misses still cannot run in the portal. The app sanitizes again on render.
   return (
     <div style={{ marginRight: customHtmlPx('marginHorizontalDp'), marginBottom: customHtmlPx('marginBottomDp'), marginLeft: customHtmlPx('marginHorizontalDp'), borderRadius: customHtmlPx('radiusDp'), borderWidth: customHtmlPx('borderWidthDp'), borderStyle: 'solid', borderColor: tokens.border || '#eee', padding: customHtmlPx('paddingDp'), overflow: 'hidden' }}>
       {props.html ? (
-        <div style={{ fontSize: customHtmlPx('contentFontSizeDp'), color: tokens.textPrimary || '#111', lineHeight: previewTokens.customHtml.contentLineHeight, maxHeight: customHtmlPx('contentMaxHeightDp'), overflow: 'hidden' }}
-          dangerouslySetInnerHTML={{ __html: sanitizeStorefrontPreviewHtml(props.html, 500) }} />
+        <iframe
+          title="Custom HTML preview"
+          data-testid="custom-html-preview"
+          sandbox=""
+          referrerPolicy="no-referrer"
+          srcDoc={buildSandboxedPreviewDocument(props.html, {
+            fontSizePx: customHtmlPx('contentFontSizeDp'),
+            color: tokens.textPrimary || '#111',
+            lineHeight: previewTokens.customHtml.contentLineHeight,
+          })}
+          style={{ display: 'block', width: '100%', height: customHtmlPx('contentMaxHeightDp'), border: 0, background: 'transparent', pointerEvents: 'none' }}
+        />
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: customHtmlPx('emptyGapDp'), opacity: 0.5 }}>
           <Code size={typePx('body')} color={tokens.textSecondary || '#888'} />
@@ -461,8 +474,8 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
 
     {/* Business identity strip */}
     <div style={{ paddingTop: chromePx('identityVerticalPaddingTopDp'), paddingRight: chromePx('identityHorizontalPaddingDp'), paddingBottom: chromePx('identityVerticalPaddingBottomDp'), paddingLeft: chromePx('identityHorizontalPaddingDp'), textAlign: 'center', background: surface, borderBottom: `${chromePx('identityBorderWidthDp')}px solid ${tokens.border || '#eee'}` }}>
-      {businessInfo.logoUrl ? (
-        <img src={businessInfo.logoUrl} alt="" style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', objectFit: 'cover', margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px` }} />
+      {safeImageUrl(businessInfo.logoUrl) ? (
+        <img src={safeImageUrl(businessInfo.logoUrl)} alt="" style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', objectFit: 'cover', margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px` }} />
       ) : (
         <div style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', background: accent, margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: '#fff' }}>

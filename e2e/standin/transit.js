@@ -307,7 +307,8 @@ export function transitStandIn(q, who) {
     addParcel('t6', 'IN_TRANSIT', 1, 5, 'Sacks of garri (2)', 100, 35, { loadedAt: hoursAgo(3) });
     addParcel('t6', 'IN_TRANSIT', 6, 7, 'Medical supplies box', 8, 40, { fragile: true, loadedAt: hoursAgo(3) });
     addParcel('t6', 'IN_TRANSIT', 11, 12, 'Spare tyres (2)', 36, 22, { loadedAt: hoursAgo(3), proof: 'https://res.cloudinary.com/azaman/image/upload/proofs/tema-tyres.jpg' });
-    addParcel('t7', 'DELIVERED', 2, 4, 'Bag of shea butter', 25, 20, { loadedAt: hoursAgo(28), deliveredAt: hoursAgo(21), proof: 'https://res.cloudinary.com/azaman/image/upload/proofs/shea-0042.jpg' });
+    // ?proof=unsafe: a proof link saved as a script link (the server keeps the string it is sent).
+    addParcel('t7', 'DELIVERED', 2, 4, 'Bag of shea butter', 25, 20, { loadedAt: hoursAgo(28), deliveredAt: hoursAgo(21), proof: q.get('proof') === 'unsafe' ? 'javascript:alert(1)' : 'https://res.cloudinary.com/azaman/image/upload/proofs/shea-0042.jpg' });
     addParcel('t7', 'DELIVERED', 7, 3, 'Parcel of textbooks', 9.5, 10, { loadedAt: hoursAgo(28), deliveredAt: hoursAgo(21) });
     addParcel('t8', 'RETURNED', 9, 10, 'Spare parts for tro-tro (returned: wrong consignee)', 22, 15, { loadedAt: hoursAgo(52) });
     addParcel('t8', 'LOST', 13, 0, 'Parcel of documents', 0.5, 5, { loadedAt: hoursAgo(52) });

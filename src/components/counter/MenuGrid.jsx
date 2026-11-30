@@ -9,6 +9,7 @@ import { Minus, Plus, Search, UtensilsCrossed, X } from 'lucide-react';
 
 import { Skel, Empty } from '@/components/instrument';
 import { money, priceFor, sellable } from '@/lib/counterModel';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 const titled = (s) => String(s || 'Other').toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
@@ -115,8 +116,8 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
                   border: quantity > 0 ? '1.5px solid var(--text)' : '1px solid var(--line)', opacity: can.ok ? 1 : 0.62, minWidth: 0,
                 }}>
                 <div style={{ width: 64, height: 64, borderRadius: 'var(--r3)', overflow: 'hidden', flex: 'none', background: 'var(--surface-sunk)', display: 'grid', placeItems: 'center' }}>
-                  {photo
-                    ? <img src={photo} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {safeImageUrl(photo)
+                    ? <img src={safeImageUrl(photo)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     : <UtensilsCrossed size={22} strokeWidth={1.5} color="var(--text-3)" />}
                 </div>
                 {/* The name has the full width; the price sits on the bottom row beside the stepper. */}

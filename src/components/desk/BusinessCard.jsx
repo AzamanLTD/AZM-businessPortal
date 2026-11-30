@@ -7,6 +7,7 @@ import { NavLink } from 'react-router-dom';
 import { ChevronRight, Palette, Settings } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 /**
  * Which business an admin is looking at. Every change goes through
@@ -96,7 +97,7 @@ export function BusinessCard({ navProps, brandName, brandShort }) {
     <div className="az-biz">
       {profile && (
         <div className="az-biz__who">
-          <span className="az-biz__mark">{profile.logoUrl ? <img src={profile.logoUrl} alt="" /> : brandShort}</span>
+          <span className="az-biz__mark">{safeImageUrl(profile.logoUrl) ? <img src={safeImageUrl(profile.logoUrl)} alt="" /> : brandShort}</span>
           <div style={{ minWidth: 0 }}>
             <div className="az-biz__name">{profile.businessName || brandName}</div>
             <div className="az-biz__meta">

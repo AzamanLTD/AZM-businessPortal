@@ -54,9 +54,10 @@ const heldFor = (business) => ({
   dirty: false,
 });
 
-const reasonOf = (err) => (err?.status === 404
+// apiCore's errors carry the status as statusCode and the server's words as the message.
+const reasonOf = (err) => (err?.statusCode === 404
   ? 'The server does not keep looks yet.'
-  : err?.body?.message || err?.message || 'The server did not answer.');
+  : err?.message || 'The server did not answer.');
 
 /**
  * The portal's look and the person's comfort, applied to the document.
@@ -114,10 +115,19 @@ export function ThemeProvider({ children }) {
   const keyRef = useRef(held.key);
   keyRef.current = held.key;
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Another business on screen: a change still waiting to be saved was made
+  // for the one before, so it is dropped, never saved for this one.
+  useEffect(() => {
+    window.clearTimeout(timer.current);
+    attempt.current += 1;
+  }, [held.key]);
 
-  const save = useCallback(async (look) => {
+  // `forKey` is the business the change was made for; the save goes ahead
+  // only while that business is still the one on screen (the server saves
+  // for whichever business the request is acting for).
+  const save = useCallback(async (look, forKey = keyRef.current) => {
+    if (forKey !== keyRef.current) return;
     const mine = ++attempt.current;
-    const forKey = keyRef.current;
     setSaving({ state: 'saving', message: null });
     try {
       const answer = await businessOS.savePortalLook(look);
@@ -147,7 +157,7 @@ export function ThemeProvider({ children }) {
     setHeld((current) => (current.key === h.key ? { ...current, look: next, dirty: true } : current));
     setSaving({ state: 'pending', message: null });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => save(next), SAVE_AFTER_MS);
+    timer.current = window.setTimeout(() => save(next, h.key), SAVE_AFTER_MS);
   }, [save]);
 
   /** Save again what is on the screen (after a failure). */

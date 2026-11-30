@@ -16,7 +16,7 @@ import { ArrowUpRight } from 'lucide-react';
 
 import { restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi, transit as transitApi } from '@/lib/marketplaceApi';
 import {
-  frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
+  askUpcomingTrips, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
 } from '@/lib/todayFeeds';
 
 const card = {
@@ -25,19 +25,27 @@ const card = {
 };
 const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
 
+/** A 403 because the business is not verified yet (kybGate: code KYB_REQUIRED), not a missing right. */
+const notVerified = (query) => query.isError && query.error?.statusCode === 403 && query.error?.code === 'KYB_REQUIRED';
+
+const NOT_VERIFIED = 'Shown once the business is verified. Open verification to finish it.';
+
 function Tile({ id, to, label, query, read, value, hint, tone, right }) {
   // A feed that failed after it loaded is shown as failed, not as its last answer.
   const data = query.data && !query.isError ? read(query.data) : null;
-  // The server refused (403): say so and name the right, rather than "could not be loaded".
-  const refused = query.isError && query.error?.statusCode === 403;
+  const unverified = notVerified(query);
+  // The server refused (403) for a right: say so and name it, rather than "could not be loaded".
+  const refused = query.isError && query.error?.statusCode === 403 && !unverified;
   return (
-    <Link to={to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
+    <Link to={unverified ? '/kyb' : to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span style={eyebrow}>{label}</span>
         <ArrowUpRight size={14} color="var(--text-3)" />
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 28, width: 64, marginTop: 2 }} />
+      ) : unverified ? (
+        <div data-testid={`today-${id}-unverified`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>{NOT_VERIFIED}</div>
       ) : refused ? (
         <div data-testid={`today-${id}-refused`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>
           Not open to you: it needs {[].concat(right || []).join(' or ')}.
@@ -68,6 +76,9 @@ const day = (ms, now) => {
 function Departures({ query }) {
   const now = Date.now();
   const trips = query.data ? nextDepartures(query.data, now) : null;
+  // The server sent a full answer (100 trips of a status): there may be
+  // departures it did not send, so "none" and "next" are said as far as known.
+  const capped = Boolean(query.data?.capped);
   return (
     <section data-testid="today-departures" aria-label="Next departures" style={{ ...card, gridColumn: '1 / -1' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -76,11 +87,22 @@ function Departures({ query }) {
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 64 }} />
+      ) : notVerified(query) ? (
+        <div data-testid="today-departures-unverified" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+          The trips are shown once the business is verified. <Link to="/kyb" style={{ color: 'var(--accent-ink)' }}>Finish verification</Link>
+        </div>
       ) : query.isError || !trips ? (
         <div data-testid="today-departures-failed" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>The trips could not be loaded just now.</div>
       ) : trips.length === 0 ? (
-        <div data-testid="today-departures-none" style={{ fontSize: 13, color: 'var(--text-3)' }}>No trips are scheduled.</div>
-      ) : (
+        <div data-testid="today-departures-none" style={{ fontSize: 13, color: 'var(--text-3)' }}>
+          {capped ? 'None to leave among the first 100 trips the server sent. Open all trips to see the rest.' : 'No trips are scheduled.'}
+        </div>
+      ) : (<>
+        {capped && (
+          <div data-testid="today-departures-capped" role="status" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+            From the first 100 trips the server sent; there are more it did not send.
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 14, marginTop: 4 }}>
           {trips.map((trip) => (
             <div key={trip.id} data-testid={`departure-${trip.id}`} style={{ minWidth: 0 }}>
@@ -101,7 +123,7 @@ function Departures({ query }) {
             </div>
           ))}
         </div>
-      )}
+      </>)}
     </section>
   );
 }
@@ -132,7 +154,9 @@ export default function TodayStrip({ type, may }) {
   const soldOut = useQuery(feed('sold-out', () => restaurantOpsApi.get86edItems(), can.soldOut));
   const frontDesk = useQuery(feed('front-desk', () => hotelOpsApi.getFrontDesk({ date: localDate() }), can.frontDesk));
   const housekeeping = useQuery(feed('housekeeping', () => hotelOpsApi.getHousekeepingTasks(), can.housekeeping));
-  const trips = useQuery(feed('trips', () => transitApi.list(), can.trips));
+  // Asked by status, so the next departures are not looked for in the
+  // first 100 trips of the business's whole history.
+  const trips = useQuery(feed('trips', () => askUpcomingTrips(transitApi.list), can.trips));
   const lowStock = useQuery(feed('low-stock', () => retailApi.lowStock(), can.lowStock));
 
   if (!Object.values(can).some(Boolean)) return null;

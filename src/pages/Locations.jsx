@@ -23,6 +23,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError, formatDateOnly, PAGE_STYLE } from '@/lib/growthShared';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_LABELS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
@@ -327,7 +328,7 @@ export default function Locations() {
             <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))' }}>
               {form.galleryUrls.map((url, i) => (
                 <div key={url + i} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r3)', overflow: 'hidden', border: '1px solid var(--line)' }}>
-                  <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {safeImageUrl(url) && <img src={safeImageUrl(url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
                   <button type="button" aria-label="Remove this photo" onClick={() => setForm((f) => ({ ...f, galleryUrls: f.galleryUrls.filter((_, j) => j !== i) }))}
                     style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: 99, border: 0, background: 'var(--stop)', color: 'var(--bg)', cursor: 'pointer' }}>×</button>
                 </div>

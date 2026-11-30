@@ -6,7 +6,11 @@
  * and restaurant/recipes; routes/businessOSInventoryRoutes.js for restocks):
  *   - an ingredient is { id, name, unit, currentStock, minimumStock, costPerUnit (cedis), category,
  *     supplier, recipeIngredients, isLowStock, isOutOfStock, totalCostGhs }, all numbers;
- *   - editing saves only stock, minimum, cost, category and supplier: the name and the unit are fixed;
+ *   - editing sends only the details the person changed (minimum, cost, category, supplier): the name
+ *     and the unit are fixed, and the stock is never sent from the edit form (it would write back the
+ *     figure read when the form opened over every sale and restock since). Stock changes go through
+ *     Restock (a purchase) or Adjust, which sends `adjustment`, applied by the server to the stock as
+ *     it is at that moment;
  *   - a dish's recipe is { id, name, priceUsdc (dollars), ingredients[{ inventoryItemId, inventoryItemName,
  *     unit, quantityRequired, costGhs (cedis) }], totalCostGhs (cedis) }, so a price and a cost are in
  *     different currencies and no margin is worked out between them;
@@ -27,6 +31,8 @@ const CATEGORIES = ['Proteins', 'Vegetables', 'Dry Goods', 'Beverages', 'Dairy',
 const UNITS = [{ value: 'kg', label: 'Kilograms (kg)' }, { value: 'liters', label: 'Liters' }, { value: 'pieces', label: 'Pieces' }, { value: 'grams', label: 'Grams (g)' }];
 const BLANK = { name: '', unit: 'kg', currentStock: '', minimumStock: '', costPerUnit: '', category: 'Proteins', supplier: '' };
 const LOW = '__low';
+// A signed change of stock for Adjust: -2.5 or 3, at most 8 places, not zero.
+const SIGNED_DECIMAL = /^-?\d+(\.\d{1,8})?$/;
 // The server takes a plain decimal and nothing else (no sign, no exponent), at most 8 places.
 const PLAIN_DECIMAL = /^\d+(?:\.\d{1,8})?$/;
 
@@ -56,6 +62,9 @@ export default function RestaurantInventory() {
   const [form, setForm] = useState(BLANK);
   const [editing, setEditing] = useState(null);
   const [restocking, setRestocking] = useState(null);
+  const [adjusting, setAdjusting] = useState(null);
+  const [change, setChange] = useState('');
+  const [changeError, setChangeError] = useState('');
   const [qty, setQty] = useState('');
   const [qtyError, setQtyError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -87,6 +96,14 @@ export default function RestaurantInventory() {
     mutationFn: ({ id, data }) => inventoryApi.update(id, data),
     onSuccess: () => { toast.go('Ingredient updated'); setEditing(null); refresh(); },
     onError: (err) => said(err, 'change this ingredient'),
+  });
+  const adjust = useMutation({
+    mutationFn: ({ id, adjustment }) => inventoryApi.update(id, { adjustment }),
+    onSuccess: (data, vars) => {
+      toast.go(`Stock of ${vars.item.name} adjusted`, { description: `Stock is now ${shown(data?.item?.currentStock)} ${vars.item.unit}.` });
+      setAdjusting(null); setChange(''); refresh();
+    },
+    onError: (err) => said(err, 'adjust this stock'),
   });
   const restock = useMutation({
     mutationFn: ({ id, quantity, key }) => inventoryApi.restock(id, quantity, key),
@@ -150,12 +167,28 @@ export default function RestaurantInventory() {
   };
   const submitEdit = (e) => {
     e.preventDefault();
-    if (editing.currentStock === '' || editing.costPerUnit === '') { toast.stop('Stock and cost are needed.'); return; }
-    // Only what the server saves; the name and the unit cannot be changed.
-    update.mutate({ id: editing.id, data: {
-      currentStock: parseFloat(editing.currentStock), minimumStock: parseFloat(editing.minimumStock) || 0,
-      costPerUnit: parseFloat(editing.costPerUnit), category: editing.category, supplier: editing.supplier,
-    } });
+    if (editing.costPerUnit === '') { toast.stop('The cost is needed.'); return; }
+    // Only the details the person changed; never the stock (see the note at the top).
+    const was = editing.was;
+    const data = {};
+    const minimum = parseFloat(editing.minimumStock) || 0;
+    if (minimum !== (asNumber(was.minimumStock) ?? 0)) data.minimumStock = minimum;
+    const cost = parseFloat(editing.costPerUnit);
+    if (cost !== asNumber(was.costPerUnit)) data.costPerUnit = cost;
+    if (editing.category !== (was.category || 'Other')) data.category = editing.category;
+    if (editing.supplier.trim() !== (was.supplier || '')) data.supplier = editing.supplier.trim();
+    if (Object.keys(data).length === 0) { toast.neutral?.('Nothing was changed'); setEditing(null); return; }
+    update.mutate({ id: editing.id, data });
+  };
+  const submitAdjust = (e) => {
+    e.preventDefault();
+    const text = change.trim();
+    if (!SIGNED_DECIMAL.test(text) || Number(text) === 0) {
+      setChangeError('Enter the change as a plain number: -2.5 to take some off, 3 to add some.');
+      return;
+    }
+    setChangeError('');
+    adjust.mutate({ id: adjusting.id, adjustment: Number(text), item: adjusting });
   };
   const submitLink = (productId2) => {
     const q = Number(link.quantityRequired);
@@ -303,7 +336,8 @@ export default function RestaurantInventory() {
                                       </Button>
                                     )}
                                     <Button size="xs" icon={RefreshCw} onClick={() => { setRestocking(item); setQty(''); setQtyError(''); }}>Restock</Button>
-                                    <Button size="xs" variant="ghost" icon={Pencil} aria-label={`Edit ${item.name}`} onClick={() => setEditing({ ...item, supplier: item.supplier || '', category: item.category || 'Other' })}>Edit</Button>
+                                    <Button size="xs" variant="ghost" icon={Scale} aria-label={`Adjust ${item.name}`} onClick={() => { setAdjusting(item); setChange(''); setChangeError(''); }}>Adjust</Button>
+                                    <Button size="xs" variant="ghost" icon={Pencil} aria-label={`Edit ${item.name}`} onClick={() => setEditing({ id: item.id, name: item.name, unit: item.unit, currentStock: item.currentStock, minimumStock: item.minimumStock ?? '', costPerUnit: item.costPerUnit ?? '', supplier: item.supplier || '', category: item.category || 'Other', was: item })}>Edit</Button>
                                   </div>
                                 </td>
                               )}
@@ -420,8 +454,10 @@ export default function RestaurantInventory() {
             <p style={{ margin: 0, font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>The name and the unit ({editing.unit}) are fixed once an ingredient is added.</p>
             <Select label="Category" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}
               options={[...new Set([...CATEGORIES, editing.category])].map((c) => ({ value: c, label: c }))} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-              <Input label={`Counted stock (${editing.unit})`} hint="Replaces the figure. To add a purchase, use Restock." type="number" step="any" min="0" value={editing.currentStock} onChange={(e) => setEditing({ ...editing, currentStock: e.target.value })} />
+            <p data-testid="edit-stock-note" style={{ margin: 0, font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>
+              In stock: {shown(editing.currentStock)} {editing.unit}. To change it, use Restock for a purchase or Adjust for waste or a count.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <Input label="Minimum" type="number" step="any" min="0" value={editing.minimumStock} onChange={(e) => setEditing({ ...editing, minimumStock: e.target.value })} />
               <Input label="Cost per unit (GH₵)" type="number" step="any" min="0" value={editing.costPerUnit} onChange={(e) => setEditing({ ...editing, costPerUnit: e.target.value })} />
             </div>
@@ -429,6 +465,23 @@ export default function RestaurantInventory() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
               <Button type="submit" variant="primary" busy={update.isPending}>Save changes</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+
+      <Dialog open={Boolean(adjusting)} onClose={() => setAdjusting(null)} title={adjusting ? `Adjust ${adjusting.name}` : ''}>
+        {adjusting && (
+          <form onSubmit={submitAdjust} style={{ display: 'grid', gap: 12 }}>
+            <p style={{ margin: 0, font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>
+              In stock: {shown(adjusting.currentStock)} {adjusting.unit}. The change is applied to the stock as it is when it reaches the server, so a sale or restock in the meantime is kept.
+            </p>
+            <Input label={`Change by (${adjusting.unit})`} hint="-2.5 takes 2.5 off (waste, a miscount); 3 adds 3. Stock never goes below 0." inputMode="decimal"
+              value={change} onChange={(e) => { setChange(e.target.value); setChangeError(''); }} />
+            {changeError && <div role="alert" style={{ font: '500 12.5px/1.4 var(--font)', color: 'var(--stop)' }}>{changeError}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setAdjusting(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={adjust.isPending}>Adjust stock</Button>
             </div>
           </form>
         )}

@@ -160,7 +160,14 @@ describe('receiptAmounts — server truth beats the client estimate', () => {
       { computedSubtotal: '10', computedTax: '0.5', computedGrand: '10.5', change: '4.5' },
       { subtotal: 10, tax: 0.25, total: 10.25, cashGiven: 15 },
     );
-    expect(out).toEqual({ subtotal: 10, tax: 0.5, total: 10.5, change: 4.5, authoritative: true });
+    expect(out).toEqual({ subtotal: 10, tax: 0.5, total: 10.5, change: 4.5, currency: null, authoritative: true });
+  });
+
+  it('labels the server total in the currency the server sent, never as cedis by default', () => {
+    expect(receiptAmounts({ computedGrand: '12', order: { currency: null, amountUsdc: 12 } }, { total: 150 }).currency).toBe('USDC');
+    expect(receiptAmounts({ computedGrand: '150', order: { currency: 'GHS', amountGhs: 150 } }, { total: 150 }).currency).toBe('GHS');
+    expect(receiptAmounts({ computedGrand: '12' }, { total: 150 }).currency).toBeNull();
+    expect(receiptAmounts(null, { subtotal: 10, tax: 0, total: 10, cashGiven: 10 }).currency).toBe('GHS');
   });
 
   it('treats a duplicate replay response (null subtotal/tax) as authoritative for the settled total', () => {
@@ -171,13 +178,15 @@ describe('receiptAmounts — server truth beats the client estimate', () => {
     expect(out.authoritative).toBe(true);
     expect(out.total).toBe(12);
     expect(out.change).toBe(0);
-    expect(out.subtotal).toBe(11); // estimate fallback, receipt only shows the settled total
-    expect(out.tax).toBe(0);
+    // Not filled from the estimate: the estimate is the till's cedi prices and the server's figures
+    // may be in another currency, so what the server did not send is left out.
+    expect(out.subtotal).toBeNull();
+    expect(out.tax).toBeNull();
   });
 
   it('falls back to the pre-charge estimate ONLY for offline sales (no server response)', () => {
     const out = receiptAmounts(null, { subtotal: 10, tax: 0.5, total: 10.5, cashGiven: 12 });
-    expect(out).toEqual({ subtotal: 10, tax: 0.5, total: 10.5, change: 1.5, authoritative: false });
+    expect(out).toEqual({ subtotal: 10, tax: 0.5, total: 10.5, change: 1.5, currency: 'GHS', authoritative: false });
   });
 
   it('never reports a negative change', () => {

@@ -36,8 +36,17 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const dayKey = (d) => new Date(d).toISOString().split('T')[0];
 const usdcOf = (o) => num(o.amountUsdc) ?? 0;
 const ghsOf = (o) => num(o.amountGhs) ?? 0;
-const sumOf = (list) => ({ n: list.length, usdc: list.reduce((s, o) => s + usdcOf(o), 0), ghs: list.reduce((s, o) => s + ghsOf(o), 0) });
-const change = (curr, prev) => (prev > 0 ? ((curr - prev) / prev) * 100 : null);
+// An order is in one currency: 'GHS' keeps its amount in amountGhs, anything
+// else (USDC, or an older order with no currency) in amountUsdc.
+const isCedi = (o) => o.currency === 'GHS';
+const sumOf = (list) => ({
+  n: list.length,
+  usdcN: list.filter((o) => !isCedi(o)).length,
+  ghsN: list.filter(isCedi).length,
+  usdc: list.reduce((s, o) => s + usdcOf(o), 0),
+  ghs: list.reduce((s, o) => s + ghsOf(o), 0),
+});
+const change = (curr, prev) => (curr != null && prev != null && prev > 0 ? ((curr - prev) / prev) * 100 : null);
 
 /** A plain note: something to know, not something that failed. */
 function Note({ testId, children }) {
@@ -61,8 +70,8 @@ function ChartTip({ active, payload, label, money }) {
   );
 }
 
-/** What the order history yields: figures per day, per week and month, per product. */
-function workOut(data) {
+/** What the order history yields: figures per day, per week and month, per product. Completed orders only. */
+export function workOut(data) {
   const list = Array.isArray(data) ? data : (data?.orders || []);
   const completed = list.filter((o) => o.status === 'COMPLETED');
   const days = []; const index = {};
@@ -164,6 +173,10 @@ export default function Analytics() {
   }
 
   const showCedis = Boolean(feed?.hasGhs);
+  // A server that sends revenueUsdc answers its totals for paid, delivered and
+  // completed orders, per currency (an older one counted every order).
+  const paidTotals = Boolean(totals) && totals.revenueUsdc !== undefined;
+  const ordersShown = mayOrders ? (feed?.orders30 ?? null) : num(totals?.totalOrders);
   const chartCurrency = showCedis ? currency : 'USDC';
   const chartKey = chartCurrency === 'GHS' ? 'ghs' : 'usdc';
   const money = chartCurrency === 'GHS' ? ghs : usdc;
@@ -191,10 +204,19 @@ export default function Analytics() {
         )}
 
         <div className="i-stat-row">
+          {/* With an order right: completed orders, from the order list. Without
+              one: the server's own totals. A server that sends revenueUsdc counts
+              paid, delivered and completed orders per currency, so its revenue is
+              shown; an older one counted every order, cancelled and refunded too,
+              so no revenue is worked out from it. */}
           <StatCard
-            label="Revenue, 30 days" icon={TrendingUp} loading={loading} failed={failed}
-            value={mayOrders ? usdc(feed?.usdc30) : usdc((num(totals?.avgOrderValue) ?? 0) * (num(totals?.totalOrders) ?? 0))}
-            hint={mayOrders ? 'Completed orders paid in USDC' : 'USDC orders, from the server totals'}
+            label="Revenue, 30 days" icon={TrendingUp} loading={loading} failed={failed} testId="analytics-revenue"
+            value={mayOrders ? usdc(feed?.usdc30) : paidTotals ? usdc(totals.revenueUsdc) : 'Not available'}
+            hint={mayOrders
+              ? 'Completed orders paid in USDC'
+              : paidTotals
+                ? 'Paid, delivered or completed orders paid in USDC'
+                : 'Needs the orders.view right: the server’s totals count cancelled and refunded orders too'}
             delta={mayOrders ? feed?.deltaUsdc : null} deltaLabel=" vs the 15 days before"
           />
           {showCedis && (
@@ -203,14 +225,20 @@ export default function Analytics() {
               value={ghs(feed.ghs30)} hint="Completed orders paid in cedis" delta={feed.deltaGhs} deltaLabel=" vs the 15 days before"
             />
           )}
+          {!mayOrders && paidTotals && (num(totals.ordersGhs) ?? 0) > 0 && (
+            <StatCard
+              label="Revenue in cedis, 30 days" icon={TrendingUp} loading={loading} failed={failed}
+              value={ghs(totals.revenueGhs)} hint="Paid, delivered or completed orders paid in cedis"
+            />
+          )}
           <StatCard
             label="Orders, 30 days" icon={ShoppingBag} loading={loading} failed={failed}
-            value={count(mayOrders ? feed?.orders30 : totals?.totalOrders)}
-            hint={mayOrders ? 'Completed' : 'Every status'}
+            value={count(ordersShown)}
+            hint={mayOrders ? 'Completed' : paidTotals ? 'Paid, delivered or completed' : 'Every status'}
           />
           <StatCard
-            label="Orders a day" icon={BarChart2} loading={loading} failed={failed}
-            value={(((mayOrders ? feed?.orders30 : num(totals?.totalOrders)) ?? 0) / 30).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}
+            label="Orders a day" icon={BarChart2} loading={loading} failed={failed || (!loading && ordersShown == null)}
+            value={ordersShown == null ? null : (ordersShown / 30).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}
           />
           <StatCard
             label="Customers who have gone quiet" icon={Users}
@@ -359,7 +387,10 @@ export default function Analytics() {
                     { label: 'Orders', f: (s) => s.n, show: (v) => count(v) },
                     { label: 'Revenue, USDC', f: (s) => s.usdc, show: usdc },
                     ...(feed.hasGhs ? [{ label: 'Revenue, cedis', f: (s) => s.ghs, show: ghs }] : []),
-                    { label: 'Average order, USDC', f: (s) => (s.n > 0 ? s.usdc / s.n : 0), show: usdc },
+                    // Each currency's average over that currency's orders only: never a dollar
+                    // sum divided by cedi orders too. No orders is no average (a dash), not $0.
+                    { label: 'Average order, USDC', f: (s) => (s.usdcN > 0 ? s.usdc / s.usdcN : null), show: usdc },
+                    ...(feed.hasGhs ? [{ label: 'Average order, cedis', f: (s) => (s.ghsN > 0 ? s.ghs / s.ghsN : null), show: ghs }] : []),
                   ];
                   const arrow = (a, b) => {
                     const d = change(a, b);

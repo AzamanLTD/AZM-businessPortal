@@ -2,7 +2,7 @@
  * POS — Point of Sale (Section 2, Phase 2)
  * Touch-optimized, offline-aware, cash + AZM balance + split payments.
  */
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { m, AnimatePresence } from 'motion/react';
 import { products as productsApi } from '@/lib/api';
@@ -14,8 +14,10 @@ import {
   checkoutIntentFingerprint, resolveIntentKey, estimateTax, taxRowLabel, receiptAmounts, isUnknownOutcome,
 } from '@/lib/posCheckout';
 import { cn } from '@/lib/utils';
-import { fmtCedi, toNumber } from '@/lib/commerceMoney';
+import { fmtCedi, fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
+import { safeImageUrl } from '@/lib/safeUrl';
 import { Card, Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
@@ -33,10 +35,15 @@ const cediPrice = (product) => toNumber(product?.priceGhs);
 // GET /api/business-os/tax-presets: the rights the server reads it for.
 const TAX_READ = ['invoices.view', 'invoices.manage', 'settings.manage'];
 const CAT_ICONS = { food: Utensils, drink: Coffee, beverage: Coffee, retail: ShoppingBag, product: Package };
-const OUTBOX_KEY = 'az_pos_outbox';
-const readOutbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch { return []; } };
-const writeOutbox = (items) => localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
-const enqueue = (action) => { const b = readOutbox(); b.push({ ...action, id: crypto.randomUUID(), ts: Date.now(), status: 'PENDING' }); writeOutbox(b); };
+/** An amount in the currency it is in; one the server did not label is not called cedis or dollars. */
+const moneyText = (n, currency) => {
+  const v = toNumber(n);
+  if (v === null) return '—';
+  if (currency === 'GHS') return fmtCedi(v);
+  if (currency === 'USDC') return fmtDollar(v);
+  return `${v.toFixed(2)} (currency not stated)`;
+};
+const when = (ms) => new Date(ms).toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
 
 function useOnlineStatus() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -48,8 +55,11 @@ function useOnlineStatus() {
   return online;
 }
 
-function ReceiptModal({ order, bizName, onClose }) {
+export function ReceiptModal({ order, bizName, onClose }) {
   const now = new Date().toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
+  // The server's figures are in the server's currency; the lines are the till's cedi prices.
+  const currency = order.amounts?.currency ?? null;
+  const total = (n) => moneyText(n, currency);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
       <m.div initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.92, opacity: 0 }}
@@ -68,17 +78,24 @@ function ReceiptModal({ order, bizName, onClose }) {
           <div className="border-t border-gray-200 my-2 pt-2 space-y-2">
             {order.amounts?.subtotal != null && (
               <div className="flex justify-between text-sm text-[var(--text-3)]">
-                <span>Subtotal</span><span className="tabular-nums">{fmt(order.amounts.subtotal)}</span>
+                <span>Subtotal</span><span className="tabular-nums">{total(order.amounts.subtotal)}</span>
               </div>
             )}
             {order.amounts?.tax != null && (
               <div className="flex justify-between text-sm text-[var(--text-3)]">
-                <span>Tax</span><span className="tabular-nums">{fmt(order.amounts.tax)}</span>
+                <span>Tax</span><span className="tabular-nums">{total(order.amounts.tax)}</span>
               </div>
             )}
             <div className="flex justify-between font-bold text-base">
-              <span>Total</span><span className="tabular-nums" style={{ color: 'var(--f-tint-color)' }}>{fmt(order.amounts?.total ?? 0)}</span>
+              <span>Total</span><span className="tabular-nums" data-testid="receipt-total" style={{ color: 'var(--f-tint-color)' }}>{total(order.amounts?.total)}</span>
             </div>
+            {currency !== 'GHS' && order.amounts?.authoritative && (
+              <div data-testid="receipt-currency-note" className="text-xs text-[var(--text-3)]">
+                {currency === 'USDC'
+                  ? 'The server recorded this sale in USDC. The lines above are the till\u2019s cedi prices.'
+                  : 'The server did not say which currency it recorded this sale in.'}
+              </div>
+            )}
           </div>
           <div className="flex justify-between text-sm text-[var(--text-3)]">
             <span>Payment</span><span className="font-medium capitalize">{order.paymentMethod || 'cash'}</span>
@@ -90,7 +107,7 @@ function ReceiptModal({ order, bizName, onClose }) {
           )}
           {order.cashGiven > 0 && order.amounts?.change != null && (
             <div className="flex justify-between text-sm font-semibold text-green-600">
-              <span>Change</span><span className="tabular-nums">{fmt(order.amounts.change)}</span>
+              <span>Change</span><span className="tabular-nums">{total(order.amounts.change)}</span>
             </div>
           )}
           {order.offline && (
@@ -182,23 +199,31 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
 }
 
 export default function POS() {
-  const { bizProfile } = useAuth();
+  const { bizProfile, user } = useAuth();
   const { hasPermission } = usePermission();
   const qc = useQueryClient();
   const online = useOnlineStatus();
+  // The offline queue of this business and this person only.
+  const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
   const [activeCategory, setActiveCategory] = useState('all');
   const [searchQ, setSearchQ] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
-  const [outboxCount, setOutboxCount] = useState(readOutbox().length);
+  const [outboxCount, setOutboxCount] = useState(() => outbox.queued().length);
+  // Queued sales the server refused for good: shown until the cashier has seen them.
+  const [notRecorded, setNotRecorded] = useState(() => outbox.notRecorded());
   const [syncing, setSyncing] = useState(false);
   // Backend POS charge routes (pos/order, pos/cash-sale, pos/cash-close-tab)
   // all require orders.manage — the canonical key the server enforces.
   const canRing = hasPermission('orders.manage');
   const { isAdminView } = useAuth();
 
-  const refreshOutbox = useCallback(() => setOutboxCount(readOutbox().length), []);
+  const refreshOutbox = useCallback(() => {
+    setOutboxCount(outbox.queued().length);
+    setNotRecorded(outbox.notRecorded());
+  }, [outbox]);
+  useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
   const { data: productsData = [], isLoading: loadingProducts, error: productsError } = useQuery({
     queryKey: ['pos-products'],
@@ -289,7 +314,9 @@ export default function POS() {
         idempotencyKey: checkoutIntentRef.current.key, source: 'POS',
       };
       if (!online) {
-        enqueue({ type: 'CREATE_ORDER', payload });
+        outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
+          items: cart.map((i) => ({ name: i.name, qty: i.qty, price: i.price })), total, currency: 'GHS',
+        });
         refreshOutbox();
         return { offline: true };
       }
@@ -327,26 +354,21 @@ export default function POS() {
     if (!online || outboxCount === 0) return;
     const syncOutbox = async () => {
       setSyncing(true);
-      const box = readOutbox(); const remaining = [];
-      let synced = 0;
-      for (const item of box) {
-        if (item.type === 'CREATE_ORDER') {
-          try {
-            await request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(item.payload) });
-            synced++;
-          } catch (e) {
-            const retries = (item.retryCount || 0) + 1;
-            if (retries < 3) remaining.push({ ...item, status: 'FAILED', retryCount: retries });
-            // After 3 retries, drop the item to avoid infinite loop
-          }
-        }
-      }
-      writeOutbox(remaining); refreshOutbox(); setSyncing(false);
+      const { synced, kept, voided } = await outbox.sync(
+        (payload) => request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) }),
+      );
+      refreshOutbox(); setSyncing(false);
       if (synced > 0) { toast.go(`${synced} offline order(s) synced!`); qc.invalidateQueries({ queryKey: ['orders'] }); }
-      if (remaining.length > 0) toast.stop(`${remaining.length} order(s) failed to sync — will retry.`);
+      if (voided.length > 0) {
+        toast.stop(`${voided.length} queued sale${voided.length === 1 ? ' was' : 's were'} not recorded`, {
+          description: 'The server refused it three times. Its receipt is void: take the money back or ring it up again.',
+        });
+      }
+      if (kept > 0) toast.stop(`${kept} order(s) are not sent yet — will retry.`);
     };
     syncOutbox();
-  }, [online, outboxCount]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, outboxCount, outbox]);
 
   return (
     <div className="flex overflow-hidden" style={{ height: 'calc(100vh - 4rem)', background: 'var(--f-bg)' }}>
@@ -387,6 +409,28 @@ export default function POS() {
             );
           })}
         </div>
+
+        {/* Queued sales the server refused for good: never dropped in silence. */}
+        {notRecorded.length > 0 && (
+          <div data-testid="pos-not-recorded" role="alert" className="px-5 py-3 border-b space-y-2" style={{ borderColor: 'var(--f-line)', background: 'var(--stop-bg, #fdecec)' }}>
+            <div className="text-sm font-semibold" style={{ color: 'var(--stop, #b42318)' }}>
+              {notRecorded.length === 1 ? 'A sale rung up offline was not recorded.' : `${notRecorded.length} sales rung up offline were not recorded.`}
+              {' '}Their receipts are void: take the money back or ring the sale up again.
+            </div>
+            {notRecorded.map((sale) => (
+              <div key={sale.id} data-testid="pos-not-recorded-sale" className="flex items-start justify-between gap-3 text-xs" style={{ color: 'var(--f-text)' }}>
+                <div>
+                  <span className="font-semibold">Receipt void</span>
+                  {' · '}{when(sale.ts)}
+                  {sale.receipt?.items?.length ? ` · ${sale.receipt.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}` : ''}
+                  {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS')} (the till's estimate)` : ''}
+                  {sale.lastReason && <div style={{ color: 'var(--f-text-3)' }}>The server said: {sale.lastReason}</div>}
+                </div>
+                <button type="button" className="shrink-0 underline" onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Grid */}
         <div className="flex-1 overflow-y-auto p-5">
@@ -429,8 +473,8 @@ export default function POS() {
                     className="group relative flex flex-col bg-[var(--f-surface)] border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all active:scale-[0.97] text-left disabled:opacity-60"
                     style={{ borderColor: 'var(--f-line)' }}>
                     <div className="aspect-square relative overflow-hidden" style={{ background: 'var(--f-bg)' }}>
-                      {product.imageUrl
-                        ? <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                      {safeImageUrl(product.imageUrl)
+                        ? <img src={safeImageUrl(product.imageUrl)} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                         : <div className="w-full h-full flex items-center justify-center"><Package className="w-10 h-10 opacity-20" style={{ color: 'var(--f-text-3)' }} /></div>
                       }
                       {cartItem && (
@@ -492,8 +536,8 @@ export default function POS() {
               <m.div key={item.id} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
                 className="flex items-center gap-3 bg-[var(--f-surface)] border rounded-xl p-3" style={{ borderColor: 'var(--f-line)' }}>
                 <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0" style={{ background: 'var(--f-bg)' }}>
-                  {item.imageUrl
-                    ? <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                  {safeImageUrl(item.imageUrl)
+                    ? <img src={safeImageUrl(item.imageUrl)} alt={item.name} className="w-full h-full object-cover" />
                     : <div className="w-full h-full flex items-center justify-center"><Package className="w-4 h-4 opacity-30" /></div>
                   }
                 </div>

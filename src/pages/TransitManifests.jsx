@@ -11,6 +11,9 @@
  *   - parcels: GET .../transit/cargo?tripId= (transit.cargo.view) sends { success, parcels }
  *   - emergency reassignment (transit.trips.manage) CANCELS the trip and moves its passengers
  * The manifest and the parcels are asked for separately: a missing right on one does not hide the other.
+ * One trip's manifest or parcels are never shown under another (no previous answer is kept while the
+ * next trip loads), and a parcel is added to the trip its form was opened for, only while that trip's
+ * own parcels are on screen.
  */
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,6 +28,10 @@ import { toast } from '@/lib/toast';
 import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import { cargoTotals, bookingStatusLabel, manifestSummary, manifestTrips, passengerName, toNumber } from '@/lib/transitManifestModel';
 import { clock, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
+
+// The app keeps the previous answer on screen while a new one loads; for one trip's
+// passengers and parcels that would put trip A's data under trip B's name.
+const NO_PLACEHOLDER = () => undefined;
 
 const PARCEL = {
   PENDING: { label: 'Waiting', tone: 'neutral' },
@@ -109,6 +116,7 @@ export default function TransitManifests() {
       return answer.manifest;
     },
     enabled: ready && Boolean(selectedTrip) && mayManifest,
+    placeholderData: NO_PLACEHOLDER,
   });
   const manifest = manifestQ.data || null;
 
@@ -120,8 +128,20 @@ export default function TransitManifests() {
       return answer.parcels;
     },
     enabled: ready && Boolean(selectedTrip) && mayCargo,
+    placeholderData: NO_PLACEHOLDER,
   });
   const parcels = cargoQ.data || [];
+  // The parcels on screen are this trip's own answer (not loading, not another trip's).
+  const parcelsShownForTrip = Boolean(selectedTrip) && cargoQ.isSuccess && !cargoQ.isPlaceholderData;
+
+  // Another trip: a form or a boarding opened for the one before is closed, never sent for this one.
+  useEffect(() => {
+    setParcelForm(null);
+    setParcelError('');
+    setBoardTarget(null);
+    setAzamanId('');
+    setBoardError('');
+  }, [selectedTrip]);
 
   const fleetQ = useQuery({
     queryKey: ['transit-fleet-for-manifest'],
@@ -170,8 +190,13 @@ export default function TransitManifests() {
     }
     if (!Number.isFinite(weightKg) || weightKg <= 0) { setParcelError('The weight is a number of kilograms above 0.'); return; }
     if (!Number.isFinite(priceUsdc) || priceUsdc < 0) { setParcelError('The price is an amount in USDC.'); return; }
+    // The trip the form was opened for, and only while it is still the one on screen.
+    if (!f.tripId || f.tripId !== selectedTrip) {
+      setParcelError('This form was opened for another trip. Close it and add the parcel from the trip on screen.');
+      return;
+    }
     const body = {
-      transitTripId: selectedTrip, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(),
+      transitTripId: f.tripId, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(),
       description: f.description.trim(), weightKg, priceUsdc, fragile: f.fragile,
     };
     if (f.senderPhone.trim()) body.senderPhone = f.senderPhone.trim();
@@ -316,7 +341,10 @@ export default function TransitManifests() {
         <Card flush>
           <div style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--line)' }}>
             <h3 className="i-h2" style={{ margin: 0 }}>Parcels on this trip</h3>
-            {mayMoveCargo && <Button size="sm" variant="primary" icon={Plus} onClick={() => { setParcelForm(BLANK_PARCEL); setParcelError(''); }}>Add parcel</Button>}
+            {mayMoveCargo && (
+              <Button size="sm" variant="primary" icon={Plus} disabled={!parcelsShownForTrip}
+                onClick={() => { setParcelForm({ ...BLANK_PARCEL, tripId: selectedTrip }); setParcelError(''); }}>Add parcel</Button>
+            )}
           </div>
           {loading ? <div style={{ padding: 14 }}><Skel style={{ height: 100 }} /></div> : parcels.length === 0 ? (
             <Empty icon={Package} title="No cargo on this trip" body="Parcels added for this trip show here." />
@@ -423,7 +451,8 @@ export default function TransitManifests() {
       </Dialog>
 
       {/* A parcel */}
-      <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)} title="Add a parcel" width={480}>
+      <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)}
+        title={parcelForm && trip && parcelForm.tripId === trip.id ? `Add a parcel to ${trip.routeName || `${trip.origin} to ${trip.destination}`}` : 'Add a parcel'} width={480}>
         {parcelForm && (
           <div style={{ display: 'grid', gap: 12 }}>
             {parcelError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{parcelError}</div>}

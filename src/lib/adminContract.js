@@ -53,7 +53,11 @@ export const ADMIN_ROUTE_CONTRACT = {
   // sees "not connected". Back to supported once the server reads the
   // scoped business (backend batch, fault C2).
   '/settings/messaging': { level: 'owner-only' },
-  '/settings/appearance': { level: 'supported' }, // the look of the portal on this device — asks the server nothing
+  // The business's look is kept on the server (businessMeta.portalLook, read with the
+  // profile, saved with PUT and DELETE /api/business-os/portal-look: settings.manage);
+  // the page shows it to an admin looking in but locks it. Light or dark, movement and
+  // the menu are each person's own and stay on their device.
+  '/settings/appearance': { level: 'supported' },
   '/hotel-rooms': { level: 'supported' },
   '/hotel-housekeeping': { level: 'supported' },
   '/guests': { level: 'supported' },

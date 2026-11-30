@@ -1,6 +1,6 @@
 // src/test/developer-mock-only.test.jsx
 // =============================================================================
-// Developer screen honest-preview contract (Agent B Finding 2).
+// Developer screen honest-preview contract (review finding 2).
 //
 // The backend developer API (api-keys, webhooks) enforces only
 // authentication — a security fix is pending — so the portal page must NOT

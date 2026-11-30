@@ -13,6 +13,7 @@
 import { Flag, MessageSquare, Star } from 'lucide-react';
 
 import { Avatar, Button, Card, CardBody, Tag } from '@/components/instrument';
+import { safeUrl } from '@/lib/safeUrl';
 
 /** The source values the server sends, as words for the person. */
 export const SOURCES = {
@@ -46,7 +47,8 @@ export default function ReviewCard({ review, canAnswer, reported, onReply, onRep
   const name = review.customerName || 'A customer';
   const source = review.source ? (SOURCES[review.source] || review.source) : null;
   const meta = [when(review.createdAt), review.location].filter(Boolean).join(' · ');
-  const photos = Array.isArray(review.photoUrls) ? review.photoUrls.filter(Boolean) : [];
+  // Only http(s) photos are shown: each is a link too, and a link from a review is the customer's text.
+  const photos = (Array.isArray(review.photoUrls) ? review.photoUrls.filter(Boolean) : []).map(safeUrl).filter(Boolean);
   return (
     <Card data-testid="review-card" data-review={review.id}>
       <CardBody>
@@ -88,7 +90,7 @@ export default function ReviewCard({ review, canAnswer, reported, onReply, onRep
         {photos.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
             {photos.slice(0, 6).map((url, i) => (
-              <a key={`${url}-${i}`} href={url} target="_blank" rel="noopener noreferrer">
+              <a key={`${url}-${i}`} href={url} target="_blank" rel="noopener noreferrer" data-testid="review-photo">
                 <img
                   src={url} alt={`Photo ${i + 1} from ${name}`} loading="lazy"
                   style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 'var(--r2)', border: '1px solid var(--line)', display: 'block' }}

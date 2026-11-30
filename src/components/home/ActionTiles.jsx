@@ -6,6 +6,7 @@
  * allowed to do: a tile whose page they cannot open is not shown.
  */
 import { Link } from 'react-router-dom';
+import { gateFor } from '@/lib/routeGates';
 import {
   Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
   Package, CalendarPlus, UserPlus, Megaphone, Receipt, ArrowUpRight,
@@ -16,7 +17,9 @@ export const HOME_TILES = {
   TRANSIT: [
     { to: '/transit', label: 'Trips', desc: 'Departures and seats sold', icon: Route, perm: ['transit.trips.view', 'transit.trips.manage'] },
     { to: '/transit-manifests', label: 'Manifests', desc: 'Who is on each trip', icon: Bus, perm: ['transit.manifests.view', 'transit.manifests.manage'] },
-    { to: '/checkin', label: 'Board passengers', desc: 'Scan a ticket or find a passenger', icon: QrCode, perm: ['transit.manifests.manage', 'reservations.manage'] },
+    // Staff check in for the business only with reservations.manage
+    // (marketplaceController _checkInActor); a manifest right alone does not.
+    { to: '/checkin', label: 'Board passengers', desc: 'Scan a ticket or find a passenger', icon: QrCode, perm: ['reservations.manage'] },
   ],
   RESTAURANT: [
     // The counter's own right: the page is gated on it, so a tile shown for
@@ -28,7 +31,8 @@ export const HOME_TILES = {
   HOTEL: [
     { to: '/hotel-front-desk', label: 'Front desk', desc: 'Arrivals, departures and keys', icon: Hotel, perm: ['hotel.front_desk.manage'] },
     { to: '/hotel-housekeeping', label: 'Housekeeping', desc: 'Rooms to clean and inspect', icon: Sparkles, perm: ['hotel.housekeeping.manage', 'hotel.housekeeping.inspect'] },
-    { to: '/guests', label: 'Guests', desc: 'Stay history and preferences', icon: Users, perm: ['hotel.guests.view'] },
+    // The guest book is the counter's (dineInController getGuests: restaurant.dinein.manage).
+    { to: '/guests', label: 'Guests', desc: 'Who has had a tab here', icon: Users, perm: ['restaurant.dinein.manage'] },
   ],
   // The till (/pos) is left out on purpose. The server refuses every new
   // point-of-sale order today (POS_SETTLEMENT_NOT_ENABLED), so a tile saying
@@ -43,9 +47,18 @@ export const HOME_TILES = {
   ],
 };
 
+/** Whether the page's own gate (routeGates.js) lets this person in. */
+function gateLetsIn(path, can, isOwner) {
+  const gate = gateFor(path);
+  if (!gate) return true;
+  if (gate.ownerOnly) return isOwner;
+  return !gate.permission || isOwner || can(gate.permission);
+}
+
 /**
  * The tiles for one person: their business type's tiles first, then the
- * general ones, each only if they may open it, at most `limit`.
+ * general ones, each only if they may open it (the tile's own right AND the
+ * page's gate, so no tile leads to "No access"), at most `limit`.
  *
  * @param {string} type                        business type (TRANSIT, RESTAURANT, HOTEL, …)
  * @param {(keys: string|string[]) => boolean} can   permission check
@@ -60,6 +73,7 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
     const path = tile.to.split('?')[0];
     if (seen.has(path)) continue;
     if (tile.ownerOnly ? !isOwner : !(isOwner || can(tile.perm))) continue;
+    if (!gateLetsIn(path, can, isOwner)) continue;
     if (!available(path)) continue;
     seen.add(path);
     out.push(tile);

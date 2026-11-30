@@ -144,6 +144,22 @@ describe('the tiles', () => {
     expect(tilesFor('RESTAURANT', none, false)).toEqual([]);
   });
 
+  it('shows no tile whose page would answer "No access" (the page gate and the server)', () => {
+    // A driver with the manifest rights: the check-in page is gated on reservations.manage,
+    // and the server checks in for the business only with it.
+    const driver = tilesFor('TRANSIT', only('transit.manifests.view', 'transit.manifests.manage'), false, undefined, 20).map((t) => t.to);
+    expect(driver).toEqual(['/transit-manifests']);
+    // A concierge with hotel.guests.view: the guest book is the counter's (restaurant.dinein.manage).
+    const concierge = tilesFor('HOTEL', only('hotel.guests.view'), false, undefined, 20).map((t) => t.to);
+    expect(concierge).not.toContain('/guests');
+    // The trips list answers either trip right (the server's listMyTransitTrips), so
+    // someone who may only manage trips is sent to it, and someone with neither is not.
+    expect(tilesFor('TRANSIT', only('transit.trips.manage'), false, undefined, 20).map((t) => t.to)).toContain('/transit');
+    expect(tilesFor('TRANSIT', only('transit.fleet.view'), false, undefined, 20).map((t) => t.to)).not.toContain('/transit');
+    // Every tile shown to anyone with every right passes its page's gate.
+    expect(tilesFor('HOTEL', only('restaurant.dinein.manage'), false, undefined, 20).map((t) => t.to)).toContain('/guests');
+  });
+
   it('keeps owner-only pages from staff whatever else they hold', () => {
     const everything = () => true;
     expect(tilesFor('SERVICES', everything, false, undefined, 20).map((t) => t.to)).not.toContain('/invoices');

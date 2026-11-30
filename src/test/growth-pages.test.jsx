@@ -22,7 +22,7 @@ import { homeStandIn } from '../../e2e/standin/home';
 import { growthStandIn } from '../../e2e/standin/growth';
 import { serve } from '../../e2e/standin/serve';
 
-import Analytics from '@/pages/Analytics';
+import Analytics, { workOut } from '@/pages/Analytics';
 import Marketing from '@/pages/Marketing';
 import Showcase from '@/pages/Showcase';
 import WebOrdering from '@/pages/marketing/WebOrdering';
@@ -67,15 +67,20 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, extra = '', pr
     refreshProfile: vi.fn(), isAuthenticated: true, authed: true, loading: false, logout: () => {},
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
-  return render(
+  const tree = (value) => (
     <QueryClientProvider client={client}>
-      <AuthContext.Provider value={auth}>
+      <AuthContext.Provider value={value}>
         <LazyMotion features={domAnimation}>
           <MemoryRouter><Routes><Route path="*" element={<Page {...props} />} /></Routes></MemoryRouter>
         </LazyMotion>
       </AuthContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree(auth));
+  let current = auth;
+  // Hands the page a new auth value, as AuthProvider does after a re-read.
+  view.rerenderAuth = (change) => { current = change(current); view.rerender(tree(current)); };
+  return view;
 }
 
 const tile = (label) => screen.getAllByText(label).map((el) => el.closest('.i-stat')).find(Boolean);
@@ -119,6 +124,36 @@ describe('Analytics', () => {
     await waitFor(() => expect(asked('/api/business-os/analytics/customer')).toBe(true));
     expect(asked('/api/business/orders')).toBe(false);
     expect(screen.getByTestId('analytics-unavailable-revenue')).toBeTruthy();
+  });
+  it('staff without an orders right are shown no revenue made from totals that count cancelled and refunded orders', async () => {
+    mount(Analytics, { as: 'staff', rights: 'analytics.view' });
+    await waitFor(() => expect(screen.getByTestId('analytics-revenue').getAttribute('data-state')).toBe('ready'));
+    expect(within(screen.getByTestId('analytics-revenue')).getByText('Not available')).toBeTruthy();
+    expect(within(screen.getByTestId('analytics-revenue')).queryByText(/^\$/)).toBeNull();
+  });
+  it('against a server that counts paid orders per currency, staff without an orders right see its revenue', async () => {
+    mount(Analytics, { as: 'staff', rights: 'analytics.view', extra: 'fixed=analytics-paid' });
+    await waitFor(() => expect(screen.getByTestId('analytics-revenue').getAttribute('data-state')).toBe('ready'));
+    expect(within(screen.getByTestId('analytics-revenue')).getByText(/^\$[\d,]+\.\d\d$/)).toBeTruthy();
+    expect(within(screen.getByTestId('analytics-revenue')).queryByText('Not available')).toBeNull();
+    expect(within(tile('Orders, 30 days')).getByText('Paid, delivered or completed')).toBeTruthy();
+    expect(asked('/api/business/orders')).toBe(false);
+  });
+  it('averages each currency over its own completed orders, and counts no cancelled or refunded order as revenue', () => {
+    const now = new Date().toISOString();
+    const out = workOut({ orders: [
+      { status: 'COMPLETED', currency: 'USDC', amountUsdc: 10, createdAt: now },
+      { status: 'COMPLETED', currency: null, amountUsdc: 20, createdAt: now },
+      { status: 'COMPLETED', currency: 'GHS', amountUsdc: null, amountGhs: 100, createdAt: now },
+      { status: 'CANCELLED', currency: 'USDC', amountUsdc: 500, createdAt: now },
+      { status: 'REFUNDED', currency: 'USDC', amountUsdc: 700, createdAt: now },
+    ] });
+    expect(out.usdc30).toBe(30);
+    expect(out.ghs30).toBe(100);
+    const month = out.compare.thisMonth;
+    expect(month).toMatchObject({ n: 3, usdcN: 2, ghsN: 1, usdc: 30, ghs: 100 });
+    // The USDC average is over the two USDC orders: $15, not $10.
+    expect(month.usdc / month.usdcN).toBe(15);
   });
   it('staff without analytics.view are not asked for the insights', async () => {
     mount(Analytics, { as: 'staff', rights: 'orders.view' });
@@ -166,6 +201,17 @@ describe('Campaigns', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Broadcasts' }));
     await waitFor(() => expect(screen.getByTestId('broadcasts-failed').textContent).toMatch(/not available yet/));
     expect(screen.queryByText(/Weekend Special Announcement/)).toBeNull();
+  });
+  it('only the owner is offered "Remove" on an ad (the server removes ads for the owner only)', async () => {
+    mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    await waitFor(() => expect(screen.getByText('Jollof and chicken, GH₵ 60 until 3pm')).toBeTruthy());
+    expect(screen.getAllByRole('button', { name: 'Remove' }).length).toBeGreaterThan(0);
+    cleanup();
+    mount(Marketing, { as: 'staff', rights: 'marketing.view,marketing.publish' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    await waitFor(() => expect(screen.getByText('Jollof and chicken, GH₵ 60 until 3pm')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
   it('staff without a marketing right are not asked for anything', async () => {
     mount(Marketing, { as: 'staff', rights: 'orders.view' });
@@ -243,6 +289,23 @@ describe('Settings', () => {
     await waitFor(() => expect(sent.some((s) => s.method === 'PATCH' && s.url.endsWith('/api/business/profile'))).toBe(true));
     expect(sent.find((s) => s.method === 'PATCH').body.businessMeta).toBeUndefined();
   });
+  it('keeps what the person typed when the profile is re-read, and refills only for another business', () => {
+    const view = mount(Settings);
+    fireEvent.change(screen.getByDisplayValue('Chef Abby Kitchen'), { target: { value: 'Chef Abby Grill' } });
+    // A re-read with nothing new, then one where something else changed.
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile } }));
+    expect(screen.getByDisplayValue('Chef Abby Grill')).toBeTruthy();
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, description: 'Changed on another device' } }));
+    expect(screen.getByDisplayValue('Chef Abby Grill')).toBeTruthy();
+    // Another business: the form is that business's.
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, id: 'another-biz', businessName: 'Other Shop' } }));
+    expect(screen.getByDisplayValue('Other Shop')).toBeTruthy();
+  });
+  it('an untouched form follows the re-read profile', () => {
+    const view = mount(Settings);
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, businessName: 'Renamed Elsewhere' } }));
+    expect(screen.getByDisplayValue('Renamed Elsewhere')).toBeTruthy();
+  });
   it('the team tab reads names from each row\'s user', async () => {
     mount(Settings);
     fireEvent.click(screen.getByRole('tab', { name: /Team access/ }));
@@ -257,6 +320,17 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Activity log/ }));
     await waitFor(() => expect(screen.getByTestId('activity-failed')).toBeTruthy());
     expect(screen.queryByText('No activity found')).toBeNull();
+  });
+  it('the public page preview links the website only when it is an http(s) address', async () => {
+    mount(Settings, { extra: 'website=unsafe' });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(screen.getByText(/Home-style Ghanaian cooking/)).toBeTruthy());
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(screen.queryByText('javascript:alert(document.cookie)')).toBeNull();
+    cleanup();
+    mount(Settings);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(document.querySelector('a[href="https://chefabby.example/"]')).toBeTruthy());
   });
   it('the export is fetched with the session token, not "Bearer null"', async () => {
     setAccessToken('session-token');
@@ -315,6 +389,15 @@ describe('Messaging', () => {
     await waitFor(() => expect(sent.some((s) => s.method === 'POST' && s.url.endsWith('/messaging-config/sms'))).toBe(true));
     expect(sent.find((s) => s.url.endsWith('/messaging-config/sms')).body).toMatchObject({ action: 'connect', senderId: 'ChefAbby', apiKey: 'k-123' });
     expect(lines().some((l) => l.startsWith('404 GET /api/business-os/messaging-config/'))).toBe(false);
+  });
+  it('a failed connection read is shown as not known, never "Not connected", and Connect waits for it', async () => {
+    mount(MessagingChannels, { fail: 'msg-config' });
+    await waitFor(() => expect(screen.getByTestId('messaging-config-failed')).toBeTruthy());
+    expect(screen.queryByText('Not connected')).toBeNull();
+    expect(screen.getAllByText('Not known').length).toBe(2);
+    fireEvent.change(screen.getByLabelText('Sender name'), { target: { value: 'ChefAbby' } });
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k-123' } });
+    for (const button of screen.getAllByRole('button', { name: 'Connect' })) expect(button.disabled).toBe(true);
   });
   it('a failed cost feed is a failure, not GH₵ 0.00', async () => {
     mount(MessagingChannels, { fail: 'msg-stats' });

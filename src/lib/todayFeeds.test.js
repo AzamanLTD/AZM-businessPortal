@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
+  askUpcomingTrips, countText, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
+  TRIP_ANSWER_CAP, tripsByStatus, upcomingSummary,
 } from './todayFeeds';
 
 const NOW = Date.parse('2026-11-29T12:00:00Z');
@@ -131,5 +132,36 @@ describe('the next departures', () => {
   it('keeps to the first three', () => {
     const trips = [1, 2, 3, 4, 5].map((n) => trip({ id: `t${n}`, departureAt: at(n * 10) }));
     expect(nextDepartures({ trips }, NOW).map((t) => t.id)).toEqual(['t1', 't2', 't3']);
+  });
+});
+
+describe('the trips asked for by status', () => {
+  const trip = (id, status, minutes = 60) => ({ id, status, origin: 'Accra', destination: 'Kumasi', departureAt: at(minutes), _count: { seats: 2 } });
+
+  it('asks the server once per status and keeps each answer to its own status', async () => {
+    const asked = [];
+    // A server that ignores ?status= and sends every trip: the list is still right.
+    const all = [trip('s1', 'SCHEDULED'), trip('b1', 'BOARDING', -5), trip('c1', 'COMPLETED', -600)];
+    const list = async (params) => { asked.push(params); return { success: true, trips: all }; };
+    const answer = await tripsByStatus(list, ['SCHEDULED', 'BOARDING']);
+    expect(asked).toEqual([{ status: 'SCHEDULED' }, { status: 'BOARDING' }]);
+    expect(answer.trips.map((t) => t.id).sort()).toEqual(['b1', 's1']);
+    expect(answer.capped).toBe(false);
+  });
+
+  it('marks a full answer (100 rows) as capped, so counts from it read "at least"', async () => {
+    const hundred = Array.from({ length: TRIP_ANSWER_CAP }, (_, i) => trip(`s${i}`, 'SCHEDULED', 60 + i));
+    const answer = await tripsByStatus(async ({ status }) => ({ success: true, trips: status === 'SCHEDULED' ? hundred : [] }));
+    expect(answer.capped).toBe(true);
+    const summary = upcomingSummary(answer, NOW);
+    expect(summary).toMatchObject({ count: 100, capped: true });
+    expect(countText(summary.count, summary.capped)).toBe('100+');
+    expect(countText(12, false)).toBe('12');
+  });
+
+  it('an answer not in the route\'s shape is unreadable, not a shorter list', async () => {
+    const answer = await askUpcomingTrips(async ({ status }) => (status === 'SCHEDULED' ? { success: true, trips: [trip('s1', 'SCHEDULED')] } : { success: true }));
+    expect(answer.trips).toBeNull();
+    expect(upcomingSummary(answer, NOW)).toBeNull();
   });
 });

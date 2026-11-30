@@ -34,6 +34,7 @@ import {
 
 import { orders as ordersApi, request } from '@/lib/api';
 import { transit as transitApi, financeApi } from '@/lib/marketplaceApi';
+import { askUpcomingTrips, countText } from '@/lib/todayFeeds';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
@@ -268,7 +269,7 @@ export default function Dashboard() {
   const teamQ = useQuery({ queryKey: ['home-figures', 'team'], queryFn: () => request('/api/business-os/dashboard/employee-stats'), refetchInterval: 60_000, enabled: canSeeTeam });
   const tripsQ = useQuery({
     // The same key as the "today" strip's departures, so the trips are asked for once.
-    queryKey: ['home-today', 'trips'], queryFn: () => transitApi.list(),
+    queryKey: ['home-today', 'trips'], queryFn: () => askUpcomingTrips(transitApi.list),
     enabled: canSeeTrips && typeConfig.type === 'TRANSIT',
   });
 
@@ -299,6 +300,7 @@ export default function Dashboard() {
   const reviews = feedOf(reviewQ, reviewFigures, canSeeReviews);
   const team = feedOf(teamQ, teamFigures, canSeeTeam);
   const trips = feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null), canSeeTrips && typeConfig.type === 'TRANSIT');
+  const tripsCapped = Boolean(tripsQ.data?.capped);
 
   const stats = orders.data;
   const revenue = useMemo(() => (stats ? revenueTiles(stats) : null), [stats]);
@@ -419,8 +421,15 @@ export default function Dashboard() {
       {typeConfig.type === 'TRANSIT' && <NotReady feed={trips} what="Trip figures" right={['transit.trips.view', 'transit.trips.manage']} />}
       {typeConfig.type === 'TRANSIT' && (trips.state === 'loading' || trips.state === 'ready') && (
         <div data-testid="home-trip-kpis" style={grid(140)}>
-          <KpiCard label="Active Trips" value={fmtCount(tripList.filter(t => ['SCHEDULED', 'BOARDING'].includes(t.status)).length)} hint="Scheduled + boarding" icon={Bus} state={trips.state} />
-          <KpiCard label="Seats Sold" value={fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))} hint="All trips" icon={Users} state={trips.state} />
+          {/* Both from the scheduled and boarding trips, asked by status. A full
+              answer from the server (100 trips) may not be all of them: the
+              figure is then "at least" and says so, never shown as exact. */}
+          <KpiCard label="Active Trips" testId="home-active-trips"
+            value={countText(tripList.length, tripsCapped)}
+            hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
+          <KpiCard label="Seats taken" testId="home-seats-taken"
+            value={`${tripsCapped ? 'At least ' : ''}${fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))}`}
+            hint="On scheduled and boarding trips" icon={Users} state={trips.state} />
           {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts).
               No check-in card either: the check-in count is of reservations, not of passengers. */}
         </div>

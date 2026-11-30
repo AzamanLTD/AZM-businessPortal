@@ -99,6 +99,15 @@ export default function Products() {
     enabled: can.locations,
   });
 
+  // A price change is for a whole section, wherever its items are sold. With a
+  // branch chosen the list on screen holds only that branch's items (and those
+  // for every branch), so the change works from the whole catalogue instead.
+  const wholeCatalog = useQuery({
+    queryKey: [QUERY, 'catalog', ''],
+    queryFn: () => walkProducts(productsApi.list, {}),
+    enabled: can.read && bulkOpen && Boolean(branch),
+  });
+
   const products = useMemo(() => catalog.data?.products || [], [catalog.data]);
   const complete = catalog.data?.complete !== false;
   const ids = useMemo(() => soldOutSet(soldOutQuery.data), [soldOutQuery.data]);
@@ -321,7 +330,10 @@ export default function Products() {
       )}
       {bulkOpen && (
         <ProductBulkPriceDialog
-          sections={allSections} products={products} complete={complete}
+          sections={allSections}
+          products={branch ? (wholeCatalog.data?.products || null) : products}
+          complete={branch ? wholeCatalog.data?.complete !== false : complete}
+          catalogQuery={branch ? wholeCatalog : null}
           initialSectionId={sectionId && sectionId !== NO_SECTION ? sectionId : ''}
           onClose={() => setBulkOpen(false)} onDone={() => { setBulkOpen(false); refresh(); }}
         />

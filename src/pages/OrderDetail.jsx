@@ -197,6 +197,11 @@ export default function OrderDetail() {
   const releaseAt = paidOutAt(order);
   const pending = markDelivered.isPending;
   const cash = (field) => (toNumber(order[field]) === null ? null : showMoney(moneyIn(money?.currency || 'USDC', order[field])));
+  // The order's lines (services/businessOrderService.js ORDER_INCLUDE `items`), in the
+  // order's own currency. A single-product order has none and is shown by its product.
+  const lines = Array.isArray(order.items) ? order.items : [];
+  const lineCurrency = money?.currency || (order.currency === 'GHS' ? 'GHS' : 'USDC');
+  const lineMoney = (value) => showMoney(moneyIn(lineCurrency, value));
 
   return (
     <div>
@@ -249,6 +254,29 @@ export default function OrderDetail() {
               ]} />
             </CardBody>
           </Card>
+
+          {lines.length > 0 && (
+            <Card data-testid="order-lines" flush>
+              <CardHead><span>What was ordered</span><span style={small}>{lines.length} line{lines.length === 1 ? '' : 's'}</span></CardHead>
+              <table className="i-table" aria-label="The order's lines">
+                <thead>
+                  <tr><th>Item</th><th data-numeric>Each</th><th data-numeric>Line</th></tr>
+                </thead>
+                <tbody>
+                  {lines.map((line) => (
+                    <tr key={line.id || `${line.productId}-${line.name}`} data-testid="order-line">
+                      <td>
+                        <div>{toNumber(line.quantity) ?? '—'}× {line.name || 'An item'}</div>
+                        {line.notes && <div style={small}>{line.notes}</div>}
+                      </td>
+                      <td data-numeric className="i-num">{lineMoney(line.unitPrice)}</td>
+                      <td data-numeric className="i-num">{lineMoney(line.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
 
           <Card>
             <CardHead><span>What has happened</span></CardHead>

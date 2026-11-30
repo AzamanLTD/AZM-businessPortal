@@ -6,7 +6,10 @@
  *     completed, inspected, failed } }, each task with its room (a task in
  *     progress or done also with its employee);
  *   - a task's checklist is `checklistItems`, [{ task, done }]; ticking an item
- *     sends { itemIndex, done }, and the last tick completes the task;
+ *     sends { itemIndex, done }, and the last tick completes the task, but
+ *     does not make the room ready (only "complete" does that), so the page
+ *     follows the last tick with "complete" itself, and keeps "Mark done"
+ *     offered while the room still shows as being cleaned;
  *   - assigning a housekeeper starts the task (status IN_PROGRESS);
  *   - "complete" marks it COMPLETED; an inspector then passes it (INSPECTED) or
  *     fails it, which sends it back to IN_PROGRESS with the inspector's note;
@@ -20,6 +23,7 @@ import { AlertTriangle, CheckSquare, ClipboardList, Clock, Filter, Plus, RotateC
 
 import { employeeApi, hotelOpsApi } from '@/lib/marketplaceApi';
 import { usePaneActive } from '@/lib/paneActive';
+import { safeImageUrl } from '@/lib/safeUrl';
 import { toast } from '@/lib/toast';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tag, Textarea,
@@ -98,7 +102,10 @@ export default function HotelHousekeeping() {
     staleTime: 60_000,
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['hotelBoard'] });
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['hotelBoard'] });
+    queryClient.invalidateQueries({ queryKey: ['hotelRooms'] });
+  };
   const selected = tasks.find((t) => t.id === selectedId) || null;
 
   // ── Changes ──────────────────────────────────────────────────────────────
@@ -108,8 +115,21 @@ export default function HotelHousekeeping() {
     onError: (error) => toast.stop(error.message || 'The task was not assigned.'),
   });
   const tickMutation = useMutation({
-    mutationFn: ({ taskId, index, done }) => hotelOpsApi.setChecklistItem(taskId, index, done),
-    onSuccess: refresh,
+    mutationFn: async ({ taskId, index, done }) => {
+      const answer = await hotelOpsApi.setChecklistItem(taskId, index, done);
+      // The last tick completes the task on the server, but leaves its room
+      // "being cleaned": only POST .../complete makes the room ready (and it
+      // may be called on a task already completed). So the page completes it,
+      // as "Mark done" would.
+      if (answer?.task?.status !== 'COMPLETED') return { completed: false };
+      try { await hotelOpsApi.completeTask(taskId); return { completed: true, freed: true }; }
+      catch (error) { return { completed: true, freed: false, error }; }
+    },
+    onSuccess: (outcome) => {
+      refresh();
+      if (outcome.completed && outcome.freed) toast.go('Checklist done: marked done, waiting for an inspector');
+      else if (outcome.completed) toast.stop('The checklist is done, but the room was not made ready', { description: outcome.error?.message || 'Use "Mark done" to try again.' });
+    },
     onError: (error) => toast.stop(error.message || 'The checklist item was not saved.'),
   });
   const completeMutation = useMutation({
@@ -226,6 +246,7 @@ export default function HotelHousekeeping() {
 
       <TaskDialog
         task={selected} now={now} onClose={() => setSelectedId(null)}
+        roomHasOpenTask={Boolean(selected && tasks.some((t) => t.id !== selected.id && t.roomId === selected.roomId && (t.status === 'PENDING' || t.status === 'IN_PROGRESS')))}
         can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} employees={employeesQuery.data}
         mutations={{ assign: assignMutation, tick: tickMutation, complete: completeMutation, inspect: inspectMutation }}
       />
@@ -290,7 +311,7 @@ function TaskCard({ task, now, employees, onOpen }) {
 
 // ── One task ─────────────────────────────────────────────────────────────────
 
-function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me, employees, mutations }) {
+function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me, employees, mutations, roomHasOpenTask }) {
   const [assignee, setAssignee] = useState('');
   const [note, setNote] = useState('');
   const [selfInspect, setSelfInspect] = useState(false);
@@ -358,7 +379,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
             {[['Before', task.beforePhotoUrl], ['After', task.afterPhotoUrl]].map(([label, url]) => (
               <div key={label}>
                 <div style={{ ...FACT, marginBottom: 6 }}>{label}</div>
-                {url ? <img src={url} alt={`${label} cleaning`} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 'var(--r3)', border: '1px solid var(--line)' }} /> : <p style={SUB}>No photo.</p>}
+                {safeImageUrl(url) ? <img src={safeImageUrl(url)} alt={`${label} cleaning`} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 'var(--r3)', border: '1px solid var(--line)' }} /> : <p style={SUB}>No photo.</p>}
               </div>
             ))}
           </section>
@@ -421,6 +442,19 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                 Mark done
               </Button>
             </div>
+          </section>
+        )}
+
+        {/* Done, but the room still shows as being cleaned (a finished checklist
+            completes the task without making the room ready): the way out stays
+            offered, unless another open task is still cleaning that room. */}
+        {task.status === 'COMPLETED' && task.room?.status === 'CLEANING' && !roomHasOpenTask && (
+          <section data-testid="room-still-cleaning" style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <span style={SUB}>The task is done, but the room still shows as being cleaned.</span>
+            <Button variant="primary" busy={mutations.complete.isPending}
+              onClick={() => mutations.complete.mutate({ taskId: task.id, notes: '', selfInspect: false })}>
+              Mark done
+            </Button>
           </section>
         )}
 

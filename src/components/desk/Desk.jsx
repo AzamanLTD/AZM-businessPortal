@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 import { useTheme } from '@/lib/theme';
+import { safeImageUrl } from '@/lib/safeUrl';
 import { DeskTools } from './DeskTools';
 import { useGlow } from './glow';
 import { AnimatePresence, m } from './motion';
@@ -213,7 +214,7 @@ export function Desk({
             aria-expanded={card ? cardOpen : undefined}
             onClick={() => { setDrawer(null); if (card) setCardOpen((v) => !v); }}
           >
-            {logo ? <img src={logo} alt="" /> : <span>{brandShort}</span>}
+            {safeImageUrl(logo) ? <img src={safeImageUrl(logo)} alt="" /> : <span>{brandShort}</span>}
           </button>
 
           <nav className="az-rail__areas" data-tour="rail-nav" aria-label="Areas" style={/** @type {any} */ ({ '--at': hereAt })}>

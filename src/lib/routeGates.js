@@ -5,9 +5,9 @@
 // clear refusal on direct URL access; unknown permission state renders the
 // page (the server still refuses every mutation it must).
 export const ROUTE_GATES = [
-  // Before /finance: gateFor takes the first match. The Disputes tab lists the
-  // disputed orders (GET /api/business/orders?status=DISPUTED), which the
-  // server answers on businessOrderController ORDER_READ, not finance.view.
+  // The Disputes tab lists the disputed orders (GET /api/business/orders?status=DISPUTED),
+  // which the server answers on businessOrderController ORDER_READ, not
+  // finance.view. gateFor takes the longest matching path, so this wins over /finance.
   { path: '/finance/disputes',    permission: ['orders.view', 'orders.manage'] },
   { path: '/finance',             permission: 'finance.view' },
   // Staff holding a read right are answered (businessOrderController
@@ -15,8 +15,9 @@ export const ROUTE_GATES = [
   { path: '/orders',              permission: ['orders.view', 'orders.manage'] },
   { path: '/products',            permission: ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'] },
   // Staff with reservation or front-desk rights act for the business
-  // (backend services/businessActor); the list needs reservations.view.
-  { path: '/reservations',        permission: 'reservations.view' },
+  // (backend services/businessActor): the list is answered to any of
+  // reservationController RESERVATION_READ (businessRoutes.js:58).
+  { path: '/reservations',        permission: ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'] },
   // businessInvoiceController INVOICE_READ.
   { path: '/invoices',           permission: ['invoices.view', 'invoices.manage'] },
   { path: '/locations',          permission: 'locations.manage' },
@@ -37,13 +38,13 @@ export const ROUTE_GATES = [
   { path: '/hotel-rooms',         permission: 'hotel.rooms.view' },
   { path: '/hotel-housekeeping',  permission: 'hotel.housekeeping.manage' },
   { path: '/hotel-front-desk', permission: ['hotel.front_desk.manage', 'hotel.guests.view'] },
-  { path: '/transit',             permission: 'transit.trips.view' },
+  // The trips list answers either trip right (marketplaceController listMyTransitTrips).
+  { path: '/transit',             permission: ['transit.trips.view', 'transit.trips.manage'] },
   { path: '/transit-fleet',       permission: 'transit.fleet.view' },
   { path: '/transit-drivers',     permission: 'transit.drivers.manage' },
   { path: '/transit-manifests',   permission: 'transit.manifests.view' },
   { path: '/transit-cargo',       permission: 'transit.cargo.view' },
-  // Before /marketing: gateFor takes the first match, and web ordering reads
-  // marketing.view only.
+  // Web ordering reads marketing.view only (the longer path wins over /marketing).
   { path: '/marketing/web-ordering', permission: 'marketing.view' },
   { path: '/marketing', permission: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },
   { path: '/showcase', permission: ['marketing.view', 'marketing.publish', 'showcase.manage', 'storefront.manage'] },
@@ -64,9 +65,23 @@ export const ROUTE_GATES = [
   { path: '/settings/developer',  permission: 'settings.manage' },
 ];
 
+/** Whether a gate's path covers this path: itself, a nested route, or itself with a query. */
+const covers = (gatePath, path) => path === gatePath || path.startsWith(`${gatePath}/`) || path.startsWith(`${gatePath}?`);
+
+/**
+ * The gate for a path among these gates: the longest gate path that covers it,
+ * so nested routes (/finance/payouts, /orders/:id, /storefront/experience)
+ * inherit their parent's backend contract and a more specific gate
+ * (/finance/disputes) wins whatever its place in the list.
+ */
+export function gateIn(gates, path) {
+  let best = null;
+  for (const g of gates) {
+    if (covers(g.path, path) && (!best || g.path.length > best.path.length)) best = g;
+  }
+  return best;
+}
+
 export function gateFor(path) {
-  // Longest-prefix match so nested routes (/finance/payouts, /orders/:id,
-  // /storefront/experience) inherit their parent's backend contract.
-  const exact = ROUTE_GATES.find(g => path === g.path || path.startsWith(g.path + '/') || path.startsWith(g.path + '?'));
-  return exact || null;
+  return gateIn(ROUTE_GATES, path);
 }

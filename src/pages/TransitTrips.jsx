@@ -26,8 +26,9 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
 import { ConfirmDialog, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import {
-  fromLocalInput, isOpenTrip, serverSaid, sumOf, toLocalInput, toNum, tripStatus, TRIP_STATUS, usd, useRights, vehicleName, when,
+  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, TRIP_STATUS, usd, useRights, vehicleName, when,
 } from '@/lib/transitView';
+import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
 
 const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareUsdc: '', vehicleId: '', status: 'SCHEDULED' };
 const BLANK_TEMPLATE = { name: '', origin: '', destination: '', typicalFareUsdc: '', typicalDurationMins: '', departureTimes: '', vehicleId: '' };
@@ -81,6 +82,15 @@ export default function TransitTrips() {
     enabled: ready && !isAdminView && mayList,
   });
   const trips = tripsQ.data || [];
+  // The server sends 100 trips at most. A full list may not be all of them:
+  // its length is then "100+", and the open trips (and their seats) are asked
+  // for by status rather than counted from the 100 rows that came back.
+  const listCapped = trips.length >= TRIP_ANSWER_CAP;
+  const openQ = useQuery({
+    queryKey: ['transit-trips', 'open'],
+    queryFn: () => tripsByStatus(transitApi.list, OPEN_TRIP_STATUSES),
+    enabled: ready && !isAdminView && mayList && listCapped,
+  });
 
   const fleetQ = useQuery({
     queryKey: ['fleet-vehicles'],
@@ -230,7 +240,11 @@ export default function TransitTrips() {
     const x = SORTS[sort.key](a); const y = SORTS[sort.key](b);
     return (x < y ? -1 : x > y ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1);
   });
-  const open = trips.filter((t) => isOpenTrip(t.status));
+  // Exact from the whole list when it is all of them; else from the by-status answer.
+  const openAnswer = listCapped ? openQ.data : null;
+  const openUnreadable = listCapped && openAnswer && !Array.isArray(openAnswer.trips);
+  const open = listCapped ? (openAnswer?.trips || []) : trips.filter((t) => isOpenTrip(t.status));
+  const openCapped = listCapped && Boolean(openAnswer?.capped);
   const sortHead = (key, label, numeric) => (
     <th data-numeric={numeric || undefined} aria-sort={sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button
@@ -249,12 +263,17 @@ export default function TransitTrips() {
     if (!mayList) return null;
     const loading = tripsQ.isLoading;
     const failed = tripsQ.isError;
+    const openLoading = loading || (listCapped && openQ.isLoading);
+    const openFailed = failed || (listCapped && (openQ.isError || openUnreadable));
+    const atLeast = openCapped ? 'At least ' : '';
     return (
       <div className="i-stat-row">
-        <StatCard label="Trips" icon={Bus} value={trips.length} hint={trips.length >= 100 ? 'The server sends 100 at most' : 'On the list below'} loading={loading} failed={failed} />
-        <StatCard label="Open" icon={Clock} value={open.length} hint="Scheduled, boarding or delayed" loading={loading} failed={failed} />
-        <StatCard label="Seats taken" icon={Users} value={sumOf(open, (t) => t._count?.seats)} hint="On open trips" loading={loading} failed={failed} />
-        <StatCard label="Seats left" icon={Armchair} value={sumOf(open, (t) => t.availableSeats)} hint="On open trips, as the server counts them" loading={loading} failed={failed} />
+        <StatCard label="Trips" icon={Bus} testId="trips-count" value={countText(trips.length, listCapped)}
+          hint={listCapped ? 'The server sends 100 at most; there are more' : 'On the list below'} loading={loading} failed={failed} />
+        <StatCard label="Open" icon={Clock} testId="trips-open" value={countText(open.length, openCapped)}
+          hint={openCapped ? 'Scheduled, boarding or delayed · at least: the server sent 100 of a status' : 'Scheduled, boarding or delayed'} loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats taken" icon={Users} testId="trips-seats-taken" value={`${atLeast}${sumOf(open, (t) => t._count?.seats)}`} hint="On open trips" loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats left" icon={Armchair} testId="trips-seats-left" value={`${atLeast}${sumOf(open, (t) => t.availableSeats)}`} hint="On open trips, as the server counts them" loading={openLoading} failed={openFailed} />
       </div>
     );
   };
@@ -277,6 +296,11 @@ export default function TransitTrips() {
     }
     return (
       <Card flush>
+        {listCapped && (
+          <p data-testid="trips-list-capped" role="status" style={{ margin: 0, padding: '10px 14px', font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>
+            The server sent its first 100 trips; there are more it did not send.
+          </p>
+        )}
         <div style={{ overflowX: 'auto' }}>
           <table className="i-table">
             <thead>

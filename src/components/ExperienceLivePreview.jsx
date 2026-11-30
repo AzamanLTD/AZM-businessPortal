@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BedDouble, BusFront, Check, ChevronRight, Layers3, Minus, Plus, ShoppingBag, Utensils, X } from 'lucide-react';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 const PRESETS = {
   DINING_JOURNEY: { label: 'Dining journey', browse: 'Menu', detail: 'Dish', commit: 'Add to tray', empty: 'Add a dish to see the tray update.' },
@@ -48,7 +49,8 @@ function modifierOptions(product) {
   return groups.flatMap((group, groupIndex) => (Array.isArray(group?.options) ? group.options : []).map((item, index) => ({ group: group?.name || `Choice ${groupIndex + 1}`, id: item?.id || `${groupIndex}-${index}`, name: item?.name || item?.label || 'Option', priceDelta: Number(item?.priceDelta ?? item?.price_delta ?? 0) || 0 })));
 }
 
-function Image({ src, alt }) {
+function Image({ src: given, alt }) {
+  const src = safeImageUrl(given);
   return src ? <img src={src} alt={alt} className="h-full w-full object-cover" /> : <div className="grid h-full w-full place-items-center text-[10px]" style={{ background: 'var(--line)', color: 'var(--text-3)' }}>No image</div>;
 }
 
