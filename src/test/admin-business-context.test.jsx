@@ -509,3 +509,48 @@ describe('marketplace overview', () => {
     expect(screen.getByTestId('marketplace-switch-error')).toHaveTextContent(/still viewing Zoey Restaurant/i);
   });
 });
+
+// GET /api/admin/marketplace-businesses for an admin role without users.view
+// (be: businessAdminController.ownerView): the owner comes as { id, username,
+// role } with no email, and the answer says contactsHidden: true.
+describe('the business chooser without owner contact details', () => {
+  const HIDDEN = [
+    { id: 'biz-a', businessName: 'Zoey Restaurant', category: 'FOOD_BEVERAGE', azamanId: 'AZ-001', user: { id: 7, username: 'zoey', role: 'USER' } },
+    { id: 'biz-b', businessName: 'Blue Sky Logistics', category: 'LOGISTICS', azamanId: 'AZ-002', user: { id: 8, username: 'sky', role: 'USER' } },
+  ];
+
+  it('loads, finds and opens a business, and does not offer to search by an email it was not sent', async () => {
+    mockRequest.mockImplementation((path) => {
+      if (path === '/api/admin/marketplace-businesses') return Promise.resolve({ success: true, businesses: HIDDEN, contactsHidden: true });
+      const m = path.match(/^\/api\/admin\/marketplace-businesses\/(.+)$/);
+      if (m) return Promise.resolve({ success: true, business: HIDDEN.find((b) => b.id === m[1]), contactsHidden: true });
+      return Promise.reject(new Error(`Unexpected request: ${path}`));
+    });
+    mockAuth.restore.mockResolvedValue({ accessToken: 'admin-token', user: { id: 42, username: 'finance.admin', role: 'ADMIN' } });
+    render(<AuthProvider><MemoryRouter><AdminProbe /><AdminMarketplace /></MemoryRouter></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('admin-business-count')).toHaveTextContent('2'));
+
+    const search = screen.getByLabelText('Search businesses');
+    expect(search.getAttribute('placeholder')).not.toMatch(/email/i);
+    expect(screen.getByTestId('marketplace-contacts-hidden')).toBeTruthy();
+    expect(screen.getByText('Owner: zoey')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'blue' } });
+    expect(screen.queryByText('Zoey Restaurant')).toBeNull();
+    fireEvent.click(screen.getByTestId('select-business-biz-b'));
+    await waitFor(() => expect(screen.getByTestId('selected-business')).toHaveTextContent('biz-b'));
+    expect(mockRequest).toHaveBeenCalledWith('/api/admin/marketplace-businesses/biz-b');
+  });
+
+  it('with contact details sent, still offers the owner email search', () => {
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={{ adminBusinesses: BUSINESSES, adminContactsHidden: false, selectBusiness: vi.fn(), clearSwitchError: vi.fn(), switching: null, switchError: null }}>
+          <AdminMarketplace />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText('Search businesses').getAttribute('placeholder')).toMatch(/owner email/);
+    expect(screen.queryByTestId('marketplace-contacts-hidden')).toBeNull();
+  });
+});

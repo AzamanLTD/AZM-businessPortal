@@ -22,6 +22,7 @@ import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
 import { Button, PageHead } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { refusalMessage } from '@/lib/refusal';
 import {
   byBillRequest, estimateTax, guestsFrom, kitchenTicket, openTabsFrom, priceFor, tabCurrency, tabFrom, tabSubtotal,
 } from '@/lib/counterModel';
@@ -187,7 +188,7 @@ export default function DineInV2() {
       if (created?.id) { setSelectedTabId(created.id); setRound([]); setNote(''); }
       toast.go('Tab opened');
     },
-    onError: (error) => setOpenTabError(error.message || 'The tab could not be opened.'),
+    onError: (error) => setOpenTabError(refusalMessage(error, 'The tab could not be opened.')),
   });
 
   // Items go on one request each, in order. If one is refused the ones before
@@ -223,7 +224,7 @@ export default function DineInV2() {
         toast.stop(unknown ? `We did not hear back about ${refusal.line.name}` : `${refusal.line.name} was not added`, {
           description: unknown
             ? 'It may or may not be on the tab. Check the tab before adding it again.'
-            : `${refusal.error.message || 'The server refused it.'} ${added.length} item${added.length === 1 ? ' was' : 's were'} added before it.`,
+            : `${refusalMessage(refusal.error, 'The server refused it.')} ${added.length} item${added.length === 1 ? ' was' : 's were'} added before it.`,
         });
       }
       if (kitchen && added.length > 0) {
@@ -238,7 +239,7 @@ export default function DineInV2() {
   const sendBillMutation = useMutation({
     mutationFn: () => marketplaceApi.finalizeDineInTab(selectedTabId),
     onSuccess: () => { refresh(); toast.go("Bill sent to the guest's app"); },
-    onError: (error) => toast.stop(`The bill was not sent: ${error.message}`),
+    onError: (error) => toast.stop(`The bill was not sent: ${refusalMessage(error, 'the server did not take it.')}`),
   });
 
   if (!can.manage) {
@@ -272,7 +273,7 @@ export default function DineInV2() {
           <h2 style={{ fontSize: 15, fontWeight: 650, color: 'var(--text)', margin: 0 }}>Order line</h2>
           {!tabsQuery.isLoading && !tabsQuery.isError && <span className="i-num" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{tabs.length} open</span>}
         </div>
-        <OrderLine tabs={tabs} selectedId={selectedTabId} onSelect={pick} loading={tabsQuery.isLoading} failed={tabsQuery.isError} now={now} tableLabels={tableLabels} />
+        <OrderLine tabs={tabs} selectedId={selectedTabId} onSelect={pick} loading={tabsQuery.isLoading} failed={tabsQuery.isError} error={tabsQuery.error} now={now} tableLabels={tableLabels} />
       </section>
 
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>

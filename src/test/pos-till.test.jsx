@@ -98,8 +98,6 @@ describe('the till', () => {
       lastReason: 'POS settlement is not available.', receipt: { items: [{ name: 'Kelewele', qty: 2, price: 25.5 }], total: 51, currency: 'GHS' }, person });
     localStorage.setItem(notRecordedKey('biz-1', 20), JSON.stringify([sale('s-owner', 'owner')]));
     localStorage.setItem(notRecordedKey('biz-1', 77), JSON.stringify([sale('s-staff', 'staff')]));
-    // The old queue, tied to no business or person, is not this cashier's.
-    localStorage.setItem('az_pos_outbox', JSON.stringify([{ id: 'old', type: 'CREATE_ORDER', payload: {} }]));
     mount();
     const banner = await screen.findByTestId('pos-not-recorded');
     const rows = within(banner).getAllByTestId('pos-not-recorded-sale');
@@ -112,6 +110,38 @@ describe('the till', () => {
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Seen' }));
     await waitFor(() => expect(screen.queryByTestId('pos-not-recorded')).toBeNull());
     expect(JSON.parse(localStorage.getItem(notRecordedKey('biz-1', 77)))).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it('shows the sales queued before the update as not recorded, never sends them, and lets the cashier dismiss each', async () => {
+    localStorage.clear();
+    // The till's old queue, tied to no business or person: { type, payload, id, ts, status } as it was written.
+    const ts = Date.now() - 3 * 86_400_000;
+    localStorage.setItem('az_pos_outbox', JSON.stringify([
+      { id: 'old-1', type: 'CREATE_ORDER', ts, status: 'PENDING', payload: { items: [{ productId: 'p-unknown', qty: 2 }], paymentMethod: 'CASH', cashGiven: 50, idempotencyKey: 'k1', source: 'POS' } },
+      { id: 'old-2', type: 'CREATE_ORDER', ts, status: 'FAILED', retryCount: 2, payload: { items: [{ productId: 'p-gone', qty: 1 }], paymentMethod: 'SPLIT', cashGiven: 10, azmAmount: 5, idempotencyKey: 'k2', source: 'POS' } },
+    ]));
+    mount();
+    const banner = await screen.findByTestId('pos-not-recorded');
+    const old = within(banner).getAllByTestId('pos-not-recorded-legacy-sale');
+    expect(old).toHaveLength(2);
+    expect(within(banner).getByTestId('pos-not-recorded-legacy').textContent).toMatch(/before the last update were not recorded/);
+    expect(old[0].textContent).toMatch(/From before the update/);
+    expect(old[0].textContent).toMatch(/2× an item this till does not list/);
+    expect(old[0].textContent).toContain('cash handed over 50.00 (currency not stated)');
+    // Cash and AZM are shown apart, never added; no currency is claimed for them.
+    expect(old[1].textContent).toContain('cash handed over 10.00');
+    expect(old[1].textContent).toContain('AZM 5.00');
+    expect(old[1].textContent).not.toContain('15.00');
+    expect(banner.textContent).not.toMatch(/GH₵|\$/);
+    await new Promise((r) => setTimeout(r, 30));
+    // Online, with them on the device: nothing is sent for them.
+    expect(sent.filter((r) => r.method === 'POST' && r.path.includes('/pos/order'))).toEqual([]);
+    fireEvent.click(within(old[0]).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.getAllByTestId('pos-not-recorded-legacy-sale')).toHaveLength(1));
+    fireEvent.click(within(screen.getByTestId('pos-not-recorded-legacy-sale')).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByTestId('pos-not-recorded')).toBeNull());
+    expect(localStorage.getItem('az_pos_outbox')).toBeNull();
     localStorage.clear();
   });
 

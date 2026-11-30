@@ -29,6 +29,8 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { dateOnly, failure, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
+import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
+import { mayManage } from '@/lib/teamAuthority';
 
 // The EmployeeRole enum minus OWNER, which is never assignable (employeeService.js:23-31).
 const ROLES = [
@@ -49,18 +51,10 @@ const statusOf = (s) => STATUSES.find((x) => x.value === s) || { label: s, tone:
 const PAY_TYPES = [{ value: 'HOURLY', label: 'Paid by the hour' }, { value: 'SALARY', label: 'Monthly salary' }];
 const PAY_PREFERENCES = { AZAMAN_BALANCE: 'Azaman balance', MOMO: 'Mobile money', WALLET: 'Wallet', SPLIT: 'Split' };
 
-// Rows saved before the dotted keys keep old names; the server reads them as these
-// (config/permissionTemplates.js LEGACY_ALIASES). A name it does not know grants nothing.
-const LEGACY = {
-  manage_employees: ['employees.view', 'employees.create', 'employees.update', 'employees.terminate'],
-  view_finance: ['finance.view'], process_payroll: ['payroll.process'], manage_shifts: ['shifts.view', 'shifts.create', 'shifts.update'],
-  manage_operations: ['storefront.manage'], approve_swaps: ['shifts.approve_swap'], approve_timeoff: ['shifts.approve_timeoff'],
-  view_ledger: ['finance.view'], create_ledger_entry: ['finance.ledger.manage'], view_own_shifts: ['shifts.view'],
-  scan_boarding: ['transit.manifests.manage'], update_housekeeping: ['hotel.housekeeping.manage'], take_orders: ['orders.manage'],
-  send_kitchen_order: ['orders.manage'], update_kitchen_order: ['restaurant.kitchen.manage'], manage_reservations: ['reservations.manage'],
-  check_in_guest: ['hotel.front_desk.manage'], assist_guest: ['hotel.guests.view'], 'team_access.manage': [],
-};
-const expand = (perms) => [...new Set((perms || []).flatMap((p) => LEGACY[p] || [p]))];
+// Rows saved before the dotted keys keep old names; the server reads them as
+// the dotted keys (src/lib/teamAuthority.js, one copy for the portal).
+const LEGACY = LEGACY_RIGHTS;
+const expand = expandRights;
 
 const muted = { font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' };
 const label = { font: '600 11px/1.2 var(--font)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)' };
@@ -240,17 +234,25 @@ export default function Employees() {
     save.mutate({ person: editing, form: editForm });
   };
 
+  // Whom this person may act on, as the server decides it (assertMayManage):
+  // not anyone holding a right they lack, and never their own role, rights or
+  // status. Their own record they may edit (pay excepted). The server refuses
+  // the rest, so it is not offered.
+  const actor = { userId: user?.id, rights: permissions || [], unknown };
   const menuFor = (person) => {
+    const own = person.userId != null && user?.id != null && String(person.userId) === String(user.id);
+    const manageable = mayManage(person, actor);
+    if (!manageable && !own) return [];
     const items = [];
     if (may.update) items.push(<DropdownMenuItem key="edit" onClick={() => openEdit(person)}><Edit2 size={14} /> Edit</DropdownMenuItem>);
-    if (may.rights && templates.data) items.push(<DropdownMenuItem key="rights" onClick={() => openRights(person)}><KeyRound size={14} /> Rights</DropdownMenuItem>);
-    if (may.terminate && (person.status === 'ACTIVE' || person.status === 'ON_LEAVE')) {
+    if (manageable && may.rights && templates.data) items.push(<DropdownMenuItem key="rights" onClick={() => openRights(person)}><KeyRound size={14} /> Rights</DropdownMenuItem>);
+    if (manageable && may.terminate && (person.status === 'ACTIVE' || person.status === 'ON_LEAVE')) {
       items.push(<DropdownMenuItem key="suspend" onClick={() => setStatus.mutate({ person, to: 'SUSPENDED' })}><Ban size={14} /> Suspend</DropdownMenuItem>);
     }
-    if (may.terminate && person.status === 'SUSPENDED') {
+    if (manageable && may.terminate && person.status === 'SUSPENDED') {
       items.push(<DropdownMenuItem key="reactivate" onClick={() => setStatus.mutate({ person, to: 'ACTIVE' })}><CheckCircle2 size={14} /> Reactivate</DropdownMenuItem>);
     }
-    if (may.terminate && person.status !== 'TERMINATED') {
+    if (manageable && may.terminate && person.status !== 'TERMINATED') {
       items.push(<DropdownMenuItem key="end" danger onClick={() => setEnding(person)}><Trash2 size={14} /> End employment</DropdownMenuItem>);
     }
     return items;

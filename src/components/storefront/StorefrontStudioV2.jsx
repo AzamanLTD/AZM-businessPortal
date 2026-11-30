@@ -8,7 +8,6 @@ import { getStudioParentId } from '@/lib/storefrontStudioTree';
 import { normalizeStudioViewport } from '@/lib/storefrontStudioResponsive';
 import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';
 import { runtimeAdapterIsContainer, studioDocumentToRuntimeDraft } from '@/lib/storefrontStudioRuntimeAdapter';
-import { sanitizeStorefrontPreviewHtml } from '@/lib/storefrontPreviewSanitizer';
 import { useStorefrontStudio } from '@/hooks/useStorefrontStudio';
 import { usePaneActive } from '@/lib/paneActive';
 
@@ -31,13 +30,14 @@ function devicePreviewStyle(viewport) {
 }
 
 function StudioStage({ draft, business, document, selection, viewport, onDrop, onSelect, onDropTile }) {
-  const runtimeDraft = useMemo(() => {
-    const next = studioDocumentToRuntimeDraft(draft, document, viewport);
-    next.layoutJson.tiles = next.layoutJson.tiles.map((tile) => tile.widgetType === 'custom_html'
-      ? { ...tile, props: { ...tile.props, html: sanitizeStorefrontPreviewHtml(tile.props?.html, 500) } }
-      : tile);
-    return next;
-  }, [draft, document, viewport]);
+  // A custom HTML block is cleaned once, by the phone preview, inside its
+  // sandboxed iframe's document (buildSandboxedPreviewDocument). It is not
+  // cleaned here too: cleaning lengthens the HTML, and a second pass would cut
+  // the longer text at its length limit and drop the end of what was saved.
+  const runtimeDraft = useMemo(
+    () => studioDocumentToRuntimeDraft(draft, document, viewport),
+    [draft, document, viewport],
+  );
   const selectedNode = selection[0] ? document.nodes[selection[0]] : null;
   const theme = useMemo(() => ({
     name: draft?.themeName || 'Studio',

@@ -3,13 +3,16 @@
  *
  * Built on what the server really answers:
  *   - GET /time-off          { requests }  each with the employee (and their username)
- *   - POST /time-off         for someone else; POST /employees/time-off is the
- *                            worker's own request. Leave dates are whole days,
- *                            stored as midnight UTC.
+ *   - POST /time-off         { employeeId?, type, startDate, endDate, reason }:
+ *                            with no employeeId it is the caller's own request
+ *                            (their staff record in this business); naming
+ *                            someone else needs shifts.approve_timeoff. Leave
+ *                            dates are whole days, stored as midnight UTC.
  *   - GET /feedback          a SUMMARY of ratings per person, not a list of reviews
  *   - GET /feedback/for/:id  the reviews about one person
- *   - POST /feedback         { fromEmployeeId, toEmployeeId, rating, tags, comment }:
- *                            a review is given FROM an employee record
+ *   - POST /feedback         { toEmployeeId, rating, tags, comment }: a review is
+ *                            given from the caller's own staff record, which the
+ *                            server finds; a body naming another giver is refused
  * A person is known by their username (the server holds no full name).
  */
 import { useMemo, useState } from 'react';
@@ -57,7 +60,11 @@ export default function TimeOff() {
   const { can, unresolved } = useRights();
   const canRead = can('shifts.view');
   const canApprove = can('shifts.approve_timeoff');
-  const canPickPerson = can('employees.view');
+  // Leave is filed for someone else only by a holder of the right to decide
+  // it (POST /time-off, timeOffFor); the list of people to pick from needs
+  // employees.view. Everyone else files for themselves.
+  const canListPeople = can('employees.view');
+  const canPickPerson = canApprove && canListPeople;
   const canSeeFeedback = can('feedback.view');
   const canGive = can('feedback.give');
 
@@ -78,7 +85,7 @@ export default function TimeOff() {
   const peopleQ = useQuery({
     queryKey: [...KEY, 'people'],
     queryFn: async () => listOf(await employeeApi.list(), 'employees'),
-    enabled: !unresolved && canPickPerson && (asking || tab === 'feedback'),
+    enabled: !unresolved && ((canPickPerson && asking) || (canListPeople && tab === 'feedback')),
   });
   const onFeedback = tab === 'feedback' && canSeeFeedback;
   const summaryQ = useQuery({
@@ -244,7 +251,7 @@ export default function TimeOff() {
 
       {tab === 'feedback' && canSeeFeedback && (
         <FeedbackTab
-          summaryQ={summaryQ} aboutQ={aboutQ} meQ={meQ} peopleQ={canPickPerson ? peopleQ : null} canGive={canGive}
+          summaryQ={summaryQ} aboutQ={aboutQ} meQ={meQ} peopleQ={canListPeople ? peopleQ : null} canGive={canGive}
           selectedId={selectedId} onSelect={setSelectedId} onGive={() => setGiving(true)}
         />
       )}
@@ -258,7 +265,7 @@ export default function TimeOff() {
 
       {giving && meQ.data && selectedId && (
         <GiveDialog
-          giverId={meQ.data.id} receiverId={selectedId}
+          receiverId={selectedId}
           receiverName={personName(((summaryQ.data?.employees || []).find((e) => e.id === selectedId) || (peopleQ.data || []).find((e) => e.id === selectedId))?.user)}
           onClose={() => setGiving(false)} onGiven={() => { setGiving(false); refresh(); }}
         />
@@ -326,7 +333,9 @@ function RequestDialog({ canPickPerson, peopleQ, onClose, onMade }) {
   const send = useMutation({
     mutationFn: () => {
       const body = { type: form.type, startDate: form.startDate, endDate: form.endDate, reason: form.reason.trim() || undefined };
-      return canPickPerson ? timeOffApi.create({ employeeId: form.employeeId, ...body }) : employeeApi.requestOwnTimeOff(body);
+      // For oneself no one is named: the server files it for the caller's own
+      // staff record in this business (POST /time-off, timeOffFor).
+      return timeOffApi.create(canPickPerson ? { employeeId: form.employeeId, ...body } : body);
     },
     onSuccess: () => { toast.go(canPickPerson ? 'Request added' : 'Request sent'); onMade(); },
     onError: (e) => setError(said(e, 'The request was not saved.')),
@@ -476,13 +485,15 @@ function FeedbackTab({ summaryQ, aboutQ, meQ, peopleQ, canGive, selectedId, onSe
   );
 }
 
-function GiveDialog({ giverId, receiverId, receiverName, onClose, onGiven }) {
+function GiveDialog({ receiverId, receiverName, onClose, onGiven }) {
   const [rating, setRating] = useState(5);
   const [tags, setTags] = useState([]);
   const [comment, setComment] = useState('');
   const [error, setError] = useState(null);
   const send = useMutation({
-    mutationFn: () => feedbackApi.give({ fromEmployeeId: giverId, toEmployeeId: receiverId, rating, tags, comment: comment.trim() }),
+    // The giver is not sent: the server takes it from who is asking (their
+    // own staff record in this business) and refuses a body naming anyone else.
+    mutationFn: () => feedbackApi.give({ toEmployeeId: receiverId, rating, tags, comment: comment.trim() }),
     onSuccess: () => { toast.go('Feedback sent'); onGiven(); },
     onError: (e) => setError(said(e, 'The feedback was not sent.')),
   });

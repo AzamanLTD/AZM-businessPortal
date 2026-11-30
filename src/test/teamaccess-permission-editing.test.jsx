@@ -106,9 +106,12 @@ beforeEach(() => {
   invalidatePermissionCache();
 });
 
+// ama.mensah holds orders.view. The server lets only someone holding every
+// right she holds change her rights or role (employeeService.js
+// assertMayManage), so the person editing holds orders.view too.
 describe('TeamAccess — permission editing flow (Finding 3)', () => {
   it('shows the edit control for an actor holding employees.permissions', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions'] });
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'orders.view'] });
     expect(screen.getByLabelText(/Edit permissions for ama.mensah/i)).toBeTruthy();
   });
 
@@ -132,7 +135,7 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
   });
 
   it('closes the editor only after the server confirms, with a success toast', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions'] });
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'orders.view'] });
     fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
     fireEvent.click(screen.getByText('Save permissions'));
     await waitFor(() => expect(toastGo).toHaveBeenCalledWith('Permissions updated'));
@@ -141,9 +144,9 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
 
   it('keeps the editor open and honest on server refusal — no optimistic success', async () => {
     await renderTeamAccess({
-      perms: ['employees.view', 'employees.permissions'],
+      perms: ['employees.view', 'employees.permissions', 'orders.view'],
       impl: async (url) => {
-        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions'] } };
+        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions', 'orders.view'] } };
         if (String(url).includes('/permission-templates')) return TEMPLATES;
         if (String(url).includes('/employees/emp-1/permissions')) throw new Error('You cannot grant permissions above your own');
         return EMPLOYEES;
@@ -161,9 +164,9 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
   it('prevents duplicate submissions while a save is in flight', async () => {
     let resolveSave;
     await renderTeamAccess({
-      perms: ['employees.view', 'employees.permissions'],
+      perms: ['employees.view', 'employees.permissions', 'orders.view'],
       impl: async (url) => {
-        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions'] } };
+        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions', 'orders.view'] } };
         if (String(url).includes('/permission-templates')) return TEMPLATES;
         if (String(url).includes('/employees/emp-1/permissions')) return new Promise(r => { resolveSave = r; });
         return EMPLOYEES;
@@ -222,7 +225,7 @@ describe('TeamAccess — adding people and changing roles (the backend contract)
   });
 
   it('a role change goes to the role route (the generic update refuses role)', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.update', 'employees.permissions', 'restaurant.kitchen.view'] });
+    await renderTeamAccess({ perms: ['employees.view', 'employees.update', 'employees.permissions', 'restaurant.kitchen.view', 'orders.view'] });
     fireEvent.change(screen.getByLabelText('Role of ama.mensah'), { target: { value: 'CHEF' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Change to Chef' }));
     await waitFor(() => {
@@ -231,7 +234,7 @@ describe('TeamAccess — adding people and changing roles (the backend contract)
   });
 
   it('a role change is asked first, naming the rights the person would lose; nothing is sent until yes', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'restaurant.kitchen.view'] });
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'restaurant.kitchen.view', 'orders.view'] });
     fireEvent.change(screen.getByLabelText('Role of ama.mensah'), { target: { value: 'CHEF' } });
     const confirm = await screen.findByTestId('role-change-confirm');
     expect(confirm.textContent).toMatch(/Change ama.mensah from Staff to Chef/);

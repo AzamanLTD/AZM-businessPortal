@@ -137,6 +137,8 @@ describe('Analytics', () => {
     expect(within(screen.getByTestId('analytics-revenue')).getByText(/^\$[\d,]+\.\d\d$/)).toBeTruthy();
     expect(within(screen.getByTestId('analytics-revenue')).queryByText('Not available')).toBeNull();
     expect(within(tile('Orders, 30 days')).getByText('Paid, delivered or completed')).toBeTruthy();
+    // Paid totals are never described as counting every status, or cancelled and refunded orders.
+    expect(screen.queryByText(/Every status|cancelled and refunded/)).toBeNull();
     expect(asked('/api/business/orders')).toBe(false);
   });
   it('averages each currency over its own completed orders, and counts no cancelled or refunded order as revenue', () => {

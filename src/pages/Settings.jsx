@@ -48,7 +48,7 @@ const formOf = (b) => ({
   logoUrl: b?.logoUrl || '', coverPhotoUrl: b?.coverPhotoUrl || '', adAccentColor: b?.adAccentColor || '',
 });
 
-function ProfileTab() {
+export function ProfileTab() {
   const { bizProfile, refreshProfile, isAdminView } = useAuth() || {};
   const { may } = useMay();
   const canManage = may('settings.manage') && !isAdminView;
@@ -72,14 +72,30 @@ function ProfileTab() {
   }, [bizProfile, touched]);
   const setForm = (update) => { setTouched(true); setFormState(update); };
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // The form as it is now, for a save that finishes after more was typed.
+  const formNow = useRef(form);
+  formNow.current = form;
 
   const save = useMutation({
-    mutationFn: () => businessApi.update({ ...form, adAccentColor: form.adAccentColor || null }),
-    onSuccess: async () => {
+    // `sent` is the form as it was when Save was pressed.
+    mutationFn: (sent) => businessApi.update({ ...sent, adAccentColor: sent.adAccentColor || null }),
+    onSuccess: async (_answer, sent) => {
       toast.go('Settings saved');
-      // Saved: the form may follow the profile again once the saved profile
-      // is back (if the re-read fails, the form keeps the saved values).
-      try { await refreshProfile?.(); setTouched(false); } catch { /* keep the form as saved */ }
+      // Once the saved profile is back, each field still as it was saved
+      // follows the profile (the server may have tidied it); a field typed
+      // into while the save was in flight keeps what was typed, and the form
+      // stays touched so the next profile read does not wipe it. If the
+      // re-read fails, the form keeps what it has.
+      let fresh;
+      try { fresh = (await refreshProfile?.())?.business; } catch { return; }
+      const editedSince = Object.keys(sent).some((k) => formNow.current[k] !== sent[k]);
+      if (!editedSince) { setTouched(false); return; }
+      if (fresh && fresh.id === bizProfile?.id) {
+        const saved = formOf(fresh);
+        setFormState((current) => Object.fromEntries(
+          Object.entries(current).map(([k, v]) => [k, v === sent[k] ? saved[k] : v]),
+        ));
+      }
     },
     onError: (e) => toast.stop(plainError(e, 'The settings could not be saved.')),
   });
@@ -173,7 +189,7 @@ function ProfileTab() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
         {!canManage && <span style={{ fontSize: 12, color: 'var(--text-3)', marginRight: 'auto' }}>{isAdminView ? 'Only the business can change its profile.' : 'Changing the profile needs the settings.manage right.'}</span>}
         <Button variant="ghost" icon={Eye} onClick={() => setPreview(true)} disabled={!bizProfile?.bizId}>Preview</Button>
-        <Button variant="primary" icon={Save} onClick={() => save.mutate()} disabled={!canManage || save.isPending} busy={save.isPending}>Save changes</Button>
+        <Button variant="primary" icon={Save} onClick={() => save.mutate({ ...form })} disabled={!canManage || save.isPending} busy={save.isPending}>Save changes</Button>
       </div>
 
       <PublicProfilePreview open={preview} onClose={() => setPreview(false)} bizId={bizProfile?.bizId} />

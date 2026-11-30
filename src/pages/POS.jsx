@@ -15,7 +15,7 @@ import {
 } from '@/lib/posCheckout';
 import { cn } from '@/lib/utils';
 import { fmtCedi, fmtDollar, toNumber } from '@/lib/commerceMoney';
-import { posOutbox } from '@/lib/posOutbox';
+import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { Card, Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
@@ -213,6 +213,9 @@ export default function POS() {
   const [outboxCount, setOutboxCount] = useState(() => outbox.queued().length);
   // Queued sales the server refused for good: shown until the cashier has seen them.
   const [notRecorded, setNotRecorded] = useState(() => outbox.notRecorded());
+  // Sales queued on this device before each queue had a business and a person.
+  // They are never sent (whose they were cannot be proven): shown until dismissed.
+  const [oldSales, setOldSales] = useState(() => legacySales());
   const [syncing, setSyncing] = useState(false);
   // Backend POS charge routes (pos/order, pos/cash-sale, pos/cash-close-tab)
   // all require orders.manage — the canonical key the server enforces.
@@ -222,6 +225,7 @@ export default function POS() {
   const refreshOutbox = useCallback(() => {
     setOutboxCount(outbox.queued().length);
     setNotRecorded(outbox.notRecorded());
+    setOldSales(legacySales());
   }, [outbox]);
   useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
@@ -410,13 +414,16 @@ export default function POS() {
           })}
         </div>
 
-        {/* Queued sales the server refused for good: never dropped in silence. */}
-        {notRecorded.length > 0 && (
+        {/* Queued sales the server refused for good, and sales queued before
+            the update: never dropped or sent in silence. */}
+        {(notRecorded.length > 0 || oldSales.length > 0) && (
           <div data-testid="pos-not-recorded" role="alert" className="px-5 py-3 border-b space-y-2" style={{ borderColor: 'var(--f-line)', background: 'var(--stop-bg, #fdecec)' }}>
-            <div className="text-sm font-semibold" style={{ color: 'var(--stop, #b42318)' }}>
-              {notRecorded.length === 1 ? 'A sale rung up offline was not recorded.' : `${notRecorded.length} sales rung up offline were not recorded.`}
-              {' '}Their receipts are void: take the money back or ring the sale up again.
-            </div>
+            {notRecorded.length > 0 && (
+              <div className="text-sm font-semibold" style={{ color: 'var(--stop, #b42318)' }}>
+                {notRecorded.length === 1 ? 'A sale rung up offline was not recorded.' : `${notRecorded.length} sales rung up offline were not recorded.`}
+                {' '}Their receipts are void: take the money back or ring the sale up again.
+              </div>
+            )}
             {notRecorded.map((sale) => (
               <div key={sale.id} data-testid="pos-not-recorded-sale" className="flex items-start justify-between gap-3 text-xs" style={{ color: 'var(--f-text)' }}>
                 <div>
@@ -429,6 +436,27 @@ export default function POS() {
                 <button type="button" className="shrink-0 underline" onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</button>
               </div>
             ))}
+            {oldSales.length > 0 && (
+              <div data-testid="pos-not-recorded-legacy" className="space-y-2">
+                <div className="text-sm font-semibold" style={{ color: 'var(--stop, #b42318)' }}>
+                  {oldSales.length === 1 ? 'A sale rung up offline before the last update was not recorded.' : `${oldSales.length} sales rung up offline before the last update were not recorded.`}
+                  {' '}They will not be sent: this device cannot tell which business or cashier they were for. Check whether the customer paid, and ring the sale up again if needed.
+                </div>
+                {oldSales.map((sale) => (
+                  <div key={sale.id} data-testid="pos-not-recorded-legacy-sale" className="flex items-start justify-between gap-3 text-xs" style={{ color: 'var(--f-text)' }}>
+                    <div>
+                      <span className="font-semibold">From before the update</span>
+                      {' · '}{sale.ts != null ? when(sale.ts) : 'time not recorded'}
+                      {sale.items.length > 0 && ` · ${sale.items.map((line) => `${line.qty ?? '?'}× ${productsData.find((p) => p.id === line.productId)?.name || 'an item this till does not list'}`).join(', ')}`}
+                      {/* The old till kept no total and no currency: what was handed over is shown as it was typed, and cash and AZM are never added. */}
+                      {sale.cashGiven != null && ` · cash handed over ${moneyText(sale.cashGiven, null)}`}
+                      {sale.azmAmount != null && ` · AZM ${sale.azmAmount.toFixed(2)}`}
+                    </div>
+                    <button type="button" className="shrink-0 underline" onClick={() => { dismissLegacySale(sale.id); refreshOutbox(); }}>Dismiss</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

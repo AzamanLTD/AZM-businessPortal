@@ -378,7 +378,8 @@
 }
 .az-spine__figure[data-tone='hold'] { background: var(--hold-bg); color: var(--hold); box-shadow: inset 0 0 0 1px var(--hold-edge); }
 .az-spine__figure[data-tone='stop'] { background: var(--stop-bg); color: var(--stop); box-shadow: inset 0 0 0 1px var(--stop-edge); }
-.az-spine__figure[data-state='failed'] { color: var(--text-3); }
+.az-spine__figure[data-state='failed'],
+.az-spine__figure[data-state='refused'] { color: var(--text-3); }
 .az-spine__figure[data-state='loading'] { animation: az-wait 1.3s ease-in-out infinite; }
 @keyframes az-wait { 50% { opacity: 0.4; } }
 .az-pane__sheet:hover .az-spine__icon { transform: scale(1.1) rotate(-5deg); background: var(--accent); color: var(--accent-text); }
@@ -404,7 +405,8 @@
 .az-peek__title { font: 640 13.5px/1.2 var(--font); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .az-peek__area { margin-top: 3px; font: 500 11px/1 var(--font); color: var(--text-3); }
 .az-peek__line { margin-top: 10px; font: 500 12.5px/1.45 var(--font); color: var(--text-2); }
-.az-peek__line[data-state='failed'] { color: var(--text-3); }
+.az-peek__line[data-state='failed'],
+.az-peek__line[data-state='refused'] { color: var(--text-3); }
 .az-peek__hint { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 500 11px/1 var(--font); color: var(--text-3); }
 
 /* ── The tools at the top right ──────────────────────────────────────────── */

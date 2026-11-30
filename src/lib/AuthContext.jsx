@@ -106,6 +106,7 @@ export function AuthProvider({ children }) {
   const [authed, setAuthed] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminBusinesses, setAdminBusinesses] = useState([]);
+  const [adminContactsHidden, setAdminContactsHidden] = useState(false);
   const [selectedBusinessId, setSelectedBusinessId] = useState(null);
   // { targetId, targetName, waitingForMutations } while a transition is running.
   const [switching, setSwitching] = useState(null);
@@ -245,6 +246,9 @@ export function AuthProvider({ children }) {
   const loadAdminBusinesses = useCallback(async () => {
     const adminData = await request('/api/admin/marketplace-businesses');
     setAdminBusinesses(adminData.businesses || []);
+    // An admin role without users.view is sent no owner contact details: the
+    // list says so (contactsHidden) and leaves them out.
+    setAdminContactsHidden(adminData.contactsHidden === true);
     return adminData.businesses || [];
   }, []);
 
@@ -408,6 +412,7 @@ export function AuthProvider({ children }) {
     setIsAdmin(false);
     isAdminRef.current = false;
     setAdminBusinesses([]);
+    setAdminContactsHidden(false);
     setSelectedBusinessId(null);
     setSwitching(null);
     setSwitchError(null);
@@ -432,7 +437,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user, bizProfile, loading, authed, login, logout, refreshProfile,
       isAdmin, isAdminView, isOwner,
-      adminBusinesses, selectedBusinessId, selectBusiness,
+      adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness,
       switching, switchError, pendingEntry,
       businessMoved, clearBusinessMoved, clearPendingEntry, clearSwitchError,
     }}>

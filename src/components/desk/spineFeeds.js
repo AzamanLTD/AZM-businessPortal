@@ -11,6 +11,7 @@
  */
 import { useQueries } from '@tanstack/react-query';
 import { gateFor } from '@/lib/routeGates';
+import { refusalWords } from '@/lib/refusal';
 import {
   hotelOpsApi, marketplaceApi, restaurantOpsApi, retailApi, transit as transitApi,
 } from '@/lib/marketplaceApi';
@@ -120,7 +121,7 @@ export const SPINE_FEEDS = {
 /**
  * @param {string[]} keys   pages folded on the desk
  * @param {(perm: string|string[]) => boolean} may   whether this person may read a feed
- * @returns {Record<string, {state:'loading'|'failed'|'ready', figure?:number, tone?:string|null, line:string}>}
+ * @returns {Record<string, {state:'loading'|'failed'|'refused'|'ready', kind?:string, figure?:number, tone?:string|null, line:string}>}
  */
 export function useSpineFigures(keys, may) {
   // The page's own gate decides: a figure is not fetched for a page this person may not open.
@@ -137,7 +138,12 @@ export function useSpineFigures(keys, may) {
   const figures = {};
   wanted.forEach((key, i) => {
     const answer = answers[i];
-    if (answer.isError) {
+    // A refusal is said as what it is (src/lib/refusal.js): a business not
+    // verified yet, or the right this person lacks. Never "could not be loaded".
+    const refusal = answer.isError ? refusalWords(answer.error, { right: gateFor(key)?.permission || SPINE_FEEDS[key].perm }) : null;
+    if (refusal) {
+      figures[key] = { state: 'refused', kind: refusal.kind, line: refusal.line };
+    } else if (answer.isError) {
       // Even when an earlier answer is still held: it is no longer true.
       figures[key] = { state: 'failed', line: 'Could not be loaded just now.' };
     } else if (answer.data !== undefined) {

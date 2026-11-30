@@ -10,6 +10,7 @@
  *   <QueryFailed query={q} what="Stock levels" inline />
  */
 import { Failed } from '@/components/instrument';
+import { businessRefusal } from '@/lib/refusal';
 
 /** The server's refusal of a right (HTTP 403), as the portal's request client reports it. */
 export const isRefused = (error) => error?.statusCode === 403;
@@ -28,6 +29,11 @@ const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 export default function QueryFailed({ query, error, what = 'this', right, inline = false, testId, onRetry }) {
   const failure = error ?? query?.error;
   const retry = onRetry || (query?.refetch ? () => query.refetch() : undefined);
+  // Refused because of the business (not verified yet, suspended), not a right.
+  const business = businessRefusal(failure);
+  if (business) {
+    return <Failed inline={inline} testId={testId} title={inline ? `${business.title} ${business.body}` : business.title} body={inline ? undefined : business.body} />;
+  }
   if (isRefused(failure)) {
     const words = rightWords(right);
     return (

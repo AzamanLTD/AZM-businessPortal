@@ -18,6 +18,7 @@ import { restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi, transit as tr
 import {
   askUpcomingTrips, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
 } from '@/lib/todayFeeds';
+import { refusalWords } from '@/lib/refusal';
 
 const card = {
   display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, padding: 14, textDecoration: 'none',
@@ -25,19 +26,16 @@ const card = {
 };
 const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
 
-/** A 403 because the business is not verified yet (kybGate: code KYB_REQUIRED), not a missing right. */
-const notVerified = (query) => query.isError && query.error?.statusCode === 403 && query.error?.code === 'KYB_REQUIRED';
-
-const NOT_VERIFIED = 'Shown once the business is verified. Open verification to finish it.';
-
 function Tile({ id, to, label, query, read, value, hint, tone, right }) {
   // A feed that failed after it loaded is shown as failed, not as its last answer.
   const data = query.data && !query.isError ? read(query.data) : null;
-  const unverified = notVerified(query);
-  // The server refused (403) for a right: say so and name it, rather than "could not be loaded".
-  const refused = query.isError && query.error?.statusCode === 403 && !unverified;
+  // A refusal (403) is said as what it is (src/lib/refusal.js): the business
+  // not verified yet points to verification; a missing right is named.
+  const refusal = query.isError ? refusalWords(query.error, { right }) : null;
+  const unverified = refusal?.kind === 'unverified';
+  const refused = Boolean(refusal) && !unverified;
   return (
-    <Link to={unverified ? '/kyb' : to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
+    <Link to={refusal?.to || to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span style={eyebrow}>{label}</span>
         <ArrowUpRight size={14} color="var(--text-3)" />
@@ -45,10 +43,10 @@ function Tile({ id, to, label, query, read, value, hint, tone, right }) {
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 28, width: 64, marginTop: 2 }} />
       ) : unverified ? (
-        <div data-testid={`today-${id}-unverified`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>{NOT_VERIFIED}</div>
+        <div data-testid={`today-${id}-unverified`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>{refusal.line}</div>
       ) : refused ? (
         <div data-testid={`today-${id}-refused`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>
-          Not open to you: it needs {[].concat(right || []).join(' or ')}.
+          {refusal.line}
         </div>
       ) : query.isError || !data ? (
         <div data-testid={`today-${id}-failed`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>Could not be loaded just now.</div>
@@ -63,6 +61,7 @@ function Tile({ id, to, label, query, read, value, hint, tone, right }) {
 }
 
 const FRONT_DESK = ['hotel.front_desk.manage', 'hotel.guests.view'];
+const TRIPS_READ = ['transit.trips.view', 'transit.trips.manage'];
 
 const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const day = (ms, now) => {
@@ -79,6 +78,7 @@ function Departures({ query }) {
   // The server sent a full answer (100 trips of a status): there may be
   // departures it did not send, so "none" and "next" are said as far as known.
   const capped = Boolean(query.data?.capped);
+  const refusal = query.isError ? refusalWords(query.error, { right: TRIPS_READ }) : null;
   return (
     <section data-testid="today-departures" aria-label="Next departures" style={{ ...card, gridColumn: '1 / -1' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -87,10 +87,12 @@ function Departures({ query }) {
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 64 }} />
-      ) : notVerified(query) ? (
+      ) : refusal?.kind === 'unverified' ? (
         <div data-testid="today-departures-unverified" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-          The trips are shown once the business is verified. <Link to="/kyb" style={{ color: 'var(--accent-ink)' }}>Finish verification</Link>
+          {refusal.title} The trips are shown once it is. <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link>
         </div>
+      ) : refusal ? (
+        <div data-testid="today-departures-refused" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{refusal.line}</div>
       ) : query.isError || !trips ? (
         <div data-testid="today-departures-failed" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>The trips could not be loaded just now.</div>
       ) : trips.length === 0 ? (

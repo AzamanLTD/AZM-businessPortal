@@ -3,6 +3,7 @@
 // lacks; anything else says it could not be loaded, with a way to try again.
 import { Failed } from '@/components/instrument';
 import { isRefusal, listRights } from '@/lib/growthShared';
+import { businessRefusal } from '@/lib/refusal';
 
 /**
  * @param {object} props
@@ -14,6 +15,11 @@ import { isRefusal, listRights } from '@/lib/growthShared';
  * @param {string} [props.testId]
  */
 export function Problem({ error, what, right, onRetry, inline = true, testId }) {
+  // Refused because of the business (not verified yet, suspended), not a right.
+  const business = businessRefusal(error);
+  if (business) {
+    return <Failed inline={inline} testId={testId} title={inline ? `${business.title} ${business.body}` : business.title} body={inline ? undefined : business.body} />;
+  }
   if (isRefusal(error)) {
     const needs = right ? ` It needs ${listRights(right)}.` : '';
     return (

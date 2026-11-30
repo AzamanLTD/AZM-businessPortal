@@ -25,7 +25,11 @@ const CATEGORY_ORDER = [
 ];
 
 export default function AdminMarketplace() {
-  const { adminBusinesses, selectedBusinessId, selectBusiness, switching, switchError, clearSwitchError } = useAuth();
+  const { adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness, switching, switchError, clearSwitchError } = useAuth();
+  // An admin role without users.view gets the list without owner contact
+  // details (the server says contactsHidden): nothing here needs them, and
+  // the page does not offer to search by them.
+  const contactsHidden = adminContactsHidden === true;
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
 
@@ -140,8 +144,14 @@ export default function AdminMarketplace() {
         <Input
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Search by name, category, AZ ID or owner email…"
+          placeholder={contactsHidden ? 'Search by name, category or AZ ID…' : 'Search by name, category, AZ ID or owner email…'}
+          aria-label="Search businesses"
         />
+        {contactsHidden && (
+          <p data-testid="marketplace-contacts-hidden" style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 6 }}>
+            Owners' contact details are not shown to your admin role.
+          </p>
+        )}
       </div>
 
       {/* Headline metrics — every category, not just the four big verticals */}
@@ -194,7 +204,7 @@ export default function AdminMarketplace() {
                       </div>
 
                       <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 10, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <span>Owner: {b.user?.username || b.user?.email || '—'}</span>
+                        <span>Owner: {b.user?.username || (!contactsHidden && b.user?.email) || '—'}</span>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           <MapPin size={11} style={{ flex: 'none' }} />
                           {b.locations?.length

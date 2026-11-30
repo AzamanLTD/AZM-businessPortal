@@ -7,6 +7,7 @@ import { Trash2, Settings, Upload, Loader2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { storefrontApi } from '@/services/storefrontApi';
 import { toast } from '@/lib/toast';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 // Human-readable labels for known config keys
 const FIELD_LABELS = {
@@ -229,15 +230,21 @@ function ConfigField({ fieldKey, schemaProp, value, onChange }) {
           </button>
         </div>
         <input ref={fileInputRef} type="file" className="hidden" accept="image/*,video/*" onChange={handleUpload} />
-        {value && (
+        {/* What was typed or uploaded is shown only from a source the one
+            safe-URL check accepts; anything else is said, not loaded. */}
+        {value && (safeImageUrl(value) ? (
           <div className="mt-1.5 rounded-lg overflow-hidden" style={{ maxHeight: 80 }}>
-            {value.match(/\.(mp4|mov|avi|webm)$/i) ? (
-              <video src={value} className="w-full h-20 object-cover" controls />
+            {/\.(mp4|mov|avi|webm)$/i.test(String(value).trim()) ? (
+              <video src={safeImageUrl(value)} className="w-full h-20 object-cover" controls />
             ) : (
-              <img src={value} alt="" className="w-full h-20 object-cover" />
+              <img src={safeImageUrl(value)} alt="" className="w-full h-20 object-cover" />
             )}
           </div>
-        )}
+        ) : (
+          <p data-testid={`tile-media-unsafe-${fieldKey}`} className="text-[10px] mt-1" style={{ color: 'var(--f-text-3)' }}>
+            Not previewed: only a full http(s) link is shown.
+          </p>
+        ))}
       </div>
     );
   }

@@ -4,6 +4,8 @@
  */
 import { Tag, Skel } from '@/components/instrument';
 import { Clock } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { refusalWords } from '@/lib/refusal';
 
 import { money, minutesOpen, tabCurrency, tabState, tabSubtotal, tableName, toMinor } from '@/lib/counterModel';
 
@@ -21,9 +23,22 @@ function amountOf(tab) {
   return money(total && total > 0n ? total : tabSubtotal(tab), currency);
 }
 
-export default function OrderLine({ tabs, selectedId, onSelect, loading, failed, now, tableLabels }) {
+export default function OrderLine({ tabs, selectedId, onSelect, loading, failed, error, now, tableLabels }) {
   if (loading) {
     return <div style={{ display: 'flex', gap: 12 }}>{[0, 1, 2].map((i) => <Skel key={i} h={104} style={{ flex: '0 0 220px' }} />)}</div>;
+  }
+  // A refusal says why (src/lib/refusal.js): the tabs are refused to a
+  // business that is not verified yet (dineInRoutes: kybGate), or to someone
+  // without the dine-in right.
+  const refusal = failed ? refusalWords(error, { right: 'restaurant.dinein.manage' }) : null;
+  if (refusal) {
+    return (
+      <div data-testid={`order-line-${refusal.kind === 'right' ? 'refused' : refusal.kind}`} role="status"
+        style={{ padding: '14px 16px', borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-2)' }}>
+        <strong style={{ color: 'var(--text)' }}>{refusal.kind === 'right' ? 'The open tabs are not open to you.' : refusal.title}</strong> {refusal.body}
+        {refusal.to && <> <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link></>}
+      </div>
+    );
   }
   if (failed) {
     return (

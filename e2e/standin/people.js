@@ -1006,9 +1006,18 @@ export function peopleStandIn(q, who) {
       const p = qsOf(url);
       return ok({ success: true, requests: timeOff.filter((t) => (!p.get('employeeId') || t.employeeId === p.get('employeeId')) && (!p.get('status') || t.status === p.get('status')) && (!p.get('type') || t.type === p.get('type'))).sort((a, c) => ms(c.createdAt) - ms(a.createdAt)).map(timeOffWithEmployee) });
     })),
-    // routes/businessOSRoutes.js POST /time-off — authenticated, NO permission; timeOffService.requestTimeOff: the employee must belong to this business; isEmergency is NOT read (always false); 201 { success, request } (the bare row)
+    // routes/businessOSRoutes.js POST /time-off — timeOffFor (fix/portal-integration-faults): the caller's own ACTIVE staff record here when
+    // no employeeId (or their own) is named; naming someone else needs shifts.approve_timeoff (requirePermission, so the owner and a
+    // full-access admin may); no staff record and no employeeId is 403 TIME_OFF_NOT_STAFF. timeOffService.requestTimeOff: the employee must
+    // belong to this business; isEmergency is NOT read (always false); 201 { success, request } (the bare row)
     R('POST', at(`${B}/time-off`), 'timeoff-write', (m, body) => {
-      const e = empById(body.employeeId);
+      const own = employees.find((x) => x.userId === actorId && x.status === 'ACTIVE') || null;
+      const named = body.employeeId ? String(body.employeeId) : null;
+      let e;
+      if (own && (!named || named === own.id)) e = own;
+      else if (!named) return fail('You can request time off only as a member of staff of this business.', 403, { code: 'TIME_OFF_NOT_STAFF' });
+      else if (!holds('shifts.approve_timeoff')) return denied(['shifts.approve_timeoff']);
+      else e = empById(named);
       if (!e) return invalid('Employee not found.');
       if (!TIME_OFF_TYPES.includes(body.type)) return prismaInvalid('this.prisma.timeOffRequest.create()', `Invalid value for argument \`type\`. Expected TimeOffType (${TIME_OFF_TYPES.join(', ')}).`);
       const from = new Date(body.startDate); const to = new Date(body.endDate);
@@ -1067,14 +1076,18 @@ export function peopleStandIn(q, who) {
       if (!empById(m[1])) return invalid('Employee not found.');
       return ok({ success: true, feedback: feedback.filter((f) => f.giverEmployeeId === m[1]).sort((a, c) => ms(c.createdAt) - ms(a.createdAt)).map((f) => ({ ...f, receiverEmployee: nameOnly(empById(f.receiverEmployeeId)) })) });
     })),
-    // routes/businessOSRoutes.js POST /feedback — requirePermission('feedback.give'); employeeFeedbackService.createFeedback reads { fromEmployeeId, toEmployeeId, rating, tags, comment }. The page sends receiverEmployeeId and no from/to, so both are undefined and the first check fires: 400 'Cannot give feedback to yourself.'
+    // routes/businessOSRoutes.js POST /feedback (fix/portal-integration-faults) — requirePermission('feedback.give'); the giver is the
+    // caller's own ACTIVE staff record in this business (none: 403 FEEDBACK_GIVER_NOT_STAFF); a body naming another giver in
+    // fromEmployeeId is 403 FEEDBACK_GIVER_NOT_YOU. employeeFeedbackService.createFeedback then reads { toEmployeeId, rating, tags, comment }
+    // with fromEmployeeId set to that record: 400 'Cannot give feedback to yourself.' when it is also the receiver.
     R('POST', at(`${B}/feedback`), 'feedback-write', need(['feedback.give'], (m, body) => {
-      const { fromEmployeeId, toEmployeeId, rating, comment } = body; const tags = body.tags || [];
-      if (fromEmployeeId === toEmployeeId) return invalid('Cannot give feedback to yourself.');
-      // home.js and counter.js answer GET /employees/me with their own ids ('emp-1', 'e1'): in the harness those stand for the caller's own row here.
-      const own = employees.find((e) => e.userId === actorId);
-      const from = empById(fromEmployeeId) || (own && ['emp-1', 'e1'].includes(fromEmployeeId) ? own : null); const to = empById(toEmployeeId);
-      if (!from || !to) return invalid('Employee not found.');
+      const { toEmployeeId, rating, comment } = body; const tags = body.tags || [];
+      const own = employees.find((e) => e.userId === actorId && e.status === 'ACTIVE');
+      if (!own) return fail('Feedback is given in your own name as a member of staff, and you have no active staff record in this business.', 403, { code: 'FEEDBACK_GIVER_NOT_STAFF' });
+      if (body.fromEmployeeId && String(body.fromEmployeeId) !== own.id) return fail('You can only give feedback as yourself.', 403, { code: 'FEEDBACK_GIVER_NOT_YOU' });
+      if (own.id === toEmployeeId) return invalid('Cannot give feedback to yourself.');
+      const from = own; const to = empById(toEmployeeId);
+      if (!to) return invalid('Employee not found.');
       const badTag = tags.find((t) => !FEEDBACK_TAGS.includes(t));
       if (badTag) return prismaInvalid('tx.employeeFeedback.create()', `Invalid value for argument \`tags\`. Expected FeedbackTag (${FEEDBACK_TAGS.join(', ')}), provided ${badTag}.`);
       const row = { id: uid(8, 100 + feedback.length), businessProfileId: bizId, giverEmployeeId: from.id, receiverEmployeeId: to.id, givenByUserId: from.userId, receivedByUserId: to.userId, rating, tags, comment, periodStart: daysAgo(30, 0), periodEnd: new Date().toISOString(), createdAt: new Date().toISOString(), businessResponse: null, businessResponseAt: null };

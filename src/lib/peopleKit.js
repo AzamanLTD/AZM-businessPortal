@@ -9,6 +9,7 @@
  */
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
+import { businessRefusal } from './refusal';
 
 /** A finite number from a number or a numeric string, else null. */
 export function num(value) {
@@ -90,6 +91,9 @@ export const isRefusal = (error) => error?.statusCode === 403;
  * @param {{ what: string, right?: string|string[] }} about  what was being read, and the key(s) that open it
  */
 export function failure(error, { what, right }) {
+  // Refused because of the business (not verified yet, suspended), not a right.
+  const business = businessRefusal(error);
+  if (business) return { title: business.title, body: business.body };
   if (isRefusal(error)) {
     const keys = [].concat(right || []);
     return {

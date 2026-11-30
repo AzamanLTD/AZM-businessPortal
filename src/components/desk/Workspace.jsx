@@ -81,7 +81,7 @@ function Spine({ page, pane, figure, isHome, onOpen, onClose, onPeek }) {
             data-tone={figure.tone || undefined}
             data-testid={`spine-figure-${pane.key}`}
           >
-            {figure.state === 'ready' ? figure.figure : figure.state === 'failed' ? '–' : ''}
+            {figure.state === 'ready' ? figure.figure : figure.state === 'loading' ? '' : '–'}
           </span>
         )}
       </button>

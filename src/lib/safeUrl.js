@@ -8,6 +8,8 @@
 //   safeImageUrl   <img>/<video> sources: http(s), plus inline image data
 //                  (data:image/...) and local previews (blob:), which an
 //                  image element shows but cannot run
+//   cssUrl         a CSS url("...") for a background: a safe image source,
+//                  written as an escaped CSS string
 //   openSafe       window.open for a safe link only, without an opener
 
 const WEB = new Set(['http:', 'https:']);
@@ -42,6 +44,20 @@ export function safeImageUrl(value) {
     }
   }
   return null;
+}
+
+/**
+ * `url("...")` for a CSS background, or null. The source must pass
+ * safeImageUrl, and is then written as a quoted CSS string with its quote,
+ * backslash and line-break characters escaped, so nothing in it can close the
+ * url() and add a declaration of its own. Inline image data is kept as it is
+ * (it is not re-encoded by the URL parser), which is why the escaping matters.
+ */
+export function cssUrl(value) {
+  const src = safeImageUrl(value);
+  if (!src) return null;
+  const quoted = src.replace(/["\\\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
+  return `url("${quoted}")`;
 }
 
 /** Opens a safe link in a new window with no way back to the portal; nothing for an unsafe one. */

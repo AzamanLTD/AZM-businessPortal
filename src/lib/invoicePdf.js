@@ -9,6 +9,7 @@
  *   import { generateInvoicePDF } from '@/lib/invoicePdf';
  *   generateInvoicePDF(invoice, businessProfile);
  */
+import { safeUrl } from './safeUrl';
 
 // The invoice's own currency: a cedi invoice (currency 'GHS') keeps its money
 // in the *Ghs columns of the invoice, its lines and its taxes, and leaves the
@@ -32,7 +33,12 @@ function esc(value) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-const safeUrl = (url) => (/^https?:\/\//i.test(String(url || '')) ? esc(url) : '');
+// A logo is loaded only from what the portal's one URL check accepts, and is
+// then escaped for the attribute it goes in.
+const logoSrc = (url) => {
+  const safe = safeUrl(url);
+  return safe ? esc(safe) : '';
+};
 
 function formatDate(d) {
   if (!d) return '—';
@@ -44,7 +50,7 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
   const bizAddress = esc(bizProfile.address || '');
   const bizPhone = esc(bizProfile.phoneNumber || '');
   const bizEmail = esc(bizProfile.contactEmail || '');
-  const bizLogo = safeUrl(bizProfile.logoUrl);
+  const bizLogo = logoSrc(bizProfile.logoUrl);
   const bizId = esc(bizProfile.bizId || '');
 
   const customerName = esc(invoice.customer?.username || 'Customer');

@@ -208,6 +208,15 @@ describe('Employees', () => {
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Saved'));
   });
 
+  it('offers no actions on someone holding a right the manager lacks, as the server refuses them', async () => {
+    // The general manager holds the payroll and finance rights this manager does not (assertMayManage).
+    const rights = 'employees.view,employees.update,employees.terminate,employees.permissions,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view';
+    mount(<Employees />, startServer(`as=staff&rights=${rights}`));
+    await screen.findByTestId('employees-table');
+    expect(screen.queryByLabelText('Actions for ama.owusu')).toBeNull();
+    expect(screen.getByLabelText('Actions for akosua.asante')).toBeTruthy();
+  });
+
   it('a row sent without pay (no payroll right) is edited without sending pay, and pay is not shown as unset', async () => {
     // As the server answers once pay is kept to payroll staff: the form must
     // not fill in defaults and send them back as a change the server refuses.
@@ -327,5 +336,51 @@ describe('Time off', () => {
     await settle();
     expect(asked('GET', /\/business-os\/employees(\?|$)/)).toHaveLength(0);
     expect(asked('GET', /\/business-os\/feedback/)).toHaveLength(0);
+  });
+
+  const fileLeave = async (buttonName) => {
+    fireEvent.click(await screen.findByRole('button', { name: buttonName }));
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-10' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-11' } });
+  };
+
+  it('staff who may not decide time off file it for themselves only: no one to pick, no one named', async () => {
+    // employees.view lets them see the team, but filing for a colleague needs shifts.approve_timeoff.
+    mount(<TimeOff />, startServer('as=staff&rights=shifts.view,employees.view'), '/time-off');
+    await screen.findAllByTestId('request-card');
+    await fileLeave('Request time off');
+    expect(screen.queryByLabelText('For')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Request sent'));
+    const [filed] = asked('POST', /\/business-os\/time-off$/);
+    expect(filed.body).not.toHaveProperty('employeeId');
+    expect(asked('POST', /\/employees\/time-off$/)).toHaveLength(0);
+  });
+
+  it('someone who may decide time off picks whom it is for', async () => {
+    mount(<TimeOff />, startServer('as=staff&rights=shifts.view,employees.view,shifts.approve_timeoff'), '/time-off');
+    await screen.findAllByTestId('request-card');
+    await fileLeave('New request');
+    const who = screen.getByLabelText('For');
+    await waitFor(() => expect(who.querySelectorAll('option').length).toBeGreaterThan(2));
+    const ama = [...who.querySelectorAll('option')].find((o) => o.textContent === 'ama.owusu');
+    fireEvent.change(who, { target: { value: ama.value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Request added'));
+    expect(asked('POST', /\/business-os\/time-off$/)[0].body.employeeId).toBe(ama.value);
+  });
+
+  it('feedback is given without naming the giver: the server takes it from who is asking', async () => {
+    mount(<TimeOff />, startServer('as=staff&rights=shifts.view,employees.view,feedback.view,feedback.give'), '/time-off');
+    fireEvent.click(await screen.findByRole('tab', { name: /Feedback/ }));
+    const row = await waitFor(() => screen.getAllByTestId('rating-row').find((r) => r.textContent.includes('ama.owusu')));
+    fireEvent.click(row);
+    fireEvent.click(await screen.findByRole('button', { name: 'Give feedback' }));
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Calm on a busy night.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Feedback sent'));
+    const [given] = asked('POST', /\/business-os\/feedback$/);
+    expect(given.body).not.toHaveProperty('fromEmployeeId');
+    expect(given.body).toMatchObject({ rating: 5, comment: 'Calm on a busy night.' });
   });
 });

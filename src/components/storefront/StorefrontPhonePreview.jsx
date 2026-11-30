@@ -6,7 +6,7 @@ import { Card } from '@/components/instrument';
 import RetailCollectionBoxPreview from './RetailCollectionBoxPreview';
 import { useState } from 'react';
 import { buildSandboxedPreviewDocument } from '@/lib/storefrontPreviewSanitizer';
-import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
+import { cssUrl, safeImageUrl, safeUrl } from '@/lib/safeUrl';
 import { Smartphone, Star, MapPin, Phone, MessageCircle, ShoppingBag, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "lucide-react";
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 
@@ -31,14 +31,17 @@ const chromePx = (name) => px(previewTokens.chrome[name]);
 const framePx = (name) => px(STOREFRONT_STUDIO_TOKENS.studio.frame[name]);
 
 function HeroHeader({ props, business, tokens }) {
-  const bg = props.mediaUrl ? `url(${props.mediaUrl}) center/cover no-repeat` : themeColor(tokens, 'accent', '#6C4FD1');
+  // The media URL is the business's own text: only a safe image source, as an
+  // escaped CSS string, becomes the background. Anything else is no media.
+  const media = cssUrl(props.mediaUrl);
+  const bg = media ? `${media} center/cover no-repeat` : themeColor(tokens, 'accent', '#6C4FD1');
   const overlayAlpha = Math.round((props.overlayOpacity ?? 0.3) * 255).toString(16).padStart(2, '0');
   const height = previewTokens.hero.heightDp[props.height] || previewTokens.hero.heightDp.standard;
 
   return (
     <div style={{ height: px(height), background: bg, position: 'relative', overflow: 'hidden', flexShrink: 0 }}>
       <div style={{ position: 'absolute', inset: 0, background: `#000000${overlayAlpha}` }} />
-      {!props.mediaUrl && safeImageUrl(business?.coverPhotoUrl) && (
+      {!media && safeImageUrl(business?.coverPhotoUrl) && (
         <img src={safeImageUrl(business.coverPhotoUrl)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
       )}
       <div style={{ position: 'absolute', left: px(previewTokens.hero.sideInsetDp), right: px(previewTokens.hero.sideInsetDp), bottom: px(previewTokens.hero.bottomInsetDp), zIndex: 1 }}>

@@ -18,6 +18,7 @@
  *     (services/businessOrderService.js:68-164, 499-557)
  */
 import { toNumber } from '@/lib/commerceMoney';
+import { isRefusal, rightsText } from '@/lib/refusal';
 
 /** The rights the reservation and check-in counts are answered for (businessRoutes.js RESERVATION_READ). */
 export const RESERVATION_COUNTS = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
@@ -157,15 +158,17 @@ export function funnelOf(answer) {
 /**
  * Where a feed is: 'off' (not asked for this person), 'loading', 'refused'
  * (the server said 403), 'failed' (any other error, or an answer the reader
- * could not read) or 'ready' with what the reader made of it.
+ * could not read) or 'ready' with what the reader made of it. A refused feed
+ * carries the server's error, so it is said as what it is (refusalWords in
+ * src/lib/refusal.js): a business not verified yet is not a missing right.
  */
 export function feedOf(query, read, enabled = true) {
   if (!enabled) return { state: 'off', data: null };
-  if (query.isError) return { state: query.error?.statusCode === 403 ? 'refused' : 'failed', data: null };
+  if (query.isError) return isRefusal(query.error) ? { state: 'refused', data: null, error: query.error } : { state: 'failed', data: null };
   if (query.data === undefined) return { state: query.isFetching || query.isPending ? 'loading' : 'failed', data: null };
   const data = read(query.data);
   return data === null ? { state: 'failed', data: null } : { state: 'ready', data };
 }
 
 /** A right or a list of rights, as words: "a or b or c". */
-export const rightsText = (keys) => [].concat(keys || []).join(' or ');
+export { rightsText };

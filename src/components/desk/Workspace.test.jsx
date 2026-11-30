@@ -206,6 +206,25 @@ describe('what a spine says', () => {
     expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).not.toHaveTextContent('0');
     expect(screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/Could not be loaded/);
   });
+
+  it('a figure refused because the business is not verified says so, and points to verification', async () => {
+    kitchenOrders.mockRejectedValue(Object.assign(new Error('KYB verification required before posting on the marketplace.'), { statusCode: 403, code: 'KYB_REQUIRED' }));
+    mount({ start: '/restaurant-kitchen', may: () => true });
+    act(() => go('/'));
+    await waitFor(() => expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'refused'), { timeout: 4000 });
+    expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).not.toHaveTextContent('0');
+    const said = screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label');
+    expect(said).toMatch(/once the business is verified/);
+    expect(said).not.toMatch(/Could not be loaded|needs restaurant/);
+  });
+
+  it('a figure refused for a right names the right, not "could not be loaded"', async () => {
+    kitchenOrders.mockRejectedValue(Object.assign(new Error('Required: restaurant.kitchen.view'), { statusCode: 403 }));
+    mount({ start: '/restaurant-kitchen', may: () => true });
+    act(() => go('/'));
+    await waitFor(() => expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'refused'), { timeout: 4000 });
+    expect(screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/Not open to you: it needs restaurant\.kitchen\.view/);
+  });
 });
 
 describe('a query client at rest', () => {

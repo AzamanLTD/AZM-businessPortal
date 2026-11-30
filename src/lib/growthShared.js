@@ -3,6 +3,7 @@
 // Showcase, Web ordering, Traffic, Settings and its tabs, Locations, Groups,
 // Messaging, Verification). Nothing here is used outside those pages.
 import { usePermission } from '@/hooks/usePermission';
+import { businessRefusal } from './refusal';
 
 /** A figure from the server as a number. A Decimal arrives as a JSON number; some fields as an exact string. */
 export const num = (v) => {
@@ -41,6 +42,10 @@ export const listRights = (right) => [].concat(right || []).join(' or ');
  * is no sentence a person should read (empty, or a database engine's message).
  */
 export function plainError(err, fallback) {
+  // A refusal about the business (not verified yet, suspended) in the one set
+  // of words for it (src/lib/refusal.js), not the gate's own sentence.
+  const business = businessRefusal(err);
+  if (business) return `${business.title} ${business.body}`;
   const text = String(err?.message || '').trim();
   if (!text || /invocation|prisma|^Request failed$/i.test(text)) return fallback;
   return text;

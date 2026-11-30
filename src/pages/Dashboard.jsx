@@ -44,6 +44,7 @@ import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/or
 import { Card, CardHead, CardBody, Tag, Button, Skel, Empty, Failed, PageHead, StatCard } from '@/components/instrument';
 import { ContainerV, ItemV } from '@/lib/motion';
 import { usePermission } from '@/hooks/usePermission';
+import { refusalWords } from '@/lib/refusal';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
@@ -69,12 +70,18 @@ function AtRiskWidget() {
   const items = Array.isArray(data?.items) ? data.items : null;
 
   if (isLoading) return <Skel h={120} />;
-  if (isError && error?.statusCode === 403) return (
+  const refusal = isError ? refusalWords(error, { right: 'analytics.view' }) : null;
+  if (refusal) return (
     <Card>
       <CardBody>
-        <div data-testid="at-risk-refused" role="status" style={{ padding: '4px 0' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>What needs attention is not open to you</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>It needs the analytics.view right. The owner can add it in Settings, under Team Access.</div>
+        <div data-testid={refusal.kind === 'right' ? 'at-risk-refused' : `at-risk-${refusal.kind}`} role="status" style={{ padding: '4px 0' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
+            {refusal.kind === 'right' ? 'What needs attention is not open to you' : refusal.title}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
+            {refusal.body}
+            {refusal.to && <> <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link></>}
+          </div>
         </div>
       </CardBody>
     </Card>
@@ -181,11 +188,25 @@ function FeedFailed({ what }) {
   );
 }
 
-// The server refused: say so, and name the right it asks for.
-function FeedRefused({ what, right }) {
+// A refusal whose error was not handed on is taken to be about a right.
+const REFUSED = { statusCode: 403 };
+
+// The server refused: say why (src/lib/refusal.js). A business not verified
+// yet points to verification; a missing right is named.
+function FeedRefused({ what, right, error }) {
+  const refusal = refusalWords(error ?? REFUSED, { right });
+  const box = { padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 12, color: 'var(--text-2)' };
+  if (refusal.kind !== 'right') {
+    return (
+      <div data-testid={`feed-${refusal.kind}-${slug(what)}`} role="status" style={box}>
+        <strong style={{ color: 'var(--text)' }}>{what}</strong> are not shown: {refusal.title.charAt(0).toLowerCase()}{refusal.title.slice(1)}{' '}
+        {refusal.body}
+        {refusal.to && <> <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link></>}
+      </div>
+    );
+  }
   return (
-    <div data-testid={`feed-refused-${slug(what)}`} role="status"
-      style={{ padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 12, color: 'var(--text-2)' }}>
+    <div data-testid={`feed-refused-${slug(what)}`} role="status" style={box}>
       <strong style={{ color: 'var(--text)' }}>{what}</strong> are not open to you. They need the {rightsText(right)} right;
       the owner can add it in Settings, under Team Access.
     </div>
@@ -194,17 +215,18 @@ function FeedRefused({ what, right }) {
 
 /** A feed's whole section when it is not ready: refused or failed, else nothing. */
 function NotReady({ feed, what, right }) {
-  if (feed.state === 'refused') return <div style={{ marginBottom: 16 }}><FeedRefused what={what} right={right} /></div>;
+  if (feed.state === 'refused') return <div style={{ marginBottom: 16 }}><FeedRefused what={what} right={right} error={feed.error} /></div>;
   if (feed.state === 'failed') return <div style={{ marginBottom: 16 }}><FeedFailed what={what} /></div>;
   return null;
 }
 
 // The home page's stat tiles, drawn as the kit's tile. A figure marked 'down'
-// is one to look at. `state` is the feed's: a refused figure names the right
-// and shows no number; a failed one says so.
-function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, testId }) {
+// is one to look at. `state` is the feed's: a refused figure says why (the
+// business not verified, or the right it needs) and shows no number; a failed
+// one says so.
+function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, error, testId }) {
   if (state === 'refused') {
-    return <StatCard label={label} value="—" hint={`Not open to you: needs ${rightsText(right)}`} icon={icon} testId={testId} />;
+    return <StatCard label={label} value="—" hint={refusalWords(error ?? REFUSED, { right }).line} icon={icon} testId={testId} />;
   }
   return (
     <StatCard
@@ -443,7 +465,7 @@ export default function Dashboard() {
           <KpiCard label="Pending" value={fmtCount(reservations.data?.pending)} hint="Awaiting confirmation" icon={Clock} state={reservations.state} />
           {canSeeCheckIns && (
             <KpiCard label="Checked In" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}
-              icon={QrCode} state={checkIns.state} right={RESERVATION_COUNTS} testId="home-check-ins" />
+              icon={QrCode} state={checkIns.state} right={RESERVATION_COUNTS} error={checkIns.error} testId="home-check-ins" />
           )}
           <KpiCard label="No-shows" value={fmtCount(reservations.data?.noShows)} hint="Did not come"
             deltaTone={reservations.data?.noShows > 0 ? 'down' : undefined} icon={AlertTriangle} state={reservations.state} />
@@ -485,7 +507,7 @@ export default function Dashboard() {
             </CardHead>
             <CardBody>
               {funnel.state === 'loading' ? <Skel h={120} />
-                : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} />
+                : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={funnel.error} />
                   : funnel.state === 'failed' ? <FeedFailed what="Order funnel" />
                     : funnel.data.shown === 0 ? <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
                       : (
@@ -524,7 +546,7 @@ export default function Dashboard() {
           <CardBody>
             {isAdminView ? <OwnerOnlyNotice label="Recent orders" />
               : recent.state === 'loading' ? <Skel h={120} />
-                : recent.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} />
+                : recent.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={recent.error} />
                   : recent.state === 'failed' ? <FeedFailed what="Recent orders" />
                     : recent.data.length === 0 ? (
                       <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
@@ -542,7 +564,7 @@ export default function Dashboard() {
           <CardHead><span style={title}>Customer rating</span></CardHead>
           <CardBody>
             {reviews.state === 'loading' ? <Skel h={56} />
-              : reviews.state === 'refused' ? <FeedRefused what="Review figures" right={REVIEW_COUNTS} />
+              : reviews.state === 'refused' ? <FeedRefused what="Review figures" right={REVIEW_COUNTS} error={reviews.error} />
                 : reviews.state === 'failed' ? <FeedFailed what="Review figures" />
                   : reviews.data.total === 0 ? (
                     <Empty title="No reviews yet" body="A customer's rating appears here once they leave one." />

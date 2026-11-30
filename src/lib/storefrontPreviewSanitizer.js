@@ -18,6 +18,8 @@
 // script permission (see buildSandboxedPreviewDocument), so a case this
 // sanitizer misses still cannot run.
 
+import { safeUrl } from './safeUrl';
+
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 const ALLOWED_TAGS = new Set([
@@ -41,23 +43,25 @@ const ALLOWED_ATTRIBUTES = {
   img: new Set(['src', 'alt', 'width', 'height']),
 };
 
-const SAFE_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 const MAX_DEPTH = 32;
 
 // Returns the normalised absolute URL when it is http(s) or mailto, else null.
-// The attribute value arrives entity-decoded from the parser; the WHATWG URL
-// parser then strips the tabs, newlines and control characters a browser
-// would ignore, so "jav&#x09;ascript:" and " JaVaScRiPt:" are both seen as the
-// javascript: scheme and refused. Relative URLs are refused too.
+// http(s) is the portal's one check (src/lib/safeUrl.js); a draft may also
+// link to an email address. The attribute value arrives entity-decoded from
+// the parser; the WHATWG URL parser then strips the tabs, newlines and control
+// characters a browser would ignore, so "jav&#x09;ascript:" and
+// " JaVaScRiPt:" are both seen as the javascript: scheme and refused.
+// Relative URLs are refused too.
 export function safePreviewUrl(value) {
+  const web = safeUrl(value);
+  if (web) return web;
   if (typeof value !== 'string' || !value.trim()) return null;
-  let url;
   try {
-    url = new URL(value);
+    const url = new URL(value);
+    return url.protocol === 'mailto:' ? url.href : null;
   } catch (_) {
     return null;
   }
-  return SAFE_PROTOCOLS.has(url.protocol) ? url.href : null;
 }
 
 function cleanAttributes(source, target, tag) {
@@ -108,7 +112,13 @@ function cleanChildren(source, target, outDoc, depth) {
   }
 }
 
-export function sanitizeStorefrontPreviewHtml(html, maxLength = 500) {
+// How much of a draft's raw HTML the preview reads. The limit applies to the
+// raw draft only, before cleaning: the cleaned HTML is longer (full URLs,
+// rel="noopener noreferrer", escaped text), so cleaned output must never be
+// fed back through this function, or its end is cut off.
+export const PREVIEW_HTML_LIMIT = 500;
+
+export function sanitizeStorefrontPreviewHtml(html, maxLength = PREVIEW_HTML_LIMIT) {
   if (typeof html !== 'string' || !html.trim()) return '';
   const bounded = html.slice(0, maxLength);
   if (typeof DOMParser === 'undefined' || typeof document === 'undefined') {
@@ -134,7 +144,8 @@ function cssValue(value, fallback) {
 // iframe gets sandbox="" (no scripts, no same origin), and this document's own
 // policy allows no script, no frames, no forms and images over http(s) only.
 export function buildSandboxedPreviewDocument(html, { fontSizePx = 14, color = '#111', lineHeight = 1.4 } = {}) {
-  const body = sanitizeStorefrontPreviewHtml(html, 500);
+  // The one cleaning pass: `html` is the raw draft.
+  const body = sanitizeStorefrontPreviewHtml(html, PREVIEW_HTML_LIMIT);
   const css = [
     'html,body{margin:0;padding:0;overflow:hidden;}',
     `body{font-family:system-ui,-apple-system,sans-serif;font-size:${cssValue(fontSizePx, '14')}px;`,

@@ -600,6 +600,23 @@ describe('today, by the kind of business', () => {
     expect(screen.getByTestId('today-kitchen').textContent).not.toMatch(/needs restaurant.kitchen.view/);
   }, 10_000);
 
+  it('a home section refused because the business is not verified says so and points to verification, not to a right', async () => {
+    serve({ unverified: ['invoices', 'reviews', 'alerts'] });
+    open();
+    const invoices = await screen.findByTestId('feed-unverified-invoice-figures', {}, { timeout: 6000 });
+    expect(invoices.textContent).toMatch(/not verified yet/);
+    expect(invoices.textContent).not.toMatch(/invoices\.view|Team Access/);
+    expect(invoices.querySelector('a').getAttribute('href')).toBe('/kyb');
+    expect(screen.queryByTestId('feed-refused-invoice-figures')).toBeNull();
+    noZeros(invoices);
+    const reviews = await screen.findByTestId('feed-unverified-review-figures');
+    expect(reviews.textContent).not.toMatch(/reviews\.view/);
+    const alerts = await screen.findByTestId('at-risk-unverified');
+    expect(alerts.textContent).toMatch(/not verified yet/);
+    expect(alerts.textContent).not.toMatch(/analytics\.view/);
+    expect(screen.queryByTestId('at-risk-refused')).toBeNull();
+  }, 10_000);
+
   it('says a feed could not be loaded, and does not show 0 in its place', async () => {
     serve({ failing: ['kitchen'] });
     open();

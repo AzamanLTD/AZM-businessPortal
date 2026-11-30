@@ -15,7 +15,13 @@
 // lost. Only what the person making the change may grant is offered: roles
 // whose rights they hold, and rights they hold (the server refuses the rest).
 // Nobody is added until the roles and their rights are known: a failed read
-// would otherwise add the person with no rights at all.
+// would otherwise add the person with no rights at all. Nor is anyone told
+// they cannot add people while their own rights are still loading.
+//
+// A role change, removal, or someone else's rights need the right to manage
+// that person, as the server checks it (src/lib/teamAuthority.js): never the
+// editor's own role, and nothing for someone holding a right the editor lacks.
+// The editor may still narrow their own rights (the server allows it).
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
@@ -25,6 +31,8 @@ import { toast } from '@/lib/toast';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError } from '@/lib/growthShared';
 import { usePermission } from '@/hooks/usePermission';
+import { useAuth } from '@/lib/AuthContext';
+import { mayManage } from '@/lib/teamAuthority';
 
 // Employee roles as the server names them (MANAGER, WAITER...): shown in words.
 export const roleLabel = (role) => String(role || '')
@@ -37,7 +45,7 @@ const MANAGEMENT = new Set(['OWNER', 'MANAGER', 'SUPERVISOR']);
 const nameOf = (emp) => emp.user?.username || emp.user?.email || 'this person';
 
 function Row({
-  emp, canRole, canRemove, canRights, roles, onRole, onRemove, expanded, onExpand, catalog, templates, onSave, savingId, grantable,
+  emp, canRole, canRemove, canRights, roles, onRole, onRemove, expanded, onExpand, catalog, templates, onSave, savingId, grantable, manageable, mine,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState([]);
@@ -69,10 +77,12 @@ function Row({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {rights.length > 0 && <Button size="xs" variant="ghost" onClick={() => onExpand(emp.id)}>{expanded ? 'Hide rights' : `${rights.length} rights`}</Button>}
-            {canRights && emp.role !== 'OWNER' && !gone && !editing && (
+            {/* Rights: of anyone the editor may manage, and their own (the server lets them narrow those). */}
+            {canRights && (manageable || mine) && emp.role !== 'OWNER' && !gone && !editing && (
               <Button size="xs" variant="ghost" iconOnly icon={Pencil} onClick={startEdit} aria-label={`Edit permissions for ${name}`} title="Edit rights (needs employees.permissions)" />
             )}
-            {canRole && emp.role !== 'OWNER' && !gone && (
+            {/* Role and removal: never their own record, nor anyone holding a right they do not. */}
+            {canRole && manageable && emp.role !== 'OWNER' && !gone && (
               <select
                 className="i-input" value={emp.role} onChange={(e) => onRole(emp.id, e.target.value)} aria-label={`Role of ${name}`}
                 style={{ width: 'auto', height: 28, fontSize: 12.5 }}
@@ -81,7 +91,7 @@ function Row({
                 {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
               </select>
             )}
-            {canRemove && emp.role !== 'OWNER' && !gone && <Button size="xs" variant="ghost" iconOnly icon={Trash2} onClick={() => onRemove(emp)} aria-label={`Remove ${name}`} />}
+            {canRemove && manageable && emp.role !== 'OWNER' && !gone && <Button size="xs" variant="ghost" iconOnly icon={Trash2} onClick={() => onRemove(emp)} aria-label={`Remove ${name}`} />}
           </div>
         </div>
 
@@ -153,6 +163,11 @@ export default function TeamAccess() {
   const { permissions: myRights = [], status: rightsStatus } = usePermission() || {};
   const unlimited = myRights.includes('*') || rightsStatus === 'unavailable';
   const grantable = (key) => unlimited || myRights.includes(key);
+  // Whom this person may act on, by the server's own rule (assertMayManage):
+  // not their own record, nor anyone holding a right they do not hold.
+  const { user } = useAuth() || {};
+  const actor = { userId: user?.id, rights: myRights, unknown: rightsStatus === 'unavailable' };
+  const isMine = (emp) => emp.userId != null && user?.id != null && String(emp.userId) === String(user.id);
 
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ handle: '', role: '' });
@@ -214,7 +229,9 @@ export default function TeamAccess() {
   const group = (title, list) => list.length > 0 && (
     <section className="i-section" key={title}>
       <div className="i-section__head"><h3 className="i-h2">{title}</h3></div>
-      <div style={{ display: 'grid', gap: 8 }}>{list.map((e) => <Row key={e.id} emp={e} expanded={!!open[e.id]} {...rowProps} />)}</div>
+      <div style={{ display: 'grid', gap: 8 }}>{list.map((e) => (
+        <Row key={e.id} emp={e} expanded={!!open[e.id]} manageable={mayManage(e, actor)} mine={isMine(e)} {...rowProps} />
+      ))}</div>
     </section>
   );
 
@@ -240,7 +257,14 @@ export default function TeamAccess() {
         <div style={{ display: 'grid', gap: 14 }}>
           <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>They need an Azaman account. Enter their username or the email on it.</p>
           <Input label="Azaman username or email" placeholder="ama.owusu or ama@example.com" value={form.handle} onChange={(e) => setForm((f) => ({ ...f, handle: e.target.value }))} />
-          {templatesQ.isError || (templatesQ.isSuccess && !rolesKnown) ? (
+          {!ready ? (
+            // Which roles this person may give depends on their own rights:
+            // until those are known, nothing is said about what they cannot do.
+            <div data-testid="team-rights-loading" role="status" aria-busy="true" style={{ display: 'grid', gap: 6 }}>
+              <Skel h={56} />
+              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Checking which roles you can give…</span>
+            </div>
+          ) : templatesQ.isError || (templatesQ.isSuccess && !rolesKnown) ? (
             <Problem error={templatesQ.error || new Error('The roles came back in a shape this page does not know.')} what="the roles and their rights"
               onRetry={() => templatesQ.refetch()} testId="team-roles-failed" />
           ) : !rolesKnown ? (
@@ -259,9 +283,9 @@ export default function TeamAccess() {
             </div>
           )}
           <Button
-            variant="primary" icon={Mail} busy={add.isPending} disabled={!rolesKnown || !addRole}
+            variant="primary" icon={Mail} busy={add.isPending} disabled={!ready || !rolesKnown || !addRole}
             onClick={() => {
-              if (!rolesKnown || !addRole) return toast.stop('The roles are not known yet, so no one can be added.');
+              if (!ready || !rolesKnown || !addRole) return toast.stop('The roles are not known yet, so no one can be added.');
               if (!form.handle.trim()) return toast.stop('Enter their Azaman username or email.');
               add.mutate({ azmId: form.handle.trim(), role: addRole, permissions: roleTemplates[addRole] });
             }}

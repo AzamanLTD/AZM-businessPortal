@@ -22,6 +22,7 @@
  */
 import { usePermission } from '@/hooks/usePermission';
 import { fmtUSDC } from './utils';
+import { businessRefusal } from './refusal';
 
 export const DAY = 86_400_000;
 
@@ -48,6 +49,9 @@ export const RESERVATION_WORK = ['reservations.manage', 'hotel.front_desk.manage
 /** Why a read did not come back, in words: a refusal names the right, anything else is "just now". */
 export function loadFailure(error, { what, right }) {
   const cap = what.charAt(0).toUpperCase() + what.slice(1);
+  // Refused because of the business (not verified yet, suspended), not a right.
+  const business = businessRefusal(error);
+  if (business) return { title: business.title, body: business.body, refused: true };
   if (error?.statusCode === 403) {
     return { title: `You do not have access to ${what}.`, body: `It needs ${right}. Ask the owner to add it in Settings, under Team Access.`, refused: true };
   }

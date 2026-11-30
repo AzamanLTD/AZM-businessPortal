@@ -10,6 +10,7 @@
  * an exact string. Both are read here.
  */
 import { usePermission } from '@/hooks/usePermission';
+import { businessRefusal } from './refusal';
 
 /** A number from what the server sent (12.5, '12.50', '3.10000000'), or null when it sent none. */
 export function asNumber(value) {
@@ -104,6 +105,9 @@ export const TABLE_STATUS_CHOICES = [
  * (the server names it in its message); anything else says it could not be loaded.
  */
 export function failureText(error, noun) {
+  // Refused because of the business (not verified yet, suspended), not a right.
+  const business = businessRefusal(error);
+  if (business) return { title: business.title, body: business.body };
   if (error?.statusCode === 403) {
     return { title: `You do not have the right to see ${noun}.`, body: error.message };
   }
