@@ -65,8 +65,15 @@ const expand = (perms) => [...new Set((perms || []).flatMap((p) => LEGACY[p] || 
 const muted = { font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' };
 const label = { font: '600 11px/1.2 var(--font)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)' };
 
+/**
+ * Whether this row carries pay. The server sends pay (type, amounts, where it
+ * is paid into) only to those holding a payroll right; for anyone else the
+ * fields are absent, which is not the same as "no rate set".
+ */
+const payKnown = (e) => Boolean(e) && Object.prototype.hasOwnProperty.call(e, 'payrollType');
+
 /** What someone is paid, in USDC. */
-const payOf = (e) => (e.payrollType === 'SALARY'
+const payOf = (e) => (!payKnown(e) ? 'Shown to payroll staff only' : e.payrollType === 'SALARY'
   ? (num(e.salaryAmount) != null ? `${usdc(e.salaryAmount)} a month` : 'No salary set')
   : (num(e.hourlyRate) != null ? `${usdc(e.hourlyRate)} an hour` : 'No rate set'));
 
@@ -149,10 +156,14 @@ export default function Employees() {
       const changes = {};
       if ((form.title || '') !== (person.title || '')) changes.title = form.title.trim();
       if ((form.department || '') !== (person.department || '')) changes.department = form.department.trim();
-      if (form.paymentPreference !== person.paymentPreference) changes.paymentPreference = form.paymentPreference;
-      if (form.payrollType !== person.payrollType) changes.payrollType = form.payrollType;
-      const was = person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate;
-      if (form.pay.trim() !== '' && num(form.pay) !== num(was)) changes[form.payrollType === 'SALARY' ? 'salaryAmount' : 'hourlyRate'] = form.pay.trim();
+      // Pay is compared only when the row carried it: a row sent without pay
+      // (no payroll right) must not send defaults the server reads as a change.
+      if (payKnown(person)) {
+        if (form.paymentPreference !== person.paymentPreference) changes.paymentPreference = form.paymentPreference;
+        if (form.payrollType !== person.payrollType) changes.payrollType = form.payrollType;
+        const was = person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate;
+        if (form.pay.trim() !== '' && num(form.pay) !== num(was)) changes[form.payrollType === 'SALARY' ? 'salaryAmount' : 'hourlyRate'] = form.pay.trim();
+      }
       if (Object.keys(changes).length === 0) return { roleChanged, changed: false };
       try {
         await employeeApi.update(person.id, changes);
@@ -407,11 +418,15 @@ export default function Employees() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <Input label="Department" value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} />
-              <Select label="Paid into" value={editForm.paymentPreference} onChange={(e) => setEditForm({ ...editForm, paymentPreference: e.target.value })}
-                options={[...new Set(['AZAMAN_BALANCE', editing.paymentPreference || 'AZAMAN_BALANCE'])].map((v) => ({ value: v, label: PAY_PREFERENCES[v] || v }))}
-                hint="Payroll can only pay into an Azaman balance today" />
+              {payKnown(editing) && (
+                <Select label="Paid into" value={editForm.paymentPreference} onChange={(e) => setEditForm({ ...editForm, paymentPreference: e.target.value })}
+                  options={[...new Set(['AZAMAN_BALANCE', editing.paymentPreference || 'AZAMAN_BALANCE'])].map((v) => ({ value: v, label: PAY_PREFERENCES[v] || v }))}
+                  hint="Payroll can only pay into an Azaman balance today" />
+              )}
             </div>
-            {may.pay && editing.userId !== user?.id ? (
+            {!payKnown(editing) ? (
+              <p style={muted}>Pay is shown to payroll staff only.</p>
+            ) : may.pay && editing.userId !== user?.id ? (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <Select label="Pay" value={editForm.payrollType} onChange={(e) => setEditForm({ ...editForm, payrollType: e.target.value, pay: '' })} options={PAY_TYPES} />
                 <Input label={editForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />

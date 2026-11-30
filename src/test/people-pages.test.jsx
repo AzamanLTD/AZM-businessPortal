@@ -191,6 +191,26 @@ describe('Employees', () => {
     expect(asked('PATCH', /\/business-os\/employees\/[^/]+$/)[0].body).toEqual({ title: 'Floor lead' });
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Saved'));
   });
+
+  it('a row sent without pay (no payroll right) is edited without sending pay, and pay is not shown as unset', async () => {
+    // As the server answers once pay is kept to payroll staff: the form must
+    // not fill in defaults and send them back as a change the server refuses.
+    // The rights of the person edited (the server lets you edit only those whose rights you hold), without payroll.
+    const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view';
+    mount(<Employees />, startServer(`as=staff&rights=${rights}&fixed=employee-pay`));
+    const table = await screen.findByTestId('employees-table');
+    expect(within(table).queryByText(/No rate set|No salary set/)).toBeNull();
+    expect(within(table).getAllByText('Shown to payroll staff only').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
+    fireEvent.click(await screen.findByText('Edit'));
+    expect(screen.queryByLabelText('Paid into')).toBeNull();
+    expect(screen.getByText('Pay is shown to payroll staff only.')).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Department'), { target: { value: 'Front of house' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(asked('PATCH', /\/business-os\/employees\/[^/]+$/)).toHaveLength(1));
+    expect(asked('PATCH', /\/business-os\/employees\/[^/]+$/)[0].body).toEqual({ department: 'Front of house' });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Saved'));
+  });
 });
 
 // ── Scheduling ───────────────────────────────────────────────────────────────

@@ -177,6 +177,13 @@ export function peopleStandIn(q, who) {
   const unlimited = Boolean(holds('*'));
   const ownerOrAdmin = Boolean(isOwner || isAdmin);
   const actorId = user && user.id;
+  // ?fixed=employee-pay: employee rows as the server sends them once the
+  // security release is out (services/businessOS/employeeFields.js on
+  // fix/portal-server-faults): pay only to holders of a payroll right.
+  const payFixed = (q.get('fixed') || '').split(',').includes('employee-pay');
+  const PAY_FIELDS = ['payrollType', 'salaryAmount', 'hourlyRate', 'paymentPreference', 'accruedWages', 'withdrawnEarly', 'ewaEligible'];
+  const seesPay = unlimited || ownerOrAdmin || holds('payroll.view') || holds('payroll.process');
+  const payView = (row) => (!payFixed || seesPay ? row : Object.fromEntries(Object.entries(row).filter(([k]) => !PAY_FIELDS.includes(k))));
 
   // ── Answers shared by every route ─────────────────────────────────────────
   // middleware/requirePermission.js:267 — a refusal names the key(s) and carries requiredPermission.
@@ -778,7 +785,7 @@ export function peopleStandIn(q, who) {
       const p = qsOf(url);
       const list = employees.filter((e) => (!p.get('role') || e.role === p.get('role')) && (!p.get('status') || e.status === p.get('status')))
         .sort((a, c) => (STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(c.status)) || (ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(c.role)) || (ms(c.hireDate) - ms(a.hireDate)));
-      return ok({ success: true, employees: list.map(full) });
+      return ok({ success: true, employees: list.map(full).map(payView) });
     })),
     // routes/businessOSRoutes.js POST /employees — requirePermission('employees.create'); employeeService.addEmployee: finds the person by azmId (username or email), refuses OWNER, unknown roles, grants above the actor; 201 { success, employee }
     R('POST', at(`${B}/employees`), 'employees-write', need(['employees.create'], (m, body) => {
@@ -813,7 +820,7 @@ export function peopleStandIn(q, who) {
       const e = empById(m[1]);
       if (!e) return ok({ success: true, employee: null });
       return ok({ success: true, employee: {
-        ...full(e),
+        ...payView(full(e)),
         shifts: shifts.filter((s) => s.employeeId === e.id).sort((a, c) => ms(c.shiftDate) - ms(a.shiftDate)).slice(0, 10),
         payrollRecords: payroll.filter((p) => p.employeeId === e.id).sort((a, c) => c.period.localeCompare(a.period)).slice(0, 5),
       } });
