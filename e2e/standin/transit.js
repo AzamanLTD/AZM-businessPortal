@@ -12,8 +12,8 @@
 //   everything else the five pages call is answered below.
 //
 // Notes on fidelity:
-//   - Decimal columns reach the client as strings ("12.00000000"); Float and
-//     Int as numbers; dates as ISO strings.
+//   - Decimal columns reach the client as JSON numbers (Decimal.toJSON gives a
+//     number), like Float and Int; dates as ISO strings.
 //   - Where the server's text is Prisma's own validation message, the status
 //     and the { success: false, message } envelope are the server's (wrap() in
 //     routes/businessOSRoutes.js) and the message text is an approximation.
@@ -33,8 +33,9 @@ export function transitStandIn(q, who) {
   const uid = (kind, n) => `${hex(kind * 7919 + n * 104729, 8)}-${hex(n * 31 + kind, 4)}-4${hex(n * 17 + kind, 3)}-8${hex(kind * 131 + n, 3)}-${hex(kind * 1_000_003 + n * 7, 12)}`;
   let seq = 1000;
   const fresh = (kind) => uid(kind, seq++);
-  const usdc = (n) => Number(n).toFixed(8);       // Decimal(20,8) as the client gets it
-  const dec2 = (n) => Number(n).toFixed(2);       // Decimal(x,2)
+  // A Prisma Decimal reaches the client as a JSON NUMBER (Decimal.toJSON returns a number).
+  const usdc = (n) => Number(Number(n).toFixed(8));   // Decimal(20,8)
+  const dec2 = (n) => Number(Number(n).toFixed(2));   // Decimal(x,2)
   const iso = (d) => new Date(d).toISOString();
   const nowIso = () => new Date().toISOString();
   const search = (url) => new URL(url, 'http://localhost').searchParams;
@@ -200,7 +201,8 @@ export function transitStandIn(q, who) {
   const addAssignment = (emp, trip, vehicle, dateOffsetDays, role, shift, status, o = {}) => {
     const n = assignments.length + 1;
     const day = new Date();
-    const date = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + dateOffsetDays));
+    // A calendar date, as the portal sends it ('YYYY-MM-DD' in the person's own day): stored at UTC midnight.
+    const date = new Date(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate() + dateOffsetDays));
     assignments.push({
       id: uid(5, n), businessProfileId: BP, tripId: trip ? trip.id : null, vehicleId: vehicle ? vehicle.id : null,
       employeeId: employees[emp].id, userId: employees[emp].userId, assignmentDate: date.toISOString(), role, shiftLabel: shift ?? null,
@@ -553,6 +555,16 @@ export function transitStandIn(q, who) {
       if (e instanceof SeatMapError) return { status: e.httpStatus, body: { success: false, message: e.message } };
       throw e;
     }
+  }));
+
+  // routes/businessOSRoutes.js PATCH /api/business-os/transit/vehicles/:id/status — requirePermission('transit.fleet.manage'); { success, vehicle }; 400 'Status required'; 404 'Vehicle not found'; ACTIVE (or "active") puts it in service, any other word takes it out
+  add('PATCH', /^\/api\/business-os\/transit\/vehicles\/([^/]+)\/status$/, 'fleet-write', gated(['transit.fleet.manage'], (m, b) => {
+    if (!b.status) return invalid('Status required');
+    const v = vehicleById(m[1]);
+    if (!v) return notFound('Vehicle not found');
+    v.isActive = b.status === 'ACTIVE' || b.status === 'active';
+    v.updatedAt = nowIso();
+    return ok({ success: true, vehicle: v });
   }));
 
   // ═══ Maintenance ═══
