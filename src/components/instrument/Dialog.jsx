@@ -8,6 +8,7 @@ export function Dialog({ open, onClose, children, title, width = 440 }) {
         <>
           <m.div {...V.scrim} onClick={onClose} className="i-scrim" />
           <m.div {...V.dialog}
+            role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
             style={{
               position: 'fixed', top: '50%', left: '50%',
               translate: '-50% -50%', zIndex: 81,

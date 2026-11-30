@@ -561,17 +561,22 @@ export default function Dashboard() {
         <NotReady feed={team} what="Team figures" right="analytics.view" />
         {(team.state === 'loading' || team.state === 'ready') && (
           <m.div data-testid="home-team-kpis" variants={ContainerV} initial="hidden" animate="visible" style={grid(140)}>
-            {/* No head count and no payroll: on main the server counts columns the
-                schema does not have and answers 0 and $0.00 for every business. */}
             <m.div variants={ItemV}>
-              <KpiCard label="Not clocked in" value={fmtCount(team.data?.notClockedIn)} state={team.state}
-                hint={team.data?.notClockedIn > 0 ? 'Shifts under way that no one has clocked into' : 'Every shift under way has someone clocked in'}
-                deltaTone={team.data?.notClockedIn > 0 ? 'down' : undefined} icon={Clock} />
+              <KpiCard label="Working here" value={fmtCount(team.data?.employees)} state={team.state}
+                hint="Active employees" icon={Users} />
+            </m.div>
+            <m.div variants={ItemV}>
+              <KpiCard label="On duty now" value={fmtCount(team.data?.onDuty)} state={team.state}
+                hint={team.data?.onDuty > 0 ? 'Clocked in to a shift right now' : 'No one is clocked in right now'} icon={Clock} />
             </m.div>
             <m.div variants={ItemV}>
               <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
                 hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
                 deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
+            </m.div>
+            <m.div variants={ItemV}>
+              <KpiCard label="Payroll paid this month (USDC)" value={fmtDollar(team.data?.paidThisMonth)} state={team.state}
+                hint="Net pay of payroll runs paid out this month" icon={DollarSign} />
             </m.div>
           </m.div>
         )}

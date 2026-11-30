@@ -75,19 +75,26 @@ export function invoiceFigures(answer) {
 }
 
 /**
- * The team figures that are real on main. `totalEmployees` and `monthlyPayroll`
- * are left out: the server counts BusinessEmployee.isActive and sums
- * PayrollRecord.netAmountUsdc / periodStart / status 'PAID', none of which the
- * schema has, and swallows Prisma's refusal into 0 and '0.00' for every
- * business (routes/businessOSRoutes.js:3066, 3072-3075).
- * `notClockedIn` is the server's `activeShifts`: SCHEDULED shifts under way
- * now. A shift someone has clocked into is CLOCKED_IN or LATE, so these are
- * the shifts nobody has clocked into.
+ * The team figures (GET /api/business-os/dashboard/employee-stats,
+ * routes/businessOSRoutes.js), as the server counts them since it stopped
+ * asking for columns the schema lacks:
+ *   totalEmployees  ACTIVE employees
+ *   activeShifts    shifts someone is clocked into now (CLOCKED_IN or LATE):
+ *                   who is on duty, not shifts nobody has clocked into
+ *   pendingTimeOff  time-off requests waiting for an answer
+ *   monthlyPayroll  this month's PROCESSED payroll, net, a USDC string
+ * A figure missing from the answer makes the whole answer unreadable: a
+ * failure, never a zero.
  */
 export function teamFigures(answer) {
   const s = isObject(answer) ? answer.stats : null;
   if (!isObject(s)) return null;
-  const out = { notClockedIn: count(s.activeShifts), timeOffWaiting: count(s.pendingTimeOff) };
+  const out = {
+    employees: count(s.totalEmployees),
+    onDuty: count(s.activeShifts),
+    timeOffWaiting: count(s.pendingTimeOff),
+    paidThisMonth: toNumber(s.monthlyPayroll),
+  };
   return allKnown(out) ? out : null;
 }
 

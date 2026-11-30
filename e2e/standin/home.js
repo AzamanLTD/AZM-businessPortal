@@ -73,11 +73,16 @@ export function homeStandIn(q) {
         ? { revenue: 0, revenuePrevious: 0, revenueDelta: 0, expenses: 0, expensesPrevious: 0, expenseDelta: 0, netProfit: 0, previousNetProfit: 0, profit: { current: 0, previous: 0 }, totalEntries: 0 }
         : { revenue: 5681.26, revenuePrevious: 5680.25, revenueDelta: 0.02, expenses: 3271.16, expensesPrevious: 3100.4, expenseDelta: 5.5, netProfit: 2410.1, previousNetProfit: 2579.85, profit: { current: 2410.1, previous: 2579.85 }, totalEntries: 184 } })
       : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: finance.view', requiredPermission: 'finance.view' } })],
-    // routes/businessOSRoutes.js:3828-3842 — finance.view. SERVER FAULT: it reads prisma.escrow, a model the schema does
-    // not have (and statuses HELD/HOLDING/PENDING_RELEASE it does not have), so it throws before any query and
-    // wrap() answers 400 for everyone who passes the permission.
+    // routes/businessOSRoutes.js GET /finance/escrow-held — finance.view. The business's SmartEscrows still held
+    // (tied to its orders, stays, trips or tabs), USDC: { data: { totalHeld, escrowCount, escrows } }, totalHeld a
+    // Decimal (a number in JSON). It used to read a model the schema lacks and answer 400; checked against the
+    // server on 30 Nov.
     [/\/api\/business-os\/finance\/escrow-held/, 'money', () => (holds('finance.view')
-      ? { status: 400, body: { success: false, message: "Cannot read properties of undefined (reading 'findMany')" } }
+      ? ok({ success: true, data: empty
+        ? { totalHeld: 0, escrowCount: 0, escrows: [] }
+        : { totalHeld: 64.5, escrowCount: 3, escrows: [
+          { id: 'esc-1', amountUsdc: 18, status: 'FUNDED' }, { id: 'esc-2', amountUsdc: 31.5, status: 'FUNDED' }, { id: 'esc-3', amountUsdc: 15, status: 'DISPUTED' },
+        ] } })
       : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: finance.view', requiredPermission: 'finance.view' } })],
     // routes/businessOSRoutes.js — requirePermission('analytics.view'). The links
     // are the server's own, several of which are not pages of this portal.
@@ -88,14 +93,14 @@ export function homeStandIn(q) {
         { type: 'LOW_STOCK', severity: 'warning', title: 'Low stock: Plantain', subtitle: '4 kg left (min: 10)', link: '/restaurant/inventory' },
       ] })
       : refused())],
-    // routes/businessOSRoutes.js:3057-3094 — analytics.view; monthlyPayroll is toFixed(2), a string.
-    // SERVER FAULT: totalEmployees queries BusinessEmployee.isActive and monthlyPayroll queries
-    // PayrollRecord.netAmountUsdc with status PAID, none of which are in the schema; each failure is swallowed by
-    // .catch(() => 0 / []), so both are 0 and '0.00' for EVERY business. activeShifts and pendingTimeOff are real.
+    // routes/businessOSRoutes.js GET /dashboard/employee-stats — analytics.view. totalEmployees counts ACTIVE
+    // employees, activeShifts the shifts clocked into now (CLOCKED_IN or LATE: who is on duty), pendingTimeOff the
+    // requests waiting, monthlyPayroll this month's PROCESSED net pay as toFixed(2), a string. A failing count is a
+    // 500, never a 0 (it used to count columns the schema lacks and answer 0 for every business; checked 30 Nov).
     [/\/api\/business-os\/dashboard\/employee-stats/, 'team', () => (holds('analytics.view')
       ? ok({ success: true, stats: empty
         ? { totalEmployees: 0, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' }
-        : { totalEmployees: 0, activeShifts: 4, pendingTimeOff: 5, monthlyPayroll: '0.00' } })
+        : { totalEmployees: 7, activeShifts: 4, pendingTimeOff: 5, monthlyPayroll: '6120.00' } })
       : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: analytics.view', requiredPermission: 'analytics.view' } })],
     // routes/businessOSRoutes.js:136-168 GET /employees/me — the caller's own employment and effective rights;
     // { success, employee: null } for anyone who is not an ACTIVE employee (the owner, an admin). This is the

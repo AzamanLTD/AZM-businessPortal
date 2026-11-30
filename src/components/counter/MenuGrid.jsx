@@ -27,7 +27,10 @@ const stepBtn = (enabled, filled) => ({
  * @param {(product: object, quantity: number) => void} props.onQuantity
  * @param {string|null} props.locked        why nothing can be added right now, or null
  */
-export default function MenuGrid({ products, loading, failed, refused, currency, quantities, onQuantity, locked }) {
+export default function MenuGrid({ products, loading, failed, refused, refusedWhy = null, currency, quantities, onQuantity, locked }) {
+  // How many items there are is known only once the menu has arrived: a
+  // refused or failed menu has no count, not 0.
+  const counted = !loading && !failed && !refused;
   const [category, setCategory] = useState('ALL');
   const [query, setQuery] = useState('');
 
@@ -56,7 +59,7 @@ export default function MenuGrid({ products, loading, failed, refused, currency,
         <h2 style={{ fontSize: 15, fontWeight: 650, color: 'var(--text)', margin: 0, flex: 'none' }}>Menu</h2>
         <div style={{ display: 'flex', gap: 6, overflowX: 'auto', flex: '1 1 200px', minWidth: 0, paddingBottom: 2 }}>
           <button type="button" style={chip(category === 'ALL')} aria-pressed={category === 'ALL'} onClick={() => setCategory('ALL')}>
-            All <span className="i-num" style={{ opacity: 0.7 }}>{products.length}</span>
+            All {counted && <span className="i-num" style={{ opacity: 0.7 }}>{products.length}</span>}
           </button>
           {categories.map(([key, count]) => (
             <button key={key} type="button" style={chip(category === key)} aria-pressed={category === key} onClick={() => setCategory(key)}>
@@ -87,7 +90,9 @@ export default function MenuGrid({ products, loading, failed, refused, currency,
         </div>
       ) : refused ? (
         <div data-testid="menu-refused" role="status" style={{ padding: 16, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-2)' }}>
-          <strong style={{ color: 'var(--text)' }}>You have not been given the menu.</strong> Adding items needs the right to see the menu. Ask the owner to add it in Settings, under Team Access.
+          {refusedWhy || (
+            <><strong style={{ color: 'var(--text)' }}>You have not been given the menu.</strong> Adding items needs the right to see the menu. Ask the owner to add it in Settings, under Team Access.</>
+          )}
         </div>
       ) : failed ? (
         <div data-testid="menu-failed" role="status" style={{ padding: 16, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-2)' }}>

@@ -694,8 +694,15 @@ export function peopleStandIn(q, who) {
       recurring.splice(i, 1);
       return ok({ ok: true });
     })),
-    // routes/businessOSRoutes.js GET /finance/payroll-position — finance.view. The handler reads prisma.eWARequest, a model the schema does not have (the table is EwaWithdrawalIntent), so it throws a TypeError before any query: 400 for every caller who passes the permission. (Also queries PayrollRecord.netPayUsdc and status APPROVED, neither in the schema.)
-    R('GET', at(`${B}/finance/payroll-position`), 'finance-payroll', need(['finance.view'], () => invalid("Cannot read properties of undefined (reading 'findMany')"))),
+    // routes/businessOSRoutes.js GET /finance/payroll-position — finance.view. { data: { pendingPayroll, approvedPayroll,
+    // ewaFloat, totalLiability } }, Decimals (numbers in JSON): the net of PENDING (prepared, unpaid) payroll; approvedPayroll
+    // is always 0 (there is no approval step); ewaFloat what employees drew early since the last payroll (already paid, not
+    // owed); totalLiability = pending + approved. It used to read a model the schema lacks and answer 400; checked 30 Nov.
+    R('GET', at(`${B}/finance/payroll-position`), 'finance-payroll', need(['finance.view'], () => {
+      const pendingPayroll = r8(payroll.filter((p) => p.status === 'PENDING').reduce((s, p) => s + Number(p.netAmount || 0), 0));
+      const ewaFloat = r8(employees.reduce((s, e) => s + (Number(e.withdrawnEarly) > 0 ? Number(e.withdrawnEarly) : 0), 0));
+      return ok({ data: { pendingPayroll, approvedPayroll: 0, ewaFloat, totalLiability: pendingPayroll } });
+    })),
     // routes/businessOSRoutes.js GET /ledger — finance.view; { success, result: { entries, total, hasMore } }. limit/offset arrive as strings from the query and the service passes them to take/skip, which want Int (the page never asks)
     R('GET', at(`${B}/ledger`), 'finance-ledger', need(['finance.view'], (m, b, url) => {
       const p = qsOf(url);

@@ -407,14 +407,18 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
   // Sort tiles by row position so they appear in layout order
   const sortedTiles = [...tiles].sort((a, b) => (a.position?.row ?? 0) - (b.position?.row ?? 0));
 
-  const businessInfo = business || {
-    name: draft?.businessName || 'Your Business',
-    logoUrl: null,
-    coverPhotoUrl: null,
-    averageRating: null,
-    phoneNumber: null,
-    category: null,
-  };
+  // The business profile the server sends (GET /api/business/me) names the
+  // business `businessName`; `name` is read only for callers that pass one.
+  const businessInfo = business
+    ? { ...business, name: business.businessName || business.name || null }
+    : {
+      name: draft?.businessName || 'Your Business',
+      logoUrl: null,
+      coverPhotoUrl: null,
+      averageRating: null,
+      phoneNumber: null,
+      category: null,
+    };
 
   const navTabs = getNavTabs(businessType);
 

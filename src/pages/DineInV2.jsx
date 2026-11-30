@@ -50,7 +50,7 @@ async function wholeMenu(locationId) {
 
 export default function DineInV2() {
   const queryClient = useQueryClient();
-  const { bizProfile, user } = useAuth();
+  const { bizProfile, user, isAdminView } = useAuth();
   const { hasPermission, isOwner } = usePermission();
   const can = {
     manage: hasPermission('restaurant.dinein.manage'),
@@ -58,7 +58,9 @@ export default function DineInV2() {
     kitchen: hasPermission('restaurant.kitchen.manage'),
   };
   const canSeeMenu = hasPermission(MENU_RIGHTS);
-  const canSeeTax = isOwner || hasPermission('settings.manage');
+  // GET /api/business-os/tax-presets answers the owner, staff with an invoice
+  // or settings right, and an admin looking in (businessTaxPresetCanonicalRoutes.js).
+  const canSeeTax = isOwner || isAdminView || hasPermission(['invoices.view', 'invoices.manage', 'settings.manage']);
 
   const [selectedTabId, setSelectedTabId] = useState(null);
   const [round, setRound] = useState([]);          // [{ productId, name, unit: BigInt, quantity }]
@@ -112,7 +114,9 @@ export default function DineInV2() {
   const menuQuery = useQuery({
     queryKey: ['dineInProducts', menuLocationId],
     queryFn: () => wholeMenu(menuLocationId),
-    enabled: can.manage && canSeeMenu,
+    // The product catalog finds the business by who asks: an admin looking in
+    // is refused it, so it is not asked for (src/lib/adminContract.js).
+    enabled: can.manage && canSeeMenu && !isAdminView,
     staleTime: 60_000,
   });
   const products = menuQuery.data || [];
@@ -248,7 +252,7 @@ export default function DineInV2() {
     );
   }
 
-  const menuRefused = !canSeeMenu || menuQuery.error?.statusCode === 403;
+  const menuRefused = !canSeeMenu || isAdminView || menuQuery.error?.statusCode === 403;
   const locked = !selectedTabId
     ? 'Pick a tab, or open one, to start adding items.'
     : tab && tab.status !== 'OPEN'
@@ -274,6 +278,11 @@ export default function DineInV2() {
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div style={{ flex: '3 1 480px', minWidth: 0 }}>
           <MenuGrid products={products} loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuRefused} refused={menuRefused}
+            // GET /api/business/products finds the business by who is asking
+            // (the owner or their staff): an admin looking in is refused it.
+            refusedWhy={isAdminView ? (
+              <><strong style={{ color: 'var(--text)' }}>The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
+            ) : null}
             currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} />
         </div>
         <div style={{ flex: '1 1 340px', minWidth: 0, position: 'sticky', top: 16 }}>

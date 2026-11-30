@@ -98,11 +98,20 @@ describe('money and answers, read as the server sends them', () => {
 
 // ── Money ────────────────────────────────────────────────────────────────────
 describe('Money', () => {
-  it('overview: dollars and cedis apart, and the two feeds the server cannot answer are "not available yet", not $0', async () => {
+  it('overview: dollars and cedis apart, and the money held and payroll owed as the server counts them', async () => {
     mount(<Finance />, startServer(), '/finance');
     expect((await screen.findAllByText('$5,681.26')).length).toBeGreaterThan(0); // revenue, USDC
     await waitFor(() => expect(screen.getAllByText(/^GH₵ [\d,]+\.\d\d$/).length).toBeGreaterThan(0)); // cedi takings
-    await waitFor(() => expect(screen.getAllByText('Not available yet')).toHaveLength(2)); // escrow held, payroll owed
+    // GET /finance/escrow-held { data: { totalHeld } } and GET /finance/payroll-position { data: { totalLiability, ewaFloat } }
+    const held = screen.getByText('Held in escrow').closest('.i-stat');
+    await waitFor(() => expect(within(held).getByText('$64.50')).toBeTruthy());
+    const owed = await waitFor(() => {
+      const card = screen.getByText('Payroll owed').closest('.i-stat');
+      expect(card.textContent).toMatch(/\$[\d,]+\.\d\d/);
+      return card;
+    });
+    expect(owed.textContent).toMatch(/Early wages drawn since the last payroll: \$[\d,]+\.\d\d, already paid/);
+    expect(screen.queryByText('Not available yet')).toBeNull();
     expect(asked('GET', /\/finance\/escrow-held$/)).toHaveLength(1);
     expect(asked('GET', /\/finance\/payroll-position$/)).toHaveLength(1);
   });

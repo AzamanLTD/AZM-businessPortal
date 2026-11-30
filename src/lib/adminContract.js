@@ -39,7 +39,10 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/admin-marketplace': { level: 'supported' }, // the admin landing surface itself
   '/seat-map': { level: 'supported' },          // pure redirect to /transit — renders no data
   '/messages': { level: 'supported' },
-  '/dine-in': { level: 'supported' },
+  // The tabs are dine-in routes (admin-capable); the menu on the page is the
+  // product catalog, which the server finds by its caller and refuses an
+  // admin (checked against the server, 30 Nov).
+  '/dine-in': { level: 'mixed', ownerOnly: ['menu (product catalog)'] },
   // Business groups count the CALLER's own businesses: an admin gets zeros.
   '/groups': { level: 'owner-only' },
   '/employees': { level: 'supported' },
@@ -104,12 +107,19 @@ export const ADMIN_ROUTE_CONTRACT = {
 
   // ── Owner-only (no admin-capable data; refuse the route) ───────────────────
   '/checkin': { level: 'owner-only' },
+  // A hotel's stay terms: GET /api/reservations/policy/checkin and
+  // /policy/penalties find the business by the caller and answer an admin
+  // "Business profile not found." (checked against the server, 30 Nov).
+  '/settings/stays': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
   '/kyb': { level: 'owner-only' },
   '/locations': { level: 'owner-only' },
-  '/reviews': { level: 'owner-only' },
+  // The review feed, its counts and replies are on /api/business-os and
+  // /api/business/reviews/stats (requirePermission): an admin looking in is
+  // answered for the scoped business (checked against the server, 30 Nov).
+  '/reviews': { level: 'supported' },
 
   // ── Mock-only (no live backend; stays a preview until the separate
   //    backend security task for developer API keys/webhooks lands) ──────────

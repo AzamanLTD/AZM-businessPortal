@@ -17,6 +17,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 import { AuthContext } from '@/lib/AuthContext';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import Dashboard from '@/pages/Dashboard';
+import { teamFigures } from '@/components/home/homeFigures';
 
 const OWNER_ID = 20;
 const ADMIN_ID = 1;
@@ -72,17 +73,20 @@ function serve({ rights = null, admin = false, failing = [], odd = [] } = {}) {
   const routes = [
     // requirePermission('finance.view') (a scoped admin passes)
     [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : need('finance.view'))],
-    // finance.view; on main the handler reads prisma.escrow, which the schema does not have: 400 for everyone it lets in
-    [/\/business-os\/finance\/escrow-held/, 'held', () => (holds('finance.view') ? json(400, { success: false, message: "Cannot read properties of undefined (reading 'findMany')" }) : need('finance.view'))],
+    // routes/businessOSRoutes.js GET /finance/escrow-held — finance.view; the business's SmartEscrows still held,
+    // USDC, summed exactly: { data: { totalHeld, escrowCount, escrows } } (checked against the server, 30 Nov)
+    [/\/business-os\/finance\/escrow-held/, 'held', () => (holds('finance.view') ? json(200, { success: true, data: { totalHeld: 45.5, escrowCount: 2, escrows: [
+      { id: 'e1', amountUsdc: 30, status: 'FUNDED' }, { id: 'e2', amountUsdc: 15.5, status: 'DISPUTED' },
+    ] } }) : need('finance.view'))],
     // requirePermission('analytics.view'); the links are the server's own
     [/\/business-os\/dashboard\/at-risk/, 'alerts', () => (holds('analytics.view') ? json(200, { success: true, items: [
       { type: 'KITCHEN_AGING', severity: 'urgent', title: 'Kitchen ticket waiting 24min', subtitle: 'Table 6', link: '/restaurant/kitchen' },
       { type: 'LOW_STOCK', severity: 'warning', title: 'Low stock: Plantain', subtitle: '4 kg left', link: '/restaurant/inventory' },
       { type: 'SOMETHING_NEW', severity: 'warning', title: 'A kind this portal does not know', subtitle: '', link: '/nowhere/here' },
     ] }) : need('analytics.view'))],
-    // analytics.view; totalEmployees and monthlyPayroll are 0 and '0.00' for every business on main (the
-    // queries name columns the schema lacks and the failures are swallowed)
-    [/\/business-os\/dashboard\/employee-stats/, 'team', () => (holds('analytics.view') ? json(200, { success: true, stats: { totalEmployees: 0, activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '0.00' } }) : need('analytics.view'))],
+    // analytics.view; ACTIVE employees, shifts clocked into now (CLOCKED_IN or LATE), time off waiting, and this
+    // month's PROCESSED net payroll as a toFixed(2) string (checked against the server, 30 Nov)
+    [/\/business-os\/dashboard\/employee-stats/, 'team', () => (holds('analytics.view') ? json(200, { success: true, stats: { totalEmployees: 9, activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '2310.50' } }) : need('analytics.view'))],
     // the caller's own employment and effective rights
     [/\/business-os\/employees\/me/, 'me', () => json(200, rights === null ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'STAFF', effectivePermissions: rights } })],
     // requirePermission('invoices.view'); the counts are inside `stats`, the revenue a string the server builds
@@ -210,8 +214,9 @@ describe('the owner', () => {
     // …and the first card says two are unpaid, not "All paid, or none sent."
     await waitFor(() => expect(screen.getByTestId('money-hero-invoices').textContent).toContain('2'));
     expect(screen.queryByText('All paid, or none sent.')).toBeNull();
-    // The held money cannot be answered on main (the route reads a model the schema lacks): no figure, not $0.00.
-    expect(screen.queryByTestId('money-hero-held')).toBeNull();
+    // The money held for open orders, as the server sums it, with how many.
+    await waitFor(() => expect(screen.getByTestId('money-hero-held').textContent).toContain('45.50'));
+    expect(screen.getByTestId('money-hero-held').textContent).toContain('2 orders');
 
     // The rating: the server's `average`.
     const rating = screen.getByTestId('home-rating');
@@ -260,13 +265,22 @@ describe('the owner', () => {
     expect((await screen.findByTestId('home-funnel-scope')).textContent).toBe('The latest 3 of 412 orders');
   });
 
-  it('is shown the team figures the server can count, and not the head count or payroll it cannot', async () => {
+  it('is shown the team as the server counts it: who works here, who is on duty, time off waiting, payroll paid', async () => {
     serve();
     open();
     const team = await screen.findByTestId('home-team-kpis');
-    await waitFor(() => expect(team.textContent).toMatch(/Not clocked in\s*4/));
+    await waitFor(() => expect(team.textContent).toMatch(/Working here\s*9/));
+    // activeShifts is the shifts clocked into now: on duty, not "not clocked in"
+    expect(team.textContent).toMatch(/On duty now\s*4/);
+    expect(team.textContent).not.toMatch(/Not clocked in/);
     expect(team.textContent).toMatch(/Time off requests\s*1/);
-    expect(team.textContent).not.toMatch(/Total Employees|Monthly Payroll|\$0\.00/);
+    expect(team.textContent).toMatch(/Payroll paid this month \(USDC\)\s*\$2,310\.50/);
+  });
+
+  it('reads a team answer without one of its figures as a failure, not as zeros', async () => {
+    expect(teamFigures({ success: true, stats: { activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '0.00' } })).toBeNull();
+    expect(teamFigures({ success: true, stats: { totalEmployees: 3, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' } }))
+      .toEqual({ employees: 3, onDuty: 0, timeOffWaiting: 0, paidThisMonth: 0 });
   });
 
   it('is not told "All clear" when the alerts did not load', async () => {
@@ -298,7 +312,7 @@ describe('the owner', () => {
   });
 
   it('is told a feed failed, never shown zeros in its place', async () => {
-    serve({ failing: ['invoices', 'orders', 'reservations', 'reviews', 'team'] });
+    serve({ failing: ['invoices', 'orders', 'reservations', 'reviews', 'team', 'held'] });
     open();
     expect(await screen.findByTestId('feed-failed-invoice-figures')).toBeInTheDocument();
     expect(await screen.findByTestId('feed-failed-order-figures')).toBeInTheDocument();
