@@ -20,6 +20,37 @@ function wireSocket(token, userId) {
 
 const SELECTED_BIZ_KEY = 'admin_selected_biz';
 
+/** The claims of an access token the server signed ({} for anything else). */
+function tokenClaims(token) {
+  const part = typeof token === 'string' ? token.split('.')[1] : null;
+  if (!part) return {};
+  try {
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '='));
+    const claims = JSON.parse(json);
+    return claims && typeof claims === 'object' ? claims : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Who signed in, from a login or session answer. The login answer's `user`
+ * comes without the role and the username (the server builds it from a row
+ * narrowed to the lockout fields); the access token it signs carries both,
+ * and they are the very claims the server reads to honour an admin's choice
+ * of business. The answer's own fields win where it sends them.
+ */
+export function identityOf(session) {
+  const user = session?.user || {};
+  const claims = tokenClaims(session?.accessToken);
+  return {
+    ...user,
+    id: user.id ?? claims.id,
+    username: user.username ?? claims.username,
+    role: user.role ?? claims.role,
+  };
+}
+
 /**
  * Controlled admin business-context transition.
  *
@@ -74,11 +105,16 @@ export function AuthProvider({ children }) {
   // failure path clears, and only when it is not superseded), and cleared by
   // clearPendingEntry() right after AppRoutes navigates.
   const [pendingEntry, setPendingEntry] = useState(null);
+  // { fromName, toName } when the server began answering for another of the
+  // person's businesses than the one on screen (see loadProfile).
+  const [businessMoved, setBusinessMoved] = useState(null);
 
   const switchSeq = useRef(0);
   const isAdminRef = useRef(false);
   const mutationWatcher = useRef(null);
   const pendingSwitch = useRef(null);
+  // The business on screen, read by loadProfile without waiting for a render.
+  const shownBusiness = useRef(null);
 
   const nameOf = (list, id) => (list || []).find(b => b.id === id)?.businessName || 'the selected business';
 
@@ -192,11 +228,50 @@ export function AuthProvider({ children }) {
     return adminData.businesses || [];
   }, []);
 
+  // The business an owner or member of staff works in is the server's to say:
+  // GET /api/business/me answers with the one every other request acts for.
+  // An owner of several businesses cannot choose it, and the server's choice
+  // can change under them (it takes the first of their businesses the
+  // database returns, and a write to a business changes that order). When
+  // the answer names another business than the one on screen, everything
+  // shown so far belongs to the old one: the cache is dropped, the new
+  // business is taken, and the person is told, never left reading one
+  // business's figures under another's name.
   const loadProfile = useCallback(async () => {
     const data = await business.me();
-    setBizProfile(data.business || null);
+    const next = data.business || null;
+    const was = shownBusiness.current;
+    if (was && next && was.id !== next.id) {
+      await queryClient.cancelQueries();
+      queryClient.removeQueries();
+      setBusinessMoved({ fromName: was.businessName || 'your business', toName: next.businessName || 'another business' });
+    }
+    shownBusiness.current = next;
+    setBizProfile(next);
     return data;
   }, []);
+
+  // Check which business the server answers for after each change the
+  // person makes and when they come back to the window, so a move is caught
+  // at once rather than on the next sign-in. An admin chooses the business
+  // (x-admin-business-id) and is not checked this way.
+  useEffect(() => {
+    if (!authed || isAdmin) return undefined;
+    let timer = 0;
+    const check = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { loadProfile().catch(() => {}); }, 400);
+    };
+    const unsubscribe = queryClient.getMutationCache?.()?.subscribe?.((event) => {
+      if (event?.type === 'updated' && event.action?.type === 'success') check();
+    });
+    window.addEventListener('focus', check);
+    return () => {
+      window.clearTimeout(timer);
+      if (typeof unsubscribe === 'function') unsubscribe();
+      window.removeEventListener('focus', check);
+    };
+  }, [authed, isAdmin, loadProfile]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,7 +280,7 @@ export function AuthProvider({ children }) {
         const session = await auth.restore();
         if (cancelled) return;
         setAccessToken(session.accessToken);
-        const me = session.user || {};
+        const me = identityOf(session);
         setUser(me);
         isAdminRef.current = me.role?.toUpperCase() === 'ADMIN';
         localStorage.setItem('biz_user', JSON.stringify(me));
@@ -258,7 +333,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await auth.login(email, password);
-    const me = data.user || {};
+    const me = identityOf(data);
     localStorage.setItem('biz_user', JSON.stringify(me));
     setUser(me);
     setAuthed(true);
@@ -296,6 +371,8 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('biz_user');
     localStorage.removeItem(SELECTED_BIZ_KEY);
     setUser(null);
+    shownBusiness.current = null;
+    setBusinessMoved(null);
     setBizProfile(null);
     setAuthed(false);
     setIsAdmin(false);
@@ -324,6 +401,7 @@ export function AuthProvider({ children }) {
       isAdmin, isAdminView, isOwner,
       adminBusinesses, selectedBusinessId, selectBusiness,
       switching, switchError, pendingEntry,
+      businessMoved, clearBusinessMoved: useCallback(() => setBusinessMoved(null), []),
       clearPendingEntry: useCallback(() => setPendingEntry(null), []),
       clearSwitchError: () => setSwitchError(null),
     }}>

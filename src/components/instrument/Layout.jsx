@@ -10,6 +10,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
+import BusinessMovedNotice from '@/components/BusinessMovedNotice';
 import { SectionBoundary } from '@/components/ErrorBoundary';
 
 /**
@@ -70,6 +71,7 @@ export function Layout({ renderPage, home = '/', only }) {
     <SectionBoundary label="This page" resetKey={`${sheetLocation.pathname}${sheetLocation.search}`}>
       <AdminContractGate route={sheetLocation.pathname}>
         <AdminContextBanner />
+        <BusinessMovedNotice />
         {renderPage(sheetLocation)}
       </AdminContractGate>
     </SectionBoundary>

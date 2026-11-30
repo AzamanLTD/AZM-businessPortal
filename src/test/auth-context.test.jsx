@@ -62,6 +62,7 @@ function Probe() {
       <output data-testid="selected-business">{auth.selectedBusinessId || ''}</output>
       <output data-testid="switching">{auth.switching ? auth.switching.targetId : ''}</output>
       <output data-testid="switch-error">{auth.switchError?.targetName || ''}</output>
+      <output data-testid="business-moved">{auth.businessMoved ? `${auth.businessMoved.fromName} -> ${auth.businessMoved.toName}` : ''}</output>
       <button onClick={() => void auth.selectBusiness('biz-A', { targetName: 'Biz A' })}>Select A</button>
       <button onClick={() => void auth.selectBusiness('biz-B', { targetName: 'Biz B' })}>Select B</button>
       <button onClick={() => void auth.login('owner@example.com', 'secret')}>Login</button>
@@ -191,6 +192,51 @@ describe('AuthProvider runtime behavior', () => {
     expect(mockRequest).not.toHaveBeenCalledWith('/api/admin/marketplace-businesses/biz-99');
     expect(mockBusiness.me).not.toHaveBeenCalled();
     expect(mockAuth.login).toHaveBeenCalledWith('owner@example.com', 'secret');
+  });
+
+  // The real login answer (POST /api/auth/business-session/login) carries no
+  // role and no username: the server builds `user` from the row its lockout
+  // check narrows to { id, password, lockedUntil, failedLoginAttempts }. The
+  // access token it signs does carry them.
+  it('knows an admin from the signed token when the login answer leaves the role out', async () => {
+    const claims = { id: 34, username: 'bpadmin', role: 'ADMIN', tokenVersion: 0, typ: 'access' };
+    const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+    mockAuth.restore.mockRejectedValue(new Error('no existing session'));
+    mockAuth.login.mockResolvedValue({
+      accessToken: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(claims)}.signature`,
+      user: { id: 34, displayName: null, kycStatus: 'UNVERIFIED' },
+    });
+    mockRequest.mockImplementation((path) => (path === '/api/admin/marketplace-businesses'
+      ? Promise.resolve({ businesses: [] })
+      : Promise.reject(new Error(`Unexpected request: ${path}`))));
+
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+
+    await waitFor(() => expect(screen.getByTestId('is-admin')).toHaveTextContent('true'));
+    expect(screen.getByTestId('username')).toHaveTextContent('bpadmin');
+    // An admin has no business of their own to load.
+    expect(mockBusiness.me).not.toHaveBeenCalled();
+  });
+
+  it('when the server starts answering for another of the owner\'s businesses, drops what was shown and says so', async () => {
+    let onMutation = null;
+    mockQueryClient.getMutationCache.mockReturnValue({ subscribe: (cb) => { onMutation = cb; return vi.fn(); } });
+    mockAuth.restore.mockResolvedValue({ accessToken: 'access-owner', user: { id: 2, username: 'owner', role: 'VENDOR' } });
+    mockBusiness.me.mockResolvedValueOnce({ business: { id: 'hotel', name: 'Royal Acacia Hotel', businessName: 'Royal Acacia Hotel' } });
+
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('business-name')).toHaveTextContent('Royal Acacia Hotel'));
+    expect(onMutation).toBeTypeOf('function');
+
+    // The owner saves something; the server now answers for the restaurant.
+    mockBusiness.me.mockResolvedValueOnce({ business: { id: 'kitchen', name: "Binta's Kitchen", businessName: "Binta's Kitchen" } });
+    onMutation({ type: 'updated', action: { type: 'success' } });
+
+    await waitFor(() => expect(screen.getByTestId('business-name')).toHaveTextContent("Binta's Kitchen"));
+    expect(screen.getByTestId('business-moved')).toHaveTextContent("Royal Acacia Hotel -> Binta's Kitchen");
+    expect(mockQueryClient.removeQueries).toHaveBeenCalled();
   });
 
   it('logout disconnects realtime state and clears persisted session selections', async () => {
