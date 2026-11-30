@@ -1,534 +1,409 @@
-import { useState, useEffect } from 'react';
-import { useAuth } from '@/lib/AuthContext';
+/**
+ * Reviews: what customers said about the business, and its replies.
+ *
+ * Built on what the server sends:
+ *   - The headline figures (how many reviews, the average, how many of each
+ *     star) are the server's own count of EVERY review:
+ *     GET /api/business/reviews/stats => { total, average, distribution }
+ *     (read through `reviews.stats()`). They do not move when the list is
+ *     filtered, and they are never worked out from the part of the list that
+ *     happens to be loaded.
+ *   - The list is GET /api/business-os/marketing/reviews?rating=&source=,
+ *     newest first, up to 100 a page: the page walks the cursor to a bound and
+ *     says so when it stopped before the end.
+ *   - Rights (the server's keys): reading needs marketing.view, reviews.view or
+ *     reviews.respond (both routes); replying and reporting need
+ *     marketing.publish or reviews.respond.
+ *   - Reporting a review only writes an entry for Azaman's admins to look at;
+ *     the review stays up and nothing about the report is kept on the review,
+ *     so the page says that, and marks a review as reported only for this visit.
+ */
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MessageSquare, RefreshCw, Search, Star, ThumbsDown } from 'lucide-react';
+
+import { reviews as reviewsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
-import { request } from '@/lib/api';
-import { Card, Button, Tag, Skel, Empty, Tabs, Dialog } from '@/components/instrument';
-import { DonutChartCard, AreaChartCard } from '@/components/charts';
-import {
-  Star,
-  MessageSquare,
-  ThumbsUp,
-  AlertTriangle,
-  Flag,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
-  RefreshCw,
-  Send
-} from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { fmtCount } from '@/lib/commerceMoney';
+import {
+  Button, Card, CardBody, CardHead, Dialog, Empty, PageHead, Select, Skel, StatCard, Tabs, Textarea, Well,
+} from '@/components/instrument';
+import QueryFailed, { isRefused, rightWords } from '@/components/commerce/QueryFailed';
+import ReviewCard, { SOURCES, Stars } from '@/components/commerce/ReviewCard';
+
+// The server's keys (businessOSRoutes.js /marketing/reviews, businessRoutes.js REVIEW_READ).
+const READ = ['marketing.view', 'reviews.view', 'reviews.respond'];
+const ANSWER = ['marketing.publish', 'reviews.respond'];
+
+const PAGE_SIZE = 100; // the most the server gives at a time
+const MAX_PAGES = 10;  // so at most 1,000 reviews are loaded
+const SHOW_STEP = 20;
+
+const LEDE = 'What your customers said about you, and your replies.';
+const STARS = [5, 4, 3, 2, 1];
+const SOURCE_OPTIONS = [
+  { value: 'all', label: 'Every source' },
+  { value: 'order', label: 'Orders' },
+  { value: 'invoice', label: 'Invoices' },
+  { value: 'reservation', label: 'Reservations' },
+  { value: 'transit', label: 'Trips' },
+];
+
+/** Every review the filters ask for, newest first, walking the cursor to a bound. */
+async function everyReview({ rating, source }) {
+  const rows = [];
+  let cursor;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const answer = await reviewsApi.feed({ rating, source, limit: PAGE_SIZE, cursor });
+    rows.push(...(Array.isArray(answer?.reviews) ? answer.reviews : []));
+    if (!answer?.hasMore || !answer?.nextCursor) return { rows, partial: false };
+    cursor = answer.nextCursor;
+  }
+  return { rows, partial: true };
+}
+
+/** What the server said when it refused a change, as one line for the person. */
+function refusalText(error, fallback) {
+  if (isRefused(error)) return `You do not have the right to do this. The server needs ${rightWords(ANSWER)}.`;
+  const said = String(error?.message || '').trim();
+  return said && !/\n|invocation:/i.test(said) ? `${fallback} ${said}` : fallback;
+}
+
+const countOf = (stats, star) => Number(stats?.distribution?.[star]) || 0;
+const share = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+
+// ── The page ────────────────────────────────────────────────────────────────
 
 export default function Reviews() {
-  const { hasPermission } = usePermission();
-  const { bizProfile } = useAuth();
-  
-  const businessId = bizProfile?.id;
+  const qc = useQueryClient();
+  const { hasPermission, status } = usePermission();
+  // 'unresolved' is still finding out (loading, never "Access Denied");
+  // 'unavailable' is unknown, so the server is asked and decides.
+  const resolving = status === 'unresolved';
+  const allow = (keys) => status === 'unavailable' || hasPermission(keys);
+  const canRead = allow(READ);
+  const canAnswer = allow(ANSWER);
+  const live = !resolving && canRead;
 
-  // Permissions Gating
-  // Mirrors the backend: reading needs marketing.view, reviews.view or
-  // reviews.respond; replying and disputing need marketing.publish or
-  // reviews.respond. (Sharing a review as a story is the reviewer's own
-  // choice: the backend lets only the customer who wrote it share it, so the
-  // business has no such button.)
-  const canView = hasPermission(['marketing.view', 'reviews.view', 'reviews.respond']);
-  const canPublish = hasPermission(['marketing.publish', 'reviews.respond']);
+  const [rating, setRating] = useState('all');
+  const [source, setSource] = useState('all');
+  const [shown, setShown] = useState(SHOW_STEP);
+  const [replying, setReplying] = useState(null);
+  const [reporting, setReporting] = useState(null);
+  const [reported, setReported] = useState(() => new Set());
 
-  // Review states
-  const [reviews, setReviews] = useState([]);
-  const [stats, setStats] = useState({
-    avgRating: 0,
-    totalReviews: 0,
-    responseRate: 0,
-    distribution: [0, 0, 0, 0, 0] // index 0 = 1 star, ..., index 4 = 5 star
+  const statsQuery = useQuery({
+    queryKey: ['reviews', 'stats'],
+    queryFn: () => reviewsApi.stats(),
+    enabled: live,
   });
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('all'); // all, 5, 4, 3, 2, 1 stars
-  const [sourceFilter, setSourceFilter] = useState('all'); // order, invoice, reservation, transit
+  const feedQuery = useQuery({
+    queryKey: ['reviews', 'feed', rating, source],
+    queryFn: () => everyReview({ rating, source }),
+    enabled: live,
+  });
 
-  // Page index
-  const [page, setPage] = useState(0);
-  const itemsPerPage = 8;
+  const stats = statsQuery.data?.stats;
+  const rows = feedQuery.data?.rows || [];
+  const partial = Boolean(feedQuery.data?.partial);
+  const filtering = rating !== 'all' || source !== 'all';
 
-  // Modals for responses / flagging
-  const [responseModalOpen, setResponseModalOpen] = useState(false);
-  const [flagModalOpen, setFlagModalOpen] = useState(false);
-  const [selectedReview, setSelectedReview] = useState(null);
-  const [responseText, setResponseText] = useState('');
-  const [flagReason, setFlagReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const pickRating = (value) => { setRating(value); setShown(SHOW_STEP); };
+  const pickSource = (value) => { setSource(value); setShown(SHOW_STEP); };
+  const clearFilters = () => { setRating('all'); setSource('all'); setShown(SHOW_STEP); };
+  const refresh = () => qc.invalidateQueries({ queryKey: ['reviews'] });
 
-  // Load reviews on filter/page change
-  useEffect(() => {
-    if (businessId && canView) {
-      fetchReviewsAndStats();
-    }
-  }, [businessId, canView, activeTab, sourceFilter]);
-
-  const fetchReviewsAndStats = async () => {
-    setLoading(true);
-    try {
-      // 1. Fetch live Reviews list
-      let queryPath = `/api/business-os/marketing/reviews`;
-      const queryParams = new URLSearchParams();
-      if (activeTab !== 'all') {
-        queryParams.append('rating', activeTab);
-      }
-      if (sourceFilter !== 'all') {
-        queryParams.append('source', sourceFilter);
-      }
-      const qs = queryParams.toString();
-      if (qs) {
-        queryPath += `?${qs}`;
-      }
-
-      const res = await request(queryPath);
-      const reviewsList = res?.reviews || res || [];
-      setReviews(reviewsList);
-
-      // 2. Compute aggregate ratings & count
-      if (reviewsList.length > 0) {
-        const total = reviewsList.length;
-        const sum = reviewsList.reduce((acc, r) => acc + (r.rating || 0), 0);
-        const avg = sum / total;
-
-        // compute ratings distribution counts
-        const dist = [0, 0, 0, 0, 0];
-        reviewsList.forEach(r => {
-          const stars = Math.min(5, Math.max(1, Math.round(r.rating || 5)));
-          dist[stars - 1] += 1;
-        });
-
-        // compute response rate (how many reviews have response or ownerResponse)
-        const responded = reviewsList.filter(r => r.response || r.ownerResponse).length;
-        const rate = Math.round((responded / total) * 100);
-
-        setStats({
-          avgRating: parseFloat(avg.toFixed(1)),
-          totalReviews: total,
-          responseRate: rate,
-          distribution: dist
-        });
-      } else {
-        setStats({
-          avgRating: 0,
-          totalReviews: 0,
-          responseRate: 0,
-          distribution: [0, 0, 0, 0, 0]
-        });
-      }
-    } catch (err) {
-      toast.stop('Failed to load reviews data');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- ACTIONS ---
-  const handleOpenResponse = (review) => {
-    setSelectedReview(review);
-    setResponseText(review.ownerResponse || review.response || '');
-    setResponseModalOpen(true);
-  };
-
-  const handleOpenFlag = (review) => {
-    setSelectedReview(review);
-    setFlagReason('');
-    setFlagModalOpen(true);
-  };
-
-  const handleSaveResponse = async (e) => {
-    e.preventDefault();
-    if (!canPublish) {
-      toast.stop('You do not have permission to respond to reviews');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await request(`/api/business-os/marketing/reviews/${selectedReview.id}/respond`, {
-        method: 'POST',
-        body: JSON.stringify({ response: responseText })
-      });
-      toast.go('Response published successfully');
-      setResponseModalOpen(false);
-      fetchReviewsAndStats();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to publish owner response');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSaveFlag = async (e) => {
-    e.preventDefault();
-    if (!canPublish) return;
-    setSubmitting(true);
-    try {
-      await request(`/api/business-os/marketing/reviews/${selectedReview.id}/flag`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: flagReason })
-      });
-      toast.go('Review flagged for administrative moderation');
-      setFlagModalOpen(false);
-      fetchReviewsAndStats();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to flag review');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Render Denied screen
-  if (!canView) {
+  if (!resolving && !canRead) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[500px] text-center p-6">
-        <AlertTriangle className="w-12 h-12 text-[var(--stop)] mb-4 animate-bounce" />
-        <h2 className="text-xl font-bold text-[var(--text)] mb-2">Access Denied</h2>
-        <p className="text-sm text-[var(--text-3)] max-w-md">
-          You do not have permission to view Reviews. Please consult your administrator.
-        </p>
+      <div data-testid="reviews-page" style={{ display: 'grid', gap: 20 }}>
+        <PageHead title="Reviews" lede={LEDE} />
+        <Card>
+          <QueryFailed error={{ statusCode: 403 }} what="the reviews" right={READ} testId="reviews-no-right" />
+        </Card>
       </div>
     );
   }
 
-  // Distribution chart payload
-  const donutData = [
-    { name: '5 Stars', value: stats.distribution[4] || 0 },
-    { name: '4 Stars', value: stats.distribution[3] || 0 },
-    { name: '3 Stars', value: stats.distribution[2] || 0 },
-    { name: '2 Stars', value: stats.distribution[1] || 0 },
-    { name: '1 Star', value: stats.distribution[0] || 0 }
-  ].filter(d => d.value > 0);
-
-  // Static fallback payload if empty
-  const activeDonutData = donutData.length > 0 ? donutData : [
-    { name: 'No Reviews yet', value: 1 }
-  ];
-
-  // Simulated Rating Trends Over Time
-  const ratingTrendData = [
-    { date: 'Jan', rating: 4.2 },
-    { date: 'Feb', rating: 4.3 },
-    { date: 'Mar', rating: 4.1 },
-    { date: 'Apr', rating: 4.5 },
-    { date: 'May', rating: 4.6 },
-    { date: 'Jun', rating: stats.avgRating || 4.7 }
-  ];
-
-  // Pagination bounds
-  const paginatedReviews = reviews.slice(page * itemsPerPage, (page + 1) * itemsPerPage);
+  const figure = { loading: statsQuery.isPending, failed: statsQuery.isError };
+  const total = stats?.total ?? 0;
+  const low = countOf(stats, 1) + countOf(stats, 2);
+  const replied = rows.filter((r) => r.ownerResponse).length;
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto  text-[var(--text)]">
-      {/* Page Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-black flex items-center gap-3">
-            <Star className="w-6 h-6 text-[var(--hold)] fill-[var(--hold)]" />
-            Customer Reviews & Feedback
-          </h1>
-          <p className="text-sm text-[var(--text-3)] mt-1">
-            Monitor verified ratings, draft official owner responses, dispute reviews, and pin client love to stories.
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" onClick={fetchReviewsAndStats} className="gap-1">
-          <RefreshCw className="w-4 h-4" /> Reload Reviews
-        </Button>
+    <div data-testid="reviews-page" style={{ display: 'grid', gap: 20 }}>
+      <PageHead
+        title="Reviews"
+        lede={LEDE}
+        actions={live && (
+          <Button size="sm" variant="ghost" icon={RefreshCw} busy={statsQuery.isFetching || feedQuery.isFetching} onClick={refresh}>
+            Refresh
+          </Button>
+        )}
+      />
+
+      <div className="i-stat-row" data-testid="reviews-stats">
+        <StatCard
+          testId="reviews-stat-average" label="Average rating" icon={Star} {...figure}
+          value={total > 0 ? `${stats.avgRating.toFixed(1)} / 5` : '—'}
+          hint={total > 0 ? `Across all ${fmtCount(total)} reviews` : 'Not rated yet'}
+        />
+        <StatCard
+          testId="reviews-stat-total" label="Reviews" icon={MessageSquare} {...figure}
+          value={fmtCount(total)} hint="Every review, whatever the filter"
+        />
+        <StatCard
+          testId="reviews-stat-low" label="1 or 2 stars" icon={ThumbsDown} {...figure}
+          value={fmtCount(low)} hint={total > 0 ? `${share(low, total)}% of all reviews` : undefined}
+        />
       </div>
 
-      {/* Overview Analytics Layout */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Metric Card 1 */}
-        <Card className="flex flex-col justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mb-2">Average Storefront Rating</p>
-            <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-black text-[var(--hold)]">{stats.avgRating || '0.0'}</span>
-              <span className="text-sm text-[var(--text-3)]">/ 5.0</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
+        <div style={{ flex: '1 1 260px', maxWidth: 380, minWidth: 0 }}>
+          <Distribution query={statsQuery} picked={rating} onPick={pickRating} />
+        </div>
+
+        <section className="i-section" aria-label="What customers said" style={{ flex: '3 1 460px', minWidth: 0 }}>
+          <div className="i-section__head">
+            <div>
+              <h2 className="i-h2">What customers said</h2>
+              <p className="i-section__lede" data-testid="reviews-list-lede">
+                {feedQuery.isSuccess && rows.length > 0
+                  ? `Newest first. ${fmtCount(replied)} of the ${fmtCount(rows.length)} loaded here have your reply.`
+                  : 'Newest first.'}
+              </p>
+            </div>
+            <div style={{ width: 180 }}>
+              <Select aria-label="Source" value={source} onChange={(e) => pickSource(e.target.value)} data-testid="reviews-source">
+                {SOURCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
             </div>
           </div>
-          <div className="flex items-center gap-0.5 mt-4">
-            {[1, 2, 3, 4, 5].map((s) => (
-              <Star
-                key={s}
-                className={`w-4 h-4 ${s <= Math.round(stats.avgRating || 0) ? 'text-[var(--hold)] fill-[var(--hold)]' : 'text-[var(--line)]'}`}
-              />
-            ))}
-          </div>
-        </Card>
 
-        {/* Metric Card 2 */}
-        <Card className="flex flex-col justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mb-2">Total Reviews Received</p>
-            <p className="text-4xl font-black">{stats.totalReviews}</p>
-          </div>
-          <p className="text-xs text-[var(--text-3)] mt-4">Verified customer transactions</p>
-        </Card>
+          <Tabs
+            value={rating} onValueChange={pickRating} label="Rating"
+            options={[
+              { value: 'all', label: 'All' },
+              ...STARS.map((n) => ({ value: String(n), label: `${n} star${n === 1 ? '' : 's'}` })),
+            ]}
+          />
 
-        {/* Metric Card 3 */}
-        <Card className="flex flex-col justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mb-2">Owner Response Rate</p>
-            <p className="text-4xl font-black text-[var(--accent-ink)]">{stats.responseRate}%</p>
-          </div>
-          <div className="w-full bg-[var(--line)] h-2 rounded-full overflow-hidden mt-4">
-            <div className="bg-[var(--accent)] h-full" style={{ width: `${stats.responseRate}%` }} />
-          </div>
-        </Card>
-
-        {/* Metric Card 4 */}
-        <Card className="flex flex-col justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mb-2">Escrow Verified</p>
-            <p className="text-4xl font-black text-[var(--info)]">
-              {reviews.filter(r => r.hasOrderRef || r.verified).length}
-            </p>
-          </div>
-          <p className="text-xs text-[var(--text-3)] mt-4">Protected checkout transactions</p>
-        </Card>
-      </div>
-
-      {/* Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <DonutChartCard
-          title="Ratings Distribution Breakdown"
-          data={activeDonutData}
-          colors={['var(--accent)', 'var(--info)', 'var(--hold)', 'var(--stop)', 'var(--line)']}
-        />
-        <AreaChartCard
-          title="Average Rating Performance Trend"
-          data={ratingTrendData}
-          xKey="date"
-          yKey="rating"
-          color="var(--hold)"
-        />
-      </div>
-
-      {/* Filter and Review Feed Block */}
-      <div className="space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--surface)] p-4 border border-[var(--line)] rounded-2xl">
-          {/* Rating Tabs filter */}
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            <button
-              onClick={() => { setActiveTab('all'); setPage(0); }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)] border border-[var(--accent)]' : 'text-[var(--text-3)] hover:bg-[var(--surface-sunk)]'}`}
-            >
-              All Ratings
-            </button>
-            {[5, 4, 3, 2, 1].map((star) => (
-              <button
-                key={star}
-                onClick={() => { setActiveTab(String(star)); setPage(0); }}
-                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === String(star) ? 'bg-[var(--hold)]/10 text-[var(--hold)] border border-[var(--hold)]/30' : 'text-[var(--text-3)] hover:bg-[var(--surface-sunk)]'}`}
-              >
-                {star} ★
-              </button>
-            ))}
-          </div>
-
-          {/* Source Select Filter */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--text-3)]">Source Context:</span>
-            <select
-              value={sourceFilter}
-              onChange={(e) => { setSourceFilter(e.target.value); setPage(0); }}
-              className="px-3 py-2 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] text-xs text-[var(--text)] outline-none cursor-pointer focus:border-[var(--accent)]"
-            >
-              <option value="all">All Sources</option>
-              <option value="order">Storefront Orders</option>
-              <option value="invoice">Escrow Invoices</option>
-              <option value="reservation">Table Reservations</option>
-              <option value="transit">Transit Cargo / Rides</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Feed List */}
-        {loading ? (
-          <div className="space-y-4">
-            <Skel className="h-24 w-full" />
-            <Skel className="h-24 w-full" />
-            <Skel className="h-24 w-full" />
-          </div>
-        ) : paginatedReviews.length === 0 ? (
-          <Card className="flex flex-col items-center justify-center p-16 text-center">
-            <Empty
-              icon={MessageSquare}
-              title="No matching customer reviews"
-              description="Could not find any review postings fitting the active filters."
-            />
-          </Card>
-        ) : (
-          <div className="space-y-4">
-            {paginatedReviews.map((review) => (
-              <Card key={review.id} className="border border-[var(--line)] bg-[var(--surface)] p-5 space-y-4">
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center font-black text-[var(--accent-ink)]">
-                      {(review.customerName || review.customerAzamanId || '?').charAt(0).toUpperCase()}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="font-extrabold text-sm">{review.customerName || 'Verified Guest'}</h4>
-                        <span className="text-[10px] text-[var(--text-3)] font-mono">{review.customerAzamanId || review.azamanId}</span>
-                        {review.source && (
-                          <Tag tone="neutral" className="text-[9px] px-1.5 py-0 capitalize">
-                            via {review.source}
-                          </Tag>
-                        )}
-                        {(review.hasOrderRef || review.verified) && (
-                          <Tag tone="neutral" className="text-[9px] px-1.5 py-0 flex items-center gap-0.5">
-                            <Sparkles className="w-2.5 h-2.5" /> Escrow Verified
-                          </Tag>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 mt-1">
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((st) => (
-                            <Star
-                              key={st}
-                              className={`w-3.5 h-3.5 ${st <= review.rating ? 'text-[var(--hold)] fill-[var(--hold)]' : 'text-[var(--line)]'}`}
-                            />
-                          ))}
-                        </div>
-                        <span className="text-xs text-[var(--text-3)]">
-                          {review.createdAt ? new Date(review.createdAt).toLocaleDateString() : 'Just recently'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Actions Column */}
-                  <div className="flex items-center gap-2 self-end md:self-start">
-                    <Button variant="secondary" size="sm" onClick={() => handleOpenResponse(review)} className="gap-1">
-                      <MessageSquare className="w-3.5 h-3.5" /> Respond
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => handleOpenFlag(review)} className="text-[var(--stop)] gap-1">
-                      <Flag className="w-3.5 h-3.5" /> Dispute
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Review Text */}
-                <div className="bg-[var(--surface)] p-3.5 rounded-xl border border-[var(--line)]">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)] mb-1">Customer Review</p>
-                  <p className="text-sm leading-relaxed text-[var(--text-3)]">{review.comment || review.text || 'Guest left rating without textual details.'}</p>
-                </div>
-
-                {/* Owner Reply if present */}
-                {(review.ownerResponse || review.response) && (
-                  <div className="ml-6 border-l-2 border-l-[var(--accent)] pl-4 py-1 space-y-1">
-                    <p className="text-[10px] font-black text-[var(--accent-ink)] uppercase tracking-widest flex items-center gap-1">
-                      <MessageSquare className="w-3 h-3" /> Official Owner Response
-                    </p>
-                    <p className="text-xs text-[var(--text-3)] leading-relaxed">
-                      {review.ownerResponse || review.response}
-                    </p>
-                  </div>
-                )}
-              </Card>
-            ))}
-
-            {/* Pagination Controls */}
-            {reviews.length > itemsPerPage && (
-              <div className="flex items-center justify-center gap-4 pt-4">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page === 0}
-                  onClick={() => setPage(prev => Math.max(0, prev - 1))}
-                  className="gap-1"
-                >
-                  <ChevronLeft className="w-4 h-4" /> Previous
-                </Button>
-                <span className="text-xs font-semibold text-[var(--text-3)]">
-                  Page {page + 1} of {Math.ceil(reviews.length / itemsPerPage)}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={(page + 1) * itemsPerPage >= reviews.length}
-                  onClick={() => setPage(prev => prev + 1)}
-                  className="gap-1"
-                >
-                  Next <ChevronRight className="w-4 h-4" />
-                </Button>
+          {feedQuery.isPending ? (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {[0, 1, 2].map((i) => <Card key={i}><CardBody><div style={{ display: 'grid', gap: 8 }}><Skel h={14} w="40%" /><Skel h={12} w="25%" /><Skel h={36} /></div></CardBody></Card>)}
+            </div>
+          ) : feedQuery.isError ? (
+            <Card><QueryFailed query={feedQuery} what="the reviews" right={READ} testId="reviews-list-failed" /></Card>
+          ) : rows.length === 0 ? (
+            <Card>
+              {filtering ? (
+                <Empty
+                  icon={Search} title="No reviews match"
+                  body="None of your reviews has this rating and source."
+                  action={<Button size="sm" onClick={clearFilters}>Show every review</Button>}
+                />
+              ) : (
+                <Empty
+                  icon={Star} title="No reviews yet"
+                  body="Customers can review you after an order, a paid invoice, a stay or a trip. Their reviews show here."
+                />
+              )}
+            </Card>
+          ) : (
+            <>
+              {partial && (
+                <Well style={{ padding: '9px 12px', font: '500 12.5px/1.45 var(--font)', color: 'var(--text-2)' }} data-testid="reviews-partial">
+                  {`Only the newest ${fmtCount(rows.length)} are loaded here. The figures above still count every review.`}
+                </Well>
+              )}
+              <div style={{ display: 'grid', gap: 10 }} data-testid="reviews-list">
+                {rows.slice(0, shown).map((review) => (
+                  <ReviewCard
+                    key={review.id} review={review} canAnswer={canAnswer} reported={reported.has(review.id)}
+                    onReply={setReplying} onReport={setReporting}
+                  />
+                ))}
               </div>
-            )}
-          </div>
-        )}
+              {rows.length > shown && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }} data-testid="reviews-shown-count">
+                    {`Showing ${fmtCount(shown)} of ${fmtCount(rows.length)}`}
+                  </span>
+                  <Button size="sm" variant="outline" onClick={() => setShown((n) => n + SHOW_STEP)}>Show more</Button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </div>
 
-      {/* RESPONSE DIALOG MODAL */}
-      <Dialog
-        open={responseModalOpen}
-        onClose={() => setResponseModalOpen(false)}
-        title={selectedReview ? `Respond to review by ${selectedReview.customerName || 'Verified Guest'}` : 'Publish Review Response'}
-      >
-        <form onSubmit={handleSaveResponse} className="space-y-4">
-          <div className="bg-[var(--surface)] p-4 rounded-xl border border-[var(--line)] text-xs text-[var(--text-3)] mb-2">
-            <strong>Customer Post:</strong> {selectedReview?.comment || selectedReview?.text || 'No comment provided.'}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-3)]">Owner Reply</label>
-            <textarea
-              rows={4}
-              required
-              className="w-full px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] text-sm outline-none focus:border-[var(--accent)] text-[var(--text)]"
-              placeholder="Draft your polite, helpful response publicly displayed to all guests..."
-              value={responseText}
-              onChange={(e) => setResponseText(e.target.value)}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setResponseModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canPublish}>
-              Publish Response
-            </Button>
-          </div>
-        </form>
+      <Dialog open={replying !== null} onClose={() => setReplying(null)} width={520}
+        title={replying?.ownerResponse ? 'Edit your reply' : 'Reply to this review'}>
+        {replying && <ReplyForm key={replying.id} review={replying} onClose={() => setReplying(null)} />}
       </Dialog>
 
-      {/* DISPUTE / FLAG DIALOG MODAL */}
-      <Dialog
-        open={flagModalOpen}
-        onClose={() => setFlagModalOpen(false)}
-        title="Dispute & Flag Customer Review"
-      >
-        <form onSubmit={handleSaveFlag} className="space-y-4">
-          <div className="bg-[var(--stop)]/10 border border-[var(--stop)]/20 p-4 rounded-xl text-xs text-[var(--stop)] leading-relaxed">
-            <p className="font-bold">Terms of Administrative Escalation</p>
-            <p className="mt-0.5">Flagging reviews submits them directly to the portal administrator team for policy investigation. Only reviews violating service integrity terms (abusive content, fraud) will be removed.</p>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-3)]">Reason for dispute</label>
-            <textarea
-              rows={4}
-              required
-              className="w-full px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] text-sm outline-none focus:border-[var(--accent)] text-[var(--text)]"
-              placeholder="e.g. Abusive behavior, completely fraudulent order claiming services were not delivered..."
-              value={flagReason}
-              onChange={(e) => setFlagReason(e.target.value)}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setFlagModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" className="bg-[var(--stop)] border-[var(--stop)] hover:bg-[var(--stop)]/90 text-[var(--text)]">
-              Escalate to Admin
-            </Button>
-          </div>
-        </form>
+      <Dialog open={reporting !== null} onClose={() => setReporting(null)} width={480} title="Report this review to Azaman">
+        {reporting && (
+          <ReportForm
+            key={reporting.id} review={reporting} onClose={() => setReporting(null)}
+            onReported={(id) => setReported((was) => new Set(was).add(id))}
+          />
+        )}
       </Dialog>
     </div>
+  );
+}
+
+// ── Pieces ──────────────────────────────────────────────────────────────────
+
+/** How many reviews have each number of stars: the server's count of every review. */
+function Distribution({ query, picked, onPick }) {
+  const stats = query.data?.stats;
+  let body;
+  if (query.isPending) {
+    body = <div style={{ display: 'grid', gap: 10 }}>{STARS.map((n) => <Skel key={n} h={14} />)}</div>;
+  } else if (query.isError) {
+    body = <QueryFailed query={query} what="the rating totals" right={READ} inline testId="reviews-distribution-failed" />;
+  } else if (!stats || stats.total === 0) {
+    body = <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>No ratings yet.</p>;
+  } else {
+    body = (
+      <div style={{ display: 'grid', gap: 4 }}>
+        {STARS.map((n) => {
+          const count = countOf(stats, n);
+          const on = picked === String(n);
+          return (
+            <button
+              key={n} type="button" onClick={() => onPick(on ? 'all' : String(n))} aria-pressed={on}
+              data-testid={`reviews-distribution-${n}`}
+              aria-label={`${n} star${n === 1 ? '' : 's'}: ${count} review${count === 1 ? '' : 's'}. ${on ? 'Show every rating' : 'Show only these'}`}
+              style={{
+                display: 'grid', gridTemplateColumns: '52px 1fr 64px', alignItems: 'center', gap: 10,
+                padding: '6px 8px', border: `1px solid ${on ? 'var(--accent-edge)' : 'transparent'}`, borderRadius: 'var(--r2)',
+                background: on ? 'var(--accent-soft)' : 'transparent', cursor: 'pointer', textAlign: 'left',
+                font: '500 12.5px/1.2 var(--font)', color: 'var(--text-2)',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {n}<Star size={12} aria-hidden style={{ color: 'var(--hold)', fill: 'var(--hold)' }} />
+              </span>
+              <span style={{ height: 8, borderRadius: 999, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
+                <span style={{ display: 'block', height: '100%', width: `${share(count, stats.total)}%`, background: 'var(--accent)', borderRadius: 999 }} />
+              </span>
+              <span className="i-num" style={{ textAlign: 'right', color: 'var(--text)' }}>
+                {fmtCount(count)} <span style={{ color: 'var(--text-3)' }}>{share(count, stats.total)}%</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <Card data-testid="reviews-distribution">
+      <CardHead>
+        <span>How customers rate you</span>
+        {stats && query.isSuccess && <span style={{ font: '400 12px/1.3 var(--font)', color: 'var(--text-3)' }}>{`${fmtCount(stats.total)} in all`}</span>}
+      </CardHead>
+      <CardBody>{body}</CardBody>
+    </Card>
+  );
+}
+
+/** The review being answered, as a reminder above the form. */
+function Quoted({ review }) {
+  return (
+    <Well style={{ padding: '10px 12px', display: 'grid', gap: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ font: '620 13px/1.3 var(--font)', color: 'var(--text)' }}>{review.customerName || 'A customer'}</span>
+        <Stars rating={review.rating} size={12} />
+        {review.source && <span style={{ font: '400 12px/1.3 var(--font)', color: 'var(--text-3)' }}>{SOURCES[review.source] || review.source}</span>}
+      </div>
+      <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: review.comment ? 'var(--text-2)' : 'var(--text-3)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
+        {review.comment || 'They left a rating and no comment.'}
+      </p>
+    </Well>
+  );
+}
+
+function ReplyForm({ review, onClose }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState(review.ownerResponse || '');
+  const [problem, setProblem] = useState(null);
+  const send = useMutation({
+    mutationFn: (response) => reviewsApi.respond(review.id, response),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['reviews', 'feed'] });
+      toast.go(review.ownerResponse ? 'Reply updated' : 'Reply published');
+      onClose();
+    },
+    onError: (error) => setProblem(refusalText(error, 'Your reply was not published.')),
+  });
+  const submit = (event) => {
+    event.preventDefault();
+    const response = text.trim();
+    if (!response) return;
+    setProblem(null);
+    send.mutate(response);
+  };
+  return (
+    <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+      <Quoted review={review} />
+      <Textarea
+        label="Your reply" hint="Shown under the review, to everyone who reads it." rows={4} maxLength={1000}
+        value={text} onChange={(e) => setText(e.target.value)} data-testid="review-reply-text"
+        placeholder="Thank them, or say what you will put right."
+      />
+      {problem && <div className="i-failed i-failed--inline" role="alert" data-testid="review-reply-error">{problem}</div>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" busy={send.isPending} disabled={!text.trim()} data-testid="review-reply-send">
+          {review.ownerResponse ? 'Save reply' : 'Publish reply'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ReportForm({ review, onClose, onReported }) {
+  const [reason, setReason] = useState('');
+  const [problem, setProblem] = useState(null);
+  const send = useMutation({
+    mutationFn: (why) => reviewsApi.flag(review.id, why),
+    onSuccess: () => {
+      onReported(review.id);
+      toast.go('Reported to Azaman');
+      onClose();
+    },
+    onError: (error) => setProblem(refusalText(error, 'The report was not sent.')),
+  });
+  const submit = (event) => {
+    event.preventDefault();
+    const why = reason.trim();
+    if (!why) return;
+    setProblem(null);
+    send.mutate(why);
+  };
+  return (
+    <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+      <Quoted review={review} />
+      <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }} data-testid="review-report-terms">
+        Azaman&apos;s team is told about this review and your reason. The review stays up unless they take it down,
+        and you are not told here what they decide. Nothing is kept on the review itself, so after you leave this page it
+        no longer shows as reported.
+      </p>
+      <Textarea
+        label="Why should Azaman look at it?" rows={3} maxLength={500}
+        value={reason} onChange={(e) => setReason(e.target.value)} data-testid="review-report-reason"
+        placeholder="For example: abusive words, or a customer we never served."
+      />
+      {problem && <div className="i-failed i-failed--inline" role="alert" data-testid="review-report-error">{problem}</div>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="danger" busy={send.isPending} disabled={!reason.trim()} data-testid="review-report-send">
+          Send report
+        </Button>
+      </div>
+    </form>
   );
 }

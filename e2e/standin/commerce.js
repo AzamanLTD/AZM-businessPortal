@@ -29,7 +29,8 @@
 // changes made here; see the report for where their answers differ from the server.
 // =============================================================================
 
-import { ok, created, notFound, invalid, broken, daysAgo, inDays, pick, PEOPLE, PLACES } from './kit.js';
+import { ok, created, notFound, invalid, broken, daysAgo, inDays, PEOPLE, PLACES } from './kit.js';
+import { buildOrderRows } from './orderRows.js';
 
 export function commerceStandIn(q, who) {
   const { isOwner, isAdmin, holds, empty } = who;
@@ -230,51 +231,10 @@ export function commerceStandIn(q, who) {
   // ═══════════════════════════════════════════════════════════════════════════
   // ORDERS
   // ═══════════════════════════════════════════════════════════════════════════
-  // The first 24 are home.js's own orders (same ids o0..o23, status and amount),
-  // so a row opened from its list opens here. o24..o29 add the states its list never shows.
-  const HOME_STATUS = ['COMPLETED', 'COMPLETED', 'PAID', 'DELIVERED', 'AWAITING_PAYMENT'];
-  const EXTRA_STATUS = ['DISPUTED', 'REFUNDED', 'CANCELLED', 'CANCELLED', 'COMPLETED', 'PAID'];
-  const ESCROW_OF = { AWAITING_PAYMENT: 'DRAFT', PAID: 'FUNDED', DELIVERED: 'FUNDED', COMPLETED: 'SETTLED', DISPUTED: 'DISPUTED', REFUNDED: 'REFUNDED' };
-  const menu = products.filter((p) => /^p\d+$/.test(p.id) && p.isActive);
-  const orders = empty ? [] : Array.from({ length: 30 }, (_, i) => {
-    const status = i < 24 ? HOME_STATUS[i % 5] : EXTRA_STATUS[i - 24];
-    const ghs = i === 28 || i === 29; // native cedi orders carry no USDC amount at all
-    const cash = ghs || i % 7 === 2; // hand-written / counter orders: no escrow
-    const escrowState = cash || status === 'CANCELLED' ? null : ESCROW_OF[status];
-    const amount = i < 24 ? 18 + ((i * 7) % 60) : [64, 31, 22, 40, 0, 0][i - 24];
-    const created = new Date(t0); created.setDate(created.getDate() - (i < 24 ? i % 14 : 15 + (i - 24)));
-    const createdMs = created.getTime();
-    const item = pick(menu, i);
-    const customer = CUSTOMERS[(i * 5) % CUSTOMERS.length];
-    const delivered = ['DELIVERED', 'COMPLETED'].includes(status) || (status === 'REFUNDED' && i % 2 === 0);
-    const day = created.toISOString().slice(2, 10).replace(/-/g, '');
-    return {
-      id: `o${i}`, businessProfileId: BIZ, customerId: customer.id, productId: item.id,
-      escrowId: escrowState ? `esc-o${i}` : null, ticketId: null, status,
-      orderRef: `ORD-${day}-${(0xa1b0 + i * 0x9d3).toString(16).toUpperCase().slice(-4)}`,
-      title: item.name, description: null,
-      amountUsdc: ghs ? null : amount, currency: ghs ? 'GHS' : (i % 2 ? null : 'USDC'), amountGhs: ghs ? (i === 28 ? 120 : 95.5) : null,
-      customerNotes: i % 4 === 1 ? 'Please pack the pepper separately.' : null,
-      deliveryNotes: delivered ? 'Handed to rider Kwesi at the Osu branch counter.' : null,
-      deliveredAt: delivered ? ts(createdMs + 4 * H) : null,
-      completedAt: status === 'COMPLETED' ? ts(createdMs + 30 * H) : null,
-      cancelledAt: status === 'CANCELLED' ? ts(createdMs + 2 * H) : null,
-      createdAt: ts(createdMs), paymentMethod: cash ? 'CASH' : 'AZAMAN_BALANCE',
-      idempotencyKey: null, idempotencyRequestHash: null,
-      cashReceived: cash ? (ghs ? Math.ceil((i === 28 ? 120 : 95.5) / 10) * 10 : amount) : null,
-      cashChange: cash ? (ghs ? Math.ceil((i === 28 ? 120 : 95.5) / 10) * 10 - (i === 28 ? 120 : 95.5) : 0) : null,
-      inventoryDeductedAt: null, updatedAt: ts(createdMs + (delivered ? 4 : 1) * H),
-      customer: { id: customer.id, username: customer.username, profilePictureUrl: customer.profilePictureUrl, azamanId: customer.azamanId },
-      product: { id: item.id, name: item.name, slug: item.slug, imageUrls: item.imageUrls },
-      escrow: escrowState ? {
-        id: `esc-o${i}`, status: escrowState, amountUsdc: amount, feeUsdc: r8(amount * 0.005),
-        fundedAt: escrowState === 'DRAFT' ? null : ts(createdMs + 10 * 60_000),
-        settledAt: escrowState === 'SETTLED' ? ts(createdMs + 30 * H) : null,
-        payerSatisfied: escrowState === 'SETTLED', payeeSatisfied: ['SETTLED'].includes(escrowState) || status === 'DELIVERED',
-      } : null,
-      ticket: null,
-    };
-  });
+  // The rows are home.js's (`who.orders`: o0..o29, built once, the same ones its list and stats are
+  // counted from), so an order opened from the list opens here and what is changed here shows in the
+  // next list. Used alone, this stand-in builds its own (orderRows.js).
+  const orders = who.orders || buildOrderRows({ empty, bizId: BIZ, bizName: BIZ_NAME, now: t0 });
   const findOrder = (id) => orders.find((o) => o.id === id);
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -554,6 +514,22 @@ export function commerceStandIn(q, who) {
   });
   // routes/reservationRoutes.js PATCH /:reservationId/cancel — the GUEST's cancel (protectActive, no business check): it finds the reservation by the caller's own customerId, so the business is answered 404
   route('PATCH', /^\/api\/reservations\/([^/]+)\/cancel$/, 'reservation-act', () => notFound('Reservation not found.'));
+  // routes/reservationRoutes.js PATCH /:reservationId/decline — the BUSINESS's cancel (reservations.manage or hotel.front_desk.manage, else 403 NOT_PERMITTED);
+  // only PENDING or CONFIRMED (else 409 RESERVATION_NOT_CANCELLABLE); the reason, when sent, is stored as businessNotes (cut to 500); { success, reservation }
+  route('PATCH', /^\/api\/reservations\/([^/]+)\/decline$/, 'reservation-act', (m, body) => {
+    if (!actsFor(...RESERVATION_WORK)) return NOT_PERMITTED;
+    const row = findReservation(m[1]);
+    if (!row) return notFound('Reservation not found.');
+    if (row.status === 'CANCELLED_BUSINESS') return ok({ success: true, reservation: bare(row) });
+    if (!['PENDING', 'CONFIRMED'].includes(row.status)) {
+      return reply(409, { success: false, code: 'RESERVATION_NOT_CANCELLABLE', message: `Cannot cancel a reservation with status ${row.status}.` });
+    }
+    Object.assign(row, {
+      status: 'CANCELLED_BUSINESS', cancelledAt: nowIso(), updatedAt: nowIso(),
+      ...(body.reason ? { businessNotes: String(body.reason).slice(0, 500) } : {}),
+    });
+    return ok({ success: true, reservation: bare(row) });
+  });
   // routes/reservationRoutes.js PATCH /:reservationId/checkin — front-desk right; a stay paid in the app is refused 409 QR_CHECKIN_REQUIRED; only CONFIRMED; { success, reservation }
   route('PATCH', /^\/api\/reservations\/([^/]+)\/checkin$/, 'reservation-act', (m) => {
     if (!actsFor(...RESERVATION_WORK)) return NOT_PERMITTED;
@@ -703,6 +679,8 @@ export function commerceStandIn(q, who) {
     if (!order) return notFound('Order not found.');
     if (!order.escrow) return invalid('No escrow linked to this order. Cannot process refund.');
     if (['REFUNDED', 'DISPUTED'].includes(order.escrow.status)) return invalid(`Escrow already ${order.escrow.status.toLowerCase()}.`);
+    // services/escrowService.js raiseDispute: only a held payment can be disputed.
+    if (!['FUNDED', 'IN_PROGRESS', 'PENDING_SETTLEMENT'].includes(order.escrow.status)) return invalid(`Cannot dispute an escrow in status ${order.escrow.status}.`);
     order.escrow.status = 'DISPUTED';
     Object.assign(order, { status: 'DISPUTED', updatedAt: nowIso() });
     return ok({ success: true, escrow: { id: order.escrow.id, status: 'DISPUTED' }, orderRef: order.orderRef });
@@ -765,8 +743,10 @@ export function commerceStandIn(q, who) {
     const badTax = (body.taxLines || []).find((t) => !String(t.name || '').trim() || !['FLAT', 'PERCENTAGE'].includes(t.type));
     if (badTax) return invalid(String(badTax.name || '').trim() ? `Unsupported tax line type for '${String(badTax.name).trim()}'.` : 'Tax line name is required.');
     if (!customer) return invalid('Customer not found.');
+    // businessInvoiceService.createInvoice: with no `taxLines` at all, the business's default tax preset is applied.
+    const taxSpecs = body.taxLines === undefined ? taxPresets.filter((t) => t.isDefault).slice(0, 1) : (body.taxLines || []);
     const spec = ['DRAFT', CUSTOMERS.indexOf(customer), 0, body.lineItems.map((l) => [String(l.description || '').trim().slice(0, 200), Number(l.quantity), Number(l.unitPrice)]),
-      (body.taxLines || []).map((t) => [String(t.name).trim().slice(0, 100), t.type, Number(t.value)]), { note: body.businessNote ? String(body.businessNote).slice(0, 500) : null, loc: !!body.locationId, table: body.tableId || null }];
+      taxSpecs.map((t) => [String(t.name).trim().slice(0, 100), t.type, Number(t.value)]), { note: body.businessNote ? String(body.businessNote).slice(0, 500) : null, loc: !!body.locationId, table: body.tableId || null }];
     const built = buildInvoice(spec, ++seq);
     built.row.createdAt = nowIso(); built.row.updatedAt = nowIso();
     invoices.unshift(built);
@@ -1084,10 +1064,13 @@ export function commerceStandIn(q, who) {
     Object.assign(supplier, body, { updatedAt: nowIso() });
     return ok({ success: true, supplier });
   }));
-  // routes/businessOSRoutes.js DELETE /retail/suppliers/:id — retail.manage; { success }
+  // routes/businessOSRoutes.js DELETE /retail/suppliers/:id — retail.manage; { success }. PurchaseOrder.supplier is a
+  // required relation with no onDelete (schema.prisma), so Prisma restricts deleting a supplier that has purchase
+  // orders, and wrap() answers that 400 with Prisma's own text.
   route('DELETE', /^\/api\/business-os\/retail\/suppliers\/([^/]+)$/, 'supplier-act', permitted(['retail.manage'], (m) => {
     const at = suppliers.findIndex((s) => s.id === m[1]);
     if (at < 0) return invalid('\nInvalid `prisma.supplier.delete()` invocation:\n\n\nAn operation failed because it depends on one or more records that were required but not found. Record to delete does not exist.');
+    if (purchaseOrders.some((po) => po.supplierId === m[1])) return invalid('\nInvalid `prisma.supplier.delete()` invocation:\n\n\nForeign key constraint violated on the constraint: `PurchaseOrder_supplierId_fkey`');
     suppliers.splice(at, 1);
     return ok({ success: true });
   }));

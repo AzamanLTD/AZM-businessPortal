@@ -10,10 +10,23 @@
  *   generateInvoicePDF(invoice, businessProfile);
  */
 
-function fmtUSD(n) {
+// The invoice's own currency: a cedi invoice (currency 'GHS') keeps its money
+// in the *Ghs columns of the invoice, its lines and its taxes, and leaves the
+// USDC ones at 0; it is never printed as dollars.
+function fmtMoney(n, cedi) {
   const v = Number(n) || 0;
-  return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const grouped = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return cedi ? `GH₵ ${grouped}` : `$${grouped}`;
 }
+
+// Every text below comes from people (line descriptions, notes, names) and is
+// written into a page that shares this portal's origin: it is escaped.
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+const safeUrl = (url) => (/^https?:\/\//i.test(String(url || '')) ? esc(url) : '');
 
 function formatDate(d) {
   if (!d) return '—';
@@ -21,42 +34,47 @@ function formatDate(d) {
 }
 
 export function generateInvoicePDF(invoice, bizProfile = {}) {
-  const bizName = bizProfile.businessName || 'Business';
-  const bizAddress = bizProfile.address || '';
-  const bizPhone = bizProfile.phoneNumber || '';
-  const bizEmail = bizProfile.contactEmail || '';
-  const bizLogo = bizProfile.logoUrl || '';
-  const bizId = bizProfile.bizId || '';
+  const bizName = esc(bizProfile.businessName || 'Business');
+  const bizAddress = esc(bizProfile.address || '');
+  const bizPhone = esc(bizProfile.phoneNumber || '');
+  const bizEmail = esc(bizProfile.contactEmail || '');
+  const bizLogo = safeUrl(bizProfile.logoUrl);
+  const bizId = esc(bizProfile.bizId || '');
 
-  const customerName = invoice.customer?.username || 'Customer';
-  const customerId = invoice.customer?.azamanId || '';
-  const invRef = invoice.invoiceRef || `INV-${invoice.id}`;
-  const invStatus = invoice.status || 'DRAFT';
+  const customerName = esc(invoice.customer?.username || 'Customer');
+  const customerId = esc(invoice.customer?.azamanId || '');
+  const invRef = esc(invoice.invoiceRef || `INV-${invoice.id}`);
+  const invStatus = esc(invoice.status || 'DRAFT');
   const createdAt = formatDate(invoice.createdAt);
   const sentAt = formatDate(invoice.sentAt);
   const paidAt = formatDate(invoice.paidAt);
   const dueDate = invoice.dueDate ? formatDate(invoice.dueDate) : '';
 
-  const locationLabel = invoice.location?.label || '';
-  const locationAddress = invoice.location?.address || '';
-  const tableLabel = invoice.table?.label || '';
+  const locationLabel = esc(invoice.location?.label || '');
+  const locationAddress = esc(invoice.location?.address || '');
+  const tableLabel = esc(invoice.table?.label || '');
 
   const lineItems = invoice.lineItems || [];
   const taxLines = invoice.taxLines || [];
 
-  const subtotal = fmtUSD(invoice.subtotalUsdc);
-  const billTotal = fmtUSD(invoice.billTotalUsdc);
-  const paidAmount = invoice.status === 'PAID' && invoice.customerPaidUsdc != null
-    ? fmtUSD(invoice.customerPaidUsdc)
+  const cedi = invoice.currency === 'GHS';
+  const money = (usdc, ghs) => fmtMoney(cedi ? ghs : usdc, cedi);
+  const subtotal = money(invoice.subtotalUsdc, invoice.subtotalGhs);
+  const billTotal = money(invoice.billTotalUsdc, invoice.billTotalGhs);
+  const paidFigure = cedi ? invoice.customerPaidGhs : invoice.customerPaidUsdc;
+  const paidAmount = invoice.status === 'PAID' && paidFigure != null
+    ? fmtMoney(paidFigure, cedi)
     : billTotal;
 
-  const tip = invoice.status === 'PAID' && Number(invoice.tipUsdc) > 0
-    ? fmtUSD(invoice.tipUsdc) : null;
-  const fee = invoice.status === 'PAID' && Number(invoice.feeUsdc) > 0
-    ? fmtUSD(invoice.feeUsdc) : null;
+  const tipFigure = cedi ? invoice.tipGhs : invoice.tipUsdc;
+  const tip = invoice.status === 'PAID' && Number(tipFigure) > 0
+    ? fmtMoney(tipFigure, cedi) : null;
+  // The platform fee is a USDC figure; a cedi invoice has none.
+  const fee = !cedi && invoice.status === 'PAID' && Number(invoice.feeUsdc) > 0
+    ? fmtMoney(invoice.feeUsdc, false) : null;
 
-  const businessNote = invoice.businessNote || '';
-  const customerNote = invoice.customerNote || '';
+  const businessNote = esc(invoice.businessNote || '');
+  const customerNote = esc(invoice.customerNote || '');
 
   // Build the HTML for print
   const html = `<!DOCTYPE html>
@@ -96,7 +114,7 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
   .status-paid { background: #d1fae5; color: #065f46; }
   .status-sent { background: #dbeafe; color: #1e40af; }
   .status-draft { background: #f3f4f6; color: #6b7280; }
-  .status-void { background: #fee2e2; color: #991b1b; }
+  .status-voided { background: #fee2e2; color: #991b1b; }
 
   /* Dates */
   .dates { display: flex; gap: 32px; margin-bottom: 32px; padding: 16px 0; border-top: 1px solid #eee; border-bottom: 1px solid #eee; }
@@ -240,10 +258,10 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
         <tbody>
           ${lineItems.map(li => `
             <tr>
-              <td class="desc">${li.description || '—'}</td>
-              <td class="center">${li.quantity || 1}</td>
-              <td class="right">${fmtUSD(li.unitPrice)}</td>
-              <td class="right">${fmtUSD(li.lineTotal)}</td>
+              <td class="desc">${esc(li.description || '—')}</td>
+              <td class="center">${esc(li.quantity ?? '')}</td>
+              <td class="right">${money(li.unitPrice, li.unitPriceGhs)}</td>
+              <td class="right">${money(li.lineTotal, li.lineTotalGhs)}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -257,8 +275,8 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
         </div>
         ${taxLines.map(t => `
         <div class="total-row">
-          <span class="label">${t.name || 'Tax'}${t.type === 'PERCENTAGE' ? ` (${t.value}%)` : ''}</span>
-          <span class="value">${fmtUSD(t.computedAmount)}</span>
+          <span class="label">${esc(t.name || 'Tax')}${t.type === 'PERCENTAGE' ? ` (${esc(Number(t.value))}%)` : ''}</span>
+          <span class="value">${money(t.computedAmount, t.computedAmountGhs)}</span>
         </div>
         `).join('')}
         ${tip ? `
@@ -305,11 +323,10 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
 </html>`;
 
   // Open in a new window
+  // false when the browser blocked the window; the caller says so.
   const printWindow = window.open('', '_blank', 'width=900,height=700');
-  if (!printWindow) {
-    alert('Please allow popups to generate the invoice PDF.');
-    return;
-  }
+  if (!printWindow) return false;
   printWindow.document.write(html);
   printWindow.document.close();
+  return true;
 }

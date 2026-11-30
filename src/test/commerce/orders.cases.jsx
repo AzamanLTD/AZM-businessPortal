@@ -1,0 +1,233 @@
+// The Orders and Order pages, mounted for real behind the stand-in servers
+// (e2e/standin: home.js answers the list and the figures from the rows in
+// orderRows.js; commerce.js answers one order and the changes, from the same rows).
+//
+//   import { registerOrdersTests } from './orders.cases';
+//   registerOrdersTests();
+import React from 'react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+
+import Orders from '@/pages/Orders';
+import OrderDetail from '@/pages/OrderDetail';
+import { ORDER_STATUSES } from '@/lib/ordersModel';
+import { asked, askedWith, mountPage, stubBrowser } from './harness';
+
+// orderRows.js: o0 COMPLETED ama.owusu $18 (USDC); o2 PAID, cash, no escrow; o3 DELIVERED, escrow FUNDED;
+// o7 PAID, escrow FUNDED; o12 PAID, escrow FUNDED; o24 DISPUTED; o25 REFUNDED; o26/o27 CANCELLED;
+// o28 COMPLETED in cedis (GH₵ 120.00, cash); o29 PAID in cedis (GH₵ 95.50, cash).
+// Completed revenue: GH₵ 120.00 from 1 order, $435.00 from 10.
+const DETAIL = (id) => ({ route: `/orders/${id}`, path: '/orders/:id' });
+const refOf = (view, id) => view.home.who.orders.find((o) => o.id === id).orderRef;
+
+/** Wraps the stand-in's fetch to keep what was sent (the stand-in only logs the path). */
+function recordBodies() {
+  const sent = [];
+  const inner = window.fetch;
+  window.fetch = (input, init = {}) => {
+    let body = null;
+    try { body = init.body ? JSON.parse(init.body) : null; } catch { body = null; }
+    sent.push({ url: typeof input === 'string' ? input : input.url, method: (init.method || 'GET').toUpperCase(), body });
+    return inner(input, init);
+  };
+  return sent;
+}
+
+const board = () => screen.findByTestId('orders-board', {}, { timeout: 4000 });
+
+export function registerOrdersTests() {
+  describe('Orders (commerce)', () => {
+    beforeAll(() => stubBrowser());
+
+    // ── (a) real data, in the server's fields ────────────────────────────────
+    describe('shows what the server sent', () => {
+      it('names the order by its reference, the customer by username, and the money in its own currency', async () => {
+        const view = mountPage(Orders, { route: '/orders' });
+        await board();
+        const o0 = screen.getByTestId('orders-card-o0');
+        expect(within(o0).getByText(refOf(view, 'o0'))).toBeTruthy();
+        expect(within(o0).getByText('ama.owusu')).toBeTruthy();
+        expect(within(o0).getByText('$18.00')).toBeTruthy();
+        // Cedi orders are cedis, never dollars.
+        expect(within(screen.getByTestId('orders-card-o28')).getByText('GH₵ 120.00')).toBeTruthy();
+        expect(within(screen.getByTestId('orders-card-o29')).getByText('GH₵ 95.50')).toBeTruthy();
+        expect(screen.getByTestId('orders-card-o28').textContent).not.toContain('$');
+        expect(screen.queryByText('Anonymous')).toBeNull();
+        // The whole list is walked 50 at a time.
+        expect(asked('/api/business/orders?limit=50')).toBe(true);
+      });
+
+      it('reaches all seven statuses: a board column and a filter for each', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await board();
+        for (const s of ORDER_STATUSES) {
+          const column = screen.getByTestId(`orders-col-${s.value}`);
+          expect(within(column).getByText(s.label)).toBeTruthy();
+          expect(column.querySelectorAll('[data-testid^="orders-card-"]').length).toBeGreaterThan(0);
+        }
+        const filter = screen.getByLabelText('Status');
+        const offered = [...filter.querySelectorAll('option')].map((o) => o.value).filter(Boolean);
+        expect(offered).toEqual(ORDER_STATUSES.map((s) => s.value));
+        // Choosing one asks the server for it.
+        fireEvent.change(filter, { target: { value: 'REFUNDED' } });
+        await waitFor(() => expect(asked('status=REFUNDED')).toBe(true));
+        await waitFor(() => expect(screen.queryByTestId('orders-card-o0')).toBeNull());
+        expect(screen.getByTestId('orders-card-o25')).toBeTruthy();
+      });
+
+      it('counts from the server and keeps revenue per currency, never added together', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const stats = await screen.findByTestId('orders-stats');
+        await waitFor(() => expect(within(stats).getByText('30')).toBeTruthy());
+        expect(within(screen.getByTestId('orders-revenue-GHS')).getByText('GH₵ 120.00')).toBeTruthy();
+        expect(within(screen.getByTestId('orders-revenue-USDC')).getByText('$435.00')).toBeTruthy();
+        // Nowhere is 120 cedis counted as dollars ($555.00 would be the two added).
+        expect(screen.queryByText('$555.00')).toBeNull();
+        expect(asked('/api/business/orders/stats')).toBe(true);
+      });
+
+      it('shows the same orders in the table view', async () => {
+        const view = mountPage(Orders, { route: '/orders' });
+        await board();
+        fireEvent.click(screen.getByRole('tab', { name: /Table/ }));
+        const row = await screen.findByTestId('orders-row-o29');
+        expect(within(row).getByText(refOf(view, 'o29'))).toBeTruthy();
+        expect(within(row).getByText('kofi.boateng')).toBeTruthy();
+        expect(within(row).getByText('GH₵ 95.50')).toBeTruthy();
+        expect(within(row).getByText('Paid')).toBeTruthy();
+      });
+    });
+
+    // ── (b) a failure is a failure, not a zero ───────────────────────────────
+    describe('when the feed fails', () => {
+      it('says the orders could not be loaded and the figures failed, never 0', async () => {
+        const { container } = mountPage(Orders, { route: '/orders', fail: 'orders' });
+        const failed = await screen.findByTestId('orders-failed');
+        expect(failed.textContent).toMatch(/could not be loaded just now/i);
+        expect(within(failed).getByRole('button', { name: /Try again/ })).toBeTruthy();
+        await waitFor(() => expect(container.querySelectorAll('.i-stat[data-state="failed"]').length).toBe(6));
+        expect(container.querySelectorAll('.i-stat__value').length).toBe(0);
+        expect(screen.queryByText('No orders yet')).toBeNull();
+      });
+    });
+
+    // ── (c) rights ───────────────────────────────────────────────────────────
+    describe('asks only for what the person may read, and offers only what they may do', () => {
+      it('staff without orders.view or orders.manage are not asked for the list or the figures, and are told the right', async () => {
+        mountPage(Orders, { route: '/orders', as: 'staff', rights: 'restaurant.kitchen.view' });
+        const refusal = await screen.findByTestId('orders-no-right');
+        expect(refusal.textContent).toMatch(/orders\.view or orders\.manage/);
+        expect(asked('/api/business/orders')).toBe(false);
+        expect(screen.queryByTestId('orders-stats')).toBeNull();
+      });
+
+      it('staff with orders.view see the orders, but no selection, bulk change or hand-over', async () => {
+        const list = mountPage(Orders, { route: '/orders', as: 'staff', rights: 'orders.view' });
+        await board();
+        expect(screen.getByTestId('orders-card-o2')).toBeTruthy();
+        expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+        expect(screen.queryByText('Mark delivered')).toBeNull();
+        list.unmount();
+
+        mountPage(OrderDetail, { ...DETAIL('o7'), as: 'staff', rights: 'orders.view' });
+        await screen.findByTestId('order-summary');
+        expect(screen.queryByText('Mark as delivered')).toBeNull();
+        expect(screen.queryByText('Edit')).toBeNull();
+        expect(screen.queryByText('Refund')).toBeNull();
+      });
+
+      it('the owner selects orders and the bulk change reports what the server moved', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await board();
+        // o2 is paid with no escrow (moves); o7 is held in escrow (the server skips it).
+        fireEvent.click(within(screen.getByTestId('orders-card-o2')).getByRole('checkbox'));
+        fireEvent.click(within(screen.getByTestId('orders-card-o7')).getByRole('checkbox'));
+        fireEvent.click(await screen.findByRole('button', { name: /Mark delivered/ }));
+        await waitFor(() => expect(askedWith('POST', '/api/business-os/orders/bulk-status')).toBe(true));
+        await waitFor(() => expect(within(screen.getByTestId('orders-col-DELIVERED')).queryByTestId('orders-card-o2')).toBeTruthy());
+        expect(within(screen.getByTestId('orders-col-PAID')).getByTestId('orders-card-o7')).toBeTruthy();
+      });
+    });
+
+    // ── (d) one order ────────────────────────────────────────────────────────
+    describe('one order', () => {
+      it('renders a delivered order with its payment in plain words and real times only', async () => {
+        const view = mountPage(OrderDetail, DETAIL('o3'));
+        const summary = await screen.findByTestId('order-summary', {}, { timeout: 4000 });
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(refOf(view, 'o3'));
+        expect(within(summary).getByText('Delivered')).toBeTruthy();
+        expect(within(summary).getByText(/kobby\.tetteh/)).toBeTruthy();
+        const payment = screen.getByTestId('order-payment');
+        expect(within(payment).getByText('Payment held')).toBeTruthy();
+        expect(within(payment).queryByText(/HELD|SATISFIED/)).toBeNull();
+        const timeline = screen.getByTestId('order-timeline');
+        expect(within(timeline).getByText('Handed over')).toBeTruthy();
+        expect(within(timeline).getByText('Completed')).toBeTruthy();
+        expect(within(timeline).getAllByText('Not yet')).toHaveLength(1);
+        expect(screen.getByTestId('order-release').textContent).toMatch(/released to the store/);
+      });
+
+      it('shows a cedi order in cedis, paid in cash with no escrow', async () => {
+        mountPage(OrderDetail, DETAIL('o28'));
+        expect((await screen.findByTestId('order-total', {}, { timeout: 4000 })).textContent).toBe('GH₵ 120.00');
+        expect(within(screen.getByTestId('order-payment')).getByText(/Paid in cash/)).toBeTruthy();
+      });
+
+      it('tells a missing order apart from a failed load', async () => {
+        const missing = mountPage(OrderDetail, DETAIL('zzz'));
+        expect(await screen.findByText('Order not found', {}, { timeout: 4000 })).toBeTruthy();
+        expect(screen.queryByText(/could not be loaded/i)).toBeNull();
+        expect(askedWith('GET', '/api/business/orders/zzz')).toBe(true);
+        missing.unmount();
+
+        mountPage(OrderDetail, { ...DETAIL('o3'), fail: 'order-detail' });
+        const failed = await screen.findByTestId('order-failed', {}, { timeout: 4000 });
+        expect(failed.textContent).toMatch(/This order could not be loaded just now/);
+        expect(screen.queryByText('Order not found')).toBeNull();
+      });
+
+      it('marks a paid order delivered with PATCH .../delivered and its notes', async () => {
+        mountPage(OrderDetail, DETAIL('o7'));
+        await screen.findByTestId('order-summary', {}, { timeout: 4000 });
+        const sent = recordBodies();
+        fireEvent.click(screen.getByText('Edit'));
+        fireEvent.change(screen.getByPlaceholderText('Enter courier, tracking link, dispatch timestamps, etc.'), { target: { value: 'Rider Kojo, 14:05' } });
+        fireEvent.click(screen.getByText('Save & Mark Delivered'));
+        await waitFor(() => expect(askedWith('PATCH', '/api/business/orders/o7/delivered')).toBe(true));
+        expect(sent.find((s) => s.method === 'PATCH').body).toEqual({ deliveryNotes: 'Rider Kojo, 14:05' });
+        await waitFor(() => expect(within(screen.getByTestId('order-summary')).getByText('Delivered')).toBeTruthy());
+        expect(screen.queryByText('Mark as delivered')).toBeNull();
+      });
+
+      it('a refund raises a dispute with the reason, and says so', async () => {
+        mountPage(OrderDetail, DETAIL('o12'));
+        await screen.findByTestId('order-payment', {}, { timeout: 4000 });
+        const sent = recordBodies();
+        fireEvent.click(screen.getByRole('button', { name: /^Refund$/ }));
+        const confirm = await screen.findByRole('button', { name: /Raise the dispute/ });
+        expect(confirm.disabled).toBe(true);
+        fireEvent.change(screen.getByLabelText('Why are you refunding it?'), { target: { value: 'Out of stock' } });
+        fireEvent.click(confirm);
+        await waitFor(() => expect(askedWith('POST', '/api/business-os/orders/o12/refund')).toBe(true));
+        expect(sent.find((s) => s.method === 'POST').body).toEqual({ reason: 'Out of stock' });
+        await waitFor(() => expect(within(screen.getByTestId('order-payment')).getByText('In dispute')).toBeTruthy());
+      });
+    });
+
+    // ── (e) admin view ───────────────────────────────────────────────────────
+    describe('admin view', () => {
+      it('shows the refusals and never asks for the order feed', async () => {
+        const list = mountPage(Orders, { route: '/orders', as: 'admin' });
+        expect((await screen.findByTestId('orders-owner-only-kpis')).textContent).toMatch(/owner-only/);
+        await new Promise((r) => setTimeout(r, 50));
+        expect(asked('/api/business/orders')).toBe(false);
+        expect(screen.queryByText(/No orders/)).toBeNull();
+        list.unmount();
+
+        mountPage(OrderDetail, { ...DETAIL('o3'), as: 'admin' });
+        expect((await screen.findByTestId('order-detail-owner-only')).textContent).toMatch(/owner-only/);
+        await new Promise((r) => setTimeout(r, 50));
+        expect(asked('/api/business/orders')).toBe(false);
+      });
+    });
+  });
+}

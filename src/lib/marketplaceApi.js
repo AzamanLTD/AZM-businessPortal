@@ -41,11 +41,16 @@ export const reservations = {
   get: (id) => request(`/api/reservations/${id}`),
   confirm: (id) => request(`/api/reservations/${id}/confirm`, { method: 'PATCH' }),
   cancel: (id, reason) => request(`/api/reservations/${id}/cancel`, { method: 'PATCH', body: JSON.stringify({ reason }) }),
+  // The BUSINESS's cancel. `cancel` above is the guest's own endpoint (it finds
+  // the reservation by the caller's customerId), so for a business it is a 404.
+  // A booking paid in the app is refunded in the same step; needs reservations.manage or hotel.front_desk.manage.
+  decline: (id, reason) => request(`/api/reservations/${id}/decline`, { method: 'PATCH', body: JSON.stringify({ reason }) }),
   markNoShow: (id) => request(`/api/reservations/${id}/no-show`, { method: 'PATCH' }),
   checkIn: (id) => request(`/api/reservations/${id}/checkin`, { method: 'PATCH' }),
   checkOut: (id) => request(`/api/reservations/${id}/checkout`, { method: 'PATCH' }),
-  // The server finds the business by who owns it: it answers the owner, and
-  // sends all zeros to staff. Ask only for the owner.
+  // Bare counts of the business's reservations. The owner and staff holding a
+  // reservations right (reservations.view, reservations.manage,
+  // hotel.front_desk.manage, hotel.guests.view) are answered; anyone else is a 403.
   stats: counted('/api/business/reservations/stats', readReservationStats),
 };
 
@@ -69,8 +74,24 @@ export const reviews = {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business/reviews${qs ? `?${qs}` : ''}`);
   },
-  // Owner only, as reservations.stats above.
+  // Staff with a review right are answered too (the server finds the business by employment).
   stats: counted('/api/business/reviews/stats', readReviewStats),
+  // The business's own list, newest first, 50 a page (100 at most):
+  // GET /api/business-os/marketing/reviews?rating=1..5&source=order|invoice|reservation|transit&limit=&cursor=
+  // answers { success, reviews, hasMore, nextCursor }. Read: marketing.view, reviews.view or reviews.respond.
+  feed: ({ rating, source, cursor, limit } = {}) => {
+    const qs = new URLSearchParams({
+      ...(rating && rating !== 'all' ? { rating: String(rating) } : {}),
+      ...(source && source !== 'all' ? { source } : {}),
+      ...(limit ? { limit: String(limit) } : {}),
+      ...(cursor ? { cursor } : {}),
+    }).toString();
+    return request(`/api/business-os/marketing/reviews${qs ? `?${qs}` : ''}`);
+  },
+  // Answers { data: review } (no `success` key); errors are { message }. Needs marketing.publish or reviews.respond.
+  respond: (reviewId, response) => request(`/api/business-os/marketing/reviews/${reviewId}/respond`, { method: 'POST', body: JSON.stringify({ response }) }),
+  // Writes an audit entry for Azaman's admins and nothing else; answers { ok, message }. Needs marketing.publish or reviews.respond.
+  flag: (reviewId, reason) => request(`/api/business-os/marketing/reviews/${reviewId}/flag`, { method: 'POST', body: JSON.stringify({ reason }) }),
   promoteToStory: (reviewId) => request(`/api/marketplace/reviews/${reviewId}/share-story`, { method: 'POST' }),
   stories: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
@@ -227,6 +248,8 @@ export const employeeApi = {
   requestTimeOff: (data) => request('/api/business-os/time-off', { method: 'POST', body: JSON.stringify(data) }),
   timeOff: () => request('/api/business-os/employees/my-time-off'),
   myTimeOff: () => request('/api/business-os/time-off/my-requests'),
+  // The worker's own request: the server finds the employee from who is asking.
+  requestOwnTimeOff: (data) => request('/api/business-os/employees/time-off', { method: 'POST', body: JSON.stringify(data) }),
 };
 
 export const shiftApi = {
@@ -361,7 +384,11 @@ export const hotelOpsApi = {
   housekeeping: (params = {}) => hotelOpsApi.getHousekeepingTasks(params),  // alias
   assignTask: (id, employeeId) => request(`/api/business-os/hotel/housekeeping/${id}/assign`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
   updateChecklist: (id, checklist) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ checklist }) }),
-  completeTask: (id) => request(`/api/business-os/hotel/housekeeping/${id}/complete`, { method: 'POST' }),
+  // The route reads { itemIndex, done } and nothing else (businessOSRoutes.js PATCH /hotel/housekeeping/:id/checklist);
+  // ticking the last item completes the task on the server.
+  setChecklistItem: (id, itemIndex, done) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ itemIndex, done }) }),
+  // data is { photoProofUrl?, notes? }
+  completeTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/complete`, { method: 'POST', ...(data ? { body: JSON.stringify(data) } : {}) }),
   inspectTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/inspect`, { method: 'POST', body: JSON.stringify(data) }),
   updateHousekeepingStatus: (id, status) => {
     // Map simple status to appropriate backend action
@@ -393,6 +420,8 @@ export const hotelOpsApi = {
   moveRoom: (reservationId, data) => request(`/api/business-os/hotel/front-desk/${reservationId}/move-room`, { method: 'POST', body: JSON.stringify(data) }),
   // Housekeeping create
   createTask: (data) => request('/api/business-os/hotel/housekeeping', { method: 'POST', body: JSON.stringify(data) }),
+  // { success, templates: { TASK_TYPE: [string] } }
+  getHousekeepingTemplates: () => request('/api/business-os/hotel/housekeeping/templates'),
 };
 
 export const restaurantOpsApi = {
@@ -473,11 +502,15 @@ export const transitOpsApi = {
   updateMaintenance: (id, data) => request(`/api/business-os/transit/fleet/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
   // Drivers
-  drivers: () => request('/api/business-os/transit/drivers'),
+  // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the
+  // server sends only the assignments dated between them; without them it sends every one ever made.
+  drivers: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/business-os/transit/drivers${qs ? `?${qs}` : ''}`);
+  },
   assignDriver: (data) => request('/api/business-os/transit/drivers/assign', { method: 'POST', body: JSON.stringify(data) }),
   updateDriverStatus: (id, status) => request(`/api/business-os/transit/drivers/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   driverSchedule: () => request('/api/business-os/transit/drivers/my-schedule'),
-  driverCalendar: (month) => request(`/api/business-os/transit/drivers?month=${month}`),
 
   // Cargo & IROPS
   cargo: (params = {}) => cargoApi.list(params),
@@ -647,6 +680,8 @@ export const marketingApi = {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business-os/marketing/followers${qs ? `?${qs}` : ''}`);
   },
+  // Past broadcasts (marketing.view or followers.broadcast): { success, broadcasts: [{ id, title, message, recipientCount, sentAt }] }.
+  broadcastHistory: () => request('/api/business-os/marketing/broadcast/history'),
 };
 
 

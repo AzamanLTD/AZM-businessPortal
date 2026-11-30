@@ -9,12 +9,12 @@ vi.mock('react-router-dom', () => ({
   Link: ({ children, to }) => <a href={to}>{children}</a>,
 }));
 
+// GET /api/business/orders/:id answers { success, order }: the order is nested.
 vi.mock('@/lib/api', () => ({
   orders: {
-    get: vi.fn(async () => apiState.order),
+    get: vi.fn(async () => ({ success: true, order: apiState.order })),
     markDelivered: vi.fn((...args) => apiState.markDelivered(...args)),
   },
-  escrow: { getForTicket: vi.fn().mockResolvedValue(null) },
 }));
 
 vi.mock('@/lib/marketplaceApi', () => ({
@@ -23,13 +23,23 @@ vi.mock('@/lib/marketplaceApi', () => ({
 
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn() } }));
 
+// The owner: every right, resolved (the page waits while rights are unresolved).
+vi.mock('@/hooks/usePermission', () => ({
+  usePermission: () => ({ hasPermission: () => true, status: 'resolved', isOwner: true }),
+}));
+
 // Minimal honest instrument mocks: passthrough buttons/textarea with testids
 // so the contract under test (affordances + double-submit guards) is asserted.
 vi.mock('@/components/instrument', async () => {
   const React = await import('react');
+  const pass = (tag) => ({ children }) => React.createElement(tag, null, children);
   return {
-    Card: ({ children }) => React.createElement('div', null, children),
-    Tag: ({ children }) => React.createElement('span', null, children),
+    PageHead: ({ title, lede, actions }) => React.createElement('header', null,
+      React.createElement('h1', null, title), lede ? React.createElement('p', null, lede) : null, actions),
+    Card: pass('div'),
+    CardHead: pass('div'),
+    CardBody: pass('div'),
+    Tag: pass('span'),
     Button: ({ children, onClick, disabled }) =>
       React.createElement('button', { onClick, disabled: !!disabled, 'data-testid': 'btn' }, children),
     Skel: () => React.createElement('div'),
@@ -38,8 +48,9 @@ vi.mock('@/components/instrument', async () => {
         value, onChange, disabled: !!disabled, placeholder,
         'data-testid': 'notes-textarea',
       }),
-    Dialog: ({ children }) => React.createElement('div', null, children),
-    Empty: () => React.createElement('div'),
+    Dialog: ({ open, children }) => (open ? React.createElement('div', null, children) : null),
+    Empty: ({ title }) => React.createElement('div', null, title),
+    Failed: ({ title }) => React.createElement('div', null, title),
   };
 });
 
@@ -48,18 +59,26 @@ import { createElement } from 'react';
 import OrderDetail from '@/pages/OrderDetail';
 import { AuthContext } from '@/lib/AuthContext';
 
+// The row as services/businessOrderService.js ORDER_INCLUDE sends it.
 const baseOrder = {
   id: 'ord_test',
   orderRef: 'ORD-1',
   title: 'Test order',
-  amount: 12.5,
+  amountUsdc: 12.5,
+  currency: 'USDC',
+  amountGhs: null,
   status: 'PAID',
-  created_date: '2026-10-01T00:00:00.000Z',
-  updated_date: '2026-10-01T00:00:00.000Z',
+  createdAt: '2026-10-01T00:00:00.000Z',
+  updatedAt: '2026-10-01T00:00:00.000Z',
+  deliveredAt: null,
+  completedAt: null,
+  cancelledAt: null,
+  paymentMethod: 'AZAMAN_BALANCE',
   deliveryNotes: 'original note',
-  customer: { name: 'Ama', azamanId: 'AZM-1' },
-  product: { title: 'Product X' },
-  escrowStatus: 'PAID',
+  customer: { id: 301, username: 'ama.owusu', profilePictureUrl: null, azamanId: 'AZM-1' },
+  product: { id: 'p1', name: 'Product X', slug: 'product-x', imageUrls: [] },
+  escrow: { id: 'esc-1', status: 'FUNDED', amountUsdc: 12.5, feeUsdc: 0.0625, fundedAt: '2026-10-01T00:10:00.000Z', settledAt: null, payerSatisfied: false, payeeSatisfied: false },
+  ticket: null,
 };
 
 function renderPage() {

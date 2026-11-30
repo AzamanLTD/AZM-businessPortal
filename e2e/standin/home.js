@@ -7,6 +7,8 @@
 // beside it. When a route changes, change it here. Test infrastructure only.
 // =============================================================================
 
+import { buildOrderRows, listOrders, orderStats } from './orderRows.js';
+
 export function homeStandIn(q) {
   const as = q.get('as') || 'owner';
   const type = q.get('type') || 'RESTAURANT';
@@ -32,27 +34,41 @@ export function homeStandIn(q) {
   const today = new Date();
   const day = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return d.toISOString(); };
   const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
-  const orders = empty ? [] : Array.from({ length: 24 }, (_, i) => ({
-    id: `o${i}`, status: ['COMPLETED', 'COMPLETED', 'PAID', 'DELIVERED', 'AWAITING_PAYMENT'][i % 5],
-    amountUsdc: 18 + (i * 7) % 60, createdAt: day(i % 14), items: Array.from({ length: 1 + (i % 3) }),
-  }));
+  // The business's orders, built once, as the server sends them (see orderRows.js). commerce.js
+  // answers the detail and the changes from these same rows (`who.orders`).
+  const orders = buildOrderRows({ empty, bizId: bizProfile.id, bizName: bizProfile.businessName });
 
   const ok = (body) => ({ status: 200, body });
+  const need = (key) => ({ status: 403, body: { success: false, message: `You do not have permission to perform this action. Required: ${key}`, requiredPermission: key } });
+  const minutesAgoIso = (m) => new Date(Date.now() - m * 60_000).toISOString();
+  const ki = (order, n, name, quantity, station, status, modifiers = [], productId = null) => ({ id: `ki-${order}-${n}`, kitchenOrderId: order, productId, name, quantity, modifiers, station, status, bumpedAt: null, createdAt: minutesAgoIso(1) });
+  const cooking = () => [
+    { id: 'k1', businessProfileId: 'biz-1', locationId: 'loc-1', businessOrderId: null, ticketNumber: 7, tableNumber: 'Table 6', serverName: 'Akosua Asante', status: 'NEW', sentAt: minutesAgoIso(24), startedAt: null, readyAt: null, servedAt: null, station: 'HOT', prepTimeMinutes: 15, allergyAlerts: ['PEANUT'], specialInstructions: 'Starters first, then mains together', isRush: false, employeeId: null, createdAt: minutesAgoIso(24), updatedAt: minutesAgoIso(24), businessOrder: null,
+      items: [ki('k1', 1, 'Jollof rice with grilled chicken', 2, 'GRILL', 'NEW', ['NO PEPPER'], 'p1'), ki('k1', 2, 'Kelewele', 1, 'FRY', 'NEW', ['EXTRA GINGER'], 'p4'), ki('k1', 3, 'Sobolo', 2, 'BAR', 'NEW', [], 'p7')] },
+    { id: 'k2', businessProfileId: 'biz-1', locationId: 'loc-1', businessOrderId: null, ticketNumber: 8, tableNumber: 'Table 4', serverName: 'Kwame Nkansah', status: 'PREPARING', sentAt: minutesAgoIso(6), startedAt: minutesAgoIso(4), readyAt: null, servedAt: null, station: 'HOT', prepTimeMinutes: 12, allergyAlerts: [], specialInstructions: null, isRush: true, employeeId: 'emp-2', createdAt: minutesAgoIso(6), updatedAt: minutesAgoIso(4), businessOrder: null,
+      items: [ki('k2', 1, 'Banku and tilapia', 1, 'GRILL', 'PREPARING', ['WELL DONE', 'EXTRA SHITO'], 'p3'), ki('k2', 2, 'Fresh pineapple juice', 2, 'BAR', 'READY', [], 'p8')] },
+    { id: 'k3', businessProfileId: 'biz-1', locationId: 'loc-1', businessOrderId: null, ticketNumber: 9, tableNumber: null, serverName: null, status: 'NEW', sentAt: minutesAgoIso(2), startedAt: null, readyAt: null, servedAt: null, station: 'HOT', prepTimeMinutes: null, allergyAlerts: [], specialInstructions: null, isRush: false, employeeId: null, createdAt: minutesAgoIso(2), updatedAt: minutesAgoIso(2), businessOrder: null,
+      items: [ki('k3', 1, 'Waakye special with fried egg, shito, gari, spaghetti, extra wele and a side of salad for the whole table', 1, null, 'NEW', [], 'p2')] },
+  ];
   const refused = (message = 'You do not have permission for this.') => ({ status: 403, body: { success: false, message } });
   const broken = () => ({ status: 500, body: { success: false, message: 'Internal error' } });
 
   // [pattern, feed name for ?fail=, answer]. First match wins.
   const routes = [
-    // routes/businessOSFinanceRoutes.js — requirePermission('finance.view')
+    // routes/businessOSFinanceRoutes.js:81-84 — requirePermission('finance.view'); { data: mapDashboard(stats) }.
+    // Money is USDC numbers (Decimal.toJSON is Number) over the last 30 days against the 30 before; the
+    // server ignores ?days. A refusal names the key (middleware/requirePermission.js:267).
     [/\/api\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view')
       ? ok({ data: empty
-        ? { revenue: 0, revenuePrevious: 0, expenses: 0 }
-        : { revenue: 12450.5, revenuePrevious: 9960, revenueDelta: 25, expenses: 4100, expensesPrevious: 3900, netProfit: 8350.5 } })
-      : refused())],
-    // routes/businessOSFinanceRoutes.js — finance.view; totalHeld is a Decimal, so a string
+        ? { revenue: 0, revenuePrevious: 0, revenueDelta: 0, expenses: 0, expensesPrevious: 0, expenseDelta: 0, netProfit: 0, previousNetProfit: 0, profit: { current: 0, previous: 0 }, totalEntries: 0 }
+        : { revenue: 5681.26, revenuePrevious: 5680.25, revenueDelta: 0.02, expenses: 3271.16, expensesPrevious: 3100.4, expenseDelta: 5.5, netProfit: 2410.1, previousNetProfit: 2579.85, profit: { current: 2410.1, previous: 2579.85 }, totalEntries: 184 } })
+      : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: finance.view', requiredPermission: 'finance.view' } })],
+    // routes/businessOSRoutes.js:3828-3842 — finance.view. SERVER FAULT: it reads prisma.escrow, a model the schema does
+    // not have (and statuses HELD/HOLDING/PENDING_RELEASE it does not have), so it throws before any query and
+    // wrap() answers 400 for everyone who passes the permission.
     [/\/api\/business-os\/finance\/escrow-held/, 'money', () => (holds('finance.view')
-      ? ok({ data: empty ? { totalHeld: '0', escrowCount: 0, escrows: [] } : { totalHeld: '318.75', escrowCount: 4, escrows: [] } })
-      : refused())],
+      ? { status: 400, body: { success: false, message: "Cannot read properties of undefined (reading 'findMany')" } }
+      : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: finance.view', requiredPermission: 'finance.view' } })],
     // routes/businessOSRoutes.js — requirePermission('analytics.view'). The links
     // are the server's own, several of which are not pages of this portal.
     [/\/api\/business-os\/dashboard\/at-risk/, 'alerts', () => (holds('analytics.view')
@@ -62,12 +78,15 @@ export function homeStandIn(q) {
         { type: 'LOW_STOCK', severity: 'warning', title: 'Low stock: Plantain', subtitle: '4 kg left (min: 10)', link: '/restaurant/inventory' },
       ] })
       : refused())],
-    // routes/businessOSRoutes.js — analytics.view; monthlyPayroll is toFixed(2), a string
+    // routes/businessOSRoutes.js:3057-3094 — analytics.view; monthlyPayroll is toFixed(2), a string.
+    // SERVER FAULT: totalEmployees queries BusinessEmployee.isActive and monthlyPayroll queries
+    // PayrollRecord.netAmountUsdc with status PAID, none of which are in the schema; each failure is swallowed by
+    // .catch(() => 0 / []), so both are 0 and '0.00' for EVERY business. activeShifts and pendingTimeOff are real.
     [/\/api\/business-os\/dashboard\/employee-stats/, 'team', () => (holds('analytics.view')
       ? ok({ success: true, stats: empty
         ? { totalEmployees: 0, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' }
-        : { totalEmployees: 9, activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '2150.00' } })
-      : refused())],
+        : { totalEmployees: 0, activeShifts: 4, pendingTimeOff: 5, monthlyPayroll: '0.00' } })
+      : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: analytics.view', requiredPermission: 'analytics.view' } })],
     // routes/businessOSRoutes.js — the caller's own employment and effective rights
     [/\/api\/business-os\/employees\/me/, null, () => ok(isOwner || isAdmin
       ? { success: true, employee: null }
@@ -78,15 +97,15 @@ export function homeStandIn(q) {
         ? { draft: 0, sent: 0, paid: 0, voided: 0, totalRevenueUsdc: '0' }
         : { draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: '1840' } })
       : refused())],
-    // controllers/businessOrderController.js — orders.view or orders.manage, else 403
-    [/\/api\/business\/orders\/stats/, 'orders', () => (holds('orders.view', 'orders.manage')
-      ? ok({ success: true, stats: empty
-        ? { totalOrders: 0, completedOrders: 0, pendingOrders: 0, disputedOrders: 0, cancelledOrders: 0, totalRevenue: 0, headline: null }
-        : { totalOrders: 412, completedOrders: 371, pendingOrders: 6, disputedOrders: 1, cancelledOrders: 34, totalRevenue: 38210, headline: { currency: 'USDC', amount: 38210 } } })
+    // controllers/businessOrderController.js getBusinessStats — the owner, or staff holding orders.view or orders.manage, else 403
+    // (an admin is not an actor there, so is refused too); { success, stats } counted from the rows (orderRows.js orderStats)
+    [/\/api\/business\/orders\/stats/, 'orders', () => (!isAdmin && holds('orders.view', 'orders.manage')
+      ? ok({ success: true, stats: orderStats(orders, { empty }) })
       : refused("You do not have permission for this business's orders."))],
-    // controllers/businessOrderController.js — same rule; honours ?limit=
-    [/\/api\/business\/orders(\?|$)/, 'orders', (url) => (holds('orders.view', 'orders.manage')
-      ? ok({ success: true, orders: orders.slice(0, Number(new URL(url, location.href).searchParams.get('limit')) || orders.length) })
+    // controllers/businessOrderController.js listBusinessOrders — same rule; honours ?status, ?customerId, ?productId,
+    // ?dateFrom, ?dateTo, ?limit (default 20, at most 50) and ?cursor; { success, orders, hasMore, nextCursor, total }
+    [/\/api\/business\/orders(\?|$)/, 'orders', (url) => (!isAdmin && holds('orders.view', 'orders.manage')
+      ? listOrders(orders, new URL(url, 'http://stand-in.invalid').searchParams)
       : refused("You do not have permission for this business's orders."))],
     // routes/businessRoutes.js — these three find the business by who OWNS it,
     // so anyone else is answered with zeros (not refused). Bare, no `stats`.
@@ -109,14 +128,12 @@ export function homeStandIn(q) {
       ] })
       : { status: 404, body: { success: false, message: 'Business profile not found.' } })],
     // ── "today" feeds ──
-    // routes/businessOSRoutes.js — restaurant.kitchen.view or .manage; no status = the tickets being cooked
-    [/\/api\/business-os\/restaurant\/kds(\?(?![^#]*status=)[^#]*)?$/, 'kitchen', () => (holds('restaurant.kitchen.view')
-      ? ok({ success: true, board: { allOrders: empty ? [] : [
-        { id: 'k1', ticketNumber: 7, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 24 * 60_000).toISOString(), items: [{ id: 'a', station: 'GRILL', status: 'NEW' }] },
-        { id: 'k2', ticketNumber: 8, status: 'PREPARING', station: 'HOT', sentAt: new Date(Date.now() - 6 * 60_000).toISOString(), items: [{ id: 'b', station: 'BAR', status: 'NEW' }] },
-        { id: 'k3', ticketNumber: 9, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 2 * 60_000).toISOString(), items: [{ id: 'c', station: 'HOT', status: 'NEW' }] },
-      ], byStation: {}, totalActive: empty ? 0 : 3, rushCount: 0 } })
-      : refused())],
+    // routes/businessOSRoutes.js GET /restaurant/kds — requirePermission('restaurant.kitchen.view') (the manage right alone is refused);
+    // no status = the tickets being cooked (NEW and PREPARING). A ticket and its items are the KitchenOrder and KitchenOrderItem rows; the
+    // ids, ticket numbers and items match e2e/standin/restaurant.js, which answers the other statuses and the changes.
+    [/\/api\/business-os\/restaurant\/kds(\?(?![^#]*status=)[^#]*)?$/, 'kitchen', () => (holds('restaurant.kitchen.view')
+      ? ok({ success: true, board: { allOrders: empty ? [] : cooking(), byStation: {}, totalActive: empty ? 0 : 3, rushCount: empty ? 0 : 1 } })
+      : need('restaurant.kitchen.view'))],
     // routes/dineInRoutes.js — restaurant.dinein.manage; OPEN and FINALIZED tabs
     [/\/api\/dine-in\/tabs$/, 'tabs', () => (holds('restaurant.dinein.manage')
       ? ok({ success: true, tabs: empty ? [] : [
@@ -126,10 +143,11 @@ export function homeStandIn(q) {
         { id: 'tab4', status: 'FINALIZED', billRequestedAt: null, items: [] },
       ] })
       : refused())],
-    // routes/businessOSRoutes.js — restaurant.menu.view or .manage
-    [/\/api\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view', 'restaurant.menu.manage')
-      ? ok({ success: true, items: empty ? [] : [{ id: 'p6', name: 'Goat light soup' }, { id: 'p9', name: 'Tilapia' }] })
-      : refused())],
+    // routes/businessOSRoutes.js GET /restaurant/86ed-items — requirePermission('restaurant.menu.view') and nothing else;
+    // BusinessProduct rows with isAvailable false
+    [/\/api\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view')
+      ? ok({ success: true, items: empty ? [] : [{ id: 'p6', name: 'Goat light soup', isAvailable: false }, { id: 'p9', name: 'Bottled water', isAvailable: false }] })
+      : need('restaurant.menu.view'))],
     // routes/businessOSRoutes.js — hotel.front_desk.manage or hotel.guests.view; the service needs ?date=
     [/\/api\/business-os\/hotel\/front-desk/, 'frontdesk', (url) => {
       if (!holds('hotel.front_desk.manage', 'hotel.guests.view')) return refused();
@@ -155,7 +173,7 @@ export function homeStandIn(q) {
   return {
     user, bizProfile, isOwner, isAdmin, rights, failing,
     // What the other stand-ins need to answer as the same business, to the same person.
-    who: { isOwner, isAdmin, holds, empty, type, bizProfile, user, OWNER_ID },
+    who: { isOwner, isAdmin, holds, empty, type, bizProfile, user, OWNER_ID, orders },
     routes: routes.map(([pattern, feed, answer]) => ({ verb: 'GET', pattern, feed, full: true, answer: (match, body, url) => answer(url) })),
   };
 }
