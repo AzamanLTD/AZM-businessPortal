@@ -88,22 +88,23 @@ describe('a folded page', () => {
   });
 
   it('stops asking the server, and catches up when it is opened', async () => {
+    // Waited for by what happens, not by the clock: a busy machine slows the
+    // page's polling, it does not change what the page does.
+    const count = (p) => asked.mock.calls.filter(([q]) => q === p).length;
     mount({ start: '/orders' });
-    await pause(120);
-    const whileOpen = asked.mock.calls.filter(([p]) => p === '/orders').length;
-    expect(whileOpen).toBeGreaterThan(2);
+    await waitFor(() => expect(count('/orders')).toBeGreaterThan(2), { timeout: 4000 });
 
     act(() => go('/messages'));
-    await pause(60); // let anything already in flight land
-    const whenFolded = asked.mock.calls.filter(([p]) => p === '/orders').length;
-    await pause(160);
-    expect(asked.mock.calls.filter(([p]) => p === '/orders').length).toBe(whenFolded);
-    // The page in use carries on.
-    expect(asked.mock.calls.filter(([p]) => p === '/messages').length).toBeGreaterThan(2);
+    await pause(80); // let anything already in flight land
+    const whenFolded = count('/orders');
+    // The page in use carries on polling meanwhile...
+    const messagesBefore = count('/messages');
+    await waitFor(() => expect(count('/messages')).toBeGreaterThan(messagesBefore + 2), { timeout: 4000 });
+    // ...and the folded one asked for nothing in all that time.
+    expect(count('/orders')).toBe(whenFolded);
 
     fireEvent.click(screen.getByTestId('spine-/orders'));
-    await pause(80);
-    expect(asked.mock.calls.filter(([p]) => p === '/orders').length).toBeGreaterThan(whenFolded);
+    await waitFor(() => expect(count('/orders')).toBeGreaterThan(whenFolded), { timeout: 4000 });
   });
 
   it('may move within itself, and never takes the screen', async () => {
