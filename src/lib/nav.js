@@ -22,21 +22,21 @@ export const DOMAINS = [
       { label:'Overview', items:[
         { to:'/',              label:'Command Center', icon:LayoutDashboard },
         { to:'/notifications', label:'Notifications',  icon:Bell, count:'notifications' },
-        { to:'/messages',      label:'Messages',       icon:MessageSquare, count:'unreadMessages', perm:'customers.messages' },
+        { to:'/messages',      label:'Messages',       icon:MessageSquare, perm:'customers.messages' },
       ]},
       { label:'Front line', vertical:['HOTEL'], items:[
-        { to:'/hotel-front-desk',   label:'Front Desk',    icon:ConciergeBell, count:'arrivalsToday', perm:['hotel.front_desk.manage', 'hotel.guests.view'] },
+        { to:'/hotel-front-desk',   label:'Front Desk',    icon:ConciergeBell, perm:['hotel.front_desk.manage', 'hotel.guests.view'] },
         { to:'/checkin',            label:'Check-in',      icon:ClipboardList, perm:'reservations.manage' },
-        { to:'/hotel-housekeeping', label:'Housekeeping',  icon:Sparkles, count:'roomsDirty', perm:'hotel.housekeeping.manage' },
+        { to:'/hotel-housekeeping', label:'Housekeeping',  icon:Sparkles, perm:'hotel.housekeeping.manage' },
       ]},
       { label:'Front line', vertical:['RESTAURANT'], items:[
-        { to:'/restaurant-kitchen', label:'Kitchen Display', icon:ChefHat, count:'ticketsOpen', perm:'restaurant.kitchen.view' },
+        { to:'/restaurant-kitchen', label:'Kitchen Display', icon:ChefHat, perm:'restaurant.kitchen.view' },
         { to:'/restaurant-tables',  label:'Floor Plan',      icon:ClipboardList, perm:'restaurant.tables.manage' },
         { to:'/pos',                label:'Point of Sale',   icon:Store, perm:'orders.manage' },
       ]},
       { label:'Front line', vertical:['TRANSIT'], items:[
         { to:'/transit-fleet',   label:'Fleet',     icon:Bus, perm:'transit.fleet.view' },
-        { to:'/transit',         label:'Trips',     icon:Route, count:'tripsToday', perm:'transit.trips.view' },
+        { to:'/transit',         label:'Trips',     icon:Route, perm:'transit.trips.view' },
         { to:'/transit-drivers', label:'Drivers',   icon:UserCog, perm:'transit.drivers.manage' },
         { to:'/transit-cargo',   label:'Cargo',     icon:Package, perm:'transit.cargo.view' },
       ]},
@@ -46,8 +46,8 @@ export const DOMAINS = [
     id:'bookings', label:'Bookings', icon:CalendarCheck, verticals:null,
     groups:[
       { label:'Demand', items:[
-        { to:'/reservations', label:'Reservations', icon:CalendarCheck, count:'reservationsPending', perm:'reservations.view' },
-        { to:'/orders',       label:'Orders',       icon:Receipt, count:'ordersOpen', ownerOnly:true },
+        { to:'/reservations', label:'Reservations', icon:CalendarCheck, perm:'reservations.view' },
+        { to:'/orders',       label:'Orders',       icon:Receipt, ownerOnly:true },
         { to:'/invoices',     label:'Invoices',     icon:Receipt, ownerOnly:true },
       ]},
       { label:'Inventory', items:[
@@ -71,8 +71,8 @@ export const DOMAINS = [
         { to:'/finance/expenses',  label:'Expenses',  icon:Receipt, perm:'finance.view' },
       ]},
       { label:'Settlement', items:[
-        { to:'/finance/payouts',   label:'Payouts',   icon:Banknote, count:'payoutsPending', perm:'finance.view' },
-        { to:'/finance/disputes',  label:'Disputes',  icon:Receipt, count:'disputes', perm:'finance.view' },
+        { to:'/finance/payouts',   label:'Payouts',   icon:Banknote, perm:'finance.view' },
+        { to:'/finance/disputes',  label:'Disputes',  icon:Receipt, perm:'finance.view' },
       ]},
     ],
   },
@@ -83,7 +83,7 @@ export const DOMAINS = [
         { to:'/employees',  label:'Employees',  icon:Users, perm:'employees.view' },
         { to:'/scheduling', label:'Scheduling', icon:CalendarClock, perm:'shifts.view' },
         { to:'/payroll',    label:'Payroll',    icon:Banknote, perm:'payroll.view' },
-        { to:'/time-off',   label:'Time off',   icon:Plane, count:'timeOffPending', perm:'shifts.view' },
+        { to:'/time-off',   label:'Time off',   icon:Plane, perm:'shifts.view' },
       ]},
     ],
   },
@@ -116,7 +116,7 @@ export const DOMAINS = [
         { to:'/settings/stays',     label:'Stays & check-in', icon:BedDouble, vertical:['HOTEL'], perm:'settings.manage' },
         { to:'/settings/messaging', label:'Messaging',  icon:MessageSquare, perm:'settings.manage' },
         { to:'/settings/developer', label:'Developer',  icon:Settings, perm:'settings.manage' },
-        { to:'/kyb',                label:'Verification', icon:ClipboardList, count:'kybAction', ownerOnly:true },
+        { to:'/kyb',                label:'Verification', icon:ClipboardList, ownerOnly:true },
       ]},
     ],
   },

@@ -55,18 +55,12 @@ export function Layout({ renderPage, home = '/', only }) {
     isAdmin,
     isAdminView,
     bizProfile,
+    // The menu shows one count: unread alerts, the only one the server sends
+    // (GET /api/business/notifications/unread-count). The figures for right now
+    // (tickets cooking, arrivals, rooms to clean, trips) are on the pages'
+    // spines, from the pages' own feeds.
     counts: {
-      notifications: notifData?.count ?? notifData?.unreadCount,
-      reservationsPending: notifData?.reservationsPending,
-      ordersOpen: notifData?.ordersOpen,
-      arrivalsToday: notifData?.arrivalsToday,
-      roomsDirty: notifData?.roomsDirty,
-      ticketsOpen: notifData?.ticketsOpen,
-      tripsToday: notifData?.tripsToday,
-      payoutsPending: notifData?.payoutsPending,
-      disputes: notifData?.disputes,
-      timeOffPending: notifData?.timeOffPending,
-      kybAction: notifData?.kybAction,
+      notifications: notifData?.count,
     },
   }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData]);
 
