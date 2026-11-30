@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Stays & check-in (/settings/stays): a hotel's cancellation and no-show terms
@@ -25,7 +26,7 @@ vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn() } }));
 
 const { default: StayTerms, percentToBps, bpsToPercent } = await import('@/pages/settings/StayTerms');
 
-const renderPage = () => render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(StayTerms)));
+const renderPage = () => render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(MemoryRouter, null, createElement(StayTerms))));
 
 beforeEach(() => { state.puts = []; state.canEdit = true; });
 

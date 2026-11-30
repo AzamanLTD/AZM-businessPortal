@@ -17,10 +17,10 @@
 //   - Wrapped Business OS errors are 400 { success: false, message } whatever
 //     went wrong (routes/businessOSRoutes.js wrap()).
 //
-// home.js answers GET .../hotel/front-desk and GET .../hotel/housekeeping first
-// (first match wins), and its answers are thinner than the server's. They are
-// not answered in `routes` here; the server's own answers, built from the same
-// state, are in `shadowed` for whoever removes the two from home.js.
+// home.js answers GET .../hotel/front-desk, GET .../hotel/housekeeping and
+// GET /api/business/checkin/stats first (first match wins), and its answers are
+// thinner or older than the server's. The server's own answers, built from the
+// same state, are in `shadowed`; the harness loads them ahead of home.js.
 // =============================================================================
 
 import { ok, created, invalid, notFound, PEOPLE, PLACES } from './kit.js';
@@ -806,8 +806,8 @@ export function hotelStandIn(q, who) {
     }),
   ];
 
-  // The server's own answers to the two routes home.js answers first. Same state, same
-  // shapes; add these to the harness's route list ahead of home.js's to use them.
+  // The server's own answers to the routes home.js answers first. Same state, same
+  // shapes; the harness loads these ahead of home.js's.
   const shadowed = [
     // routes/businessOSRoutes.js:891 GET /api/business-os/hotel/front-desk?date= — requirePermission(['hotel.front_desk.manage','hotel.guests.view']); { success, overview: { date, arrivals, departures, inHouse, availableRooms, arrivalList, departureList, inHouseList } }; a missing or bad ?date makes Prisma refuse (400 { success, message }, not 500)
     route('GET', new RegExp(`^${OPS}/front-desk$`), 'frontdesk', gate(['hotel.front_desk.manage', 'hotel.guests.view'], (m, b, url) => {
@@ -816,6 +816,15 @@ export function hotelStandIn(q, who) {
     })),
     // routes/businessOSRoutes.js:855 GET /api/business-os/hotel/housekeeping — requirePermission('hotel.housekeeping.manage'); { success, board: { pending, inProgress, completed (20), inspected (20), failed } }, each a task with its room; inProgress and completed also carry the employee with user { username }
     route('GET', new RegExp(`^${OPS}/housekeeping$`), 'housekeeping', gate(['hotel.housekeeping.manage'], () => ok({ success: true, board: board() }))),
+    // routes/businessRoutes.js:217 GET /api/business/checkin/stats — protect, forCheckIns (owner, staff holding a reservations or front-desk right, or a scoped admin; else 403 "You do not have permission to see this business's check-ins."); bare { today, week, month }: stays that are or were checked in since local midnight, 7 and 30 days ago (a row with no checkedInAt counts from its createdAt)
+    route('GET', /^\/api\/business\/checkin\/stats$/, 'checkins', () => {
+      if (!holds(...RESERVATION_READ)) return { status: 403, body: { success: false, message: "You do not have permission to see this business's check-ins." } };
+      const midnightLocal = new Date(); midnightLocal.setHours(0, 0, 0, 0);
+      const arrivedSince = (since) => stays.filter((s) => (s.checkedInAt
+        ? new Date(s.checkedInAt).getTime() >= since
+        : ['CHECKED_IN', 'CHECKED_OUT', 'COMPLETED'].includes(s.status) && new Date(s.createdAt).getTime() >= since)).length;
+      return ok({ today: arrivedSince(midnightLocal.getTime()), week: arrivedSince(Date.now() - 7 * DAY), month: arrivedSince(Date.now() - 30 * DAY) });
+    }),
   ];
 
   return { routes, shadowed };

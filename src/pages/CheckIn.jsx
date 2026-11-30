@@ -1,24 +1,33 @@
 /**
- * CheckIn — Business-facing check-in dashboard.
- * Dual mode: QR token verification + AZM-ID manual search.
- * Shows today's check-in stats and recent activity.
+ * Check-in: a guest's QR code, or their AZM-ID, checks a stay in.
  *
- * Sentry-inspired: widget-based layout, data-dense activity feed,
- * clean modal interactions, tactile buttons.
+ * Built on what the server does today:
+ *   - the QR token is verified by POST /api/marketplace/checkin/verify;
+ *   - an AZM-ID search (GET /api/marketplace/checkin/search) answers
+ *     { customer: { username, azamanId, profilePictureUrl },
+ *       reservations: [{ id, reservationRef, startDatetime, status, paid }],
+ *       idCheckAllowed };
+ *   - a stay that is not paid in the app is checked in by hand (POST
+ *     .../checkin/direct); one that is paid in the app only by the guest's QR or
+ *     an ID check, which holds the payment until the guest confirms;
+ *   - the counts are { today, week, month } and the recent list is a plain
+ *     array of checked-in stays, both for anyone holding a reservations or
+ *     front-desk right (the server answers them by right).
  */
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { checkIn as checkInApi } from '@/lib/marketplaceApi';
-import { useAuth } from '@/lib/AuthContext';
-import { usePermission } from '@/hooks/usePermission';
-import { KpiCard, KpiCardStat, KpiCardRow } from '@/components/StatPanels';
-import { Button, Tag, Input, Dialog, Skel } from '@/components/instrument';
-import { fmt, formatDateTime, relativeTime, cn } from '@/lib/utils';
-import { toast } from '@/lib/toast';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  QrCode, Search, CheckCircle2, Users, Clock,
-  UserCheck, ArrowRight, X, AlertCircle, Zap, IdCard,
+  ArrowRight, CheckCircle2, Clock, IdCard, QrCode, Search, UserCheck, Users, X,
 } from 'lucide-react';
+
+import { checkIn as checkInApi } from '@/lib/marketplaceApi';
+import { usePaneActive } from '@/lib/paneActive';
+import { toast } from '@/lib/toast';
+import { fmt, formatDateTime, relativeTime } from '@/lib/utils';
+import {
+  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel, StatCard, Tabs, Tag,
+} from '@/components/instrument';
+import { RESERVATION_READ, loadFailure, readRecentCheckIns, useRights, usdc } from '@/lib/hotelModel';
 
 // The search answers { customer: { username, azamanId, profilePictureUrl },
 // reservations: [{ id, reservationRef, startDatetime, status, paid }],
@@ -40,8 +49,13 @@ export function searchView(data) {
   };
 }
 
+const SUB = { font: '400 var(--t-sm)/1.45 var(--font)', color: 'var(--text-3)' };
+const BOX = { display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', border: '1px solid var(--line)' };
+
 export default function CheckIn() {
   const qc = useQueryClient();
+  const { allowed, resolving } = useRights();
+  const inUse = usePaneActive();
   const [mode, setMode] = useState('scan'); // 'scan' | 'search'
   const [token, setToken] = useState('');
   const [azamanId, setAzamanId] = useState('');
@@ -52,40 +66,39 @@ export default function CheckIn() {
   const [idCheck, setIdCheck] = useState(null);
   const [idMatched, setIdMatched] = useState(false);
 
-  // The check-in counts answer the owner only: the server finds the business
-  // by who owns it and sends anyone else zeros, which would tell front-desk
-  // staff nobody has checked in. Asked for and shown for the owner; open to
-  // staff once the server answers them by right.
-  const { isAdminView } = useAuth() || {};
-  const { isOwner } = usePermission();
-  const showCounts = isOwner && !isAdminView;
-  const { data: statsData, isError: statsFailed } = useQuery({
+  // Counts and the recent list are the server's to give to anyone holding a
+  // reservations or front-desk right; anyone else is not asked.
+  const canRead = allowed(RESERVATION_READ) && !resolving;
+  const statsQuery = useQuery({
     queryKey: ['checkin-stats'],
-    queryFn: () => checkInApi.todayStats(),
-    refetchInterval: 30_000,
-    enabled: showCounts,
+    queryFn: async () => (await checkInApi.todayStats()).stats,
+    enabled: canRead,
+    refetchInterval: inUse ? 30_000 : false,
   });
-  const stats = statsData?.stats || {};
-
-  const { data: recentData, isLoading: recentLoading } = useQuery({
+  const recentQuery = useQuery({
     queryKey: ['checkin-recent'],
-    queryFn: () => checkInApi.recentCheckIns({ limit: 10 }),
-    refetchInterval: 30_000,
+    queryFn: async () => readRecentCheckIns(await checkInApi.recentCheckIns({ limit: 10 })),
+    enabled: canRead,
+    refetchInterval: inUse ? 30_000 : false,
   });
-  const recent = recentData?.checkIns || [];
+  const stats = statsQuery.data || {};
+  const recent = recentQuery.data || [];
+  const refreshCounts = () => {
+    qc.invalidateQueries({ queryKey: ['checkin-stats'] });
+    qc.invalidateQueries({ queryKey: ['checkin-recent'] });
+  };
 
   const verifyMut = useMutation({
     mutationFn: (t) => checkInApi.verifyToken(t),
     onSuccess: (data) => {
       setCheckInResult({
-        name: null,
+        name: data?.reservation?.customer?.username || null,
         azamanId: data?.customerAzamanId,
         ref: data?.reservation?.reservationRef,
         held: false,
       });
       toast.go('Check-in successful!');
-      qc.invalidateQueries({ queryKey: ['checkin-stats'] });
-      qc.invalidateQueries({ queryKey: ['checkin-recent'] });
+      refreshCounts();
       setToken('');
     },
     onError: (e) => toast.stop(e.message),
@@ -109,8 +122,7 @@ export default function CheckIn() {
         held: !!data?.paymentHeld,
       });
       toast.go('Checked in by ID check');
-      qc.invalidateQueries({ queryKey: ['checkin-stats'] });
-      qc.invalidateQueries({ queryKey: ['checkin-recent'] });
+      refreshCounts();
       setIdCheck(null);
       setIdMatched(false);
       setSearchResults(null);
@@ -129,8 +141,7 @@ export default function CheckIn() {
         held: false,
       });
       toast.go('Check-in successful!');
-      qc.invalidateQueries({ queryKey: ['checkin-stats'] });
-      qc.invalidateQueries({ queryKey: ['checkin-recent'] });
+      refreshCounts();
       setSearchResults(null);
       setAzamanId('');
     },
@@ -147,188 +158,132 @@ export default function CheckIn() {
     searchMut.mutate(azamanId.trim());
   };
 
+  const statsFailed = statsQuery.isError;
+  const statsLoading = canRead && statsQuery.isLoading;
+  const recentFailure = recentQuery.isError ? loadFailure(recentQuery.error, { what: 'recent check-ins', right: 'a reservations or front-desk right' }) : null;
+
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto ">
-      {/* Header */}
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text)] flex items-center gap-2">
-          <QrCode className="w-5 h-5 text-[var(--accent-ink)]" />
-          Check-In Dashboard
-        </h1>
-        <p className="text-sm text-[var(--text-3)] mt-1">Verify customer QR codes or search by AZM-ID to check in reservations.</p>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="check-in">
+      <PageHead title="Check-in" lede="Check a guest in by their QR code, or find them by AZM-ID." />
 
-      {/* Guests checked in: the three figures the server has (today, and
-          the last 7 and 30 days). The cards for "pending", "no-shows" and
-          "all time" read fields no answer carries and always showed 0. */}
-      {showCounts && statsFailed && (
-        <div data-testid="checkin-counts-failed" role="status" className="text-xs text-[var(--text-3)]">
-          The check-in counts could not be loaded just now.
-        </div>
-      )}
-      {showCounts && !statsFailed && statsData && (
-        <div data-testid="checkin-counts" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <KpiCard title="Checked In Today" icon={UserCheck} iconColor="var(--accent-ink)">
-            <KpiCardStat value={fmt(stats.todayCount || 0, 0)} label="Guests" color="var(--accent-ink)" />
-          </KpiCard>
-          <KpiCard title="Last 7 Days" icon={Clock} iconColor="var(--info)">
-            <KpiCardStat value={fmt(stats.weekCount || 0, 0)} label="Guests" color="var(--info)" />
-          </KpiCard>
-          <KpiCard title="Last 30 Days" icon={Users} iconColor="var(--info)">
-            <KpiCardStat value={fmt(stats.monthCount || 0, 0)} label="Guests" color="var(--info)" />
-          </KpiCard>
+      {canRead && (
+        <div className="i-stat-row" data-testid="checkin-counts">
+          <StatCard label="Checked in today" icon={UserCheck} value={fmt(stats.todayCount ?? 0, 0)} hint="guests" loading={statsLoading} failed={statsFailed} />
+          <StatCard label="Last 7 days" icon={Clock} value={fmt(stats.weekCount ?? 0, 0)} hint="guests" loading={statsLoading} failed={statsFailed} />
+          <StatCard label="Last 30 days" icon={Users} value={fmt(stats.monthCount ?? 0, 0)} hint="guests" loading={statsLoading} failed={statsFailed} />
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Check-in panel */}
-        <KpiCard title="Check In" icon={Zap} iconColor="var(--accent-ink)" height="300px">
-          <div className="space-y-4">
-            {/* Mode toggle */}
-            <div className="flex gap-2 p-1 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)]">
-              <button
-                onClick={() => setMode('scan')}
-                className={cn(
-                  'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all',
-                  mode === 'scan' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)] hover:text-[var(--text-3)]'
-                )}
-              >
-                <QrCode className="w-3.5 h-3.5" /> QR Token
-              </button>
-              <button
-                onClick={() => setMode('search')}
-                className={cn(
-                  'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all',
-                  mode === 'search' ? 'bg-[var(--surface-sunk)] text-[var(--accent-ink)]' : 'text-[var(--text-3)] hover:text-[var(--text-3)]'
-                )}
-              >
-                <Search className="w-3.5 h-3.5" /> AZM-ID
-              </button>
-            </div>
+      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))', alignItems: 'start' }}>
+        <Card>
+          <CardHead><span className="i-h2">Check a guest in</span></CardHead>
+          <CardBody>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <Tabs value={mode} onValueChange={setMode} label="How to find the guest"
+                options={[{ value: 'scan', label: 'QR Token', icon: QrCode }, { value: 'search', label: 'AZM-ID', icon: Search }]} />
 
-            {/* Scan mode */}
-            {mode === 'scan' && (
-              <div className="space-y-3">
-                <Input
-                  label="QR Token"
-                  placeholder="Paste or scan QR token..."
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleVerify()}
-                />
-                <Button onClick={handleVerify} className="w-full">
-                  <CheckCircle2 className="w-4 h-4" /> Verify & Check In
-                </Button>
-                <p className="text-[11px] text-[var(--text-3)] text-center">
-                  Ask the customer to show their QR code in the app, then enter the token above.
-                </p>
-              </div>
-            )}
-
-            {/* Search mode */}
-            {mode === 'search' && (
-              <div className="space-y-3">
-                <Input
-                  label="Customer AZM-ID"
-                  placeholder="e.g. AZM-1234..."
-                  value={azamanId}
-                  onChange={(e) => setAzamanId(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                />
-                <Button onClick={handleSearch} className="w-full">
-                  <Search className="w-4 h-4" /> Search Customer
-                </Button>
-                <p className="text-[11px] text-[var(--text-3)] text-center">
-                  Search by AZM-ID to find the customer and their active reservations.
-                </p>
-              </div>
-            )}
-          </div>
-        </KpiCard>
-
-        {/* Recent check-ins */}
-        <KpiCard title="Recent Check-Ins" icon={Clock} iconColor="var(--info)" height="300px">
-          {recentLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 4 }).map((_, i) => <Skel key={i} className="h-10" />)}
-            </div>
-          ) : recent.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full min-h-[120px] text-center">
-              <Clock className="w-8 h-8 text-[var(--text-3)] mb-2" />
-              <p className="text-xs text-[var(--text-3)]">No check-ins yet today.</p>
-            </div>
-          ) : (
-            <div className="space-y-0 max-h-[220px] overflow-y-auto">
-              {recent.map((ci) => (
-                <KpiCardRow
-                  key={ci.id}
-                  label={ci.customerName || ci.azamanId}
-                  value={relativeTime(ci.checkedInAt)}
-                  badge={<Tag tone="neutral">{ci.reference}</Tag>}
-                />
-              ))}
-            </div>
-          )}
-        </KpiCard>
-      </div>
-
-      {/* Search results modal */}
-      <Dialog open={view !== null && idCheck === null} onClose={() => setSearchResults(null)} title="Guest found" className="max-w-lg">
-        {view && (
-          <div className="space-y-4">
-            {/* Guest */}
-            <div className="flex items-center gap-3 p-4 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)]">
-              {view.photoUrl ? (
-                <img src={view.photoUrl} alt="" className="w-12 h-12 rounded-full object-cover border border-[var(--line)]" />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-[var(--info)] border border-[var(--info)] flex items-center justify-center">
-                  <span className="text-sm font-bold text-[var(--info)]">
-                    {(view.name || view.azamanId || '?').charAt(0).toUpperCase()}
-                  </span>
+              {mode === 'scan' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <Input
+                    label="QR Token"
+                    placeholder="Paste or scan QR token..."
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleVerify()}
+                  />
+                  <Button variant="primary" icon={CheckCircle2} onClick={handleVerify} busy={verifyMut.isPending} disabled={!token.trim()}>Verify & Check In</Button>
+                  <p style={{ ...SUB, margin: 0 }}>Ask the guest to show their QR code in the app, then enter the token above.</p>
                 </div>
               )}
+
+              {mode === 'search' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <Input
+                    label="Customer AZM-ID"
+                    placeholder="e.g. AZM-1234..."
+                    value={azamanId}
+                    onChange={(e) => setAzamanId(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                  />
+                  <Button variant="primary" icon={Search} onClick={handleSearch} busy={searchMut.isPending} disabled={!azamanId.trim()}>Search Customer</Button>
+                  <p style={{ ...SUB, margin: 0 }}>Search by AZM-ID to find the guest and their stays waiting to check in.</p>
+                </div>
+              )}
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card flush>
+          <CardHead><span className="i-h2">Recent check-ins</span></CardHead>
+          {!canRead ? (
+            <CardBody><Failed inline title="Recent check-ins need a reservations or front-desk right." /></CardBody>
+          ) : recentQuery.isLoading ? (
+            <CardBody><div style={{ display: 'grid', gap: 8 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} className="h-10" />)}</div></CardBody>
+          ) : recentFailure ? (
+            <CardBody><Failed inline title={recentFailure.title} onRetry={recentFailure.refused ? undefined : () => recentQuery.refetch()} /></CardBody>
+          ) : recent.length === 0 ? (
+            <Empty icon={Clock} title="No guests checked in yet" body="Stays you check in appear here, newest first." />
+          ) : (
+            <table className="i-table" data-testid="recent-checkins">
+              <thead>
+                <tr><th>Stay</th><th>Guests</th><th>Arrived</th><th data-numeric>Stay price</th></tr>
+              </thead>
+              <tbody>
+                {recent.map((ci) => (
+                  <tr key={ci.id}>
+                    <td><span className="i-num">{ci.reservationRef}</span></td>
+                    <td>{ci.partySize ?? '—'}</td>
+                    <td title={ci.checkedInAt ? formatDateTime(ci.checkedInAt) : undefined}>{ci.checkedInAt ? relativeTime(ci.checkedInAt) : 'Time not recorded'}</td>
+                    <td data-numeric>{usdc(ci.amountUsdc)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </div>
+
+      {/* Search results */}
+      <Dialog open={view !== null && idCheck === null} onClose={() => setSearchResults(null)} title="Guest found" width={520}>
+        {view && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={BOX}>
+              <Avatar name={view.name || view.azamanId || '?'} src={view.photoUrl || undefined} size={44} />
               <div>
-                <p className="text-sm font-bold text-[var(--text)]">{view.name || 'Guest'}</p>
-                <p className="text-xs text-[var(--text-3)] f-mono">{view.azamanId}</p>
+                <div style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{view.name || 'Guest'}</div>
+                <div className="i-num" style={SUB}>{view.azamanId}</div>
               </div>
             </div>
 
-            {/* Reservations here */}
             <div>
-              <p className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider mb-2">Reservations here</p>
+              <div className="i-eyebrow" style={{ marginBottom: 8 }}>Reservations here</div>
               {view.reservations.length === 0 ? (
-                <p className="text-sm text-[var(--text-3)] py-4 text-center">No reservations waiting to check in.</p>
+                <p style={{ ...SUB, textAlign: 'center', padding: '14px 0', margin: 0 }}>No reservations waiting to check in.</p>
               ) : (
-                <div className="space-y-2">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {view.reservations.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)]">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[var(--text)] truncate">{r.ref}</p>
-                        <p className="text-[11px] text-[var(--text-3)]">
-                          {r.at ? formatDateTime(r.at) : ''}{r.paid ? ' · Paid in Azaman' : ''}
-                        </p>
+                    <div key={r.id} style={{ ...BOX, justifyContent: 'space-between' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ font: '620 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{r.ref}</div>
+                        <div style={SUB}>{r.at ? formatDateTime(r.at) : ''}{r.paid ? ' · Paid in Azaman' : ''}</div>
                       </div>
                       {r.status !== 'CONFIRMED' ? (
-                        <Tag color={r.status === 'CHECKED_IN' ? 'var(--accent-ink)' : 'var(--stop)'}>
-                          {r.status === 'CHECKED_IN' ? 'Checked in' : r.status}
-                        </Tag>
+                        <Tag tone={r.status === 'CHECKED_IN' ? 'go' : 'stop'}>{r.status === 'CHECKED_IN' ? 'Checked in' : r.status}</Tag>
                       ) : !r.paid ? (
-                        <Button size="sm" onClick={() => directCheckInMut.mutate(r.id)} disabled={directCheckInMut.isPending}>
-                          Check in <ArrowRight className="w-3 h-3" />
+                        <Button size="sm" variant="primary" onClick={() => directCheckInMut.mutate(r.id)} busy={directCheckInMut.isPending}>
+                          Check in <ArrowRight size={12} />
                         </Button>
                       ) : view.idCheckAllowed ? (
-                        <Button size="sm" variant="secondary" onClick={() => { setIdCheck(r); setIdMatched(false); }}>
-                          <IdCard className="w-3.5 h-3.5" /> Check in by ID
-                        </Button>
+                        <Button size="sm" icon={IdCard} onClick={() => { setIdCheck(r); setIdMatched(false); }}>Check in by ID</Button>
                       ) : (
-                        <span className="text-[11px] text-[var(--text-3)] text-right max-w-[11rem]">Scan the guest's QR in their app to check in.</span>
+                        <span style={{ ...SUB, textAlign: 'right', maxWidth: 176 }}>Scan the guest's QR in their app to check in.</span>
                       )}
                     </div>
                   ))}
                 </div>
               )}
               {view.reservations.some((r) => r.paid && r.status === 'CONFIRMED') && (
-                <p className="text-[11px] text-[var(--text-3)] mt-3">
+                <p style={{ ...SUB, margin: '12px 0 0' }}>
                   A stay paid in Azaman checks in by the guest's QR{view.idCheckAllowed ? ', or by an ID check' : ''}.
                 </p>
               )}
@@ -338,71 +293,65 @@ export default function CheckIn() {
       </Dialog>
 
       {/* ID check: staff match the guest to their photo and ID card */}
-      <Dialog open={idCheck !== null} onClose={() => { setIdCheck(null); setIdMatched(false); }} title="Check in by ID" className="max-w-md">
+      <Dialog open={idCheck !== null} onClose={() => { setIdCheck(null); setIdMatched(false); }} title="Check in by ID" width={460}>
         {idCheck && view && (
-          <div className="space-y-4">
-            <div className="flex flex-col items-center text-center gap-2">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8 }}>
               {view.photoUrl ? (
-                <img src={view.photoUrl} alt="The guest's Azaman photo" className="w-28 h-28 rounded-2xl object-cover border border-[var(--line)]" />
+                <img src={view.photoUrl} alt="The guest's Azaman photo" style={{ width: 112, height: 112, borderRadius: 'var(--r4)', objectFit: 'cover', border: '1px solid var(--line)' }} />
               ) : (
-                <div className="w-28 h-28 rounded-2xl bg-[var(--surface-sunk)] border border-[var(--line)] flex items-center justify-center text-xs text-[var(--text-3)] px-3">
+                <div style={{ ...BOX, width: 112, height: 112, justifyContent: 'center', textAlign: 'center', ...SUB, padding: 12 }}>
                   No photo on this account. Rely on the ID card.
                 </div>
               )}
-              <p className="text-sm font-bold text-[var(--text)]">{view.name || 'Guest'}</p>
-              <p className="text-xs text-[var(--text-3)] f-mono">{view.azamanId} · {idCheck.ref}</p>
+              <div style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{view.name || 'Guest'}</div>
+              <div className="i-num" style={SUB}>{view.azamanId} · {idCheck.ref}</div>
             </div>
-            <ol className="text-xs text-[var(--text-2)] space-y-1 list-decimal pl-5">
+            <ol style={{ ...SUB, margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>
               <li>Ask for a photo ID card (Ghana Card, passport or driving licence).</li>
               <li>Check the face matches the guest and this photo.</li>
               <li>Check the name matches the booking.</li>
             </ol>
-            <label className="flex items-start gap-2 text-sm text-[var(--text)] cursor-pointer">
-              <input type="checkbox" className="mt-0.5" checked={idMatched} onChange={(e) => setIdMatched(e.target.checked)} />
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, font: '400 var(--t-md)/1.4 var(--font)', color: 'var(--text)', cursor: 'pointer' }}>
+              <input type="checkbox" style={{ marginTop: 3 }} checked={idMatched} onChange={(e) => setIdMatched(e.target.checked)} />
               <span>I checked the guest's photo ID and it matches.</span>
             </label>
-            <p className="text-[11px] text-[var(--text-3)]">
+            <p style={{ ...SUB, margin: 0 }}>
               The payment stays held until the guest confirms in their app that it was them, or for 24 hours. If they say it wasn't them, the payment is held for review.
             </p>
-            <div className="flex gap-2">
-              <Button variant="ghost" className="flex-1" onClick={() => { setIdCheck(null); setIdMatched(false); }}>
-                <X className="w-4 h-4" /> Back
-              </Button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button variant="ghost" icon={X} style={{ flex: 1 }} onClick={() => { setIdCheck(null); setIdMatched(false); }}>Back</Button>
               <Button
-                className="flex-1"
+                variant="primary" icon={CheckCircle2} style={{ flex: 1 }}
                 disabled={!idMatched || idCheckMut.isPending}
                 onClick={() => idCheckMut.mutate({ reservationId: idCheck.id, azamanId: view.azamanId })}
               >
-                <CheckCircle2 className="w-4 h-4" /> {idCheckMut.isPending ? 'Checking in...' : 'Check in'}
+                {idCheckMut.isPending ? 'Checking in...' : 'Check in'}
               </Button>
             </div>
           </div>
         )}
       </Dialog>
 
-      {/* Check-in success modal */}
-      <Dialog open={checkInResult !== null} onClose={() => setCheckInResult(null)} title="Check-In Successful" className="max-w-md">
+      {/* Check-in success */}
+      <Dialog open={checkInResult !== null} onClose={() => setCheckInResult(null)} title="Check-In Successful" width={420}>
         {checkInResult && (
-          <div className="flex flex-col items-center text-center py-4">
-            <div className="w-16 h-16 rounded-2xl bg-[var(--surface-sunk)] border border-[var(--accent)] flex items-center justify-center mb-4">
-              <CheckCircle2 className="w-8 h-8 text-[var(--accent-ink)]" />
-            </div>
-            <p className="text-lg font-bold text-[var(--text)]">{checkInResult.name || checkInResult.azamanId || 'Guest'}</p>
-            {checkInResult.name && <p className="text-sm text-[var(--text-3)] mt-1">{checkInResult.azamanId}</p>}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 6, padding: '8px 0' }}>
+            <span style={{ color: 'var(--go)' }}><CheckCircle2 size={34} /></span>
+            <div style={{ font: '660 var(--t-lg, 18px)/1.3 var(--font)', color: 'var(--text)' }}>{checkInResult.name || checkInResult.azamanId || 'Guest'}</div>
+            {checkInResult.name && <div className="i-num" style={SUB}>{checkInResult.azamanId}</div>}
             {checkInResult.ref && (
-              <div className="mt-4 px-4 py-2 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)]">
-                <p className="text-xs text-[var(--text-3)]">Reservation</p>
-                <p className="text-sm font-bold text-[var(--text)] f-mono">{checkInResult.ref}</p>
+              <div style={{ ...BOX, flexDirection: 'column', gap: 2, marginTop: 8 }}>
+                <span style={SUB}>Reservation</span>
+                <span className="i-num" style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{checkInResult.ref}</span>
               </div>
             )}
             {checkInResult.held && (
-              <p className="text-xs text-[var(--text-3)] mt-3 max-w-xs">
+              <p style={{ ...SUB, maxWidth: 300, margin: '8px 0 0' }}>
                 The payment is held until the guest confirms in their app, or for 24 hours.
               </p>
             )}
-            <Button onClick={() => setCheckInResult(null)} className="mt-6 w-full">
-              Done
-            </Button>
+            <Button variant="primary" style={{ marginTop: 14, width: '100%' }} onClick={() => setCheckInResult(null)}>Done</Button>
           </div>
         )}
       </Dialog>
