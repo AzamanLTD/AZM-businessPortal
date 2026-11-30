@@ -176,3 +176,81 @@ a.i-card:hover, button.i-card:hover, .i-card[data-press]:hover { box-shadow: var
   padding: 16px 18px 12px; font: 640 15px/1.3 var(--font); color: var(--text);
 }
 .i-dialog__body { padding: 4px 18px 18px; }
+
+/* ── Sections of a page ──────────────────────────────────────────────────── */
+.i-section { display: grid; gap: 12px; min-width: 0; }
+.i-section + .i-section { margin-top: 26px; }
+.i-section__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.i-h2 { margin: 0; font: 640 15.5px/1.3 var(--font); letter-spacing: -0.012em; color: var(--text); }
+.i-section__lede { margin: 3px 0 0; font: 400 12.5px/1.45 var(--font); color: var(--text-3); }
+
+/* ── Folder cards: a place to go, as a folder lying on the desk ────────────
+   A cover in the business's colours, and an ink folder over it whose tab
+   carries the name. The tab meets the folder with the same curve as a sheet's
+   tab meets its sheet on the desk. */
+.i-folder-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); }
+.i-folder {
+  --ink: oklch(0.205 calc(0.008 * var(--n-c)) var(--n-h));
+  --ink-hi: oklch(0.975 0.004 var(--n-h));
+  --ink-lo: oklch(0.74 0.012 var(--n-h));
+  position: relative; display: block; height: 184px; padding: 6px; overflow: hidden;
+  border-radius: calc(var(--r5) + 6px); background: var(--ink);
+  color: var(--ink-hi); text-decoration: none; isolation: isolate;
+  box-shadow: var(--d2);
+  transition: transform 0.35s var(--e-out), box-shadow 0.35s var(--e-out);
+}
+.dark .i-folder { --ink: oklch(0.235 calc(0.008 * var(--n-c)) var(--n-h)); box-shadow: var(--d2), inset 0 0 0 1px oklch(1 0 0 / 0.06); }
+.i-folder:hover { transform: translateY(-3px); box-shadow: var(--d3); }
+.i-folder:active { transform: translateY(-1px) scale(0.985); }
+.i-folder:focus-visible { box-shadow: var(--focus); }
+.i-folder[data-glow]::after { content: none; }
+
+.i-folder__cover {
+  position: absolute; inset: 6px 6px auto 6px; height: 58%; border-radius: var(--r5) var(--r5) 0 0;
+  overflow: hidden; z-index: -1;
+}
+.i-folder__cover::before {
+  content: ''; position: absolute; inset: -30%;
+  background:
+    radial-gradient(42% 60% at var(--fx, 22%) var(--fy, 38%), var(--accent) 0%, transparent 70%),
+    radial-gradient(38% 55% at calc(100% - var(--fx, 22%)) 22%, var(--accent-2) 0%, transparent 70%),
+    radial-gradient(50% 50% at 62% calc(100% - var(--fy, 38%)), var(--accent-3) 0%, transparent 72%),
+    radial-gradient(30% 40% at 78% 70%, oklch(0.98 0.02 var(--acc-h) / 0.7) 0%, transparent 70%),
+    var(--accent);
+  filter: blur(14px) saturate(1.15);
+  transition: transform 0.9s var(--e-out);
+}
+.i-folder:hover .i-folder__cover::before { transform: translate(4%, -3%) scale(1.08) rotate(-2deg); }
+.i-folder__icon {
+  position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 50%; color: #fff; background: oklch(0.15 0.01 var(--n-h) / 0.28);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); backdrop-filter: blur(6px);
+  transition: transform 0.35s var(--e-out);
+}
+.i-folder:hover .i-folder__icon { transform: rotate(-8deg) scale(1.06); }
+
+.i-folder__body {
+  position: absolute; left: 6px; right: 6px; bottom: 6px; height: calc(55% - 6px);
+  display: flex; flex-direction: column; padding: 2px 14px 12px;
+  border-radius: 0 var(--r5) var(--r5) var(--r5); background: var(--ink);
+}
+.i-folder__tab {
+  position: absolute; left: 0; top: -20px; width: 58%; height: 21px;
+  border-radius: var(--r4) var(--r4) 0 0; background: var(--ink);
+}
+.i-folder__tab::after {
+  content: ''; position: absolute; right: -20px; bottom: 0; width: 20px; height: 20px;
+  background: radial-gradient(circle at 100% 0, transparent 19.5px, var(--ink) 20px);
+}
+.i-folder__title { position: relative; margin-top: -10px; font: 640 14.5px/1.25 var(--font); letter-spacing: -0.01em; color: var(--ink-hi); }
+.i-folder__desc {
+  margin-top: 3px; font: 450 12px/1.35 var(--font); color: var(--ink-lo);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.i-folder__foot { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.i-folder__num { font: 600 26px/0.9 var(--mono); letter-spacing: -0.04em; color: var(--ink-hi); }
+.i-folder__go {
+  display: inline-flex; align-items: center; gap: 4px; font: 600 12px/1 var(--font); color: var(--ink-lo);
+  transition: color 0.2s ease, transform 0.3s var(--e-out);
+}
+.i-folder:hover .i-folder__go { color: var(--ink-hi); transform: translate(2px, -2px); }

@@ -68,37 +68,39 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
   return out;
 }
 
+/** Where each folder's cover light sits, so no two neighbours look alike. */
+const COVERS = [[22, 38], [70, 30], [36, 72], [60, 58], [16, 20], [82, 64]];
+
+/**
+ * The tiles as folders lying on the desk (after the folder-tab card in the
+ * owner's references): a cover in the business's colours, an ink folder over
+ * it with the place's name on its tab.
+ */
 export default function ActionTiles({ tiles }) {
   if (!tiles?.length) return null;
   return (
-    <nav aria-label="Jump to" data-testid="home-tiles"
-      // 136px is narrow enough for two tiles side by side on a 320px phone;
-      // auto-fit lets a short row of tiles stretch instead of leaving a gap.
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(136px, 100%), 1fr))', gap: 12 }}>
-      {tiles.map(({ to, label, desc, icon: Icon }) => (
-        <Link key={to} to={to} data-testid={`home-tile-${to.split('?')[0].slice(1)}`}
-          className="i-home-tile"
-          style={{
-            // Top-aligned, so titles line up across tiles whatever the
-            // length of the description under them.
-            display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', gap: 18,
-            minHeight: 132, padding: 14, borderRadius: 'var(--r4)', textDecoration: 'none',
-          }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <span style={{
-              width: 38, height: 38, borderRadius: 'var(--r3)', display: 'grid', placeItems: 'center',
-              background: 'var(--surface-sunk)', color: 'var(--text)',
-            }}>
-              <Icon size={18} strokeWidth={1.75} />
+    <nav aria-label="Jump to" data-testid="home-tiles" className="i-folder-grid">
+      {tiles.map(({ to, label, desc, icon: Icon }, i) => {
+        const [fx, fy] = COVERS[i % COVERS.length];
+        return (
+          <Link key={to} to={to} data-testid={`home-tile-${to.split('?')[0].slice(1)}`}
+            className="i-folder" data-glow
+            style={/** @type {any} */ ({ '--fx': `${fx}%`, '--fy': `${fy}%` })}>
+            <span className="i-folder__cover" aria-hidden>
+              <span className="i-folder__icon"><Icon size={17} strokeWidth={1.9} /></span>
             </span>
-            <ArrowUpRight size={15} color="var(--text-3)" />
-          </div>
-          <div>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text)' }}>{label}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 3, lineHeight: 1.35 }}>{desc}</div>
-          </div>
-        </Link>
-      ))}
+            <span className="i-folder__body">
+              <span className="i-folder__tab" aria-hidden />
+              <span className="i-folder__title">{label}</span>
+              <span className="i-folder__desc">{desc}</span>
+              <span className="i-folder__foot">
+                <span className="i-folder__num" aria-hidden>{String(i + 1).padStart(2, '0')}</span>
+                <span className="i-folder__go">Open <ArrowUpRight size={14} /></span>
+              </span>
+            </span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }
