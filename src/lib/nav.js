@@ -50,8 +50,8 @@ export const DOMAINS = [
     groups:[
       { label:'Demand', items:[
         { to:'/reservations', label:'Reservations', icon:CalendarCheck, perm:'reservations.view' },
-        { to:'/orders',       label:'Orders',       icon:Receipt, ownerOnly:true },
-        { to:'/invoices',     label:'Invoices',     icon:Receipt, ownerOnly:true },
+        { to:'/orders',       label:'Orders',       icon:Receipt, perm:['orders.view', 'orders.manage'] },
+        { to:'/invoices',     label:'Invoices',     icon:Receipt, perm:['invoices.view', 'invoices.manage'] },
       ]},
       { label:'Inventory', items:[
         { to:'/hotel-rooms',           label:'Rooms',    icon:BedDouble, vertical:['HOTEL'], perm:'hotel.rooms.view' },

@@ -113,7 +113,10 @@ describe('route gates mirror the backend permission catalog', () => {
   it('gateFor uses longest-prefix matching for nested routes', () => {
     expect(gateFor('/finance').permission).toBe('finance.view');
     expect(gateFor('/finance/payouts').permission).toBe('finance.view');
-    expect(gateFor('/orders/:id').ownerOnly).toBe(true);
+    // Staff with a read right are answered orders and invoices (main).
+    expect(gateFor('/orders/:id').permission).toEqual(['orders.view', 'orders.manage']);
+    expect(gateFor('/invoices').permission).toEqual(['invoices.view', 'invoices.manage']);
+    expect(gateFor('/products').permission).toContain('retail.view');
     // The storefront routes are gated by storefront.manage on the backend.
     expect(gateFor('/storefront/experience').permission).toBe('storefront.manage');
     // Front-desk staff act for the business (backend businessActor).

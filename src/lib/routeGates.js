@@ -6,12 +6,15 @@
 // page (the server still refuses every mutation it must).
 export const ROUTE_GATES = [
   { path: '/finance',             permission: 'finance.view' },
-  { path: '/orders',              ownerOnly: true },
-  { path: '/products',            ownerOnly: true },
+  // Staff holding a read right are answered (businessOrderController
+  // ORDER_READ, businessProductController PRODUCT_READ).
+  { path: '/orders',              permission: ['orders.view', 'orders.manage'] },
+  { path: '/products',            permission: ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'] },
   // Staff with reservation or front-desk rights act for the business
   // (backend services/businessActor); the list needs reservations.view.
   { path: '/reservations',        permission: 'reservations.view' },
-  { path: '/invoices',           ownerOnly: true },
+  // businessInvoiceController INVOICE_READ.
+  { path: '/invoices',           permission: ['invoices.view', 'invoices.manage'] },
   { path: '/locations',          permission: 'locations.manage' },
   { path: '/notifications',      ownerOnly: true },
   { path: '/checkin',            permission: 'reservations.manage' },
