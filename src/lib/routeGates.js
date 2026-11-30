@@ -5,6 +5,10 @@
 // clear refusal on direct URL access; unknown permission state renders the
 // page (the server still refuses every mutation it must).
 export const ROUTE_GATES = [
+  // Before /finance: gateFor takes the first match. The Disputes tab lists the
+  // disputed orders (GET /api/business/orders?status=DISPUTED), which the
+  // server answers on businessOrderController ORDER_READ, not finance.view.
+  { path: '/finance/disputes',    permission: ['orders.view', 'orders.manage'] },
   { path: '/finance',             permission: 'finance.view' },
   // Staff holding a read right are answered (businessOrderController
   // ORDER_READ, businessProductController PRODUCT_READ).

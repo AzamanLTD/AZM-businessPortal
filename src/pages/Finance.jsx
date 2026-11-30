@@ -122,10 +122,24 @@ export default function Finance() {
     );
   }
   if (!can('finance.view')) {
+    // Disputed orders are read with an order right, not the books: staff who
+    // may read orders still get that tab (the server answers them).
+    const disputesOnly = can(['orders.view', 'orders.manage']);
     return (
       <div data-testid="finance">
-        <PageHead title="Money" lede="What came in, what went out, and where payouts go." />
-        <Card><Empty icon={Shield} title="Money is not open to you" body="Seeing the books needs the “finance.view” right. Ask the owner to add it in Settings, under Team Access." /></Card>
+        <PageHead title="Money" lede="What came in, what went out, and where payouts go.">
+          {disputesOnly && <Tabs options={TABS.filter((t) => t.value === 'disputes')} value={tab} onValueChange={() => navigate('/finance/disputes')} label="Money" />}
+        </PageHead>
+        {disputesOnly && tab === 'disputes'
+          ? <DisputesTab />
+          : (
+            <Card>
+              <Empty icon={Shield} title="Money is not open to you"
+                body={disputesOnly
+                  ? 'Seeing the books needs the “finance.view” right. Disputed orders are open to you under Disputes.'
+                  : 'Seeing the books needs the “finance.view” right. Ask the owner to add it in Settings, under Team Access.'} />
+            </Card>
+          )}
       </div>
     );
   }

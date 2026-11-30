@@ -152,6 +152,13 @@ describe('Money', () => {
     await settle();
     expect(asked('GET', /\/finance\/|\/ledger|payout-destinations/)).toHaveLength(0);
   });
+
+  it('staff with an order right but not finance.view still get the Disputes tab, and nothing about the books', async () => {
+    mount(<Finance />, startServer('as=staff&rights=orders.view'), '/finance/disputes');
+    await waitFor(() => expect(asked('GET', /\/api\/business\/orders\?.*status=DISPUTED/)).toHaveLength(1));
+    expect(screen.queryByText('Money is not open to you')).toBeNull();
+    expect(asked('GET', /\/finance\/|\/ledger|payout-destinations/)).toHaveLength(0);
+  });
 });
 
 // ── Employees ────────────────────────────────────────────────────────────────

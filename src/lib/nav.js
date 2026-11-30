@@ -75,7 +75,8 @@ export const DOMAINS = [
       ]},
       { label:'Settlement', items:[
         { to:'/finance/payouts',   label:'Payouts',   icon:Banknote, perm:'finance.view' },
-        { to:'/finance/disputes',  label:'Disputes',  icon:Receipt, perm:'finance.view' },
+        // The disputed orders: GET /api/business/orders?status=DISPUTED (businessOrderController ORDER_READ).
+        { to:'/finance/disputes',  label:'Disputes',  icon:Receipt, perm:['orders.view', 'orders.manage'] },
       ]},
     ],
   },

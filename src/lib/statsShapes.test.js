@@ -15,11 +15,16 @@ describe('reservation counts', () => {
       .toEqual({ total: 41, pending: 3, confirmed: 20, cancelled: 4, checkedIn: 2, completed: 10, noShows: 2 });
   });
 
-  it('gives zeros, not a crash, for an empty or missing answer', () => {
-    const none = { total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShows: 0 };
-    expect(readReservationStats({})).toEqual(none);
-    expect(readReservationStats(undefined)).toEqual(none);
-    expect(readReservationStats(null)).toEqual(none);
+  it('an empty, missing or partial answer is unrecognised (null), never zeros', () => {
+    expect(readReservationStats({})).toBeNull();
+    expect(readReservationStats(undefined)).toBeNull();
+    expect(readReservationStats(null)).toBeNull();
+    expect(readReservationStats({ total: 41, pending: 3 })).toBeNull();
+  });
+
+  it('a real zero stays zero', () => {
+    expect(readReservationStats({ total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShow: 0 }))
+      .toEqual({ total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShows: 0 });
   });
 });
 
@@ -44,6 +49,12 @@ describe('invoice counts', () => {
   it('reads them from inside `stats`, with the money as a number', () => {
     expect(readInvoiceStats({ success: true, stats: { draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: '1840.5' } }))
       .toEqual({ draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: 1840.5 });
+  });
+
+  it('an answer without its figures is unrecognised, as are check-ins and reviews without theirs', () => {
+    expect(readInvoiceStats({ success: true, stats: { sent: 2 } })).toBeNull();
+    expect(readCheckInStats({ today: 3 })).toBeNull();
+    expect(readReviewStats({ distribution: {} })).toBeNull();
   });
 });
 

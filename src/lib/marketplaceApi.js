@@ -4,7 +4,13 @@ import { KITCHEN_STATUSES } from './kitchenBoard';
 
 // The counting endpoints each answer in their own shape. Every one comes back
 // from here as `{ stats }`, read by statsShapes.js, so no page has to know.
-const counted = (path, read) => async () => ({ stats: read(await request(path)) });
+// A count read by its reader; an answer the reader does not recognise fails
+// the request, so the page shows a failure rather than zeros.
+const counted = (path, read) => async () => {
+  const stats = read(await request(path));
+  if (stats === null) throw new Error('The server answered these figures in a shape this page does not recognise.');
+  return { stats };
+};
 
 export const transit = {
   // Backend: GET /api/marketplace/business/trips — scoped to the caller's
@@ -61,7 +67,8 @@ export const checkIn = {
   // A stay paid in the app, checked in by the guest's photo ID and AZM-ID.
   // The payment stays held until the guest confirms in the app, or 24 hours.
   byIdCheck: (reservationId, azamanId) => request(`/api/reservations/${encodeURIComponent(reservationId)}/checkin-by-id`, { method: 'POST', body: JSON.stringify({ azamanId }) }),
-  // Owner only, as reservations.stats above.
+  // The same people as reservations.stats above: the owner, staff holding a
+  // reservations or front-desk right, or an admin scoped to the business.
   todayStats: counted('/api/business/checkin/stats', readCheckInStats),
   recentCheckIns: (params = {}) => {
     const qs = new URLSearchParams(params).toString();

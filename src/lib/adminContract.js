@@ -58,9 +58,12 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/storefront/analytics': { level: 'supported' },
 
   // ── Mixed (admin-capable + owner-only surfaces on the same page) ────────────
+  // Reservation, check-in, review and invoice counts answer an admin scoped
+  // to the business (routes/businessRoutes.js actingFor, requirePermission);
+  // the order feed and the trip list are still found by the owner.
   '/': {
     level: 'mixed',
-    ownerOnly: ['legacy order feed', 'invoice stats', 'reservation stats', 'check-in stats', 'review stats', 'trip list'],
+    ownerOnly: ['legacy order feed', 'trip list'],
   },
   '/analytics': {
     level: 'mixed',
