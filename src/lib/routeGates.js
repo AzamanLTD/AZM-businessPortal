@@ -12,7 +12,8 @@ export const ROUTE_GATES = [
   // (backend services/businessActor); the list needs reservations.view.
   { path: '/reservations',        permission: 'reservations.view' },
   { path: '/invoices',           ownerOnly: true },
-  { path: '/locations',          ownerOnly: true },
+  { path: '/locations',          permission: 'locations.manage' },
+  { path: '/notifications',      ownerOnly: true },
   { path: '/checkin',            permission: 'reservations.manage' },
   { path: '/kyb',                ownerOnly: true },
   { path: '/employees',          permission: 'employees.view' },

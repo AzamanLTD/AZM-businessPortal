@@ -40,12 +40,16 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/seat-map': { level: 'supported' },          // pure redirect to /transit — renders no data
   '/messages': { level: 'supported' },
   '/dine-in': { level: 'supported' },
-  '/groups': { level: 'supported' },
+  // Business groups count the CALLER's own businesses: an admin gets zeros.
+  '/groups': { level: 'owner-only' },
   '/employees': { level: 'supported' },
   '/scheduling': { level: 'supported' },
   '/payroll': { level: 'supported' },
   '/time-off': { level: 'supported' },
-  '/settings/messaging': { level: 'supported' },
+  // Messaging config is found by the caller's ownership on main: an admin
+  // sees "not connected". Back to supported once the server reads the
+  // scoped business (backend batch, fault C2).
+  '/settings/messaging': { level: 'owner-only' },
   '/settings/appearance': { level: 'supported' }, // the look of the portal on this device — asks the server nothing
   '/hotel-rooms': { level: 'supported' },
   '/hotel-housekeeping': { level: 'supported' },
@@ -70,13 +74,16 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/finance/expenses': { level: 'mixed', ownerOnly: ['payout destinations'] },
   '/finance/payouts': { level: 'mixed', ownerOnly: ['payout destinations'] },
   '/finance/disputes': { level: 'mixed', ownerOnly: ['payout destinations'] },
-  '/transit-fleet': { level: 'mixed', ownerOnly: ['legacy trip list'] },
-  '/transit-drivers': { level: 'mixed', ownerOnly: ['legacy trip list'] },
-  '/transit-manifests': { level: 'mixed', ownerOnly: ['legacy trip list'] },
+  // Fleet, drivers and manifests read only Business OS routes, which an admin
+  // looking in is answered (checked 30 Nov against main).
+  '/transit-fleet': { level: 'supported' },
+  '/transit-drivers': { level: 'supported' },
+  '/transit-manifests': { level: 'supported' },
   '/transit-cargo': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
   '/transit': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
-  '/restaurant-kitchen': { level: 'mixed', ownerOnly: ['menu catalog'] },
-  '/restaurant-inventory': { level: 'mixed', ownerOnly: ['menu catalog', 'product catalog'] },
+  // The kitchen and stock pages no longer read the owner's product catalog.
+  '/restaurant-kitchen': { level: 'supported' },
+  '/restaurant-inventory': { level: 'supported' },
   '/restaurant-tables': { level: 'mixed', ownerOnly: ['locations', 'tables'] },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
@@ -85,7 +92,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/invoices': { level: 'mixed', ownerOnly: ['legacy invoice feed', 'customer lookup', 'locations'] },
   '/products': { level: 'mixed', ownerOnly: ['product catalog', 'locations'] },
   '/reservations': { level: 'mixed', ownerOnly: ['locations', 'tables'] },
-  '/marketing': { level: 'mixed', ownerOnly: ['ads', 'followers', 'business profile'] },
+  // Promotions, followers and broadcast history answer an admin; ads and the
+  // business profile are the owner's.
+  '/marketing': { level: 'mixed', ownerOnly: ['ads', 'business profile'] },
   '/marketing/web-ordering': { level: 'mixed', ownerOnly: ['business profile'] },
   '/storefront/experience': { level: 'mixed', ownerOnly: ['product catalog', 'legacy trips'] },
   '/hotel-front-desk': { level: 'mixed', ownerOnly: ['legacy reservation mutations'] },

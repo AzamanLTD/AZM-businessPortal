@@ -21,23 +21,26 @@ export const DOMAINS = [
     groups:[
       { label:'Overview', items:[
         { to:'/',              label:'Command Center', icon:LayoutDashboard },
-        { to:'/notifications', label:'Notifications',  icon:Bell, count:'notifications' },
+        // Owner-only on main (bizNotificationController.js:21); staff with
+        // notifications.view once the server answers them (backend batch, C1).
+        { to:'/notifications', label:'Notifications',  icon:Bell, count:'notifications', ownerOnly:true },
         { to:'/messages',      label:'Messages',       icon:MessageSquare, perm:'customers.messages' },
       ]},
       { label:'Front line', vertical:['HOTEL'], items:[
-        { to:'/hotel-front-desk',   label:'Front Desk',    icon:ConciergeBell, perm:['hotel.front_desk.manage', 'hotel.guests.view'] },
+        { to:'/hotel-front-desk',   label:'Front desk',    icon:ConciergeBell, perm:['hotel.front_desk.manage', 'hotel.guests.view'] },
         { to:'/checkin',            label:'Check-in',      icon:ClipboardList, perm:'reservations.manage' },
         { to:'/hotel-housekeeping', label:'Housekeeping',  icon:Sparkles, perm:'hotel.housekeeping.manage' },
       ]},
       { label:'Front line', vertical:['RESTAURANT'], items:[
-        { to:'/restaurant-kitchen', label:'Kitchen Display', icon:ChefHat, perm:'restaurant.kitchen.view' },
-        { to:'/restaurant-tables',  label:'Floor Plan',      icon:ClipboardList, perm:'restaurant.tables.manage' },
-        { to:'/pos',                label:'Point of Sale',   icon:Store, perm:'orders.manage' },
+        { to:'/restaurant-kitchen', label:'Kitchen', icon:ChefHat, perm:'restaurant.kitchen.view' },
+        { to:'/restaurant-tables',  label:'Floor plan',      icon:ClipboardList, perm:'restaurant.tables.manage' },
+        { to:'/pos',                label:'Point of sale',   icon:Store, perm:'orders.manage' },
       ]},
       { label:'Front line', vertical:['TRANSIT'], items:[
         { to:'/transit-fleet',   label:'Fleet',     icon:Bus, perm:'transit.fleet.view' },
         { to:'/transit',         label:'Trips',     icon:Route, perm:'transit.trips.view' },
         { to:'/transit-drivers', label:'Drivers',   icon:UserCog, perm:'transit.drivers.manage' },
+        { to:'/transit-manifests', label:'Manifests', icon:ClipboardList, perm:'transit.manifests.view' },
         { to:'/transit-cargo',   label:'Cargo',     icon:Package, perm:'transit.cargo.view' },
       ]},
     ],
@@ -109,7 +112,7 @@ export const DOMAINS = [
       { label:'Business', items:[
         { to:'/settings',           label:'Profile & brand', icon:Settings },
         { to:'/settings/appearance', label:'Appearance',     icon:Palette },
-        { to:'/locations',          label:'Locations',       icon:Building2, ownerOnly:true },
+        { to:'/locations',          label:'Locations',       icon:Building2, perm:'locations.manage' },
         { to:'/groups',             label:'Business groups', icon:Building2 },
       ]},
       { label:'Platform', items:[
