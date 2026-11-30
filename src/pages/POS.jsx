@@ -14,17 +14,24 @@ import {
   checkoutIntentFingerprint, resolveIntentKey, estimateTax, taxRowLabel, receiptAmounts, isUnknownOutcome,
 } from '@/lib/posCheckout';
 import { cn } from '@/lib/utils';
+import { fmtCedi, toNumber } from '@/lib/commerceMoney';
 import { toast } from '@/lib/toast';
 import { Card, Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
-  ShoppingCart, Plus, Minus, X, Trash2, CreditCard, Banknote,
-  SplitSquareHorizontal, CheckCircle2, Printer, Search,
+  ShoppingCart, Plus, Minus, X, Trash2, Banknote,
+  CheckCircle2, Printer, Search,
   Wifi, WifiOff, Clock, Package, Utensils, Coffee,
   ShoppingBag, Zap, RefreshCw, TagIcon
 } from 'lucide-react';
 
-const fmt = (n) => `GHS ${Number(n || 0).toFixed(2)}`;
+// The till sells for cash, in cedis. A product's cedi price is the server's
+// `priceGhs` (null when none is set); `priceUsdc` is its dollar price and is
+// never shown here as cedis. An item with no cedi price cannot be rung up.
+const fmt = (n) => { const v = toNumber(n); return v === null ? '—' : fmtCedi(v); };
+const cediPrice = (product) => toNumber(product?.priceGhs);
+// GET /api/business-os/tax-presets: the rights the server reads it for.
+const TAX_READ = ['invoices.view', 'invoices.manage', 'settings.manage'];
 const CAT_ICONS = { food: Utensils, drink: Coffee, beverage: Coffee, retail: ShoppingBag, product: Package };
 const OUTBOX_KEY = 'az_pos_outbox';
 const readOutbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch { return []; } };
@@ -114,10 +121,11 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
   const cashRequired = method === 'SPLIT' ? Math.max(0, total - azmAmt) : total;
   const change = (method === 'CASH' || method === 'SPLIT') ? Math.max(0, cashAmt - cashRequired) : 0;
   const canConfirm = method === 'AZM' || (method === 'CASH' && cashAmt >= total) || (method === 'SPLIT' && (cashAmt + azmAmt) >= total);
+  // The server takes cash only: AZM is loyalty value, not money it can settle
+  // a sale in, so "AZM Balance" and "Split" are refused every time
+  // (services/businessOS/posOrderService.js). They are not offered.
   const METHODS = [
     { id: 'CASH', label: 'Cash', icon: Banknote },
-    { id: 'AZM', label: 'AZM Balance', icon: CreditCard },
-    { id: 'SPLIT', label: 'Split', icon: SplitSquareHorizontal },
   ];
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4">
@@ -192,7 +200,7 @@ export default function POS() {
 
   const refreshOutbox = useCallback(() => setOutboxCount(readOutbox().length), []);
 
-  const { data: productsData = [], isLoading: loadingProducts } = useQuery({
+  const { data: productsData = [], isLoading: loadingProducts, error: productsError } = useQuery({
     queryKey: ['pos-products'],
     queryFn: () => productsApi.list({ limit: 200 }),
     enabled: !isAdminView, // product catalog is owner-only — refused in admin view
@@ -208,11 +216,15 @@ export default function POS() {
     return inCat && inSearch && p.isAvailable !== false;
   });
 
-  const addToCart = (product) => setCart(prev => {
-    const existing = prev.find(i => i.id === product.id);
-    if (existing) return prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
-    return [...prev, { id: product.id, name: product.name, price: Number(product.price || 0), qty: 1, imageUrl: product.imageUrl }];
-  });
+  const addToCart = (product) => {
+    const price = cediPrice(product);
+    if (price === null) return; // no cedi price: not sold at the till
+    setCart(prev => {
+      const existing = prev.find(i => i.id === product.id);
+      if (existing) return prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
+      return [...prev, { id: product.id, name: product.name, price, qty: 1, imageUrl: product.imageUrl || product.imageUrls?.[0] }];
+    });
+  };
 
   const updateQty = (id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, i.qty + delta) } : i).filter(i => i.qty > 0));
   const clearCart = () => setCart([]);
@@ -222,9 +234,13 @@ export default function POS() {
   // the business's preset differed (including 0%). The pre-charge figure is
   // an ESTIMATE from the same configured preset; the receipt shows the
   // server-computed truth from the order response.
+  // Only people the server answers the presets for ask; for the rest the
+  // tax is "at checkout", worked out by the server.
+  const canSeeTax = isAdminView || hasPermission(TAX_READ);
   const { data: taxPresets } = useQuery({
     queryKey: ['tax-presets'],
     queryFn: () => bookingOpsApi.taxPresets(),
+    enabled: canSeeTax,
     staleTime: 5 * 60 * 1000,
     retry: 1,
     throwOnError: false,
@@ -265,7 +281,8 @@ export default function POS() {
         checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout) };
       }
       const payload = {
-        items: cart.map(i => ({ productId: i.id, qty: i.qty })),
+        // services/businessOS/posOrderService.js reads `quantity` (an integer, 1 to 50).
+        items: cart.map(i => ({ productId: i.id, quantity: i.qty })),
         paymentMethod: method,
         cashGiven: method !== 'AZM' ? cashGiven : undefined,
         azmAmount: method !== 'CASH' ? azmAmount : undefined,
@@ -381,6 +398,18 @@ export default function POS() {
             </div>
           ) : isAdminView ? (
             <OwnerOnlyRefusal label="The product catalog (POS can only run for the business owner)" testId="pos-owner-only-products" />
+          ) : productsError ? (
+            <div data-testid="pos-products-failed" role="status" className="flex flex-col items-center justify-center h-full gap-2 text-center" style={{ color: 'var(--f-text-2)' }}>
+              <Package className="w-10 h-10 opacity-30" />
+              <p className="text-sm font-semibold" style={{ color: 'var(--f-text)' }}>
+                {productsError.statusCode === 403 ? 'The menu is not open to you' : 'The menu could not be loaded just now'}
+              </p>
+              <p className="text-xs max-w-sm">
+                {productsError.statusCode === 403
+                  ? 'Ringing up items needs the right to see the menu or the products. Ask the owner to add it in Settings, under Team Access.'
+                  : 'Nothing can be rung up until it loads. Refresh to try again.'}
+              </p>
+            </div>
           ) : visibleProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3" style={{ color: 'var(--f-text-3)' }}>
               <Package className="w-12 h-12 opacity-30" /><p className="text-sm">No items found</p>
@@ -390,11 +419,14 @@ export default function POS() {
               className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
               {visibleProducts.map(product => {
                 const cartItem = cart.find(i => i.id === product.id);
+                const price = cediPrice(product);
                 return (
                   <m.button key={product.id}
                     variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
                     onClick={() => addToCart(product)}
-                    className="group relative flex flex-col bg-[var(--f-surface)] border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all active:scale-[0.97] text-left"
+                    disabled={price === null}
+                    data-testid="pos-item"
+                    className="group relative flex flex-col bg-[var(--f-surface)] border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all active:scale-[0.97] text-left disabled:opacity-60"
                     style={{ borderColor: 'var(--f-line)' }}>
                     <div className="aspect-square relative overflow-hidden" style={{ background: 'var(--f-bg)' }}>
                       {product.imageUrl
@@ -413,7 +445,9 @@ export default function POS() {
                     <div className="p-3 flex-1 flex flex-col">
                       <span className="text-sm font-semibold line-clamp-2" style={{ color: 'var(--f-text)' }}>{product.name}</span>
                       <div className="mt-auto pt-2 flex items-center justify-between">
-                        <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--f-tint-color)' }}>{fmt(product.price)}</span>
+                        {price === null
+                          ? <span className="text-xs font-medium" style={{ color: 'var(--f-text-3)' }} title="Set a cedi price for it in Products to sell it at the till">No cedi price</span>
+                          : <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--f-tint-color)' }}>{fmt(price)}</span>}
                         {product.stockQuantity != null && product.stockQuantity < 5 && (
                           <span className="text-xs font-medium" style={{ color: 'var(--f-bad)' }}>{product.stockQuantity} left</span>
                         )}

@@ -156,19 +156,38 @@ export function counterStandIn(q, who = null) {
       ? ok({ success: true, locations }) : refused())],
     ['GET', /^\/api\/business\/locations\/([^/]+)\/tables$/, 'tables', (m) => (actsFor('restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage')
       ? ok({ success: true, tables: tables.filter((t) => t.locationId === m[1]) }) : refused())],
-    // routes/businessTaxPresetCanonicalRoutes.js:46-50 (mounted ahead of businessOSRoutes, businessOSFinanceRoutes.js:79) —
-    // no right is checked; the business is the one the CALLER owns (req.businessProfileId is unset on this
-    // route, and the token carries no business), so the owner gets { success, presets } (oldest first) and
-    // staff and an admin looking in get services/businessTaxPresetService.js's 404 BUSINESS_NOT_FOUND.
-    ['GET', /^\/api\/business-os\/tax-presets$/, 'tax', () => (isOwner
+    // routes/businessTaxPresetCanonicalRoutes.js:51-55 (mounted ahead of businessOSRoutes) — requirePermission(
+    // ['invoices.view', 'invoices.manage', 'settings.manage']): the owner, staff holding one of them and an admin
+    // looking in get { success, presets } (oldest first); anyone else 403 naming the rights (checked 30 Nov).
+    ['GET', /^\/api\/business-os\/tax-presets$/, 'tax', () => (holds('invoices.view', 'invoices.manage', 'settings.manage')
       ? ok({ success: true, presets: taxPresets.slice().sort((a, c) => (a.createdAt < c.createdAt ? -1 : 1)) })
-      : bad('No business profile found.', 404, 'BUSINESS_NOT_FOUND'))],
+      : bad('You do not have permission to perform this action. Required: invoices.view or invoices.manage or settings.manage', 403))],
     // routes/businessOSRoutes.js — restaurant.kitchen.manage; every item needs a product of this business
     ['POST', /^\/api\/business-os\/restaurant\/kds$/, 'kitchen', (m, body) => {
       if (!holds('restaurant.kitchen.manage')) return refused();
       for (const item of body.items || []) if (!products.some((p) => p.id === item.productId)) return bad(`Product not found for this business: ${item.productId}`);
       ticketNumber += 1;
       return ok({ success: true, order: { id: `k${ticketNumber}`, ticketNumber, tableNumber: body.tableNumber || null, serverName: body.serverName || null, status: 'NEW', items: body.items } }, 201);
+    }],
+    // routes/businessOSPosRoutes.js POST /pos/order — orders.manage; services/businessOS/posOrderService.js checks
+    // each item ({ productId, quantity: an integer 1..50 }) and the payment method (CASH only), then refuses EVERY new
+    // till sale: 422 POS_SETTLEMENT_NOT_ENABLED (no truthful order currency yet; nothing created, nothing taken).
+    ['POST', /^\/api\/business-os\/pos\/order$/, 'pos', (m, body) => {
+      if (!holds('orders.manage')) return refused();
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) return bad('Items are required.', 400, 'POS_VALIDATION_ERROR');
+      if (items.some((i) => !i.productId || !Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > 50)) {
+        return bad('Each item requires a valid productId and integer quantity from 1 to 50.', 400, 'POS_VALIDATION_ERROR');
+      }
+      if (body.paymentMethod !== 'CASH') return bad(`Payment method ${body.paymentMethod} is not supported for POS settlement.`, 422, 'POS_PAYMENT_METHOD_UNSUPPORTED');
+      return {
+        status: 422,
+        body: {
+          success: false, code: 'POS_SETTLEMENT_NOT_ENABLED',
+          message: 'POS settlement is not available: this deployment cannot yet record a POS sale in a truthful order currency. No order was created, no payment was taken and no stock was moved.',
+          settlement: { available: false, currency: null },
+        },
+      };
     }],
     // routes/businessOSRoutes.js + services/businessOS/dineInCashCloseService.js — orders.manage
     ['POST', /^\/api\/business-os\/pos\/cash-close-tab$/, 'cash', (m, body) => {

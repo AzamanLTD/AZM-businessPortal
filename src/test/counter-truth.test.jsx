@@ -105,8 +105,8 @@ function serve({ rights = null, failing = [], refuseItem = null, dropCashOnce = 
     ['GET', /^\/api\/business\/locations$/, () => (holds('locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage')
       ? json(200, { success: true, locations: [{ id: 'loc-1', name: 'Osu branch' }] }) : no('You do not have permission for this.', 403))],
     ['GET', /^\/api\/business\/locations\/([^/]+)\/tables$/, () => json(200, { success: true, tables: TABLES })],
-    // GET /api/business-os/tax-presets — settings.manage
-    ['GET', /^\/api\/business-os\/tax-presets$/, () => (holds('settings.manage') ? json(200, { success: true, presets: [LEVY] }) : no('You do not have permission for this.', 403))],
+    // GET /api/business-os/tax-presets — invoices.view, invoices.manage or settings.manage (businessTaxPresetCanonicalRoutes.js)
+    ['GET', /^\/api\/business-os\/tax-presets$/, () => (holds('invoices.view', 'invoices.manage', 'settings.manage') ? json(200, { success: true, presets: [LEVY] }) : no('You do not have permission to perform this action. Required: invoices.view or invoices.manage or settings.manage', 403))],
     // POST /api/business-os/restaurant/kds — restaurant.kitchen.manage; items by productId
     ['POST', /^\/api\/business-os\/restaurant\/kds$/, (m, body) => {
       if (!holds('restaurant.kitchen.manage')) return no('You do not have permission for this.', 403);
