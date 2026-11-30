@@ -64,7 +64,10 @@ export function registerProductsTests() {
         expect(within(card('p5')).queryByTestId('product-p5-ghs')).toBeNull();
 
         await waitFor(() => expect(figure('products').getAttribute('data-state')).toBe('ready'));
-        expect(figure('products').textContent).toContain('10');
+        // Every product the business has, as the server lists them: the menu (p1..p11, p11 off the
+        // menu) and the retail stock (r1..r8), e2e/standin/catalogRows.js.
+        expect(figure('products').textContent).toContain('19');
+        expect(figure('products').textContent).toContain('1 off the menu');
         await waitFor(() => expect(figure('sections').textContent).toContain('5'));
       });
 

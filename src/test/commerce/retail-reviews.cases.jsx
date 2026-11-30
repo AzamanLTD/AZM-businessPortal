@@ -24,7 +24,9 @@ const openTab = (name) => fireEvent.click(screen.getByRole('tab', { name }));
 // commerce.js: suppliers sup-1..sup-5; purchase orders PO-00001..PO-00008
 // (PO-00001: 40 Shea butter at $4.20 + 60 Black soap at $1.40 = $252.00);
 // stock counts SC-00001, SC-00002 (reconciled) and SC-00003 (open, 3 of 8 counted).
-// home.js: low stock is Shea butter 250g (2 on hand) and Black soap (0).
+// home.js: low stock is every active product at or under its threshold (e2e/standin/catalogRows.js):
+// Shea butter 250g (2 on hand), Black soap (0), Palm oil 1L (6 of 8), and the ten menu items,
+// which the server keeps at stock 0 (createProduct never sets it): 13 in all.
 
 export function registerRetailTests() {
   describe('Products / retail stock (commerce)', () => {
@@ -41,7 +43,9 @@ export function registerRetailTests() {
         const soap = within(table).getByText('Black soap').closest('tr');
         expect(within(soap).getAllByRole('cell')[2].textContent).toBe('0');
         await waitFor(() => expect(screen.getByTestId('retail-stat-low')).toHaveAttribute('data-state', 'ready'));
-        expect(within(screen.getByTestId('retail-stat-low')).getByText('2')).toBeTruthy();
+        expect(within(screen.getByTestId('retail-stat-low')).getByText('13')).toBeTruthy();
+        // A menu item the server lists at stock 0 is on the list too.
+        expect(within(table).getByText('Kelewele')).toBeTruthy();
         // The barcodes table is the product list, read in full (the server gives 50 a page).
         const products = await screen.findByTestId('retail-product-table');
         expect(within(products).getByText('Jollof rice with grilled chicken')).toBeTruthy();

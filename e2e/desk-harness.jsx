@@ -43,7 +43,9 @@ import { serve } from './standin/serve';
 
 const q = new URLSearchParams(window.location.search);
 const home = homeStandIn(q);
-const counter = counterStandIn(q);
+// Given home.js's `who`, the counter answers as the same person and business, lists home.js's
+// products and tax presets, and leaves GET /employees/me to home.js: one place says who this is.
+const counter = counterStandIn(q, home.who);
 
 // The unread count: controllers/bizNotificationController.js getUnreadCount.
 // The owner's only; anyone else is refused.
@@ -67,9 +69,11 @@ const lookRoute = (verb) => ({
     return { status: 200, body: { success: true, look: body.look } };
   },
 });
-// Every page's stand-in. First match wins: the hotel's real front-desk and
-// housekeeping answers before home's thin ones; the hotel's reservations and
-// rooms before commerce's and growth's.
+// Every page's stand-in. First match wins. The hotel's front desk, housekeeping
+// board and check-in count (`shadowed`) are answered by hotel.js alone; the
+// hotel's reservations and rooms come before commerce's and growth's. The
+// products, tax presets, orders and invoices are built once by home.js and
+// shared (`home.who`), so every stand-in answers from the same rows.
 const hotel = hotelStandIn(q, home.who);
 const areas = [
   ...hotel.shadowed, ...counter.routes, ...home.routes,

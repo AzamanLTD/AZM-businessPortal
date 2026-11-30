@@ -46,7 +46,7 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/' } 
   if (empty) q.set('empty', '1');
 
   const home = homeStandIn(q);
-  const counter = counterStandIn(q);
+  const counter = counterStandIn(q, home.who);
   const mine = restaurantStandIn(q, home.who);
   // The harness's own unread count: the owner's only.
   const unread = { verb: 'GET', pattern: /\/api\/business\/notifications\/unread-count$/, feed: 'unread',

@@ -35,6 +35,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import { AuthContext } from '../src/lib/AuthContext';
 import { homeStandIn } from './standin/home';
+import { hotelStandIn } from './standin/hotel';
 import { serve } from './standin/serve';
 import Dashboard from '../src/pages/Dashboard.jsx';
 
@@ -42,8 +43,12 @@ const q = new URLSearchParams(window.location.search);
 // The app's theme is a class on <html> (see src/lib/theme.jsx).
 document.documentElement.classList.toggle('dark', q.get('theme') === 'dark');
 
-const { user, bizProfile, isOwner, isAdmin, failing, routes } = homeStandIn(q);
-serve(routes, { failing });
+const home = homeStandIn(q);
+const { user, bizProfile, isOwner, isAdmin, failing } = home;
+// The front desk and housekeeping figures on the home page are hotel.js's
+// answers (home.js no longer keeps its own copies), in the desk harness's order.
+const hotel = hotelStandIn(q, home.who);
+serve([...hotel.shadowed, ...home.routes, ...hotel.routes], { failing });
 
 const auth = {
   user, bizProfile, isAdmin, isAdminView: isAdmin, isOwner,

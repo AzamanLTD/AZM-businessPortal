@@ -1,4 +1,4 @@
-// The home page against the server as it really answers.
+// The home page against the server as it really answers (backend main).
 //
 // The stand-in server below answers in the real routes' shapes and with the
 // real routes' refusals (each is named beside it). The page used to read
@@ -19,87 +19,150 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import Dashboard from '@/pages/Dashboard';
 
 const OWNER_ID = 20;
+const ADMIN_ID = 1;
 const BUSINESS = { id: 'biz-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen', business_type: 'RESTAURANT', kybStatus: 'VERIFIED' };
+
+// routes/businessRoutes.js:58-60 — the rights the reservation, check-in and review counts answer.
+const RESERVATION_READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
+const REVIEW_READ = ['marketing.view', 'reviews.view', 'reviews.respond'];
+
+const day = (n) => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() - n); return d; };
+/** services/businessOrderService.js _getRevenueByDay: 30 UTC days, each currency null on a day with none. */
+const revenueByDay = () => Array.from({ length: 30 }, (_, i) => {
+  const d = day(29 - i);
+  const ghs = i === 27 ? '95.50' : i === 20 ? '410.00' : null;
+  const usdc = i === 25 ? '12.50000000' : null;
+  return {
+    date: d.toISOString().slice(0, 10),
+    label: new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(d),
+    revenue: usdc ? Number(usdc) : 0,
+    byCurrency: { GHS: ghs, USDC: usdc },
+  };
+});
+
+// A BusinessOrder row with ORDER_INCLUDE (services/businessOrderService.js:30-35): no lines, no `items`.
+const ORDERS = [
+  { id: 'o1', orderRef: 'ORD-261130-A1B2', status: 'COMPLETED', title: 'Jollof rice with grilled chicken', currency: 'GHS', amountGhs: 95.5, amountUsdc: null,
+    createdAt: new Date().toISOString(), customer: { id: 301, username: 'ama.owusu', profilePictureUrl: null, azamanId: 'AZM-AMA-301' },
+    product: { id: 'p1', name: 'Jollof rice with grilled chicken', slug: 'x', imageUrls: [] }, escrow: null, ticket: null },
+  { id: 'o2', orderRef: 'ORD-261129-C3D4', status: 'PAID', title: 'Banku and tilapia', currency: 'USDC', amountGhs: null, amountUsdc: 12.5,
+    createdAt: new Date(Date.now() - 3600_000).toISOString(), customer: { id: 302, username: 'kofi.boateng', profilePictureUrl: null, azamanId: 'AZM-KOFI-302' },
+    product: { id: 'p3', name: 'Banku and tilapia', slug: 'y', imageUrls: [] }, escrow: { id: 'e2', status: 'FUNDED' }, ticket: null },
+  // From before the currency was kept: null is USDC by history.
+  { id: 'o3', orderRef: 'ORD-261128-E5F6', status: 'DELIVERED', title: null, currency: null, amountGhs: null, amountUsdc: 18,
+    createdAt: new Date(Date.now() - 7200_000).toISOString(), customer: null,
+    product: { id: 'p4', name: 'Kelewele', slug: 'z', imageUrls: [] }, escrow: null, ticket: null },
+];
 
 let asked;
 
-/** A server for one person. `rights` null is the owner. `failing` feeds answer 500. */
-function serve({ rights = null, failing = [] } = {}) {
-  const owner = rights === null;
-  const holds = (...keys) => owner || keys.some((k) => rights.includes(k));
+/**
+ * A server for one person. `rights` null is the owner; `admin` an Azaman admin
+ * scoped to the business. `failing` feeds answer 500; `odd` feeds answer 200 in
+ * a shape the route never sends.
+ */
+function serve({ rights = null, admin = false, failing = [], odd = [] } = {}) {
+  const owner = rights === null && !admin;
+  const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
+  // resolveBusinessActor: the owner or staff with the right; an admin is not an actor.
+  const actsFor = (...keys) => owner || (!admin && keys.some((k) => (rights || []).includes(k)));
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-  const refused = () => json(403, { success: false, message: 'You do not have permission for this.' });
+  const refused = (message = 'You do not have permission for this.') => json(403, { success: false, message });
+  const need = (key) => json(403, { success: false, message: `You do not have permission to perform this action. Required: ${key}`, requiredPermission: key });
   const routes = [
-    // requirePermission('finance.view')
-    [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : refused())],
-    [/\/business-os\/finance\/escrow-held/, 'held', () => (holds('finance.view') ? json(200, { data: { totalHeld: '318.75', escrowCount: 4, escrows: [] } }) : refused())],
+    // requirePermission('finance.view') (a scoped admin passes)
+    [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : need('finance.view'))],
+    // finance.view; on main the handler reads prisma.escrow, which the schema does not have: 400 for everyone it lets in
+    [/\/business-os\/finance\/escrow-held/, 'held', () => (holds('finance.view') ? json(400, { success: false, message: "Cannot read properties of undefined (reading 'findMany')" }) : need('finance.view'))],
     // requirePermission('analytics.view'); the links are the server's own
     [/\/business-os\/dashboard\/at-risk/, 'alerts', () => (holds('analytics.view') ? json(200, { success: true, items: [
       { type: 'KITCHEN_AGING', severity: 'urgent', title: 'Kitchen ticket waiting 24min', subtitle: 'Table 6', link: '/restaurant/kitchen' },
       { type: 'LOW_STOCK', severity: 'warning', title: 'Low stock: Plantain', subtitle: '4 kg left', link: '/restaurant/inventory' },
       { type: 'SOMETHING_NEW', severity: 'warning', title: 'A kind this portal does not know', subtitle: '', link: '/nowhere/here' },
-    ] }) : refused())],
-    [/\/business-os\/dashboard\/employee-stats/, 'team', () => (holds('analytics.view') ? json(200, { success: true, stats: { totalEmployees: 9, activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '2150.00' } }) : refused())],
+    ] }) : need('analytics.view'))],
+    // analytics.view; totalEmployees and monthlyPayroll are 0 and '0.00' for every business on main (the
+    // queries name columns the schema lacks and the failures are swallowed)
+    [/\/business-os\/dashboard\/employee-stats/, 'team', () => (holds('analytics.view') ? json(200, { success: true, stats: { totalEmployees: 0, activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '0.00' } }) : need('analytics.view'))],
     // the caller's own employment and effective rights
-    [/\/business-os\/employees\/me/, null, () => json(200, owner ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'STAFF', effectivePermissions: rights } })],
-    // requirePermission('invoices.view'); the counts are inside `stats`
-    [/\/business-os\/invoices\/stats/, 'invoices', () => (holds('invoices.view') ? json(200, { success: true, stats: { draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: '1840' } }) : refused())],
-    // orders.view or orders.manage, else 403
-    [/\/business\/orders\/stats/, 'orders', () => (holds('orders.view', 'orders.manage') ? json(200, { success: true, stats: { totalOrders: 412, completedOrders: 371, pendingOrders: 6, totalRevenue: 38210 } }) : refused())],
-    [/\/business\/orders(\?|$)/, 'orders', () => (holds('orders.view', 'orders.manage') ? json(200, { success: true, orders: [{ id: 'o1', status: 'PAID', amountUsdc: 18, createdAt: new Date().toISOString(), items: [{}] }] }) : refused())],
-    // these three find the business by who owns it: bare, and zeros for anyone else
-    [/\/business\/reservations\/stats/, 'reservations', () => json(200, owner
-      ? { total: 58, pending: 2, confirmed: 31, cancelled: 6, checkedIn: 3, completed: 15, noShow: 1 }
-      : { total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShow: 0 })],
-    [/\/business\/checkin\/stats/, 'checkins', () => json(200, owner ? { today: 14, week: 61, month: 212 } : { today: 0, week: 0, month: 0 })],
-    [/\/business\/reviews\/stats/, 'reviews', () => json(200, owner ? { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } } : { total: 0, average: 0, distribution: {} })],
+    [/\/business-os\/employees\/me/, 'me', () => json(200, rights === null ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'STAFF', effectivePermissions: rights } })],
+    // requirePermission('invoices.view'); the counts are inside `stats`, the revenue a string the server builds
+    [/\/business-os\/invoices\/stats/, 'invoices', () => (holds('invoices.view') ? json(200, { success: true, stats: { draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: '1840' } }) : need('invoices.view'))],
+    // businessOrderController.js: orders.view or orders.manage, else 403 (an admin is not an actor there)
+    [/\/business\/orders\/stats/, 'orders', () => (actsFor('orders.view', 'orders.manage') ? json(200, { success: true, stats: {
+      totalOrders: 412, completedOrders: 371, pendingOrders: 6, disputedOrders: 1, cancelledOrders: 34,
+      // USDC ONLY, kept for old clients; the page must not read it as the business's revenue
+      totalRevenue: 38210,
+      revenue: { GHS: '15250.50', USDC: '38210.00000000', counts: { GHS: 120, USDC: 251 } },
+      headline: { currency: 'GHS', amount: '15250.50' }, revenueBasis: 'PER_CURRENCY',
+      avgOrderValueByCurrency: { GHS: '127.09', USDC: '152.23107570' }, avgOrderValue: 102.99,
+      recentOrders: ORDERS, revenueByDay: revenueByDay(), revenueByDayBasis: 'PER_CURRENCY',
+      invoiceStats: { sent: 2, paid: 11, paidRevenue: 1840 },
+    } }) : refused("You do not have permission for this business's orders."))],
+    [/\/business\/orders(\?|$)/, 'orders', (path) => {
+      if (!actsFor('orders.view', 'orders.manage')) return refused("You do not have permission for this business's orders.");
+      const limit = Math.min(Number(new URLSearchParams(path.split('?')[1] || '').get('limit')) || 20, 50);
+      return json(200, { success: true, orders: ORDERS.slice(0, limit), hasMore: true, nextCursor: 'o3', total: 412 });
+    }],
+    // businessRoutes.js: the owner, staff with a reservation right, or a scoped admin; anyone else 403. Bare.
+    [/\/business\/reservations\/stats/, 'reservations', () => (owner || admin || holds(...RESERVATION_READ)
+      ? json(200, { total: 58, pending: 2, confirmed: 31, cancelled: 6, checkedIn: 3, completed: 15, noShow: 1 })
+      : refused("You do not have permission to see this business's reservations."))],
+    [/\/business\/checkin\/stats/, 'checkins', () => (owner || admin || holds(...RESERVATION_READ)
+      ? json(200, { today: 14, week: 61, month: 212 })
+      : refused("You do not have permission to see this business's check-ins."))],
+    [/\/business\/reviews\/stats/, 'reviews', () => (owner || admin || holds(...REVIEW_READ)
+      ? json(200, { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } })
+      : refused("You do not have permission to see this business's reviews."))],
     // ── "today" feeds ──
-    // restaurant.kitchen.view or .manage; with no status, the tickets being cooked
-    [/\/business-os\/restaurant\/kds(\?|$)/, 'kitchen', () => (holds('restaurant.kitchen.view', 'restaurant.kitchen.manage') ? json(200, { success: true, board: { allOrders: [
+    // requirePermission('restaurant.kitchen.view') only; with no status, the tickets being cooked
+    [/\/business-os\/restaurant\/kds(\?|$)/, 'kitchen', () => (holds('restaurant.kitchen.view') ? json(200, { success: true, board: { allOrders: [
       { id: 'k1', ticketNumber: 7, status: 'NEW', station: 'HOT', sentAt: new Date(Date.now() - 24 * 60_000).toISOString(), items: [{ id: 'a', station: 'GRILL', status: 'NEW' }] },
       { id: 'k2', ticketNumber: 8, status: 'PREPARING', station: 'HOT', sentAt: new Date(Date.now() - 6 * 60_000).toISOString(), items: [{ id: 'b', station: 'BAR', status: 'NEW' }] },
-    ], byStation: {}, totalActive: 2, rushCount: 0 } }) : refused())],
+    ], byStation: {}, totalActive: 2, rushCount: 0 } }) : need('restaurant.kitchen.view'))],
     // restaurant.dinein.manage; OPEN and FINALIZED tabs
     [/\/dine-in\/tabs$/, 'tabs', () => (holds('restaurant.dinein.manage') ? json(200, { success: true, tabs: [
       { id: 't1', status: 'OPEN', billRequestedAt: new Date().toISOString(), items: [] },
       { id: 't2', status: 'OPEN', billRequestedAt: null, items: [] },
       { id: 't3', status: 'FINALIZED', billRequestedAt: null, items: [] },
     ] }) : refused())],
-    // restaurant.menu.view or .manage
-    [/\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view', 'restaurant.menu.manage') ? json(200, { success: true, items: [{ id: 'p6', name: 'Goat light soup' }] }) : refused())],
-    // hotel.front_desk.manage or hotel.guests.view; the service builds a Date from `date`, so without one it fails
+    // requirePermission('restaurant.menu.view') only
+    [/\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view') ? json(200, { success: true, items: [{ id: 'p6', name: 'Goat light soup' }] }) : need('restaurant.menu.view'))],
+    // hotel.front_desk.manage or hotel.guests.view; the service builds a Date from `date`, so without one Prisma refuses
     [/\/business-os\/hotel\/front-desk/, 'frontdesk', (path) => {
       if (!holds('hotel.front_desk.manage', 'hotel.guests.view')) return refused();
-      if (!/[?&]date=\d{4}-\d{2}-\d{2}(&|$)/.test(path)) return json(500, { success: false, message: 'Invalid Date' });
+      if (!/[?&]date=\d{4}-\d{2}-\d{2}(&|$)/.test(path)) return json(400, { success: false, message: 'Invalid Date' });
       return json(200, { success: true, overview: { date: new Date().toISOString(), arrivals: 5, departures: 3, inHouse: 12, availableRooms: 4, arrivalList: [], departureList: [] } });
     }],
     // hotel.housekeeping.manage; each state is a list of tasks
     [/\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage') ? json(200, { success: true, board: { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [], failed: [] } }) : refused())],
     // transit.trips.view or .manage, else 404
-    [/\/marketplace\/business\/trips/, 'trips', () => (holds('transit.trips.view', 'transit.trips.manage') ? json(200, { success: true, trips: [
+    [/\/marketplace\/business\/trips/, 'trips', () => (actsFor('transit.trips.view', 'transit.trips.manage') ? json(200, { success: true, trips: [
       { id: 'tr1', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra-Kumasi', departureAt: new Date(Date.now() + 2 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
       { id: 'tr2', origin: 'Accra', destination: 'Cape Coast', routeName: 'Accra-Cape Coast', departureAt: new Date(Date.now() + 5 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '9', vehicle: null, _count: { bookings: 4, seats: 6 } },
       { id: 'tr0', origin: 'Accra', destination: 'Tema', routeName: 'Accra-Tema', departureAt: new Date(Date.now() - 26 * 3600_000).toISOString(), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
     ] }) : json(404, { success: false, message: 'Business profile not found.' }))],
-    // retail.view
-    [/\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view', 'retail.manage') ? json(200, { success: true, items: [
+    // requirePermission('retail.view') only
+    [/\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view') ? json(200, { success: true, items: [
       { id: 'r1', name: 'Shea butter 250g', stockQty: 2, lowStockThreshold: 5 }, { id: 'r2', name: 'Black soap', stockQty: 0, lowStockThreshold: 5 },
-    ] }) : refused())],
+    ] }) : need('retail.view'))],
   ];
   vi.stubGlobal('fetch', vi.fn(async (input) => {
     const path = String(typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, '');
     asked.push(path);
     for (const [pattern, feed, answer] of routes) {
       if (!pattern.test(path)) continue;
-      return feed && failing.includes(feed) ? json(500, { success: false, message: 'Internal error' }) : answer(path);
+      if (feed && failing.includes(feed)) return json(500, { success: false, message: 'Internal error' });
+      if (feed && odd.includes(feed)) return json(200, { success: true });
+      return answer(path);
     }
     return json(404, { success: false, message: 'Not found' });
   }));
 }
 
 function open({ as = 'owner', type = 'RESTAURANT' } = {}) {
-  const user = { id: as === 'owner' ? OWNER_ID : 77, role: 'USER' };
-  const auth = { user, bizProfile: { ...BUSINESS, business_type: type }, isAdmin: false, isAdminView: false, isOwner: as === 'owner', authed: true, loading: false };
+  const admin = as === 'admin';
+  const user = { id: as === 'owner' ? OWNER_ID : admin ? ADMIN_ID : 77, role: admin ? 'ADMIN' : 'USER' };
+  const auth = { user, bizProfile: { ...BUSINESS, business_type: type }, isAdmin: admin, isAdminView: admin, isOwner: as === 'owner', authed: true, loading: false };
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AuthContext.Provider value={auth}>
@@ -112,6 +175,11 @@ function open({ as = 'owner', type = 'RESTAURANT' } = {}) {
 }
 
 const askedFor = (fragment) => asked.some((p) => p.includes(fragment));
+/** No figure in this element is a bare 0 or a money zero. */
+const noZeros = (el) => {
+  expect(el.textContent).not.toMatch(/(^|[^\d.,])0(?![\d.,])/);
+  expect(el.textContent).not.toMatch(/\$0\.00|GH₵ 0\.00/);
+};
 
 beforeEach(() => {
   asked = [];
@@ -129,23 +197,83 @@ describe('the owner', () => {
     // Reservations: the server's bare { total, pending, noShow }.
     const reservations = await screen.findByTestId('home-reservation-kpis');
     await waitFor(() => expect(reservations.textContent).toContain('58'));
-    expect(reservations.textContent).toMatch(/No-Shows\s*1/);
+    expect(reservations.textContent).toMatch(/No-shows\s*1/);
 
     // Invoices: inside `stats`, as sent/paid/totalRevenueUsdc.
     const invoices = screen.getByTestId('home-invoice-kpis');
-    await waitFor(() => expect(invoices.textContent).toMatch(/Invoices Sent\s*2/));
-    expect(invoices.textContent).toMatch(/Invoices Paid\s*11/);
-    expect(invoices.textContent).toContain('$1,840.00');
+    await waitFor(() => expect(invoices.textContent).toMatch(/Invoices sent\s*2/));
+    expect(invoices.textContent).toMatch(/Invoices paid\s*11/);
+    // The server sums billTotalUsdc: USDC only, and the tile says so.
+    expect(screen.getByTestId('home-invoice-usdc').textContent).toContain('$1,840.00');
+    expect(screen.getByTestId('home-invoice-usdc').textContent).toContain('Cedi invoices are not in this figure');
 
     // …and the first card says two are unpaid, not "All paid, or none sent."
     await waitFor(() => expect(screen.getByTestId('money-hero-invoices').textContent).toContain('2'));
     expect(screen.queryByText('All paid, or none sent.')).toBeNull();
-    expect(screen.getByTestId('money-hero-held').textContent).toContain('318.75');
+    // The held money cannot be answered on main (the route reads a model the schema lacks): no figure, not $0.00.
+    expect(screen.queryByTestId('money-hero-held')).toBeNull();
 
     // The rating: the server's `average`.
     const rating = screen.getByTestId('home-rating');
     await waitFor(() => expect(rating.textContent).toContain('4.6'));
     expect(rating.textContent).toContain('58 reviews');
+  });
+
+  it('is shown revenue in each currency, never the two added and never the USDC-only legacy figure as the whole', async () => {
+    serve();
+    open();
+    expect((await screen.findByTestId('home-revenue-GHS')).textContent).toContain('GH₵ 15,250.50');
+    const usdc = screen.getByTestId('home-revenue-USDC');
+    expect(usdc.textContent).toContain('$38,210.00');
+    expect(usdc.textContent).toContain('251 completed orders');
+    // Not added together, in either currency's dress.
+    const kpis = screen.getByTestId('home-order-kpis');
+    expect(kpis.textContent).not.toMatch(/53,460/);
+    expect(screen.queryByTestId('home-revenue-failed')).toBeNull();
+
+    // The chart is one series per currency, each with its own total, never one "revenue" line.
+    const chart = await screen.findByTestId('home-revenue-by-day');
+    expect(within(chart).getByTestId('home-revenue-by-day-GHS').textContent).toContain('GH₵ 505.50');
+    expect(within(chart).getByTestId('home-revenue-by-day-USDC').textContent).toContain('$12.50');
+  });
+
+  it('is shown each recent order as the server sends it: reference, buyer, what, and money in its own currency', async () => {
+    serve();
+    open();
+    const cedi = await screen.findByTestId('recent-order-o1');
+    expect(cedi.textContent).toContain('Jollof rice with grilled chicken');
+    expect(cedi.textContent).toContain('ORD-261130-A1B2');
+    expect(cedi.textContent).toContain('@ama.owusu');
+    expect(screen.getByTestId('recent-order-o1-money').textContent).toBe('GH₵ 95.50');
+    expect(cedi.textContent).toContain('Completed');
+    expect(screen.getByTestId('recent-order-o2-money').textContent).toBe('$12.50');
+    // An order from before the currency was kept is USDC; with no title, the product names it.
+    expect(screen.getByTestId('recent-order-o3-money').textContent).toBe('$18.00');
+    expect(screen.getByTestId('recent-order-o3').textContent).toContain('Kelewele');
+    // The server sends no lines: nothing is counted from `items`.
+    expect(screen.getByTestId('home-recent-orders').textContent).not.toMatch(/\d+ items?/);
+  });
+
+  it('is told the funnel is the latest orders, not the whole business', async () => {
+    serve();
+    open();
+    expect((await screen.findByTestId('home-funnel-scope')).textContent).toBe('The latest 3 of 412 orders');
+  });
+
+  it('is shown the team figures the server can count, and not the head count or payroll it cannot', async () => {
+    serve();
+    open();
+    const team = await screen.findByTestId('home-team-kpis');
+    await waitFor(() => expect(team.textContent).toMatch(/Not clocked in\s*4/));
+    expect(team.textContent).toMatch(/Time off requests\s*1/);
+    expect(team.textContent).not.toMatch(/Total Employees|Monthly Payroll|\$0\.00/);
+  });
+
+  it('is not told "All clear" when the alerts did not load', async () => {
+    serve({ failing: ['alerts'] });
+    open();
+    expect(await screen.findByTestId('at-risk-failed')).toBeInTheDocument();
+    expect(screen.queryByText('All clear')).toBeNull();
   });
 
   it('is led to the counter, not to a till the server cannot complete a sale on', async () => {
@@ -169,30 +297,60 @@ describe('the owner', () => {
     expect(unknown).not.toHaveAttribute('href');
   });
 
-  it('is not told "All clear" when the alerts did not load', async () => {
-    serve({ failing: ['alerts'] });
-    open();
-    expect(await screen.findByTestId('at-risk-failed')).toBeInTheDocument();
-    expect(screen.queryByText('All clear')).toBeNull();
-  });
-
   it('is told a feed failed, never shown zeros in its place', async () => {
-    serve({ failing: ['invoices', 'orders', 'reservations', 'held'] });
+    serve({ failing: ['invoices', 'orders', 'reservations', 'reviews', 'team'] });
     open();
     expect(await screen.findByTestId('feed-failed-invoice-figures')).toBeInTheDocument();
     expect(await screen.findByTestId('feed-failed-order-figures')).toBeInTheDocument();
     expect(await screen.findByTestId('feed-failed-reservation-figures')).toBeInTheDocument();
-    expect(screen.queryByTestId('home-invoice-kpis')).toBeNull();
-    expect(screen.queryByTestId('home-order-kpis')).toBeNull();
+    expect(await screen.findByTestId('feed-failed-review-figures')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-team-figures')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-recent-orders')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-order-funnel')).toBeInTheDocument();
+    for (const id of ['home-invoice-kpis', 'home-order-kpis', 'home-reservation-kpis', 'home-team-kpis', 'home-revenue-by-day']) {
+      expect(screen.queryByTestId(id), id).toBeNull();
+    }
+    expect(screen.queryByText('No reviews yet')).toBeNull();
+    expect(screen.queryByText('No orders yet')).toBeNull();
     // The first card still shows what it does know, and nothing it does not.
     await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5'));
     expect(screen.queryByTestId('money-hero-invoices')).toBeNull();
     expect(screen.queryByTestId('money-hero-held')).toBeNull();
   });
+
+  it('reads an answer in a shape the route never sends as a failure, not as zeros', async () => {
+    serve({ odd: ['invoices', 'orders', 'reservations', 'reviews', 'team', 'money'] });
+    open();
+    expect(await screen.findByTestId('feed-failed-invoice-figures')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-order-figures')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-reservation-figures')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-review-figures')).toBeInTheDocument();
+    expect(await screen.findByTestId('feed-failed-team-figures')).toBeInTheDocument();
+    // { success: true } from the ledger is not "$0.00 earned".
+    expect(await screen.findByTestId('money-hero-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('money-hero-earned')).toBeNull();
+    expect(screen.queryByTestId('money-hero-invoices')).toBeNull();
+  });
+
+  it('a hotel is shown the guests checked in today beside its reservations', async () => {
+    serve();
+    open({ type: 'HOTEL' });
+    const checkIns = await screen.findByTestId('home-check-ins');
+    await waitFor(() => expect(checkIns.textContent).toMatch(/Checked In\s*14/));
+    expect(checkIns.textContent).toContain('61 in 7 days');
+  });
+
+  it('a transit business is not shown reservation check-ins as passengers', async () => {
+    serve();
+    open({ type: 'TRANSIT' });
+    await screen.findByTestId('home-trip-kpis');
+    expect(screen.queryByText(/Check-Ins Today/)).toBeNull();
+    expect(askedFor('/checkin/stats')).toBe(false);
+  });
 });
 
 describe('someone on the team', () => {
-  it('with kitchen rights sees orders and their own places, and no money', async () => {
+  it('with kitchen and reservation rights sees orders, the real reservation counts and their own places, and no money', async () => {
     serve({ rights: ['orders.view', 'restaurant.kitchen.view', 'reservations.manage'] });
     open({ as: 'staff' });
 
@@ -206,18 +364,28 @@ describe('someone on the team', () => {
     const tiles = within(screen.getByTestId('home-tiles')).getAllByRole('link').map((a) => a.getAttribute('href'));
     expect(tiles).toEqual(['/restaurant-kitchen', '/reservations?new=true']);
 
+    // The server answers staff holding a reservation right with the real counts (main), so they are shown.
+    const reservations = await screen.findByTestId('home-reservation-kpis');
+    await waitFor(() => expect(reservations.textContent).toContain('58'));
+    expect(askedFor('/reservations/stats')).toBe(true);
+
     // Nothing the server would refuse them was asked for…
-    for (const refused of ['/finance/', '/invoices/stats', '/dashboard/at-risk', '/dashboard/employee-stats']) {
+    for (const refused of ['/finance/', '/invoices/stats', '/dashboard/at-risk', '/dashboard/employee-stats', '/reviews/stats']) {
       expect(askedFor(refused), `asked for ${refused}`).toBe(false);
     }
-    // …nor the owner-only counts, which the server answers staff with zeros.
-    for (const zeros of ['/reservations/stats', '/checkin/stats', '/reviews/stats']) {
-      expect(askedFor(zeros), `asked for ${zeros}`).toBe(false);
-    }
-    expect(screen.queryByTestId('home-reservation-kpis')).toBeNull();
+    // …and a restaurant has no check-in count to ask for.
+    expect(askedFor('/checkin/stats')).toBe(false);
     expect(screen.queryByTestId('home-rating')).toBeNull();
     expect(screen.queryByTestId('home-team-kpis')).toBeNull();
     expect(screen.queryByText('All clear')).toBeNull();
+  });
+
+  it('with a review right sees the rating the server sends them', async () => {
+    serve({ rights: ['reviews.view'] });
+    open({ as: 'staff' });
+    const rating = await screen.findByTestId('home-rating');
+    await waitFor(() => expect(rating.textContent).toContain('4.6'));
+    expect(askedFor('/reservations/stats')).toBe(false);
   });
 
   it('with the finance and analytics rights sees the money and the team', async () => {
@@ -225,10 +393,33 @@ describe('someone on the team', () => {
     open({ as: 'staff' });
     await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5'));
     const team = await screen.findByTestId('home-team-kpis');
-    await waitFor(() => expect(team.textContent).toContain('$2,150.00'));
+    await waitFor(() => expect(team.textContent).toMatch(/Time off requests\s*1/));
+    expect(team.textContent).not.toContain('$0.00');
     expect(await screen.findByTestId('at-risk-KITCHEN_AGING')).toBeInTheDocument();
-    // Still not the owner: the owner-only counts are not asked for.
+    // No reservation or review right: those counts are not asked for.
     expect(askedFor('/reservations/stats')).toBe(false);
+    expect(askedFor('/reviews/stats')).toBe(false);
+  });
+
+  it('whose rights could not be found out is asked, and a refusal names the right instead of showing 0', async () => {
+    // GET /employees/me fails: the rights are unknown, so the page asks and lets the server decide.
+    serve({ rights: ['restaurant.kitchen.view'], failing: ['me'] });
+    open({ as: 'staff' });
+    const reservations = await screen.findByTestId('feed-refused-reservation-figures');
+    expect(reservations.textContent).toContain('reservations.view or reservations.manage or hotel.front_desk.manage or hotel.guests.view');
+    const invoices = await screen.findByTestId('feed-refused-invoice-figures');
+    expect(invoices.textContent).toContain('invoices.view');
+    expect((await screen.findByTestId('feed-refused-order-figures')).textContent).toContain('orders.view or orders.manage');
+    expect((await screen.findByTestId('feed-refused-review-figures')).textContent).toContain('reviews.view');
+    expect(await screen.findByTestId('at-risk-refused')).toBeInTheDocument();
+    for (const id of ['home-invoice-kpis', 'home-order-kpis', 'home-reservation-kpis', 'home-team-kpis']) {
+      expect(screen.queryByTestId(id), id).toBeNull();
+    }
+    noZeros(reservations);
+    noZeros(invoices);
+    // The today strip says the same about the feeds it was refused.
+    expect(await screen.findByTestId('today-tabs-refused')).toBeInTheDocument();
+    expect(screen.getByTestId('today-tabs').textContent).not.toMatch(/Open tabs\s*0/);
   });
 
   it('with no rights at all is told so, not promised "your work for today"', async () => {
@@ -253,6 +444,23 @@ describe('someone on the team', () => {
     await waitFor(() => expect(within(screen.getByTestId('home-tiles')).getAllByRole('link')).toHaveLength(1));
     expect(askedFor('/finance/')).toBe(false);
     expect(screen.queryByTestId('money-hero-earned')).toBeNull();
+  });
+});
+
+describe('an Azaman admin looking in', () => {
+  it('is shown every figure the server answers an admin, and told which feeds are refused', async () => {
+    serve({ admin: true });
+    open({ as: 'admin' });
+    // requirePermission answers a scoped admin: the ledger, invoices, team, alerts…
+    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5'));
+    await waitFor(() => expect(screen.getByTestId('home-invoice-kpis').textContent).toMatch(/Invoices sent\s*2/));
+    // …and businessRoutes.js answers a scoped admin the reservation and review counts.
+    await waitFor(() => expect(screen.getByTestId('home-reservation-kpis').textContent).toContain('58'));
+    await waitFor(() => expect(screen.getByTestId('home-rating').textContent).toContain('4.6'));
+    // The orders are found from the caller: refused to an admin, said so, never asked.
+    expect(screen.getByTestId('admin-owner-only-order-kpis')).toBeInTheDocument();
+    expect(askedFor('/business/orders')).toBe(false);
+    expect(screen.queryByTestId('home-order-kpis')).toBeNull();
   });
 });
 
@@ -322,6 +530,26 @@ describe('today, by the kind of business', () => {
     expect(screen.queryByTestId('today-sold-out')).toBeNull();
     expect(askedFor('/dine-in/tabs')).toBe(false);
     expect(askedFor('/86ed-items')).toBe(false);
+  });
+
+  it('asks a manage right alone for nothing the server reads only with the view right', async () => {
+    serve({ rights: ['restaurant.kitchen.manage', 'restaurant.menu.manage', 'retail.manage'] });
+    open({ as: 'staff' });
+    await waitFor(() => expect(askedFor('/employees/me')).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId('today-kitchen')).toBeNull();
+    expect(screen.queryByTestId('today-sold-out')).toBeNull();
+    expect(askedFor('/restaurant/kds')).toBe(false);
+    expect(askedFor('/86ed-items')).toBe(false);
+  });
+
+  it('a shop\'s staff with retail.manage only are not asked for low stock', async () => {
+    serve({ rights: ['retail.manage'] });
+    open({ as: 'staff', type: 'RETAIL' });
+    await waitFor(() => expect(askedFor('/employees/me')).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId('today-low-stock')).toBeNull();
+    expect(askedFor('/retail/low-stock')).toBe(false);
   });
 
   it('says a feed could not be loaded, and does not show 0 in its place', async () => {

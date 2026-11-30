@@ -17,10 +17,10 @@
 //   - Wrapped Business OS errors are 400 { success: false, message } whatever
 //     went wrong (routes/businessOSRoutes.js wrap()).
 //
-// home.js answers GET .../hotel/front-desk, GET .../hotel/housekeeping and
-// GET /api/business/checkin/stats first (first match wins), and its answers are
-// thinner or older than the server's. The server's own answers, built from the
-// same state, are in `shadowed`; the harness loads them ahead of home.js.
+// GET .../hotel/front-desk, GET .../hotel/housekeeping and
+// GET /api/business/checkin/stats are answered only here (home.js used to keep
+// thinner copies of them). They are in `shadowed`, which the harnesses load
+// ahead of every other stand-in, as they always have.
 // =============================================================================
 
 import { ok, created, invalid, notFound, PEOPLE, PLACES } from './kit.js';
@@ -806,8 +806,8 @@ export function hotelStandIn(q, who) {
     }),
   ];
 
-  // The server's own answers to the routes home.js answers first. Same state, same
-  // shapes; the harness loads these ahead of home.js's.
+  // The front desk, the housekeeping board and the check-in count, from the same state.
+  // The harnesses load these ahead of every other stand-in.
   const shadowed = [
     // routes/businessOSRoutes.js:891 GET /api/business-os/hotel/front-desk?date= — requirePermission(['hotel.front_desk.manage','hotel.guests.view']); { success, overview: { date, arrivals, departures, inHouse, availableRooms, arrivalList, departureList, inHouseList } }; a missing or bad ?date makes Prisma refuse (400 { success, message }, not 500)
     route('GET', new RegExp(`^${OPS}/front-desk$`), 'frontdesk', gate(['hotel.front_desk.manage', 'hotel.guests.view'], (m, b, url) => {

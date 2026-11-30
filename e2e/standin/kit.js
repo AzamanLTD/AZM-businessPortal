@@ -37,6 +37,12 @@ export const localDay = (offset = 0) => {
 /** A deterministic pick, so the same page shows the same data on every load. */
 export const pick = (list, i) => list[((i % list.length) + list.length) % list.length];
 
+/** A uuid-shaped id that is the same on every load: `ns` names the kind of row, `n` the row. */
+export const uid = (ns, n) => {
+  const h = (k) => (Math.imul(ns * 1009 + n * 7919 + k * 104729, 2654435761) >>> 0).toString(16).padStart(8, '0');
+  return `${h(1)}-${h(2).slice(0, 4)}-4${h(3).slice(0, 3)}-a${h(4).slice(0, 3)}-${h(5)}${h(6).slice(0, 4)}`;
+};
+
 /** Names that read as the people and places a Ghanaian business deals with. */
 export const PEOPLE = [
   'Ama Owusu', 'Kofi Boateng', 'Efua Mensah', 'Yaw Darko', 'Akosua Asante', 'Kwame Nkansah',

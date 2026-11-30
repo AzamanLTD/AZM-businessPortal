@@ -25,9 +25,11 @@ const card = {
 };
 const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
 
-function Tile({ id, to, label, query, read, value, hint, tone }) {
+function Tile({ id, to, label, query, read, value, hint, tone, right }) {
   // A feed that failed after it loaded is shown as failed, not as its last answer.
   const data = query.data && !query.isError ? read(query.data) : null;
+  // The server refused (403): say so and name the right, rather than "could not be loaded".
+  const refused = query.isError && query.error?.statusCode === 403;
   return (
     <Link to={to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -36,6 +38,10 @@ function Tile({ id, to, label, query, read, value, hint, tone }) {
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 28, width: 64, marginTop: 2 }} />
+      ) : refused ? (
+        <div data-testid={`today-${id}-refused`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>
+          Not open to you: it needs {[].concat(right || []).join(' or ')}.
+        </div>
       ) : query.isError || !data ? (
         <div data-testid={`today-${id}-failed`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>Could not be loaded just now.</div>
       ) : (
@@ -47,6 +53,8 @@ function Tile({ id, to, label, query, read, value, hint, tone }) {
     </Link>
   );
 }
+
+const FRONT_DESK = ['hotel.front_desk.manage', 'hotel.guests.view'];
 
 const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const day = (ms, now) => {
@@ -106,14 +114,17 @@ function Departures({ query }) {
 export default function TodayStrip({ type, may }) {
   const feed = (key, fn, enabled) => ({ queryKey: ['home-today', key], queryFn: fn, enabled, refetchInterval: 30_000, retry: 1 });
 
+  // The exact rights the server checks (routes/businessOSRoutes.js:855, 891,
+  // 1033, 1189, 5165; dineInRoutes.js:18). A manage right alone does not open
+  // the kitchen queue, the sold-out list or low stock there.
   const can = {
-    kitchen: type === 'RESTAURANT' && may(['restaurant.kitchen.view', 'restaurant.kitchen.manage']),
+    kitchen: type === 'RESTAURANT' && may('restaurant.kitchen.view'),
     tabs: (type === 'RESTAURANT' || type === 'HOTEL') && may('restaurant.dinein.manage'),
-    soldOut: type === 'RESTAURANT' && may(['restaurant.menu.view', 'restaurant.menu.manage']),
-    frontDesk: type === 'HOTEL' && may(['hotel.front_desk.manage', 'hotel.guests.view']),
+    soldOut: type === 'RESTAURANT' && may('restaurant.menu.view'),
+    frontDesk: type === 'HOTEL' && may(FRONT_DESK),
     housekeeping: type === 'HOTEL' && may('hotel.housekeeping.manage'),
     trips: type === 'TRANSIT' && may(['transit.trips.view', 'transit.trips.manage']),
-    lowStock: type === 'RETAIL' && may(['retail.view', 'retail.manage']),
+    lowStock: type === 'RETAIL' && may('retail.view'),
   };
 
   const kitchen = useQuery(feed('kitchen', () => restaurantOpsApi.kitchenOrders({}), can.kitchen));
@@ -131,13 +142,13 @@ export default function TodayStrip({ type, may }) {
     <section data-testid="home-today" aria-label="Today"
       style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 12, marginBottom: 16 }}>
       {can.kitchen && (
-        <Tile id="kitchen" to="/restaurant-kitchen" label="In the kitchen" query={kitchen} read={kitchenToday}
+        <Tile id="kitchen" to="/restaurant-kitchen" label="In the kitchen" query={kitchen} read={kitchenToday} right="restaurant.kitchen.view"
           value={(d) => d.cooking}
           tone={(d) => (d.longestWait != null && d.longestWait >= 20 ? stop : null)}
           hint={(d) => (d.cooking === 0 ? 'No tickets waiting.' : `ticket${d.cooking === 1 ? '' : 's'} cooking. Longest wait ${d.longestWait} min.`)} />
       )}
       {can.tabs && (
-        <Tile id="tabs" to="/dine-in" label="Open tabs" query={tabs} read={tabsToday}
+        <Tile id="tabs" to="/dine-in" label="Open tabs" query={tabs} read={tabsToday} right="restaurant.dinein.manage"
           value={(d) => d.open}
           tone={(d) => (d.askedForBill > 0 ? 'var(--hold)' : null)}
           hint={(d) => (d.open === 0 ? 'No one is being served.'
@@ -145,21 +156,21 @@ export default function TodayStrip({ type, may }) {
               : d.awaitingPayment > 0 ? `${d.awaitingPayment} waiting to be paid in the app.` : 'Being served.')} />
       )}
       {can.soldOut && (
-        <Tile id="sold-out" to="/restaurant-kitchen" label="Sold out" query={soldOut} read={itemsToday}
+        <Tile id="sold-out" to="/restaurant-kitchen" label="Sold out" query={soldOut} read={itemsToday} right="restaurant.menu.view"
           value={(d) => d.count}
           hint={(d) => (d.count === 0 ? 'Everything on the menu is available.' : `${d.names.join(', ')}${d.count > d.names.length ? ` and ${d.count - d.names.length} more` : ''}.`)} />
       )}
 
       {can.frontDesk && (<>
-        <Tile id="arrivals" to="/hotel-front-desk" label="Arriving today" query={frontDesk} read={frontDeskToday}
+        <Tile id="arrivals" to="/hotel-front-desk" label="Arriving today" query={frontDesk} read={frontDeskToday} right={FRONT_DESK}
           value={(d) => d.arrivals} hint={(d) => (d.arrivals === 0 ? 'No one is due in.' : 'still to check in.')} />
-        <Tile id="departures" to="/hotel-front-desk" label="Leaving today" query={frontDesk} read={frontDeskToday}
+        <Tile id="departures" to="/hotel-front-desk" label="Leaving today" query={frontDesk} read={frontDeskToday} right={FRONT_DESK}
           value={(d) => d.departures} hint={(d) => (d.departures === 0 ? 'No one is due out.' : 'still to check out.')} />
-        <Tile id="in-house" to="/hotel-front-desk" label="In house" query={frontDesk} read={frontDeskToday}
+        <Tile id="in-house" to="/hotel-front-desk" label="In house" query={frontDesk} read={frontDeskToday} right={FRONT_DESK}
           value={(d) => d.inHouse} hint={(d) => `${d.availableRooms} room${d.availableRooms === 1 ? '' : 's'} free.`} />
       </>)}
       {can.housekeeping && (
-        <Tile id="housekeeping" to="/hotel-housekeeping" label="Rooms to clean" query={housekeeping} read={housekeepingToday}
+        <Tile id="housekeeping" to="/hotel-housekeeping" label="Rooms to clean" query={housekeeping} read={housekeepingToday} right="hotel.housekeeping.manage"
           value={(d) => d.toClean}
           tone={(d) => (d.failed > 0 ? stop : null)}
           hint={(d) => (d.failed > 0 ? `${d.failed} failed inspection.` : d.toInspect > 0 ? `${d.toInspect} cleaned, waiting to be inspected.` : d.toClean === 0 ? 'All rooms are done.' : 'in the queue.')} />
@@ -168,7 +179,7 @@ export default function TodayStrip({ type, may }) {
       {can.trips && <Departures query={trips} />}
 
       {can.lowStock && (
-        <Tile id="low-stock" to="/retail-inventory" label="Running low" query={lowStock} read={itemsToday}
+        <Tile id="low-stock" to="/retail-inventory" label="Running low" query={lowStock} read={itemsToday} right="retail.view"
           value={(d) => d.count}
           tone={(d) => (d.count > 0 ? 'var(--hold)' : null)}
           hint={(d) => (d.count === 0 ? 'Nothing is at or under its reorder level.' : `${d.names.join(', ')}${d.count > d.names.length ? ` and ${d.count - d.names.length} more` : ''}.`)} />

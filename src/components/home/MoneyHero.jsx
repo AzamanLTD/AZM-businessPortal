@@ -2,7 +2,11 @@
  * The home page's first card: the business's money, then what to do next.
  *
  * It shows only figures the portal really has for this business:
- *   - what it earned in the last 30 days (its ledger), against the 30 before;
+ *   - what it earned in USDC in the last 30 days (its ledger), against the 30
+ *     before. The ledger's dashboard sums USDC entries only: a cedi entry has
+ *     no USDC amount and is left out (services/businessOS/businessLedgerService.js
+ *     getDashboardStats, _sumSigned), so the figure is labelled USDC and the
+ *     cedis are pointed to, never added in or implied to be nothing;
  *   - what is held for open orders (released as each order is completed);
  *   - how many invoices are still unpaid.
  * It does not show a wallet balance: the business is paid into its owner's
@@ -11,14 +15,15 @@
  *
  * Who sees what:
  *   - someone with the finance right: the figures;
- *   - staff without it: no figures, a plain sentence, and their own actions;
- *   - an Azaman admin looking in: a refusal (the server does not serve these
- *     to admin view), never zeros.
+ *   - staff without it: no figures, a plain sentence, and their own actions.
+ * An admin looking in is shown the figures: GET /finance/dashboard answers an
+ * admin scoped to the business.
  */
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, TrendingUp, TrendingDown } from 'lucide-react';
 
 import { fmtUSDC } from '@/lib/utils';
+import { toNumber } from '@/lib/commerceMoney';
 
 /** "+12%" against the 30 days before, or null when there is nothing to compare with. */
 export function earnedChange(earned, previous) {
@@ -47,8 +52,9 @@ export function readMoney(dashboard, escrow) {
   return {
     earned: Number(d.revenue ?? d.totalRevenue ?? 0) || 0,
     earnedBefore: Number(d.revenuePrevious ?? 0) || 0,
-    held: e ? Number(e.totalHeld ?? 0) || 0 : null,
-    heldOrders: e ? Number(e.escrowCount ?? 0) || 0 : 0,
+    // An answer without the held figure is not "nothing held": no figure.
+    held: e ? toNumber(e.totalHeld) : null,
+    heldOrders: e ? (toNumber(e.escrowCount) ?? 0) : 0,
   };
 }
 
@@ -62,27 +68,24 @@ const shell = {
   flexDirection: 'column',
   justifyContent: 'space-between',
   gap: 18,
-  color: '#f4f5f6',
   // Ink, lit from two corners in the business's own colours.
   background:
     'radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--accent) 62%, transparent) 0%, transparent 62%),' +
     'radial-gradient(60% 90% at 0% 100%, color-mix(in oklch, var(--accent-2) 26%, transparent) 0%, transparent 70%),' +
-    'linear-gradient(160deg, #101214 0%, #17191d 100%)',
-  position: 'relative',
-  overflow: 'hidden',
+    'linear-gradient(160deg, var(--ink) 0%, var(--ink-2) 100%)',
   // the light that follows the mouse (components/desk/glow.js)
   '--glow-r': '280px',
   '--glow-a': '26%',
-  boxShadow: '0 1px 0 rgba(255,255,255,0.06) inset, 0 18px 40px -24px rgba(0,0,0,0.55)',
+  boxShadow: '0 1px 0 oklch(1 0 0 / 0.06) inset, 0 18px 40px -24px oklch(0 0 0 / 0.55)',
 };
 
-const dim = 'rgba(244,245,246,0.66)';
+const dim = 'var(--ink-lo)';
 
 function Stat({ label, value, hint, testId }) {
   return (
     <div data-testid={testId} style={{ minWidth: 0 }}>
       <div style={{ fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: dim }}>{label}</div>
-      <div className="i-num" style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: '#f4f5f6' }}>{value}</div>
+      <div className="i-num" style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: 'var(--ink-hi)' }}>{value}</div>
       {hint && <div style={{ fontSize: 11.5, color: dim, marginTop: 2 }}>{hint}</div>}
     </div>
   );
@@ -96,9 +99,9 @@ function Action({ to, label, primary }) {
         display: 'inline-flex', alignItems: 'center', gap: 6,
         padding: '9px 14px', borderRadius: 'var(--rp)', textDecoration: 'none',
         fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
-        color: primary ? '#101214' : '#f4f5f6',
-        background: primary ? '#f4f5f6' : 'rgba(255,255,255,0.10)',
-        border: primary ? '1px solid transparent' : '1px solid rgba(255,255,255,0.14)',
+        color: primary ? 'var(--ink)' : 'var(--ink-hi)',
+        background: primary ? 'var(--ink-hi)' : 'var(--ink-wash)',
+        border: primary ? '1px solid transparent' : '1px solid var(--ink-line)',
       }}
     >
       {label}
@@ -109,7 +112,7 @@ function Action({ to, label, primary }) {
 
 /**
  * @param {object} props
- * @param {'figures'|'staff'|'admin'} props.view
+ * @param {'figures'|'staff'} props.view
  * @param {boolean} props.loading
  * @param {boolean} props.failed
  * @param {{earned:number, earnedBefore:number, held:number|null, heldOrders:number}} props.money
@@ -123,13 +126,13 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
   const ChangeIcon = change?.direction === 'down' ? TrendingDown : TrendingUp;
 
   return (
-    <section data-testid="money-hero" aria-label="Money" style={shell} data-glow>
+    <section data-testid="money-hero" aria-label="Money" className="i-ink" style={shell} data-glow>
       <div>
         {view === 'figures' && (
           <>
-            <div style={{ fontSize: 12.5, color: dim }}>Earned in the last 30 days</div>
+            <div style={{ fontSize: 12.5, color: dim }}>Earned in USDC in the last 30 days</div>
             {loading ? (
-              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 10, background: 'rgba(255,255,255,0.10)' }} />
+              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 10, background: 'var(--ink-wash)' }} />
             ) : failed ? (
               <div data-testid="money-hero-failed" style={{ marginTop: 10, fontSize: 14, lineHeight: 1.45, maxWidth: 420 }}>
                 The money figures could not be loaded just now. Your money is not affected. Open Money to try again.
@@ -143,11 +146,14 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
                 {change && (
                   <div data-testid="money-hero-change"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12.5,
-                      color: change.direction === 'down' ? '#ffb4a8' : change.direction === 'up' ? '#9be7b5' : dim }}>
+                      color: change.direction === 'down' ? 'var(--ink-down)' : change.direction === 'up' ? 'var(--ink-up)' : dim }}>
                     {change.direction !== 'flat' && <ChangeIcon size={14} strokeWidth={2} />}
                     {change.label}
                   </div>
                 )}
+                <div data-testid="money-hero-cedis" style={{ fontSize: 12, color: dim, marginTop: 6 }}>
+                  Cedi takings are kept apart, in their own figures under Money.
+                </div>
               </>
             )}
           </>
@@ -173,14 +179,6 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
             </div>
             <div style={{ fontSize: 12.5, color: dim, marginTop: 8, maxWidth: 440 }}>
               The owner chooses what each person on the team can see and do. Ask them to set yours in Settings, under Team Access.
-            </div>
-          </>
-        )}
-        {view === 'admin' && (
-          <>
-            <div style={{ fontSize: 12.5, color: dim }}>Admin view</div>
-            <div data-testid="money-hero-admin" style={{ fontSize: 14, marginTop: 8, lineHeight: 1.45, maxWidth: 460 }}>
-              Money figures are served to the business's own people only. In admin view the server refuses them, so none are shown here. This is a refusal, not an empty business.
             </div>
           </>
         )}

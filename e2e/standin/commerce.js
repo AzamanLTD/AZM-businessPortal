@@ -25,12 +25,16 @@
 //   GET /api/business-os/invoices/stats, /retail/low-stock, /restaurant/86ed-items,
 //   GET /api/business/reviews/stats, GET /api/business/locations,
 //   GET /api/business/products (and every GET under it), GET /api/business-os/tax-presets.
-// So: product, location and tax-preset LISTS are theirs and do not reflect the
-// changes made here; see the report for where their answers differ from the server.
+// The products, tax presets and invoices are the rows home.js builds once
+// (`who.products`, `who.taxPresets`, `who.invoiceBook`; see catalogRows.js and
+// invoiceRows.js), so the lists and figures those stand-ins answer show the
+// changes made here. The location list is still counter.js's own.
 // =============================================================================
 
-import { ok, created, notFound, invalid, broken, daysAgo, inDays, PEOPLE, PLACES } from './kit.js';
+import { ok, created, notFound, invalid, broken, daysAgo, inDays, PLACES, uid } from './kit.js';
 import { buildOrderRows } from './orderRows.js';
+import { buildProductRows, buildTaxPresets, productFactory } from './catalogRows.js';
+import { INV_SPECS, invoiceBook } from './invoiceRows.js';
 
 export function commerceStandIn(q, who) {
   const { isOwner, isAdmin, holds, empty } = who;
@@ -49,11 +53,6 @@ export function commerceStandIn(q, who) {
   const r2 = (n) => Math.round(n * 100) / 100;
   const queryOf = (url) => new URL(url, 'http://stand-in.invalid').searchParams;
   const bare = ({ customer, ...row }) => row;
-  /** A uuid-shaped id that is the same on every load. */
-  const uid = (ns, n) => {
-    const h = (k) => (Math.imul(ns * 1009 + n * 7919 + k * 104729, 2654435761) >>> 0).toString(16).padStart(8, '0');
-    return `${h(1)}-${h(2).slice(0, 4)}-4${h(3).slice(0, 3)}-a${h(4).slice(0, 3)}-${h(5)}${h(6).slice(0, 4)}`;
-  };
   let seq = 1000;
 
   // ── Who the server lets through ────────────────────────────────────────────
@@ -107,60 +106,19 @@ export function commerceStandIn(q, who) {
   const prismaFault = (call, arg, expected) => `\nInvalid \`${call}\` invocation:\n\n\nInvalid value for argument \`${arg}\`. Expected ${expected}.`;
 
   // ── People ──────────────────────────────────────────────────────────────────
-  const CUSTOMERS = PEOPLE.map((full, i) => {
-    const [first, ...rest] = full.split(' ');
-    const handle = `${first}.${rest.join('.')}`.toLowerCase();
-    const id = 301 + i;
-    return {
-      id, username: handle, displayName: full, azamanId: `AZM-${first.toUpperCase()}-${id}`,
-      profilePictureUrl: null, phoneNumber: `+23324${5550100 + i}`, email: `${handle}@example.com`,
-    };
-  });
-  CUSTOMERS[14].displayName = null; // a review shows the username when there is no display name
-  CUSTOMERS[15].username = 'kobby.tetteh.the.third.of.east.legon.market.road';
-  const slim = (c) => ({ id: c.id, username: c.username, profilePictureUrl: c.profilePictureUrl });
+  // The invoices are home.js's (`who.invoiceBook`, built once; see invoiceRows.js), and so
+  // are the customers they are for. Used alone, this stand-in builds its own.
   const LOC = { id: 'loc-1', label: 'Osu branch', address: '14 Oxford Street, Osu, Accra' };
+  const book = who.invoiceBook || invoiceBook({ empty, bizId: BIZ, locationId: LOC.id, now: t0 });
+  const CUSTOMERS = book.customers;
+  const slim = (c) => ({ id: c.id, username: c.username, profilePictureUrl: c.profilePictureUrl });
   const TABLES = { t4: { id: 't4', label: 'Table 4' }, t6: { id: 't6', label: 'Table 6' } };
 
   // ── Menu products and retail stock (the rows the other routes point at) ─────
-  // Ids and names follow counter.js's menu (p1..p10) and home.js's low-stock rows (r1, r2).
-  const product = (id, name, priceUsdc, over = {}) => ({
-    id, businessProfileId: BIZ, name, description: over.description ?? null, priceUsdc, imageUrls: [],
-    category: over.category ?? 'FOOD_BEVERAGE', isActive: over.isActive ?? true,
-    slug: `${BIZ_NAME}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80),
-    totalOrders: over.totalOrders ?? 0, totalRevenue: over.totalRevenue ?? 0,
-    locationId: null, deliveryTerms: null, estimatedDelivery: null,
-    catalogSectionId: over.section ?? null, isAvailable: over.isAvailable ?? true,
-    preparationMins: over.prep ?? null, tags: over.tags ?? [],
-    sku: over.sku ?? null, barcode: over.barcode ?? null, costPrice: over.costPrice ?? null,
-    // createProduct never sets stockQty, so a menu item is stored with the column default, 0 (tracked, at zero).
-    stockQty: over.stockQty === undefined ? 0 : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
-    calorieCount: over.calories ?? null, variants: over.variants ?? [], modifierGroups: over.modifierGroups ?? [],
-    createdAt: daysAgo(over.age ?? 60), updatedAt: daysAgo(over.age ? over.age - 2 : 20),
-  });
-  const products = empty ? [] : [
-    product('p1', 'Jollof rice with grilled chicken', 6.5, { section: 'sec-3', description: 'Smoky party jollof, grilled chicken thigh, shito and kelewele.', prep: 20, tags: ['POPULAR', 'SPICY'], calories: 780, totalOrders: 96, totalRevenue: 624, age: 90,
-      variants: [{ name: 'Regular', priceDelta: 0 }, { name: 'Large', priceDelta: 2 }], modifierGroups: [{ name: 'Add-ons', maxSelection: 3, options: [{ name: 'Extra chicken', priceDelta: 2.5 }, { name: 'Fried egg', priceDelta: 0.8 }] }] }),
-    product('p2', 'Waakye special', 5, { section: 'sec-1', description: 'Rice and beans with spaghetti, gari, egg and shito.', prep: 15, tags: ['POPULAR'], totalOrders: 71, totalRevenue: 355, age: 88 }),
-    product('p3', 'Banku and tilapia', 8, { section: 'sec-3', description: 'Fermented corn and cassava banku, grilled tilapia, hot pepper.', prep: 30, tags: ['SPICY'], calories: 910, totalOrders: 52, totalRevenue: 416, age: 80 }),
-    product('p4', 'Kelewele', 2, { section: 'sec-2', description: 'Spiced fried plantain.', prep: 10, tags: ['VEGAN', 'GLUTEN_FREE'], totalOrders: 64, totalRevenue: 128, age: 75 }),
-    product('p5', 'Red red with plantain', 4.5, { section: 'sec-3', description: 'Black-eyed bean stew, fried ripe plantain, gari.', prep: 20, tags: ['VEGAN'], totalOrders: 33, totalRevenue: 148.5, age: 70 }),
-    product('p6', 'Goat light soup', 7, { section: 'sec-3', description: 'Light pepper soup with goat meat and fufu.', prep: 35, tags: ['SPICY', 'NEW'], totalOrders: 18, totalRevenue: 126, isAvailable: false, age: 40 }),
-    product('p7', 'Sobolo', 1.5, { section: 'sec-4', description: 'Chilled hibiscus drink with ginger and cloves.', prep: 2, tags: ['VEGAN', 'GLUTEN_FREE'], totalOrders: 88, totalRevenue: 132, age: 85 }),
-    product('p8', 'Fresh pineapple juice', 2, { section: 'sec-4', prep: 5, tags: ['VEGAN'], totalOrders: 41, totalRevenue: 82, age: 60 }),
-    product('p9', 'Bottled water', 0.8, { section: 'sec-4', prep: 1, totalOrders: 120, totalRevenue: 96, age: 85 }),
-    product('p10', 'Bofrot (3 pieces)', 1.2, { section: 'sec-5', description: 'Golden doughnuts, dusted with sugar.', prep: 8, tags: ['NEW'], totalOrders: 27, totalRevenue: 32.4, age: 30 }),
-    product('p11', 'Inactive: seasonal ofam stew tasting platter for two with all the trimmings', 14, { section: 'sec-3', isActive: false, isAvailable: false, totalOrders: 3, totalRevenue: 42, age: 120 }),
-    // retail stock (low-stock ones are home.js's r1 and r2)
-    product('r1', 'Shea butter 250g', 9, { category: 'RETAIL', sku: 'SB-250', barcode: '6291003040017', costPrice: 4.2, stockQty: 2, threshold: 5, supplierId: 'sup-1', age: 150 }),
-    product('r2', 'Black soap', 3.5, { category: 'RETAIL', sku: 'BS-1', barcode: '6291003040024', costPrice: 1.4, stockQty: 0, threshold: 5, supplierId: 'sup-1', age: 150 }),
-    product('r3', 'Kente strip scarf', 24, { category: 'RETAIL', sku: 'KS-01', barcode: '6291003040031', costPrice: 11, stockQty: 14, threshold: 4, supplierId: 'sup-2', age: 120 }),
-    product('r4', 'Cocoa powder 500g', 7.5, { category: 'RETAIL', sku: 'CP-500', barcode: '6291003040048', costPrice: 3.6, stockQty: 31, threshold: 10, supplierId: 'sup-3', age: 110 }),
-    product('r5', 'Palm oil 1L', 4, { category: 'RETAIL', sku: 'PO-1L', costPrice: 2.1, stockQty: 6, threshold: 8, supplierId: 'sup-3', age: 110 }),
-    product('r6', 'Raffia market basket', 16, { category: 'RETAIL', sku: 'RB-02', barcode: '6291003040055', costPrice: 7, stockQty: 9, threshold: 3, supplierId: 'sup-2', age: 100 }),
-    product('r7', 'Krobo bead necklace', 12, { category: 'RETAIL', sku: 'BN-07', costPrice: 5.5, stockQty: 22, threshold: 5, supplierId: 'sup-2', age: 100 }),
-    product('r8', 'Dried hibiscus (sobolo) 250g', 3, { category: 'RETAIL', sku: 'DH-250', barcode: '6291003040062', costPrice: 1.3, stockQty: 40, threshold: 12, supplierId: 'sup-3', age: 90 }),
-  ];
+  // home.js's (`who.products`, built once; see catalogRows.js): counter.js answers the list
+  // and home.js the low-stock list from the same rows. Used alone, this builds its own.
+  const product = productFactory({ bizId: BIZ, bizName: BIZ_NAME });
+  const products = who.products || buildProductRows({ empty, bizId: BIZ, bizName: BIZ_NAME });
   const findProduct = (id) => products.find((p) => p.id === id);
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -240,72 +198,9 @@ export function commerceStandIn(q, who) {
   // ═══════════════════════════════════════════════════════════════════════════
   // INVOICES
   // ═══════════════════════════════════════════════════════════════════════════
-  // [status, customer, age (days), lines [description, qty, unit], taxes [name, type, value], extras]
-  const INV_SPECS = [
-    ['PAID', 0, 40, [['Staff lunch, 20 plates', 20, 5.5]], [['VAT', 'PERCENTAGE', 15], ['Service charge', 'PERCENTAGE', 5]], { tip: 5, loc: true, note: 'Delivered to the office on Ring Road.', review: { rating: 5, comment: 'Everything arrived hot and on time.' } }],
-    ['PAID', 1, 33, [['Jollof rice with grilled chicken', 4, 6.5], ['Sobolo', 4, 1.5]], [['VAT', 'PERCENTAGE', 15]], { loc: true, table: 't4', tip: 2 }],
-    ['PAID', 2, 29, [['Banku and tilapia', 2, 8]], [], { loc: true, customerNote: 'Thank you, lovely meal.' }],
-    ['PAID', 3, 21, [['Cake platter (serves 12)', 1, 85], ['Delivery', 1, 6]], [['VAT', 'PERCENTAGE', 15]], { recurring: ['MONTHLY', 9] }],
-    ['PAID', 4, 17, [['Waakye special', 3, 5]], [], { loc: true, table: 't6' }],
-    ['PAID', 5, 12, [['Corporate breakfast tray', 2, 32.5]], [['VAT', 'PERCENTAGE', 15], ['Packaging', 'FLAT', 2.5]], { covered: true }],
-    ['PAID', 14, 9, [['Dine-in tab, Table 6 (cash at counter)', 1, 95]], [], { ghs: true, loc: true, table: 't6' }],
-    ['SENT', 6, 6, [['Weekly office lunch subscription', 5, 18]], [['VAT', 'PERCENTAGE', 15]], { recurring: ['WEEKLY', 3] }],
-    ['SENT', 7, 4, [['Event catering deposit', 1, 150]], [], { note: 'Deposit for the 22nd. Balance due on the day.' }],
-    ['SENT', 15, 2, [['Long-named customer lunch order', 2, 11.25], ['Fresh pineapple juice', 2, 2]], [['VAT', 'PERCENTAGE', 15]], {}],
-    ['DRAFT', 8, 1, [['Kelewele (party size)', 6, 2], ['Sobolo', 6, 1.5]], [], { note: 'Waiting for the headcount.' }],
-    ['DRAFT', 9, 1, [['Chef at home, 3 hours', 3, 40]], [['VAT', 'PERCENTAGE', 15]], {}],
-    ['DRAFT', 10, 0, [['Tasting menu (4 courses)', 4, 22]], [], { loc: true }],
-    ['VOIDED', 11, 26, [['Wedding tasting', 1, 60]], [], { sent: true }],
-    ['VOIDED', 12, 14, [['Duplicate bill: Table 4', 1, 31]], [['VAT', 'PERCENTAGE', 15]], { loc: true, table: 't4' }],
-    ['PAID', 13, 3, [['Goat light soup', 2, 7], ['Bofrot (3 pieces)', 2, 1.2]], [['VAT', 'PERCENTAGE', 15]], { loc: true, tip: 1 }],
-  ];
-  const invoiceRef = (d, i) => `INV-${new Date(d).toISOString().slice(2, 10).replace(/-/g, '')}-${(0x3c20 + i * 0x17b1).toString(16).toUpperCase().slice(-4)}`;
-  /** The invoice with its lines and taxes worked out the way utils/exactInvoiceMath.js does (8 places, half up). */
-  const buildInvoice = (spec, i) => {
-    const [status, ci, age, lines, taxes, x] = spec;
-    const customer = CUSTOMERS[ci];
-    const createdMs = t0 - age * 24 * H;
-    const id = uid(2, i);
-    const lineItems = lines.map(([description, quantity, unit], k) => ({
-      id: uid(3, i * 10 + k), invoiceId: id, description, quantity,
-      unitPriceGhs: x.ghs ? unit : null, lineTotalGhs: x.ghs ? r2(unit * quantity) : null,
-      unitPrice: unit, lineTotal: r8(unit * quantity),
-    }));
-    const subtotal = r8(lineItems.reduce((s, l) => s + l.lineTotal, 0));
-    const taxLines = taxes.map(([name, type, value], k) => {
-      const amount = r8(type === 'PERCENTAGE' ? subtotal * value / 100 : value);
-      return { id: uid(4, i * 10 + k), invoiceId: id, name, type, value, computedAmountGhs: x.ghs ? r2(amount) : null, computedAmount: amount };
-    });
-    const taxTotal = r8(taxLines.reduce((s, t) => s + t.computedAmount, 0));
-    const bill = r8(subtotal + taxTotal);
-    const paid = status === 'PAID';
-    const sent = status !== 'DRAFT' && (status !== 'VOIDED' || x.sent);
-    const tip = paid && x.tip ? x.tip : 0;
-    const fee = paid && !x.ghs ? r8(bill * 0.01) : 0;
-    const row = {
-      id, businessProfileId: BIZ, locationId: x.loc ? LOC.id : null, tableId: x.table || null, customerId: customer.id,
-      invoiceRef: invoiceRef(createdMs, i), status, currency: x.ghs ? 'GHS' : null,
-      subtotalGhs: x.ghs ? r2(subtotal) : null, taxTotalGhs: x.ghs ? r2(taxTotal) : null, tipGhs: x.ghs && paid ? 0 : null,
-      billTotalGhs: x.ghs ? r2(bill) : null, customerPaidGhs: x.ghs && paid ? r2(bill) : null,
-      subtotalUsdc: x.ghs ? 0 : subtotal, taxTotalUsdc: x.ghs ? 0 : taxTotal, tipUsdc: tip, billTotalUsdc: x.ghs ? 0 : bill,
-      feeUsdc: fee, customerCoveredFee: !!(paid && x.covered), customerPaidUsdc: paid && !x.ghs ? r8(bill + tip + (x.covered ? fee : 0)) : null,
-      customerNote: x.customerNote || null, businessNote: x.note || null,
-      sentAt: sent ? ts(createdMs + 20 * 60_000) : null, paidAt: paid ? ts(createdMs + 3 * H) : null,
-      voidedAt: status === 'VOIDED' ? ts(createdMs + 26 * H) : null,
-      payTxHash: paid && !x.ghs ? `0x${(0xabc000 + i * 977).toString(16)}${'0'.repeat(58)}`.slice(0, 66) : null,
-      paymentMethod: paid ? (x.ghs ? 'CASH' : 'AZAMAN_BALANCE') : null, idempotencyKey: null,
-      isRecurring: !!x.recurring, recurringInterval: x.recurring ? x.recurring[0] : null,
-      recurringNextDate: x.recurring ? inDays(x.recurring[1]) : null, recurringParentId: null,
-      createdAt: ts(createdMs), updatedAt: ts(createdMs + (paid ? 3 : 1) * H),
-    };
-    const review = x.review ? {
-      id: uid(5, i), businessProfileId: BIZ, locationId: row.locationId, reviewerId: customer.id, rating: x.review.rating,
-      comment: x.review.comment, sourceType: 'INVOICE', orderId: null, invoiceId: id, createdAt: ts(createdMs + 2 * 24 * H),
-      photoUrls: null, reservationId: null, transitBookingId: null, businessResponse: null, businessResponseAt: null,
-    } : null;
-    return { row, lineItems, taxLines, review, customer };
-  };
-  const invoices = empty ? [] : INV_SPECS.map(buildInvoice);
+  // The invoices are home.js's (who.invoiceBook; see invoiceRows.js INV_SPECS): the Invoices page lists and changes
+  // them here, and home.js counts the same rows for the invoice figures.
+  const { invoices, buildInvoice } = book;
   const findInvoice = (id) => invoices.find((v) => v.row.id === id);
   const withLocation = (row, full) => ({
     location: row.locationId ? (full ? { id: LOC.id, label: LOC.label, address: LOC.address } : { label: LOC.label }) : null,
@@ -320,8 +215,8 @@ export function commerceStandIn(q, who) {
   });
   const plain = (v) => ({ ...v.row, lineItems: v.lineItems, taxLines: v.taxLines });
   const withCustomer = (v) => ({ ...plain(v), customer: slim(v.customer) });
-  // Tax presets: counter.js answers the list; this keeps its one preset so a change can be answered.
-  const taxPresets = [{ id: 'tax-1', businessProfileId: BIZ, name: 'Levies', type: 'PERCENTAGE', value: 2.5, isDefault: true, createdAt: daysAgo(60), updatedAt: daysAgo(60) }];
+  // Tax presets: home.js's (who.taxPresets; see catalogRows.js). counter.js answers the list from the same rows.
+  const taxPresets = who.taxPresets || buildTaxPresets({ none: q.get('tax') === 'none', bizId: BIZ });
 
   // ═══════════════════════════════════════════════════════════════════════════
   // MENU SECTIONS, KITCHEN STOCK, RECIPES

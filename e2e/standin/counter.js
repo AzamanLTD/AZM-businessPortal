@@ -4,42 +4,40 @@
 // answers AS THE SERVER DOES (the real routes' shapes, prices, tax and
 // refusals, each named beside it). When a route changes, change it here.
 // Test infrastructure only.
+//
+// `who` is home.js's (the caller and the business, and the rows it builds
+// once). Given it, this stand-in answers as that person, lists home.js's
+// products and tax presets (catalogRows.js), and leaves GET /employees/me to
+// home.js, so `?as=staff&rights=…` is the one set of rights the portal sees.
+// Used alone (e2e/counter-harness.jsx) it is its own person and business.
 // =============================================================================
 
-export function counterStandIn(q) {
+import { CEDI_PRICES, buildProductRows, buildTaxPresets, listProducts } from './catalogRows.js';
+
+export function counterStandIn(q, who = null) {
   const as = q.get('as') || 'owner';
   const failing = new Set((q.get('fail') || '').split(',').filter(Boolean));
 
-  const OWNER_ID = 20;
-  const isOwner = as === 'owner';
-  const user = { id: isOwner ? OWNER_ID : 77, username: isOwner ? 'abby' : 'kofi', role: 'USER' };
-  const bizProfile = { id: 'biz-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen', business_type: 'RESTAURANT', kybStatus: 'VERIFIED' };
+  const OWNER_ID = who?.OWNER_ID ?? 20;
+  const isOwner = who ? who.isOwner : as === 'owner';
+  const isAdmin = who ? who.isAdmin : false;
+  const user = who ? who.user : { id: isOwner ? OWNER_ID : 77, username: isOwner ? 'abby' : 'kofi', role: 'USER' };
+  const bizProfile = who?.bizProfile || { id: 'biz-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen', business_type: 'RESTAURANT', kybStatus: 'VERIFIED' };
   const rights = isOwner ? ['*']
     : (q.get('rights') ?? 'restaurant.dinein.manage,restaurant.menu.view,restaurant.kitchen.manage').split(',').filter(Boolean);
-  const holds = (...keys) => rights.includes('*') || keys.some((k) => rights.includes(k));
+  const holds = who ? who.holds : (...keys) => rights.includes('*') || keys.some((k) => rights.includes(k));
+  // resolveBusinessActor / actorProfile (services/businessActor.js): the owner, or ACTIVE staff holding one
+  // of the rights. An admin is not an actor there (the admin scope is read by requirePermission only).
+  const actsFor = (...anyOf) => isOwner || (!isAdmin && holds(...anyOf));
 
   // ── The business ────────────────────────────────────────────────────────────
-  const img = (hue) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><rect width='160' height='160' fill='hsl(${hue} 45% 82%)'/><circle cx='80' cy='80' r='46' fill='hsl(${hue} 55% 62%)'/></svg>`)}`;
-  // Decimal columns reach the client as JSON numbers (src/config/baseServices.js sets Decimal.toJSON to
-  // Number); only priceGhs, which the server builds itself as an exact string, stays one. `category` is
-  // the BusinessCategory enum, so food, drink and dessert are all FOOD_BEVERAGE.
-  const P = (id, name, kind, priceUsdc, priceGhs, extra = {}) => ({
-    id, name, category: extra.noCategory ? null : 'FOOD_BEVERAGE', priceUsdc: Number(priceUsdc), priceGhs, imageUrls: extra.noPhoto ? [] : [img(extra.hue ?? 30)],
-    isActive: true, isAvailable: extra.soldOut ? false : true, sku: null, barcode: null, stockQty: null,
-  });
-  // priceGhs is the confirmed cedi price as an exact 2dp string, or null when none is confirmed.
-  const products = [
-    P('p1', 'Jollof rice with grilled chicken', 'FOOD', '6.50000000', '95.00', { hue: 18 }),
-    P('p2', 'Waakye special', 'FOOD', '5.00000000', '70.00', { hue: 28 }),
-    P('p3', 'Banku and tilapia', 'FOOD', '8.00000000', '120.00', { hue: 200 }),
-    P('p4', 'Kelewele', 'FOOD', '2.00000000', '25.50', { hue: 40 }),
-    P('p5', 'Red red with plantain', 'FOOD', '4.50000000', null, { hue: 8 }),          // no confirmed cedi price
-    P('p6', 'Goat light soup', 'FOOD', '7.00000000', '105.00', { hue: 12, soldOut: true }),
-    P('p7', 'Sobolo', 'BEVERAGE', '1.50000000', '18.00', { hue: 330 }),
-    P('p8', 'Fresh pineapple juice', 'BEVERAGE', '2.00000000', '22.00', { hue: 52 }),
-    P('p9', 'Bottled water', 'BEVERAGE', '0.80000000', '8.00', { noPhoto: true }),
-    P('p10', 'Bofrot (3 pieces)', 'DESSERT', '1.20000000', '15.00', { hue: 36 }),
-  ];
+  // Its products and tax presets, in the server's row shape (catalogRows.js): home.js's when given, else
+  // this stand-in's own. Decimal columns are JSON numbers; only priceGhs, which the server builds itself
+  // as an exact 2dp string, is a string, and it is attached by the list (null when no cedi price is
+  // confirmed). `category` is the BusinessCategory enum (FOOD_BEVERAGE, RETAIL, ...).
+  const products = who?.products || buildProductRows({ empty: q.has('empty'), bizId: bizProfile.id, bizName: bizProfile.businessName });
+  const productById = (id) => products.find((p) => p.id === id);
+  const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
   const tables = [
     { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
     { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
@@ -57,7 +55,9 @@ export function counterStandIn(q) {
     { id: 303, username: 'efua_m', azamanId: 'AZM-EFUA-303' },
     { id: 304, username: 'kwesi', azamanId: 'AZM-KWESI-304' },
   ];
-  const taxPreset = q.get('tax') === 'none' ? null : { id: 'tax-1', name: 'Levies', type: 'PERCENTAGE', value: '2.5', isDefault: true };
+  // BusinessTaxPreset rows (`value` is a Decimal: a JSON number). The counter's bill uses the default one.
+  const taxPresets = who?.taxPresets || buildTaxPresets({ none: q.get('tax') === 'none', bizId: bizProfile.id });
+  const defaultTax = () => taxPresets.find((t) => t.isDefault) || null;
 
   // ── Tabs, in memory ─────────────────────────────────────────────────────────
   const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
@@ -66,7 +66,7 @@ export function counterStandIn(q) {
   let seq = 1;
   const lineFor = (tab, product, quantity) => (tab.currency === 'GHS'
     ? { id: `i${seq++}`, dineInTabId: tab.id, productId: product.id, name: product.name, quantity,
-      unitPriceGhs: Number(product.priceGhs), lineTotalGhs: Number(cedi(pesewas(product.priceGhs) * BigInt(quantity))),
+      unitPriceGhs: Number(cediPrice(product)), lineTotalGhs: Number(cedi(pesewas(cediPrice(product)) * BigInt(quantity))),
       unitPriceUsdc: 0, lineTotalUsdc: 0, addedAt: new Date().toISOString(), addedBy: user.id }
     : { id: `i${seq++}`, dineInTabId: tab.id, productId: product.id, name: product.name, quantity,
       unitPriceGhs: null, lineTotalGhs: null, unitPriceUsdc: product.priceUsdc,
@@ -81,12 +81,12 @@ export function counterStandIn(q) {
   const tabs = [];
   if (!q.has('empty')) {
     const a = newTab({ customerId: 301, locationId: 'loc-1', tableId: 't6', currency: 'GHS', openedAt: minutesAgo(42) });
-    a.items.push(lineFor(a, products[0], 2), lineFor(a, products[6], 2), lineFor(a, products[3], 1));
+    a.items.push(lineFor(a, productById('p1'), 2), lineFor(a, productById('p7'), 2), lineFor(a, productById('p4'), 1));
     const b = newTab({ customerId: 302, locationId: 'loc-1', tableId: 't4', currency: null, openedAt: minutesAgo(18), billRequestedAt: minutesAgo(3) });
-    b.items.push(lineFor(b, products[2], 1), lineFor(b, products[7], 2));
+    b.items.push(lineFor(b, productById('p3'), 1), lineFor(b, productById('p8'), 2));
     const c = newTab({ customerId: 303, locationId: 'loc-1', tableId: 'tv', currency: null, openedAt: minutesAgo(65), status: 'FINALIZED',
       subtotalUsdc: 13, taxTotalUsdc: 0.325, grandTotalUsdc: 13.325 });
-    c.items.push(lineFor(c, products[0], 2));
+    c.items.push(lineFor(c, productById('p1'), 2));
     tabs.push(a, b, c);
   }
   const person = (id) => people.find((p) => p.id === id) || null;
@@ -101,7 +101,9 @@ export function counterStandIn(q) {
 
   // [method, pattern, feed name for ?fail=, answer(match, body, url)]. First match wins.
   const routes = [
-    ['GET', /^\/api\/business-os\/employees\/me/, null, () => ok(isOwner ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'WAITER', effectivePermissions: rights } })],
+    // routes/businessOSRoutes.js:136-168 — the caller's own employment. Only when used alone: with `who`,
+    // home.js answers it (one place, one set of rights).
+    ...(who ? [] : [['GET', /^\/api\/business-os\/employees\/me/, null, () => ok(isOwner ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'WAITER', effectivePermissions: rights } })]]),
     // routes/dineInRoutes.js — every business route needs restaurant.dinein.manage
     ['GET', /^\/api\/dine-in\/tabs$/, 'tabs', dineIn(() => ok({ success: true, tabs: tabs.filter((t) => ['OPEN', 'FINALIZED'].includes(t.status)).map(listed) }))],
     ['GET', /^\/api\/dine-in\/guests$/, 'guests', dineIn(() => ok({ success: true, guests: [...new Set(tabs.map((t) => t.customerId))].map(person) }))],
@@ -127,7 +129,7 @@ export function counterStandIn(q) {
       if (tab.status !== 'OPEN') return bad('Cannot mutate a tab that is not OPEN.');
       const product = products.find((p) => p.id === body.productId && p.isActive && p.isAvailable);
       if (!product) return bad('Product not found or unavailable.');
-      if (tab.currency === 'GHS' && !product.priceGhs) return bad('This item has no confirmed GHS price. Set one before adding it to a cedi tab.', 422, 'GHS_PRICE_UNAVAILABLE');
+      if (tab.currency === 'GHS' && !cediPrice(product)) return bad('This item has no confirmed GHS price. Set one before adding it to a cedi tab.', 422, 'GHS_PRICE_UNAVAILABLE');
       const item = lineFor(tab, product, Number(body.quantity) || 1);
       tab.items.push(item);
       return ok(item);
@@ -137,21 +139,30 @@ export function counterStandIn(q) {
       const tab = tabs.find((t) => t.id === m[1]);
       if (!tab || tab.status !== 'OPEN') return bad('Tab is not open.');
       const subtotal = tab.items.reduce((s, i) => s + Number(i.lineTotalUsdc), 0);
+      const taxPreset = defaultTax();
       const tax = taxPreset ? subtotal * Number(taxPreset.value) / 100 : 0;
       Object.assign(tab, { status: 'FINALIZED', subtotalUsdc: Number(subtotal.toFixed(8)), taxTotalUsdc: Number(tax.toFixed(8)), grandTotalUsdc: Number((subtotal + tax).toFixed(8)) });
       return ok(tab);
     })],
-    // controllers/businessProductController.js — a menu or retail view right, else 403
-    ['GET', /^\/api\/business\/products$/, 'menu', () => (holds('restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage')
-      ? ok({ success: true, products, hasMore: false, nextCursor: null })
+    // controllers/businessProductController.js:84-108 listMyProducts — actorProfile with PRODUCT_READ (a menu or
+    // retail view or manage right), else 403 'You do not own a business profile.' (an admin is not an actor);
+    // services/businessProductService.js:303-321 listProducts — newest first, ?limit (20, at most 50), ?cursor,
+    // ?isActive, ?locationId; { success, products, hasMore, nextCursor } (catalogRows.js listProducts)
+    ['GET', /^\/api\/business\/products$/, 'menu', (m, body, url) => (actsFor('restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage')
+      ? ok({ success: true, ...listProducts(products, new URL(url, 'http://stand-in.invalid').searchParams) })
       : bad('You do not own a business profile.', 403))],
-    // controllers/businessLocationController.js
-    ['GET', /^\/api\/business\/locations$/, 'locations', () => (holds('locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage')
+    // controllers/businessLocationController.js:48-60, 123-133 — actorProfile with the rights named (an admin is not an actor)
+    ['GET', /^\/api\/business\/locations$/, 'locations', () => (actsFor('locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage')
       ? ok({ success: true, locations }) : refused())],
-    ['GET', /^\/api\/business\/locations\/([^/]+)\/tables$/, 'tables', (m) => (holds('restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage')
+    ['GET', /^\/api\/business\/locations\/([^/]+)\/tables$/, 'tables', (m) => (actsFor('restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage')
       ? ok({ success: true, tables: tables.filter((t) => t.locationId === m[1]) }) : refused())],
-    // routes/businessOSRoutes.js — settings.manage
-    ['GET', /^\/api\/business-os\/tax-presets/, 'tax', () => (holds('settings.manage') ? ok({ success: true, presets: taxPreset ? [taxPreset] : [] }) : refused())],
+    // routes/businessTaxPresetCanonicalRoutes.js:46-50 (mounted ahead of businessOSRoutes, businessOSFinanceRoutes.js:79) —
+    // no right is checked; the business is the one the CALLER owns (req.businessProfileId is unset on this
+    // route, and the token carries no business), so the owner gets { success, presets } (oldest first) and
+    // staff and an admin looking in get services/businessTaxPresetService.js's 404 BUSINESS_NOT_FOUND.
+    ['GET', /^\/api\/business-os\/tax-presets$/, 'tax', () => (isOwner
+      ? ok({ success: true, presets: taxPresets.slice().sort((a, c) => (a.createdAt < c.createdAt ? -1 : 1)) })
+      : bad('No business profile found.', 404, 'BUSINESS_NOT_FOUND'))],
     // routes/businessOSRoutes.js — restaurant.kitchen.manage; every item needs a product of this business
     ['POST', /^\/api\/business-os\/restaurant\/kds$/, 'kitchen', (m, body) => {
       if (!holds('restaurant.kitchen.manage')) return refused();
@@ -172,6 +183,7 @@ export function counterStandIn(q) {
       if (tab.currency !== 'GHS') return bad(`${tab.items.length} item(s) on this tab have no GHS price. Nothing was recorded.`, 422, 'GHS_PRICE_UNAVAILABLE');
       const subtotal = tab.items.reduce((s, i) => s + pesewas(i.lineTotalGhs), 0n);
       // Tax to 8 places then to the pesewa, both half up (computeTaxLinesExact, then the GHS quantize).
+      const taxPreset = defaultTax();
       const rate = taxPreset ? BigInt(Math.round(Number(taxPreset.value) * 1e8)) : 0n;
       const tax = ((subtotal * rate + 5_000n) / 10_000n + 500_000n) / 1_000_000n;
       const grand = subtotal + tax;

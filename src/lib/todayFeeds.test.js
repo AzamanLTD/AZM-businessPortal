@@ -53,6 +53,16 @@ describe("an answer not in the route's shape", () => {
       expect(nextDepartures(odd)).toBe(null);
     }
   });
+
+  it('a board or an overview with its figures missing is not read as zeros', () => {
+    // A board object without its lists: before, every count came out 0 ("All rooms are done").
+    expect(housekeepingToday({ success: true, board: {} })).toBe(null);
+    expect(housekeepingToday({ success: true, board: { pending: [], inProgress: [] } })).toBe(null);
+    expect(housekeepingToday({ success: true, board: { pending: 'x', inProgress: [], completed: [], failed: [] } })).toBe(null);
+    // An overview without its counts: before, "0 arriving, 0 in house".
+    expect(frontDeskToday({ success: true, overview: {} })).toBe(null);
+    expect(frontDeskToday({ success: true, overview: { arrivals: 5, departures: 3, inHouse: '12', availableRooms: 4 } })).toBe(null);
+  });
 });
 
 describe('sold-out and low-stock items', () => {
@@ -73,8 +83,12 @@ describe('the front desk and housekeeping', () => {
   });
 
   it('rooms to clean are those waiting and those being cleaned; cleaned ones wait for inspection', () => {
+    // `failed` is the board's list of rooms that failed inspection, not a failed feed.
     expect(housekeepingToday({ success: true, board: { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [{}, {}], failed: [{}] } }))
       .toEqual({ toClean: 3, toInspect: 1, failed: 1 });
+    // A real empty board is a real nothing.
+    expect(housekeepingToday({ success: true, board: { pending: [], inProgress: [], completed: [], inspected: [], failed: [] } }))
+      .toEqual({ toClean: 0, toInspect: 0, failed: 0 });
   });
 });
 

@@ -1,9 +1,25 @@
 /**
- * Command Center — INSTRUMENT design system (Phase 2 cutover).
+ * Home: the business today, in the figures the server really sends.
  *
- * All Instrument components.
- * motion → m (motion/react) under LazyMotion strict.
- * All data fetching, business logic, and route structure preserved.
+ * Every figure is asked for only for someone the server answers, and each
+ * one is shown in one of four ways: loading, refused (the server said 403;
+ * the right it needs is named), failed (any other error, or an answer this
+ * page cannot read), or the server's own number. A figure that did not
+ * arrive is never drawn as 0, $0 or "none".
+ *
+ * Money is shown in the currency the server sent it in, and two currencies
+ * are never added together.
+ *
+ * The routes, as they are on backend main:
+ *   GET /api/business/orders/stats, /orders   the owner or staff with orders.view / orders.manage
+ *       (an admin looking in is refused: the business is found from the caller)
+ *   GET /api/business/reservations/stats, /checkin/stats, /reviews/stats
+ *       the owner, staff with a reservation (or review) right, or an admin
+ *       scoped to the business; anyone else 403
+ *   GET /api/business-os/invoices/stats        invoices.view (a scoped admin is answered)
+ *   GET /api/business-os/dashboard/employee-stats, /dashboard/at-risk   analytics.view
+ *   GET /api/business-os/finance/dashboard     finance.view (a scoped admin is answered); USDC only
+ * Their shapes are read in components/home/homeFigures.js.
  */
 import { m } from 'motion/react';
 import { useMemo } from 'react';
@@ -13,51 +29,28 @@ import { Link } from 'react-router-dom';
 import {
   ShoppingBag, TrendingUp, Clock, CheckCircle2, AlertTriangle,
   ArrowRight, Package, FileCheck, Receipt, DollarSign, Bus,
-  Users, CalendarCheck, QrCode, Star, Utensils, Hotel, Route,
-  ArrowUpRight, Plus, CalendarPlus, UserPlus, Tag as TagIcon,
+  Users, CalendarCheck, QrCode, Star, Utensils, Hotel,
 } from 'lucide-react';
 
-import { orders as ordersApi, invoices as invoicesApi, request } from '@/lib/api';
-import { reservations as resApi, transit as transitApi, checkIn as checkInApi, reviews as reviewsApi, bookingOpsApi, financeApi } from '@/lib/marketplaceApi';
+import { orders as ordersApi, request } from '@/lib/api';
+import { transit as transitApi, financeApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
-import { fmtUSDC, fmt, fmtCompact, ORDER_STATUS_META, KYB_STATUS_META } from '@/lib/utils';
+import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
+import { fmtCedi, fmtCount, fmtDollar, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/ordersModel';
 
-// Instrument components
-import { Card, CardHead, CardBody, Tag, Button, Skel, Empty, Metric, Spark, PageHead, StatCard } from '@/components/instrument';
+import { Card, CardHead, CardBody, Tag, Button, Skel, Empty, Failed, PageHead, StatCard } from '@/components/instrument';
 import { ContainerV, ItemV } from '@/lib/motion';
 import { usePermission } from '@/hooks/usePermission';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
-
-// ── Revenue computation (unchanged) ──────────────────────────────────────────
-function computeDailyRevenue(orders, days = 30) {
-  const map = {};
-  const now = new Date();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now); d.setDate(d.getDate() - i);
-    const key = d.toISOString().split('T')[0];
-    map[key] = { date: key, label: d.toLocaleDateString('en', { month: 'short', day: 'numeric' }), revenue: 0 };
-  }
-  orders.filter(o => o.status === 'COMPLETED').forEach(o => {
-    const key = new Date(o.createdAt).toISOString().split('T')[0];
-    if (map[key]) map[key].revenue += Number(o.amountUsdc) || 0;
-  });
-  return Object.values(map);
-}
-
-function computeFunnel(orders) {
-  const funded    = ['PAID', 'DELIVERED', 'COMPLETED', 'DISPUTED'];
-  const delivered = ['DELIVERED', 'COMPLETED'];
-  return [
-    { label: 'Total',     count: orders.length },
-    { label: 'Paid',      count: orders.filter(o => funded.includes(o.status)).length },
-    { label: 'Delivered', count: orders.filter(o => delivered.includes(o.status)).length },
-    { label: 'Completed', count: orders.filter(o => o.status === 'COMPLETED').length },
-  ];
-}
+import {
+  REVIEW_COUNTS, RESERVATION_COUNTS, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
+  reservationFigures, revenueByDay, reviewFigures, rightsText, teamFigures,
+} from '@/components/home/homeFigures';
 
 // ── At-Risk Widget ───────────────────────────────────────────────────────────
 const RISK_ICONS = {
@@ -67,17 +60,27 @@ const RISK_ICONS = {
 };
 
 function AtRiskWidget() {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ['at-risk'],
     queryFn: () => request('/api/business-os/dashboard/at-risk'),
     refetchInterval: 60_000,
   });
-  const items = data?.items || [];
+  const items = Array.isArray(data?.items) ? data.items : null;
 
   if (isLoading) return <Skel h={120} />;
+  if (isError && error?.statusCode === 403) return (
+    <Card>
+      <CardBody>
+        <div data-testid="at-risk-refused" role="status" style={{ padding: '4px 0' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>What needs attention is not open to you</div>
+          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>It needs the analytics.view right. The owner can add it in Settings, under Team Access.</div>
+        </div>
+      </CardBody>
+    </Card>
+  );
   // Not having an answer is not the same as having nothing to do: "All clear"
   // is said only when the server said so.
-  if (isError || !data) return (
+  if (isError || !items) return (
     <Card>
       <CardBody>
         <div data-testid="at-risk-failed" role="status" style={{ padding: '4px 0' }}>
@@ -107,7 +110,7 @@ function AtRiskWidget() {
   return (
     <Card>
       <CardHead>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Needs Attention</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Needs attention</span>
         <div style={{ display: 'flex', gap: 6 }}>
           {urgent > 0 && <Tag tone="stop">{urgent} urgent</Tag>}
           {warnings > 0 && <Tag tone="hold">{warnings} warning{warnings > 1 ? 's' : ''}</Tag>}
@@ -148,16 +151,18 @@ function AtRiskWidget() {
   );
 }
 
-// ── Inline header (recedes inline header) ────────────────────────────────
-// Honest owner-only state: in admin view these feeds are refused by the
-// server (they resolve from the business owner's identity). Showing zeros or
-// "No orders yet" would be fake empty success — say what actually happened.
+// ── Saying what happened ────────────────────────────────────────────────────
+const slug = (text) => String(text || 'feed').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+// The order and trip feeds are found from the caller's own identity, so an
+// admin looking in is refused them. Showing zeros or "No orders yet" would be
+// fake empty success: say what actually happens.
 function OwnerOnlyNotice({ label }) {
   return (
-    <div data-testid={`admin-owner-only-${(label || 'feed').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+    <div data-testid={`admin-owner-only-${slug(label)}`}
       style={{ padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid color-mix(in oklch, var(--hold) 35%, transparent)', background: 'color-mix(in oklch, var(--hold) 6%, transparent)', fontSize: 12, color: 'var(--text-2)' }}>
       <strong style={{ color: 'var(--text)' }}>{label}:</strong> owner-only data feed. The server
-      resolves it from the business owner's identity and refuses it in admin view — this is a
+      finds it from the business's own people and refuses it in admin view — this is a
       refusal, not an empty business.
     </div>
   );
@@ -168,31 +173,55 @@ function OwnerOnlyNotice({ label }) {
 // usually a false one.
 function FeedFailed({ what }) {
   return (
-    <div data-testid={`feed-failed-${what.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} role="status"
+    <div data-testid={`feed-failed-${slug(what)}`} role="status"
       style={{ padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 12, color: 'var(--text-2)' }}>
       <strong style={{ color: 'var(--text)' }}>{what}</strong> could not be loaded just now. Refresh to try again.
     </div>
   );
 }
 
-function PageHeader({ title, subtitle, actions }) {
-  return <PageHead title={title} lede={subtitle} actions={actions} />;
+// The server refused: say so, and name the right it asks for.
+function FeedRefused({ what, right }) {
+  return (
+    <div data-testid={`feed-refused-${slug(what)}`} role="status"
+      style={{ padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 12, color: 'var(--text-2)' }}>
+      <strong style={{ color: 'var(--text)' }}>{what}</strong> are not open to you. They need the {rightsText(right)} right;
+      the owner can add it in Settings, under Team Access.
+    </div>
+  );
 }
 
-// The home page's stat tiles, drawn as the kit's tile. `deltaLabel` is the
-// line under the figure; a figure marked 'down' is one to look at.
-function KpiCard({ label, value, deltaLabel, deltaTone, icon, loading }) {
+/** A feed's whole section when it is not ready: refused or failed, else nothing. */
+function NotReady({ feed, what, right }) {
+  if (feed.state === 'refused') return <div style={{ marginBottom: 16 }}><FeedRefused what={what} right={right} /></div>;
+  if (feed.state === 'failed') return <div style={{ marginBottom: 16 }}><FeedFailed what={what} /></div>;
+  return null;
+}
+
+// The home page's stat tiles, drawn as the kit's tile. A figure marked 'down'
+// is one to look at. `state` is the feed's: a refused figure names the right
+// and shows no number; a failed one says so.
+function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, testId }) {
+  if (state === 'refused') {
+    return <StatCard label={label} value="—" hint={`Not open to you: needs ${rightsText(right)}`} icon={icon} testId={testId} />;
+  }
   return (
     <StatCard
       label={label}
       value={value}
-      hint={deltaLabel}
+      hint={hint}
       tone={deltaTone === 'down' ? 'hold' : 'neutral'}
       icon={icon}
-      loading={loading}
+      loading={state === 'loading'}
+      failed={state === 'failed'}
+      testId={testId}
     />
   );
 }
+
+const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: 12, marginBottom: 16 });
+const title = { fontSize: 13, fontWeight: 600, color: 'var(--text)' };
+const muted = { fontSize: 11, color: 'var(--text-3)' };
 
 // ── Main Dashboard ──────────────────────────────────────────────────────────
 export default function Dashboard() {
@@ -200,74 +229,53 @@ export default function Dashboard() {
   const typeConfig = getTypeConfig(bizProfile?.business_type);
 
   // ── Who is looking, and what they may be shown ─────────────────────────
-  // The owner sees every figure. Staff see a figure only with the right the
-  // server asks for it: asking anyway gets a refusal, and a refusal drawn as
-  // "0" tells them something false about the business. When the rights
-  // themselves could not be fetched they are unknown, not refused, so the
-  // page asks and each section says so if the server declines.
+  // The owner sees every figure. Staff are asked a figure only with the right
+  // the server checks for it: asking anyway gets a refusal, and a refusal drawn
+  // as "0" tells them something false about the business. When the rights
+  // themselves could not be fetched they are unknown, not refused, so the page
+  // asks and each section says so if the server declines. An admin looking in
+  // holds every right here; only the feeds found from the caller's own
+  // identity (orders, trips) are refused to them.
   const { hasPermission, isOwner, status: rightsStatus } = usePermission();
   const may = (keys) => isOwner || rightsStatus === 'unavailable' || hasPermission(keys);
   const isTheOwner = isOwner && !isAdminView;
-  // The business's money: ledger, revenue, payroll.
-  const canSeeMoney = !isAdminView && (isOwner || hasPermission('finance.view'));
-  // In admin view the order feed is refused by the server (it is found from
-  // the owner's identity), so it is never asked for there.
-  const canSeeOrders = !isAdminView && may(['orders.view', 'orders.manage']);
-  const canSeeInvoices = !isAdminView && may('invoices.view');
+  // The business's money: the ledger and revenue. GET /finance/dashboard is
+  // requirePermission('finance.view'), which answers an admin scoped to the
+  // business too (businessOSFinanceRoutes.js:81), so admin view shows it.
+  const canSeeMoney = isOwner || hasPermission('finance.view');
+  const canSeeOrders = !isAdminView && may(ORDER_READ);
+  const canSeeInvoices = may('invoices.view');
   const canSeeTrips = !isAdminView && may(['transit.trips.view', 'transit.trips.manage']);
-  // Reservation, check-in and review counts: the server finds the business
-  // by who owns it, and answers staff with zeros. Asked for the owner only.
-  const ownerCounts = isTheOwner;
   // The reservation row is for the kinds of business that take bookings.
-  const takesBookings = ['RESTAURANT', 'HOTEL', 'SERVICES'].includes(typeConfig.type);
+  const takesBookings = ['RESTAURANT', 'HOTEL', 'SERVICES'].includes(typeConfig.type) && typeConfig.navItems.includes('reservations');
+  const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
+  // The check-in count is of reservations checked in (not transit passengers).
+  const canSeeCheckIns = canSeeReservations && typeConfig.navItems.includes('checkin');
+  const canSeeReviews = may(REVIEW_COUNTS);
   const canSeeTeam = may('analytics.view');
   const canSeeAlerts = may('analytics.view');
 
-  // ── Core queries ──────────────────────────────────────────────────────────
-  const { data: statsData, isLoading: statsLoading, isError: statsFailed } = useQuery({
-    queryKey: ['biz-stats'], queryFn: () => ordersApi.stats(), refetchInterval: 60_000,
-    enabled: canSeeOrders,
-  });
-  const { data: recentData, isLoading: recentLoading, isError: recentFailed } = useQuery({
-    queryKey: ['recent-orders'], queryFn: () => ordersApi.list({ limit: 5 }), refetchInterval: 30_000,
-    enabled: canSeeOrders,
-  });
-  const { data: analyticsData, isError: analyticsFailed } = useQuery({
-    queryKey: ['dashboard-analytics-orders'], queryFn: () => ordersApi.list({ limit: 50 }), refetchInterval: 60_000,
-    enabled: canSeeOrders,
-  });
-  const { data: invoiceData, isError: invoiceFailed } = useQuery({
-    queryKey: ['dashboard-invoice-stats'], queryFn: () => bookingOpsApi.invoiceStats(), refetchInterval: 60_000,
-    enabled: canSeeInvoices,
-  });
-  const { data: resStatsData, isError: resStatsFailed } = useQuery({
-    queryKey: ['reservation-stats'], queryFn: () => resApi.stats(),
-    enabled: ownerCounts && takesBookings && typeConfig.navItems.includes('reservations'),
-  });
-  const { data: transitData, isError: transitFailed } = useQuery({
+  // ── What the server is asked ─────────────────────────────────────────────
+  const statsQ = useQuery({ queryKey: ['biz-stats'], queryFn: () => ordersApi.stats(), refetchInterval: 60_000, enabled: canSeeOrders });
+  const recentQ = useQuery({ queryKey: ['recent-orders'], queryFn: () => ordersApi.list({ limit: 5 }), refetchInterval: 30_000, enabled: canSeeOrders });
+  const latestQ = useQuery({ queryKey: ['dashboard-analytics-orders'], queryFn: () => ordersApi.list({ limit: 50 }), refetchInterval: 60_000, enabled: canSeeOrders });
+  // The counts are read raw here (homeFigures.js), so an answer in a shape the
+  // page does not know is a failure, not a row of zeros.
+  const invoiceQ = useQuery({ queryKey: ['home-figures', 'invoices'], queryFn: () => request('/api/business-os/invoices/stats'), refetchInterval: 60_000, enabled: canSeeInvoices });
+  const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => request('/api/business/reservations/stats'), enabled: canSeeReservations });
+  const checkInQ = useQuery({ queryKey: ['home-figures', 'check-ins'], queryFn: () => request('/api/business/checkin/stats'), enabled: canSeeCheckIns });
+  const reviewQ = useQuery({ queryKey: ['home-figures', 'reviews'], queryFn: () => request('/api/business/reviews/stats'), enabled: canSeeReviews });
+  const teamQ = useQuery({ queryKey: ['home-figures', 'team'], queryFn: () => request('/api/business-os/dashboard/employee-stats'), refetchInterval: 60_000, enabled: canSeeTeam });
+  const tripsQ = useQuery({
     // The same key as the "today" strip's departures, so the trips are asked for once.
     queryKey: ['home-today', 'trips'], queryFn: () => transitApi.list(),
     enabled: canSeeTrips && typeConfig.type === 'TRANSIT',
-  });
-  const { data: checkInStatsData } = useQuery({
-    queryKey: ['checkin-stats-dashboard'], queryFn: () => checkInApi.todayStats(),
-    enabled: ownerCounts && typeConfig.navItems.includes('checkin'), retry: false,
-  });
-  const { data: reviewStatsData, isError: reviewStatsFailed } = useQuery({
-    queryKey: ['review-stats-dashboard'], queryFn: () => reviewsApi.stats(), retry: false,
-    enabled: ownerCounts,
-  });
-  const { data: employeeStatsData, isLoading: employeeStatsLoading, isError: employeeStatsFailed } = useQuery({
-    queryKey: ['employee-stats-dashboard'],
-    queryFn: () => request('/api/business-os/dashboard/employee-stats'),
-    refetchInterval: 60_000,
-    enabled: canSeeTeam,
   });
 
   // ── Money (the first card) ──────────────────────────────────────────────
   // Asked for only when this person may see the business's money: the
   // server refuses it otherwise, and a refusal is not shown as zeros.
-  const { data: moneyData, isLoading: moneyLoading, isError: moneyFailed } = useQuery({
+  const { data: moneyData, isLoading: moneyLoading, isError: moneyError } = useQuery({
     queryKey: ['home-money'],
     queryFn: () => financeApi.getDashboard({ days: 30 }),
     enabled: canSeeMoney, refetchInterval: 60_000, retry: 1,
@@ -278,25 +286,23 @@ export default function Dashboard() {
     enabled: canSeeMoney, refetchInterval: 60_000, retry: false,
   });
   const money = useMemo(() => readMoney(moneyData, escrowData), [moneyData, escrowData]);
+  // An answer with no revenue figure in it is a failure to read, not "$0 earned".
+  const moneyFailed = moneyError || (moneyData !== undefined && toNumber((moneyData?.data ?? moneyData)?.revenue) === null);
 
-  // ── Computed values ────────────────────────────────────────────────────────
-  const stats = statsData?.stats || {};
-  const recent = recentData?.orders || [];
-  const analyticsOrders = analyticsData?.orders || [];
-  const dailyRevenue = useMemo(() => {
-    if (Array.isArray(stats.revenueByDay)) return stats.revenueByDay;
-    return computeDailyRevenue(analyticsOrders, 30);
-  }, [stats.revenueByDay, analyticsOrders]);
-  const funnel = useMemo(() => computeFunnel(analyticsOrders), [analyticsOrders]);
-  const hasRevenue = dailyRevenue.some(d => d.revenue > 0);
-  const funnelMax = Math.max(funnel[0]?.count || 0, 1);
-  // Each of these comes back as { stats } in one shape (lib/statsShapes.js).
-  const invoiceStats = invoiceData?.stats || { sent: 0, paid: 0, totalRevenueUsdc: 0 };
-  const resStats = resStatsData?.stats || {};
-  const checkInStats = checkInStatsData?.stats || {};
-  const reviewStats = reviewStatsData?.stats || {};
-  const trips = transitData?.trips || [];
-  const employeeStats = employeeStatsData?.stats || { totalEmployees: 0, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' };
+  // ── The feeds, each loading / refused / failed / ready ──────────────────
+  const orders = feedOf(statsQ, readStats, canSeeOrders);
+  const recent = feedOf(recentQ, ordersOf, canSeeOrders);
+  const funnel = feedOf(latestQ, funnelOf, canSeeOrders);
+  const invoices = feedOf(invoiceQ, invoiceFigures, canSeeInvoices);
+  const reservations = feedOf(reservationQ, reservationFigures, canSeeReservations);
+  const checkIns = feedOf(checkInQ, checkInFigures, canSeeCheckIns);
+  const reviews = feedOf(reviewQ, reviewFigures, canSeeReviews);
+  const team = feedOf(teamQ, teamFigures, canSeeTeam);
+  const trips = feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null), canSeeTrips && typeConfig.type === 'TRANSIT');
+
+  const stats = orders.data;
+  const revenue = useMemo(() => (stats ? revenueTiles(stats) : null), [stats]);
+  const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
   const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
 
@@ -310,17 +316,20 @@ export default function Dashboard() {
     ['RESTAURANT', 'HOTEL'].includes(typeConfig.type) && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
     canSeeMoney && { to: '/finance', label: 'Money' },
-    !canSeeMoney && (isOwner || hasPermission(['orders.view', 'orders.manage'])) && { to: '/orders', label: 'Orders' },
+    !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
   ].filter(Boolean);
   // Someone on the team whose rights are known and open nothing on this page.
   const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
     && tiles.length === 0 && heroActions.length === 0
-    && !canSeeOrders && !canSeeInvoices && !canSeeTrips && !canSeeTeam;
+    && !canSeeOrders && !canSeeInvoices && !canSeeTrips && !canSeeTeam && !canSeeReservations && !canSeeReviews;
+
+  const tripList = trips.data || [];
+  const funnelMax = Math.max(funnel.data?.stages[0]?.count || 0, 1);
 
   return (
     <div>
-      <PageHeader title={bizProfile?.businessName || bizProfile?.business_name || 'Home'}
-        subtitle={typeConfig.label}
+      <PageHead title={bizProfile?.businessName || bizProfile?.business_name || 'Home'}
+        lede={typeConfig.label}
         actions={(isAdminView || canSeeOrders) && (
           <Link to="/orders">
             <Button variant="ghost" size="sm" icon={ArrowRight}>View all orders</Button>
@@ -338,12 +347,12 @@ export default function Dashboard() {
                   <FileCheck size={14} strokeWidth={1.75} color="var(--hold)" />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
+                  <div style={title}>
                     {bizProfile?.kybStatus === 'UNVERIFIED' && 'Complete your business verification'}
                     {bizProfile?.kybStatus === 'PENDING' && 'Verification is under review'}
                     {bizProfile?.kybStatus === 'REJECTED' && 'Verification rejected — resubmit'}
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+                  <div style={{ ...muted, marginTop: 2 }}>
                     {bizProfile?.kybStatus === 'UNVERIFIED' && 'Upload documents to receive orders publicly.'}
                     {bizProfile?.kybStatus === 'PENDING' && 'Usually takes 24–48 hours.'}
                     {bizProfile?.kybStatus === 'REJECTED' && 'Review feedback and upload corrected documents.'}
@@ -364,13 +373,13 @@ export default function Dashboard() {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 16, alignItems: 'stretch' }}>
         <div style={{ flex: '2 1 420px', minWidth: 0 }}>
           <MoneyHero
-            view={isAdminView ? 'admin' : canSeeMoney ? 'figures' : 'staff'}
+            view={canSeeMoney ? 'figures' : 'staff'}
             loading={moneyLoading}
             failed={moneyFailed}
             money={money}
             // Unknown until the invoice count has really arrived: null draws
             // no figure, where 0 would claim every invoice is paid.
-            unpaidInvoices={canSeeInvoices && invoiceData && !invoiceFailed ? invoiceStats.sent : null}
+            unpaidInvoices={invoices.state === 'ready' ? invoices.data.sent : null}
             actions={isAdminView ? [] : heroActions}
             businessName={bizProfile?.businessName || bizProfile?.business_name}
             nothingOpen={nothingOpen}
@@ -388,163 +397,159 @@ export default function Dashboard() {
         <div style={{ marginBottom: 16 }}><ActionTiles tiles={tiles} /></div>
       )}
 
-      {/* Core KPIs */}
+      {/* Orders */}
       {isAdminView && <div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Order KPIs" /></div>}
-      {canSeeOrders && statsFailed && <div style={{ marginBottom: 16 }}><FeedFailed what="Order figures" /></div>}
-      {canSeeOrders && !statsFailed && (
-      <m.div data-tour="dashboard-kpis" data-testid="home-order-kpis" variants={ContainerV} initial="hidden" animate="visible"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <m.div variants={ItemV}><KpiCard label="Total Orders" value={fmt(stats.totalOrders || 0, 0)} deltaLabel="All time" icon={ShoppingBag} loading={statsLoading} /></m.div>
-        {canSeeMoney && <m.div variants={ItemV}><KpiCard label="Revenue" value={fmtUSDC(stats.totalRevenue || 0)} deltaLabel="Completed" icon={TrendingUp} loading={statsLoading} /></m.div>}
-        <m.div variants={ItemV}><KpiCard label="Pending" value={fmt(stats.pendingOrders || 0, 0)} deltaLabel="Awaiting action" icon={Clock} loading={statsLoading} /></m.div>
-        <m.div variants={ItemV}><KpiCard label="Completed" value={fmt(stats.completedOrders || 0, 0)} deltaLabel="All time" icon={CheckCircle2} loading={statsLoading} /></m.div>
-      </m.div>
+      <NotReady feed={orders} what="Order figures" right={ORDER_READ} />
+      {(orders.state === 'loading' || orders.state === 'ready') && (
+        <m.div data-tour="dashboard-kpis" data-testid="home-order-kpis" variants={ContainerV} initial="hidden" animate="visible" style={grid(140)}>
+          <m.div variants={ItemV}><KpiCard label="Total orders" value={fmtCount(stats?.totalOrders)} hint="All time" icon={ShoppingBag} state={orders.state} /></m.div>
+          {/* Revenue per currency, from completed orders: cedis and USDC are never added. */}
+          {canSeeMoney && (revenue
+            ? revenue.map((t) => (
+              <m.div key={t.key} variants={ItemV}><KpiCard label={t.label} value={t.value} hint={t.hint} icon={TrendingUp} testId={`home-revenue-${t.key}`} /></m.div>
+            ))
+            : <m.div variants={ItemV}><KpiCard label="Revenue" icon={TrendingUp} state={orders.state === 'loading' ? 'loading' : 'failed'} testId="home-revenue-failed" /></m.div>)}
+          <m.div variants={ItemV}><KpiCard label="Pending" value={fmtCount(stats?.pendingOrders)} hint="Awaiting payment, hand-over or the buyer" icon={Clock} state={orders.state} /></m.div>
+          <m.div variants={ItemV}><KpiCard label="Completed" value={fmtCount(stats?.completedOrders)} hint="All time" icon={CheckCircle2} state={orders.state} /></m.div>
+        </m.div>
       )}
 
-      {/* Type-specific KPIs */}
-      {typeConfig.type === 'TRANSIT' && isAdminView && (<div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Trip and check-in KPIs" /></div>)}
-      {typeConfig.type === 'TRANSIT' && canSeeTrips && transitFailed && <div style={{ marginBottom: 16 }}><FeedFailed what="Trip figures" /></div>}
-      {typeConfig.type === 'TRANSIT' && canSeeTrips && !transitFailed && (
-        <div data-testid="home-trip-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 16 }}>
-          <KpiCard label="Active Trips" value={fmt(trips.filter(t => ['SCHEDULED','BOARDING'].includes(t.status)).length, 0)} deltaLabel="Scheduled + boarding" icon={Bus} />
-          <KpiCard label="Seats Sold" value={fmt(trips.reduce((s, t) => s + (t._count?.seats || 0), 0), 0)} deltaLabel="All trips" icon={Users} />
-          {ownerCounts && checkInStatsData && <KpiCard label="Check-Ins Today" value={fmt(checkInStats.todayCount || 0, 0)} deltaLabel="Passengers" icon={QrCode} />}
-          {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts). */}
-        </div>
-      )}
-      {takesBookings && isAdminView && (<div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Reservation and check-in KPIs" /></div>)}
-      {takesBookings && ownerCounts && resStatsFailed && <div style={{ marginBottom: 16 }}><FeedFailed what="Reservation figures" /></div>}
-      {takesBookings && ownerCounts && !resStatsFailed && (
-        <div data-testid="home-reservation-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 16 }}>
-          <KpiCard label="Reservations" value={fmt(resStats.total || 0, 0)} deltaLabel="All bookings" icon={CalendarCheck} loading={!resStatsData} />
-          <KpiCard label="Pending" value={fmt(resStats.pending || 0, 0)} deltaLabel="Awaiting confirmation" icon={Clock} loading={!resStatsData} />
-          {checkInStatsData && <KpiCard label="Checked In" value={fmt(checkInStats.todayCount || 0, 0)} deltaLabel="Today" icon={CheckCircle2} />}
-          <KpiCard label="No-Shows" value={fmt(resStats.noShows || 0, 0)} deltaLabel="Penalized" deltaTone={resStats.noShows > 0 ? 'down' : undefined} icon={AlertTriangle} loading={!resStatsData} />
+      {/* Trips (transit) */}
+      {typeConfig.type === 'TRANSIT' && isAdminView && (<div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Trip KPIs" /></div>)}
+      {typeConfig.type === 'TRANSIT' && <NotReady feed={trips} what="Trip figures" right={['transit.trips.view', 'transit.trips.manage']} />}
+      {typeConfig.type === 'TRANSIT' && (trips.state === 'loading' || trips.state === 'ready') && (
+        <div data-testid="home-trip-kpis" style={grid(140)}>
+          <KpiCard label="Active Trips" value={fmtCount(tripList.filter(t => ['SCHEDULED', 'BOARDING'].includes(t.status)).length)} hint="Scheduled + boarding" icon={Bus} state={trips.state} />
+          <KpiCard label="Seats Sold" value={fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))} hint="All trips" icon={Users} state={trips.state} />
+          {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts).
+              No check-in card either: the check-in count is of reservations, not of passengers. */}
         </div>
       )}
 
-      {/* Invoice KPIs */}
-      {isAdminView && <div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Invoice KPIs" /></div>}
-      {canSeeInvoices && invoiceFailed && <div style={{ marginBottom: 16 }}><FeedFailed what="Invoice figures" /></div>}
-      {canSeeInvoices && !invoiceFailed && (
-      <div data-testid="home-invoice-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <KpiCard label="Invoices Sent" value={fmt(invoiceStats.sent, 0)} deltaLabel="Awaiting payment" icon={Receipt} loading={!invoiceData} />
-        <KpiCard label="Invoices Paid" value={fmt(invoiceStats.paid, 0)} deltaLabel="Settled" icon={CheckCircle2} loading={!invoiceData} />
-        {canSeeMoney && <KpiCard label="Invoice Revenue" value={fmtUSDC(invoiceStats.totalRevenueUsdc)} deltaLabel="From paid invoices" icon={DollarSign} loading={!invoiceData} />}
-      </div>
+      {/* Reservations and check-ins */}
+      {canSeeReservations && <NotReady feed={reservations} what="Reservation figures" right={RESERVATION_COUNTS} />}
+      {canSeeReservations && (reservations.state === 'loading' || reservations.state === 'ready') && (
+        <div data-testid="home-reservation-kpis" style={grid(140)}>
+          <KpiCard label="Reservations" value={fmtCount(reservations.data?.total)} hint="All bookings" icon={CalendarCheck} state={reservations.state} />
+          <KpiCard label="Pending" value={fmtCount(reservations.data?.pending)} hint="Awaiting confirmation" icon={Clock} state={reservations.state} />
+          {canSeeCheckIns && (
+            <KpiCard label="Checked In" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}
+              icon={QrCode} state={checkIns.state} right={RESERVATION_COUNTS} testId="home-check-ins" />
+          )}
+          <KpiCard label="No-shows" value={fmtCount(reservations.data?.noShows)} hint="Did not come"
+            deltaTone={reservations.data?.noShows > 0 ? 'down' : undefined} icon={AlertTriangle} state={reservations.state} />
+        </div>
       )}
 
-      {/* Revenue chart */}
-      {hasRevenue && canSeeMoney && canSeeOrders && (
-        <Card data-tour="dashboard-revenue" style={{ marginBottom: 16 }}>
-          <CardHead>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Revenue · Last 30 days</span>
-          </CardHead>
-          <CardBody>
-            <div style={{ height: 180 }}>
-              <ResponsiveRevenueChart data={dailyRevenue} />
-            </div>
-          </CardBody>
-        </Card>
+      {/* Invoices */}
+      <NotReady feed={invoices} what="Invoice figures" right="invoices.view" />
+      {(invoices.state === 'loading' || invoices.state === 'ready') && (
+        <div data-testid="home-invoice-kpis" style={grid(160)}>
+          <KpiCard label="Invoices sent" value={fmtCount(invoices.data?.sent)} hint="Awaiting payment" icon={Receipt} state={invoices.state} />
+          <KpiCard label="Invoices paid" value={fmtCount(invoices.data?.paid)} hint="Settled" icon={CheckCircle2} state={invoices.state} />
+          {/* The server sums billTotalUsdc: a cedi invoice adds nothing to it, so it is USDC only and says so. */}
+          {canSeeMoney && (
+            <KpiCard label="Paid invoices in USDC" value={fmtDollar(invoices.data?.paidUsdc)} hint="Cedi invoices are not in this figure"
+              icon={DollarSign} testId="home-invoice-usdc"
+              state={invoices.state === 'ready' && invoices.data.paidUsdc === null ? 'failed' : invoices.state} />
+          )}
+        </div>
       )}
+
+      {/* Revenue by day, one chart per currency */}
+      {canSeeMoney && orders.state === 'ready' && <RevenueByDay daily={daily} />}
 
       {/* Order funnel */}
       {isAdminView && <div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Order funnel" /></div>}
-      {canSeeOrders && !analyticsFailed && (
-      <div style={{ marginBottom: 16 }}>
-        <Card>
-          <CardHead>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Order Funnel</span>
-          </CardHead>
-          <CardBody>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {funnel.map((stage, i) => (
-                <div key={i}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                    <span style={{ color: 'var(--text-2)' }}>{stage.label}</span>
-                    <span className="i-num" style={{ color: 'var(--text)' }}>{stage.count}</span>
-                  </div>
-                  <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
-                    <div style={{
-                      height: '100%', borderRadius: 3,
-                      width: `${(stage.count / funnelMax) * 100}%`,
-                      background: 'var(--accent)',
-                      transition: 'width 0.5s var(--e-io)',
-                    }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardBody>
-        </Card>
-      </div>
+      {canSeeOrders && (
+        <div style={{ marginBottom: 16 }}>
+          <Card data-testid="home-funnel">
+            <CardHead>
+              <span style={title}>Order funnel</span>
+              {funnel.state === 'ready' && funnel.data.shown > 0 && (
+                <span style={muted} data-testid="home-funnel-scope">
+                  {funnel.data.of !== null && funnel.data.of > funnel.data.shown
+                    ? `The latest ${fmtCount(funnel.data.shown)} of ${fmtCount(funnel.data.of)} orders`
+                    : `All ${fmtCount(funnel.data.shown)} orders`}
+                </span>
+              )}
+            </CardHead>
+            <CardBody>
+              {funnel.state === 'loading' ? <Skel h={120} />
+                : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} />
+                  : funnel.state === 'failed' ? <FeedFailed what="Order funnel" />
+                    : funnel.data.shown === 0 ? <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
+                      : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                          {funnel.data.stages.map((stage) => (
+                            <div key={stage.label}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                                <span style={{ color: 'var(--text-2)' }}>{stage.label}</span>
+                                <span className="i-num" style={{ color: 'var(--text)' }}>{fmtCount(stage.count)}</span>
+                              </div>
+                              <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
+                                <div style={{
+                                  height: '100%', borderRadius: 3,
+                                  width: `${(stage.count / funnelMax) * 100}%`,
+                                  background: 'var(--accent)',
+                                  transition: 'width 0.5s var(--e-io)',
+                                }} />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+            </CardBody>
+          </Card>
+        </div>
       )}
 
-      {/* Recent orders + Reviews */}
+      {/* Recent orders + rating */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-        {/* Recent Orders */}
         {(isAdminView || canSeeOrders) && (
         <Card data-testid="home-recent-orders">
           <CardHead>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Recent Orders</span>
+            <span style={title}>Recent orders</span>
             <Link to="/orders"><Button variant="ghost" size="xs" icon={ArrowRight}>All</Button></Link>
           </CardHead>
           <CardBody>
-            {isAdminView ? <OwnerOnlyNotice label="Recent orders" /> :
-             recentLoading ? <Skel h={120} /> :
-             recentFailed ? <FeedFailed what="Recent orders" /> :
-             recent.length === 0 ? (
-              <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {recent.map(o => {
-                  const meta = ORDER_STATUS_META[o.status] || {};
-                  return (
-                    <Link key={o.id} to={`/orders/${o.id}`}
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-                        padding: '8px 10px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)',
-                        textDecoration: 'none' }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {o.items?.length || 0} item{(o.items?.length || 0) !== 1 ? 's' : ''}
-                        </div>
-                        <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{fmtUSDC(o.amountUsdc)}</div>
+            {isAdminView ? <OwnerOnlyNotice label="Recent orders" />
+              : recent.state === 'loading' ? <Skel h={120} />
+                : recent.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} />
+                  : recent.state === 'failed' ? <FeedFailed what="Recent orders" />
+                    : recent.data.length === 0 ? (
+                      <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {recent.data.map((o) => <RecentOrder key={o.id} order={o} />)}
                       </div>
-                      <Tag tone={meta.tagVariant === 'bad' ? 'stop' : meta.tagVariant === 'warn' ? 'hold' : meta.tagVariant === 'ok' ? 'go' : 'neutral'}>
-                        {meta.label || o.status}
-                      </Tag>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
+                    )}
           </CardBody>
         </Card>
         )}
 
-        {/* Customer Rating */}
-        {(isAdminView || ownerCounts) && (
+        {canSeeReviews && (
         <Card data-testid="home-rating">
-          <CardHead><span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Customer Rating</span></CardHead>
+          <CardHead><span style={title}>Customer rating</span></CardHead>
           <CardBody>
-            {isAdminView ? <OwnerOnlyNotice label="Review stats" /> :
-             reviewStatsFailed ? <FeedFailed what="Review figures" /> :
-             !reviewStatsData ? <Skel h={56} /> :
-             reviewStats.total === 0 ? (
-              <Empty title="No reviews yet" body="A customer's rating appears here once they leave one." />
-            ) : (<>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <span className="i-num i-num--metric">{fmt(reviewStats.avgRating || 0, 1)}</span>
-              <div style={{ display: 'flex' }}>
-                {[1,2,3,4,5].map(s => (
-                  <Star key={s} size={14}
-                    fill={s <= Math.round(reviewStats.avgRating || 0) ? 'var(--accent)' : 'none'}
-                    color={s <= Math.round(reviewStats.avgRating || 0) ? 'var(--accent-ink)' : 'var(--line-firm)'} />
-                ))}
-              </div>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 8 }}>{reviewStats.total} review{reviewStats.total === 1 ? '' : 's'}</div>
-            </>)}
+            {reviews.state === 'loading' ? <Skel h={56} />
+              : reviews.state === 'refused' ? <FeedRefused what="Review figures" right={REVIEW_COUNTS} />
+                : reviews.state === 'failed' ? <FeedFailed what="Review figures" />
+                  : reviews.data.total === 0 ? (
+                    <Empty title="No reviews yet" body="A customer's rating appears here once they leave one." />
+                  ) : (<>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                      <span className="i-num i-num--metric">{reviews.data.average.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+                      <div style={{ display: 'flex' }}>
+                        {[1, 2, 3, 4, 5].map(s => (
+                          <Star key={s} size={14}
+                            fill={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'none'}
+                            color={s <= Math.round(reviews.data.average) ? 'var(--accent-ink)' : 'var(--line-firm)'} />
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 8 }}>{fmtCount(reviews.data.total)} review{reviews.data.total === 1 ? '' : 's'}</div>
+                  </>)}
           </CardBody>
         </Card>
         )}
@@ -552,39 +557,105 @@ export default function Dashboard() {
 
       {/* Team */}
       {canSeeTeam && (<>
-      <div className="i-eyebrow" style={{ margin: '20px 0 8px' }}>Team</div>
-      {employeeStatsFailed ? <FeedFailed what="Team figures" /> : (
-      <m.div data-tour="dashboard-kpis" data-testid="home-team-kpis" variants={ContainerV} initial="hidden" animate="visible"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <m.div variants={ItemV}><KpiCard label="Total Employees" value={employeeStatsLoading ? '—' : String(employeeStats.totalEmployees)} deltaLabel={employeeStats.totalEmployees > 0 ? `${employeeStats.totalEmployees} active` : 'No employees yet'} icon={Users} loading={employeeStatsLoading} /></m.div>
-        <m.div variants={ItemV}><KpiCard label="Active Shifts" value={employeeStatsLoading ? '—' : String(employeeStats.activeShifts)} deltaLabel={employeeStats.activeShifts > 0 ? 'On duty' : 'None'} deltaTone={employeeStats.activeShifts > 0 ? 'up' : 'flat'} icon={Clock} loading={employeeStatsLoading} /></m.div>
-        <m.div variants={ItemV}><KpiCard label="Time Off Requests" value={employeeStatsLoading ? '—' : String(employeeStats.pendingTimeOff)} deltaLabel={employeeStats.pendingTimeOff > 0 ? 'Pending' : 'All clear'} deltaTone={employeeStats.pendingTimeOff > 0 ? 'down' : 'up'} icon={CalendarCheck} loading={employeeStatsLoading} /></m.div>
-        {/* Payroll is the business's money. Admin view keeps it: the server serves it there. */}
-        {(canSeeMoney || isAdminView) && <m.div variants={ItemV}><KpiCard label="Monthly Payroll" value={employeeStatsLoading ? '—' : fmtUSDC(employeeStats.monthlyPayroll)} deltaLabel="This month" icon={DollarSign} loading={employeeStatsLoading} /></m.div>}
-      </m.div>
-      )}
+        <div className="i-eyebrow" style={{ margin: '20px 0 8px' }}>Team</div>
+        <NotReady feed={team} what="Team figures" right="analytics.view" />
+        {(team.state === 'loading' || team.state === 'ready') && (
+          <m.div data-testid="home-team-kpis" variants={ContainerV} initial="hidden" animate="visible" style={grid(140)}>
+            {/* No head count and no payroll: on main the server counts columns the
+                schema does not have and answers 0 and $0.00 for every business. */}
+            <m.div variants={ItemV}>
+              <KpiCard label="Not clocked in" value={fmtCount(team.data?.notClockedIn)} state={team.state}
+                hint={team.data?.notClockedIn > 0 ? 'Shifts under way that no one has clocked into' : 'Every shift under way has someone clocked in'}
+                deltaTone={team.data?.notClockedIn > 0 ? 'down' : undefined} icon={Clock} />
+            </m.div>
+            <m.div variants={ItemV}>
+              <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
+                hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
+                deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
+            </m.div>
+          </m.div>
+        )}
       </>)}
     </div>
   );
 }
 
-// ── Inline revenue chart ─────────────────────────────────────────────────────
-function ResponsiveRevenueChart({ data }) {
+// ── One recent order: what the server sends for it ──────────────────────────
+function RecentOrder({ order }) {
+  const status = statusOf(order.status);
+  const what = order.title || order.product?.name || 'Order';
+  const who = buyerOf(order);
   return (
-    <ResponsiveContainer width="100%" height="100%">
-      {/* No negative left margin: it pushed half the axis out of view and cut "100" down to "00". */}
-      <AreaChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
-        <defs>
-          <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.2} />
-            <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <XAxis dataKey="label" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
-        <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} width={36} tickFormatter={fmtCompact} />
-        <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r3)', fontSize: 12 }} />
-        <Area type="monotone" dataKey="revenue" stroke="var(--accent-ink)" strokeWidth={2} fill="url(#revGrad)" />
-      </AreaChart>
-    </ResponsiveContainer>
+    <Link to={`/orders/${order.id}`} data-testid={`recent-order-${order.id}`}
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+        padding: '8px 10px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', textDecoration: 'none' }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{what}</div>
+        <div style={{ ...muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {[order.orderRef, who].filter(Boolean).join(' · ') || 'No reference'}
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flex: 'none' }}>
+        <span className="i-num" style={{ fontSize: 12, color: 'var(--text)' }} data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order))}</span>
+        <Tag tone={status.tone}>{status.label}</Tag>
+      </div>
+    </Link>
+  );
+}
+
+// ── Revenue by day: one chart per currency ──────────────────────────────────
+const CURRENCY = {
+  GHS: { title: 'Revenue in cedis', show: fmtCedi, axis: (v) => `GH₵${compact(v)}`, stroke: 'var(--accent-ink)', fill: 'var(--accent)' },
+  USDC: { title: 'Revenue in USDC', show: fmtDollar, axis: (v) => `$${compact(v)}`, stroke: 'var(--cool)', fill: 'var(--cool)' },
+};
+const compact = (v) => Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
+function RevenueByDay({ daily }) {
+  return (
+    <Card data-tour="dashboard-revenue" data-testid="home-revenue-by-day" style={{ marginBottom: 16 }}>
+      <CardHead>
+        <span style={title}>Revenue · last 30 days</span>
+        <span style={muted}>Completed orders, by the day they were placed</span>
+      </CardHead>
+      <CardBody>
+        {!daily ? (
+          <Failed inline title="The revenue by day could not be read just now." testId="home-revenue-by-day-failed" />
+        ) : daily.currencies.length === 0 ? (
+          <Empty title="No completed orders in the last 30 days" body="Revenue appears here, in the currency each order was paid in, once orders are completed." />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {daily.currencies.map((currency) => {
+              const c = CURRENCY[currency];
+              return (
+                <div key={currency} data-testid={`home-revenue-by-day-${currency}`}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{c.title}</span>
+                    <span className="i-num" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{c.show(daily.totals[currency])}</span>
+                  </div>
+                  <div style={{ height: 160 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      {/* No negative left margin: it pushed half the axis out of view. */}
+                      <AreaChart data={daily.days} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+                        <defs>
+                          <linearGradient id={`revGrad-${currency}`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={c.fill} stopOpacity={0.2} />
+                            <stop offset="100%" stopColor={c.fill} stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <XAxis dataKey="label" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} width={52} tickFormatter={c.axis} />
+                        <Tooltip formatter={(value) => [c.show(value), c.title]}
+                          contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r3)', fontSize: 12 }} />
+                        <Area type="monotone" dataKey={currency} stroke={c.stroke} strokeWidth={2} fill={`url(#revGrad-${currency})`} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardBody>
+    </Card>
   );
 }

@@ -44,7 +44,8 @@ export function mountPage(Page, {
   if (type) q.set('type', type);
 
   const home = homeStandIn(q);
-  const counter = counterStandIn(q);
+  // With `who`, the counter leaves /employees/me to home.js, so staff get the rights asked for.
+  const counter = counterStandIn(q, home.who);
   const mine = commerceStandIn(q, home.who);
   // The same order the desk harness serves them in: counter, home, then the commerce pages'.
   serve([...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });

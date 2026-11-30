@@ -135,7 +135,9 @@ export function registerInvoicesTests() {
         await waitFor(() => expect(screen.getByTestId('invoice-stat-revenue').getAttribute('data-state')).toBe('ready'));
         const tile = screen.getByTestId('invoice-stat-revenue');
         expect(tile.textContent).toContain('USDC revenue');
-        expect(tile.textContent).toContain('$1,840.00');
+        // The sum of billTotalUsdc over the seven paid USDC invoices this list shows (the cedi one adds 0):
+        // home.js counts the figures from the same rows (e2e/standin/invoiceRows.js).
+        expect(tile.textContent).toContain('$400.56');
       });
 
       it('says repeating invoices are not available yet, not "No recurring invoices"', async () => {

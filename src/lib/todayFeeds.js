@@ -47,20 +47,29 @@ export function itemsToday(response) {
   return { count: items.length, names: items.map((i) => i?.name).filter(Boolean).slice(0, 3) };
 }
 
+/** A count the server sent (a whole number of 0 or more), else null. */
+const countOf = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+
 // GET /api/business-os/hotel/front-desk?date=YYYY-MM-DD → { success, overview: { arrivals, departures, inHouse, availableRooms, ... } }
+// Every count must be there: one missing is an answer this page cannot read, not 0.
 export function frontDeskToday(response) {
   const o = response?.overview;
   if (!o || typeof o !== 'object') return null;
-  const n = (v) => Number(v) || 0;
-  return { arrivals: n(o.arrivals), departures: n(o.departures), inHouse: n(o.inHouse), availableRooms: n(o.availableRooms) };
+  const out = { arrivals: countOf(o.arrivals), departures: countOf(o.departures), inHouse: countOf(o.inHouse), availableRooms: countOf(o.availableRooms) };
+  return Object.values(out).some((v) => v === null) ? null : out;
 }
 
-// GET /api/business-os/hotel/housekeeping → { success, board: { pending, inProgress, completed, inspected, failed } } (each a list)
+// GET /api/business-os/hotel/housekeeping → { success, board: { pending, inProgress, completed, inspected, failed } } (each a list of tasks)
+// `failed` here is the board's own list: tasks that FAILED INSPECTION and are
+// to be cleaned again. It is a count of rooms, not a sign that the feed failed;
+// a feed that failed (an error, or a board without its lists) is null, as with
+// every reader in this file.
 export function housekeepingToday(response) {
   const b = response?.board;
   if (!b || typeof b !== 'object') return null;
-  const len = (v) => (Array.isArray(v) ? v.length : 0);
-  return { toClean: len(b.pending) + len(b.inProgress), toInspect: len(b.completed), failed: len(b.failed) };
+  const lists = ['pending', 'inProgress', 'completed', 'failed'];
+  if (!lists.every((k) => Array.isArray(b[k]))) return null;
+  return { toClean: b.pending.length + b.inProgress.length, toInspect: b.completed.length, failed: b.failed.length };
 }
 
 /**

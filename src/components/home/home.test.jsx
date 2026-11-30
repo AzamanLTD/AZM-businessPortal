@@ -53,8 +53,10 @@ describe('reading the figures', () => {
 describe('the money card', () => {
   it('shows someone with the finance right the figures and their actions', () => {
     show();
-    expect(screen.getByText('Earned in the last 30 days')).toBeInTheDocument();
+    // The ledger's dashboard counts USDC only: the figure says so, and the cedis are pointed to.
+    expect(screen.getByText('Earned in USDC in the last 30 days')).toBeInTheDocument();
     expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5');
+    expect(screen.getByTestId('money-hero-cedis').textContent).toMatch(/Cedi takings are kept apart/);
     expect(screen.getByTestId('money-hero-change').textContent).toContain('+25% on the 30 days before');
     const held = screen.getByTestId('money-hero-held');
     expect(held.textContent).toContain('320');
@@ -99,17 +101,16 @@ describe('the money card', () => {
     show({ view: 'staff', actions: [{ to: '/orders', label: 'Orders' }] });
     expect(screen.getByTestId('money-hero-staff')).toBeInTheDocument();
     expect(screen.getByText('Chef Abby')).toBeInTheDocument();
-    expect(screen.queryByText('Earned in the last 30 days')).toBeNull();
+    expect(screen.queryByText('Earned in USDC in the last 30 days')).toBeNull();
     expect(screen.queryByTestId('money-hero-earned')).toBeNull();
     expect(screen.queryByTestId('money-hero-held')).toBeNull();
     expect(within(screen.getByTestId('money-hero')).getByRole('link', { name: /Orders/ })).toBeInTheDocument();
   });
 
-  it('tells an admin looking in that the figures are refused, not empty', () => {
-    show({ view: 'admin', actions: [] });
-    expect(screen.getByTestId('money-hero-admin').textContent).toContain('This is a refusal, not an empty business.');
-    expect(screen.queryByTestId('money-hero-earned')).toBeNull();
-    expect(within(screen.getByTestId('money-hero')).queryAllByRole('link')).toHaveLength(0);
+  it('an answer without the held figure draws no held figure, not "nothing held"', () => {
+    const money = readMoney({ revenue: 120, revenuePrevious: 100 }, { escrowCount: 2 });
+    expect(money.held).toBeNull();
+    expect(readMoney({ revenue: 1 }, { totalHeld: 0, escrowCount: 0 }).held).toBe(0);
   });
 });
 

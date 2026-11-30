@@ -8,6 +8,12 @@
 // =============================================================================
 
 import { buildOrderRows, listOrders, orderStats } from './orderRows.js';
+import { buildProductRows, buildTaxPresets, lowStock } from './catalogRows.js';
+import { invoiceBook, invoiceStats } from './invoiceRows.js';
+
+// routes/businessRoutes.js:58-70 — the rights the reservation, check-in and review counts are answered for.
+const RESERVATION_READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
+const REVIEW_READ = ['marketing.view', 'reviews.view', 'reviews.respond'];
 
 export function homeStandIn(q) {
   const as = q.get('as') || 'owner';
@@ -37,6 +43,11 @@ export function homeStandIn(q) {
   // The business's orders, built once, as the server sends them (see orderRows.js). commerce.js
   // answers the detail and the changes from these same rows (`who.orders`).
   const orders = buildOrderRows({ empty, bizId: bizProfile.id, bizName: bizProfile.businessName });
+  // Its products and tax presets (catalogRows.js: counter.js lists them, commerce.js changes
+  // them) and its invoices (invoiceRows.js: commerce.js lists and changes them), built once.
+  const products = buildProductRows({ empty, bizId: bizProfile.id, bizName: bizProfile.businessName });
+  const taxPresets = buildTaxPresets({ none: q.get('tax') === 'none', bizId: bizProfile.id });
+  const book = invoiceBook({ empty, bizId: bizProfile.id });
 
   const ok = (body) => ({ status: 200, body });
   const need = (key) => ({ status: 403, body: { success: false, message: `You do not have permission to perform this action. Required: ${key}`, requiredPermission: key } });
@@ -51,7 +62,6 @@ export function homeStandIn(q) {
       items: [ki('k3', 1, 'Waakye special with fried egg, shito, gari, spaghetti, extra wele and a side of salad for the whole table', 1, null, 'NEW', [], 'p2')] },
   ];
   const refused = (message = 'You do not have permission for this.') => ({ status: 403, body: { success: false, message } });
-  const broken = () => ({ status: 500, body: { success: false, message: 'Internal error' } });
 
   // [pattern, feed name for ?fail=, answer]. First match wins.
   const routes = [
@@ -87,16 +97,17 @@ export function homeStandIn(q) {
         ? { totalEmployees: 0, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' }
         : { totalEmployees: 0, activeShifts: 4, pendingTimeOff: 5, monthlyPayroll: '0.00' } })
       : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: analytics.view', requiredPermission: 'analytics.view' } })],
-    // routes/businessOSRoutes.js — the caller's own employment and effective rights
+    // routes/businessOSRoutes.js:136-168 GET /employees/me — the caller's own employment and effective rights;
+    // { success, employee: null } for anyone who is not an ACTIVE employee (the owner, an admin). This is the
+    // one place in the harness that answers it, so `?as=staff&rights=…` is what the portal sees.
     [/\/api\/business-os\/employees\/me/, null, () => ok(isOwner || isAdmin
       ? { success: true, employee: null }
       : { success: true, employee: { id: 'emp-1', role: 'STAFF', effectivePermissions: rights } })],
-    // routes/businessOSRoutes.js — requirePermission('invoices.view')
+    // routes/businessOSRoutes.js:2684-2708 — requirePermission('invoices.view') (a scoped admin passes; invoices.manage
+    // alone does not); counted from the invoices commerce.js lists (invoiceRows.js invoiceStats), so they agree.
     [/\/api\/business-os\/invoices\/stats/, 'invoices', () => (holds('invoices.view')
-      ? ok({ success: true, stats: empty
-        ? { draft: 0, sent: 0, paid: 0, voided: 0, totalRevenueUsdc: '0' }
-        : { draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: '1840' } })
-      : refused())],
+      ? ok({ success: true, stats: invoiceStats(book.invoices) })
+      : need('invoices.view'))],
     // controllers/businessOrderController.js getBusinessStats — the owner, or staff holding orders.view or orders.manage, else 403
     // (an admin is not an actor there, so is refused too); { success, stats } counted from the rows (orderRows.js orderStats)
     [/\/api\/business\/orders\/stats/, 'orders', () => (!isAdmin && holds('orders.view', 'orders.manage')
@@ -107,17 +118,20 @@ export function homeStandIn(q) {
     [/\/api\/business\/orders(\?|$)/, 'orders', (url) => (!isAdmin && holds('orders.view', 'orders.manage')
       ? listOrders(orders, new URL(url, 'http://stand-in.invalid').searchParams)
       : refused("You do not have permission for this business's orders."))],
-    // routes/businessRoutes.js — these three find the business by who OWNS it,
-    // so anyone else is answered with zeros (not refused). Bare, no `stats`.
-    [/\/api\/business\/reservations\/stats/, 'reservations', () => ok(isOwner && !empty
-      ? { total: 58, pending: 2, confirmed: 31, cancelled: 6, checkedIn: 3, completed: 15, noShow: 1 }
-      : { total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShow: 0 })],
-    [/\/api\/business\/checkin\/stats/, 'checkins', () => ok(isOwner && !empty
-      ? { today: 14, week: 61, month: 212 }
-      : { today: 0, week: 0, month: 0 })],
-    [/\/api\/business\/reviews\/stats/, 'reviews', () => ok(isOwner && !empty
-      ? { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } }
-      : { total: 0, average: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } })],
+    // routes/businessRoutes.js:38-70, 169-197, 263-280 — the owner, staff holding one of the rights
+    // (resolveBusinessActor), or an admin scoped to the business (requirePermission); anyone else 403 with
+    // the route's own words. Bare, no `stats`. The check-in count (GET /checkin/stats) is hotel.js's: it is
+    // counted from the stays it keeps, and the harness serves it ahead of everything else.
+    [/\/api\/business\/reservations\/stats/, 'reservations', () => (isAdmin || holds(...RESERVATION_READ)
+      ? ok(empty
+        ? { total: 0, pending: 0, confirmed: 0, cancelled: 0, checkedIn: 0, completed: 0, noShow: 0 }
+        : { total: 58, pending: 2, confirmed: 31, cancelled: 6, checkedIn: 3, completed: 15, noShow: 1 })
+      : refused("You do not have permission to see this business's reservations."))],
+    [/\/api\/business\/reviews\/stats/, 'reviews', () => (isAdmin || holds(...REVIEW_READ)
+      ? ok(empty
+        ? { total: 0, average: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } }
+        : { total: 58, average: 4.6, distribution: { 5: 40, 4: 12, 3: 4, 2: 1, 1: 1 } })
+      : refused("You do not have permission to see this business's reviews."))],
     // controllers/marketplaceController.js listMyTransitTrips — transit.trips.view or .manage, else 404
     [/\/api\/marketplace\/business\/trips/, 'trips', () => (holds('transit.trips.view', 'transit.trips.manage')
       ? ok({ success: true, trips: empty ? [] : [
@@ -148,32 +162,19 @@ export function homeStandIn(q) {
     [/\/api\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view')
       ? ok({ success: true, items: empty ? [] : [{ id: 'p6', name: 'Goat light soup', isAvailable: false }, { id: 'p9', name: 'Bottled water', isAvailable: false }] })
       : need('restaurant.menu.view'))],
-    // routes/businessOSRoutes.js — hotel.front_desk.manage or hotel.guests.view; the service needs ?date=
-    [/\/api\/business-os\/hotel\/front-desk/, 'frontdesk', (url) => {
-      if (!holds('hotel.front_desk.manage', 'hotel.guests.view')) return refused();
-      if (!/[?&]date=\d{4}-\d{2}-\d{2}(&|$)/.test(url)) return broken();
-      return ok({ success: true, overview: empty
-        ? { arrivals: 0, departures: 0, inHouse: 0, availableRooms: 12, arrivalList: [], departureList: [] }
-        : { arrivals: 5, departures: 3, inHouse: 12, availableRooms: 4, arrivalList: [], departureList: [] } });
-    }],
-    // routes/businessOSRoutes.js — hotel.housekeeping.manage; each state is a list of tasks
-    [/\/api\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage')
-      ? ok({ success: true, board: empty
-        ? { pending: [], inProgress: [], completed: [], inspected: [], failed: [] }
-        : { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [{}, {}], failed: [] } })
-      : refused())],
-    // routes/businessOSRoutes.js — retail.view
-    [/\/api\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view', 'retail.manage')
-      ? ok({ success: true, items: empty ? [] : [
-        { id: 'r1', name: 'Shea butter 250g', sku: 'SB-250', stockQty: 2, lowStockThreshold: 5 },
-        { id: 'r2', name: 'Black soap', sku: 'BS-1', stockQty: 0, lowStockThreshold: 5 },
-      ] })
-      : refused())],
+    // The hotel's front desk and housekeeping board are hotel.js's (built from the rooms, stays and
+    // tasks it keeps); this file no longer answers them.
+    // routes/businessOSRoutes.js:5165-5181 — requirePermission('retail.view') (retail.manage alone is refused; a scoped
+    // admin passes): every ACTIVE product with a stock count at or under its threshold, from the same rows
+    // counter.js lists. Menu items are on it: createProduct leaves them at the column default, stock 0.
+    [/\/api\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view')
+      ? ok({ success: true, items: lowStock(products) })
+      : need('retail.view'))],
   ];
   return {
     user, bizProfile, isOwner, isAdmin, rights, failing,
     // What the other stand-ins need to answer as the same business, to the same person.
-    who: { isOwner, isAdmin, holds, empty, type, bizProfile, user, OWNER_ID, orders },
+    who: { isOwner, isAdmin, holds, empty, type, bizProfile, user, OWNER_ID, orders, products, taxPresets, invoiceBook: book },
     routes: routes.map(([pattern, feed, answer]) => ({ verb: 'GET', pattern, feed, full: true, answer: (match, body, url) => answer(url) })),
   };
 }
