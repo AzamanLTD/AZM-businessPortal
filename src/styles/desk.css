@@ -590,6 +590,8 @@
   box-shadow: 0 0 0 1px var(--line-firm); transition: box-shadow 150ms var(--ease);
 }
 .az-swatch[data-on] { box-shadow: 0 0 0 2px var(--text); }
+/* On a dark ground a dark colour needs a lighter ring to be seen at all. */
+.dark .az-swatch:not([data-on]) { box-shadow: 0 0 0 1px oklch(1 0 0 / 0.32); }
 .az-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .az-own input[type='color'] { width: 40px; height: 40px; padding: 2px; border-radius: 10px; border: 1px solid var(--line-firm); background: var(--surface); cursor: pointer; }
 .az-own .i-input { width: 120px; font-family: var(--mono); text-transform: lowercase; }
