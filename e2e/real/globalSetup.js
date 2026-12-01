@@ -1,14 +1,16 @@
 // e2e/real/globalSetup.js
-// Before the real-backend suite: check the server is local and up, sign the
-// owner in, and give each business the staff the tests sign in as, through
-// the owner's own employee routes. Nothing runs without REAL_API_URL.
+// Before the real-backend suite: check the server is local and up, sign each
+// business's owner in (and refuse to go on unless each is answered for their
+// own business: the database must be prepared with e2e/real/seed-db.cjs), and
+// give each business the staff the tests sign in as, through its owner's own
+// employee routes. Nothing runs without REAL_API_URL.
 
 import {
-  API, ADMIN, OWNER, STAFF, HOTEL, RESTAURANT, TRANSIT,
-  assertLocal, enabled, forgetAll, mustApi, ownerActsFor, remember, session,
+  API, ADMIN, OWNERS, STAFF, HOTEL, RESTAURANT, TRANSIT,
+  assertLocal, enabled, forgetAll, mustApi, ownerOf, remember, session,
 } from './accounts.js';
 
-/** Add a person to the owner's current business with exactly these rights, or set them if already there. */
+/** Add a person to the owner's business with exactly these rights, or set them if already there. */
 async function ensureStaff(owner, person) {
   const list = await mustApi(owner, 'GET', '/api/business-os/employees');
   const found = (list.employees || []).find((e) => (e.user?.email || '').toLowerCase() === person.email);
@@ -34,7 +36,7 @@ export default async function setup() {
   forgetAll();
   const businesses = {};
   for (const category of [HOTEL, RESTAURANT, TRANSIT]) {
-    const { session: owner, business } = await ownerActsFor(category);
+    const { session: owner, business } = await ownerOf(category);
     businesses[category] = { id: business.id, name: business.businessName };
     for (const person of Object.values(STAFF).filter((p) => p.business === category)) {
       const employee = await ensureStaff(owner, person);
@@ -44,6 +46,6 @@ export default async function setup() {
   remember('businesses', businesses);
 
   // Sign everyone in now, in one place (five sign-ins a minute per address).
-  await session(OWNER);
+  for (const owner of Object.values(OWNERS)) await session(owner);
   if (ADMIN) await session(ADMIN);
 }

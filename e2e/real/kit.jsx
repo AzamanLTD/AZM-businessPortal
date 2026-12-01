@@ -24,7 +24,7 @@ import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
 import BusinessMovedNotice from '@/components/BusinessMovedNotice';
 import { SectionBoundary } from '@/components/ErrorBoundary';
-import { ADMIN, OWNER, mustApi, ownerActsFor, recall, session } from './accounts.js';
+import { ADMIN, OWNERS, mustApi, ownerOf, recall, session } from './accounts.js';
 
 export const ledger = () => globalThis.__ledger;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,9 +44,9 @@ async function personContext(s) {
   };
 }
 
-/** The owner, acting for their business of this category. */
+/** The owner of the business of this category (accounts.js OWNERS). */
 export async function asOwner(category) {
-  const { session: s } = await ownerActsFor(category);
+  const { session: s } = await ownerOf(category);
   return { who: 'owner', ...(await personContext(s)) };
 }
 
@@ -98,6 +98,10 @@ export async function openPage(path, ctx) {
   } catch { /* none */ }
   invalidatePermissionCache();
   ledger().requests.length = 0;
+  // The quiet settle() waits for starts now, not at the last page's last
+  // answer: a page whose first request starts a moment after it mounts (its
+  // code already loaded, the request sent from an effect) is still waited for.
+  ledger().lastChange = Date.now();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
@@ -204,4 +208,4 @@ export function expectShown(label, values) {
   expect(missing, `${label}: the server's values are not on the page`).toEqual([]);
 }
 
-export { OWNER, ADMIN };
+export { OWNERS, ADMIN };

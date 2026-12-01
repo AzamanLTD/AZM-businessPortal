@@ -28,10 +28,16 @@ describe.skipIf(!enabled || !ADMIN)('an admin looking in', () => {
       for (const path of pages) {
         const contract = adminContractFor(path);
         it(`${path} (${contract.level})`, async () => {
-          await openPage(path, await asAdmin(category));
+          const ctx = await asAdmin(category);
+          await openPage(path, ctx);
           const refused = expectHonestPage(`admin on ${category} at ${path}`);
           const text = pageText();
-          if (contract.level === 'supported' || contract.level === 'mixed') expect(text).toContain('ADMIN VIEW');
+          if (contract.level === 'supported' || contract.level === 'mixed') {
+            // The admin banner (components/AdminContextBanner.jsx) says whose business this is.
+            const banner = document.querySelector('[data-testid="admin-context-banner"]')?.textContent || '';
+            expect(banner, `admin at ${path}: the admin banner`).toMatch(/Admin view/);
+            expect(banner, `admin at ${path}: the admin banner names the business`).toContain(ctx.bizProfile.businessName);
+          }
           if (contract.level === 'supported') {
             expect(refused.map((r) => `${r.status} ${r.method} ${r.path}`), `admin at ${path} is marked supported`).toEqual([]);
             if (FIGURES[path]) expectShown(`admin on ${category} at ${path}`, FIGURES[path](answered));

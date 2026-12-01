@@ -1,7 +1,8 @@
 // e2e/real/owner-pages.test.jsx
 // Every page of the menu, opened by the owner of each of the three demo
-// businesses, against the real server: every request answered, the page
-// showing the server's own figures, nothing crashed, nothing invented.
+// businesses (each has their own: accounts.js OWNERS), against the real
+// server: every request answered, the page showing the server's own figures,
+// nothing crashed, nothing invented.
 
 import { beforeAll, describe, it, vi } from 'vitest';
 import { enabled, HOTEL, RESTAURANT, TRANSIT } from './accounts.js';
@@ -26,12 +27,11 @@ describe.skipIf(!enabled)('the owner, on every page of the menu', () => {
 
       for (const path of pages) {
         it(path, async () => {
-          // A page may write to the business (the server then may answer
-          // for another of the owner's businesses): check before each page.
-          if (ctx.bizProfile.category !== category) ctx = await asOwner(category);
           await openPage(path, ctx);
           const refused = expectHonestPage(`owner of ${category} at ${path}`);
           if (!refused.length && FIGURES[path]) expectShown(`owner of ${category} at ${path}`, FIGURES[path](answered));
+          // The profile as the server now has it, for the next page (as the
+          // portal reads it again after a change: lib/AuthContext.jsx).
           ctx = await asOwner(category);
         });
       }
