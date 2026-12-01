@@ -6,11 +6,18 @@
 //
 // Opt-in: without REAL_API_URL every suite in e2e/real is skipped (the admin
 // cases without the two admin variables). Point it only at a LOCAL test
-// backend with the demo seed (prisma/seed-demo.js) and the storefront themes
-// (scripts/seed-storefront-catalog.js): the suite signs in as the demo
-// accounts and writes to their businesses (adds staff, a product, an invoice,
-// a vehicle and a trip; moves a kitchen ticket; checks a guest out; saves the
-// look). Never at a shared or live server; globalSetup refuses a remote host.
+// backend with the demo seed (prisma/seed-demo.js), the storefront themes
+// (scripts/seed-storefront-catalog.js) and this suite's own seed, which gives
+// each demo business its own owner (run it while the backend is stopped):
+//
+//   SEED_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:<port>/postgres?sslmode=disable \
+//   BACKEND_DIR=<the backend checkout> node e2e/real/seed-db.cjs
+//
+// The suite signs in as the demo accounts and writes to their businesses
+// (adds staff, a product, an invoice, a vehicle and a trip; moves a kitchen
+// ticket; checks a guest out; saves the look). Never at a shared or live
+// server; globalSetup refuses a remote host, and a database the seed above
+// did not prepare.
 //
 // Until the backend stops counting every Business OS request against its
 // money-route limiter (see e2e/real/no-rate-limit.cjs), start the local

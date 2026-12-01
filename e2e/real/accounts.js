@@ -4,9 +4,10 @@
 // setup runs it outside the page environment). Test infrastructure only.
 //
 // The backend is REAL_API_URL: a LOCAL backend with the demo seed
-// (prisma/seed-demo.js). The demo owner owns three businesses (a hotel, a
-// restaurant, a transit company); the suite adds its own staff to them
-// through the owner's employee routes.
+// (prisma/seed-demo.js), then this suite's own seed (e2e/real/seed-db.cjs).
+// There are three businesses (a hotel, a restaurant, a transit company), each
+// with its own owner; the suite adds its own staff to them through each
+// owner's employee routes.
 // =============================================================================
 
 import fs from 'node:fs';
@@ -27,16 +28,35 @@ export function assertLocal() {
 
 const DEMO_PASSWORD = 'Demo1234!';
 
-/** The demo owner, and an admin (local credentials from the environment). */
-export const OWNER = { key: 'owner', email: 'demo-owner@azm.azm', password: DEMO_PASSWORD };
-export const ADMIN = process.env.REAL_ADMIN_EMAIL && process.env.REAL_ADMIN_PASSWORD
-  ? { key: 'admin', email: process.env.REAL_ADMIN_EMAIL, password: process.env.REAL_ADMIN_PASSWORD }
-  : null;
-
 /** The three businesses, by the category the server keeps. */
 export const HOTEL = 'HOSPITALITY';
 export const RESTAURANT = 'FOOD_BEVERAGE';
 export const TRANSIT = 'LOGISTICS';
+
+/**
+ * The owner of each business. The demo seed gives all three to
+ * demo-owner@azm.azm, and the server answers an owner of several businesses
+ * for the oldest, always (backend services/ownedBusiness.js): the hotel. So
+ * e2e/real/seed-db.cjs moves the restaurant and the transit company to an
+ * owner each. Keep these in step with MOVES there.
+ */
+export const OWNERS = {
+  [HOTEL]: { key: 'hotelOwner', email: 'demo-owner@azm.azm', password: DEMO_PASSWORD },
+  [RESTAURANT]: { key: 'restaurantOwner', email: 'demo-owner-restaurant@azm.azm', password: DEMO_PASSWORD },
+  [TRANSIT]: { key: 'transitOwner', email: 'demo-owner-transit@azm.azm', password: DEMO_PASSWORD },
+};
+
+/**
+ * The hotel's owner also owns this business, which the seed made after the
+ * hotel (seed-db.cjs REAL_E2E_SECOND_BUSINESS; keep the two in step): an
+ * owner of several businesses, for checking which one they are answered for.
+ */
+export const SECOND_BUSINESS = { bizId: 'BIZ-778000001', businessName: "Real E2E: the hotel owner's newer business", category: TRANSIT };
+
+/** An admin (local credentials from the environment). */
+export const ADMIN = process.env.REAL_ADMIN_EMAIL && process.env.REAL_ADMIN_PASSWORD
+  ? { key: 'admin', email: process.env.REAL_ADMIN_EMAIL, password: process.env.REAL_ADMIN_PASSWORD }
+  : null;
 
 /**
  * Staff the suite adds through the owner's own employee routes
@@ -142,49 +162,33 @@ export async function mustApi(s, method, p, body, opts) {
   return r.data;
 }
 
-// ── Which business the owner acts for ────────────────────────────────────────
-// SERVER FAULT (reported): the server picks the owner's business with
-// prisma.businessProfile.findFirst({ where: { userId } }) and no order
-// (middleware/requirePermission.js:72-75), and offers the owner no way to
-// choose. Postgres then answers with whichever row comes first on disk, and
-// every write to a business row moves that row to another place on disk:
-// saving the hotel's look can turn the owner's whole portal into the
-// restaurant's. Until the server lets an owner choose, the only way the
-// suite can open the owner's other businesses is such writes, rewriting a
-// business's own values unchanged: the owner saves their current business's
-// look again, or an admin (when the suite has one) sets a business's
-// overbooking switch to what it already is. Where a row lands is up to the
-// database, so this tries, and checks after every write.
-const LOOK = { preset: null, accent: '#1f6f5c', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false };
+// ── The owner of each business ───────────────────────────────────────────────
 
+/** The business the server answers this person for (GET /api/business/me). */
 export async function ownerBusiness(s) {
   const me = await mustApi(s, 'GET', '/api/business/me');
   return me.business;
 }
 
-async function rewriteAsAdmin(businessId) {
-  const s = await session(ADMIN);
-  const detail = await mustApi(s, 'GET', `/api/admin/marketplace-businesses/${businessId}`);
-  await mustApi(s, 'PATCH', '/api/business-os/overbooking', { allowed: Boolean(detail.business?.allowOverbooking) }, { business: businessId });
-}
-
-export async function ownerActsFor(category, { tries = 30 } = {}) {
-  const s = await session(OWNER);
-  let others = null;
-  for (let i = 0; i <= tries; i += 1) {
-    const biz = await ownerBusiness(s);
-    if (biz.category === category) return { session: s, business: biz };
-    if (i === tries) break;
-    if (ADMIN && !others) {
-      const list = await mustApi(await session(ADMIN), 'GET', '/api/admin/marketplace-businesses');
-      others = (list.businesses || []).filter((b) => b.userId === biz.userId || b.user?.id === biz.userId);
-    }
-    const pick = ADMIN && others?.length ? Math.floor(Math.random() * (others.length + 1)) : 0;
-    if (pick === 0) {
-      await mustApi(s, 'PUT', '/api/business-os/portal-look', { look: biz.businessMeta?.portalLook || LOOK });
-    } else {
-      await rewriteAsAdmin(others[pick - 1].id);
-    }
+/**
+ * The owner of the business of this category, signed in, and that business
+ * as the server answers it. Refuses to go on when the server answers for
+ * another kind of business: the database was not prepared with
+ * e2e/real/seed-db.cjs, and every page would be checked against the wrong
+ * business.
+ */
+export async function ownerOf(category) {
+  const person = OWNERS[category];
+  if (!person) throw new Error(`No owner is known for a ${category} business.`);
+  let s;
+  try {
+    s = await session(person);
+  } catch (err) {
+    throw new Error(`${err.message}. Prepare the local database with e2e/real/seed-db.cjs (after the demo seed).`);
   }
-  throw new Error(`The owner could not be brought to their ${category} business: the server offers no way to choose.`);
+  const business = await ownerBusiness(s);
+  if (business?.category !== category) {
+    throw new Error(`${person.email} is answered for ${business?.businessName || 'no business'} (${business?.category || 'none'}), not their ${category} business. Prepare the local database with e2e/real/seed-db.cjs (after the demo seed).`);
+  }
+  return { session: s, business };
 }
