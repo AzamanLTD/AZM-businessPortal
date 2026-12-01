@@ -16,11 +16,11 @@ export function Dialog({ open, onClose, children, title, width = 440 }) {
               // a width: on a phone it ran to the edges of the glass.
               width: `min(${Number(width) || 440}px, 92vw)`,
               background: 'var(--surface-raise)',
-              borderRadius: 'var(--r5)', border: '1px solid var(--line-firm)',
-              boxShadow: 'var(--d3)', overflow: 'hidden',
+              borderRadius: 20, border: '1px solid var(--line)',
+              boxShadow: 'var(--shadow-float)', overflow: 'hidden',
             }}>
             {title && <div className="i-dialog__head">{title}</div>}
-            <div className={title ? 'i-dialog__body' : undefined} style={title ? undefined : { padding: 18 }}>
+            <div className={title ? 'i-dialog__body' : undefined} style={title ? undefined : { padding: 20 }}>
               {children}
             </div>
           </m.div>

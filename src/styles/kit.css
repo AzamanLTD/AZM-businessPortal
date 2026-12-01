@@ -196,3 +196,76 @@ a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration:
   .i-ink__btn:hover { background: var(--ink-wash); }
   .i-ink__btn--primary:hover { background: oklch(0.9 0.003 var(--n-h)); }
 }
+
+/* ── Words: three quiet sizes every page uses ────────────────────────────────
+   Instead of a page's own `muted` or `small` style objects. */
+.i-text   { font: 400 14px/1.5 var(--font); color: var(--text-2); }
+.i-muted  { font: 400 14px/1.5 var(--font); color: var(--text-3); }
+.i-small  { font: 400 13px/1.45 var(--font); color: var(--text-3); }
+.i-strong { font-weight: 600; color: var(--text); }
+/* A short label above a group of things (not a field label: that is .i-label). */
+.i-caption { margin: 0; font: 500 13px/1.3 var(--font); color: var(--text-3); }
+.i-h3 { margin: 0; font: 600 15px/1.35 var(--font); letter-spacing: -0.005em; color: var(--text); }
+a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent-ink) 35%, transparent); text-underline-offset: 3px; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
+@media (hover: hover) and (pointer: fine) { .i-link:hover { text-decoration-color: currentColor; } }
+
+/* ── Layout helpers ──────────────────────────────────────────────────────── */
+.i-stack { display: grid; gap: 16px; min-width: 0; }
+.i-stack--lg { gap: 24px; }
+.i-grid-2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); align-items: start; }
+.i-grid-3 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); align-items: start; }
+
+/* A row of filters and actions above a list: fields at the start, actions at the end. */
+.i-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; min-width: 0; }
+.i-toolbar__end { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* A table inside a card: it scrolls sideways on its own, and its first and
+   last columns line up with the card's padding. */
+.i-table-wrap { overflow-x: auto; min-width: 0; }
+.i-table-wrap .i-table thead th:first-child, .i-table-wrap .i-table tbody td:first-child { padding-left: 20px; }
+.i-table-wrap .i-table thead th:last-child, .i-table-wrap .i-table tbody td:last-child { padding-right: 20px; }
+.i-table-wrap .i-table tbody tr:last-child td { border-bottom: 0; }
+
+/* A list of rows with a hairline between: people, entries, settings. */
+.i-rows { display: grid; min-width: 0; }
+.i-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 56px; padding: 12px 0; border-top: 1px solid var(--line); min-width: 0;
+}
+.i-row:first-child { border-top: 0; }
+.i-card__body > .i-rows > .i-row:first-child { padding-top: 0; min-height: 44px; }
+.i-row__main { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.i-row__title { font: 500 14px/1.4 var(--font); color: var(--text); overflow-wrap: anywhere; }
+.i-row__meta { font: 400 13px/1.45 var(--font); color: var(--text-3); }
+.i-row__end { flex: none; display: flex; align-items: center; gap: 8px; }
+
+/* Facts about one thing: a label and its value, in two columns. */
+.i-kv { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 10px 24px; margin: 0; }
+.i-kv dt { font: 400 14px/1.45 var(--font); color: var(--text-3); }
+.i-kv dd { margin: 0; font: 500 14px/1.45 var(--font); color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .i-kv { grid-template-columns: 1fr; gap: 2px 0; } .i-kv dd { margin-bottom: 10px; } }
+
+/* A notice on a page: a still icon, the words, and maybe an action. */
+.i-banner {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px;
+  border-radius: var(--r4); border: 1px solid var(--line); background: var(--surface);
+  font: 400 14px/1.5 var(--font); color: var(--text-2);
+}
+.i-banner > svg { flex: none; margin-top: 2px; }
+.i-banner__body { flex: 1; min-width: 0; }
+.i-banner__title { font-weight: 600; color: var(--text); }
+.i-banner--cool { background: var(--cool-bg); border-color: var(--cool-edge); }
+.i-banner--cool > svg { color: var(--cool); }
+.i-banner--hold { background: var(--hold-bg); border-color: var(--hold-edge); }
+.i-banner--hold > svg { color: var(--hold); }
+.i-banner--stop { background: var(--stop-bg); border-color: var(--stop-edge); }
+.i-banner--stop > svg { color: var(--stop); }
+.i-banner--go { background: var(--go-bg); border-color: var(--go-edge); }
+.i-banner--go > svg { color: var(--go); }
+
+/* A count beside a heading or a filter. */
+.i-count {
+  min-width: 22px; height: 22px; padding: 0 7px; display: inline-grid; place-items: center;
+  border-radius: var(--rp); background: var(--surface-sunk); color: var(--text-2);
+  font: 500 13px/1 var(--font); font-variant-numeric: tabular-nums;
+}
