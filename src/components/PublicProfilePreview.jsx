@@ -6,6 +6,12 @@ import { Problem } from '@/components/growth/Problem';
 import { usdc, ghs, count, num, statusOf } from '@/lib/growthShared';
 import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
+// 'FOOD_BEVERAGE' → 'Food beverage': a server word shown as words.
+const sentence = (value) => {
+  const text = String(value || '').replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
 /**
  * The business as a customer sees it in the app: logo (or initial), verified
  * badge, a few figures and the first products. Data comes from the PUBLIC
@@ -34,49 +40,49 @@ export default function PublicProfilePreview({ open, onClose, bizId }) {
       ) : biz ? (
         <div style={{ display: 'grid', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <span style={{ width: 56, height: 56, borderRadius: 16, overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', fontWeight: 700, fontSize: 20 }}>
+            <span style={{ width: 56, height: 56, borderRadius: 'var(--r4)', overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', fontWeight: 600, fontSize: 20 }}>
               {safeImageUrl(biz.logoUrl) ? <img src={safeImageUrl(biz.logoUrl)} alt={biz.businessName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (biz.businessName || 'B').charAt(0).toUpperCase()}
             </span>
             <div style={{ minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 15 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15, color: 'var(--text)', marginBottom: 4 }}>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{biz.businessName}</span>
                 {biz.isVerified && <BadgeCheck size={16} color="var(--accent-ink)" />}
               </div>
-              {biz.category && <Tag>{String(biz.category).replace(/_/g, ' ').toLowerCase()}</Tag>}
+              {biz.category && <Tag>{sentence(biz.category)}</Tag>}
             </div>
           </div>
-          {biz.description && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5 }}>{biz.description}</p>}
+          {biz.description && <p className="i-text" style={{ margin: 0 }}>{biz.description}</p>}
           {safeUrl(biz.website) && (
-            <a href={safeUrl(biz.website)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--accent-ink)' }}>
-              <Globe size={13} /> {biz.website}
+            <a href={safeUrl(biz.website)} target="_blank" rel="noopener noreferrer" className="i-link" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, justifySelf: 'start' }}>
+              <Globe size={16} strokeWidth={1.75} /> {biz.website}
             </a>
           )}
           <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(3, 1fr)' }}>
             {[[ShoppingBag, 'Orders', count(biz.totalEscrows)], [Star, 'Completed', count(biz.completedEscrows)], [Package, 'Volume (USDC)', usdc(biz.totalVolume)]].map(([Icon, label, value]) => (
-              <div key={label} style={{ padding: 10, textAlign: 'center', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
-                <Icon size={14} color="var(--text-3)" />
-                <div className="i-num" style={{ fontWeight: 700, fontSize: 13.5 }}>{value}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{label}</div>
+              <div key={label} style={{ padding: 12, textAlign: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', display: 'grid', justifyItems: 'center', gap: 2 }}>
+                <Icon size={16} strokeWidth={1.75} color="var(--text-3)" />
+                <div className="i-num" style={{ fontWeight: 600, fontSize: 15, color: 'var(--text)' }}>{value}</div>
+                <div className="i-small">{label}</div>
               </div>
             ))}
           </div>
           <div>
-            <div style={{ fontSize: 12, fontWeight: 650, color: 'var(--text-3)', marginBottom: 8 }}>Products</div>
+            <p className="i-caption" style={{ marginBottom: 8 }}>Products</p>
             {productsQ.isLoading ? <Skel h={80} />
               : productsQ.isError ? <Problem error={productsQ.error} what="your products" onRetry={() => productsQ.refetch()} />
-                : products.length === 0 ? <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>No active products are listed yet.</p>
+                : products.length === 0 ? <p className="i-small" style={{ margin: 0 }}>No active products are listed yet.</p>
                   : (
                     <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(3, 1fr)' }}>
                       {products.map((p) => (
-                        <div key={p.id} style={{ borderRadius: 'var(--r3)', overflow: 'hidden', border: '1px solid var(--line)' }}>
+                        <div key={p.id} style={{ borderRadius: 'var(--r2)', overflow: 'hidden', border: '1px solid var(--line)' }}>
                           <div style={{ aspectRatio: '1', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
                             {Array.isArray(p.imageUrls) && safeImageUrl(p.imageUrls[0])
                               ? <img src={safeImageUrl(p.imageUrls[0])} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              : <Package size={22} color="var(--text-3)" />}
+                              : <Package size={20} strokeWidth={1.75} color="var(--text-3)" />}
                           </div>
-                          <div style={{ padding: 8 }}>
-                            <div style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                            <div className="i-num" style={{ fontSize: 11.5, color: 'var(--accent-ink)', fontWeight: 650 }}>
+                          <div style={{ padding: '8px 10px' }}>
+                            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                            <div className="i-num" style={{ fontSize: 13, color: 'var(--text-2)' }}>
                               {p.priceGhs ? ghs(p.priceGhs) : num(p.priceUsdc) !== null ? usdc(p.priceUsdc) : ''}
                             </div>
                           </div>

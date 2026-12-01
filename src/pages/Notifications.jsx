@@ -164,7 +164,7 @@ export default function Notifications() {
           action={list.hasNextPage ? <Button size="sm" busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>Load more</Button> : undefined}
         />
       ) : (
-        <div style={{ display: 'grid', gap: 22 }}>
+        <div>
           {groups.map(([title, items]) => (
             <section key={title} className="i-section" aria-label={title}>
               <div className="i-section__head"><h2 className="i-h2">{title}</h2></div>
@@ -181,19 +181,25 @@ export default function Notifications() {
                       data-unread={!n.isRead || undefined}
                       onClick={() => open(n)}
                       onKeyDown={(e) => { if (e.key === 'Enter') open(n); }}
-                      style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', cursor: 'pointer', borderTop: index ? '1px solid var(--line)' : 'none', background: n.isRead ? 'transparent' : 'var(--accent-soft)' }}
+                      style={{ display: 'flex', alignItems: 'flex-start', gap: 14, padding: '16px 20px', cursor: 'pointer', borderTop: index ? '1px solid var(--line)' : 'none' }}
                     >
-                      <span style={{ flex: 'none', width: 34, height: 34, borderRadius: 'var(--r3)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--accent-ink)' }}><Icon size={16} /></span>
+                      <span aria-hidden style={{ flex: 'none', width: 32, height: 32, borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
+                        <Icon size={16} strokeWidth={1.75} />
+                      </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <Tag tone={meta.tone}>{meta.label}</Tag>
-                          <span style={{ font: '400 11.5px/1 var(--font)', color: 'var(--text-3)' }}>{relativeTime(n.createdAt)}</span>
+                          <span className="i-small">{relativeTime(n.createdAt)}</span>
                         </div>
-                        <div style={{ marginTop: 6, font: '650 13.5px/1.35 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{n.title}</div>
-                        <div style={{ marginTop: 2, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{n.body}</div>
+                        <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                          {/* Unread: a still mark in the business's colour, and the title in full weight. */}
+                          {!n.isRead && <span aria-hidden style={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-ink)' }} />}
+                          <span style={{ font: `${n.isRead ? 500 : 600} 14px/1.4 var(--font)`, color: 'var(--text)', overflowWrap: 'anywhere', minWidth: 0 }}>{n.title}</span>
+                        </div>
+                        <div className="i-text" style={{ marginTop: 2, overflowWrap: 'anywhere' }}>{n.body}</div>
                       </div>
                       {!n.isRead && (
-                        <Button size="xs" variant="ghost" iconOnly icon={Check} aria-label="Mark as read" title="Mark as read" onClick={(e) => { e.stopPropagation(); markOne.mutate(n.id); }} />
+                        <Button size="sm" variant="ghost" iconOnly icon={Check} aria-label="Mark as read" title="Mark as read" onClick={(e) => { e.stopPropagation(); markOne.mutate(n.id); }} />
                       )}
                     </div>
                   );
@@ -202,7 +208,7 @@ export default function Notifications() {
             </section>
           ))}
           {list.hasNextPage && (
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 24 }}>
               <Button busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>Load more</Button>
             </div>
           )}

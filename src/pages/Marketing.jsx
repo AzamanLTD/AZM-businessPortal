@@ -17,7 +17,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Megaphone, Radio, Plus, Upload, Tag as TagIcon, Image as ImageIcon, Users, Sparkles, Clock,
+  Megaphone, Radio, Plus, Upload, Tag as TagIcon, Image as ImageIcon, Users,
 } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { business as businessApi } from '@/lib/api';
@@ -63,6 +63,17 @@ const BLANK_PROMO = {
 const BLANK_AD = { templateType: 'PROMO', title: '', bodyText: '', mediaUrl: '', ctaLabel: '', ctaTarget: '' };
 
 const dateInput = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : '');
+const endsAt = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** A card's title and one quiet line under it. */
+function CardTitle({ title, lede }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <h2 className="i-h3">{title}</h2>
+      {lede && <p className="i-small" style={{ margin: '2px 0 0' }}>{lede}</p>}
+    </div>
+  );
+}
 const offerOf = (p) => {
   if (p.discountType === 'PERCENT') return `${num(p.discountValue)}% off`;
   if (p.discountType === 'FLAT') return `${usdc(p.discountValue)} off`;
@@ -248,7 +259,7 @@ export default function Marketing() {
         title="Campaigns"
         lede="Promotions, ads and broadcasts that bring customers in."
         actions={tab === 'promotions' && canManagePromos
-          ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate} data-testid="new-promotion">New promotion</Button>
+          ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate} data-testid="new-promotion">Add a promotion</Button>
           : null}
       >
         <Tabs value={tab} onValueChange={setTab} options={tabs} label="Campaign sections" />
@@ -268,147 +279,159 @@ export default function Marketing() {
       </div>
 
       {tab === 'promotions' && (
-        <Card flush>
-          {!canSeePromos ? <div style={{ padding: 12 }}><NoRight what="promotions" right={PROMO_READ} testId="promotions-no-right" /></div>
+        <Card>
+          {!canSeePromos ? <CardBody><NoRight what="promotions" right={PROMO_READ} testId="promotions-no-right" /></CardBody>
             : promosQ.isLoading || !ready ? <CardBody><Skel h={140} /></CardBody>
-              : promosQ.isError ? <div style={{ padding: 12 }}><Problem error={promosQ.error} what="the promotions" right={PROMO_READ} onRetry={() => promosQ.refetch()} testId="promotions-failed" /></div>
+              : promosQ.isError ? <CardBody><Problem error={promosQ.error} what="the promotions" right={PROMO_READ} onRetry={() => promosQ.refetch()} testId="promotions-failed" /></CardBody>
                 : promos.length === 0 ? (
                   <Empty
                     icon={TagIcon} title="No promotions yet" body="A promotion gives customers a discount for a set time."
-                    action={canManagePromos ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate}>New promotion</Button> : null}
+                    action={canManagePromos ? <Button size="sm" icon={Plus} onClick={openCreate}>Add a promotion</Button> : null}
                   />
                 ) : (
-                  <table className="i-table" data-testid="promotions-table">
-                    <thead>
-                      <tr><th>Promotion</th><th>Offer</th><th>Applies to</th><th>Runs</th><th data-numeric>Used</th><th>State</th>{canManagePromos && <th>On</th>}<th /></tr>
-                    </thead>
-                    <tbody>
-                      {promos.map((p) => {
-                        const [label, tone] = stateOf(p);
-                        return (
-                          <tr key={p.id}>
-                            <td>
-                              <div style={{ fontWeight: 650 }}>{p.code || 'No code'}</div>
-                              <div style={{ fontSize: 12, color: 'var(--text-3)', maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.name}>{p.name}</div>
-                            </td>
-                            <td>{offerOf(p)}</td>
-                            <td>{scopeOf(p)}</td>
-                            <td style={{ whiteSpace: 'nowrap' }}>{formatDateOnly(p.startDate)} to {formatDateOnly(p.endDate)}</td>
-                            <td data-numeric>{count(p.usageCount)} of {p.usageLimit == null ? 'no limit' : count(p.usageLimit)}</td>
-                            <td><Tag tone={tone}>{label}</Tag></td>
-                            {canManagePromos && <td><Switch checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></td>}
-                            <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                              {canManagePromos && (
-                                <>
-                                  <Button size="xs" variant="ghost" onClick={() => openEdit(p)}>Edit</Button>
-                                  {p.isActive && (
-                                    <Button
-                                      size="xs" variant="ghost"
-                                      onClick={() => { if (window.confirm('Stop this promotion? It is switched off and ends now.')) stopPromo.mutate(p); }}
-                                    >
-                                      Stop
-                                    </Button>
-                                  )}
-                                </>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <div className="i-table-wrap">
+                    <table className="i-table" data-testid="promotions-table" style={{ minWidth: 900 }}>
+                      <thead>
+                        <tr><th>Promotion</th><th>Offer</th><th>Applies to</th><th>Runs</th><th data-numeric>Used</th><th>State</th>{canManagePromos && <th>On</th>}<th /></tr>
+                      </thead>
+                      <tbody>
+                        {promos.map((p) => {
+                          const [label, tone] = stateOf(p);
+                          return (
+                            <tr key={p.id}>
+                              <td>
+                                <div className="i-strong">{p.code || 'No code'}</div>
+                                <div className="i-small" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.name}>{p.name}</div>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{offerOf(p)}</td>
+                              <td style={{ minWidth: 120 }}>{scopeOf(p)}</td>
+                              <td style={{ minWidth: 130 }}>{formatDateOnly(p.startDate)} to {formatDateOnly(p.endDate)}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{count(p.usageCount)} of {p.usageLimit == null ? 'no limit' : count(p.usageLimit)}</td>
+                              <td><Tag tone={tone}>{label}</Tag></td>
+                              {canManagePromos && <td><Switch checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></td>}
+                              <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                                {canManagePromos && (
+                                  <>
+                                    <Button size="sm" variant="ghost" onClick={() => openEdit(p)}>Edit</Button>
+                                    {p.isActive && (
+                                      <Button
+                                        size="sm" variant="ghost"
+                                        onClick={() => { if (window.confirm('Stop this promotion? It is switched off and ends now.')) stopPromo.mutate(p); }}
+                                      >
+                                        Stop
+                                      </Button>
+                                    )}
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
         </Card>
       )}
 
       {tab === 'ads' && (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))' }}>
+        <div className="i-grid-2">
           <Card>
-            <CardHead><div><h2 className="i-h2">New ad</h2><p className="i-section__lede">Shown to your followers in the marketplace for 24 hours</p></div></CardHead>
+            <CardHead><CardTitle title="New ad" lede="Shown to your followers in the marketplace for 24 hours" /></CardHead>
             <CardBody>
-              <form onSubmit={submitAd} style={{ display: 'grid', gap: 12 }}>
+              <form onSubmit={submitAd} style={{ display: 'grid', gap: 14 }}>
                 <Select label="Kind of ad" value={ad.templateType} onChange={setA('templateType')} options={AD_TEMPLATES} />
                 <Input label="Title" value={ad.title} onChange={setA('title')} maxLength={200} required />
                 <Textarea label="Text" rows={3} value={ad.bodyText} onChange={setA('bodyText')} maxLength={2000} required />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  {safeImageUrl(ad.mediaUrl) && <img src={safeImageUrl(ad.mediaUrl)} alt="Ad" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r3)' }} />}
-                  <label className="i-btn i-btn--outline i-btn--sm" style={{ cursor: 'pointer' }}>
-                    <Upload size={14} /> {uploading ? 'Uploading' : ad.mediaUrl ? 'Change picture' : 'Add a picture'}
+                  {safeImageUrl(ad.mediaUrl) && <img src={safeImageUrl(ad.mediaUrl)} alt="Ad" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r2)', border: '1px solid var(--line)' }} />}
+                  <label className="i-btn i-btn--sm" style={{ cursor: 'pointer' }}>
+                    <Upload size={16} strokeWidth={1.75} /> {uploading ? 'Uploading' : ad.mediaUrl ? 'Change picture' : 'Add a picture'}
                     <input type="file" accept="image/*" onChange={uploadAd} style={{ display: 'none' }} />
                   </label>
                 </div>
-                <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+                <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))' }}>
                   <Input label="Button label" value={ad.ctaLabel} onChange={setA('ctaLabel')} maxLength={50} placeholder="Order now" />
                   <Input label="Button goes to" value={ad.ctaTarget} onChange={setA('ctaTarget')} maxLength={500} placeholder="/menu" />
                 </div>
-                <Button type="submit" variant="primary" disabled={!canPostAds || postAd.isPending} busy={postAd.isPending}>Post the ad</Button>
-                {!canPostAds && <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Posting needs the marketing.publish right.</span>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                  <Button type="submit" variant="primary" disabled={!canPostAds || postAd.isPending} busy={postAd.isPending}>Post the ad</Button>
+                  {!canPostAds && <span className="i-small">Posting needs the marketing.publish right.</span>}
+                </div>
               </form>
             </CardBody>
           </Card>
-          <Card flush>
-            <CardHead><div><h2 className="i-h2">Running now</h2><p className="i-section__lede">Ads that have not yet ended</p></div></CardHead>
+          <Card>
+            <CardHead><CardTitle title="Running now" lede="Ads that have not yet ended" /></CardHead>
             {adsQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
-              : adsQ.isError ? <div style={{ padding: 12 }}><Problem error={adsQ.error} what="the ads" onRetry={() => adsQ.refetch()} testId="ads-failed" /></div>
+              : adsQ.isError ? <CardBody><Problem error={adsQ.error} what="the ads" onRetry={() => adsQ.refetch()} testId="ads-failed" /></CardBody>
                 : ads.length === 0 ? <Empty icon={Megaphone} title="No ads are running" body="An ad you post appears here until it ends." />
                   : (
-                    <div style={{ display: 'grid' }}>
-                      {ads.map((a) => (
-                        <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
-                          {safeImageUrl(a.mediaUrl) ? <img src={safeImageUrl(a.mediaUrl)} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--r2)' }} /> : <ImageIcon size={20} color="var(--text-3)" />}
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 650, fontSize: 13 }}>{a.title}</div>
-                            <div style={{ fontSize: 12, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.bodyText}</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-3)', display: 'flex', gap: 6, alignItems: 'center' }}><Clock size={11} /> Ends {new Date(a.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+                    <CardBody>
+                      <div className="i-rows">
+                        {ads.map((a) => (
+                          <div key={a.id} className="i-row" style={{ justifyContent: 'flex-start' }}>
+                            {safeImageUrl(a.mediaUrl)
+                              ? <img src={safeImageUrl(a.mediaUrl)} alt="" style={{ width: 44, height: 44, flex: 'none', objectFit: 'cover', borderRadius: 'var(--r2)' }} />
+                              : <span style={{ width: 44, height: 44, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><ImageIcon size={18} strokeWidth={1.75} /></span>}
+                            <div className="i-row__main">
+                              <div className="i-row__title">{a.title}</div>
+                              <div className="i-row__meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.bodyText}</div>
+                              <div className="i-row__meta">Ends {endsAt(a.expiresAt)}</div>
+                            </div>
+                            {isOwner && <div className="i-row__end"><Button size="sm" variant="ghost" onClick={() => removeAd.mutate(a.id)} disabled={removeAd.isPending}>Remove</Button></div>}
                           </div>
-                          {isOwner && <Button size="xs" variant="ghost" onClick={() => removeAd.mutate(a.id)} disabled={removeAd.isPending}>Remove</Button>}
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    </CardBody>
                   )}
           </Card>
         </div>
       )}
 
       {tab === 'broadcasts' && (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))' }}>
+        <div className="i-grid-2">
           <Card>
-            <CardHead><div><h2 className="i-h2">Message your followers</h2><p className="i-section__lede">Up to three broadcasts a week, so it stays worth reading</p></div></CardHead>
+            <CardHead><CardTitle title="Message your followers" lede="Up to three broadcasts a week, so it stays worth reading" /></CardHead>
             <CardBody>
-              <form onSubmit={submitBroadcast} style={{ display: 'grid', gap: 12 }}>
+              <form onSubmit={submitBroadcast} style={{ display: 'grid', gap: 14 }}>
                 <Input label="Title" value={message.title} onChange={(e) => setMessage((m) => ({ ...m, title: e.target.value }))} placeholder="Update from your business" />
                 <Textarea label="Message" rows={4} value={message.message} onChange={(e) => setMessage((m) => ({ ...m, message: e.target.value }))} />
-                <Button type="submit" variant="primary" icon={Radio} disabled={!canBroadcast || send.isPending} busy={send.isPending}>
-                  {followers ? `Send to ${count(followers.total)} follower${followers.total === 1 ? '' : 's'}` : 'Send to followers'}
-                </Button>
-                {!canBroadcast && <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Sending needs the marketing.publish or followers.broadcast right.</span>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                  <Button type="submit" variant="primary" icon={Radio} disabled={!canBroadcast || send.isPending} busy={send.isPending}>
+                    {followers ? `Send to ${count(followers.total)} follower${followers.total === 1 ? '' : 's'}` : 'Send to followers'}
+                  </Button>
+                  {!canBroadcast && <span className="i-small">Sending needs the marketing.publish or followers.broadcast right.</span>}
+                </div>
               </form>
             </CardBody>
           </Card>
-          <Card flush>
-            <CardHead><div><h2 className="i-h2">Sent</h2><p className="i-section__lede">Your past broadcasts</p></div></CardHead>
-            {!canSeeFollowers ? <div style={{ padding: 12 }}><NoRight what="past broadcasts" right={FOLLOWER_READ} /></div>
+          <Card>
+            <CardHead><CardTitle title="Sent" lede="Your past broadcasts" /></CardHead>
+            {!canSeeFollowers ? <CardBody><NoRight what="past broadcasts" right={FOLLOWER_READ} /></CardBody>
               : historyQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
                 : historyQ.isError ? (
-                  <div style={{ padding: 12 }}>
+                  <CardBody>
                     {isRefusal(historyQ.error)
                       ? <Problem error={historyQ.error} what="the past broadcasts" right={FOLLOWER_READ} testId="broadcasts-failed" />
                       : <Failed inline testId="broadcasts-failed" title="Past broadcasts are not available yet." onRetry={() => historyQ.refetch()} />}
-                  </div>
+                  </CardBody>
                 ) : (historyQ.data?.broadcasts || []).length === 0 ? <Empty icon={Radio} title="No broadcasts sent yet" body="A broadcast you send appears here." />
                   : (
-                    <div style={{ display: 'grid' }}>
-                      {historyQ.data.broadcasts.map((b) => (
-                        <div key={b.id} style={{ padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                            <span style={{ fontWeight: 650, fontSize: 13 }}>{b.title}</span>
-                            <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{formatDateOnly(b.sentAt)}</span>
+                    <CardBody>
+                      <div className="i-rows">
+                        {historyQ.data.broadcasts.map((b) => (
+                          <div key={b.id} className="i-row" style={{ alignItems: 'flex-start' }}>
+                            <div className="i-row__main">
+                              <div className="i-row__title">{b.title}</div>
+                              <div className="i-text">{b.message}</div>
+                              <div className="i-row__meta">Sent to {count(b.recipientCount)}</div>
+                            </div>
+                            <div className="i-row__end"><span className="i-small">{formatDateOnly(b.sentAt)}</span></div>
                           </div>
-                          <div style={{ fontSize: 12.5, color: 'var(--text-2)', marginTop: 2 }}>{b.message}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>Sent to {count(b.recipientCount)}</div>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    </CardBody>
                   )}
           </Card>
         </div>
@@ -416,23 +439,23 @@ export default function Marketing() {
 
       {tab === 'brand' && (
         <Card>
-          <CardHead><div><h2 className="i-h2">Brand colour</h2><p className="i-section__lede">Tints your card in the marketplace</p></div></CardHead>
+          <CardHead><CardTitle title="Brand colour" lede="Tints your card in the marketplace" /></CardHead>
           <CardBody>
-            <div style={{ display: 'grid', gap: 14, maxWidth: 440 }}>
+            <div style={{ display: 'grid', gap: 16, maxWidth: 440 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!canBrand} aria-label="Brand colour" style={{ width: 44, height: 44, border: 0, background: 'transparent', cursor: 'pointer' }} />
+                <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!canBrand} aria-label="Brand colour" style={{ width: 44, height: 44, padding: 0, border: 0, borderRadius: 'var(--r2)', background: 'transparent', cursor: 'pointer' }} />
                 <Input value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!canBrand} style={{ width: 130, fontFamily: 'var(--mono)' }} aria-label="Colour code" />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
-                <span style={{ width: 36, height: 36, borderRadius: 'var(--r3)', display: 'grid', placeItems: 'center', background: accent, color: onColour(accent), fontWeight: 700 }}>{(bizProfile?.businessName || 'B').charAt(0)}</span>
-                <div>
-                  <div style={{ fontWeight: 650, fontSize: 13 }}>{bizProfile?.businessName || 'Your business'}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-3)' }}><Sparkles size={11} style={{ verticalAlign: -1 }} /> How your card is tinted</div>
+              <div className="i-well" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 14 }}>
+                <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', background: accent, color: onColour(accent), font: '600 15px/1 var(--font)' }}>{(bizProfile?.businessName || 'B').charAt(0)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div className="i-h3">{bizProfile?.businessName || 'Your business'}</div>
+                  <div className="i-small">How your card is tinted</div>
                 </div>
               </div>
-              <div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
                 <Button variant="primary" onClick={() => saveAccent.mutate()} disabled={!canBrand || saveAccent.isPending} busy={saveAccent.isPending}>Save colour</Button>
-                {!canBrand && <span style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 10 }}>Saving needs the settings.manage right.</span>}
+                {!canBrand && <span className="i-small">Saving needs the settings.manage right.</span>}
               </div>
             </div>
           </CardBody>

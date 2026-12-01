@@ -15,22 +15,14 @@ import { ShieldAlert } from 'lucide-react';
 
 export default function OwnerOnlyRefusal({ label = 'This feed', testId }) {
   return (
-    <div
-      data-testid={testId || 'owner-only-refusal'}
-      style={{
-        display: 'flex', alignItems: 'flex-start', gap: 10,
-        padding: '12px 14px',
-        borderRadius: 'var(--r3)',
-        border: '1px solid color-mix(in oklch, var(--hold) 35%, transparent)',
-        background: 'color-mix(in oklch, var(--hold) 6%, transparent)',
-        fontSize: 12, color: 'var(--text-2)', lineHeight: 1.55,
-      }}
-    >
-      <ShieldAlert size={14} color="var(--hold)" style={{ flex: 'none', marginTop: 1 }} />
-      <div>
-        <strong style={{ color: 'var(--text)' }}>{label} is owner-only.</strong> The server
-        resolves it from the business owner's identity and refused it in admin view — this is
-        a server refusal, not an empty business.
+    <div data-testid={testId || 'owner-only-refusal'} className="i-banner">
+      <ShieldAlert size={18} strokeWidth={1.75} color="var(--hold)" aria-hidden />
+      <div className="i-banner__body">
+        <div className="i-banner__title">{label} is owner-only</div>
+        <div>
+          The server resolves it from the business owner's identity and refused it in admin view — this
+          is a server refusal, not an empty business.
+        </div>
       </div>
     </div>
   );

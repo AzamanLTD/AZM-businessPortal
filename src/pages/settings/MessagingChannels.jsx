@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarCheck, DollarSign, Eye, EyeOff, Info, MessageSquare, Phone, Send, ShoppingBag, Star, XCircle } from 'lucide-react';
 import { request } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';
-import { Card, CardHead, CardBody, PageHead, StatCard, Button, Input, Tag, Switch, Skel } from '@/components/instrument';
+import { Card, CardHead, CardBody, PageHead, StatCard, Button, Input, Select, Tag, Switch, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { Problem } from '@/components/growth/Problem';
 import { ghs, count, useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
@@ -42,11 +42,9 @@ function Secret({ label, value, onChange, ...props }) {
     <div className="i-field">
       <label className="i-label" htmlFor={id}>{label}</label>
       <div style={{ position: 'relative' }}>
-        <input id={id} className="i-input" type={shown ? 'text' : 'password'} value={value} onChange={onChange} autoComplete="off" style={{ paddingRight: 36, fontFamily: 'var(--mono)' }} {...props} />
-        <button type="button" aria-label={shown ? 'Hide' : 'Show'} onClick={() => setShown((s) => !s)}
-          style={{ position: 'absolute', right: 8, top: '50%', translate: '0 -50%', border: 0, background: 'none', color: 'var(--text-3)', cursor: 'pointer' }}>
-          {shown ? <EyeOff size={15} /> : <Eye size={15} />}
-        </button>
+        <input id={id} className="i-input" type={shown ? 'text' : 'password'} value={value} onChange={onChange} autoComplete="off" style={{ paddingRight: 44, fontFamily: 'var(--mono)' }} {...props} />
+        <Button type="button" variant="ghost" size="sm" iconOnly icon={shown ? EyeOff : Eye} aria-label={shown ? 'Hide' : 'Show'} onClick={() => setShown((s) => !s)}
+          style={{ position: 'absolute', right: 4, top: '50%', translate: '0 -50%' }} />
       </div>
     </div>
   );
@@ -126,25 +124,25 @@ export default function MessagingChannels() {
   const anyConnected = known && Boolean(cfg.waConnected || cfg.smsConnected);
 
   const channelCard = ({ icon: Icon, title, blurb, connected, children, onConnect, onDisconnect, busyConnect, busyDisconnect, canConnect }) => (
-    <Card>
-      <CardHead>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ width: 34, height: 34, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><Icon size={17} /></span>
-          <div><h2 className="i-h2">{title}</h2><p className="i-section__lede">{blurb}</p></div>
+    <Card style={{ height: '100%' }}>
+      <CardHead style={{ flexWrap: 'wrap', rowGap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 220px' }}>
+          <span style={{ width: 36, height: 36, flex: 'none', borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><Icon size={18} strokeWidth={1.75} /></span>
+          <div style={{ minWidth: 0 }}><h2 className="i-h3">{title}</h2><p className="i-small" style={{ margin: '2px 0 0', fontWeight: 400 }}>{blurb}</p></div>
         </div>
-        {loading ? <Skel w={90} h={22} />
+        {loading ? <Skel w={90} h={24} />
           : !known ? <Tag tone="stop">Not known</Tag>
             : <Tag tone={connected ? 'go' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</Tag>}
       </CardHead>
       <CardBody>
-        <div style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'grid', gap: 14 }}>
           {children}
           {!known && !loading && (
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>Whether {title} is connected could not be read, so it cannot be connected or disconnected until it is.</p>
+            <p className="i-small" style={{ margin: 0 }}>Whether {title} is connected could not be read, so it cannot be connected or disconnected until it is.</p>
           )}
           {connected
-            ? <div><Button variant="outline" icon={XCircle} disabled={!known || !canManage || busyDisconnect} busy={busyDisconnect} onClick={() => { if (window.confirm(`Disconnect ${title}?`)) onDisconnect(); }}>Disconnect</Button></div>
-            : <div><Button variant="primary" disabled={!known || !canManage || !canConnect || busyConnect} busy={busyConnect} onClick={onConnect}>Connect</Button></div>}
+            ? <div><Button variant="danger" icon={XCircle} disabled={!known || !canManage || busyDisconnect} busy={busyDisconnect} onClick={() => { if (window.confirm(`Disconnect ${title}?`)) onDisconnect(); }}>Disconnect</Button></div>
+            : <div><Button disabled={!known || !canManage || !canConnect || busyConnect} busy={busyConnect} onClick={onConnect}>Connect</Button></div>}
         </div>
       </CardBody>
     </Card>
@@ -155,15 +153,15 @@ export default function MessagingChannels() {
       <PageHead title="Messaging" lede="Send confirmations and alerts to customers on WhatsApp and SMS, and choose which channel each message uses." />
 
       {!owner && ready && (
-        <div className="i-failed i-failed--inline" role="status" data-testid="messaging-owner-note">
-          <Info size={15} style={{ flex: 'none' }} />
-          <span>The server reads the connection and the cost from the owner's own account. When you are not the owner they can show as not connected and zero even if they are not.</span>
+        <div className="i-banner i-banner--cool" role="status" data-testid="messaging-owner-note">
+          <Info size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">The server reads the connection and the cost from the owner's own account. When you are not the owner they can show as not connected and zero even if they are not.</div>
         </div>
       )}
-      {!canManage && ready && <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>Connecting, testing and routing need the settings.manage right.</p>}
+      {!canManage && ready && <p className="i-small" style={{ margin: 0 }}>Connecting, testing and routing need the settings.manage right.</p>}
       {configQ.isError && <Problem error={configQ.error} what="the messaging connections" right="settings.manage" onRetry={() => configQ.refetch()} testId="messaging-config-failed" />}
 
-      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))' }}>
+      <div className="i-grid-2" style={{ alignItems: 'stretch' }}>
         {channelCard({
           icon: Phone, title: 'WhatsApp Business', blurb: 'Booking confirmations, order alerts and broadcasts', connected: Boolean(cfg.waConnected),
           onConnect: () => connectWa.mutate(), onDisconnect: () => disconnectWa.mutate(), busyConnect: connectWa.isPending, busyDisconnect: disconnectWa.isPending,
@@ -172,7 +170,7 @@ export default function MessagingChannels() {
             <>
               <Input label="WhatsApp Business number" placeholder="+233 20 000 0000" value={wa.number} onChange={(e) => setWa((w) => ({ ...w, number: e.target.value }))} disabled={!canManage || cfg.waConnected} maxLength={20} />
               {!cfg.waConnected && <Secret label="API key or access token" value={wa.key} onChange={(e) => setWa((w) => ({ ...w, key: e.target.value }))} disabled={!canManage} />}
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>Needs a WhatsApp Business API account. WhatsApp charges per conversation; see your provider's prices.</p>
+              <p className="i-small" style={{ margin: 0 }}>Needs a WhatsApp Business API account. WhatsApp charges per conversation; see your provider's prices.</p>
             </>
           ),
         })}
@@ -191,18 +189,17 @@ export default function MessagingChannels() {
 
       {anyConnected && (
         <Card>
-          <CardHead><div><h2 className="i-h2">Send a test message</h2><p className="i-section__lede">Checks that the connection works</p></div></CardHead>
+          <CardHead><div><h2 className="i-h3">Send a test message</h2><p className="i-small" style={{ margin: '2px 0 0', fontWeight: 400 }}>Checks that the connection works</p></div></CardHead>
           <CardBody>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-              <div className="i-field">
-                <label className="i-label" htmlFor="test-channel">Channel</label>
-                <select id="test-channel" className="i-input" value={test.channel} onChange={(e) => setTest((t) => ({ ...t, channel: e.target.value }))}>
+            <div className="i-toolbar">
+              <div style={{ flex: '0 1 180px', minWidth: 140 }}>
+                <Select id="test-channel" label="Channel" value={test.channel} onChange={(e) => setTest((t) => ({ ...t, channel: e.target.value }))}>
                   {cfg.waConnected && <option value="whatsapp">WhatsApp</option>}
                   {cfg.smsConnected && <option value="sms">SMS</option>}
-                </select>
+                </Select>
               </div>
-              <div style={{ flex: 1, minWidth: 200 }}><Input label="Phone number" placeholder="+233 20 000 0000" value={test.number} onChange={(e) => setTest((t) => ({ ...t, number: e.target.value }))} maxLength={20} /></div>
-              <Button variant="primary" icon={Send} disabled={!canManage || !test.number.trim() || sendTest.isPending} busy={sendTest.isPending} onClick={() => sendTest.mutate()}>Send test</Button>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}><Input label="Phone number" placeholder="+233 20 000 0000" value={test.number} onChange={(e) => setTest((t) => ({ ...t, number: e.target.value }))} maxLength={20} /></div>
+              <Button icon={Send} disabled={!canManage || !test.number.trim() || sendTest.isPending} busy={sendTest.isPending} onClick={() => sendTest.mutate()}>Send test</Button>
             </div>
           </CardBody>
         </Card>
@@ -210,7 +207,7 @@ export default function MessagingChannels() {
 
       <section className="i-section">
         <div className="i-section__head"><div><h2 className="i-h2">This month</h2><p className="i-section__lede">What your messages cost, in cedis</p></div></div>
-        {statsQ.isError ? <Card><Problem error={statsQ.error} what="this month's messaging cost" onRetry={() => statsQ.refetch()} testId="messaging-stats-failed" /></Card> : (
+        {statsQ.isError ? <Card><Problem error={statsQ.error} what="this month's messaging cost" inline={false} onRetry={() => statsQ.refetch()} testId="messaging-stats-failed" /></Card> : (
           <div className="i-stat-row">
             <StatCard label="WhatsApp" loading={statsQ.isLoading || !ready} value={ghs(statsQ.data?.whatsapp)} />
             <StatCard label="SMS" loading={statsQ.isLoading || !ready} value={ghs(statsQ.data?.sms)} />
@@ -219,26 +216,31 @@ export default function MessagingChannels() {
         )}
       </section>
 
-      <Card flush>
-        <CardHead><div><h2 className="i-h2">Which channel for which message</h2><p className="i-section__lede">Each change is saved as you make it</p></div></CardHead>
-        {routingQ.isError ? <div style={{ padding: 12 }}><Problem error={routingQ.error} what="the channel routing" onRetry={() => routingQ.refetch()} testId="messaging-routing-failed" /></div>
-          : routingQ.isLoading || !ready ? <CardBody><Skel h={140} /></CardBody> : (
-            <table className="i-table">
-              <thead><tr><th>Message</th>{CHANNELS.map((c) => <th key={c.id} data-numeric>{c.label}</th>)}</tr></thead>
-              <tbody>
-                {NOTIFY.map((n) => {
-                  const route = { ...DEFAULT_ROUTE, ...(routes[n.id] || {}) };
-                  return (
-                    <tr key={n.id}>
-                      <td><div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><n.icon size={14} color="var(--accent-ink)" />{n.label}</div><div style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 22 }}>{n.desc}</div></td>
-                      {CHANNELS.map((c) => (
-                        <td key={c.id} data-numeric><Switch checked={Boolean(route[c.id])} onChange={() => toggle(n.id, c.id)} disabled={c.id === 'app' || !canManage || saveRoute.isPending} /></td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      <Card>
+        <CardHead><div><h2 className="i-h3">Which channel for which message</h2><p className="i-small" style={{ margin: '2px 0 0', fontWeight: 400 }}>Each change is saved as you make it</p></div></CardHead>
+        {routingQ.isError ? <CardBody><Problem error={routingQ.error} what="the channel routing" onRetry={() => routingQ.refetch()} testId="messaging-routing-failed" /></CardBody>
+          : routingQ.isLoading || !ready ? <CardBody><Skel h={280} /></CardBody> : (
+            <div className="i-table-wrap">
+              <table className="i-table" style={{ minWidth: 540 }}>
+                <thead><tr><th>Message</th>{CHANNELS.map((c) => <th key={c.id} data-numeric>{c.label}</th>)}</tr></thead>
+                <tbody>
+                  {NOTIFY.map((n) => {
+                    const route = { ...DEFAULT_ROUTE, ...(routes[n.id] || {}) };
+                    return (
+                      <tr key={n.id}>
+                        <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}><n.icon size={16} strokeWidth={1.75} color="var(--text-3)" />{n.label}</div>
+                          <div className="i-small" style={{ marginLeft: 24 }}>{n.desc}</div>
+                        </td>
+                        {CHANNELS.map((c) => (
+                          <td key={c.id} data-numeric><Switch checked={Boolean(route[c.id])} onChange={() => toggle(n.id, c.id)} disabled={c.id === 'app' || !canManage || saveRoute.isPending} /></td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
       </Card>
     </div>

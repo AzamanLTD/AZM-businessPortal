@@ -5,6 +5,10 @@ import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';
 
 vi.mock('@/components/instrument', () => ({
   Card: ({ className, children }) => <div className={className}>{children}</div>,
+  // The Studio's own chrome (toolbar buttons, a tag); not under test here.
+  // eslint-disable-next-line no-unused-vars
+  Button: ({ icon, iconOnly, variant, size, children, ...props }) => <button type="button" {...props}>{children}</button>,
+  Tag: ({ children }) => <span>{children}</span>,
 }));
 
 vi.mock('./RetailCollectionBoxPreview', () => ({ default: () => <div data-testid="retail-preview" /> }));

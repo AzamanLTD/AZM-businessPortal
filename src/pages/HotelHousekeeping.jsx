@@ -19,7 +19,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckSquare, ClipboardList, Clock, Filter, Plus, RotateCcw, Sparkles, Square, UserCheck } from 'lucide-react';
+import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from 'lucide-react';
 
 import { employeeApi, hotelOpsApi } from '@/lib/marketplaceApi';
 import { usePaneActive } from '@/lib/paneActive';
@@ -33,8 +33,6 @@ import {
   openFor, priorityOf, readBoard, readEmployees, readRooms, readTemplates, roomStatus, roomTypeLabel, taskTypeLabel, useRights, whenLabel,
 } from '@/lib/hotelModel';
 
-const SUB = { font: '400 var(--t-sm)/1.45 var(--font)', color: 'var(--text-3)' };
-const FACT = { font: '600 var(--t-xs, 11px)/1.3 var(--font)', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' };
 
 export default function HotelHousekeeping() {
   const queryClient = useQueryClient();
@@ -154,9 +152,9 @@ export default function HotelHousekeeping() {
 
   if (resolving) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div>
         <PageHead title="Housekeeping" lede="Rooms to clean and inspect." />
-        <Skel className="h-24" /><Skel className="h-72" />
+        <div className="i-stack"><Skel className="h-24" /><Skel className="h-72" /></div>
       </div>
     );
   }
@@ -179,70 +177,72 @@ export default function HotelHousekeeping() {
   const count = (status) => tasks.filter((t) => t.status === status).length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="housekeeping">
+    <div data-testid="housekeeping">
       <PageHead
         title="Housekeeping"
         lede="Rooms to clean and inspect, who has them, and how long they have been open."
-        actions={can.board && <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating(true)} data-testid="new-task">New task</Button>}
+        actions={can.board && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="new-task">Add a task</Button>}
       />
 
-      {can.board && (
-      <div className="i-stat-row">
-        <StatCard label="To do" icon={Sparkles} value={count('PENDING')} loading={loading} failed={failedFigures} />
-        <StatCard label="In progress" icon={Clock} value={count('IN_PROGRESS')} loading={loading} failed={failedFigures} />
-        <StatCard label="Done, to inspect" icon={ClipboardList} tone={count('COMPLETED') > 0 ? 'hold' : undefined} value={count('COMPLETED')} loading={loading} failed={failedFigures} />
-        <StatCard label="Overdue" icon={AlertTriangle} tone={tasks.some((t) => isOverdue(t, now)) ? 'stop' : undefined} value={tasks.filter((t) => isOverdue(t, now)).length} hint="past their target time" loading={loading} failed={failedFigures} />
+      <div className="i-stack">
+
+        {can.board && (
+        <div className="i-stat-row">
+          <StatCard label="To do" icon={Sparkles} value={count('PENDING')} loading={loading} failed={failedFigures} />
+          <StatCard label="In progress" icon={Clock} value={count('IN_PROGRESS')} loading={loading} failed={failedFigures} />
+          <StatCard label="Done, to inspect" icon={ClipboardList} tone={count('COMPLETED') > 0 ? 'hold' : undefined} value={count('COMPLETED')} loading={loading} failed={failedFigures} />
+          <StatCard label="Overdue" icon={AlertTriangle} tone={tasks.some((t) => isOverdue(t, now)) ? 'stop' : undefined} value={tasks.filter((t) => isOverdue(t, now)).length} hint="past their target time" loading={loading} failed={failedFigures} />
+        </div>
+        )}
+
+        {can.board && !failure && (
+          <div className="i-toolbar">
+            <div style={{ width: 160 }}>
+              <Select label="Floor" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}
+                options={[{ value: '', label: 'All floors' }, ...floors.map((f) => ({ value: String(f ?? 'none'), label: floorLabel(f) }))]} />
+            </div>
+            <div style={{ width: 180 }}>
+              <Select label="Task type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
+                options={[{ value: '', label: 'All task types' }, ...Object.entries(TASK_TYPES).map(([value, t]) => ({ value, label: t.label }))]} />
+            </div>
+            <div style={{ width: 200 }}>
+              <Select label="Housekeeper" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}
+                options={[{ value: '', label: 'Everyone' }, ...staff]} />
+            </div>
+            {filtering && <Button variant="ghost" icon={RotateCcw} onClick={() => { setFloorFilter(''); setTypeFilter(''); setAssigneeFilter(''); }}>Reset filters</Button>}
+          </div>
+        )}
+
+        {!can.board ? (
+          <Card><CardBody><Failed title="You do not have access to housekeeping." body="It needs the housekeeping right (Manage housekeeping). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
+        ) : failure ? (
+          <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => boardQuery.refetch()} /></CardBody></Card>
+        ) : loading ? (
+          <Skel className="h-72" />
+        ) : tasks.length === 0 ? (
+          <Card><Empty icon={Sparkles} title="No housekeeping tasks" body="Tasks appear here when a room needs cleaning or inspecting." /></Card>
+        ) : (
+          <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(230px, 1fr))', gap: 12, alignItems: 'start', minWidth: 1180 }}>
+              {TASK_COLUMNS.map((column) => {
+                const inColumn = shown.filter((t) => t.status === column.key);
+                return (
+                  <Card key={column.key} data-testid={`column-${column.key}`} style={{ background: 'var(--surface-sunk)' }}>
+                    <CardHead>
+                      <span>{column.label}</span>
+                      <span className="i-count" style={{ background: 'var(--surface)' }}>{inColumn.length}</span>
+                    </CardHead>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, minHeight: 120 }}>
+                      {inColumn.length === 0 && <p className="i-small" style={{ textAlign: 'center', margin: '18px 0' }}>{filtering ? 'None match the filters.' : 'Nothing here.'}</p>}
+                      {inColumn.map((task) => <TaskCard key={task.id} task={task} now={now} employees={employeesQuery.data} onOpen={() => setSelectedId(task.id)} />)}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
-      )}
-
-      {can.board && !failure && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
-          <span style={{ ...FACT, display: 'inline-flex', alignItems: 'center', gap: 6, paddingBottom: 10 }}><Filter size={13} /> Filter</span>
-          <div style={{ width: 160 }}>
-            <Select label="Floor" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}
-              options={[{ value: '', label: 'All floors' }, ...floors.map((f) => ({ value: String(f ?? 'none'), label: floorLabel(f) }))]} />
-          </div>
-          <div style={{ width: 180 }}>
-            <Select label="Task type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
-              options={[{ value: '', label: 'All task types' }, ...Object.entries(TASK_TYPES).map(([value, t]) => ({ value, label: t.label }))]} />
-          </div>
-          <div style={{ width: 200 }}>
-            <Select label="Housekeeper" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}
-              options={[{ value: '', label: 'Everyone' }, ...staff]} />
-          </div>
-          {filtering && <Button variant="ghost" size="sm" icon={RotateCcw} onClick={() => { setFloorFilter(''); setTypeFilter(''); setAssigneeFilter(''); }}>Reset filters</Button>}
-        </div>
-      )}
-
-      {!can.board ? (
-        <Card><CardBody><Failed title="You do not have access to housekeeping." body="It needs the housekeeping right (Manage housekeeping). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
-      ) : failure ? (
-        <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => boardQuery.refetch()} /></CardBody></Card>
-      ) : loading ? (
-        <Skel className="h-72" />
-      ) : tasks.length === 0 ? (
-        <Card><Empty icon={Sparkles} title="No housekeeping tasks" body="Tasks appear here when a room needs cleaning or inspecting." /></Card>
-      ) : (
-        <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(230px, 1fr))', gap: 12, alignItems: 'start', minWidth: 1180 }}>
-            {TASK_COLUMNS.map((column) => {
-              const inColumn = shown.filter((t) => t.status === column.key);
-              return (
-                <Card key={column.key} flush data-testid={`column-${column.key}`}>
-                  <CardHead style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <span style={{ font: '620 var(--t-md)/1.3 var(--font)' }}>{column.label}</span>
-                    <Tag tone={column.tone}>{inColumn.length}</Tag>
-                  </CardHead>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, minHeight: 120 }}>
-                    {inColumn.length === 0 && <p style={{ ...SUB, textAlign: 'center', margin: '18px 0' }}>{filtering ? 'None match the filters.' : 'Nothing here.'}</p>}
-                    {inColumn.map((task) => <TaskCard key={task.id} task={task} now={now} employees={employeesQuery.data} onOpen={() => setSelectedId(task.id)} />)}
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       <TaskDialog
         task={selected} now={now} onClose={() => setSelectedId(null)}
@@ -277,16 +277,13 @@ function TaskCard({ task, now, employees, onOpen }) {
   const sentBack = task.status === 'IN_PROGRESS' && task.inspectionPassed === false;
   return (
     <button
-      type="button" onClick={onOpen} data-testid="task-card"
-      style={{
-        textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, padding: 12, cursor: 'pointer',
-        background: 'var(--surface)', border: `1px solid ${overdue ? 'var(--stop-edge)' : 'var(--line)'}`, borderRadius: 'var(--r3)', color: 'var(--text)',
-      }}
+      type="button" onClick={onOpen} data-testid="task-card" className="i-card"
+      style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 'var(--r4)', width: '100%' }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
         <div>
-          <div style={{ font: '640 var(--t-md)/1.3 var(--font)' }}>Room {task.room?.roomNumber ?? '—'}</div>
-          <div style={SUB}>{floorLabel(task.room?.floor)}</div>
+          <div className="i-h3">Room {task.room?.roomNumber ?? '—'}</div>
+          <div className="i-small">{floorLabel(task.room?.floor)}</div>
         </div>
         <Tag tone={priority.tone}>{priority.label}</Tag>
       </div>
@@ -297,11 +294,11 @@ function TaskCard({ task, now, employees, onOpen }) {
       </div>
       {items.length > 0 && (
         <div style={{ display: 'grid', gap: 4 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', ...SUB }}><span>Checklist</span><span className="i-num">{done}/{items.length}</span></div>
+          <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between' }}><span>Checklist</span><span className="i-num">{done}/{items.length}</span></div>
           <Progress value={done} max={items.length} tone={done === items.length ? 'go' : 'accent'} />
         </div>
       )}
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, ...SUB }}>
+      <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
         <span>{who || 'Not assigned'}</span>
         {(task.status === 'PENDING' || task.status === 'IN_PROGRESS') && open != null && <span>{task.status === 'PENDING' ? 'Waiting' : 'Open'} {openFor(open)}</span>}
       </div>
@@ -330,31 +327,33 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   return (
     <Dialog open onClose={onClose} title={`Room ${task.room?.roomNumber ?? ''} · ${taskTypeLabel(task.taskType)}`} width={600}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="task-dialog">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12 }}>
-          <div><div style={FACT}>Priority</div><Tag tone={priority.tone}>{priority.label}</Tag></div>
-          <div><div style={FACT}>Room now</div>{room ? <Tag tone={room.tone}>{room.label}</Tag> : '—'}</div>
-          <div><div style={FACT}>Target</div><span>{type ? `${type.minutes} min` : '—'}</span></div>
-          <div><div style={FACT}>Housekeeper</div><span>{who || 'Not assigned'}</span></div>
-        </div>
+        <dl className="i-kv">
+          <dt>Priority</dt><dd><Tag tone={priority.tone}>{priority.label}</Tag></dd>
+          <dt>Room now</dt><dd>{room ? <Tag tone={room.tone}>{room.label}</Tag> : '—'}</dd>
+          <dt>Target</dt><dd className="i-num">{type ? `${type.minutes} min` : '—'}</dd>
+          <dt>Housekeeper</dt><dd>{who || 'Not assigned'}</dd>
+        </dl>
 
         {sentBack && (
-          <div role="status" style={{ padding: '10px 12px', borderRadius: 'var(--r3)', background: 'var(--stop-bg)', color: 'var(--stop)', font: '500 var(--t-sm)/1.45 var(--font)' }}>
-            Sent back after an inspection{task.inspectionNote ? `: ${task.inspectionNote}` : '.'}
+          <div role="status" className="i-banner i-banner--stop">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Sent back after an inspection{task.inspectionNote ? `: ${task.inspectionNote}` : '.'}</div>
           </div>
         )}
         {task.status === 'FAILED' && task.inspectionNote && (
-          <div role="status" style={{ padding: '10px 12px', borderRadius: 'var(--r3)', background: 'var(--stop-bg)', color: 'var(--stop)', font: '500 var(--t-sm)/1.45 var(--font)' }}>
-            Failed inspection: {task.inspectionNote}
+          <div role="status" className="i-banner i-banner--stop">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Failed inspection: {task.inspectionNote}</div>
           </div>
         )}
 
         <section>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-            <span style={FACT}>Checklist</span>
-            <span style={SUB}>{items.filter((i) => i.done).length} of {items.length} done</span>
+            <span className="i-h3">Checklist</span>
+            <span className="i-small">{items.filter((i) => i.done).length} of {items.length} done</span>
           </div>
           {items.length === 0 ? (
-            <p style={{ ...SUB, margin: 0 }}>This task has no checklist.</p>
+            <p className="i-small">This task has no checklist.</p>
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 2, maxHeight: 220, overflowY: 'auto' }}>
               {items.map((item, index) => (
@@ -362,36 +361,36 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                   <button
                     type="button" disabled={!inProgress || mutations.tick.isPending}
                     onClick={() => mutations.tick.mutate({ taskId: task.id, index, done: !item.done })}
-                    style={{ display: 'flex', gap: 10, alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '6px 4px', background: 'none', border: 0, cursor: inProgress ? 'pointer' : 'default', color: item.done ? 'var(--text-3)' : 'var(--text)', textDecoration: item.done ? 'line-through' : 'none', font: '400 var(--t-sm)/1.4 var(--font)' }}
+                    style={{ display: 'flex', gap: 10, alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '7px 4px', background: 'none', border: 0, cursor: inProgress ? 'pointer' : 'default', color: item.done ? 'var(--text-3)' : 'var(--text)', textDecoration: item.done ? 'line-through' : 'none', font: '400 14px/1.45 var(--font)' }}
                   >
-                    {item.done ? <CheckSquare size={16} style={{ color: 'var(--accent-ink)', flex: 'none' }} /> : <Square size={16} style={{ color: 'var(--text-3)', flex: 'none' }} />}
+                    {item.done ? <CheckSquare size={16} strokeWidth={1.75} style={{ color: 'var(--accent-ink)', flex: 'none', marginTop: 2 }} /> : <Square size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none', marginTop: 2 }} />}
                     <span>{item.task || `Item ${index + 1}`}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
-          {!inProgress && items.length > 0 && task.status === 'PENDING' && <p style={{ ...SUB, margin: '8px 0 0' }}>Assign the task to start it; then the list can be ticked off.</p>}
+          {!inProgress && items.length > 0 && task.status === 'PENDING' && <p className="i-small" style={{ marginTop: 8 }}>Assign the task to start it; then the list can be ticked off.</p>}
         </section>
 
         {(task.beforePhotoUrl || task.afterPhotoUrl) && (
           <section style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             {[['Before', task.beforePhotoUrl], ['After', task.afterPhotoUrl]].map(([label, url]) => (
               <div key={label}>
-                <div style={{ ...FACT, marginBottom: 6 }}>{label}</div>
-                {safeImageUrl(url) ? <img src={safeImageUrl(url)} alt={`${label} cleaning`} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 'var(--r3)', border: '1px solid var(--line)' }} /> : <p style={SUB}>No photo.</p>}
+                <div className="i-caption" style={{ marginBottom: 6 }}>{label}</div>
+                {safeImageUrl(url) ? <img src={safeImageUrl(url)} alt={`${label} cleaning`} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 'var(--r4)', border: '1px solid var(--line)' }} /> : <p className="i-small">No photo.</p>}
               </div>
             ))}
           </section>
         )}
 
         {task.description && (
-          <div><div style={FACT}>Note</div><p style={{ margin: '4px 0 0', font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' }}>{task.description}</p></div>
+          <div><div className="i-caption">Note</div><p className="i-text" style={{ marginTop: 4 }}>{task.description}</p></div>
         )}
         {task.status === 'INSPECTED' && (
           <div>
-            <div style={FACT}>Inspection</div>
-            <p style={{ margin: '4px 0 0', font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' }}>
+            <div className="i-caption">Inspection</div>
+            <p className="i-text" style={{ marginTop: 4 }}>
               Passed{task.inspectedAt ? ` · ${whenLabel(task.inspectedAt)}` : ''}{task.inspectionNote ? ` · ${task.inspectionNote}` : ''}
             </p>
           </div>
@@ -399,7 +398,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
 
         {canAssign && (
           <section style={{ display: 'grid', gap: 8 }}>
-            <span style={FACT}>{inProgress ? 'Reassign' : 'Assign and start'}</span>
+            <span className="i-h3">{inProgress ? 'Reassign' : 'Assign and start'}</span>
             {can.employees ? (
               employeesQuery.isError ? (
                 <Failed inline title="The team could not be loaded just now." onRetry={() => employeesQuery.refetch()} />
@@ -420,10 +419,10 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                 <Button variant="primary" icon={UserCheck} busy={mutations.assign.isPending} onClick={() => mutations.assign.mutate({ taskId: task.id, employeeId: me.id })}>
                   {inProgress ? 'Take it over' : 'Take it and start'}
                 </Button>
-                <span style={SUB}>Choosing someone else needs the employees right.</span>
+                <span className="i-small">Choosing someone else needs the employees right.</span>
               </div>
             ) : (
-              <p style={{ ...SUB, margin: 0 }}>Choosing a housekeeper needs the employees right. Ask the owner.</p>
+              <p className="i-small">Choosing a housekeeper needs the employees right. Ask the owner.</p>
             )}
           </section>
         )}
@@ -432,7 +431,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
           <section style={{ display: 'grid', gap: 10 }}>
             <Textarea label="Note for the inspector (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
             {can.inspect && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 10, font: '400 var(--t-sm)/1.4 var(--font)' }}>
+              <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text)' }}>
                 <Switch checked={selfInspect} onChange={setSelfInspect} /> Complete and inspect it myself
               </label>
             )}
@@ -450,8 +449,8 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
             offered, unless another open task is still cleaning that room. */}
         {task.status === 'COMPLETED' && task.room?.status === 'CLEANING' && !roomHasOpenTask && (
           <section data-testid="room-still-cleaning" style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <span style={SUB}>The task is done, but the room still shows as being cleaned.</span>
-            <Button variant="primary" busy={mutations.complete.isPending}
+            <span className="i-small">The task is done, but the room still shows as being cleaned.</span>
+            <Button busy={mutations.complete.isPending}
               onClick={() => mutations.complete.mutate({ taskId: task.id, notes: '', selfInspect: false })}>
               Mark done
             </Button>
@@ -470,7 +469,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
               </div>
             </section>
           ) : (
-            <p style={{ ...SUB, margin: 0 }}>Done, and waiting for an inspector. Inspecting needs the inspect right.</p>
+            <p className="i-small">Done, and waiting for an inspector. Inspecting needs the inspect right.</p>
           )
         )}
       </div>
@@ -508,7 +507,7 @@ function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onC
     <Dialog open={open} onClose={close} title="New housekeeping task" width={480}>
       <form onSubmit={(e) => { e.preventDefault(); if (form.roomId) create.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {!canRooms ? (
-          <p style={{ ...SUB, margin: 0 }}>Choosing a room needs the rooms right (View rooms). Ask the owner.</p>
+          <p className="i-small">Choosing a room needs the rooms right (View rooms). Ask the owner.</p>
         ) : roomsQuery.isError ? (
           <Failed inline title="The rooms could not be loaded just now." onRetry={() => roomsQuery.refetch()} />
         ) : (
@@ -521,17 +520,17 @@ function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onC
           <Select label="Priority" value={form.priority} onChange={set('priority')}
             options={[{ value: '1', label: '1 · Urgent' }, { value: '2', label: '2 · High' }, { value: '3', label: '3 · High' }, { value: '4', label: '4 · High' }, { value: '5', label: '5 · Normal' }]} />
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, font: '400 var(--t-sm)/1.4 var(--font)' }}>
+        <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text)' }}>
           <Switch checked={form.useTemplate} onChange={(v) => setForm((f) => ({ ...f, useTemplate: v }))} /> Use the hotel's checklist for this type
         </label>
         {form.useTemplate ? (
           templatesQuery.isError ? <Failed inline title="The checklist templates could not be loaded just now." onRetry={() => templatesQuery.refetch()} />
-            : <p style={{ ...SUB, margin: 0 }}>{templatesQuery.isLoading ? 'Loading the checklist…' : `${(templates[form.taskType] || []).length} items from the hotel's template.`}</p>
+            : <p className="i-small">{templatesQuery.isLoading ? 'Loading the checklist…' : `${(templates[form.taskType] || []).length} items from the hotel's template.`}</p>
         ) : (
           <Textarea label="Checklist, one item per line" value={form.custom} onChange={set('custom')} />
         )}
         <Input label="Note" placeholder="e.g. guest asked for extra pillows" value={form.notes} onChange={set('notes')} />
-        {problem && <p role="alert" style={{ ...SUB, color: 'var(--stop)', margin: 0 }}>{problem}</p>}
+        {problem && <p role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{problem}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
           <Button type="submit" variant="primary" busy={create.isPending} disabled={!form.roomId}>Create task</Button>

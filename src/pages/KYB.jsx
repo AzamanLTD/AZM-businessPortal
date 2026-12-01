@@ -9,10 +9,9 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, FileCheck, Loader2, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Loader2, Upload, XCircle } from 'lucide-react';
 import { kyb as kybApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
-import { KYB_STATUS_META } from '@/lib/utils';
 import { Card, CardBody, PageHead, Tag, Button, Input, Failed, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
@@ -29,6 +28,17 @@ const DOC_TYPES = [
 ];
 const STATE_TONE = { UNVERIFIED: 'neutral', PENDING: 'hold', VERIFIED: 'go', REJECTED: 'stop' };
 const DOC_TONE = { APPROVED: 'go', PENDING: 'hold', REJECTED: 'stop' };
+// The states in words, in sentence case.
+const STATE_LABEL = { UNVERIFIED: 'Not started', PENDING: 'Under review', VERIFIED: 'Verified', REJECTED: 'Rejected' };
+const DOC_LABEL = { APPROVED: 'Approved', PENDING: 'Pending', REJECTED: 'Rejected' };
+const sentence = (s) => { const t = String(s || '').replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+/** A sent document's state as a mark beside it (its word is the tag at the end of the row). */
+function DocIcon({ status }) {
+  const Icon = status === 'APPROVED' ? CheckCircle2 : status === 'REJECTED' ? XCircle : Clock;
+  const colour = status === 'APPROVED' ? 'var(--go)' : status === 'REJECTED' ? 'var(--stop)' : 'var(--hold)';
+  return <Icon size={18} strokeWidth={1.75} color={colour} style={{ flex: 'none' }} aria-hidden />;
+}
 const STATE_TEXT = {
   UNVERIFIED: 'Send your documents below to start verification.',
   PENDING: 'Your documents are being reviewed. This usually takes 24 to 48 hours.',
@@ -84,16 +94,16 @@ export default function KYB() {
         : q.isError ? <Card><Problem error={q.error} what="your verification status" inline={false} onRetry={() => q.refetch()} testId="kyb-failed" /></Card>
           : (
             <>
-              <Card>
+              <Card data-testid="kyb-status">
                 <CardBody>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                    <span style={{ width: 44, height: 44, borderRadius: 14, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><FileCheck size={22} /></span>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 2 }}>
-                        <span style={{ fontWeight: 650, fontSize: 14.5 }}>Verification status</span>
-                        <Tag tone={STATE_TONE[status] || 'neutral'}>{KYB_STATUS_META[status]?.label || status}</Tag>
+                    <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 'var(--r4)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><FileCheck size={20} strokeWidth={1.75} /></span>
+                    <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 4 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <span className="i-h3">Verification status</span>
+                        <Tag tone={STATE_TONE[status] || 'neutral'}>{STATE_LABEL[status] || sentence(status)}</Tag>
                       </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{STATE_TEXT[status]}</div>
+                      <div className="i-muted">{STATE_TEXT[status]}</div>
                     </div>
                   </div>
                 </CardBody>
@@ -102,33 +112,33 @@ export default function KYB() {
               {status !== 'VERIFIED' && (
                 <section className="i-section">
                   <div className="i-section__head"><div><h2 className="i-h2">Documents</h2><p className="i-section__lede">Upload an image, or paste the address of a file you have already uploaded</p></div></div>
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    {DOC_TYPES.map(({ value, label, desc }) => {
+                  <Card>
+                    {DOC_TYPES.map(({ value, label, desc }, i) => {
                       const existing = docMap[value];
                       const open = expanded === value;
                       return (
-                        <Card key={value}>
-                          <button type="button" onClick={() => setExpanded(open ? null : value)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: 0, background: 'none', textAlign: 'left', cursor: 'pointer', color: 'inherit' }}>
-                            {existing ? <CheckCircle2 size={16} color={existing.status === 'REJECTED' ? 'var(--stop)' : existing.status === 'APPROVED' ? 'var(--go)' : 'var(--hold)'} /> : <span style={{ width: 16, height: 16, borderRadius: 99, border: '2px solid var(--line-firm)' }} />}
-                            <span style={{ flex: 1, minWidth: 0 }}>
-                              <span style={{ display: 'block', fontWeight: 620, fontSize: 13.5 }}>{label}</span>
-                              <span style={{ display: 'block', fontSize: 12, color: 'var(--text-3)' }}>{desc}</span>
+                        <div key={value} style={{ borderTop: i ? '1px solid var(--line)' : 0 }}>
+                          <button type="button" onClick={() => setExpanded(open ? null : value)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, minHeight: 64, padding: '12px 20px', border: 0, background: 'none', textAlign: 'left', cursor: 'pointer', color: 'inherit', font: 'inherit' }}>
+                            {existing ? <DocIcon status={existing.status} /> : <span style={{ width: 18, height: 18, flex: 'none', borderRadius: '50%', border: '1.5px solid var(--line-firm)' }} />}
+                            <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
+                              <span className="i-row__title">{label}</span>
+                              <span className="i-row__meta">{desc}</span>
                             </span>
-                            {existing && <Tag tone={DOC_TONE[existing.status] || 'neutral'}>{existing.status.toLowerCase()}</Tag>}
-                            {open ? <ChevronUp size={16} color="var(--text-3)" /> : <ChevronDown size={16} color="var(--text-3)" />}
+                            {existing && <Tag tone={DOC_TONE[existing.status] || 'neutral'}>{DOC_LABEL[existing.status] || sentence(existing.status)}</Tag>}
+                            {open ? <ChevronUp size={16} strokeWidth={1.75} color="var(--text-3)" style={{ flex: 'none' }} /> : <ChevronDown size={16} strokeWidth={1.75} color="var(--text-3)" style={{ flex: 'none' }} />}
                           </button>
                           {open && (
-                            <div style={{ padding: '0 14px 14px', display: 'grid', gap: 10, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+                            <div style={{ padding: '4px 20px 20px', display: 'grid', gap: 12 }}>
                               {existing?.status === 'APPROVED' ? (
-                                <div className="i-failed i-failed--inline" role="status"><CheckCircle2 size={15} style={{ flex: 'none' }} /><span>This document is approved and cannot be replaced.</span></div>
+                                <div className="i-banner i-banner--go" role="status"><CheckCircle2 size={16} strokeWidth={1.75} /><div className="i-banner__body">This document is approved and cannot be replaced.</div></div>
                               ) : (
                                 <>
                                   {existing?.status === 'REJECTED' && existing.reviewNotes && (
-                                    <div className="i-failed i-failed--inline" role="status" style={{ color: 'var(--stop)' }}><AlertCircle size={15} style={{ flex: 'none' }} /><span><strong>Why it was rejected:</strong> {existing.reviewNotes}</span></div>
+                                    <div className="i-banner i-banner--stop" role="status"><AlertCircle size={16} strokeWidth={1.75} /><div className="i-banner__body"><strong className="i-banner__title">Why it was rejected:</strong> {existing.reviewNotes}</div></div>
                                   )}
                                   {isCloudinaryConfigured() && (
-                                    <label className="i-btn i-btn--outline i-btn--sm" style={{ width: 'fit-content', cursor: uploading === value ? 'wait' : 'pointer' }}>
-                                      {uploading === value ? <><Loader2 size={13} className="animate-spin" /> Uploading</> : <><Upload size={13} /> Upload an image</>}
+                                    <label className="i-btn i-btn--sm" style={{ width: 'fit-content', cursor: uploading === value ? 'wait' : 'pointer' }}>
+                                      {uploading === value ? <><Loader2 size={14} strokeWidth={1.75} className="animate-spin" /> Uploading</> : <><Upload size={14} strokeWidth={1.75} /> Upload an image</>}
                                       <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} disabled={uploading === value} onChange={(e) => upload(value, e)} />
                                     </label>
                                   )}
@@ -140,10 +150,10 @@ export default function KYB() {
                               )}
                             </div>
                           )}
-                        </Card>
+                        </div>
                       );
                     })}
-                  </div>
+                  </Card>
                   {toSend.length > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                       <Button variant="primary" icon={Upload} busy={submit.isPending} onClick={() => submit.mutate(toSend)}>Send {toSend.length} document{toSend.length === 1 ? '' : 's'} for review</Button>

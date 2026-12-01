@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from 'lucide-react';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';
@@ -23,7 +23,7 @@ import {
   asList, COUNT_STATUS, dateText, idTail, plainMessage, statusOf, wholeNumber,
 } from './retailModel';
 
-const small = { font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' };
+const CODE = { color: 'var(--text-2)' };
 const countedOf = (items) => items.filter((i) => i.countedQty !== null && i.countedQty !== undefined).length;
 
 function StatusTag({ status }) {
@@ -63,11 +63,11 @@ function CountRow({ countId, item, index, name, editable }) {
   return (
     <tr data-testid="count-row">
       <td data-numeric style={{ color: 'var(--text-3)' }}>{index + 1}</td>
-      <td style={{ whiteSpace: 'normal', padding: '8px 10px' }}>
+      <td style={{ whiteSpace: 'normal', paddingTop: 10, paddingBottom: 10 }}>
         {name
           ? <span style={{ color: 'var(--text)' }}>{name}</span>
-          : <span style={{ color: 'var(--text-2)' }} data-testid="count-row-unnamed">Name not loaded <span style={{ ...small, fontFamily: 'var(--mono)' }}>(product …{idTail(item.productId)})</span></span>}
-        {problem && <div role="alert" data-testid="count-row-error" style={{ font: '500 12px/1.4 var(--font)', color: 'var(--stop)', marginTop: 2 }}>{problem}</div>}
+          : <span style={{ color: 'var(--text-2)' }} data-testid="count-row-unnamed">Name not loaded <span className="i-small">(product <span className="i-code" style={CODE}>…{idTail(item.productId)}</span>)</span></span>}
+        {problem && <div role="alert" data-testid="count-row-error" className="i-small" style={{ color: 'var(--stop)', fontWeight: 500, marginTop: 2 }}>{problem}</div>}
       </td>
       <td data-numeric>{fmtCount(item.systemQty)}</td>
       <td data-numeric>
@@ -82,10 +82,10 @@ function CountRow({ countId, item, index, name, editable }) {
           />
         ) : (counted === null ? '—' : fmtCount(counted))}
       </td>
-      <td data-numeric style={{ color: gap === null || gap === 0 ? 'var(--text-3)' : gap > 0 ? 'var(--go)' : 'var(--stop)' }}>
+      <td data-numeric style={{ color: gap === null || gap === 0 ? 'var(--text-3)' : 'var(--text)' }}>
         {gap === null ? '—' : `${gap > 0 ? '+' : ''}${fmtCount(gap)}`}
       </td>
-      <td style={{ color: 'var(--text-3)', fontSize: 12 }}>{item.notes || ''}</td>
+      <td className="i-small">{item.notes || ''}</td>
     </tr>
   );
 }
@@ -113,16 +113,16 @@ function CountSheet({ count, names, canManage, onBack }) {
       <div className="i-section__head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <Button size="sm" variant="ghost" icon={ChevronLeft} onClick={onBack}>All counts</Button>
-          <h2 className="i-h2">{count.countNumber}</h2>
+          <h2 className="i-h2">Stock count <span className="i-code" style={CODE}>{count.countNumber}</span></h2>
           <StatusTag status={count.status} />
         </div>
         {canManage && open && (
-          <Button variant="primary" size="sm" icon={CheckCircle2} disabled={counted === 0} onClick={() => { setProblem(null); setConfirm(true); }}>
+          <Button variant="primary" icon={CheckCircle2} disabled={counted === 0} onClick={() => { setProblem(null); setConfirm(true); }}>
             Reconcile and apply
           </Button>
         )}
       </div>
-      <p className="i-section__lede" style={{ marginTop: -4 }}>
+      <p className="i-section__lede" style={{ marginTop: 0 }}>
         {open
           ? `${counted} of ${items.length} counted. Type what is on the shelf; it is saved when you leave the field. Reconciling writes the counted figures to your stock, and products you did not count are left as they are.`
           : count.status === 'RECONCILED'
@@ -133,8 +133,8 @@ function CountSheet({ count, names, canManage, onBack }) {
       {items.length === 0 ? (
         <Card><Empty icon={ClipboardCheck} title="Nothing to count" body="No product had its stock tracked when this count was started." /></Card>
       ) : (
-        <Card flush>
-          <div style={{ overflowX: 'auto' }}>
+        <Card style={{ minWidth: 0 }}>
+          <div className="i-table-wrap">
             <table className="i-table" data-testid="retail-count-items">
               <thead>
                 <tr>
@@ -152,13 +152,18 @@ function CountSheet({ count, names, canManage, onBack }) {
       )}
 
       <Dialog open={confirm} onClose={() => setConfirm(false)} title={`Reconcile ${count.countNumber}`} width={440}>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p style={{ margin: 0, font: '400 13px/1.5 var(--font)', color: 'var(--text-2)' }}>
+        <div style={{ display: 'grid', gap: 16 }}>
+          <p className="i-text" style={{ margin: 0 }}>
             This writes the {counted} counted figure{counted === 1 ? '' : 's'} to your products' stock and closes the count.
             {items.length - counted > 0 && ` ${items.length - counted} product${items.length - counted === 1 ? ' was' : 's were'} not counted and keep${items.length - counted === 1 ? 's' : ''} their stock.`}
             {' '}A reconciled count cannot be changed.
           </p>
-          {problem && <div className="i-failed i-failed--inline" role="alert" data-testid="count-reconcile-error">{problem}</div>}
+          {problem && (
+            <div className="i-banner i-banner--stop" role="alert" data-testid="count-reconcile-error">
+              <AlertCircle size={16} strokeWidth={1.75} />
+              <div className="i-banner__body">{problem}</div>
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setConfirm(false)}>Not yet</Button>
             <Button variant="primary" busy={reconcile.isPending} onClick={() => reconcile.mutate()}>Reconcile and apply</Button>
@@ -192,7 +197,7 @@ export default function RetailStockCounts({ query, names, canManage }) {
 
   let body;
   if (query.isPending) {
-    body = <Card><div style={{ display: 'grid', gap: 10, padding: 14 }}><Skel h={14} /><Skel h={34} /><Skel h={34} /></div></Card>;
+    body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={34} /><Skel h={34} /></div></Card>;
   } else if (query.isError) {
     body = <Card><QueryFailed query={query} what="the stock counts" right="retail.view" /></Card>;
   } else if (counts.length === 0) {
@@ -206,8 +211,8 @@ export default function RetailStockCounts({ query, names, canManage }) {
     );
   } else {
     body = (
-      <Card flush>
-        <div style={{ overflowX: 'auto' }}>
+      <Card style={{ minWidth: 0 }}>
+        <div className="i-table-wrap">
           <table className="i-table" data-testid="retail-stock-counts">
             <thead>
               <tr><th>Count</th><th>Status</th><th data-numeric>Counted</th><th>Started</th><th>Notes</th></tr>
@@ -217,11 +222,11 @@ export default function RetailStockCounts({ query, names, canManage }) {
                 const items = asList(c.items);
                 return (
                   <tr key={c.id}>
-                    <td><Button size="xs" variant="ghost" onClick={() => setOpenId(c.id)}>{c.countNumber}</Button></td>
+                    <td style={{ paddingLeft: 8 }}><Button size="sm" variant="ghost" onClick={() => setOpenId(c.id)}><span className="i-code" style={CODE}>{c.countNumber}</span></Button></td>
                     <td><StatusTag status={c.status} /></td>
                     <td data-numeric>{fmtCount(countedOf(items))} of {fmtCount(items.length)}</td>
-                    <td>{dateText(c.createdAt)}</td>
-                    <td style={{ color: 'var(--text-3)', fontSize: 12 }}>{c.notes || ''}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{dateText(c.createdAt)}</td>
+                    <td className="i-small">{c.notes || ''}</td>
                   </tr>
                 );
               })}
@@ -244,7 +249,7 @@ export default function RetailStockCounts({ query, names, canManage }) {
           </p>
         </div>
         {canManage && counts.length > 0 && (
-          <Button variant="primary" size="sm" icon={Plus} busy={start.isPending} onClick={() => start.mutate()}>New stock count</Button>
+          <Button variant="primary" icon={Plus} busy={start.isPending} onClick={() => start.mutate()}>Start a stock count</Button>
         )}
       </div>
       {startError && <Failed inline title={startError} />}

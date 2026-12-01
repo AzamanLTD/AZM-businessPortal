@@ -69,8 +69,8 @@ export function Layout({ renderPage, home = '/', only }) {
   // will answer, and a crash in one page that stays in that page.
   const renderSheet = useCallback((sheetLocation) => (
     <SectionBoundary label="This page" resetKey={`${sheetLocation.pathname}${sheetLocation.search}`}>
+      <AdminContextBanner />
       <AdminContractGate route={sheetLocation.pathname}>
-        <AdminContextBanner />
         <BusinessMovedNotice />
         {renderPage(sheetLocation)}
       </AdminContractGate>

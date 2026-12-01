@@ -153,7 +153,7 @@ export const DOMAINS = [
       { id: 'storefront', label: 'Storefront', icon: Store, items: [
         { to: '/storefront', label: 'Editor', icon: Store, perm: 'storefront.manage' },
         { to: '/storefront/experience', label: 'Experience studio', icon: WandSparkles, perm: 'storefront.manage' },
-        { to: '/storefront/analytics', label: 'Visits', icon: LineChart, perm: 'storefront.manage' },
+        { to: '/storefront/analytics', label: 'Traffic', icon: LineChart, perm: 'storefront.manage' },
       ] },
       { id: 'marketing', label: 'Marketing', icon: Megaphone, items: [
         { to: '/marketing', label: 'Campaigns', icon: Megaphone, perm: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },

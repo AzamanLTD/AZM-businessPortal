@@ -14,13 +14,13 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Ban, Plus } from 'lucide-react';
 
 import { marketplaceApi, restaurantOpsApi, bookingOpsApi } from '../lib/marketplaceApi';
 import { products as productsApi, locations as locationsApi } from '../lib/api';
 import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
-import { Button, PageHead } from '@/components/instrument';
+import { Button, Empty, PageHead } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { refusalMessage } from '@/lib/refusal';
 import {
@@ -244,11 +244,10 @@ export default function DineInV2() {
 
   if (!can.manage) {
     return (
-      <div data-testid="counter-refused" style={{ maxWidth: 520, margin: '60px auto', textAlign: 'center', padding: 24 }}>
-        <h1 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)', margin: 0 }}>The counter is not open to you</h1>
-        <p style={{ fontSize: 13.5, color: 'var(--text-3)', marginTop: 8, lineHeight: 1.5 }}>
-          Running table tabs needs the dine-in right. Ask the owner to add it in Settings, under Team Access.
-        </p>
+      <div data-testid="counter-refused">
+        <PageHead title="Counter" lede="Table tabs: take the order, send it to the kitchen, take payment." />
+        <Empty icon={Ban} title="The counter is not open to you"
+          body="Running table tabs needs the dine-in right. Ask the owner to add it in Settings, under Team Access." />
       </div>
     );
   }
@@ -261,17 +260,18 @@ export default function DineInV2() {
       : null;
 
   return (
-    <div data-testid="counter" style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div data-testid="counter" style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+      {/* The panel's own action is the one main action of the view, so this one is a plain button. */}
       <PageHead
         title="Counter"
         lede="Table tabs: take the order, send it to the kitchen, take payment."
-        actions={<Button variant="primary" size="sm" icon={Plus} onClick={() => { setOpenTabError(null); setIsNewTabOpen(true); }} data-testid="open-tab">Open a tab</Button>}
+        actions={<Button icon={Plus} onClick={() => { setOpenTabError(null); setIsNewTabOpen(true); }} data-testid="open-tab">Open a tab</Button>}
       />
 
       <section aria-label="Order line">
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 10 }}>
-          <h2 style={{ fontSize: 15, fontWeight: 650, color: 'var(--text)', margin: 0 }}>Order line</h2>
-          {!tabsQuery.isLoading && !tabsQuery.isError && <span className="i-num" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{tabs.length} open</span>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+          <h2 className="i-h2">Order line</h2>
+          {!tabsQuery.isLoading && !tabsQuery.isError && <span className="i-count">{tabs.length} open</span>}
         </div>
         <OrderLine tabs={tabs} selectedId={selectedTabId} onSelect={pick} loading={tabsQuery.isLoading} failed={tabsQuery.isError} error={tabsQuery.error} now={now} tableLabels={tableLabels} />
       </section>
@@ -282,7 +282,7 @@ export default function DineInV2() {
             // GET /api/business/products finds the business by who is asking
             // (the owner or their staff): an admin looking in is refused it.
             refusedWhy={isAdminView ? (
-              <><strong style={{ color: 'var(--text)' }}>The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
+              <><strong className="i-strong">The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
             ) : null}
             currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} />
         </div>

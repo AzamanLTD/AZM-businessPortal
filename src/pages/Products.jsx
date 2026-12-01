@@ -20,9 +20,9 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from 'lucide-react';
+import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from 'lucide-react';
 
-import { Button, Empty, Input, PageHead, Select, Skel, StatCard, Tabs } from '@/components/instrument';
+import { Button, Card, Empty, Input, PageHead, Select, Skel, StatCard, Tabs } from '@/components/instrument';
 import { products as productsApi, locations as locationsApi, request } from '@/lib/api';
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
@@ -185,7 +185,7 @@ export default function Products() {
     return (
       <div data-testid="products-page">
         <PageHead title={TITLE} lede={LEDE} />
-        <QueryFailed error={{ statusCode: 403 }} what="the products" right={MENU_READ} testId="products-refused" />
+        <Card><QueryFailed error={{ statusCode: 403 }} what="the products" right={MENU_READ} testId="products-refused" /></Card>
       </div>
     );
   }
@@ -208,9 +208,9 @@ export default function Products() {
         lede={LEDE}
         actions={can.work && (
           <>
-            <Button icon={FolderPlus} onClick={() => openSection()} disabled={!sectionsReady}>Add section</Button>
+            <Button icon={FolderPlus} onClick={() => openSection()} disabled={!sectionsReady}>Add a section</Button>
             <Button icon={Percent} onClick={() => setBulkOpen(true)} disabled={!catalog.data || !sectionsReady || allSections.length === 0}>Change prices</Button>
-            <Button variant="primary" icon={Plus} onClick={() => openEditor()} data-testid="add-product">Add product</Button>
+            <Button variant="primary" icon={Plus} onClick={() => openEditor()} data-testid="add-product">Add a product</Button>
           </>
         )}
       />
@@ -232,7 +232,7 @@ export default function Products() {
         />
       </div>
 
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 18 }}>
+      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 24 }}>
         <aside style={{ flex: '1 1 240px', minWidth: 0 }}>
           <ProductSectionsPanel
             state={sectionsLoading ? 'loading' : sectionsQuery.isError ? 'failed' : 'ready'}
@@ -248,8 +248,8 @@ export default function Products() {
           />
         </aside>
 
-        <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 12 }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <div className="i-toolbar" style={{ alignItems: 'center' }}>
             <Tabs
               label="Show" value={status} onValueChange={setStatus}
               options={[
@@ -277,23 +277,30 @@ export default function Products() {
 
           {loading ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(290px, 100%), 1fr))', gap: 12 }}>
-              {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={150} />)}
+              {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={190} style={{ borderRadius: 'var(--r5)' }} />)}
             </div>
           ) : catalog.isError ? (
-            <QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="products-failed" />
+            <Card><QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="products-failed" /></Card>
           ) : products.length === 0 ? (
-            <Empty
-              icon={Package} title={branch ? 'No products for this branch' : 'No products yet'}
-              body={branch ? 'Items for every branch and for this one show here.' : 'Add what you sell, with its price in USDC.'}
-              action={can.work && <Button variant="primary" icon={Plus} onClick={() => openEditor()}>Add product</Button>}
-            />
+            <Card>
+              <Empty
+                icon={Package} title={branch ? 'No products for this branch' : 'No products yet'}
+                body={branch ? 'Items for every branch and for this one show here.' : 'Add what you sell, with its price in USDC.'}
+                action={can.work && <Button variant="primary" icon={Plus} onClick={() => openEditor()}>Add a product</Button>}
+              />
+            </Card>
           ) : visible.length === 0 ? (
-            <Empty icon={Search} title="Nothing matches" body="Try another section, status or word." action={<Button onClick={clearFilters}>Show everything</Button>} />
+            <Card>
+              <Empty icon={Search} title="Nothing matches" body="Try another section, status or word." action={<Button onClick={clearFilters}>Show everything</Button>} />
+            </Card>
           ) : (
             <>
               {!complete && (
-                <div role="status" style={{ fontSize: 12.5, color: 'var(--hold)' }}>
-                  Showing the first {fmtCount(products.length)} products. The server holds more than this page loads at once.
+                <div role="status" className="i-banner i-banner--hold">
+                  <AlertTriangle size={16} strokeWidth={1.75} />
+                  <div className="i-banner__body">
+                    Showing the first {fmtCount(products.length)} products. The server holds more than this page loads at once.
+                  </div>
                 </div>
               )}
               <div data-testid="products-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(290px, 100%), 1fr))', gap: 12 }}>

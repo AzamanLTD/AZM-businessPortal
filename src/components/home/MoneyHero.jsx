@@ -114,7 +114,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
           <>
             <div style={{ fontSize: 14, fontWeight: 500, color: dim }}>Earned in USDC in the last 30 days</div>
             {loading ? (
-              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 10, background: 'var(--ink-wash)' }} />
+              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 'var(--r2)', background: 'var(--ink-wash)' }} />
             ) : failed ? (
               <div data-testid="money-hero-failed" style={{ marginTop: 10, fontSize: 14, lineHeight: 1.45, maxWidth: 420 }}>
                 The money figures could not be loaded just now. Your money is not affected. Open Money to try again.
@@ -129,7 +129,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
                   <div data-testid="money-hero-change"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 14,
                       color: change.direction === 'down' ? 'var(--ink-down)' : change.direction === 'up' ? 'var(--ink-up)' : dim }}>
-                    {change.direction !== 'flat' && <ChangeIcon size={14} strokeWidth={2} />}
+                    {change.direction !== 'flat' && <ChangeIcon size={16} strokeWidth={1.75} aria-hidden />}
                     {change.label}
                   </div>
                 )}
@@ -143,7 +143,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
         {view === 'staff' && !nothingOpen && (
           <>
             <div style={{ fontSize: 14, color: dim }}>{businessName || 'Your workplace'}</div>
-            <div data-testid="money-hero-staff" style={{ fontSize: 20, fontWeight: 650, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
+            <div data-testid="money-hero-staff" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
               Here is your work for today.
             </div>
             <div style={{ fontSize: 14, color: dim, marginTop: 8, maxWidth: 440 }}>
@@ -156,7 +156,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
         {view === 'staff' && nothingOpen && (
           <>
             <div style={{ fontSize: 14, color: dim }}>{businessName || 'Your workplace'}</div>
-            <div data-testid="money-hero-nothing-open" style={{ fontSize: 20, fontWeight: 650, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
+            <div data-testid="money-hero-nothing-open" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
               Nothing has been opened to you here yet.
             </div>
             <div style={{ fontSize: 14, color: dim, marginTop: 8, maxWidth: 440 }}>

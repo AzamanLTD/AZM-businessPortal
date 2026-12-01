@@ -281,8 +281,11 @@ body {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r5);
-  position: relative;
+  /* In a grid a card never grows to its widest table: the table scrolls. */
+  min-width: 0;
 }
+/* Zero specificity, so a page's own position (sticky, say) wins. */
+:where(.i-card) { position: relative; }
 .i-card--flush { box-shadow: none; }
 .i-card--raised { border-color: var(--line-firm); }
 .i-card__head {

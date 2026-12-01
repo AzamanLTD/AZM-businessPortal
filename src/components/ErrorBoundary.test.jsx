@@ -23,7 +23,7 @@ describe('ErrorBoundary recovery', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
-    fireEvent.click(screen.getByRole('button', { name: 'Sign In Again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
 
     expect(localStorage.getItem('biz_user')).toBeNull();
     expect(localStorage.getItem('admin_selected_biz')).toBeNull();

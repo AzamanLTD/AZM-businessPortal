@@ -104,7 +104,7 @@ describe('OrderDetail — delivered/notes contract (backend: PATCH /orders/:id/d
     // Editing is offered, and the save action names the real transition.
     fireEvent.click(screen.getByText('Edit'));
     expect(screen.getByPlaceholderText('Enter courier, tracking link, dispatch timestamps, etc.').disabled).toBe(false);
-    expect(screen.getByText('Save & Mark Delivered')).toBeTruthy();
+    expect(screen.getByText('Save and mark delivered')).toBeTruthy();
     expect(screen.queryByText('Save')).toBeNull(); // no disguised save-only path
   });
 
@@ -120,7 +120,7 @@ describe('OrderDetail — delivered/notes contract (backend: PATCH /orders/:id/d
     fireEvent.click(screen.getByText('Edit'));
     fireEvent.change(screen.getByPlaceholderText('Enter courier, tracking link, dispatch timestamps, etc.'), { target: { value: 'courier 1' } });
 
-    const saveBtn = screen.getByText('Save & Mark Delivered').closest('button');
+    const saveBtn = screen.getByText('Save and mark delivered').closest('button');
     fireEvent.click(saveBtn);
     // While the request is in flight the button is disabled — that disabled
     // DOM affordance is what blocks a second click in the browser. (jsdom
@@ -140,7 +140,7 @@ describe('OrderDetail — delivered/notes contract (backend: PATCH /orders/:id/d
     await waitFor(() => expect(screen.getByText('Product X')).toBeTruthy());
 
     expect(screen.queryByText('Edit')).toBeNull();
-    expect(screen.queryByText('Save & Mark Delivered')).toBeNull();
+    expect(screen.queryByText('Save and mark delivered')).toBeNull();
     expect(screen.getByPlaceholderText('Enter courier, tracking link, dispatch timestamps, etc.').disabled).toBe(true);
     expect(screen.getByText(/recorded when the order is marked delivered/i)).toBeTruthy();
   });

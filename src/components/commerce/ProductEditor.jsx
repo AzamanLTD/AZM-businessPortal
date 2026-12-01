@@ -14,6 +14,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { AlertCircle, Check } from 'lucide-react';
 
 import { Button, Dialog, Input, Select, Switch, Textarea } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';
@@ -29,11 +30,13 @@ import ProductIngredients, { useProductStock } from './ProductIngredients';
 import { ModifierGroupRows, VariantRows } from './ProductOptionRows';
 
 const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))`, gap: 12 });
+// A chosen chip: the business's soft colour behind it and its ink on the words and the edge.
+const CHOSEN = { '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-fg': 'var(--accent-ink)', '--btn-line': 'var(--accent-ink)' };
 
 function CediNote({ product }) {
   if (!product || product.priceGhs === undefined) return null;
   return (
-    <div data-testid="editor-cedi-price" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+    <div data-testid="editor-cedi-price" className="i-small">
       {product.priceGhs === null
         ? 'This item has no confirmed cedi price. Cedi prices are not set on this page.'
         : <>Cedi price <span className="i-num" style={{ color: 'var(--text)' }}>{fmtCedi(product.priceGhs)}</span>, set separately and not changed here.</>}
@@ -123,8 +126,8 @@ export default function ProductEditor({
 
   return (
     <Dialog open onClose={save.isPending ? undefined : onClose} title={target ? `Edit ${target.name || 'product'}` : 'Add a product'} width={660}>
-      <div data-testid="product-editor" style={{ display: 'grid', gap: 14 }}>
-        <div style={{ display: 'grid', gap: 14, maxHeight: 'min(68vh, 760px)', overflowY: 'auto', paddingRight: 4 }}>
+      <div data-testid="product-editor" style={{ display: 'grid', gap: 16 }}>
+        <div style={{ display: 'grid', gap: 16, maxHeight: 'min(68vh, 760px)', overflowY: 'auto', paddingRight: 4 }}>
           <div style={grid(220)}>
             <Input label="Name" placeholder="Jollof rice with chicken" value={form.name} onChange={set('name')} maxLength={200} autoFocus />
             <Input label="Price (USDC)" type="number" step="0.01" min="0" placeholder="0.00" value={form.priceUsdc} onChange={set('priceUsdc')} />
@@ -145,22 +148,15 @@ export default function ProductEditor({
             <Input label="Preparation time (minutes)" type="number" min="0" step="1" value={form.preparationMins} onChange={set('preparationMins')} />
             <Input label="Calories" type="number" min="0" step="1" value={form.calorieCount} onChange={set('calorieCount')} />
           </div>
-          <div style={{ display: 'grid', gap: 6 }}>
+          <div className="i-field">
             <span className="i-label">Tags</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {chips.map((tag) => {
                 const on = form.tags.includes(tag);
                 return (
-                  <button
-                    key={tag} type="button" aria-pressed={on} onClick={() => toggleTag(tag)}
-                    style={{
-                      padding: '5px 12px', borderRadius: 999, cursor: 'pointer', font: '600 12px/1.3 var(--font)',
-                      background: on ? 'var(--accent)' : 'var(--surface-sunk)', color: on ? 'var(--accent-text)' : 'var(--text-2)',
-                      border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line)'}`,
-                    }}
-                  >
+                  <Button key={tag} type="button" size="sm" aria-pressed={on} icon={on ? Check : undefined} onClick={() => toggleTag(tag)} style={on ? CHOSEN : undefined}>
                     {tagLabel(tag)}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -177,20 +173,21 @@ export default function ProductEditor({
           <ProductImages urls={form.imageUrls} onChange={(imageUrls) => setForm((f) => ({ ...f, imageUrls }))} />
           {target && (
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
-              <span>
-                <span className="i-label" style={{ display: 'block' }}>On the menu</span>
-                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Off takes the item off the menu and keeps it in your records.</span>
+              <span style={{ display: 'grid', gap: 2 }}>
+                <span className="i-label">On the menu</span>
+                <span className="i-small">Off takes the item off the menu and keeps it in your records.</span>
               </span>
               <Switch checked={form.isActive} onChange={(isActive) => setForm((f) => ({ ...f, isActive }))} />
             </label>
           )}
         </div>
         {problem && (
-          <div role="alert" data-testid="product-editor-error" style={{ padding: '10px 12px', borderRadius: 'var(--r3)', background: 'var(--stop-bg)', border: '1px solid var(--stop-edge)', color: 'var(--stop)', fontSize: 12.5 }}>
-            {problem}
+          <div role="alert" data-testid="product-editor-error" className="i-banner i-banner--stop">
+            <AlertCircle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">{problem}</div>
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
           <Button variant="ghost" onClick={onClose} disabled={save.isPending}>Cancel</Button>
           <Button variant="primary" onClick={submit} busy={save.isPending}>{target ? 'Save product' : 'Add product'}</Button>
         </div>

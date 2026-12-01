@@ -18,7 +18,7 @@ import { AlertCircle, Bus, CalendarDays, CheckCircle2, Clock, Truck, Users, XCir
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, Dialog, Empty, PageHead, Select, Skel, StatCard, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
+import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleName, when } from '@/lib/transitView';
 
 const STATUS = {
@@ -35,6 +35,9 @@ const DAYS_AHEAD = 7;
 const dayOf = (a) => String(a.assignmentDate || '').slice(0, 10);
 const dayLabel = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 const driverName = (a) => a.employee?.user?.username || 'Driver';
+// A line of quiet facts with a small icon in front; the words wrap beside the icon.
+const FACT = { display: 'flex', alignItems: 'flex-start', gap: 6 };
+const ICON = { flex: 'none', color: 'var(--text-3)', marginTop: 1 };
 
 export default function TransitDrivers() {
   const qc = useQueryClient();
@@ -115,57 +118,63 @@ export default function TransitDrivers() {
   const done = today.filter((a) => a.status === 'COMPLETED').length;
 
   const board = () => {
-    if (!ready) return <Skel style={{ height: 200 }} />;
+    if (!ready) return <Skel style={{ height: 220 }} />;
     if (!mayView) return <NoRight what="the drivers" right="transit.drivers.manage" />;
-    if (rosterQ.isError) return <LoadFailed query={rosterQ} subject="the roster" />;
-    if (rosterQ.isLoading) return <Skel style={{ height: 200 }} />;
+    if (rosterQ.isError) return <Card><LoadFailed query={rosterQ} subject="the roster" /></Card>;
+    if (rosterQ.isLoading) return <Skel style={{ height: 220 }} />;
     if (byDriver.size === 0) {
-      return <Empty icon={Users} title="Nobody is rostered today" body="No driver is assigned to a trip for today." />;
+      return <Card><Empty icon={Users} title="Nobody is rostered today" body="No driver is assigned to a trip for today." /></Card>;
     }
     return (
-      <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'grid', gap: 16 }}>
         {[...byDriver.entries()].map(([id, driver]) => (
           <Card key={id}>
-            <CardBody>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+            <CardBody style={{ display: 'grid', gap: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                  <span style={{ width: 38, height: 38, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', flex: 'none' }}>
-                    <Bus size={18} />
+                  <span aria-hidden style={{ width: 40, height: 40, borderRadius: 'var(--r4)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', flex: 'none' }}>
+                    <Bus size={18} strokeWidth={1.75} />
                   </span>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{driver.name}</div>
-                    {driver.title && <div style={{ font: '400 var(--t-xs)/1.3 var(--font)', color: 'var(--text-3)' }}>{driver.title}</div>}
+                    <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{driver.name}</div>
+                    {driver.title && <div className="i-small">{driver.title}</div>}
                   </div>
                 </div>
-                <span style={{ font: '500 var(--t-sm)/1 var(--font)', color: 'var(--text-3)' }}>{driver.items.length} assignment{driver.items.length === 1 ? '' : 's'}</span>
+                <span className="i-small" style={{ flex: 'none' }}>{driver.items.length} assignment{driver.items.length === 1 ? '' : 's'}</span>
               </div>
-              <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
+              <div style={{ display: 'flex', gap: 12, overflowX: 'auto' }}>
                 {driver.items.map((a) => {
                   const st = statusOf(a.status);
                   return (
-                    <div key={a.id} style={{ minWidth: 220, padding: 12, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                        <span style={{ font: '620 var(--t-sm)/1.3 var(--font)', color: 'var(--text)' }}>{a.trip?.routeName || 'No trip yet'}</span>
+                    <div key={a.id} className="i-well" style={{ flex: '0 0 auto', width: 260, maxWidth: '100%', padding: 14, display: 'grid', gap: 8, alignContent: 'start' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                        <span className="i-strong" style={{ fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{a.trip?.routeName || 'No trip yet'}</span>
                         <Tag tone={st.tone}>{st.label}</Tag>
                       </div>
-                      {a.trip && <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>{a.trip.origin} to {a.trip.destination}</div>}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-2)' }}>
-                        <Clock size={12} /> {a.trip ? clock(a.trip.departureAt) : 'No departure'}
-                        <span style={{ color: 'var(--text-3)' }}>{humanize(a.role)}{a.shiftLabel ? `, ${a.shiftLabel}` : ''}</span>
+                      {a.trip && <div className="i-small">{a.trip.origin} to {a.trip.destination}</div>}
+                      <div className="i-small" style={{ ...FACT, color: 'var(--text-2)' }}>
+                        <Clock size={16} strokeWidth={1.75} aria-hidden style={ICON} />
+                        <span>
+                          <span className="i-num">{a.trip ? clock(a.trip.departureAt) : 'No departure'}</span>
+                          <span style={{ color: 'var(--text-3)' }}> · {humanize(a.role)}{a.shiftLabel ? `, ${a.shiftLabel}` : ''}</span>
+                        </span>
                       </div>
                       {a.vehicle && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-2)' }}>
-                          <Truck size={12} /> {vehicleName(a.vehicle)} ({a.vehicle.licensePlate || 'no plate'})
+                        <div className="i-small" style={{ ...FACT, color: 'var(--text-2)' }}>
+                          <Truck size={16} strokeWidth={1.75} aria-hidden style={ICON} />
+                          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {vehicleName(a.vehicle)} {a.vehicle.licensePlate ? <Code>{a.vehicle.licensePlate}</Code> : '(no plate)'}
+                          </span>
                         </div>
                       )}
                       {NEXT[a.status] ? (
-                        <Button size="xs" variant="outline" busy={advancing === a.id} onClick={() => advance(a)}>
+                        <Button size="sm" busy={advancing === a.id} onClick={() => advance(a)} style={{ marginTop: 4 }}>
                           Move to {statusOf(NEXT[a.status]).label.toLowerCase()}
                         </Button>
                       ) : a.status === 'COMPLETED' ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '500 var(--t-xs)/1 var(--font)', color: 'var(--go)' }}><CheckCircle2 size={12} /> Completed</span>
+                        <span className="i-small" style={{ ...FACT, color: 'var(--go)' }}><CheckCircle2 size={16} strokeWidth={1.75} aria-hidden /> Completed</span>
                       ) : a.status === 'CANCELLED' ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '500 var(--t-xs)/1 var(--font)', color: 'var(--stop)' }}><XCircle size={12} /> Cancelled</span>
+                        <span className="i-small" style={{ ...FACT, color: 'var(--stop)' }}><XCircle size={16} strokeWidth={1.75} aria-hidden /> Cancelled</span>
                       ) : null}
                     </div>
                   );
@@ -181,7 +190,7 @@ export default function TransitDrivers() {
   const ahead = () => {
     if (!ready || !mayView || rosterQ.isError || rosterQ.isLoading) return null;
     return (
-      <section className="i-section" style={{ marginTop: 22 }}>
+      <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">The next {DAYS_AHEAD} days</h2>
@@ -189,23 +198,25 @@ export default function TransitDrivers() {
           </div>
         </div>
         {days.length === 0 ? (
-          <Empty icon={CalendarDays} title="Nothing is rostered for the days ahead" body={`No driver is assigned to a trip in the next ${DAYS_AHEAD} days.`} />
+          <Card><Empty icon={CalendarDays} title="Nothing is rostered for the days ahead" body={`No driver is assigned to a trip in the next ${DAYS_AHEAD} days.`} /></Card>
         ) : (
-          <Card flush>
-            <table className="i-table">
-              <thead><tr><th>Day</th><th>Driver</th><th>Trip</th><th>Vehicle</th><th>Status</th></tr></thead>
-              <tbody>
-                {days.flatMap((day) => coming.filter((a) => dayOf(a) === day).map((a, i) => (
-                  <tr key={a.id}>
-                    <td>{i === 0 ? dayLabel(day) : ''}</td>
-                    <td>{driverName(a)}<span style={{ color: 'var(--text-3)' }}> ({humanize(a.role)})</span></td>
-                    <td>{a.trip ? `${a.trip.routeName}, ${clock(a.trip.departureAt)}` : 'No trip yet'}</td>
-                    <td>{a.vehicle ? (a.vehicle.licensePlate || vehicleName(a.vehicle)) : '—'}</td>
-                    <td><Tag tone={statusOf(a.status).tone}>{statusOf(a.status).label}</Tag></td>
-                  </tr>
-                )))}
-              </tbody>
-            </table>
+          <Card>
+            <div className="i-table-wrap">
+              <table className="i-table" style={{ minWidth: 720 }}>
+                <thead><tr><th>Day</th><th>Driver</th><th>Trip</th><th>Vehicle</th><th>Status</th></tr></thead>
+                <tbody>
+                  {days.flatMap((day) => coming.filter((a) => dayOf(a) === day).map((a, i) => (
+                    <tr key={a.id}>
+                      <td style={{ color: 'var(--text)' }}>{i === 0 ? dayLabel(day) : ''}</td>
+                      <td><span style={{ color: 'var(--text)' }}>{driverName(a)}</span><span className="i-small"> ({humanize(a.role)})</span></td>
+                      <td>{a.trip ? `${a.trip.routeName}, ${clock(a.trip.departureAt)}` : 'No trip yet'}</td>
+                      <td>{a.vehicle ? (a.vehicle.licensePlate ? <Code>{a.vehicle.licensePlate}</Code> : vehicleName(a.vehicle)) : '—'}</td>
+                      <td><Tag tone={statusOf(a.status).tone}>{statusOf(a.status).label}</Tag></td>
+                    </tr>
+                  )))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         )}
       </section>
@@ -234,7 +245,7 @@ export default function TransitDrivers() {
         </div>
       )}
 
-      <section className="i-section" style={{ marginTop: 22 }}>
+      <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Today</h2>
@@ -248,11 +259,10 @@ export default function TransitDrivers() {
 
       <Dialog open={reassignOpen} onClose={() => setReassignOpen(false)} title="Emergency reassign" width={480}>
         <div style={{ display: 'grid', gap: 14 }}>
-          <div style={{ display: 'flex', gap: 10, padding: 12, borderRadius: 'var(--r3)', background: 'var(--stop-bg)', border: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '500 var(--t-sm)/1.45 var(--font)' }}>
-            <AlertCircle size={16} style={{ flex: 'none', marginTop: 1 }} />
-            <span>This cancels the trip you choose and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.</span>
-          </div>
-          {problem && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</div>}
+          <Notice tone="stop" icon={AlertCircle}>
+            This cancels the trip you choose and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.
+          </Notice>
+          {problem && <FormProblem>{problem}</FormProblem>}
           <Select
             label="Trip to move"
             value={form.sourceTripId}
@@ -261,11 +271,11 @@ export default function TransitDrivers() {
             options={[{ value: '', label: 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: `${t.routeName}, ${when(t.departureAt)}` }))]}
           />
           {openTrips.length === 0 && ready && !rosterQ.isLoading && (
-            <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>Only trips with a driver assigned in the next {DAYS_AHEAD} days are listed here.</div>
+            <p className="i-small" style={{ margin: 0 }}>Only trips with a driver assigned in the next {DAYS_AHEAD} days are listed here.</p>
           )}
           {!mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
             : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
-              : fleetQ.isLoading ? <Skel style={{ height: 36 }} />
+              : fleetQ.isLoading ? <Skel style={{ height: 40 }} />
                 : (
                   <Select
                     label="Replacement vehicle"
@@ -274,7 +284,7 @@ export default function TransitDrivers() {
                     options={[{ value: '', label: 'Select a vehicle...' }, ...vehicles.map((v) => ({ value: v.id, label: `${vehicleName(v)} (${v.licensePlate || 'no plate'}, ${v.capacity} seats)` }))]}
                   />
                 )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
             <Button variant="danger" busy={reassign.isPending} disabled={!form.sourceTripId || !form.targetVehicleId} onClick={submitReassign}>Move the trip now</Button>
           </div>

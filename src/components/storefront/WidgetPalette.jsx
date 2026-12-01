@@ -1,8 +1,13 @@
 // src/components/storefront/WidgetPalette.jsx
-import { Card } from '@/components/instrument';
-import { Tag } from '@/components/instrument';
+import { Tag, Failed } from '@/components/instrument';
 import { Lock, Plus, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+// 'COMMERCE' → 'Commerce', 'BRONZE' → 'Bronze': server words shown as words.
+const sentence = (value) => {
+  const text = String(value || '').replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 // Business-type-specific widget subtitles — tells the user how this widget
 // applies to THEIR business, so it doesn't feel like generic filler.
@@ -97,19 +102,33 @@ const WIDGET_ORDER_BY_TYPE = {
   GENERAL: ['hero_header', 'quick_info_bar', 'product_grid', 'action_buttons', 'showcase_gallery', 'review_carousel', 'contact_card', 'location_map', 'promo_banner', 'video_player', 'social_feed', 'live_stats', 'animated_counter', 'custom_html', 'gradient_hero'],
 };
 
-export default function WidgetPalette({ widgets, eligibility, onAdd, isLocked, businessType = 'GENERAL' }) {
+export default function WidgetPalette({ widgets, eligibility, onAdd, isLocked, businessType = 'GENERAL', failed = null, onRetry }) {
   const categories = ['HEADER', 'CONTENT', 'COMMERCE', 'SOCIAL', 'MEDIA'];
   const subtitles = WIDGET_SUBTITLES[businessType] || WIDGET_SUBTITLES.GENERAL;
   const orderPref = WIDGET_ORDER_BY_TYPE[businessType] || WIDGET_ORDER_BY_TYPE.GENERAL;
 
+  const heading = (
+    <div className="flex items-center gap-2">
+      <Layers size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+      <h2 className="i-h3">Widgets</h2>
+    </div>
+  );
+
+  // The widget list did not load: said as a failure, never as "no widgets".
+  if (failed) {
+    return (
+      <div className="p-4 grid gap-3">
+        {heading}
+        <Failed inline title="The widgets could not be loaded just now." onRetry={onRetry} testId="widgets-failed" />
+      </div>
+    );
+  }
+
   if (!widgets?.length) {
     return (
-      <div className="p-4">
-        <div className="flex items-center gap-2 mb-4">
-          <Layers className="w-4 h-4" style={{ color: 'var(--f-text-3)' }} />
-          <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: 'var(--f-text)' }}>Widgets</h2>
-        </div>
-        <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>No widgets available</p>
+      <div className="p-4 grid gap-3">
+        {heading}
+        <p className="i-small" style={{ margin: 0 }}>No widgets available</p>
       </div>
     );
   }
@@ -122,60 +141,50 @@ export default function WidgetPalette({ widgets, eligibility, onAdd, isLocked, b
   });
 
   return (
-    <div className="p-4 space-y-4">
-      <div className="flex items-center gap-2 mb-2">
-        <Layers className="w-4 h-4" style={{ color: 'var(--f-text-3)' }} />
-        <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: 'var(--f-text)' }}>Widgets</h2>
-      </div>
+    <div className="p-4 space-y-5">
+      {heading}
 
       {categories.map(cat => {
         const catWidgets = sortedWidgets.filter(w => w.category === cat);
         if (!catWidgets.length) return null;
         return (
           <div key={cat}>
-            <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--f-text-3)' }}>
-              {cat}
-            </p>
-            <div className="space-y-1.5">
+            <p className="i-caption mb-2">{sentence(cat)}</p>
+            <div className="space-y-2">
               {catWidgets.map(widget => {
                 const locked = isLocked ? isLocked(widget.widgetType) : false;
                 const subtitle = subtitles[widget.widgetType];
                 return (
                   <button
                     key={widget.id || widget.widgetType}
+                    type="button"
                     disabled={locked}
                     onClick={() => onAdd(widget.widgetType, widget.defaultProps || {})}
                     className={cn(
-                      'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-left',
-                      'border',
-                      locked && 'opacity-50 cursor-not-allowed'
+                      'w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors',
+                      'border border-[color:var(--line)] bg-[var(--surface)] rounded-[var(--r4)]',
+                      locked ? 'opacity-50 cursor-not-allowed' : 'hover:border-[color:var(--line-firm)]'
                     )}
-                    style={{
-                      background: 'var(--f-surface)',
-                      borderColor: 'var(--f-line)',
-                    }}
                   >
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-                      style={{ background: 'var(--f-surface-sunken)' }}>
+                    <div className="w-8 h-8 flex items-center justify-center flex-shrink-0"
+                      style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)', borderRadius: 'var(--r2)' }}>
                       {locked
-                        ? <Lock className="w-4 h-4" style={{ color: 'var(--f-text-3)' }} />
-                        : <Plus className="w-4 h-4" style={{ color: 'var(--f-tint-color)' }} />
+                        ? <Lock size={16} strokeWidth={1.75} />
+                        : <Plus size={16} strokeWidth={1.75} />
                       }
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate" style={{ color: 'var(--f-text)' }}>
+                      <p className="truncate" style={{ margin: 0, font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>
                         {widget.displayName || widget.widgetType}
                       </p>
                       {subtitle && (
-                        <p className="text-[11px] truncate" style={{ color: 'var(--f-text-3)' }}>
+                        <p className="i-small truncate" style={{ margin: 0 }}>
                           {subtitle}
                         </p>
                       )}
                     </div>
                     {widget.minAzmStake > 0 && (
-                      <Tag variant={locked ? 'danger' : 'primary'}>
-                        {(widget.tier || '').replace('NITRO_', '') || 'PRO'}
-                      </Tag>
+                      <Tag>{sentence((widget.tier || '').replace('NITRO_', '')) || 'Pro'}</Tag>
                     )}
                   </button>
                 );

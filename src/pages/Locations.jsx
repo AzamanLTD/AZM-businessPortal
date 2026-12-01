@@ -33,6 +33,9 @@ const LIST_RIGHTS = ['locations.manage', 'restaurant.tables.manage', 'reservatio
 const TABLE_READ = ['restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage'];
 const TABLE_WRITE = ['restaurant.tables.manage', 'locations.manage'];
 
+// The branches, two to a row on a wide screen; one alone keeps its width.
+const GRID = { display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', alignItems: 'start' };
+
 const serialize = (hours) => Object.fromEntries(DAYS.map((d) => [d, hours[d].closed ? 'closed' : `${hours[d].open}-${hours[d].close}`]));
 const parseHours = (raw) => {
   if (!raw) return BLANK_HOURS;
@@ -69,37 +72,37 @@ function Holidays({ loc }) {
   const list = q.data?.exceptions || [];
   return (
     <div style={{ display: 'grid', gap: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, fontWeight: 650, color: 'var(--text-3)' }}>Holiday and special hours</span>
-        <Button size="xs" variant="ghost" onClick={() => setAdding((a) => !a)}>{adding ? 'Cancel' : 'Add'}</Button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span className="i-caption">Holiday and special hours</span>
+        <Button size="sm" variant="ghost" icon={adding ? undefined : Plus} onClick={() => setAdding((a) => !a)}>{adding ? 'Cancel' : 'Add holiday hours'}</Button>
       </div>
-      {q.isLoading ? <Skel h={34} />
+      {q.isLoading ? <Skel h={40} />
         : q.isError ? <Problem error={q.error} what="the holiday hours" right="locations.manage" onRetry={() => q.refetch()} />
-          : list.length === 0 ? <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>No holiday hours are set.</span>
+          : list.length === 0 ? <span className="i-small">No holiday hours are set.</span>
             : list.map((e) => (
-              <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', fontSize: 12.5 }}>
-                <CalendarDays size={13} color="var(--accent-ink)" />
-                <span style={{ fontWeight: 600 }}>{formatDateOnly(e.date)}</span>
-                {e.isClosed ? <Tag>Closed</Tag> : <span style={{ color: 'var(--text-3)' }}>{e.openTime} to {e.closeTime}</span>}
-                {e.note && <span style={{ color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.note}</span>}
-                <Button size="xs" variant="ghost" iconOnly icon={X} aria-label="Remove these holiday hours" style={{ marginLeft: 'auto' }} onClick={() => del.mutate(e.id)} />
+              <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '4px 4px 4px 12px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', font: '400 14px/1.4 var(--font)', color: 'var(--text-2)', minWidth: 0 }}>
+                <CalendarDays size={16} strokeWidth={1.75} color="var(--text-3)" style={{ flex: 'none' }} />
+                <span className="i-num" style={{ fontWeight: 500, color: 'var(--text)', whiteSpace: 'nowrap' }}>{formatDateOnly(e.date)}</span>
+                {e.isClosed ? <Tag>Closed</Tag> : <span className="i-num" style={{ color: 'var(--text-3)', whiteSpace: 'nowrap' }}>{e.openTime} to {e.closeTime}</span>}
+                {e.note && <span style={{ color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{e.note}</span>}
+                <Button size="sm" variant="ghost" iconOnly icon={X} aria-label="Remove these holiday hours" style={{ marginLeft: 'auto', flex: 'none' }} onClick={() => del.mutate(e.id)} />
               </div>
             ))}
       {adding && (
-        <div style={{ display: 'grid', gap: 8, padding: 10, borderRadius: 'var(--r3)', border: '1px solid var(--line)' }}>
+        <div style={{ display: 'grid', gap: 10, padding: 14, borderRadius: 'var(--r4)', border: '1px solid var(--line)' }}>
           <Input type="date" aria-label="Date" value={exc.date} onChange={(e) => setExc((x) => ({ ...x, date: e.target.value }))} />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
             <input type="checkbox" checked={exc.isClosed} onChange={(e) => setExc((x) => ({ ...x, isClosed: e.target.checked }))} /> Closed all day
           </label>
           {!exc.isClosed && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <Input type="time" aria-label="Opens" value={exc.openTime} onChange={(e) => setExc((x) => ({ ...x, openTime: e.target.value }))} />
-              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>to</span>
+              <span className="i-small">to</span>
               <Input type="time" aria-label="Closes" value={exc.closeTime} onChange={(e) => setExc((x) => ({ ...x, closeTime: e.target.value }))} />
             </div>
           )}
           <Input placeholder="Note, such as Christmas Eve half day" value={exc.note} onChange={(e) => setExc((x) => ({ ...x, note: e.target.value }))} maxLength={255} />
-          <Button size="sm" variant="primary" icon={Plus} busy={add.isPending} onClick={() => (exc.date ? add.mutate() : toast.stop('Choose the date.'))}>Save holiday hours</Button>
+          <div><Button size="sm" icon={Plus} busy={add.isPending} onClick={() => (exc.date ? add.mutate() : toast.stop('Choose the date.'))}>Save holiday hours</Button></div>
         </div>
       )}
     </div>
@@ -129,56 +132,58 @@ function LocationCard({ loc, canManage, canTables, canTablesRead, onEdit, onDeac
   });
 
   return (
-    <Card style={loc.isActive ? undefined : { opacity: 0.7 }}>
+    <Card style={loc.isActive ? undefined : { opacity: 0.75 }}>
       <CardBody>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 10, minWidth: 0 }}>
-              <span style={{ width: 38, height: 38, flex: 'none', borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}><MapPin size={18} /></span>
-              <div style={{ minWidth: 0 }}>
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 12, minWidth: 0 }}>
+              <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><MapPin size={18} strokeWidth={1.75} /></span>
+              <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 650, fontSize: 14, overflowWrap: 'anywhere' }}>{loc.label}</span>
-                  {loc.isPrimary && <Tag tone="go">Primary</Tag>}
+                  <span className="i-h3" style={{ overflowWrap: 'anywhere' }}>{loc.label}</span>
+                  {loc.isPrimary && <Tag>Primary</Tag>}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{loc.address}</div>
-                {(loc.city || loc.region) && <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{[loc.city, loc.region].filter(Boolean).join(', ')}</div>}
+                <div className="i-small">{loc.address}</div>
+                {(loc.city || loc.region) && <div className="i-small">{[loc.city, loc.region].filter(Boolean).join(', ')}</div>}
               </div>
             </div>
             <Tag tone={loc.isActive ? 'go' : 'neutral'}>{loc.isActive ? 'Active' : 'Deactivated'}</Tag>
           </div>
-          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5, color: 'var(--text-3)' }}>
-            <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><Clock size={13} /> {summary(loc.operatingHours)}</span>
-            <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><ImagePlus size={13} /> {gallery} photo{gallery === 1 ? '' : 's'}</span>
-            <span>{(loc.tables || []).length} table{(loc.tables || []).length === 1 ? '' : 's'}</span>
+          <div className="i-small" style={{ display: 'flex', gap: '6px 16px', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Clock size={16} strokeWidth={1.75} /> {summary(loc.operatingHours)}</span>
+            <span className="i-num" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ImagePlus size={16} strokeWidth={1.75} /> {gallery} photo{gallery === 1 ? '' : 's'}</span>
+            <span className="i-num">{(loc.tables || []).length} table{(loc.tables || []).length === 1 ? '' : 's'}</span>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {canManage && <Button size="sm" icon={Pencil} onClick={onEdit}>Edit</Button>}
-            {(canTablesRead || canManage) && <Button size="sm" variant="outline" icon={open ? ChevronUp : ChevronDown} onClick={() => setOpen((o) => !o)}>Tables and holidays</Button>}
-            {canManage && loc.isActive && <Button size="sm" variant="ghost" icon={Trash2} onClick={onDeactivate}>Deactivate</Button>}
+            {(canTablesRead || canManage) && <Button size="sm" icon={open ? ChevronUp : ChevronDown} onClick={() => setOpen((o) => !o)}>Tables and holidays</Button>}
+            {canManage && loc.isActive && <Button size="sm" variant="danger" icon={Trash2} onClick={onDeactivate}>Deactivate</Button>}
           </div>
           {open && (
-            <div style={{ display: 'grid', gap: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+            <div style={{ display: 'grid', gap: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
               {canManage && <Holidays loc={loc} />}
               <div style={{ display: 'grid', gap: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 650, color: 'var(--text-3)' }}>Tables</span>
+                <span className="i-caption">Tables</span>
                 {!canTablesRead ? <NoRight what="the tables" right={TABLE_READ} />
                   : tablesQ.isError ? <Problem error={tablesQ.error} what="the tables" right={TABLE_READ} onRetry={() => tablesQ.refetch()} />
-                    : tables.length === 0 ? <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>No tables yet.</span>
+                    : tables.length === 0 ? <span className="i-small">No tables yet.</span>
                       : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                           {tables.map((t) => (
-                            <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 4px 3px 10px', borderRadius: 99, border: '1px solid var(--line)', fontSize: 12.5 }}>
+                            <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, minHeight: 32, padding: canTables ? '0 0 0 12px' : '0 12px', borderRadius: 'var(--rp)', border: '1px solid var(--line)', font: '500 13px/1.3 var(--font)', color: 'var(--text-2)' }}>
                               {t.label}
-                              {canTables && <Button size="xs" variant="ghost" iconOnly icon={X} aria-label={`Remove table ${t.label}`} onClick={() => { if (window.confirm(`Remove table "${t.label}"?`)) removeTable.mutate(t.id); }} />}
+                              {canTables && <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={`Remove table ${t.label}`} onClick={() => { if (window.confirm(`Remove table "${t.label}"?`)) removeTable.mutate(t.id); }} />}
                             </span>
                           ))}
                         </div>
                       )}
                 {canTables && (
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <Input placeholder="Table name, such as Table 1" aria-label="New table name" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={50}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) addTable.mutate(); }} />
-                    <Button size="sm" icon={Plus} busy={addTable.isPending} onClick={() => (label.trim() ? addTable.mutate() : toast.stop('Give the table a name.'))}>Add</Button>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Input placeholder="Table name, such as Table 1" aria-label="New table name" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={50}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) addTable.mutate(); }} />
+                    </div>
+                    <Button icon={Plus} busy={addTable.isPending} onClick={() => (label.trim() ? addTable.mutate() : toast.stop('Give the table a name.'))}>Add a table</Button>
                   </div>
                 )}
               </div>
@@ -261,15 +266,17 @@ export default function Locations() {
 
   const body = isAdminView ? <OwnerOnlyRefusal label="Locations" testId="locations-owner-only" />
     : ready && !canList ? <NoRight what="the locations" right={LIST_RIGHTS} inline={false} testId="locations-no-right" />
-      : q.isLoading || !ready ? <div style={{ display: 'grid', gap: 12 }}><Skel h={150} /><Skel h={150} /></div>
-        : q.isError ? <Problem error={q.error} what="the locations" right={LIST_RIGHTS} inline={false} onRetry={() => q.refetch()} testId="locations-failed" />
+      : q.isLoading || !ready ? <div style={GRID}><Skel h={196} style={{ borderRadius: 'var(--r5)' }} /><Skel h={196} style={{ borderRadius: 'var(--r5)' }} /></div>
+        : q.isError ? <Card><Problem error={q.error} what="the locations" right={LIST_RIGHTS} inline={false} onRetry={() => q.refetch()} testId="locations-failed" /></Card>
           : locs.length === 0 ? (
-            <Empty
-              icon={MapPin} title="No locations yet" body="Add your first branch so customers can find and visit you."
-              action={canManage ? <Button variant="primary" icon={Plus} onClick={openCreate}>Add location</Button> : null}
-            />
+            <Card>
+              <Empty
+                icon={MapPin} title="No locations yet" body="Add your first branch so customers can find and visit you."
+                action={canManage ? <Button size="sm" icon={Plus} onClick={openCreate}>Add location</Button> : null}
+              />
+            </Card>
           ) : (
-            <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))' }}>
+            <div style={GRID}>
               {locs.map((loc) => (
                 <LocationCard
                   key={loc.id} loc={loc} canManage={canManage} canTables={canTables} canTablesRead={canTablesRead}
@@ -301,52 +308,53 @@ export default function Locations() {
             <Input label="Latitude" placeholder="5.6037" value={form.latitude} onChange={set('latitude')} disabled={editing} />
             <Input label="Longitude" placeholder="-0.1870" value={form.longitude} onChange={set('longitude')} disabled={editing} />
           </div>
-          <p style={{ margin: '-4px 0 0', fontSize: 12, color: 'var(--text-3)' }}>
+          <p className="i-small" style={{ margin: '-4px 0 0' }}>
             {editing ? 'The coordinates are fixed when a location is added; the server does not change them.' : 'In Google Maps, right-click the spot and copy the coordinates.'}
           </p>
           <Input label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} maxLength={20} />
-          <div style={{ display: 'grid', gap: 6 }}>
+          <div style={{ display: 'grid', gap: 8 }}>
             <span className="i-label">Opening hours</span>
             {DAYS.map((d) => (
-              <div key={d} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-                <span style={{ width: 82, color: 'var(--text-3)' }}>{DAY_LABELS[d]}</span>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div key={d} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minHeight: 40 }}>
+                <span style={{ width: 92, color: 'var(--text-2)' }}>{DAY_LABELS[d]}</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                   <input type="checkbox" checked={hours[d].closed} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], closed: e.target.checked } }))} /> Closed
                 </label>
                 {!hours[d].closed && (
                   <>
-                    <input type="time" className="i-input" style={{ width: 110 }} aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], open: e.target.value } }))} />
-                    <span style={{ color: 'var(--text-3)' }}>to</span>
-                    <input type="time" className="i-input" style={{ width: 110 }} aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], close: e.target.value } }))} />
+                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], open: e.target.value } }))} />
+                    <span className="i-small">to</span>
+                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], close: e.target.value } }))} />
                   </>
                 )}
               </div>
             ))}
           </div>
-          <div style={{ display: 'grid', gap: 6 }}>
+          <div style={{ display: 'grid', gap: 8 }}>
             <span className="i-label">Photos (up to 10)</span>
-            <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))' }}>
+            <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))' }}>
               {form.galleryUrls.map((url, i) => (
-                <div key={url + i} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r3)', overflow: 'hidden', border: '1px solid var(--line)' }}>
+                <div key={url + i} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r2)', overflow: 'hidden', border: '1px solid var(--line)', background: 'var(--surface-sunk)' }}>
                   {safeImageUrl(url) && <img src={safeImageUrl(url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
-                  <button type="button" aria-label="Remove this photo" onClick={() => setForm((f) => ({ ...f, galleryUrls: f.galleryUrls.filter((_, j) => j !== i) }))}
-                    style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: 99, border: 0, background: 'var(--stop)', color: 'var(--bg)', cursor: 'pointer' }}>×</button>
+                  <Button type="button" size="sm" iconOnly icon={X} aria-label="Remove this photo" onClick={() => setForm((f) => ({ ...f, galleryUrls: f.galleryUrls.filter((_, j) => j !== i) }))}
+                    style={{ position: 'absolute', top: 4, right: 4 }} />
                 </div>
               ))}
               {form.galleryUrls.length < 10 && (
-                <label style={{ aspectRatio: '1', display: 'grid', placeItems: 'center', borderRadius: 'var(--r3)', border: '1.5px dashed var(--line-firm)', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-3)' }}>
+                <label style={{ aspectRatio: '1', display: 'grid', placeContent: 'center', justifyItems: 'center', gap: 4, padding: 6, textAlign: 'center', borderRadius: 'var(--r2)', border: '1px dashed var(--line-firm)', cursor: uploading ? 'wait' : 'pointer', font: '500 13px/1.3 var(--font)', color: 'var(--text-2)' }}>
                   <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} style={{ display: 'none' }} />
+                  <ImagePlus size={18} strokeWidth={1.75} color="var(--text-3)" />
                   {uploading ? 'Adding' : 'Add'}
                 </label>
               )}
             </div>
-            {!isCloudinaryConfigured() && <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Photo upload is not set up on this device.</span>}
+            {!isCloudinaryConfigured() && <span className="i-small">Photo upload is not set up on this device.</span>}
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
             <input type="checkbox" checked={form.isPrimary} onChange={(e) => setForm((f) => ({ ...f, isPrimary: e.target.checked }))} /> This is the primary location
           </label>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
           <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
           <Button variant="primary" onClick={submit} busy={create.isPending || update.isPending}>{editing ? 'Save changes' : 'Add location'}</Button>
         </div>

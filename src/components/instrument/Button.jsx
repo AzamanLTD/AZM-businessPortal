@@ -24,7 +24,7 @@ const Button = forwardRef(function Button(
       aria-busy={busy || undefined}
       {...props}
     >
-      {Icon && <Icon size={size === 'xs' ? 12 : 14} strokeWidth={2} />}
+      {Icon && <Icon size={size === 'xs' || size === 'sm' ? 14 : 16} strokeWidth={1.75} />}
       {!iconOnly && children}
       {kbd && <span className="i-kbd">{kbd}</span>}
     </button>

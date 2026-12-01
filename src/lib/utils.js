@@ -57,8 +57,9 @@ export const ORDER_STATUS_META = {
 };
 
 export const KYB_STATUS_META = {
-  UNVERIFIED: { label: 'Not Started',   color: '#4a4a6a', bg: '#4a4a6a1a' },
-  PENDING:    { label: 'Under Review',  color: '#f59e0b', bg: '#f59e0b1a' },
-  VERIFIED:   { label: 'Verified',      color: '#00d97e', bg: '#00d97e1a' },
-  REJECTED:   { label: 'Rejected',      color: '#f43f5e', bg: '#f43f5e1a' },
+  // Status colours from the kit's tokens, so they hold in light and dark.
+  UNVERIFIED: { label: 'Not started',   color: 'var(--text-2)', bg: 'var(--surface-sunk)' },
+  PENDING:    { label: 'Under review',  color: 'var(--hold)',   bg: 'var(--hold-bg)' },
+  VERIFIED:   { label: 'Verified',      color: 'var(--go)',     bg: 'var(--go-bg)' },
+  REJECTED:   { label: 'Rejected',      color: 'var(--stop)',   bg: 'var(--stop-bg)' },
 };

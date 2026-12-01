@@ -74,24 +74,24 @@ export default function TaxPresetsPanel({ canWrite }) {
 
   return (
     <Card data-testid="tax-presets">
-      <CardHead style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+      <CardHead>
         <span>Saved taxes</span>
         {canWrite && !editing && query.isSuccess && <Button size="sm" icon={Plus} onClick={() => open(null)}>Add a tax</Button>}
       </CardHead>
       <CardBody>
         <div style={{ display: 'grid', gap: 12 }}>
           {editing && (
-            <form onSubmit={submit} style={{ display: 'grid', gap: 12, padding: 14, borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface-sunk)' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+            <form onSubmit={submit} style={{ display: 'grid', gap: 14, padding: 16, borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
                 <Input label="Name" placeholder="For example VAT" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
                 <Select label="Kind" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: 'PERCENTAGE', label: 'Percentage (%)' }, { value: 'FLAT', label: 'Flat amount (USDC)' }]} />
                 <Input label="Value" inputMode="decimal" placeholder="0" value={value} onChange={(e) => setValue(e.target.value)} />
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 13px/1.4 var(--font)', color: 'var(--text-2)', cursor: 'pointer' }}>
+              <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                 <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
                 Add this tax to every new invoice by default
               </label>
-              {problem && <div role="alert" style={{ font: '500 12.5px/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</div>}
+              {problem && <div role="alert" style={{ font: '400 13px/1.45 var(--font)', color: 'var(--stop)' }}>{problem}</div>}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button type="button" variant="ghost" onClick={close} disabled={save.isPending}>Cancel</Button>
                 <Button type="submit" variant="primary" busy={save.isPending}>Save tax</Button>
@@ -108,26 +108,26 @@ export default function TaxPresetsPanel({ canWrite }) {
           ) : presets.length === 0 ? (
             <Empty icon={Percent} title="No saved taxes yet" body="Save a tax once and add it to an invoice in a click." />
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 12 }}>
               {presets.map((preset) => (
-                <div key={preset.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ font: '620 13.5px/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{preset.name}</span>
+                <div key={preset.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px', borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
+                  <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{preset.name}</span>
                       {preset.isDefault && <Tag tone="cool">Default</Tag>}
                     </div>
-                    <div style={{ font: '500 12.5px/1.4 var(--mono)', color: 'var(--text-3)' }}>{words(preset)}</div>
+                    <div className="i-small i-num">{words(preset)}</div>
                   </div>
                   {canWrite && (
                     deleting === preset.id ? (
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <Button size="xs" variant="danger" busy={remove.isPending} onClick={() => remove.mutate(preset.id)}>Delete</Button>
-                        <Button size="xs" variant="ghost" onClick={() => setDeleting(null)}>Keep</Button>
+                        <Button size="sm" variant="danger" busy={remove.isPending} onClick={() => remove.mutate(preset.id)}>Delete</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setDeleting(null)}>Keep</Button>
                       </div>
                     ) : (
                       <div style={{ display: 'flex', gap: 2 }}>
-                        <Button size="xs" variant="ghost" iconOnly icon={Pencil} aria-label={`Edit ${preset.name}`} onClick={() => open(preset)} />
-                        <Button size="xs" variant="ghost" iconOnly icon={Trash2} aria-label={`Delete ${preset.name}`} onClick={() => setDeleting(preset.id)} />
+                        <Button size="sm" variant="ghost" iconOnly icon={Pencil} aria-label={`Edit ${preset.name}`} onClick={() => open(preset)} />
+                        <Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Delete ${preset.name}`} onClick={() => setDeleting(preset.id)} />
                       </div>
                     )
                   )}

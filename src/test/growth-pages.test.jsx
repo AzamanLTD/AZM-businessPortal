@@ -108,7 +108,7 @@ describe('Analytics', () => {
   it('shows the order figures in dollars and the quiet customers from the server, without a crash', async () => {
     mount(Analytics);
     await waitFor(() => expect(screen.getAllByTestId('churn-row').length).toBe(4));
-    expect(screen.getAllByText(/high risk/).length).toBe(3);
+    expect(screen.getAllByText(/High risk/).length).toBe(3);
     expect(within(tile('Revenue, 30 days')).getByText(/^\$[\d,]+\.\d\d$/)).toBeTruthy();
     expect(screen.getByText('Running low')).toBeTruthy();
     expect(screen.getByText('Goat meat')).toBeTruthy();
@@ -228,7 +228,7 @@ describe('Showcase', () => {
     mount(Showcase);
     await waitFor(() => expect(screen.getByText('Slide 8')).toBeTruthy());
     expect(screen.getAllByAltText('The dining room').length).toBeGreaterThan(0);
-    expect(screen.getByText('Publish Version')).toBeTruthy();
+    expect(screen.getByText('Publish a version')).toBeTruthy();
   });
   it('a failed showcase is a failure, not an empty slideshow', async () => {
     mount(Showcase, { fail: 'showcase' });
@@ -238,8 +238,8 @@ describe('Showcase', () => {
   it('marketing.view alone reads the slides with no way to change them or open the versions', async () => {
     mount(Showcase, { as: 'staff', rights: 'marketing.view' });
     await waitFor(() => expect(screen.getByText('Slide 1')).toBeTruthy());
-    expect(screen.queryByText('Publish Version')).toBeNull();
-    expect(screen.queryByText('Version History')).toBeNull();
+    expect(screen.queryByText('Publish a version')).toBeNull();
+    expect(screen.queryByText('See version history')).toBeNull();
   });
 });
 
@@ -411,7 +411,7 @@ describe('Messaging', () => {
 describe('Verification', () => {
   it('shows the status and a rejection reason from the server', async () => {
     mount(KYB, { extra: 'kyb=REJECTED' });
-    await waitFor(() => expect(screen.getByText('Rejected')).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByTestId('kyb-status')).getByText('Rejected')).toBeTruthy());
     fireEvent.click(screen.getByText("Director's ID, front"));
     expect(screen.getByText(/cut off at the edge/)).toBeTruthy();
   });

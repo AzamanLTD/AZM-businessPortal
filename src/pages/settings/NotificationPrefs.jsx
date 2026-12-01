@@ -47,38 +47,40 @@ export default function NotificationPrefs() {
   if (ready && !canView) return <NoRight what="notification preferences" right="notifications.view" inline={false} testId="notifications-no-right" />;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="i-stack">
       <div className="i-section__head">
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <Bell size={18} color="var(--accent-ink)" />
+          <Bell size={18} strokeWidth={1.75} color="var(--text-3)" />
           <div><h2 className="i-h2">Notifications</h2><p className="i-section__lede">Choose which events reach you, and where</p></div>
         </div>
       </div>
-      {q.isLoading || !ready ? <Skel h={200} />
+      {q.isLoading || !ready ? <Skel h={520} style={{ borderRadius: 'var(--r5)' }} />
         : q.isError ? <Problem error={q.error} what="your notification preferences" right="notifications.view" onRetry={() => q.refetch()} testId="notifications-failed" />
           : (
-            <Card flush>
-              <table className="i-table">
-                <thead><tr><th>Event</th><th data-numeric>In the portal</th><th data-numeric>By email</th></tr></thead>
-                <tbody>
-                  {EVENTS.map((evt) => {
-                    const pref = prefs[evt.key] || { portal: true, email: false };
-                    return (
-                      <tr key={evt.key}>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><BellRing size={14} color="var(--text-3)" />{evt.label}</div>
-                          <div style={{ fontSize: 12, color: 'var(--text-3)', marginLeft: 22 }}>{evt.desc}</div>
-                        </td>
-                        <td data-numeric><Switch checked={Boolean(pref.portal)} onChange={() => toggle(evt.key, 'portal')} disabled={!canManage || update.isPending} /></td>
-                        <td data-numeric><Switch checked={Boolean(pref.email)} onChange={() => toggle(evt.key, 'email')} disabled={!canManage || update.isPending} /></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <Card>
+              <div className="i-table-wrap">
+                <table className="i-table" style={{ minWidth: 480 }}>
+                  <thead><tr><th>Event</th><th data-numeric>In the portal</th><th data-numeric>By email</th></tr></thead>
+                  <tbody>
+                    {EVENTS.map((evt) => {
+                      const pref = prefs[evt.key] || { portal: true, email: false };
+                      return (
+                        <tr key={evt.key}>
+                          <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}><BellRing size={16} strokeWidth={1.75} color="var(--text-3)" />{evt.label}</div>
+                            <div className="i-small" style={{ marginLeft: 24 }}>{evt.desc}</div>
+                          </td>
+                          <td data-numeric><Switch checked={Boolean(pref.portal)} onChange={() => toggle(evt.key, 'portal')} disabled={!canManage || update.isPending} /></td>
+                          <td data-numeric><Switch checked={Boolean(pref.email)} onChange={() => toggle(evt.key, 'email')} disabled={!canManage || update.isPending} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </Card>
           )}
-      {!canManage && ready && <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>Changing these needs the settings.manage right.</p>}
+      {!canManage && ready && <p className="i-small" style={{ margin: 0 }}>Changing these needs the settings.manage right.</p>}
     </div>
   );
 }

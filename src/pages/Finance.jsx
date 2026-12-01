@@ -34,7 +34,7 @@ import { orders as ordersApi } from '@/lib/api';
 import { request } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';
 import {
-  Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
+  Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
@@ -67,12 +67,33 @@ const ENTRY_TYPES = [
   { value: 'PENALTY', label: 'Penalty' }, { value: 'PAYROLL', label: 'Payroll' }, { value: 'OTHER', label: 'Other' },
 ];
 
+/** A server code (DINE_IN_CASH) as words, in sentence case ("Dine in cash"). */
+const codeWords = (s) => {
+  const t = String(s || '').replace(/_/g, ' ').toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+
 /** What the ledger calls where an entry came from (sourceType), in words. */
 const SOURCE_LABEL = {
   MANUAL: 'Entered by hand', POS_SALE: 'Till sale', DINE_IN_CASH: 'Table paid in cash', INVENTORY_RESTOCK: 'Stock bought',
   PAYROLL: 'Payroll', EWA: 'Early wage',
 };
-const sourceLabel = (s) => SOURCE_LABEL[s] || (s ? s.replace(/_/g, ' ').toLowerCase() : 'Entered by hand');
+const sourceLabel = (s) => SOURCE_LABEL[s] || (s ? codeWords(s) : 'Entered by hand');
+
+/**
+ * A ledger category as words. The server writes some as codes (the till's
+ * SALES, a restock's SUPPLIES, a cash-closed table's DINE_IN); a category a
+ * person typed is shown as they typed it.
+ */
+const CATEGORY_WORDS = {
+  ...Object.fromEntries(ENTRY_TYPES.map((t) => [t.value, t.label])),
+  SALES: 'Sales', SUPPLIES: 'Supplies', DINE_IN: 'Dine-in',
+};
+const categoryWords = (c) => {
+  const s = String(c || '');
+  if (CATEGORY_WORDS[s]) return CATEGORY_WORDS[s];
+  return /^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(s) ? codeWords(s) : s;
+};
 
 /** Payout destination types the server accepts (payoutDestinationClassification.js). */
 const PAYOUT_TYPES = [
@@ -82,16 +103,18 @@ const PAYOUT_TYPES = [
   { value: 'ERC20', label: 'USDT on Ethereum (ERC20)', crypto: true },
   { value: 'BEP20', label: 'USDT on BNB Chain (BEP20)', crypto: true },
 ];
+/** A destination's type, in words (a type from before the list, like BANK, as its own word). */
+const payoutTypeWords = (t) => (t === 'MOMO' ? 'Mobile money' : PAYOUT_TYPES.find((p) => p.value === t)?.label || codeWords(t));
 
 const WEEKDAYS = [
   { value: 1, label: 'Monday' }, { value: 2, label: 'Tuesday' }, { value: 3, label: 'Wednesday' },
   { value: 4, label: 'Thursday' }, { value: 5, label: 'Friday' }, { value: 6, label: 'Saturday' },
 ];
 
-const muted = { font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' };
-const rowStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 0', borderTop: '1px solid var(--line)' };
-
-const signTone = (n) => (n > 0 ? 'go' : n < 0 ? 'stop' : undefined);
+// An amount below zero is drawn in --stop (its minus sign is already in the
+// figure); an amount at or above zero is drawn plain.
+const lossTone = (n) => (n < 0 ? 'stop' : undefined);
+const negative = (n) => (num(n) < 0 ? { color: 'var(--stop)' } : undefined);
 const daysBack = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
 
 function downloadCsv(name, rows) {
@@ -196,7 +219,7 @@ function OverviewTab() {
 
   const d = dash.data;
   const cedis = pl.data?.raw?.current?.nativeGhs;
-  const notYet = <span style={{ font: '560 13px/1.3 var(--font)', color: 'var(--text-3)' }}>Not available yet</span>;
+  const notYet = <span className="i-muted">Not available yet</span>;
   // A feed the server cannot answer today is "not available yet"; any other failure is a failure.
   const feed = (q, show) => (q.isError && serverFault(q.error)
     ? { value: notYet }
@@ -206,7 +229,7 @@ function OverviewTab() {
   const incomeTotal = incomeLines.reduce((s, [, v]) => s + v, 0);
 
   return (
-    <div style={{ display: 'grid', gap: 26 }}>
+    <div>
       <section className="i-section">
         <div className="i-section__head">
           <div>
@@ -220,7 +243,7 @@ function OverviewTab() {
           <StatCard label="Expenses (USDC)" icon={Receipt} loading={dash.isLoading} failed={dash.isError}
             value={d ? usdc(d.expenses) : null} hint={d ? `Before: ${usdc(d.expensesPrevious)}` : null} />
           <StatCard label="Profit (USDC)" icon={Scale} loading={dash.isLoading} failed={dash.isError}
-            value={d ? usdc(d.netProfit) : null} tone={d ? signTone(num(d.netProfit)) : undefined} hint={d ? `Before: ${usdc(d.previousNetProfit)}` : null} />
+            value={d ? usdc(d.netProfit) : null} tone={d ? lossTone(num(d.netProfit)) : undefined} hint={d ? `Before: ${usdc(d.previousNetProfit)}` : null} />
           <StatCard label="Cedi takings" icon={Banknote} loading={pl.isLoading} failed={pl.isError}
             value={cedis ? ghs(cedis.totalIncome) : null} hint="Cash and local sales, in cedis" />
           <StatCard label="Cedi spending" icon={Banknote} loading={pl.isLoading} failed={pl.isError}
@@ -246,24 +269,24 @@ function OverviewTab() {
       </section>
 
       <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Money in and out</h2>
+            <p className="i-section__lede">Each day of the last 30, in USDC. Cedi takings are in their own tile above.</p>
+          </div>
+        </div>
         <Card>
-          <CardHead>
-            <div>
-              <h2 className="i-h2">Money in and out</h2>
-              <p className="i-section__lede">Each day of the last 30, in USDC. Cedi takings are in their own tile above.</p>
-            </div>
-          </CardHead>
           <CardBody>
             {flow.isLoading ? <Skel style={{ height: 150 }} />
               : flow.isError ? <ReadFailed error={flow.error} what="the cash flow" right="finance.view" onRetry={() => flow.refetch()} inline />
                 : flow.data.dailyFlow.length === 0 ? <Empty icon={Wallet} title="No money has moved yet" body="Sales, expenses and payroll appear here as they are recorded." />
                   : (
-                    <div style={{ display: 'grid', gap: 12 }}>
+                    <div style={{ display: 'grid', gap: 14 }}>
                       <FlowChart days={flow.data.dailyFlow} />
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 22px', ...muted }}>
-                        <span>In <strong style={{ color: 'var(--go)' }}>{usdc(flow.data.totalInflow)}</strong></span>
-                        <span>Out <strong style={{ color: 'var(--stop)' }}>{usdc(flow.data.totalOutflow)}</strong></span>
-                        <span>Net <strong style={{ color: 'var(--text)' }}>{usdc(flow.data.netFlow)}</strong></span>
+                      <div className="i-small" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 24px' }}>
+                        <span style={legendItem}><span style={swatch('var(--go)')} />In <strong className="i-num i-strong">{usdc(flow.data.totalInflow)}</strong></span>
+                        <span style={legendItem}><span style={swatch('var(--stop)')} />Out <strong className="i-num i-strong">{usdc(flow.data.totalOutflow)}</strong></span>
+                        <span style={legendItem}>Net <strong className="i-num i-strong" style={negative(flow.data.netFlow)}>{usdc(flow.data.netFlow)}</strong></span>
                       </div>
                     </div>
                   )}
@@ -272,28 +295,44 @@ function OverviewTab() {
       </section>
 
       <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Where the revenue comes from</h2>
+            <p className="i-section__lede">By category, in USDC, over the last 30 days.</p>
+          </div>
+        </div>
         <Card>
-          <CardHead>
-            <div>
-              <h2 className="i-h2">Where the revenue comes from</h2>
-              <p className="i-section__lede">By category, in USDC, over the last 30 days.</p>
-            </div>
-          </CardHead>
           <CardBody>
             {pl.isLoading ? <Skel style={{ height: 80 }} />
               : pl.isError ? <ReadFailed error={pl.error} what="the revenue breakdown" right="finance.view" onRetry={() => pl.refetch()} inline />
                 : incomeLines.length === 0 ? <Empty icon={Receipt} title="No revenue recorded" body="Till and order sales in dollars show up here." />
-                  : incomeLines.map(([category, amount]) => (
-                    <div key={category} style={{ display: 'grid', gap: 6, padding: '8px 0' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: '500 13px/1.3 var(--font)', color: 'var(--text)' }}>
-                        <span>{category}</span><span className="i-num">{usdc(amount)}</span>
-                      </div>
-                      <Progress value={amount} max={incomeTotal || 1} height={5} />
-                    </div>
-                  ))}
+                  : <div style={{ display: 'grid', gap: 16 }}>
+                    {incomeLines.map(([category, amount]) => (
+                      <CategoryBar key={category} name={categoryWords(category)} amount={usdc(amount)} value={amount} max={incomeTotal || 1} />
+                    ))}
+                  </div>}
           </CardBody>
         </Card>
       </section>
+    </div>
+  );
+}
+
+const legendItem = { display: 'inline-flex', alignItems: 'center', gap: 6 };
+const swatch = (color) => ({ width: 8, height: 8, borderRadius: 2, background: color, flex: 'none' });
+
+/** One category's share: its name and amount, and a bar in the business colour. */
+function CategoryBar({ name, count, amount, value, max }) {
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div className="i-text" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, color: 'var(--text)' }}>
+        <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          {name}
+          {count != null && <span className="i-small"> ({count})</span>}
+        </span>
+        <span className="i-num" style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{amount}</span>
+      </div>
+      <Progress value={value} max={max} height={6} />
     </div>
   );
 }
@@ -328,16 +367,19 @@ function PnlTab() {
     downloadCsv(`profit-and-loss-${days}d-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   };
 
+  // A line's figure for the period before: a dash when there was no such period.
+  const before = (v) => <td data-numeric style={prior ? negative(v) : undefined}>{earlier(v)}</td>;
+
   return (
     <section className="i-section">
       <div className="i-section__head">
         <div>
-          <h2 className="i-h2">Profit and loss</h2>
+          <h2 className="i-h2">The last {days} days</h2>
           <p className="i-section__lede">Revenue less what was spent, against the same stretch just before.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <Tabs options={RANGES} value={days} onValueChange={setDays} label="Period" />
-          <Button size="sm" icon={Download} onClick={exportCsv} disabled={!data}>Export CSV</Button>
+          <Button icon={Download} onClick={exportCsv} disabled={!data}>Export CSV</Button>
         </div>
       </div>
 
@@ -348,50 +390,73 @@ function PnlTab() {
               <div className="i-stat-row">
                 <StatCard label="Revenue (USDC)" value={usdc(data.totalRevenue)} hint={prior ? `Before: ${usdc(data.priorRevenue)}` : null} />
                 <StatCard label="Spent (USDC)" value={usdc(data.totalOpex)} hint={prior ? `Before: ${usdc(data.priorOpex)}` : null} />
-                <StatCard label="Profit (USDC)" value={usdc(data.netProfit)} tone={signTone(num(data.netProfit))} hint={prior ? `Before: ${usdc(data.priorNetProfit)}` : null} />
+                <StatCard label="Profit (USDC)" value={usdc(data.netProfit)} tone={lossTone(num(data.netProfit))} hint={prior ? `Before: ${usdc(data.priorNetProfit)}` : null} />
               </div>
-              <Card flush>
-                <table className="i-table" data-testid="pnl-table">
-                  <thead><tr><th>USDC</th><th data-numeric>This period</th><th data-numeric>Before</th></tr></thead>
-                  <tbody>
-                    <tr><td colSpan={3} style={{ fontWeight: 620, color: 'var(--text)' }}>Revenue</td></tr>
-                    {data.revenueLines.length === 0 && <tr><td colSpan={3} style={{ color: 'var(--text-3)' }}>No revenue was recorded in this period.</td></tr>}
-                    {data.revenueLines.map((l) => (
-                      <tr key={`r-${l.category}`}><td style={{ paddingLeft: 24 }}>{l.label || l.category}</td><td data-numeric>{usdc(l.amount)}</td><td data-numeric>{earlier(prior?.incomeByCategory?.[l.category] ?? 0)}</td></tr>
-                    ))}
-                    <tr><td style={{ fontWeight: 620, color: 'var(--text)' }}>Total revenue</td><td data-numeric>{usdc(data.totalRevenue)}</td><td data-numeric>{earlier(data.priorRevenue)}</td></tr>
-                    <tr><td colSpan={3} style={{ fontWeight: 620, color: 'var(--text)' }}>Operating expenses</td></tr>
-                    {data.operatingExpenses.length === 0 && <tr><td colSpan={3} style={{ color: 'var(--text-3)' }}>Nothing was spent in this period.</td></tr>}
-                    {data.operatingExpenses.map((l) => (
-                      <tr key={`e-${l.category}`}><td style={{ paddingLeft: 24 }}>{l.label || l.category}</td><td data-numeric>{usdc(-l.amount)}</td><td data-numeric>{earlier(-(prior?.expenseByCategory?.[l.category] ?? 0))}</td></tr>
-                    ))}
-                    <tr><td style={{ fontWeight: 620, color: 'var(--text)' }}>Total operating expenses</td><td data-numeric>{usdc(-data.totalOpex)}</td><td data-numeric>{earlier(-data.priorOpex)}</td></tr>
-                    <tr>
-                      <td style={{ fontWeight: 660, color: 'var(--text)' }}>Profit</td>
-                      <td data-numeric style={{ color: `var(--${num(data.netProfit) < 0 ? 'stop' : 'go'})` }}>{usdc(data.netProfit)}</td>
-                      <td data-numeric>{earlier(data.priorNetProfit)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </Card>
-              {current?.nativeGhs && (
-                <Card flush>
-                  <table className="i-table" data-testid="pnl-cedis">
-                    <thead><tr><th>Cedis, kept apart</th><th data-numeric>This period</th><th data-numeric>Before</th></tr></thead>
+              <Card>
+                <div className="i-table-wrap">
+                  <table className="i-table" data-testid="pnl-table">
+                    <thead><tr><th>In USDC</th><th data-numeric style={figureColumn}>This period</th><th data-numeric style={figureColumn}>Before</th></tr></thead>
                     <tbody>
-                      <tr><td>Income</td><td data-numeric>{ghs(current.nativeGhs.totalIncome)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.totalIncome) : '—'}</td></tr>
-                      <tr><td>Spending</td><td data-numeric>{ghs(current.nativeGhs.totalExpenses)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.totalExpenses) : '—'}</td></tr>
-                      <tr><td style={{ fontWeight: 620, color: 'var(--text)' }}>Net</td><td data-numeric>{ghs(current.nativeGhs.netProfit)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.netProfit) : '—'}</td></tr>
+                      <tr><td colSpan={3} style={groupCell}>Revenue</td></tr>
+                      {data.revenueLines.length === 0 && <tr><td colSpan={3} style={{ ...lineCell, color: 'var(--text-3)' }}>No revenue was recorded in this period.</td></tr>}
+                      {data.revenueLines.map((l) => (
+                        <tr key={`r-${l.category}`}>
+                          <td style={lineCell}>{categoryWords(l.label || l.category)}</td>
+                          <td data-numeric style={negative(l.amount)}>{usdc(l.amount)}</td>
+                          {before(prior?.incomeByCategory?.[l.category] ?? 0)}
+                        </tr>
+                      ))}
+                      <tr><td style={totalCell}>Total revenue</td><td data-numeric style={{ fontWeight: 600, ...negative(data.totalRevenue) }}>{usdc(data.totalRevenue)}</td>{before(data.priorRevenue)}</tr>
+                      <tr><td colSpan={3} style={groupCell}>Operating expenses</td></tr>
+                      {data.operatingExpenses.length === 0 && <tr><td colSpan={3} style={{ ...lineCell, color: 'var(--text-3)' }}>Nothing was spent in this period.</td></tr>}
+                      {data.operatingExpenses.map((l) => (
+                        <tr key={`e-${l.category}`}>
+                          <td style={lineCell}>{categoryWords(l.label || l.category)}</td>
+                          <td data-numeric style={negative(-l.amount)}>{usdc(-l.amount)}</td>
+                          {before(-(prior?.expenseByCategory?.[l.category] ?? 0))}
+                        </tr>
+                      ))}
+                      <tr><td style={totalCell}>Total operating expenses</td><td data-numeric style={{ fontWeight: 600, ...negative(-data.totalOpex) }}>{usdc(-data.totalOpex)}</td>{before(-data.priorOpex)}</tr>
+                      <tr>
+                        <td style={totalCell}>Profit</td>
+                        <td data-numeric style={{ fontWeight: 600, ...negative(data.netProfit) }}>{usdc(data.netProfit)}</td>
+                        {before(data.priorNetProfit)}
+                      </tr>
                     </tbody>
                   </table>
+                </div>
+              </Card>
+              {current?.nativeGhs && (
+                <Card>
+                  <div className="i-table-wrap">
+                    <table className="i-table" data-testid="pnl-cedis">
+                      <thead><tr><th>In cedis, kept apart</th><th data-numeric style={figureColumn}>This period</th><th data-numeric style={figureColumn}>Before</th></tr></thead>
+                      <tbody>
+                        <tr><td>Income</td><td data-numeric>{ghs(current.nativeGhs.totalIncome)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.totalIncome) : '—'}</td></tr>
+                        <tr><td>Spending</td><td data-numeric>{ghs(current.nativeGhs.totalExpenses)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.totalExpenses) : '—'}</td></tr>
+                        <tr>
+                          <td style={totalCell}>Net</td>
+                          <td data-numeric style={{ fontWeight: 600, ...negative(current.nativeGhs.netProfit) }}>{ghs(current.nativeGhs.netProfit)}</td>
+                          <td data-numeric style={prior?.nativeGhs ? negative(prior.nativeGhs.netProfit) : undefined}>{prior?.nativeGhs ? ghs(prior.nativeGhs.netProfit) : '—'}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </Card>
               )}
-              <p style={muted}>Cedi figures are never added to the dollar figures above. The server reports each in its own currency.</p>
+              <p className="i-small" style={{ margin: 0 }}>Cedi figures are never added to the dollar figures above. The server reports each in its own currency.</p>
             </>
           )}
     </section>
   );
 }
+
+// The P&L's rows: a group's name, a line under it (indented), and a total.
+// Both tables give their figure columns the same width, so they line up.
+const figureColumn = { width: 180 };
+const groupCell = { fontWeight: 600, color: 'var(--text)' };
+const lineCell = { paddingLeft: 36 };
+const totalCell = { fontWeight: 600, color: 'var(--text)' };
 
 // ── Expenses and the ledger ─────────────────────────────────────────────────
 const blankEntry = () => ({ type: 'EXPENSE', category: '', description: '', amount: '', date: new Date().toISOString().slice(0, 10) });
@@ -483,27 +548,25 @@ function ExpensesTab() {
   };
 
   return (
-    <div style={{ display: 'grid', gap: 26 }}>
+    <div>
       <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Where the money went</h2>
+            <p className="i-section__lede">Spending by category over the last 90 days, in USDC.</p>
+          </div>
+        </div>
         <Card>
-          <CardHead>
-            <div>
-              <h2 className="i-h2">Where the money went</h2>
-              <p className="i-section__lede">Spending by category over the last 90 days, in USDC.</p>
-            </div>
-          </CardHead>
           <CardBody>
             {breakdown.isLoading ? <Skel style={{ height: 80 }} />
               : breakdown.isError ? <ReadFailed error={breakdown.error} what="the spending breakdown" right="finance.view" onRetry={() => breakdown.refetch()} inline />
                 : breakdown.data.categories.length === 0 ? <Empty icon={Receipt} title="Nothing spent in this period" body="Expenses you record, stock you buy and payroll you pay show up here." />
-                  : breakdown.data.categories.map((c) => (
-                    <div key={c.category} style={{ display: 'grid', gap: 6, padding: '8px 0' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: '500 13px/1.3 var(--font)', color: 'var(--text)' }}>
-                        <span>{c.category} <span style={muted}>({c.count})</span></span><span className="i-num">{usdc(c.amount)}</span>
-                      </div>
-                      <Progress value={Math.max(0, c.amount)} max={Math.max(1, breakdown.data.totalExpenses)} height={5} tone="hold" />
-                    </div>
-                  ))}
+                  : <div style={{ display: 'grid', gap: 16 }}>
+                    {breakdown.data.categories.map((c) => (
+                      <CategoryBar key={c.category} name={categoryWords(c.category)} count={c.count} amount={usdc(c.amount)}
+                        value={Math.max(0, c.amount)} max={Math.max(1, breakdown.data.totalExpenses)} />
+                    ))}
+                  </div>}
           </CardBody>
         </Card>
       </section>
@@ -514,7 +577,7 @@ function ExpensesTab() {
             <h2 className="i-h2">Ledger</h2>
             <p className="i-section__lede">Every entry, newest first. Dollars and cedis are shown as they were recorded.</p>
           </div>
-          {canManage && <Button variant="primary" size="sm" icon={Plus} onClick={() => setEntryOpen(true)}>Add entry</Button>}
+          {canManage && <Button variant="primary" icon={Plus} onClick={() => setEntryOpen(true)}>Add an entry</Button>}
         </div>
         {sources.length > 1 && (
           <Tabs options={[{ value: 'ALL', label: 'All' }, ...sources.map((s) => ({ value: s, label: sourceLabel(s) }))]} value={source} onValueChange={setSource} label="Where entries came from" />
@@ -523,28 +586,30 @@ function ExpensesTab() {
           : ledger.isError ? <Card><ReadFailed error={ledger.error} what="the ledger" right="finance.view" onRetry={() => ledger.refetch()} /></Card>
             : shown.length === 0 ? <Card><Empty icon={Wallet} title="No ledger entries" body={source === 'ALL' ? 'Sales, purchases and payroll appear here. You can also add an entry by hand.' : 'Nothing from this source yet.'} /></Card>
               : (
-                <Card flush>
-                  <table className="i-table" data-testid="ledger-table">
-                    <thead><tr><th>Date</th><th>Category</th><th>From</th><th>Description</th><th data-numeric>Amount</th>{canManage && <th />}</tr></thead>
-                    <tbody>
-                      {shown.map((e) => {
-                        const a = entryAmount(e);
-                        const isReversal = Boolean(e.reversalOfId) || e.metadata?.reversal === true;
-                        const canReverse = canManage && (e.sourceType || 'MANUAL') === 'MANUAL' && !isReversal && !reversed.has(e.id);
-                        return (
-                          <tr key={e.id}>
-                            <td>{dateOnly(e.createdAt)}</td>
-                            <td style={{ color: 'var(--text)' }}>{e.category || '—'}</td>
-                            <td><Tag tone={isReversal ? 'hold' : 'neutral'}>{isReversal ? 'Reversal' : sourceLabel(e.sourceType)}</Tag></td>
-                            <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.description}>{e.description || '—'}</td>
-                            <td data-numeric style={{ color: a.n < 0 ? 'var(--stop)' : a.n > 0 ? 'var(--go)' : undefined }}>{a.text}</td>
-                            {canManage && <td style={{ textAlign: 'right' }}>{canReverse && <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setReversing(e)}>Reverse</Button>}</td>}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                  {ledger.data.hasMore && <p style={{ ...muted, padding: '10px 12px' }}>Showing the latest {entries.length} of {ledger.data.total}. Older entries are not listed here yet.</p>}
+                <Card>
+                  <div className="i-table-wrap">
+                    <table className="i-table" data-testid="ledger-table">
+                      <thead><tr><th>Date</th><th>Category</th><th>From</th><th>Description</th><th data-numeric>Amount</th>{canManage && <th />}</tr></thead>
+                      <tbody>
+                        {shown.map((e) => {
+                          const a = entryAmount(e);
+                          const isReversal = Boolean(e.reversalOfId) || e.metadata?.reversal === true;
+                          const canReverse = canManage && (e.sourceType || 'MANUAL') === 'MANUAL' && !isReversal && !reversed.has(e.id);
+                          return (
+                            <tr key={e.id}>
+                              <td style={{ whiteSpace: 'nowrap' }}>{dateOnly(e.createdAt)}</td>
+                              <td style={{ color: 'var(--text)' }}>{e.category ? categoryWords(e.category) : '—'}</td>
+                              <td><Tag tone={isReversal ? 'hold' : 'neutral'}>{isReversal ? 'Reversal' : sourceLabel(e.sourceType)}</Tag></td>
+                              <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.description}>{e.description || '—'}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap', ...(a.n < 0 ? { color: 'var(--stop)' } : null) }}>{a.text}</td>
+                              {canManage && <td style={{ textAlign: 'right' }}>{canReverse && <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setReversing(e)}>Reverse</Button>}</td>}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {ledger.data.hasMore && <p className="i-small" style={{ margin: 0, padding: '12px 20px', borderTop: '1px solid var(--line)' }}>Showing the latest {entries.length} of {ledger.data.total}. Older entries are not listed here yet.</p>}
                 </Card>
               )}
       </section>
@@ -555,29 +620,29 @@ function ExpensesTab() {
             <h2 className="i-h2">Recurring expenses</h2>
             <p className="i-section__lede">Rent, subscriptions and other costs that come round on their own.</p>
           </div>
-          {canManage && <Button size="sm" icon={Plus} onClick={() => setTemplateOpen(true)}>Add recurring</Button>}
+          {canManage && <Button icon={Plus} onClick={() => setTemplateOpen(true)}>Add a recurring expense</Button>}
         </div>
         {recurring.isLoading ? <Skel style={{ height: 100 }} />
           : recurring.isError ? <Card><ReadFailed error={recurring.error} what="the recurring expenses" right="finance.view" onRetry={() => recurring.refetch()} /></Card>
             : recurring.data.length === 0 ? <Card><Empty icon={Receipt} title="No recurring expenses" body="Add the costs that repeat so you remember them." /></Card>
               : (
-                <div className="i-stat-row" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
+                <div className="i-grid-3" style={{ alignItems: 'stretch' }}>
                   {recurring.data.map((r) => (
-                    <Card key={r.id} data-testid="recurring-card">
-                      <CardBody>
+                    <Card key={r.id} data-testid="recurring-card" style={{ display: 'flex', flexDirection: 'column' }}>
+                      <CardBody style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ font: '620 14px/1.3 var(--font)', color: 'var(--text)' }}>{r.name}</div>
-                            <div style={muted}>{usdc(r.amount)} · {String(r.frequency || '').toLowerCase()} · {r.category}</div>
+                          <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                            <h3 className="i-h3" style={{ overflowWrap: 'anywhere' }}>{r.name}</h3>
+                            <div className="i-small"><span className="i-num" style={{ color: 'var(--text-2)' }}>{usdc(r.amount)}</span> · {codeWords(r.frequency)} · {categoryWords(r.category)}</div>
                           </div>
                           <Tag tone={r.isActive ? 'go' : 'neutral'}>{r.isActive ? 'Active' : 'Paused'}</Tag>
                         </div>
-                        {r.description && <p style={{ ...muted, marginTop: 8 }}>{r.description}</p>}
-                        {r.nextDueAt && <p style={{ ...muted, marginTop: 6 }}>Next due {dateOnly(r.nextDueAt)}</p>}
+                        {r.description && <p className="i-small" style={{ margin: 0 }}>{r.description}</p>}
+                        {r.nextDueAt && <p className="i-small" style={{ margin: 0 }}>Next due {dateOnly(r.nextDueAt)}</p>}
                         {canManage && (
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 4 }}>
                             <Switch checked={Boolean(r.isActive)} onChange={() => toggleTemplate.mutate(r)} disabled={toggleTemplate.isPending} />
-                            <Button size="xs" variant="ghost" icon={Trash2} onClick={() => removeTemplate.mutate(r)} disabled={removeTemplate.isPending}>Remove</Button>
+                            <Button size="sm" variant="ghost" icon={Trash2} onClick={() => removeTemplate.mutate(r)} disabled={removeTemplate.isPending}>Remove</Button>
                           </div>
                         )}
                       </CardBody>
@@ -596,7 +661,7 @@ function ExpensesTab() {
           <Input label="Date" type="date" value={entry.date} onChange={(e) => setEntry({ ...entry, date: e.target.value })} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={() => setEntryOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={add.isPending}>Add entry</Button>
+            <Button type="submit" variant="primary" busy={add.isPending}>Add the entry</Button>
           </div>
         </form>
       </Dialog>
@@ -613,14 +678,14 @@ function ExpensesTab() {
           <Textarea label="Notes" value={template.description} onChange={(e) => setTemplate({ ...template, description: e.target.value })} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={() => setTemplateOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={createTemplate.isPending}>Add recurring</Button>
+            <Button type="submit" variant="primary" busy={createTemplate.isPending}>Add the expense</Button>
           </div>
         </form>
       </Dialog>
 
       <Dialog open={Boolean(reversing)} onClose={() => setReversing(null)} title="Reverse this entry?">
         <div style={{ display: 'grid', gap: 12 }}>
-          <p style={muted}>The ledger is never edited. A matching entry is added that cancels this one out ({reversing ? `${reversing.category}, ${entryAmount(reversing).text}` : ''}), and both stay on record.</p>
+          <p className="i-text" style={{ margin: 0 }}>The ledger is never edited. A matching entry is added that cancels this one out ({reversing ? `${categoryWords(reversing.category)}, ${entryAmount(reversing).text}` : ''}), and both stay on record.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setReversing(null)}>Keep it</Button>
             <Button variant="danger" busy={reverse.isPending} onClick={() => reverse.mutate(reversing.id)}>Reverse entry</Button>
@@ -686,40 +751,47 @@ function PayoutsTab() {
           <h2 className="i-h2">Payout destinations</h2>
           <p className="i-section__lede">Where money you withdraw is sent: a mobile money number or a wallet.</p>
         </div>
-        {!isAdminView && mayChange && <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding(true)}>Add destination</Button>}
+        {!isAdminView && mayChange && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button>}
       </div>
       {!isAdminView && !isOwner && (
-        <p style={muted} data-testid="payouts-own-account">These are saved against your own account, not the business's. The owner sets where the business is paid.</p>
+        <p className="i-muted" style={{ margin: 0 }} data-testid="payouts-own-account">These are saved against your own account, not the business's. The owner sets where the business is paid.</p>
       )}
       {isAdminView ? <OwnerOnlyRefusal label="Payout destinations" testId="payouts-owner-only" />
         : list.isLoading ? <Skel style={{ height: 120 }} />
           : list.isError ? <Card><ReadFailed error={list.error} what="the payout destinations" onRetry={() => list.refetch()} /></Card>
-            : list.data.length === 0 ? <Card><Empty icon={Banknote} title="No payout destinations yet" body="Add a mobile money number or a wallet to receive withdrawals." action={mayChange ? <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>Add destination</Button> : null} /></Card>
+            : list.data.length === 0 ? <Card><Empty icon={Banknote} title="No payout destinations yet" body="Add a mobile money number or a wallet to receive withdrawals." action={mayChange ? <Button icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button> : null} /></Card>
               : (
-                <Card flush>
-                  {list.data.map((d) => (
-                    <div key={d.id} data-testid="payout-row" style={{ ...rowStyle, padding: '12px 16px' }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, font: '620 13.5px/1.3 var(--font)', color: 'var(--text)' }}>
-                          {d.nickname}
-                          {d.isDefault && <Tag tone="go">Default</Tag>}
-                          {d.typeStatus === 'NEEDS_CONFIRMATION' && <Tag tone="hold">Needs a type</Tag>}
-                        </div>
-                        <div style={{ ...muted, fontFamily: 'var(--mono)' }}>
-                          {d.destinationType} · {String(d.destinationAddress || '').slice(0, 20)}{String(d.destinationAddress || '').length > 20 ? '…' : ''}
-                        </div>
-                        {d.typeStatus === 'NEEDS_CONFIRMATION' && (
-                          <div style={muted}>Saved before types were required. It cannot be used for a payout until it is added again with its type{d.suggestedDestinationType ? ` (${d.suggestedDestinationType})` : ''}.</div>
-                        )}
-                      </div>
-                      {mayChange && (
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          {!d.isDefault && <Button size="xs" onClick={() => makeDefault.mutate(d.id)} disabled={makeDefault.isPending}>Make default</Button>}
-                          <Button size="xs" variant="ghost" icon={Trash2} onClick={() => remove.mutate(d.id)} disabled={remove.isPending}>Remove</Button>
-                        </div>
-                      )}
+                <Card>
+                  <CardBody>
+                    <div className="i-rows">
+                      {list.data.map((d) => {
+                        const address = String(d.destinationAddress || '');
+                        return (
+                          <div key={d.id} data-testid="payout-row" className="i-row" style={{ flexWrap: 'wrap' }}>
+                            <div className="i-row__main" style={{ flex: '1 1 260px', overflowWrap: 'anywhere' }}>
+                              <div className="i-row__title" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                                {d.nickname}
+                                {d.isDefault && <Tag tone="go">Default</Tag>}
+                                {d.typeStatus === 'NEEDS_CONFIRMATION' && <Tag tone="hold">Needs a type</Tag>}
+                              </div>
+                              <div className="i-row__meta">
+                                {payoutTypeWords(d.destinationType)} · <span className="i-code" style={{ fontSize: 13, color: 'var(--text-2)' }}>{address.slice(0, 20)}{address.length > 20 ? '…' : ''}</span>
+                              </div>
+                              {d.typeStatus === 'NEEDS_CONFIRMATION' && (
+                                <div className="i-row__meta">Saved before types were required. It cannot be used for a payout until it is added again with its type{d.suggestedDestinationType ? ` (${payoutTypeWords(d.suggestedDestinationType)})` : ''}.</div>
+                              )}
+                            </div>
+                            {mayChange && (
+                              <div className="i-row__end">
+                                {!d.isDefault && <Button size="sm" onClick={() => makeDefault.mutate(d.id)} disabled={makeDefault.isPending}>Make default</Button>}
+                                <Button size="sm" variant="ghost" icon={Trash2} onClick={() => remove.mutate(d.id)} disabled={remove.isPending}>Remove</Button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  ))}
+                  </CardBody>
                 </Card>
               )}
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add a payout destination">
@@ -753,7 +825,7 @@ function DisputesTab() {
     <section className="i-section">
       <div className="i-section__head">
         <div>
-          <h2 className="i-h2">Disputes</h2>
+          <h2 className="i-h2">Disputed orders</h2>
           <p className="i-section__lede">Orders a customer has disputed. Their money stays held until the dispute is settled.</p>
         </div>
       </div>
@@ -763,21 +835,28 @@ function DisputesTab() {
             : q.isError ? <Card><ReadFailed error={q.error} what="the disputed orders" right={['orders.view', 'orders.manage']} onRetry={() => q.refetch()} /></Card>
               : q.data.length === 0 ? <Card><Empty icon={Shield} title="No disputed orders" body="When a customer disputes an order it is listed here." /></Card>
                 : (
-                  <Card flush>
-                    <table className="i-table" data-testid="disputes-table">
-                      <thead><tr><th>Order</th><th>Customer</th><th>Raised</th><th data-numeric>Amount</th><th /></tr></thead>
-                      <tbody>
-                        {q.data.map((o) => (
-                          <tr key={o.id}>
-                            <td style={{ color: 'var(--text)' }}>{o.orderRef || o.title}<div style={muted}>{o.title}</div></td>
-                            <td>{o.customer?.username || '—'}</td>
-                            <td>{dateTime(o.createdAt)}</td>
-                            <td data-numeric>{money(o.currency === 'GHS' ? o.amountGhs : o.amountUsdc, o.currency)}</td>
-                            <td style={{ textAlign: 'right' }}><Button size="xs" onClick={() => navigate(`/orders/${o.id}`)}>Open order</Button></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <Card>
+                    <div className="i-table-wrap">
+                      <table className="i-table" data-testid="disputes-table">
+                        <thead><tr><th>Order</th><th>Customer</th><th>Raised</th><th data-numeric>Amount</th><th /></tr></thead>
+                        <tbody>
+                          {q.data.map((o) => (
+                            <tr key={o.id}>
+                              <td style={{ paddingTop: 8, paddingBottom: 8 }}>
+                                {o.orderRef
+                                  ? <span className="i-code" style={{ color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{o.orderRef}</span>
+                                  : <span style={{ color: 'var(--text)' }}>{o.title}</span>}
+                                <div className="i-small">{o.title}</div>
+                              </td>
+                              <td>{o.customer?.username || '—'}</td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{dateTime(o.createdAt)}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{money(o.currency === 'GHS' ? o.amountGhs : o.amountUsdc, o.currency)}</td>
+                              <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => navigate(`/orders/${o.id}`)}>Open order</Button></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </Card>
                 )}
     </section>

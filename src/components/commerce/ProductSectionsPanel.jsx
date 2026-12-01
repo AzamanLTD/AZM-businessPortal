@@ -12,23 +12,23 @@ import { NO_SECTION } from '@/lib/productsModel';
 
 function Row({ on, name, count, hours, onSelect, children, testId }) {
   return (
-    <div data-testid={testId} style={{ display: 'flex', alignItems: 'center', gap: 2, borderRadius: 'var(--r3)', background: on ? 'var(--accent-soft)' : 'transparent' }}>
+    <div data-testid={testId} style={{ display: 'flex', alignItems: 'center', gap: 2, borderRadius: 'var(--r2)', background: on ? 'var(--accent-soft)' : 'transparent' }}>
       <button
         type="button" aria-pressed={on} onClick={onSelect}
         style={{
-          flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 10px',
-          border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left', color: on ? 'var(--accent-ink)' : 'var(--text)',
+          flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 40, padding: '8px 10px',
+          border: 0, borderRadius: 'var(--r2)', background: 'transparent', cursor: 'pointer', textAlign: 'left', color: on ? 'var(--accent-ink)' : 'var(--text)',
         }}
       >
-        <span style={{ minWidth: 0 }}>
-          <span style={{ display: 'block', font: '600 13px/1.3 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+        <span style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+          <span style={{ display: 'block', font: '500 14px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
           {hours && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-3)' }}>
-              <Clock size={11} /> {hours}
+            <span className="i-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Clock size={13} strokeWidth={1.75} aria-hidden /> {hours}
             </span>
           )}
         </span>
-        {count != null && <span className="i-num" style={{ fontSize: 12, color: 'var(--text-3)', flex: 'none' }}>{count}</span>}
+        {count != null && <span className="i-count" style={{ flex: 'none' }}>{count}</span>}
       </button>
       {children}
     </div>
@@ -40,13 +40,13 @@ export default function ProductSectionsPanel({
 }) {
   return (
     <Card data-testid="sections-panel">
-      <CardHead style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <CardHead>
         <span>Sections</span>
-        {canEdit && state === 'ready' && <Button size="xs" variant="ghost" icon={Plus} onClick={onAdd}>Add</Button>}
+        {canEdit && state === 'ready' && <Button size="sm" variant="ghost" icon={Plus} onClick={onAdd}>Add a section</Button>}
       </CardHead>
       <CardBody style={{ padding: 8, display: 'grid', gap: 2 }}>
         {state === 'loading' ? (
-          [0, 1, 2, 3].map((i) => <Skel key={i} h={34} style={{ margin: '3px 4px' }} />)
+          [0, 1, 2, 3].map((i) => <Skel key={i} h={36} style={{ margin: '3px 4px' }} />)
         ) : state === 'failed' ? (
           failure
         ) : (
@@ -72,11 +72,11 @@ export default function ProductSectionsPanel({
               <Row on={selected === NO_SECTION} name="Not in a section" count={looseCount} onSelect={() => onSelect(NO_SECTION)} />
             )}
             {sections.length === 0 && (
-              <div data-testid="sections-empty" style={{ padding: '10px 10px 6px', fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>
+              <div data-testid="sections-empty" className="i-small" style={{ padding: '10px 10px 6px' }}>
                 {totalSections > 0
                   ? 'No sections for this branch.'
                   : 'No sections yet. Sections group the menu, such as Starters, Mains and Drinks.'}
-                {canEdit && totalSections === 0 && <div style={{ marginTop: 8 }}><Button size="xs" icon={Plus} onClick={onAdd}>Add a section</Button></div>}
+                {canEdit && totalSections === 0 && <div style={{ marginTop: 10 }}><Button size="sm" icon={Plus} onClick={onAdd}>Add a section</Button></div>}
               </div>
             )}
           </>

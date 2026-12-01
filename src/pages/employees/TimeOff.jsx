@@ -50,6 +50,12 @@ const daysIn = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 86
 const roleWords = (e) => e?.title || (e?.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : '');
 const rated = (n) => Number(n).toFixed(1);
 
+/** A toggle (a mark, a star): the business colour behind it when it is on. */
+const chosenLook = {
+  '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-line': 'var(--accent-ink)', '--btn-fg': 'var(--accent-ink)',
+};
+const actionsRow = { display: 'flex', justifyContent: 'flex-end', gap: 8 };
+
 function listOf(answer, key) {
   if (!answer || !Array.isArray(answer[key])) throw new Error(`The server's answer had no "${key}" list.`);
   return answer[key];
@@ -171,7 +177,7 @@ export default function TimeOff() {
 
       {tab === 'requests' && (
         <>
-          <div className="i-stat-row" style={{ marginBottom: 20 }}>
+          <div className="i-stat-row" style={{ marginBottom: 24 }}>
             <StatCard label="Waiting" icon={Clock} value={pendingAll.length} hint="requests to decide" tone={pendingAll.length ? 'hold' : 'neutral'}
               loading={requestsQ.isLoading} failed={requestsQ.isError} />
             <StatCard label="Approved this month" icon={CheckCircle2} value={all.filter((r) => r.status === 'APPROVED' && monthOf(r.startDate) === thisMonth).length}
@@ -185,30 +191,30 @@ export default function TimeOff() {
           {requestsQ.isError ? (
             <Card><Failed {...failure(requestsQ.error, { what: 'the leave requests', right: 'shifts.view' })} onRetry={() => requestsQ.refetch()} /></Card>
           ) : requestsQ.isLoading ? (
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))' }}><Skel h={130} /><Skel h={130} /></div>
+            <div className="i-grid-2"><Skel h={130} /><Skel h={130} /></div>
           ) : (
             <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 18, maxWidth: 520 }}>
-                <div style={{ flex: '1 1 200px' }}>
+              <div className="i-toolbar" style={{ marginBottom: 32 }}>
+                <div style={{ flex: '0 1 240px', minWidth: 160 }}>
                   <Select label="Status" value={status} onChange={(e) => setStatus(e.target.value)}
                     options={[{ value: 'all', label: 'All' }, ...Object.entries(STATUS).map(([value, [, label]]) => ({ value, label }))]} />
                 </div>
-                <div style={{ flex: '1 1 200px' }}>
+                <div style={{ flex: '0 1 240px', minWidth: 160 }}>
                   <Select label="Kind of leave" value={kind} onChange={(e) => setKind(e.target.value)}
                     options={[{ value: 'all', label: 'All' }, ...TYPES]} />
                 </div>
               </div>
 
-              <section className="i-section">
+              <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
                 <div className="i-section__head"><div>
-                  <h2 className="i-h2">Waiting for a decision ({pending.length})</h2>
+                  <h2 className="i-h2">Waiting for a decision <span className="i-count">{pending.length}</span></h2>
                   <p className="i-section__lede">{canApprove ? 'Approve or turn down each request.' : 'Deciding needs “shifts.approve_timeoff”.'}</p>
                 </div></div>
                 {pending.length === 0 ? (
                   <Card><Empty icon={CalendarCheck} title="Nothing waiting"
                     body={pendingAll.length ? 'No waiting request matches these filters.' : 'No one is waiting on an answer about leave.'} /></Card>
                 ) : (
-                  <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' }}>
+                  <div className="i-grid-3">
                     {pending.map((r) => <RequestCard key={r.id} request={r} canApprove={canApprove}
                       busy={approve.isPending && approve.variables === r.id}
                       onApprove={() => approve.mutate(r.id)} onReject={() => { setRejecting(r); setNote(''); }} />)}
@@ -216,31 +222,33 @@ export default function TimeOff() {
                 )}
               </section>
 
-              <section className="i-section">
+              <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
                 <div className="i-section__head"><div>
-                  <h2 className="i-h2">Settled ({settled.length})</h2>
+                  <h2 className="i-h2">Settled <span className="i-count">{settled.length}</span></h2>
                   <p className="i-section__lede">Approved, turned down and cancelled requests.</p>
                 </div></div>
                 {settled.length === 0 ? (
                   <Card><Empty icon={CalendarCheck} title="None yet" body="Requests that have been decided appear here." /></Card>
                 ) : (
-                  <Card flush>
-                    <table className="i-table">
-                      <thead><tr><th>Person</th><th>Leave</th><th>Dates</th><th>Result</th></tr></thead>
-                      <tbody>
-                        {settled.map((r) => {
-                          const [tone, label] = STATUS[r.status] || ['neutral', r.status];
-                          return (
-                            <tr key={r.id} data-testid="request-row">
-                              <td>{personName(r.employee?.user)}</td>
-                              <td>{TYPE_LABEL[r.type] || r.type}</td>
-                              <td>{dateOnly(r.startDate, { utc: true })} – {dateOnly(r.endDate, { utc: true })}</td>
-                              <td><Tag tone={tone}>{label}</Tag>{r.managerNote ? <span style={{ marginLeft: 8, color: 'var(--text-3)' }}>“{r.managerNote}”</span> : null}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  <Card>
+                    <div className="i-table-wrap">
+                      <table className="i-table">
+                        <thead><tr><th>Person</th><th>Leave</th><th>Dates</th><th>Result</th></tr></thead>
+                        <tbody>
+                          {settled.map((r) => {
+                            const [tone, label] = STATUS[r.status] || ['neutral', r.status];
+                            return (
+                              <tr key={r.id} data-testid="request-row">
+                                <td style={{ color: 'var(--text)' }}>{personName(r.employee?.user)}</td>
+                                <td>{TYPE_LABEL[r.type] || r.type}</td>
+                                <td className="i-num" style={{ whiteSpace: 'nowrap' }}>{dateOnly(r.startDate, { utc: true })} – {dateOnly(r.endDate, { utc: true })}</td>
+                                <td><Tag tone={tone}>{label}</Tag>{r.managerNote ? <span className="i-small" style={{ marginLeft: 8 }}>“{r.managerNote}”</span> : null}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </Card>
                 )}
               </section>
@@ -272,12 +280,12 @@ export default function TimeOff() {
       )}
 
       <Dialog open={!!rejecting} onClose={() => setRejecting(null)} title="Turn down this request">
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-3)' }}>
+        <div className="i-stack">
+          <p className="i-text">
             {rejecting ? `${personName(rejecting.employee?.user)} will see your note.` : ''}
           </p>
           <Textarea label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. We are short-staffed that week. Please pick other dates." />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div style={actionsRow}>
             <Button variant="ghost" onClick={() => setRejecting(null)}>Cancel</Button>
             <Button variant="danger" busy={reject.isPending} onClick={() => reject.mutate({ id: rejecting.id, text: note.trim() })}>Turn down</Button>
           </div>
@@ -296,26 +304,24 @@ function RequestCard({ request: r, canApprove, busy, onApprove, onReject }) {
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: 12, minWidth: 0 }}>
             <Avatar name={who} size={36} />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ font: '620 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{who}</div>
-              <div style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text-3)' }}>{roleWords(r.employee)}</div>
+            <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+              <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{who}</div>
+              <div className="i-small">{roleWords(r.employee)}</div>
             </div>
           </div>
-          <div style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
-            <Tag tone={isEmergency(r) ? 'stop' : 'neutral'}>{TYPE_LABEL[r.type] || r.type}</Tag>
-          </div>
+          <Tag tone={isEmergency(r) ? 'stop' : 'neutral'}>{TYPE_LABEL[r.type] || r.type}</Tag>
         </div>
-        <div style={{ marginTop: 12, font: '560 var(--t-sm)/1.4 var(--font)', color: 'var(--text)' }}>
+        <div className="i-num" style={{ marginTop: 14, fontSize: 14, fontWeight: 500, lineHeight: 1.45, color: 'var(--text)' }}>
           {dateOnly(r.startDate, { utc: true })} to {dateOnly(r.endDate, { utc: true })}
-          <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--text-3)' }}>
+          <span className="i-small" style={{ marginLeft: 8 }}>
             {daysIn(r.startDate, r.endDate)} day{daysIn(r.startDate, r.endDate) === 1 ? '' : 's'}
           </span>
         </div>
-        {r.reason && <p style={{ margin: '8px 0 0', font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' }}>“{r.reason}”</p>}
+        {r.reason && <p className="i-text" style={{ marginTop: 6 }}>“{r.reason}”</p>}
         {canApprove && (
-          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-            <Button variant="primary" size="sm" busy={busy} onClick={onApprove}>Approve</Button>
-            <Button variant="danger" size="sm" onClick={onReject}>Turn down</Button>
+          <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+            <Button size="sm" busy={busy} onClick={onApprove}>Approve</Button>
+            <Button variant="ghost" size="sm" onClick={onReject}>Turn down</Button>
           </div>
         )}
       </CardBody>
@@ -350,7 +356,7 @@ function RequestDialog({ canPickPerson, peopleQ, onClose, onMade }) {
 
   return (
     <Dialog open onClose={onClose} width={460} title={canPickPerson ? 'New leave request' : 'Request time off'}>
-      <div style={{ display: 'grid', gap: 12 }}>
+      <div className="i-stack" style={{ gap: 14 }}>
         {canPickPerson && (
           <>
             <Select label="For" value={form.employeeId} onChange={set('employeeId')} disabled={peopleQ.isLoading}
@@ -365,7 +371,7 @@ function RequestDialog({ canPickPerson, peopleQ, onClose, onMade }) {
         </div>
         <Textarea label="Reason" value={form.reason} onChange={set('reason')} placeholder="Anything the manager should know" />
         {error && <Failed inline title={error} />}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <div style={actionsRow}>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" busy={send.isPending} onClick={submit}>{canPickPerson ? 'Add request' : 'Send request'}</Button>
         </div>
@@ -392,7 +398,7 @@ function FeedbackTab({ summaryQ, aboutQ, meQ, peopleQ, canGive, selectedId, onSe
 
   return (
     <>
-      <div className="i-stat-row" style={{ marginBottom: 20 }}>
+      <div className="i-stat-row" style={{ marginBottom: 24 }}>
         <StatCard label="Reviews" icon={MessageSquare} value={summary?.totalFeedback} hint="given so far" loading={summaryQ.isLoading} failed={summaryQ.isError} />
         <StatCard label="Average rating" icon={Star} value={summary && summary.totalFeedback > 0 ? `${rated(summary.avgRating)} / 5` : '—'}
           hint={summary && summary.totalFeedback === 0 ? 'no reviews yet' : 'across rated people'} loading={summaryQ.isLoading} failed={summaryQ.isError} />
@@ -416,63 +422,76 @@ function FeedbackTab({ summaryQ, aboutQ, meQ, peopleQ, canGive, selectedId, onSe
       ) : summaryQ.isLoading ? (
         <Skel h={180} />
       ) : (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', alignItems: 'start' }}>
-          <Card flush>
-            <CardHead><div><h2 className="i-h2">Team ratings</h2><p className="i-section__lede">Select a person to read what colleagues wrote.</p></div></CardHead>
+        <div className="i-grid-2">
+          <Card>
+            <CardHead>
+              <div style={{ display: 'grid', gap: 2 }}>
+                <span>Team ratings</span>
+                <span className="i-small">Select a person to read what colleagues wrote.</span>
+              </div>
+            </CardHead>
             {rows.length === 0 ? (
               <Empty icon={Star} title="No one has been rated yet" body="Ratings appear here once a colleague has given feedback." />
             ) : (
-              <div style={{ display: 'grid' }}>
-                {rows.map((r) => (
-                  <button key={r.id} type="button" data-testid="rating-row" aria-pressed={r.id === selectedId} onClick={() => onSelect(r.id)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', textAlign: 'left', cursor: 'pointer',
-                      border: 0, borderTop: '1px solid var(--line)', color: 'var(--text)',
-                      background: r.id === selectedId ? 'var(--accent-soft)' : 'transparent',
-                    }}>
-                    <Avatar name={r.name} size={32} />
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: 'block', font: '600 var(--t-sm)/1.3 var(--font)' }}>{r.name}</span>
-                      <span style={{ display: 'block', font: '400 var(--t-xs)/1.3 var(--font)', color: 'var(--text-3)' }}>{r.words}</span>
-                    </span>
-                    <span style={{ font: '560 var(--t-sm)/1.3 var(--mono)', color: 'var(--text-2)', whiteSpace: 'nowrap' }}>
-                      {r.count > 0 ? `${rated(r.rating)} (${r.count})` : 'No reviews yet'}
-                    </span>
-                  </button>
-                ))}
+              <div className="i-rows">
+                {rows.map((r) => {
+                  const on = r.id === selectedId;
+                  return (
+                    <button key={r.id} type="button" data-testid="rating-row" aria-pressed={on} onClick={() => onSelect(r.id)}
+                      className="i-row"
+                      style={{
+                        width: '100%', padding: '10px 20px', textAlign: 'left', cursor: 'pointer', color: 'var(--text)',
+                        background: on ? 'var(--accent-soft)' : 'transparent',
+                        boxShadow: on ? 'inset 2px 0 0 var(--accent-ink)' : undefined,
+                      }}>
+                      <Avatar name={r.name} size={32} />
+                      <span className="i-row__main">
+                        <span className="i-row__title">{r.name}</span>
+                        <span className="i-row__meta">{r.words}</span>
+                      </span>
+                      <span className="i-num" style={{ fontSize: 14, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>
+                        {r.count > 0 ? `${rated(r.rating)} (${r.count})` : 'No reviews yet'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
             {peopleQ?.isError && (
-              <div style={{ padding: 12 }}><Failed inline title="The rest of the team could not be listed just now." onRetry={() => peopleQ.refetch()} /></div>
+              <div style={{ padding: '12px 20px 20px' }}><Failed inline title="The rest of the team could not be listed just now." onRetry={() => peopleQ.refetch()} /></div>
             )}
           </Card>
 
-          <Card flush>
+          <Card>
             <CardHead>
-              <div><h2 className="i-h2">{selected ? `About ${selected.name}` : 'Feedback'}</h2>
-                <p className="i-section__lede">{selected ? 'Each review covers the last 30 days.' : 'Choose a person on the left.'}</p></div>
-              {selected && canGive && me && me.id !== selected.id && <Button variant="primary" size="sm" icon={Plus} onClick={onGive}>Give feedback</Button>}
+              <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                <span>{selected ? `About ${selected.name}` : 'Feedback'}</span>
+                <span className="i-small">{selected ? 'Each review covers the last 30 days.' : 'Choose a person on the left.'}</span>
+              </div>
+              {selected && canGive && me && me.id !== selected.id && <Button size="sm" icon={Plus} onClick={onGive}>Give feedback</Button>}
             </CardHead>
             {!selected ? (
               <Empty icon={MessageSquare} title="No one chosen" body="Pick someone from Team ratings to read their reviews." />
             ) : aboutQ.isError ? (
               <Failed {...failure(aboutQ.error, { what: 'the reviews', right: 'feedback.view' })} onRetry={() => aboutQ.refetch()} />
             ) : aboutQ.isLoading ? (
-              <div style={{ padding: 16 }}><Skel h={90} /></div>
+              <div style={{ padding: 20 }}><Skel h={90} /></div>
             ) : (aboutQ.data || []).length === 0 ? (
               <Empty icon={MessageSquare} title="No reviews yet" body={`Nobody has written about ${selected.name} so far.`} />
             ) : (
-              <div style={{ display: 'grid' }}>
+              <div className="i-rows">
                 {aboutQ.data.map((f) => (
-                  <div key={f.id} data-testid="review" style={{ padding: '12px 16px', borderTop: '1px solid var(--line)', display: 'grid', gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, font: '560 var(--t-sm)/1.3 var(--font)', color: 'var(--text)' }}>
-                      <span>{personName(f.giverEmployee?.user)}</span>
-                      <span style={{ fontFamily: 'var(--mono)', color: 'var(--accent-ink)' }}>★ {f.rating} / 5</span>
+                  <div key={f.id} data-testid="review" className="i-row" style={{ padding: '14px 20px', display: 'grid', justifyContent: 'stretch', alignItems: 'start', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span className="i-row__title">{personName(f.giverEmployee?.user)}</span>
+                      <span className="i-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 14, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>
+                        <Star size={16} strokeWidth={1.75} aria-hidden /> {f.rating} / 5
+                      </span>
                     </div>
-                    <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' }}>{f.comment ? `“${f.comment}”` : 'No comment.'}</p>
+                    <p className="i-text">{f.comment ? `“${f.comment}”` : 'No comment.'}</p>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                       {(f.tags || []).map((t) => <Tag key={t}>{TAG_LABEL[t] || t}</Tag>)}
-                      <span style={{ marginLeft: 'auto', font: '400 var(--t-xs)/1 var(--font)', color: 'var(--text-3)' }}>{dateOnly(f.createdAt)}</span>
+                      <span className="i-small" style={{ marginLeft: 'auto' }}>{dateOnly(f.createdAt)}</span>
                     </div>
                   </div>
                 ))}
@@ -500,28 +519,28 @@ function GiveDialog({ receiverId, receiverName, onClose, onGiven }) {
   const toggle = (t) => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
   return (
     <Dialog open onClose={onClose} width={460} title={`Feedback for ${receiverName}`}>
-      <div style={{ display: 'grid', gap: 14 }}>
-        <div>
-          <div className="i-label" style={{ marginBottom: 6 }}>Rating</div>
+      <div className="i-stack">
+        <div className="i-field">
+          <div className="i-label">Rating</div>
           <div style={{ display: 'flex', gap: 6 }}>
             {[1, 2, 3, 4, 5].map((n) => (
               <Button key={n} size="sm" iconOnly icon={Star} aria-label={`${n} out of 5`} aria-pressed={n <= rating}
-                variant={n <= rating ? 'primary' : 'default'} onClick={() => setRating(n)} />
+                style={n <= rating ? chosenLook : undefined} onClick={() => setRating(n)} />
             ))}
           </div>
         </div>
-        <div>
-          <div className="i-label" style={{ marginBottom: 6 }}>What stands out</div>
+        <div className="i-field">
+          <div className="i-label">What stands out</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {TAGS.map((t) => (
-              <Button key={t.value} size="sm" aria-pressed={tags.includes(t.value)} variant={tags.includes(t.value) ? 'primary' : 'default'} onClick={() => toggle(t.value)}>{t.label}</Button>
+              <Button key={t.value} size="sm" aria-pressed={tags.includes(t.value)} style={tags.includes(t.value) ? chosenLook : undefined} onClick={() => toggle(t.value)}>{t.label}</Button>
             ))}
           </div>
         </div>
         <Textarea label="Comment" value={comment} onChange={(e) => setComment(e.target.value)}
           hint="Covers the last 30 days." placeholder="What went well, and what could be better" />
         {error && <Failed inline title={error} />}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <div style={actionsRow}>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" busy={send.isPending}
             onClick={() => { setError(null); if (!comment.trim()) return setError('Write a comment first.'); return send.mutate(); }}>

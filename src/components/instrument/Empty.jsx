@@ -47,7 +47,7 @@ export function Failed({
         <CloudOff size={15} style={{ flex: 'none' }} />
         <span style={{ flex: 1, minWidth: 0 }}>{title}</span>
         {onRetry && (
-          <button type="button" className="i-btn i-btn--ghost i-btn--xs" onClick={onRetry}>
+          <button type="button" className="i-btn i-btn--ghost i-btn--sm" onClick={onRetry}>
             <RotateCcw size={14} strokeWidth={1.75} /> Try again
           </button>
         )}

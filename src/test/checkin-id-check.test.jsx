@@ -56,7 +56,7 @@ const renderPage = () => {
 const searchFor = async (id) => {
   fireEvent.click(screen.getByText('AZM-ID'));
   fireEvent.change(screen.getByPlaceholderText('e.g. AZM-1234...'), { target: { value: id } });
-  fireEvent.click(screen.getByText('Search Customer'));
+  fireEvent.click(screen.getByText('Find the guest'));
   await waitFor(() => expect(screen.getByText('Guest found')).toBeTruthy());
 };
 

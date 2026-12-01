@@ -23,7 +23,7 @@ import {
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
-import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
+import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import { isOpenTrip, serverSaid, toNum, usd, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -41,6 +41,11 @@ const BLANK = {
   transitTripId: '', senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', receiverAddress: '',
   description: '', weightKg: '', priceUsdc: '', fragile: false, notes: '',
 };
+// Two fields side by side, one above the other on a phone.
+const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
+const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
+// A quiet fact with a small icon in front.
+const FACT = { display: 'flex', alignItems: 'center', gap: 6 };
 
 const tripLabel = (t) => `${t.origin} to ${t.destination}, ${when(t.departureAt)}`;
 
@@ -151,63 +156,65 @@ export default function TransitCargo() {
   const inStatus = (...s) => parcels.filter((p) => s.includes(p.status)).length;
 
   const board = () => {
-    if (!ready) return <Skel style={{ height: 240 }} />;
+    if (!ready) return <Skel style={{ height: 260 }} />;
     if (!mayView) return <NoRight what="the cargo" right="transit.cargo.view" />;
-    if (cargoQ.isError) return <LoadFailed query={cargoQ} subject="the parcels" />;
-    if (cargoQ.isLoading) return <Skel style={{ height: 240 }} />;
+    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
+    if (cargoQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (parcels.length === 0) {
       return (
-        <Empty
-          icon={Package}
-          title={filterTrip || filterStatus ? 'No parcel matches these filters' : 'No parcels'}
-          body={filterTrip || filterStatus ? 'Change a filter to see the rest.' : 'A parcel is added against a trip, and shows here from loading to delivery.'}
-        />
+        <Card>
+          <Empty
+            icon={Package}
+            title={filterTrip || filterStatus ? 'No parcel matches these filters' : 'No parcels'}
+            body={filterTrip || filterStatus ? 'Change a filter to see the rest.' : 'A parcel is added against a trip, and shows here from loading to delivery.'}
+          />
+        </Card>
       );
     }
     return (
-      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(220px, 1fr))`, overflowX: 'auto', alignItems: 'start' }}>
+      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(232px, 1fr))`, overflowX: 'auto', alignItems: 'start', paddingBottom: 4 }}>
         {COLUMNS.map((col) => {
           const here = parcels.filter((p) => p.status === col.key);
           return (
             <Card key={col.key}>
               <CardHead>
-                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                  <span>{col.label}</span>
-                  <Tag tone={col.tone}>{here.length}</Tag>
-                </span>
+                <span>{col.label}</span>
+                <span className="i-count">{here.length}</span>
               </CardHead>
-              <CardBody>
+              <CardBody style={{ padding: 12 }}>
                 <div style={{ display: 'grid', gap: 10 }}>
-                  {here.length === 0 && <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)', textAlign: 'center', padding: '14px 0' }}>None</div>}
+                  {here.length === 0 && <div className="i-small" style={{ textAlign: 'center', padding: '16px 0' }}>None</div>}
                   {here.map((p) => (
-                    <div key={p.id} style={{ padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                    <div key={p.id} className="i-well" style={{ padding: 12, display: 'grid', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ font: '620 var(--t-sm)/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{p.senderName}</div>
-                          <div style={{ font: '400 var(--t-xs)/1.3 var(--font)', color: 'var(--text-3)', overflowWrap: 'anywhere' }}>to {p.receiverName}</div>
+                          <div className="i-strong" style={{ fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{p.senderName}</div>
+                          <div className="i-small" style={{ overflowWrap: 'anywhere' }}>to {p.receiverName}</div>
                         </div>
                         {p.fragile && <Tag tone="hold">Fragile</Tag>}
                       </div>
-                      <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-2)', overflowWrap: 'anywhere' }}>{p.description}</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', font: '500 var(--t-xs)/1.4 var(--font)', color: 'var(--text-2)' }}>
+                      <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{p.description}</div>
+                      <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: 'var(--text-2)' }}>
                         <span className="i-num">{toNum(p.weightKg) == null ? '—' : `${toNum(p.weightKg)} kg`}</span>
-                        <span className="i-num">{usd(p.priceUsdc)} USDC</span>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.priceUsdc)} USDC</span>
                       </div>
                       {p.transitTrip && (
-                        <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>{p.transitTrip.routeName || `${p.transitTrip.origin} to ${p.transitTrip.destination}`}, {when(p.transitTrip.departureAt)}</div>
+                        <div className="i-small">{p.transitTrip.routeName || `${p.transitTrip.origin} to ${p.transitTrip.destination}`}, {when(p.transitTrip.departureAt)}</div>
                       )}
-                      {p.loadedAt && <div style={{ display: 'flex', alignItems: 'center', gap: 4, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}><Clock size={11} /> Loaded {when(p.loadedAt)}</div>}
-                      {p.deliveredAt && <div style={{ display: 'flex', alignItems: 'center', gap: 4, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--go)' }}><CheckCircle2 size={11} /> Delivered {when(p.deliveredAt)}</div>}
+                      {p.loadedAt && <div className="i-small" style={FACT}><Clock size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} /> Loaded {when(p.loadedAt)}</div>}
+                      {p.deliveredAt && <div className="i-small" style={{ ...FACT, color: 'var(--go)' }}><CheckCircle2 size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} /> Delivered {when(p.deliveredAt)}</div>}
                       {safeUrl(p.proofOfDeliveryUrl) && (
-                        <a href={safeUrl(p.proofOfDeliveryUrl)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '500 var(--t-xs)/1.4 var(--font)', color: 'var(--accent-ink)' }}>
-                          <LinkIcon size={11} /> Proof of delivery
-                        </a>
+                        <div className="i-small">
+                          <a className="i-link" href={safeUrl(p.proofOfDeliveryUrl)} target="_blank" rel="noopener noreferrer" style={FACT}>
+                            <LinkIcon size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} /> Proof of delivery
+                          </a>
+                        </div>
                       )}
                       {mayManage && p.status === 'IN_TRANSIT' && !p.proofOfDeliveryUrl && (
-                        <Button size="xs" variant="outline" icon={LinkIcon} onClick={() => { setProofFor(p); setProofUrl(''); setProofError(''); }}>Attach proof</Button>
+                        <Button size="sm" icon={LinkIcon} onClick={() => { setProofFor(p); setProofUrl(''); setProofError(''); }} style={{ marginTop: 4 }}>Attach proof</Button>
                       )}
                       {mayManage && NEXT[p.status] && (
-                        <Button size="xs" variant="outline" icon={Truck} busy={moving === p.id} onClick={() => move(p)}>Move to {LABEL[NEXT[p.status]].toLowerCase()}</Button>
+                        <Button size="sm" icon={Truck} busy={moving === p.id} onClick={() => move(p)}>Move to {LABEL[NEXT[p.status]].toLowerCase()}</Button>
                       )}
                     </div>
                   ))}
@@ -221,20 +228,26 @@ export default function TransitCargo() {
   };
 
   const filters = (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-      <Select
-        aria-label="Trip"
-        value={filterTrip}
-        disabled={trips.length === 0}
-        onChange={(e) => setFilterTrip(e.target.value)}
-        options={[{ value: '', label: 'All trips' }, ...trips.map((t) => ({ value: t.id, label: tripLabel(t) }))]}
-      />
-      <Select
-        aria-label="Status"
-        value={filterStatus}
-        onChange={(e) => setFilterStatus(e.target.value)}
-        options={[{ value: '', label: 'Every status' }, ...COLUMNS.map((c) => ({ value: c.key, label: c.label }))]}
-      />
+    <div className="i-toolbar">
+      <div style={{ width: 320, maxWidth: '100%' }}>
+        <Select
+          label="Trip"
+          aria-label="Trip"
+          value={filterTrip}
+          disabled={trips.length === 0}
+          onChange={(e) => setFilterTrip(e.target.value)}
+          options={[{ value: '', label: 'All trips' }, ...trips.map((t) => ({ value: t.id, label: tripLabel(t) }))]}
+        />
+      </div>
+      <div style={{ width: 200, maxWidth: '100%' }}>
+        <Select
+          label="Status"
+          aria-label="Status"
+          value={filterStatus}
+          onChange={(e) => setFilterStatus(e.target.value)}
+          options={[{ value: '', label: 'Every status' }, ...COLUMNS.map((c) => ({ value: c.key, label: c.label }))]}
+        />
+      </div>
     </div>
   );
 
@@ -243,7 +256,7 @@ export default function TransitCargo() {
       <PageHead
         title="Cargo"
         lede="Parcels carried on your trips, from loading to delivery."
-        actions={mayManage && !isAdminView ? <Button variant="primary" icon={Plus} onClick={() => { setForm(BLANK); setFormError(''); }}>New parcel</Button> : null}
+        actions={mayManage && !isAdminView ? <Button variant="primary" icon={Plus} onClick={() => { setForm(BLANK); setFormError(''); }}>Add a parcel</Button> : null}
       >
         {ready && mayView && filters}
       </PageHead>
@@ -257,17 +270,19 @@ export default function TransitCargo() {
         </div>
       )}
 
-      <div style={{ marginTop: 16, display: 'grid', gap: 8 }}>
-        {isAdminView && <OwnerOnlyRefusal label="The trip list (trip filters)" testId="transit-cargo-owner-only" />}
-        {!isAdminView && ready && !mayTrips && (
-          <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>
-            The trip names and adding a parcel need the right to see trips (transit.trips.view).
-          </div>
-        )}
-        {!isAdminView && tripsQ.isError && <LoadFailed query={tripsQ} subject="the trip list" inline unavailable />}
-      </div>
+      {(isAdminView || (!isAdminView && ready && !mayTrips) || (!isAdminView && tripsQ.isError)) && (
+        <div style={{ marginTop: 16, display: 'grid', gap: 8 }}>
+          {isAdminView && <OwnerOnlyRefusal label="The trip list (trip filters)" testId="transit-cargo-owner-only" />}
+          {!isAdminView && ready && !mayTrips && (
+            <p className="i-small" style={{ margin: 0 }}>
+              The trip names and adding a parcel need the right to see trips (transit.trips.view).
+            </p>
+          )}
+          {!isAdminView && tripsQ.isError && <LoadFailed query={tripsQ} subject="the trip list" inline unavailable />}
+        </div>
+      )}
 
-      <section className="i-section" style={{ marginTop: 22 }}>
+      <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Parcels</h2>
@@ -277,10 +292,10 @@ export default function TransitCargo() {
         {board()}
       </section>
 
-      <Dialog open={Boolean(form)} onClose={() => setForm(null)} title="New parcel" width={520}>
+      <Dialog open={Boolean(form)} onClose={() => setForm(null)} title="Add a parcel" width={520}>
         {form && (
-          <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
-            {formError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{formError}</div>}
+          <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
+            {formError && <FormProblem>{formError}</FormProblem>}
             {tripsQ.isError ? <LoadFailed query={tripsQ} subject="the trip list" inline unavailable /> : (
               <Select
                 label="Trip"
@@ -289,25 +304,25 @@ export default function TransitCargo() {
                 options={[{ value: '', label: tripsQ.isLoading ? 'Loading trips...' : 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: tripLabel(t) }))]}
               />
             )}
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Sender" placeholder="Ama Owusu" value={form.senderName} onChange={(e) => setForm({ ...form, senderName: e.target.value })} />
               <Input label="Sender phone (optional)" placeholder="+233 24 123 4567" value={form.senderPhone} onChange={(e) => setForm({ ...form, senderPhone: e.target.value })} />
             </div>
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Receiver" placeholder="Kofi Boateng" value={form.receiverName} onChange={(e) => setForm({ ...form, receiverName: e.target.value })} />
               <Input label="Receiver phone" placeholder="+233 55 123 4567" value={form.receiverPhone} onChange={(e) => setForm({ ...form, receiverPhone: e.target.value })} />
             </div>
             <Input label="Receiver address (optional)" placeholder="House 12, Adum, Kumasi" value={form.receiverAddress} onChange={(e) => setForm({ ...form, receiverAddress: e.target.value })} />
             <Input label="What it is" placeholder="Documents, a laptop, sacks of garri" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" placeholder="5" value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} />
               <Input label="Price (USDC)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="12.50" value={form.priceUsdc} onChange={(e) => setForm({ ...form, priceUsdc: e.target.value })} />
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--text)' }}>
+            <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)' }}>
               <input type="checkbox" checked={form.fragile} onChange={(e) => setForm({ ...form, fragile: e.target.checked })} /> Fragile
             </label>
             <Input label="Notes (optional)" placeholder="Handling instructions" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={FOOT}>
               <Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
               <Button type="submit" variant="primary" busy={busy}>Add parcel</Button>
             </div>
@@ -316,14 +331,14 @@ export default function TransitCargo() {
       </Dialog>
 
       <Dialog open={Boolean(proofFor)} onClose={() => setProofFor(null)} title="Proof of delivery" width={460}>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' }}>
-            A link to the delivery photo or signature for the parcel from <strong>{proofFor?.senderName}</strong> to <strong>{proofFor?.receiverName}</strong>.
+        <div style={{ display: 'grid', gap: 14 }}>
+          <p className="i-text" style={{ margin: 0 }}>
+            A link to the delivery photo or signature for the parcel from <span className="i-strong">{proofFor?.senderName}</span> to <span className="i-strong">{proofFor?.receiverName}</span>.
             Attaching it marks the parcel delivered.
           </p>
-          {proofError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{proofError}</div>}
+          {proofError && <FormProblem>{proofError}</FormProblem>}
           <Input label="Link to the proof" placeholder="https://..." value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div style={FOOT}>
             <Button variant="ghost" onClick={() => setProofFor(null)}>Cancel</Button>
             <Button variant="primary" busy={busy} disabled={!proofUrl.trim()} onClick={attachProof}>Attach and mark delivered</Button>
           </div>

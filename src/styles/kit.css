@@ -269,3 +269,23 @@ a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration:
   border-radius: var(--rp); background: var(--surface-sunk); color: var(--text-2);
   font: 500 13px/1 var(--font); font-variant-numeric: tabular-nums;
 }
+
+/* ── Fixes the page rebuild asked for ────────────────────────────────────── */
+/* A table's sticky white head keeps the card's rounded corners. */
+.i-card > .i-table-wrap { border-radius: inherit; }
+/* A stack or section never grows past its column to fit a wide child. */
+.i-section, .i-stack { grid-template-columns: minmax(0, 1fr); }
+/* A plain label (a role, a right): a tag without the status dot. */
+.i-tag--plain { padding: 0 10px; }
+/* A row that is itself a link or a button answers the mouse. */
+.i-row--link { cursor: pointer; text-decoration: none; color: inherit; margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: var(--r2); transition: background-color var(--t-hover) var(--ease); }
+@media (hover: hover) and (pointer: fine) { .i-row--link:hover { background: var(--surface-sunk); } }
+/* A row of chips that scrolls sideways, with no scrollbar drawn. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+/* On a phone, page tabs scroll sideways instead of wrapping onto two lines. */
+@media (max-width: 699px) {
+  .i-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .i-tabs::-webkit-scrollbar { display: none; }
+  .i-tabs__tab { flex: none; }
+}

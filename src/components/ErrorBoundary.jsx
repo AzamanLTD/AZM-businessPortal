@@ -8,6 +8,9 @@
  */
 import React from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+// The button straight from its file: this boundary wraps the whole app, so it
+// leans on as little of the kit as it can.
+import Button from '@/components/instrument/Button';
 
 const clearPortalSession = () => {
   // Remove only the Business Portal's known session keys. Never clear the
@@ -40,34 +43,35 @@ export default class ErrorBoundary extends React.Component {
         <div
           role="alert"
           aria-live="assertive"
-          style={{ padding: '48px 24px', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--f-bg)', fontFamily: 'Plus Jakarta Sans, Inter, sans-serif' }}
+          style={{ padding: '48px 24px', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)', fontFamily: 'var(--font)' }}
         >
           <div style={{ maxWidth: 480, width: '100%', textAlign: 'center' }}>
-            <div style={{ width: 64, height: 64, borderRadius: 20, background: 'rgba(225,83,97,0.10)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
-              <AlertTriangle style={{ width: 32, height: 32, color: 'var(--f-bad)' }} />
+            <div aria-hidden style={{ width: 48, height: 48, borderRadius: 'var(--r4)', background: 'var(--surface-sunk)', color: 'var(--text-2)', display: 'grid', placeItems: 'center', margin: '0 auto 16px' }}>
+              <AlertTriangle size={22} strokeWidth={1.75} />
             </div>
-            <h2 style={{ fontSize: 20, fontWeight: 700, color: 'var(--f-text)', marginBottom: 8 }}>Something went wrong</h2>
-            <p style={{ fontSize: 14, color: 'var(--f-text-3)', marginBottom: 28, lineHeight: 1.6 }}>
+            <h2 style={{ margin: '0 0 8px', font: '600 20px/1.3 var(--font)', letterSpacing: '-0.012em', color: 'var(--text)' }}>Something went wrong</h2>
+            <p className="i-muted" style={{ margin: '0 0 24px' }}>
               The portal hit an unexpected error. Reload the portal first; signing in again resets only the Business Portal session.
             </p>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <Button
                 type="button"
-                onClick={() => { this.setState({ hasError: false, error: null, errorInfo: null }); window.location.href = '/'; }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--f-tint-color)', color: 'white', border: 'none', borderRadius: 12, cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
-                <RefreshCw style={{ width: 16, height: 16 }} /> Reload Portal
-              </button>
-              <button
+                variant="primary"
+                icon={RefreshCw}
+                onClick={() => { this.setState({ hasError: false, error: null, errorInfo: null }); window.location.href = '/'; }}>
+                Reload the portal
+              </Button>
+              <Button
                 type="button"
-                onClick={() => { clearPortalSession(); window.location.href = '/login'; }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'white', color: 'var(--f-bad)', border: '1px solid rgba(225,83,97,0.3)', borderRadius: 12, cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
-                <RotateCcw style={{ width: 16, height: 16 }} /> Sign In Again
-              </button>
+                icon={RotateCcw}
+                onClick={() => { clearPortalSession(); window.location.href = '/login'; }}>
+                Sign in again
+              </Button>
             </div>
             {process.env.NODE_ENV === 'development' && (
-              <details style={{ marginTop: 32, textAlign: 'left', background: 'white', border: '1px solid rgba(17,17,17,0.08)', borderRadius: 12, padding: '16px' }}>
-                <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#9A96A3' }}>Dev: Error details</summary>
-                <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: 'var(--f-bad)', marginTop: 12 }}>
+              <details style={{ marginTop: 32, textAlign: 'left', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 'var(--r4)', padding: 16 }}>
+                <summary className="i-small" style={{ cursor: 'pointer', fontWeight: 500 }}>Dev: error details</summary>
+                <pre className="i-code" style={{ fontSize: 13, whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: 'var(--text-2)', margin: '12px 0 0' }}>
                   {this.state.error?.message}{'\n\n'}{this.state.error?.stack}
                 </pre>
               </details>
@@ -106,25 +110,15 @@ export class SectionBoundary extends React.Component {
     if (this.state.hasError) {
       const label = this.props.label || 'This section';
       return (
-        <div
-          role="alert"
-          style={{
-            display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px',
-            background: 'rgba(225,83,97,0.06)', border: '1px solid rgba(225,83,97,0.18)',
-            borderRadius: 12, margin: '4px 0',
-          }}
-        >
-          <AlertTriangle style={{ width: 18, height: 18, color: 'var(--f-bad)', flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--f-bad)', margin: 0 }}>{label} couldn't load</p>
-            <p style={{ fontSize: 12, color: '#9A96A3', margin: '2px 0 0' }}>There was an error rendering this content.</p>
+        <div role="alert" className="i-banner" style={{ alignItems: 'center', margin: '4px 0' }}>
+          <AlertTriangle size={18} strokeWidth={1.75} color="var(--stop)" aria-hidden style={{ marginTop: 0 }} />
+          <div className="i-banner__body">
+            <div className="i-banner__title">{label} couldn't load</div>
+            <div className="i-small">There was an error rendering this content.</div>
           </div>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false })}
-            style={{ fontSize: 12, fontWeight: 600, color: 'var(--f-bad)', background: 'rgba(225,83,97,0.10)', border: 'none', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            Retry
-          </button>
+          <Button type="button" size="sm" icon={RotateCcw} onClick={() => this.setState({ hasError: false })}>
+            Try again
+          </Button>
         </div>
       );
     }

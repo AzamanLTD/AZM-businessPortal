@@ -48,23 +48,44 @@ const sumOf = (list) => ({
 });
 const change = (curr, prev) => (curr != null && prev != null && prev > 0 ? ((curr - prev) / prev) * 100 : null);
 
+const DAY_NAMES = { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+// Charts: the figures in the business colour, the grid faint, the axis words quiet.
+const AXIS = { fill: 'var(--text-3)', fontSize: 13 };
+const SEVERITY = { high: 'High', medium: 'Medium', low: 'Low', critical: 'Critical' };
+const severityWord = (s) => SEVERITY[s] || (s ? `${String(s).charAt(0).toUpperCase()}${String(s).slice(1).toLowerCase()}` : '');
+
 /** A plain note: something to know, not something that failed. */
 function Note({ testId, children }) {
   return (
-    <div data-testid={testId} className="i-failed i-failed--inline" role="status">
-      <Info size={15} style={{ flex: 'none' }} />
-      <span style={{ flex: 1, minWidth: 0 }}>{children}</span>
+    <div data-testid={testId} className="i-banner" role="status">
+      <Info size={16} strokeWidth={1.75} aria-hidden />
+      <div className="i-banner__body">{children}</div>
     </div>
   );
+}
+
+/** A card's title and one quiet line under it. */
+function CardTitle({ title, lede }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <h2 className="i-h3">{title}</h2>
+      {lede && <p className="i-small" style={{ margin: '2px 0 0' }}>{lede}</p>}
+    </div>
+  );
+}
+
+/** One line in words over a chart: what it says, for whoever does not read charts. */
+function Summary({ children }) {
+  return <p className="i-text" style={{ margin: '0 0 16px' }}>{children}</p>;
 }
 
 function ChartTip({ active, payload, label, money }) {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background: 'var(--surface-raise)', border: '1px solid var(--line-firm)', borderRadius: 10, padding: '6px 10px', fontSize: 12 }}>
+    <div style={{ background: 'var(--surface-raise)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r2)', padding: '8px 12px', font: '400 13px/1.4 var(--font)' }}>
       <div style={{ color: 'var(--text-3)', marginBottom: 2 }}>{label}</div>
       {payload.map((p) => (
-        <div key={p.name} style={{ color: 'var(--text)', fontWeight: 600 }}>{p.name}: {money ? money(p.value) : p.value}</div>
+        <div key={p.name} className="i-num" style={{ color: 'var(--text)', fontWeight: 600 }}>{p.name}: {money ? money(p.value) : p.value}</div>
       ))}
     </div>
   );
@@ -181,6 +202,30 @@ export default function Analytics() {
   const chartKey = chartCurrency === 'GHS' ? 'ghs' : 'usdc';
   const money = chartCurrency === 'GHS' ? ghs : usdc;
 
+  // The line in words over each chart, from the same figures the chart draws.
+  const revenueWords = (() => {
+    if (!feed) return null;
+    const kind = chartCurrency === 'GHS' ? 'cedis' : 'USDC';
+    const sum = chartKey === 'ghs' ? feed.ghs30 : feed.usdc30;
+    if (!(sum > 0)) return `No completed orders were paid in ${kind} in the last 30 days.`;
+    const best = feed.days.reduce((a, d) => (d[chartKey] > a[chartKey] ? d : a), feed.days[0]);
+    return `${money(sum)} from completed orders paid in ${kind}. The best day was ${best.date}, with ${money(best[chartKey])}.`;
+  })();
+  const dowWords = (() => {
+    if (!feed) return null;
+    const all = feed.dow.reduce((s, d) => s + d.orders, 0);
+    if (all === 0) return 'There are no orders in the history yet.';
+    const most = Math.max(...feed.dow.map((d) => d.orders));
+    const top = feed.dow.filter((d) => d.orders === most).map((d) => `${DAY_NAMES[d.day]}s`);
+    const named = top.length > 1 ? `${top.slice(0, -1).join(', ')} and ${top[top.length - 1]}` : top[0];
+    return top.length > 1
+      ? `${named} are the busiest, with ${count(most)} orders each, of ${count(all)} in all.`
+      : `${named} are the busiest, with ${count(most)} of ${count(all)} orders.`;
+  })();
+  const forecastWords = forecast.length > 0
+    ? `About ${count(Math.round(forecast.reduce((s, f) => s + (num(f.forecast) ?? 0), 0)))} orders expected over the next ${forecast.length} days.`
+    : null;
+
   return (
     <ErrorBoundary>
       <div style={PAGE_STYLE}>
@@ -248,102 +293,87 @@ export default function Analytics() {
         </div>
 
         <Card>
-          <CardHead>
-            <div>
-              <h2 className="i-h2">Revenue, last 30 days</h2>
-              <p className="i-section__lede">Completed orders only{showCedis ? '; one currency at a time' : ''}</p>
-            </div>
+          <CardHead style={{ flexWrap: 'wrap', rowGap: 10 }}>
+            <CardTitle title="Revenue, last 30 days" lede={`Completed orders only${showCedis ? '; one currency at a time' : ''}`} />
             {showCedis && (
-              <Segmented value={currency} onValueChange={setCurrency} options={[{ value: 'USDC', label: 'USDC' }, { value: 'GHS', label: 'GH₵' }]} label="Currency" />
+              <div style={{ flex: 'none' }}><Segmented value={currency} onValueChange={setCurrency} options={[{ value: 'USDC', label: 'USDC' }, { value: 'GHS', label: 'GH₵' }]} label="Currency" /></div>
             )}
           </CardHead>
           <CardBody>
             {!mayOrders ? (
               <Failed inline testId="analytics-unavailable-revenue" title={`${unavailableWhy} The revenue trend is worked out from it.`} />
-            ) : ordersQ.isLoading || !ready ? <Skel h={200} />
+            ) : ordersQ.isLoading || !ready ? <Skel h={220} />
               : ordersQ.isError ? <Problem error={ordersQ.error} what="the order history" right={['orders.view', 'orders.manage']} onRetry={() => ordersQ.refetch()} />
                 : (
-                  <ResponsiveContainer width="100%" height={200}>
-                    <AreaChart data={feed.days} margin={{ top: 4, right: 4, left: -10, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
-                          <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid stroke="var(--line)" strokeOpacity={0.5} vertical={false} strokeDasharray="3 3" />
-                      <XAxis dataKey="date" tick={{ fill: 'var(--text-3)', fontSize: 10 }} tickLine={false} axisLine={false} interval={6} />
-                      <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} tickLine={false} axisLine={false} />
-                      <Tooltip content={<ChartTip money={money} />} />
-                      <Area type="monotone" dataKey={chartKey} stroke="var(--accent-ink)" strokeWidth={2} fill="url(#revGrad)" dot={false} name="Revenue" />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  <>
+                    <Summary>{revenueWords}</Summary>
+                    <ResponsiveContainer width="100%" height={200}>
+                      <AreaChart data={feed.days} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
+                        <CartesianGrid stroke="var(--line)" vertical={false} />
+                        <XAxis dataKey="date" tick={AXIS} tickLine={false} axisLine={false} interval={6} />
+                        <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} />
+                        <Tooltip content={<ChartTip money={money} />} cursor={{ stroke: 'var(--line-firm)' }} />
+                        <Area type="monotone" dataKey={chartKey} stroke="var(--accent)" strokeWidth={2} fill="none" dot={false} activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)' }} name="Revenue" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </>
                 )}
           </CardBody>
         </Card>
 
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))' }}>
+        <div className="i-grid-2">
           <Card>
-            <CardHead>
-              <div>
-                <h2 className="i-h2">Next 7 days</h2>
-                <p className="i-section__lede">Orders expected, from the last 30 days and the day of the week</p>
-              </div>
-            </CardHead>
+            <CardHead><CardTitle title="Next 7 days" lede="Orders expected, from the last 30 days and the day of the week" /></CardHead>
             <CardBody>
               {!mayInsights ? <NoRight what="the forecast" right="analytics.view" testId="forecast-no-right" />
                 : predictiveQ.isError ? (
                   <Problem error={predictiveQ.error} what="the forecast" right="analytics.view" onRetry={() => predictiveQ.refetch()} testId={isRefusal(predictiveQ.error) ? 'forecast-refused' : 'forecast-failed'} />
-                ) : predictiveQ.isLoading || !ready ? <Skel h={150} />
+                ) : predictiveQ.isLoading || !ready ? <Skel h={170} />
                   : (
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      {forecast.map((f) => (
-                        <div key={f.date} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          <span style={{ width: 112, flex: 'none', fontSize: 12, color: 'var(--text-3)' }}>{f.date}</span>
-                          <div style={{ flex: 1, height: 8, borderRadius: 99, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
-                            <div style={{ width: `${Math.min(100, (f.forecast / peak) * 100)}%`, height: '100%', background: 'var(--accent)', borderRadius: 99 }} />
+                    <>
+                      {forecastWords && <Summary>{forecastWords}</Summary>}
+                      <div style={{ display: 'grid', gap: 10 }}>
+                        {forecast.map((f) => (
+                          <div key={f.date} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <span className="i-small" style={{ width: 120, flex: 'none' }}>{f.date}</span>
+                            <div style={{ flex: 1, height: 8, borderRadius: 2, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
+                              <div style={{ width: `${Math.min(100, (f.forecast / peak) * 100)}%`, height: '100%', background: 'var(--accent)' }} />
+                            </div>
+                            <span className="i-num" style={{ width: 32, textAlign: 'right', font: '600 14px/1.2 var(--font)', color: 'var(--text)' }}>{f.forecast}</span>
                           </div>
-                          <span className="i-num" style={{ width: 28, textAlign: 'right', fontWeight: 650, fontSize: 12.5 }}>{f.forecast}</span>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    </>
                   )}
             </CardBody>
           </Card>
 
           <Card>
-            <CardHead>
-              <div>
-                <h2 className="i-h2">Busiest days</h2>
-                <p className="i-section__lede">Orders by day of the week, from the order history</p>
-              </div>
-            </CardHead>
+            <CardHead><CardTitle title="Busiest days" lede="Orders by day of the week, from the order history" /></CardHead>
             <CardBody>
               {!mayOrders ? <Failed inline testId="analytics-unavailable-dow" title={unavailableWhy} />
-                : ordersQ.isLoading || !ready ? <Skel h={150} />
+                : ordersQ.isLoading || !ready ? <Skel h={170} />
                   : ordersQ.isError ? <Problem error={ordersQ.error} what="the order history" right={['orders.view', 'orders.manage']} onRetry={() => ordersQ.refetch()} />
                     : (
-                      <ResponsiveContainer width="100%" height={160}>
-                        <BarChart data={feed.dow} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                          <CartesianGrid stroke="var(--line)" strokeOpacity={0.5} vertical={false} strokeDasharray="3 3" />
-                          <XAxis dataKey="day" tick={{ fill: 'var(--text-3)', fontSize: 11 }} tickLine={false} axisLine={false} />
-                          <YAxis tick={{ fill: 'var(--text-3)', fontSize: 10 }} tickLine={false} axisLine={false} allowDecimals={false} />
-                          <Tooltip content={<ChartTip />} />
-                          <Bar dataKey="orders" fill="var(--accent)" radius={[4, 4, 0, 0]} name="Orders" />
-                        </BarChart>
-                      </ResponsiveContainer>
+                      <>
+                        <Summary>{dowWords}</Summary>
+                        <ResponsiveContainer width="100%" height={160}>
+                          <BarChart data={feed.dow} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                            <CartesianGrid stroke="var(--line)" vertical={false} />
+                            <XAxis dataKey="day" tick={AXIS} tickLine={false} axisLine={false} />
+                            <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} width={32} />
+                            <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-sunk)' }} />
+                            <Bar dataKey="orders" fill="var(--accent)" radius={[2, 2, 0, 0]} name="Orders" />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </>
                     )}
             </CardBody>
           </Card>
         </div>
 
         <Card>
-          <CardHead>
-            <div>
-              <h2 className="i-h2">Customers who have gone quiet</h2>
-              <p className="i-section__lede">Their last order is well past how often they usually order</p>
-            </div>
-          </CardHead>
+          <CardHead><CardTitle title="Customers who have gone quiet" lede="Their last order is well past how often they usually order" /></CardHead>
           <CardBody>
             {!mayInsights ? <NoRight what="the customer insights" right="analytics.view" testId="churn-no-right" />
               : predictiveQ.isError ? (
@@ -351,18 +381,18 @@ export default function Analytics() {
               ) : predictiveQ.isLoading || !ready ? <Skel h={120} />
                 : churn.length === 0 ? <Empty icon={Users} title="No customers have gone quiet" body="Everyone who orders regularly has ordered recently." />
                   : (
-                    <div style={{ display: 'grid', gap: 6 }}>
+                    <div className="i-rows">
                       {churn.map((c) => {
                         const name = feed?.names.get(c.customerId) || `Customer ${c.customerId}`;
                         const since = daysSince(c.lastOrder);
                         return (
-                          <div key={c.customerId} data-testid="churn-row" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 10px', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
-                            <span style={{ width: 32, height: 32, borderRadius: 99, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', fontWeight: 700, fontSize: 11.5 }}>{initials(name)}</span>
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ fontWeight: 620, fontSize: 13 }}>{name}</div>
-                              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Last ordered {since} day{since === 1 ? '' : 's'} ago, {num(c.score)?.toFixed(1)}x their usual gap</div>
+                          <div key={c.customerId} data-testid="churn-row" className="i-row">
+                            <span aria-hidden style={{ width: 36, height: 36, flex: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', font: '600 13px/1 var(--font)' }}>{initials(name)}</span>
+                            <div className="i-row__main">
+                              <div className="i-row__title">{name}</div>
+                              <div className="i-row__meta">Last ordered {since} day{since === 1 ? '' : 's'} ago, {num(c.score)?.toFixed(1)}x their usual gap</div>
                             </div>
-                            <Tag tone={c.severity === 'high' ? 'stop' : 'hold'}>{c.severity} risk</Tag>
+                            <div className="i-row__end"><Tag tone={c.severity === 'high' ? 'stop' : 'hold'}>{severityWord(c.severity)} risk</Tag></div>
                           </div>
                         );
                       })}
@@ -371,14 +401,9 @@ export default function Analytics() {
           </CardBody>
         </Card>
 
-        <Card flush>
-          <CardHead>
-            <div>
-              <h2 className="i-h2">This week and this month</h2>
-              <p className="i-section__lede">Completed orders, against the week and the month before</p>
-            </div>
-          </CardHead>
-          {!mayOrders ? <div style={{ padding: 12 }}><Failed inline testId="analytics-unavailable-comparisons" title={unavailableWhy} /></div>
+        <Card>
+          <CardHead><CardTitle title="This week and this month" lede="Completed orders, against the week and the month before" /></CardHead>
+          {!mayOrders ? <CardBody><Failed inline testId="analytics-unavailable-comparisons" title={unavailableWhy} /></CardBody>
             : ordersQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
               : ordersQ.isError ? <CardBody><Problem error={ordersQ.error} what="the order history" right={['orders.view', 'orders.manage']} onRetry={() => ordersQ.refetch()} /></CardBody>
                 : (() => {
@@ -397,49 +422,46 @@ export default function Analytics() {
                     return d === null ? '—' : `${d >= 0 ? '+' : '-'}${Math.abs(d).toFixed(1)}%`;
                   };
                   return (
-                    <table className="i-table">
-                      <thead>
-                        <tr><th /><th data-numeric>This week</th><th data-numeric>Last week</th><th data-numeric>Change</th><th data-numeric>This month</th><th data-numeric>Last month</th><th data-numeric>Change</th></tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((r) => (
-                          <tr key={r.label}>
-                            <td>{r.label}</td>
-                            <td data-numeric>{r.show(r.f(c.thisWeek))}</td>
-                            <td data-numeric>{r.show(r.f(c.lastWeek))}</td>
-                            <td data-numeric>{arrow(r.f(c.thisWeek), r.f(c.lastWeek))}</td>
-                            <td data-numeric>{r.show(r.f(c.thisMonth))}</td>
-                            <td data-numeric>{r.show(r.f(c.lastMonth))}</td>
-                            <td data-numeric>{arrow(r.f(c.thisMonth), r.f(c.lastMonth))}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <div className="i-table-wrap">
+                      <table className="i-table" style={{ minWidth: 720 }}>
+                        <thead>
+                          <tr><th /><th data-numeric>This week</th><th data-numeric>Last week</th><th data-numeric>Change</th><th data-numeric>This month</th><th data-numeric>Last month</th><th data-numeric>Change</th></tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((r) => (
+                            <tr key={r.label}>
+                              <td style={{ fontWeight: 500, color: 'var(--text)' }}>{r.label}</td>
+                              <td data-numeric>{r.show(r.f(c.thisWeek))}</td>
+                              <td data-numeric>{r.show(r.f(c.lastWeek))}</td>
+                              <td data-numeric>{arrow(r.f(c.thisWeek), r.f(c.lastWeek))}</td>
+                              <td data-numeric>{r.show(r.f(c.thisMonth))}</td>
+                              <td data-numeric>{r.show(r.f(c.lastMonth))}</td>
+                              <td data-numeric>{arrow(r.f(c.thisMonth), r.f(c.lastMonth))}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   );
                 })()}
         </Card>
 
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))' }}>
+        <div className="i-grid-2">
           <Card>
-            <CardHead>
-              <div>
-                <h2 className="i-h2">Best sellers</h2>
-                <p className="i-section__lede">What completed orders were most for</p>
-              </div>
-            </CardHead>
+            <CardHead><CardTitle title="Best sellers" lede="What completed orders were most for" /></CardHead>
             <CardBody>
               {!mayOrders ? <Failed inline testId="analytics-unavailable-products" title={unavailableWhy} />
                 : ordersQ.isLoading || !ready ? <Skel h={120} />
                   : ordersQ.isError ? <Problem error={ordersQ.error} what="the order history" right={['orders.view', 'orders.manage']} onRetry={() => ordersQ.refetch()} />
                     : feed.top.length === 0 ? <Empty icon={Package} title="No completed orders yet" body="Best sellers appear once orders are completed." />
                       : (
-                        <div style={{ display: 'grid', gap: 8 }}>
+                        <div className="i-rows">
                           {feed.top.map((t, i) => (
-                            <div key={t.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                              <span className="i-num" style={{ width: 20, textAlign: 'center', fontWeight: 700, color: 'var(--text-3)' }}>{i + 1}</span>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontWeight: 620, fontSize: 13 }}>{t.name}</div>
-                                <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                            <div key={t.name} className="i-row" style={{ justifyContent: 'flex-start' }}>
+                              <span className="i-num" style={{ width: 20, flex: 'none', textAlign: 'center', font: '600 14px/1 var(--font)', color: 'var(--text-3)' }}>{i + 1}</span>
+                              <div className="i-row__main">
+                                <div className="i-row__title">{t.name}</div>
+                                <div className="i-row__meta">
                                   {t.count} order{t.count === 1 ? '' : 's'}
                                   {t.usdc > 0 ? ` · ${usdc(t.usdc)}` : ''}{t.ghs > 0 ? ` · ${ghs(t.ghs)}` : ''}
                                 </div>
@@ -451,31 +473,28 @@ export default function Analytics() {
             </CardBody>
           </Card>
 
-          <Card flush>
-            <CardHead>
-              <div>
-                <h2 className="i-h2">Running low</h2>
-                <p className="i-section__lede">Stock at or under twice its minimum</p>
-              </div>
-            </CardHead>
-            {!mayInsights ? <div style={{ padding: 12 }}><NoRight what="the stock alerts" right="analytics.view" /></div>
-              : predictiveQ.isError ? <div style={{ padding: 12 }}><Problem error={predictiveQ.error} what="the stock alerts" right="analytics.view" onRetry={() => predictiveQ.refetch()} /></div>
+          <Card>
+            <CardHead><CardTitle title="Running low" lede="Stock at or under twice its minimum" /></CardHead>
+            {!mayInsights ? <CardBody><NoRight what="the stock alerts" right="analytics.view" /></CardBody>
+              : predictiveQ.isError ? <CardBody><Problem error={predictiveQ.error} what="the stock alerts" right="analytics.view" onRetry={() => predictiveQ.refetch()} /></CardBody>
                 : predictiveQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
                   : lowStock.length === 0 ? <Empty icon={PackageOpen} title="Nothing is running low" body="Every stock item is above twice its minimum." />
                     : (
-                      <table className="i-table">
-                        <thead><tr><th>Item</th><th data-numeric>In stock</th><th data-numeric>Minimum</th><th>Level</th></tr></thead>
-                        <tbody>
-                          {lowStock.map((p) => (
-                            <tr key={p.id}>
-                              <td>{p.name}</td>
-                              <td data-numeric>{p.currentStock} {p.unit}</td>
-                              <td data-numeric>{p.minimumStock} {p.unit}</td>
-                              <td><Tag tone={p.severity === 'critical' ? 'stop' : 'hold'}>{p.severity}</Tag></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                      <div className="i-table-wrap">
+                        <table className="i-table">
+                          <thead><tr><th>Item</th><th data-numeric>In stock</th><th data-numeric>Minimum</th><th>Level</th></tr></thead>
+                          <tbody>
+                            {lowStock.map((p) => (
+                              <tr key={p.id}>
+                                <td style={{ fontWeight: 500, color: 'var(--text)' }}>{p.name}</td>
+                                <td data-numeric>{p.currentStock} {p.unit}</td>
+                                <td data-numeric>{p.minimumStock} {p.unit}</td>
+                                <td><Tag tone={p.severity === 'critical' ? 'stop' : 'hold'}>{severityWord(p.severity)}</Tag></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
           </Card>
         </div>

@@ -108,7 +108,7 @@ describe('Three bars, one level each', () => {
     expect(linkIn(top(), '/storefront')).toHaveAttribute('aria-current', 'true');
     const nav = side();
     expect(nav).toBeTruthy();
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Editor', 'Experience studio', 'Visits']);
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Editor', 'Experience studio', 'Traffic']);
     expect(linkIn(nav, '/storefront/analytics')).toHaveAttribute('aria-current', 'page');
     expect(linkIn(nav, '/storefront')).not.toHaveAttribute('aria-current');
   });

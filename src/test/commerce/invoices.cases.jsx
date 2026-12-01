@@ -161,14 +161,14 @@ export function registerInvoicesTests() {
         await new Promise((r) => setTimeout(r, 60));
         expect(asked(LIST)).toBe(false);
         expect(asked('/api/business-os/invoices/stats')).toBe(false);
-        expect(screen.queryByRole('button', { name: /New invoice/i })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Create an invoice/i })).toBeNull();
       });
 
-      it('shows a viewer the invoices but no Send, Void, Email or New invoice', async () => {
+      it('shows a viewer the invoices but no Send, Void, Email or Create an invoice', async () => {
         mountPage(Invoices, { as: 'staff', rights: 'invoices.view', route: '/invoices' });
         expect((await rows()).length).toBe(16);
         await waitFor(() => expect(screen.getByTestId('invoice-stat-paid').getAttribute('data-state')).toBe('ready'));
-        expect(screen.queryByRole('button', { name: /New invoice/i })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Create an invoice/i })).toBeNull();
         expect(screen.queryAllByRole('button', { name: /^Send/ })).toHaveLength(0);
         expect(screen.queryAllByRole('button', { name: /^Void/ })).toHaveLength(0);
         expect(screen.queryAllByRole('button', { name: /^Email/ })).toHaveLength(0);
@@ -181,7 +181,7 @@ export function registerInvoicesTests() {
         expect((await rows()).length).toBe(16);
         expect(asked('/api/business-os/invoices/stats')).toBe(false);
         expect(screen.queryByTestId('invoice-figures')).toBeNull();
-        expect(screen.getByRole('button', { name: /New invoice/i })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /Create an invoice/i })).toBeTruthy();
         // Voiding is its own right.
         expect(screen.queryAllByRole('button', { name: /^Void/ })).toHaveLength(0);
       });
@@ -204,7 +204,7 @@ export function registerInvoicesTests() {
         mountPage(Invoices, { route: '/invoices' });
         await rows();
         const sent = recordBodies();
-        fireEvent.click(screen.getByRole('button', { name: /New invoice/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
         await waitFor(() => expect(screen.getByLabelText('Tax 1 name').value).toBe('Levies'));
         fireEvent.change(screen.getByLabelText('Customer AZM ID'), { target: { value: 'azm-ama-301' } });
         fireEvent.click(screen.getByRole('button', { name: 'Find' }));
@@ -224,7 +224,7 @@ export function registerInvoicesTests() {
         mountPage(Invoices, { as: 'staff', rights: 'invoices.manage', route: '/invoices' });
         await rows();
         const sent = recordBodies();
-        fireEvent.click(screen.getByRole('button', { name: /New invoice/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
         expect((await screen.findByTestId('tax-default-note')).textContent).toMatch(/default tax/i);
         expect(asked('/api/business-os/tax-presets')).toBe(false);
         expect(asked('/api/business/locations')).toBe(false);
@@ -241,7 +241,7 @@ export function registerInvoicesTests() {
       it('says a lookup that found nobody, and only then', async () => {
         mountPage(Invoices, { route: '/invoices' });
         await rows();
-        fireEvent.click(screen.getByRole('button', { name: /New invoice/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
         fireEvent.change(await screen.findByLabelText('Customer AZM ID'), { target: { value: 'AZM-000000000' } });
         fireEvent.click(screen.getByRole('button', { name: 'Find' }));
         expect((await screen.findByRole('alert')).textContent).toBe('No customer has that AZM ID.');
@@ -275,7 +275,7 @@ export function registerInvoicesTests() {
         expect(refusal.textContent).toMatch(/owner-only/i);
         await new Promise((r) => setTimeout(r, 60));
         expect(asked(LIST)).toBe(false);
-        expect(screen.queryByRole('button', { name: /New invoice/i })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Create an invoice/i })).toBeNull();
         // The figures are open to an admin.
         await waitFor(() => expect(screen.getByTestId('invoice-stat-paid').getAttribute('data-state')).toBe('ready'));
       });

@@ -15,7 +15,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, Lock, Plus, Repeat, UserX,
+  ArrowLeftRight, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, Lock, Plus, Repeat, UserX,
 } from 'lucide-react';
 
 import { shiftApi, employeeApi } from '@/lib/marketplaceApi';
@@ -63,6 +63,12 @@ const looksLikeEngine = (message) => /^Invalid `|invocation/i.test(String(messag
 const swapRefusal = (error, fallback) => (looksLikeEngine(error?.message)
   ? 'This is not available yet. The server could not settle this swap.'
   : said(error, fallback));
+
+/** A toggle (a weekday, a mark): the business colour behind it when it is on. */
+const chosenLook = {
+  '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-line': 'var(--accent-ink)', '--btn-fg': 'var(--accent-ink)',
+};
+const actionsRow = { display: 'flex', justifyContent: 'flex-end', gap: 8 };
 
 const lengthSince = (iso) => {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
@@ -198,8 +204,9 @@ export default function Scheduling() {
         lede="Lay out shifts, settle swap requests, and see who is on duty right now."
         actions={(
           <>
-            {canRotate && <Button icon={Repeat} onClick={() => setTab('rotations')}>Rotation</Button>}
-            {canCreate && <Button variant="primary" icon={Plus} onClick={() => setDialog({ mode: 'add' })}>Add shift</Button>}
+            {canRotate && <Button icon={Repeat} onClick={() => setTab('rotations')}>Plan a rotation</Button>}
+            {/* The rotation form has its own main action; one ink button to a view. */}
+            {canCreate && <Button variant={tab === 'rotations' ? 'default' : 'primary'} icon={Plus} onClick={() => setDialog({ mode: 'add' })}>Add a shift</Button>}
           </>
         )}
       >
@@ -214,7 +221,7 @@ export default function Scheduling() {
         />
       </PageHead>
 
-      <div className="i-stat-row" style={{ marginBottom: 20 }}>
+      <div className="i-stat-row" style={{ marginBottom: 32 }}>
         <StatCard label="Shifts this week" icon={CalendarClock} value={week.length} hint="on the schedule"
           loading={shiftsLoading} failed={shiftsQ.isError} />
         <StatCard label="Swap requests" icon={ArrowLeftRight} value={pendingSwaps.length} hint="waiting for a decision"
@@ -226,16 +233,16 @@ export default function Scheduling() {
       </div>
 
       {tab === 'week' && (
-        <section className="i-section">
+        <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">{weekLabel(weekStart)}</h2>
               <p className="i-section__lede">Select a shift to see it{canUpdate ? ', change its times' : ''} or take it off the schedule.</p>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <Button iconOnly icon={ChevronLeft} aria-label="Previous week" onClick={() => setWeekStart((d) => addDays(d, -7))} />
-              <Button onClick={() => setWeekStart(mondayOf(new Date()))}>This week</Button>
-              <Button iconOnly icon={ChevronRight} aria-label="Next week" onClick={() => setWeekStart((d) => addDays(d, 7))} />
+              <Button size="sm" iconOnly icon={ChevronLeft} aria-label="Previous week" onClick={() => setWeekStart((d) => addDays(d, -7))} />
+              <Button size="sm" onClick={() => setWeekStart(mondayOf(new Date()))}>This week</Button>
+              <Button size="sm" iconOnly icon={ChevronRight} aria-label="Next week" onClick={() => setWeekStart((d) => addDays(d, 7))} />
             </div>
           </div>
           {shiftsQ.isError ? (
@@ -273,12 +280,12 @@ export default function Scheduling() {
       )}
 
       <Dialog open={!!rejecting} onClose={() => setRejecting(null)} title="Turn down this swap">
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-3)' }}>
+        <div className="i-stack">
+          <p className="i-text">
             {rejecting ? `${personName(rejecting.requestingEmployee?.user)} keeps the shift. ` : ''}Add a note they will see.
           </p>
           <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why the swap cannot happen" />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div style={actionsRow}>
             <Button variant="ghost" onClick={() => setRejecting(null)}>Cancel</Button>
             <Button variant="danger" busy={reject.isPending} onClick={() => reject.mutate({ id: rejecting.id, text: note.trim() || undefined })}>
               Turn down
@@ -308,14 +315,14 @@ function WeekGrid({ weekStart, shifts, onOpen }) {
         return (
           <div key={key} style={{ display: 'grid', gap: 8, minWidth: 0 }}>
             <div style={{
-              display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 6,
-              borderBottom: `2px solid ${key === today ? 'var(--accent)' : 'var(--line)'}`,
+              display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 8,
+              borderBottom: `2px solid ${key === today ? 'var(--accent-ink)' : 'var(--line)'}`,
             }}>
-              <span style={{ font: '600 var(--t-xs)/1 var(--font)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)' }}>{WEEKDAYS[i]}</span>
-              <span style={{ font: '640 18px/1 var(--font)', color: key === today ? 'var(--accent-ink)' : 'var(--text)' }}>{d.getDate()}</span>
+              <span className="i-caption" style={key === today ? { color: 'var(--accent-ink)' } : undefined}>{WEEKDAYS[i]}</span>
+              <span className="i-num" style={{ fontSize: 18, fontWeight: 600, lineHeight: 1, color: key === today ? 'var(--accent-ink)' : 'var(--text)' }}>{d.getDate()}</span>
             </div>
             {list.length === 0 ? (
-              <p style={{ margin: 0, font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>No shifts</p>
+              <p className="i-small">No shifts</p>
             ) : list.map((s) => <ShiftTile key={s.id} shift={s} onOpen={onOpen} />)}
           </div>
         );
@@ -329,18 +336,18 @@ function ShiftTile({ shift, onOpen }) {
   const overnight = new Date(shift.endTime).toDateString() !== new Date(shift.startTime).toDateString();
   return (
     <Card
-      role="button" tabIndex={0} data-testid="shift-tile" glow={false}
+      role="button" tabIndex={0} data-testid="shift-tile" data-press=""
       onClick={() => onOpen(shift)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(shift); } }}
-      style={{ cursor: 'pointer', padding: 10, display: 'grid', gap: 5, minWidth: 0 }}
+      style={{ padding: 12, display: 'grid', gap: 4, minWidth: 0, borderRadius: 'var(--r4)' }}
     >
-      <span style={{ font: '600 var(--t-sm)/1.3 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {personName(shift.employee?.user)}
       </span>
-      <span style={{ font: '500 var(--t-xs)/1.3 var(--mono)', color: 'var(--text-2)' }}>
+      <span className="i-num" style={{ fontSize: 13, lineHeight: 1.4, color: 'var(--text-2)' }}>
         {clock(shift.startTime)}–{clock(shift.endTime)}{overnight ? ' +1' : ''}
       </span>
-      {shift.shiftLabel && <span style={{ font: '500 var(--t-xs)/1.3 var(--font)', color: 'var(--accent-ink)' }}>{shift.shiftLabel}</span>}
-      <span><Tag tone={tone}>{label}</Tag></span>
+      {shift.shiftLabel && <span className="i-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shift.shiftLabel}</span>}
+      <span style={{ marginTop: 4 }}><Tag tone={tone}>{label}</Tag></span>
     </Card>
   );
 }
@@ -404,8 +411,8 @@ function ShiftDialog({ state, choices, peopleQ, rights, onClose, onChanged }) {
   const person = adding ? null : personName(shift.employee?.user);
 
   return (
-    <Dialog open onClose={onClose} width={480} title={adding ? 'Add shift' : (editable ? 'Change shift' : 'Shift')}>
-      <div style={{ display: 'grid', gap: 12 }}>
+    <Dialog open onClose={onClose} width={480} title={adding ? 'Add a shift' : (editable ? 'Change shift' : 'Shift')}>
+      <div className="i-stack" style={{ gap: 14 }}>
         {adding ? (
           <>
             <Select label="Who works" value={form.employeeId} onChange={set('employeeId')} disabled={peopleQ?.isLoading}
@@ -413,11 +420,11 @@ function ShiftDialog({ state, choices, peopleQ, rights, onClose, onChanged }) {
             {peopleQ?.isError && <Failed inline title="The list of people could not be loaded just now." onRetry={() => peopleQ.refetch()} />}
           </>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Avatar name={person} size={36} />
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ font: '620 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{person}</div>
-              <div style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text-3)' }}>
+              <div className="i-h3">{person}</div>
+              <div className="i-small">
                 {dateOnly(shift.startTime)}{shift.employee?.title ? `, ${shift.employee.title}` : ''}
               </div>
             </div>
@@ -427,7 +434,7 @@ function ShiftDialog({ state, choices, peopleQ, rights, onClose, onChanged }) {
 
         {adding && <Input label="Day" type="date" value={form.date} onChange={set('date')} />}
         {!adding && editable && (
-          <p style={{ margin: 0, font: '400 var(--t-xs)/1.5 var(--font)', color: 'var(--text-3)' }}>
+          <p className="i-small">
             The person and the day are fixed once a shift is made. To move it, remove it and add it again.
           </p>
         )}
@@ -445,13 +452,13 @@ function ShiftDialog({ state, choices, peopleQ, rights, onClose, onChanged }) {
             <Input label="Notes" value={form.notes} onChange={set('notes')} placeholder="Anything the person should know" />
           </>
         ) : (
-          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 16px', font: '400 var(--t-sm)/1.4 var(--font)' }}>
-            <dt style={{ color: 'var(--text-3)' }}>Shift</dt><dd style={{ margin: 0 }}>{dateTime(shift.startTime)} to {dateTime(shift.endTime)}</dd>
-            <dt style={{ color: 'var(--text-3)' }}>Break</dt><dd style={{ margin: 0 }}>{shift.breakMinutes} minutes</dd>
-            {shift.shiftLabel && (<><dt style={{ color: 'var(--text-3)' }}>Label</dt><dd style={{ margin: 0 }}>{shift.shiftLabel}</dd></>)}
-            {shift.clockInTime && (<><dt style={{ color: 'var(--text-3)' }}>Clocked in</dt><dd style={{ margin: 0 }}>{dateTime(shift.clockInTime)}{shift.isLate ? `, ${shift.lateMinutes} min late` : ''}</dd></>)}
-            {shift.clockOutTime && (<><dt style={{ color: 'var(--text-3)' }}>Clocked out</dt><dd style={{ margin: 0 }}>{dateTime(shift.clockOutTime)}</dd></>)}
-            {shift.notes && (<><dt style={{ color: 'var(--text-3)' }}>Notes</dt><dd style={{ margin: 0 }}>{shift.notes}</dd></>)}
+          <dl className="i-kv">
+            <dt>Shift</dt><dd>{dateTime(shift.startTime)} to {dateTime(shift.endTime)}</dd>
+            <dt>Break</dt><dd>{shift.breakMinutes} minutes</dd>
+            {shift.shiftLabel && (<><dt>Label</dt><dd>{shift.shiftLabel}</dd></>)}
+            {shift.clockInTime && (<><dt>Clocked in</dt><dd>{dateTime(shift.clockInTime)}{shift.isLate ? `, ${shift.lateMinutes} min late` : ''}</dd></>)}
+            {shift.clockOutTime && (<><dt>Clocked out</dt><dd>{dateTime(shift.clockOutTime)}</dd></>)}
+            {shift.notes && (<><dt>Notes</dt><dd>{shift.notes}</dd></>)}
           </dl>
         )}
 
@@ -483,13 +490,13 @@ function SwapRequests({ query, pending, past, canDecide, busyId, onApprove, onRe
   }
   return (
     <>
-      <section className="i-section">
+      <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div className="i-section__head"><div>
           <h2 className="i-h2">Waiting for a decision</h2>
           <p className="i-section__lede">A swap can be approved once a colleague has agreed to take the shift.</p>
         </div></div>
         {pending.length === 0 ? (
-          <Card><CardBody><span style={{ color: 'var(--text-3)', font: '400 var(--t-sm)/1.4 var(--font)' }}>Nothing is waiting.</span></CardBody></Card>
+          <Card><CardBody><p className="i-muted">Nothing is waiting.</p></CardBody></Card>
         ) : pending.map((swap) => {
           const asker = personName(swap.requestingEmployee?.user);
           const taker = swap.claimingEmployee ? personName(swap.claimingEmployee.user) : null;
@@ -497,23 +504,26 @@ function SwapRequests({ query, pending, past, canDecide, busyId, onApprove, onRe
             <Card key={swap.id} data-testid="swap-row">
               <CardBody>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', minWidth: 0 }}>
                     <Avatar name={asker} size={36} />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ font: '620 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{asker}</div>
-                      <div style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text-3)' }}>
+                    <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                      <div className="i-h3">{asker}</div>
+                      <div className="i-small i-num">
                         {swap.requestingShift ? `${dateOnly(swap.requestingShift.startTime)}, ${clock(swap.requestingShift.startTime)}–${clock(swap.requestingShift.endTime)}` : 'The shift is no longer on the schedule'}
                       </div>
-                      {swap.reason && <div style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text-2)', marginTop: 4 }}>“{swap.reason}”</div>}
-                      <div style={{ font: '500 var(--t-xs)/1.4 var(--font)', color: taker ? 'var(--go)' : 'var(--text-3)', marginTop: 4 }}>
-                        {taker ? `${taker} will take it${swap.claimingShift ? ' and give back another shift' : ''}.` : 'Waiting for a colleague to take it'}
+                      {swap.reason && <div className="i-text" style={{ marginTop: 4 }}>“{swap.reason}”</div>}
+                      <div className="i-small" style={{ display: 'flex', alignItems: 'flex-start', gap: 6, marginTop: 4, color: taker ? 'var(--text-2)' : 'var(--text-3)' }}>
+                        {taker
+                          ? <CheckCircle2 size={16} strokeWidth={1.75} style={{ flex: 'none', color: 'var(--go)' }} aria-hidden />
+                          : <Clock size={16} strokeWidth={1.75} style={{ flex: 'none' }} aria-hidden />}
+                        <span>{taker ? `${taker} will take it${swap.claimingShift ? ' and give back another shift' : ''}.` : 'Waiting for a colleague to take it'}</span>
                       </div>
                     </div>
                   </div>
                   {canDecide && (
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <Button variant="primary" size="sm" disabled={!taker} busy={busyId === swap.id} onClick={() => onApprove(swap.id)}>Approve</Button>
-                      <Button variant="danger" size="sm" onClick={() => onReject(swap)}>Turn down</Button>
+                      <Button variant="ghost" size="sm" onClick={() => onReject(swap)}>Turn down</Button>
+                      <Button size="sm" disabled={!taker} busy={busyId === swap.id} onClick={() => onApprove(swap.id)}>Approve</Button>
                     </div>
                   )}
                 </div>
@@ -523,25 +533,27 @@ function SwapRequests({ query, pending, past, canDecide, busyId, onApprove, onRe
         })}
       </section>
       {past.length > 0 && (
-        <section className="i-section">
+        <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
           <div className="i-section__head"><h2 className="i-h2">Settled</h2></div>
-          <Card flush>
-            <table className="i-table">
-              <thead><tr><th>Person</th><th>Shift</th><th>Asked</th><th>Result</th></tr></thead>
-              <tbody>
-                {past.slice(0, 15).map((swap) => {
-                  const [tone, label] = SWAP_STATUS[swap.status] || ['neutral', swap.status];
-                  return (
-                    <tr key={swap.id} data-testid="swap-row">
-                      <td>{personName(swap.requestingEmployee?.user)}</td>
-                      <td>{swap.requestingShift ? `${dateOnly(swap.requestingShift.startTime)}, ${clock(swap.requestingShift.startTime)}` : '—'}</td>
-                      <td>{dateOnly(swap.requestedAt)}</td>
-                      <td><Tag tone={tone}>{label}</Tag>{swap.managerNote ? <span style={{ marginLeft: 8, color: 'var(--text-3)' }}>{swap.managerNote}</span> : null}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <Card>
+            <div className="i-table-wrap">
+              <table className="i-table">
+                <thead><tr><th>Person</th><th>Shift</th><th>Asked</th><th>Result</th></tr></thead>
+                <tbody>
+                  {past.slice(0, 15).map((swap) => {
+                    const [tone, label] = SWAP_STATUS[swap.status] || ['neutral', swap.status];
+                    return (
+                      <tr key={swap.id} data-testid="swap-row">
+                        <td style={{ color: 'var(--text)' }}>{personName(swap.requestingEmployee?.user)}</td>
+                        <td className="i-num">{swap.requestingShift ? `${dateOnly(swap.requestingShift.startTime)}, ${clock(swap.requestingShift.startTime)}` : '—'}</td>
+                        <td className="i-num">{dateOnly(swap.requestedAt)}</td>
+                        <td><Tag tone={tone}>{label}</Tag>{swap.managerNote ? <span className="i-small" style={{ marginLeft: 8 }}>{swap.managerNote}</span> : null}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </Card>
         </section>
       )}
@@ -560,7 +572,7 @@ function OnDuty({ query }) {
     return <Card><Empty icon={Clock} title="No one is on duty" body="People who have clocked in and not yet out appear here." /></Card>;
   }
   return (
-    <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))' }}>
+    <div className="i-grid-3">
       {team.map((s) => {
         const who = personName(s.employee?.user);
         return (
@@ -568,15 +580,15 @@ function OnDuty({ query }) {
             <CardBody>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                 <Avatar name={who} size={40} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ font: '620 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{who}</div>
-                  <div style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text-3)' }}>
+                <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
+                  <div className="i-h3">{who}</div>
+                  <div className="i-small i-num">
                     Since {clock(s.clockInTime || s.startTime)}, {lengthSince(s.clockInTime || s.startTime)} so far
                   </div>
                 </div>
                 <Tag tone={s.status === 'LATE' ? 'hold' : 'go'} live>{s.status === 'LATE' ? 'Late' : 'On duty'}</Tag>
               </div>
-              <div style={{ marginTop: 10, font: '500 var(--t-xs)/1.4 var(--mono)', color: 'var(--text-2)' }}>
+              <div className="i-small i-num" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)', color: 'var(--text-2)' }}>
                 Shift {clock(s.startTime)}–{clock(s.endTime)}{s.shiftLabel ? `, ${s.shiftLabel}` : ''}
               </div>
             </CardBody>
@@ -616,20 +628,19 @@ function RotationForm({ choices, peopleQ, onMade }) {
   const toggle = (d) => setForm((f) => ({ ...f, days: f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d] }));
   return (
     <Card>
-      <CardHead><div>
-        <h2 className="i-h2">New rotation</h2>
-        <p className="i-section__lede">Repeats the same shift on the chosen weekdays for several weeks. Only days still ahead are made.</p>
-      </div></CardHead>
+      <CardHead>New rotation</CardHead>
       <CardBody>
-        <div style={{ display: 'grid', gap: 14, maxWidth: 560 }}>
+        <div style={{ display: 'grid', gap: 16, maxWidth: 560 }}>
+          <p className="i-muted">Repeats the same shift on the chosen weekdays for several weeks. Only days still ahead are made.</p>
           <Select label="Who works" value={form.employeeId} onChange={set('employeeId')}
             options={[{ value: '', label: 'Choose someone…' }, ...choices.map((e) => ({ value: e.id, label: personName(e.user) }))]} />
           {peopleQ?.isError && <Failed inline title="The list of people could not be loaded just now." onRetry={() => peopleQ.refetch()} />}
-          <div>
-            <div className="i-label" style={{ marginBottom: 6 }}>Days</div>
+          <div className="i-field">
+            <div className="i-label">Days</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {WEEKDAYS.map((name, d) => (
-                <Button key={name} size="sm" variant={form.days.includes(d) ? 'primary' : 'default'} aria-pressed={form.days.includes(d)} onClick={() => toggle(d)}>{name}</Button>
+                <Button key={name} size="sm" aria-pressed={form.days.includes(d)} onClick={() => toggle(d)}
+                  style={form.days.includes(d) ? chosenLook : undefined}>{name}</Button>
               ))}
             </div>
           </div>
@@ -643,12 +654,12 @@ function RotationForm({ choices, peopleQ, onMade }) {
             <Input label="Label" value={form.label} onChange={set('label')} placeholder="e.g. Morning A" />
           </div>
           {error && <Failed inline title={error} />}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
             <Button variant="primary" icon={Repeat} busy={make.isPending} disabled={entries.length === 0}
               onClick={() => { setError(null); make.mutate(); }}>
               Create {entries.length || ''} shift{entries.length === 1 ? '' : 's'}
             </Button>
-            <span style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text-3)' }}>
+            <span className="i-small">
               {!form.employeeId || !form.days.length ? 'Choose a person and at least one day.' : entries.length === 0 ? 'None of those days are still ahead.' : 'They are made one by one; a clash stops the rest.'}
             </span>
           </div>

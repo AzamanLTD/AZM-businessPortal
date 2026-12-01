@@ -95,7 +95,7 @@ export default function ActionTiles({ tiles }) {
           <span className="i-tile__icon" aria-hidden><Icon size={20} strokeWidth={1.75} /></span>
           <span className="i-tile__title">{label}</span>
           <span className="i-tile__desc">{desc}</span>
-          <ChevronRight className="i-tile__go" size={18} strokeWidth={1.75} aria-hidden />
+          <ChevronRight className="i-tile__go" size={16} strokeWidth={1.75} aria-hidden />
         </Link>
       ))}
     </nav>

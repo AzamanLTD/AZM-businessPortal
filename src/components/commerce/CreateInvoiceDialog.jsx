@@ -31,10 +31,10 @@ import { useInvoiceRights } from './useInvoiceRights';
 const BLANK_LINE = { description: '', quantity: '1', unitPrice: '' };
 const BLANK_TAX = { name: '', type: 'PERCENTAGE', value: '' };
 
-const heading = { margin: 0, font: '620 11px/1.3 var(--font)', letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-3)' };
-const small = { font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' };
 const rowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 };
-const amountStyle = { flex: '0 0 92px', textAlign: 'right', paddingTop: 9, font: '600 13px/1.2 var(--mono)', color: 'var(--text)' };
+// A line's amount, level with the 40px fields beside it.
+const amountStyle = { flex: '0 0 92px', textAlign: 'right', font: '500 14px/40px var(--font)', color: 'var(--text)' };
+const problemStyle = { margin: 0, font: '400 13px/1.45 var(--font)', color: 'var(--stop)' };
 
 // ── Customer lookup ─────────────────────────────────────────────────────────
 function CustomerLookup({ customer, onSelect, onClear }) {
@@ -64,15 +64,15 @@ function CustomerLookup({ customer, onSelect, onClear }) {
   if (customer) {
     return (
       <div data-testid="invoice-customer" style={{
-        display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 'var(--r3)',
-        border: '1px solid var(--go-edge)', background: 'var(--go-bg)',
+        display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 'var(--r4)',
+        border: '1px solid var(--line)', background: 'var(--surface-sunk)',
       }}>
         <Avatar name={customer.username} src={customer.profilePictureUrl} size={36} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ font: '620 13.5px/1.3 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{customer.username}</div>
-          {customer.azamanId && <div style={{ font: '500 11.5px/1.3 var(--mono)', color: 'var(--text-3)' }}>{customer.azamanId}</div>}
+        <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
+          <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{customer.username}</div>
+          {customer.azamanId && <div className="i-small"><span className="i-code" style={{ fontSize: 13, color: 'var(--text-2)' }}>{customer.azamanId}</span></div>}
         </div>
-        <Button variant="ghost" size="xs" iconOnly icon={X} aria-label="Choose a different customer" onClick={onClear} />
+        <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Choose a different customer" onClick={onClear} />
       </div>
     );
   }
@@ -89,7 +89,7 @@ function CustomerLookup({ customer, onSelect, onClear }) {
         </div>
         <Button type="submit" icon={Search} busy={busy}>Find</Button>
       </form>
-      {problem && <div role="alert" style={{ font: '500 12.5px/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</div>}
+      {problem && <div role="alert" style={problemStyle}>{problem}</div>}
     </div>
   );
 }
@@ -228,13 +228,13 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
   return (
     <Dialog open onClose={() => { if (!busy && !dirty) onClose(); }} title="New invoice" width={700}>
       <div style={{ display: 'grid', gap: 20, maxHeight: '66vh', overflowY: 'auto', paddingRight: 2 }}>
-        <section style={{ display: 'grid', gap: 8 }} aria-label="Customer">
-          <h3 style={heading}>Customer</h3>
+        <section style={{ display: 'grid', gap: 10 }} aria-label="Customer">
+          <h3 className="i-h3">Customer</h3>
           <CustomerLookup customer={customer} onSelect={setCustomer} onClear={() => setCustomer(null)} />
         </section>
 
-        <section style={{ display: 'grid', gap: 8 }} aria-label="Items">
-          <h3 style={heading}>Items</h3>
+        <section style={{ display: 'grid', gap: 10 }} aria-label="Items">
+          <h3 className="i-h3">Items</h3>
           {lines.map((line, i) => (
             <div key={i} style={rowStyle}>
               <div style={{ flex: '1 1 200px', minWidth: 0 }}>
@@ -246,19 +246,19 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
               <div style={{ flex: '0 0 104px' }}>
                 <Input aria-label={`Item ${i + 1} price`} inputMode="decimal" placeholder="Price" value={line.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} />
               </div>
-              <div style={amountStyle}>{fmtDollar(totals.lineTotals[i])}</div>
-              <Button variant="ghost" size="xs" iconOnly icon={Trash2} aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => removeLine(i)} style={{ marginTop: 6 }} />
+              <div className="i-num" style={amountStyle}>{fmtDollar(totals.lineTotals[i])}</div>
+              <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => removeLine(i)} style={{ marginTop: 4 }} />
             </div>
           ))}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <Button variant="ghost" size="sm" icon={Plus} onClick={addLine}>Add an item</Button>
-            <span style={small}>Subtotal <strong style={{ font: '620 13px/1 var(--mono)', color: 'var(--text)' }}>{fmtDollar(totals.subtotal)}</strong></span>
+            <span className="i-small">Subtotal <strong className="i-num i-strong">{fmtDollar(totals.subtotal)}</strong></span>
           </div>
         </section>
 
-        <section style={{ display: 'grid', gap: 8 }} aria-label="Taxes and charges">
+        <section style={{ display: 'grid', gap: 10 }} aria-label="Taxes and charges">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <h3 style={heading}>Taxes and charges</h3>
+            <h3 className="i-h3">Taxes and charges</h3>
             {presets.length > 0 && (
               <div style={{ minWidth: 200 }}>
                 <Select
@@ -274,7 +274,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
             )}
           </div>
           {presetsUnreadable && taxes.length === 0 && (
-            <div style={small} data-testid="tax-default-note">
+            <div className="i-small" data-testid="tax-default-note">
               {presetsQuery.isError
                 ? 'Your saved taxes could not be loaded just now. '
                 : 'Saved taxes are not shown to you. '}
@@ -292,29 +292,29 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
               <div style={{ flex: '0 0 96px' }}>
                 <Input aria-label={`Tax ${i + 1} value`} inputMode="decimal" placeholder="Value" value={tax.value} onChange={(e) => setTax(i, 'value', e.target.value)} />
               </div>
-              <div style={amountStyle}>{fmtDollar(totals.taxAmounts[i])}</div>
-              <Button variant="ghost" size="xs" iconOnly icon={Trash2} aria-label={`Remove tax ${i + 1}`} onClick={() => removeTax(i)} style={{ marginTop: 6 }} />
+              <div className="i-num" style={amountStyle}>{fmtDollar(totals.taxAmounts[i])}</div>
+              <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Remove tax ${i + 1}`} onClick={() => removeTax(i)} style={{ marginTop: 4 }} />
             </div>
           ))}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <Button variant="ghost" size="sm" icon={Plus} onClick={addTax}>Add a tax</Button>
-            {totals.taxTotal > 0 && <span style={small}>Taxes <strong style={{ font: '620 13px/1 var(--mono)', color: 'var(--text)' }}>{fmtDollar(totals.taxTotal)}</strong></span>}
+            {totals.taxTotal > 0 && <span className="i-small">Taxes <strong className="i-num i-strong">{fmtDollar(totals.taxTotal)}</strong></span>}
           </div>
         </section>
 
-        <section style={{ display: 'grid', gap: 8 }} aria-label="Place">
-          <h3 style={heading}>Place</h3>
+        <section style={{ display: 'grid', gap: 10 }} aria-label="Place">
+          <h3 className="i-h3">Place</h3>
           {!rights.locations ? (
-            <div style={small}>Choosing a location needs the locations, tables or reservations right. The invoice can be saved without one.</div>
+            <div className="i-small">Choosing a location needs the locations, tables or reservations right. The invoice can be saved without one.</div>
           ) : locationsQuery.isLoading ? (
-            <div style={small}>Loading your locations.</div>
+            <div className="i-small">Loading your locations.</div>
           ) : locationsQuery.isError ? (
-            <div role="status" style={{ ...small, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div role="status" className="i-small" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span>Your locations could not be loaded just now. The invoice can be saved without one.</span>
-              <Button variant="ghost" size="xs" onClick={() => locationsQuery.refetch()}>Try again</Button>
+              <Button variant="ghost" size="sm" onClick={() => locationsQuery.refetch()}>Try again</Button>
             </div>
           ) : locations.length === 0 ? (
-            <div style={small}>No locations are set up for this business, so the invoice carries none.</div>
+            <div className="i-small">No locations are set up for this business, so the invoice carries none.</div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
               <Select
@@ -342,19 +342,19 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
           onChange={(e) => setNote(e.target.value)}
         />
 
-        <div style={{ display: 'grid', gap: 6, padding: '12px 14px', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', border: '1px solid var(--line)' }}>
+        <div style={{ display: 'grid', gap: 8, padding: '14px 16px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
           <PreviewRow label="Subtotal" value={fmtDollar(totals.subtotal)} />
           {taxes.map((tax, i) => ((tax.name.trim() || tax.value.trim()) ? (
             <PreviewRow key={i} label={`${tax.name.trim() || 'Tax'}${tax.type === 'PERCENTAGE' && tax.value.trim() ? ` (${tax.value.trim()}%)` : ''}`} value={fmtDollar(totals.taxAmounts[i])} />
           ) : null))}
-          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+          <div style={{ borderTop: '1px solid var(--line-firm)', paddingTop: 8 }}>
             <PreviewRow label="Bill total (preview)" value={fmtDollar(totals.billTotal)} strong />
           </div>
-          <div style={small}>In USDC. The server works out the final amounts when the invoice is saved.</div>
+          <div className="i-small">In USDC. The server works out the final amounts when the invoice is saved.</div>
         </div>
       </div>
 
-      {error && <div role="alert" style={{ marginTop: 12, font: '500 12.5px/1.45 var(--font)', color: 'var(--stop)' }}>{error}</div>}
+      {error && <div role="alert" style={{ ...problemStyle, marginTop: 12 }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
         <Button variant="ghost" onClick={onClose} disabled={Boolean(busy)}>Cancel</Button>
         <Button onClick={() => submit(false)} busy={busy === 'save'} disabled={blocked}>Save as draft</Button>
@@ -366,9 +366,9 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
 
 function PreviewRow({ label, value, strong }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: `${strong ? 640 : 480} 13px/1.3 var(--font)`, color: strong ? 'var(--text)' : 'var(--text-2)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: `${strong ? 600 : 400} 14px/1.4 var(--font)`, color: strong ? 'var(--text)' : 'var(--text-2)' }}>
       <span>{label}</span>
-      <span style={{ font: `${strong ? 660 : 520} 13px/1.3 var(--mono)`, color: 'var(--text)' }}>{value}</span>
+      <span className="i-num" style={{ fontWeight: strong ? 600 : 500, color: 'var(--text)' }}>{value}</span>
     </div>
   );
 }

@@ -213,7 +213,7 @@ export function registerOrdersTests() {
         const sent = recordBodies();
         fireEvent.click(screen.getByText('Edit'));
         fireEvent.change(screen.getByPlaceholderText('Enter courier, tracking link, dispatch timestamps, etc.'), { target: { value: 'Rider Kojo, 14:05' } });
-        fireEvent.click(screen.getByText('Save & Mark Delivered'));
+        fireEvent.click(screen.getByText('Save and mark delivered'));
         await waitFor(() => expect(askedWith('PATCH', '/api/business/orders/o7/delivered')).toBe(true));
         expect(sent.find((s) => s.method === 'PATCH').body).toEqual({ deliveryNotes: 'Rider Kojo, 14:05' });
         await waitFor(() => expect(within(screen.getByTestId('order-summary')).getByText('Delivered')).toBeTruthy());

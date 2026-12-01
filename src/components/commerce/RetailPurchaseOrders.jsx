@@ -10,7 +10,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Plus, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, Plus, X } from 'lucide-react';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
@@ -22,7 +22,17 @@ import {
 } from './retailModel';
 
 const BLANK_LINE = { productId: '', name: '', sku: '', quantity: '1', unitCost: '' };
-const small = { font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' };
+const CODE = { color: 'var(--text-2)' };
+
+/** A refusal from the server, on the form that was refused. */
+function Problem({ children }) {
+  return (
+    <div className="i-banner i-banner--stop" role="alert" data-testid="po-error">
+      <AlertCircle size={16} strokeWidth={1.75} />
+      <div className="i-banner__body">{children}</div>
+    </div>
+  );
+}
 
 function StatusTag({ status }) {
   const { label, tone } = statusOf(PO_STATUS, status);
@@ -102,13 +112,13 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
       <div style={{ display: 'grid', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
           <span className="i-label">What you are ordering (cost in USDC)</span>
-          <Button type="button" size="xs" variant="outline" icon={Plus} onClick={() => setLines((all) => [...all, { ...BLANK_LINE }])}>Add a line</Button>
+          <Button type="button" size="sm" icon={Plus} onClick={() => setLines((all) => [...all, { ...BLANK_LINE }])}>Add a line</Button>
         </div>
-        {productsNote && <div style={small}>{productsNote}</div>}
+        {productsNote && <div className="i-small">{productsNote}</div>}
         {lines.map((line, i) => {
           const tied = Boolean(line.productId);
           return (
-            <div key={i} data-testid="po-line" style={{ display: 'grid', gap: 8, padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
+            <div key={i} data-testid="po-line" className="i-well" style={{ display: 'grid', gap: 8, padding: 12 }}>
               {products.length > 0 && (
                 <Select aria-label={`Product for line ${i + 1}`} value={line.productId} onChange={(e) => pickProduct(i, e.target.value)}>
                   <option value="">Not one of my products (typed in)</option>
@@ -123,19 +133,19 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
                 <Input aria-label={`Quantity for line ${i + 1}`} placeholder="Quantity" inputMode="numeric" value={line.quantity} onChange={(e) => touch(i, { quantity: e.target.value })} />
                 <Input aria-label={`Unit cost for line ${i + 1}`} placeholder="Unit cost" inputMode="decimal" value={line.unitCost} onChange={(e) => touch(i, { unitCost: e.target.value })} />
                 <span className="i-num" style={{ minWidth: 76, textAlign: 'right', color: 'var(--text-2)' }}>{lineMoney(line)}</span>
-                <Button type="button" size="xs" variant="ghost" iconOnly icon={X} aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((_, at) => at !== i))} />
+                <Button type="button" size="sm" variant="ghost" iconOnly icon={X} aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((_, at) => at !== i))} />
               </div>
-              {!tied && line.name.trim() && <div style={small}>Not tied to a product: receiving this line will not change any stock.</div>}
+              {!tied && line.name.trim() && <div className="i-small">Not tied to a product: receiving this line will not change any stock.</div>}
             </div>
           );
         })}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', font: '620 13px/1.4 var(--font)', color: 'var(--text)' }}>
-          Total {fmtDollar(total)}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, font: '600 14px/1.4 var(--font)', color: 'var(--text)' }}>
+          Total <span className="i-num">{fmtDollar(total)}</span>
         </div>
       </div>
 
       <Textarea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} rows={2} placeholder="Delivery instructions" />
-      {problem && <div className="i-failed i-failed--inline" role="alert" data-testid="po-error">{problem}</div>}
+      {problem && <Problem>{problem}</Problem>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
         <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         <Button type="submit" variant="primary" busy={create.isPending} disabled={!ready}>Make purchase order</Button>
@@ -164,18 +174,18 @@ function OrderDetail({ order, start, canManage, onClose }) {
   });
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-        <div><div style={small}>Supplier</div><div style={{ color: 'var(--text)', fontWeight: 560 }}>{order.supplier?.name || '—'}</div></div>
-        <div><div style={small}>Status</div><StatusTag status={order.status} /></div>
-        <div><div style={small}>Ordered</div><div>{dateText(order.createdAt, { time: true })}</div></div>
-        {order.expectedDate && <div><div style={small}>Expected</div><div>{dateText(order.expectedDate)}</div></div>}
-        {order.receivedDate && <div><div style={small}>Received</div><div>{dateText(order.receivedDate, { time: true })}</div></div>}
-      </div>
-      {order.notes && <div style={{ padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }}>{order.notes}</div>}
+    <div style={{ display: 'grid', gap: 16 }}>
+      <dl className="i-kv">
+        <dt>Supplier</dt><dd>{order.supplier?.name || '—'}</dd>
+        <dt>Status</dt><dd><StatusTag status={order.status} /></dd>
+        <dt>Ordered</dt><dd>{dateText(order.createdAt, { time: true })}</dd>
+        {order.expectedDate && <><dt>Expected</dt><dd>{dateText(order.expectedDate)}</dd></>}
+        {order.receivedDate && <><dt>Received</dt><dd>{dateText(order.receivedDate, { time: true })}</dd></>}
+      </dl>
+      {order.notes && <div className="i-well i-text" style={{ padding: '12px 14px' }}>{order.notes}</div>}
 
-      <Card flush>
-        <div style={{ overflowX: 'auto' }}>
+      <Card style={{ minWidth: 0 }}>
+        <div className="i-table-wrap">
           <table className="i-table">
             <thead>
               <tr><th>Product</th><th>SKU</th><th data-numeric>Qty</th><th data-numeric>Unit cost</th><th data-numeric>Line total</th></tr>
@@ -183,8 +193,8 @@ function OrderDetail({ order, start, canManage, onClose }) {
             <tbody>
               {lines.map((l) => (
                 <tr key={l.id}>
-                  <td style={{ color: 'var(--text)' }}>{l.productName}{!l.productId && <div style={small}>Not tied to a product</div>}</td>
-                  <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{l.sku || '—'}</td>
+                  <td style={{ color: 'var(--text)', paddingTop: 10, paddingBottom: 10 }}>{l.productName}{!l.productId && <div className="i-small">Not tied to a product</div>}</td>
+                  <td>{l.sku ? <span className="i-code" style={CODE}>{l.sku}</span> : '—'}</td>
                   <td data-numeric>{fmtCount(l.quantity)}</td>
                   <td data-numeric>{fmtDollar(l.unitCost)}</td>
                   <td data-numeric>{fmtDollar(l.lineTotal)}</td>
@@ -193,8 +203,8 @@ function OrderDetail({ order, start, canManage, onClose }) {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={4} style={{ textAlign: 'right', padding: '10px', color: 'var(--text-3)' }}>Total</td>
-                <td data-numeric style={{ padding: '10px', fontWeight: 620 }}>{fmtDollar(order.totalCost)}</td>
+                <td colSpan={4} style={{ textAlign: 'right', padding: '12px 12px 12px 20px', borderTop: '1px solid var(--line)', color: 'var(--text-3)' }}>Total</td>
+                <td className="i-num" style={{ textAlign: 'right', padding: '12px 20px 12px 12px', borderTop: '1px solid var(--line)', fontWeight: 600, color: 'var(--text)' }}>{fmtDollar(order.totalCost)}</td>
               </tr>
             </tfoot>
           </table>
@@ -202,29 +212,35 @@ function OrderDetail({ order, start, canManage, onClose }) {
       </Card>
 
       {step === 'receive' && (
-        <div style={{ display: 'grid', gap: 8, padding: 12, borderRadius: 'var(--r3)', border: '1px solid var(--line-firm)' }}>
-          <div style={{ font: '620 13px/1.4 var(--font)', color: 'var(--text)' }}>Receive {order.poNumber}?</div>
-          <div style={{ font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }}>
+        <div className="i-banner">
+          <CheckCircle2 size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">
+          <div className="i-banner__title">Receive {order.poNumber}?</div>
+          <div>
             {tied > 0
               ? `${tied} of ${lines.length} line${lines.length === 1 ? '' : 's'} ${tied === 1 ? 'is' : 'are'} tied to a product and will add ${tied === 1 ? 'its' : 'their'} quantity to stock.`
               : 'None of its lines is tied to a product, so no stock will change.'}
             {tied > 0 && tied < lines.length && ` The other ${lines.length - tied} will not change any stock.`}
             {' '}A received order cannot be changed.
           </div>
+          </div>
         </div>
       )}
       {step === 'cancel' && (
-        <div style={{ display: 'grid', gap: 8, padding: 12, borderRadius: 'var(--r3)', border: '1px solid var(--line-firm)' }}>
-          <div style={{ font: '620 13px/1.4 var(--font)', color: 'var(--text)' }}>Cancel {order.poNumber}?</div>
-          <div style={{ font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }}>A cancelled order cannot be reopened, and no stock changes.</div>
+        <div className="i-banner">
+          <X size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            <div className="i-banner__title">Cancel {order.poNumber}?</div>
+            <div>A cancelled order cannot be reopened, and no stock changes.</div>
+          </div>
         </div>
       )}
-      {problem && <div className="i-failed i-failed--inline" role="alert" data-testid="po-error">{problem}</div>}
+      {problem && <Problem>{problem}</Problem>}
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
         {canManage && open && step === null && (
           <>
-            <Button variant="outline" icon={X} onClick={() => setStep('cancel')}>Cancel order</Button>
+            <Button icon={X} onClick={() => setStep('cancel')}>Cancel order</Button>
             <Button variant="primary" icon={CheckCircle2} onClick={() => setStep('receive')}>Receive</Button>
           </>
         )}
@@ -269,15 +285,15 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
 
   let body;
   if (query.isPending) {
-    body = <Card><div style={{ display: 'grid', gap: 10, padding: 14 }}><Skel h={14} /><Skel h={34} /><Skel h={34} /></div></Card>;
+    body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={34} /><Skel h={34} /></div></Card>;
   } else if (query.isError) {
     body = <Card><QueryFailed query={query} what="the purchase orders" right="retail.view" /></Card>;
   } else if (orders.length === 0) {
     body = <Card><Empty icon={FileText} title="No purchase orders yet" body="Make an order to buy stock from one of your suppliers." /></Card>;
   } else {
     body = (
-      <Card flush>
-        <div style={{ overflowX: 'auto' }}>
+      <Card style={{ minWidth: 0 }}>
+        <div className="i-table-wrap">
           <table className="i-table" data-testid="retail-purchase-orders">
             <thead>
               <tr>
@@ -288,18 +304,18 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
             <tbody>
               {orders.map((po) => (
                 <tr key={po.id}>
-                  <td><Button size="xs" variant="ghost" onClick={() => setLook({ id: po.id, start: null })}>{po.poNumber}</Button></td>
+                  <td style={{ paddingLeft: 8 }}><Button size="sm" variant="ghost" onClick={() => setLook({ id: po.id, start: null })}><span className="i-code" style={CODE}>{po.poNumber}</span></Button></td>
                   <td style={{ color: 'var(--text)' }}>{po.supplier?.name || '—'}</td>
                   <td data-numeric>{fmtCount(asList(po.items).length)}</td>
                   <td data-numeric>{fmtDollar(po.totalCost)}</td>
-                  <td>{dateText(po.createdAt)}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{dateText(po.createdAt)}</td>
                   <td><StatusTag status={po.status} /></td>
                   {canManage && (
                     <td data-numeric>
                       {PO_OPEN.includes(po.status) && (
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
-                          <Button size="xs" variant="outline" icon={CheckCircle2} onClick={() => setLook({ id: po.id, start: 'receive' })} aria-label={`Receive ${po.poNumber}`}>Receive</Button>
-                          <Button size="xs" variant="ghost" onClick={() => setLook({ id: po.id, start: 'cancel' })} aria-label={`Cancel ${po.poNumber}`}>Cancel</Button>
+                        <div style={{ display: 'inline-flex', gap: 4 }}>
+                          <Button size="sm" icon={CheckCircle2} onClick={() => setLook({ id: po.id, start: 'receive' })} aria-label={`Receive ${po.poNumber}`}>Receive</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setLook({ id: po.id, start: 'cancel' })} aria-label={`Cancel ${po.poNumber}`}>Cancel</Button>
                         </div>
                       )}
                     </td>
@@ -324,7 +340,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
           </p>
         </div>
         {canManage && (
-          <Button variant="primary" size="sm" icon={Plus} disabled={Boolean(cannotMake)} onClick={() => setMaking(true)}>Make purchase order</Button>
+          <Button variant="primary" icon={Plus} disabled={Boolean(cannotMake)} onClick={() => setMaking(true)}>Make purchase order</Button>
         )}
       </div>
       {canManage && cannotMake && <div className="i-failed i-failed--inline" role="status" data-testid="po-cannot-make">{cannotMake}</div>}

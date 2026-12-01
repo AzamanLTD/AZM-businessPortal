@@ -26,7 +26,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
 import { businessOSEmployees, businessOS } from '@/lib/api';
-import { Card, CardBody, Button, Input, Tag, Dialog, Empty, Skel } from '@/components/instrument';
+import { Avatar, Card, Button, Input, Tag, Dialog, Empty, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError } from '@/lib/growthShared';
@@ -43,6 +43,8 @@ const STATUS_WORDS = { SUSPENDED: 'Suspended', ON_LEAVE: 'On leave', TERMINATED:
 const MANAGEMENT = new Set(['OWNER', 'MANAGER', 'SUPERVISOR']);
 
 const nameOf = (emp) => emp.user?.username || emp.user?.email || 'this person';
+// A group of rights as the server keys it ("hotel_rooms"), said in words ("Hotel rooms").
+const groupWords = (group) => { const s = String(group || '').replace(/[_.]/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
 function Row({
   emp, canRole, canRemove, canRights, roles, onRole, onRemove, expanded, onExpand, catalog, templates, onSave, savingId, grantable, manageable, mine,
@@ -63,90 +65,89 @@ function Row({
   };
 
   return (
-    <Card style={gone ? { opacity: 0.65 } : undefined}>
-      <CardBody>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ width: 36, height: 36, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', fontWeight: 700 }}>{name.charAt(0).toUpperCase()}</span>
-          <div style={{ flex: 1, minWidth: 160 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{name}</span>
-              <Tag>{roleLabel(emp.role)}</Tag>
-              {STATUS_WORDS[emp.status] && <Tag tone={STATUS_TONE[emp.status]}>{STATUS_WORDS[emp.status]}</Tag>}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{[emp.user?.email, emp.title].filter(Boolean).join(' · ')}</div>
+    <div className="i-row" style={{ display: 'block', padding: '14px 20px', opacity: gone ? 0.65 : undefined }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <Avatar name={name} size={36} />
+        <div style={{ flex: 1, minWidth: 160, display: 'grid', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="i-row__title">{name}</span>
+            <Tag>{roleLabel(emp.role)}</Tag>
+            {STATUS_WORDS[emp.status] && <Tag tone={STATUS_TONE[emp.status]}>{STATUS_WORDS[emp.status]}</Tag>}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {rights.length > 0 && <Button size="xs" variant="ghost" onClick={() => onExpand(emp.id)}>{expanded ? 'Hide rights' : `${rights.length} rights`}</Button>}
-            {/* Rights: of anyone the editor may manage, and their own (the server lets them narrow those). */}
-            {canRights && (manageable || mine) && emp.role !== 'OWNER' && !gone && !editing && (
-              <Button size="xs" variant="ghost" iconOnly icon={Pencil} onClick={startEdit} aria-label={`Edit permissions for ${name}`} title="Edit rights (needs employees.permissions)" />
-            )}
-            {/* Role and removal: never their own record, nor anyone holding a right they do not. */}
-            {canRole && manageable && emp.role !== 'OWNER' && !gone && (
-              <select
-                className="i-input" value={emp.role} onChange={(e) => onRole(emp.id, e.target.value)} aria-label={`Role of ${name}`}
-                style={{ width: 'auto', height: 28, fontSize: 12.5 }}
-              >
-                {roles.includes(emp.role) ? null : <option value={emp.role} disabled>{roleLabel(emp.role)}</option>}
-                {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-              </select>
-            )}
-            {canRemove && manageable && emp.role !== 'OWNER' && !gone && <Button size="xs" variant="ghost" iconOnly icon={Trash2} onClick={() => onRemove(emp)} aria-label={`Remove ${name}`} />}
-          </div>
+          <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>{[emp.user?.email, emp.title].filter(Boolean).join(' · ')}</div>
         </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {rights.length > 0 && <Button size="sm" variant="ghost" onClick={() => onExpand(emp.id)}>{expanded ? 'Hide rights' : `${rights.length} rights`}</Button>}
+          {/* Rights: of anyone the editor may manage, and their own (the server lets them narrow those). */}
+          {canRights && (manageable || mine) && emp.role !== 'OWNER' && !gone && !editing && (
+            <Button size="sm" variant="ghost" iconOnly icon={Pencil} onClick={startEdit} aria-label={`Edit permissions for ${name}`} title="Edit rights (needs employees.permissions)" />
+          )}
+          {/* Role and removal: never their own record, nor anyone holding a right they do not. */}
+          {canRole && manageable && emp.role !== 'OWNER' && !gone && (
+            <select
+              className="i-input" value={emp.role} onChange={(e) => onRole(emp.id, e.target.value)} aria-label={`Role of ${name}`}
+              style={{ width: 'auto', height: 32, fontSize: 13, cursor: 'pointer', appearance: 'auto' }}
+            >
+              {roles.includes(emp.role) ? null : <option value={emp.role} disabled>{roleLabel(emp.role)}</option>}
+              {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+            </select>
+          )}
+          {canRemove && manageable && emp.role !== 'OWNER' && !gone && <Button size="sm" variant="ghost" iconOnly icon={Trash2} onClick={() => onRemove(emp)} aria-label={`Remove ${name}`} />}
+        </div>
+      </div>
 
-        {expanded && !editing && (
-          <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)', display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {rights.map((p) => <Tag key={p}><span style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>{p}</span></Tag>)}
+      {expanded && !editing && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {rights.map((p) => <Tag key={p}><span className="i-code">{p}</span></Tag>)}
+        </div>
+      )}
+
+      {editing && (
+        <div data-testid={`perms-editor-${emp.id}`} style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--line)', display: 'grid', gap: 14 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+            <span className="i-h3">Edit rights for {name}</span>
+            <span className="i-small i-num">{draft.length} rights</span>
           </div>
-        )}
-
-        {editing && (
-          <div data-testid={`perms-editor-${emp.id}`} style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)', display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-              <span style={{ fontWeight: 650 }}>Edit rights for {name}</span>
-              <span style={{ color: 'var(--text-3)' }}>{draft.length} rights</span>
-            </div>
-            {Object.keys(templates).length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Start from</span>
-                {Object.entries(templates).filter(([role]) => roles.includes(role)).map(([role, list]) => (
-                  <Button key={role} size="xs" variant="outline" disabled={saving} onClick={() => { setDraft([...list]); setError(null); }}>{roleLabel(role)}</Button>
-                ))}
-              </div>
-            )}
-            <div style={{ display: 'grid', gap: 10, maxHeight: 240, overflowY: 'auto', paddingRight: 4 }}>
-              {Object.entries(catalog).map(([group, keys]) => (
-                <div key={group}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-3)', marginBottom: 4 }}>{group}</div>
-                  <div style={{ display: 'grid', gap: 4, gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
-                    {keys.map((k) => {
-                      // A right the person editing does not hold is shown, never offered.
-                      const mine = grantable(k.key);
-                      return (
-                        <label key={k.key} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, opacity: mine ? 1 : 0.55 }}
-                          title={mine ? k.key : `${k.key}: you do not hold this right, so you cannot give or take it`}>
-                          <input
-                            type="checkbox" checked={draft.includes(k.key)} disabled={saving || !mine}
-                            onChange={() => setDraft((d) => (d.includes(k.key) ? d.filter((x) => x !== k.key) : [...d, k.key]))}
-                          />
-                          <span>{k.label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+          {Object.keys(templates).length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <span className="i-small" style={{ marginRight: 2 }}>Start from</span>
+              {Object.entries(templates).filter(([role]) => roles.includes(role)).map(([role, list]) => (
+                <Button key={role} size="sm" disabled={saving} onClick={() => { setDraft([...list]); setError(null); }}>{roleLabel(role)}</Button>
               ))}
             </div>
-            {error && <p data-testid={`perms-error-${emp.id}`} style={{ margin: 0, fontSize: 12.5, color: 'var(--stop)' }}>{error}</p>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button variant="primary" size="sm" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save permissions'}</Button>
-              <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setError(null); }} disabled={saving}>Cancel</Button>
-            </div>
+          )}
+          <div style={{ display: 'grid', gap: 14, maxHeight: 280, overflowY: 'auto', paddingRight: 4 }}>
+            {Object.entries(catalog).map(([group, keys]) => (
+              <div key={group} style={{ display: 'grid', gap: 6 }}>
+                <p className="i-caption">{groupWords(group)}</p>
+                <div style={{ display: 'grid', gap: '6px 12px', gridTemplateColumns: 'repeat(auto-fill, minmax(min(200px, 100%), 1fr))' }}>
+                  {keys.map((k) => {
+                    // A right the person editing does not hold is shown, never offered.
+                    const mine = grantable(k.key);
+                    return (
+                      <label key={k.key} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)', opacity: mine ? 1 : 0.55, cursor: mine ? 'pointer' : 'default' }}
+                        title={mine ? k.key : `${k.key}: you do not hold this right, so you cannot give or take it`}>
+                        <input
+                          type="checkbox" checked={draft.includes(k.key)} disabled={saving || !mine}
+                          onChange={() => setDraft((d) => (d.includes(k.key) ? d.filter((x) => x !== k.key) : [...d, k.key]))}
+                          style={{ width: 16, height: 16, flex: 'none', accentColor: 'var(--accent-ink)' }}
+                        />
+                        <span>{k.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-      </CardBody>
-    </Card>
+          {error && <p data-testid={`perms-error-${emp.id}`} className="i-small" style={{ color: 'var(--stop)' }}>{error}</p>}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button size="sm" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save permissions'}</Button>
+            <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setError(null); }} disabled={saving}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -227,26 +228,28 @@ export default function TeamAccess() {
     onExpand: (id) => setOpen((o) => ({ ...o, [id]: !o[id] })),
   };
   const group = (title, list) => list.length > 0 && (
-    <section className="i-section" key={title}>
-      <div className="i-section__head"><h3 className="i-h2">{title}</h3></div>
-      <div style={{ display: 'grid', gap: 8 }}>{list.map((e) => (
-        <Row key={e.id} emp={e} expanded={!!open[e.id]} manageable={mayManage(e, actor)} mine={isMine(e)} {...rowProps} />
-      ))}</div>
+    <section key={title} style={{ display: 'grid', gap: 10 }}>
+      <h3 className="i-h3">{title}</h3>
+      <Card>
+        <div className="i-rows">{list.map((e) => (
+          <Row key={e.id} emp={e} expanded={!!open[e.id]} manageable={mayManage(e, actor)} mine={isMine(e)} {...rowProps} />
+        ))}</div>
+      </Card>
     </section>
   );
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gap: 20 }}>
       <div className="i-section__head">
         <div><h2 className="i-h2">Team access</h2><p className="i-section__lede">Who can use the portal, and what each person may do</p></div>
-        {canInvite && <Button variant="primary" size="sm" icon={UserPlus} onClick={() => setAdding(true)}>Add member</Button>}
+        {canInvite && <Button variant="primary" icon={UserPlus} onClick={() => setAdding(true)}>Add member</Button>}
       </div>
 
       {teamQ.isLoading || !ready ? <Skel h={160} />
         : teamQ.isError ? <Problem error={teamQ.error} what="the team" right="employees.view" onRetry={() => teamQ.refetch()} testId="team-failed" />
-          : employees.length === 0 ? <Empty icon={Users} title="No team members yet" body="Add the first person to give them access to the portal." />
+          : employees.length === 0 ? <Card><Empty icon={Users} title="No team members yet" body="Add the first person to give them access to the portal." /></Card>
             : (
-              <div style={{ display: 'grid', gap: 20 }}>
+              <div style={{ display: 'grid', gap: 28 }}>
                 {group('Management', management)}
                 {group('Team', team)}
                 {group('No longer on the team', gone)}
@@ -254,15 +257,15 @@ export default function TeamAccess() {
             )}
 
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add a team member" width={440}>
-        <div style={{ display: 'grid', gap: 14 }}>
-          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>They need an Azaman account. Enter their username or the email on it.</p>
+        <div className="i-stack">
+          <p className="i-text">They need an Azaman account. Enter their username or the email on it.</p>
           <Input label="Azaman username or email" placeholder="ama.owusu or ama@example.com" value={form.handle} onChange={(e) => setForm((f) => ({ ...f, handle: e.target.value }))} />
           {!ready ? (
             // Which roles this person may give depends on their own rights:
             // until those are known, nothing is said about what they cannot do.
             <div data-testid="team-rights-loading" role="status" aria-busy="true" style={{ display: 'grid', gap: 6 }}>
               <Skel h={56} />
-              <span style={{ fontSize: 12, color: 'var(--text-3)' }}>Checking which roles you can give…</span>
+              <span className="i-small">Checking which roles you can give…</span>
             </div>
           ) : templatesQ.isError || (templatesQ.isSuccess && !rolesKnown) ? (
             <Problem error={templatesQ.error || new Error('The roles came back in a shape this page does not know.')} what="the roles and their rights"
@@ -270,13 +273,13 @@ export default function TeamAccess() {
           ) : !rolesKnown ? (
             <Skel h={56} />
           ) : roles.length === 0 ? (
-            <p data-testid="team-no-grantable-role" style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>
+            <p data-testid="team-no-grantable-role" className="i-muted">
               Every role starts with rights you do not hold, so you cannot add anyone. The owner can.
             </p>
           ) : (
             <div className="i-field">
               <label className="i-label" htmlFor="team-role">Role</label>
-              <select id="team-role" className="i-input" value={addRole} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+              <select id="team-role" className="i-input" style={{ cursor: 'pointer', appearance: 'auto' }} value={addRole} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
                 {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
               </select>
               <div className="i-field__hint">{(roleTemplates[addRole] || []).length} rights to start with</div>
@@ -301,24 +304,24 @@ export default function TeamAccess() {
           const next = roleTemplates[role] || [];
           const lost = (emp.permissions || []).filter((k) => !next.includes(k));
           return (
-            <div data-testid="role-change-confirm" style={{ display: 'grid', gap: 12 }}>
-              <p style={{ margin: 0, fontSize: 13 }}>
+            <div data-testid="role-change-confirm" className="i-stack">
+              <p className="i-text">
                 Change {nameOf(emp)} from {roleLabel(emp.role)} to {roleLabel(role)}? Their rights are reset to
                 the {roleLabel(role)} role's own {next.length} right{next.length === 1 ? '' : 's'}.
               </p>
               {lost.length > 0 ? (
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 650, marginBottom: 6 }}>They lose {lost.length} right{lost.length === 1 ? '' : 's'}:</div>
-                  <div data-testid="role-change-lost" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <p className="i-caption">They lose {lost.length} right{lost.length === 1 ? '' : 's'}:</p>
+                  <div data-testid="role-change-lost" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {lost.map((k) => <Tag key={k} tone="stop">{labelOf(k)}</Tag>)}
                   </div>
                 </div>
               ) : (
-                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>They lose none of the rights they hold now.</p>
+                <p className="i-muted">They lose none of the rights they hold now.</p>
               )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <Button variant="ghost" size="sm" onClick={() => setRoleChange(null)}>Keep {roleLabel(emp.role)}</Button>
-                <Button variant="primary" size="sm" busy={changeRole.isPending}
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
+                <Button variant="ghost" onClick={() => setRoleChange(null)}>Keep {roleLabel(emp.role)}</Button>
+                <Button variant="primary" busy={changeRole.isPending}
                   onClick={() => { changeRole.mutate({ id: emp.id, role }); setRoleChange(null); }}>
                   Change to {roleLabel(role)}
                 </Button>

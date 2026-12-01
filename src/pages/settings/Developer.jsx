@@ -21,24 +21,24 @@ const KEY_SCOPES = ['read:orders', 'write:orders', 'read:products', 'read:financ
 const WEBHOOK_EVENTS = ['order.created', 'order.completed', 'reservation.confirmed', 'invoice.paid'];
 
 function Unavailable({ label }) {
-  return <Button variant="outline" size="sm" icon={Lock} disabled title={PREVIEW_NOTE} aria-label={`${label}, unavailable (preview only)`}>{label}</Button>;
+  return <Button size="sm" icon={Lock} disabled title={PREVIEW_NOTE} aria-label={`${label}, unavailable (preview only)`}>{label}</Button>;
 }
 
 function Section({ icon: Icon, title, blurb, items, control, note, noteIcon: NoteIcon }) {
   return (
     <Card>
       <CardHead>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} color="var(--accent-ink)" /><h2 className="i-h2">{title}</h2><Tag>preview</Tag></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} strokeWidth={1.75} color="var(--text-3)" /><h2 className="i-h3">{title}</h2><Tag>Preview</Tag></div>
       </CardHead>
       <CardBody>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>{blurb}</p>
+        <div style={{ display: 'grid', gap: 14 }}>
+          <p className="i-muted" style={{ margin: 0 }}>{blurb}</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {items.map((id) => <span key={id} style={{ padding: '3px 8px', borderRadius: 'var(--r2)', border: '1px solid var(--line)', background: 'var(--surface-sunk)', color: 'var(--text-3)', fontFamily: 'var(--mono)', fontSize: 11.5 }}>{id}</span>)}
+            {items.map((id) => <span key={id} className="i-code" style={{ padding: '4px 8px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)', fontSize: 13 }}>{id}</span>)}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             {control}
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-3)' }}><NoteIcon size={13} /> {note}</span>
+            <span className="i-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><NoteIcon size={16} strokeWidth={1.75} /> {note}</span>
           </div>
         </div>
       </CardBody>
@@ -48,7 +48,7 @@ function Section({ icon: Icon, title, blurb, items, control, note, noteIcon: Not
 
 export default function Developer({ embedded = false }) {
   return (
-    <div style={embedded ? { display: 'grid', gap: 16 } : PAGE_STYLE}>
+    <div className={embedded ? 'i-stack' : undefined} style={embedded ? undefined : PAGE_STYLE}>
       {embedded ? (
         <div className="i-section__head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -60,10 +60,10 @@ export default function Developer({ embedded = false }) {
         <PageHead title="Developer" lede="API keys and webhooks for your own integrations, once they are connected." actions={<span data-testid="preview-badge"><Tag tone="hold">Preview, not live</Tag></span>} />
       )}
 
-      <div data-testid="preview-banner" className="i-failed i-failed--inline" role="status" style={{ alignItems: 'flex-start' }}>
-        <TriangleAlert size={16} style={{ flex: 'none', marginTop: 1 }} />
-        <div>
-          <div style={{ fontWeight: 650, color: 'var(--text)' }}>This page is a preview. Nothing here is live.</div>
+      <div data-testid="preview-banner" className="i-banner i-banner--hold" role="status">
+        <TriangleAlert size={16} strokeWidth={1.75} />
+        <div className="i-banner__body">
+          <div className="i-banner__title">This page is a preview. Nothing here is live.</div>
           <div style={{ marginTop: 2 }}>{PREVIEW_NOTE} A server security fix is needed before the developer API can be connected; until then this page performs no operations and stores no credentials.</div>
         </div>
       </div>
@@ -79,7 +79,7 @@ export default function Developer({ embedded = false }) {
         items={WEBHOOK_EVENTS} control={<Unavailable label="Add webhook" />} noteIcon={Shield} note="Signing secrets will be issued by the server, never on this page"
       />
 
-      <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>No real API keys, secrets, or webhooks have been created, changed or revoked by this page.</p>
+      <p className="i-small" style={{ margin: 0 }}>No real API keys, secrets, or webhooks have been created, changed or revoked by this page.</p>
     </div>
   );
 }

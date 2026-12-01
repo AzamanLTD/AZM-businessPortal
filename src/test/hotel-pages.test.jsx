@@ -207,13 +207,13 @@ describe('check-in', () => {
     mount(<CheckIn />, startServer());
     fireEvent.click(await screen.findByText('AZM-ID'));
     fireEvent.change(screen.getByPlaceholderText('e.g. AZM-1234...'), { target: { value: 'azm-308' } });
-    fireEvent.click(screen.getByText('Search Customer'));
+    fireEvent.click(screen.getByText('Find the guest'));
     await screen.findByText('Guest found');
     expect(screen.getByText('kojo.appiah')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Check in/ }));
     await waitFor(() => expect(asked('POST', /checkin\/direct$/)).toHaveLength(1));
     expect(asked('POST', /checkin\/direct$/)[0].body).toMatchObject({ reservationId: expect.any(String) });
-    expect(await screen.findByText('Check-In Successful')).toBeTruthy();
+    expect(await screen.findByText('Check-in successful')).toBeTruthy();
   });
 });
 

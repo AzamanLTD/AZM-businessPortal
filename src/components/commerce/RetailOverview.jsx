@@ -22,7 +22,7 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
   // well as "asked, not answered": neither is "healthy".
   let body;
   if (lowStock.isPending) {
-    body = <Card><div style={{ display: 'grid', gap: 10, padding: 14 }}><Skel h={14} /><Skel h={30} /><Skel h={30} /></div></Card>;
+    body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={30} /><Skel h={30} /></div></Card>;
   } else if (lowStock.isError) {
     body = <Card><QueryFailed query={lowStock} what="the low-stock list" right="retail.view" /></Card>;
   } else if (items.length === 0) {
@@ -33,8 +33,8 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
     );
   } else {
     body = (
-      <Card flush>
-        <div style={{ overflowX: 'auto' }}>
+      <Card style={{ minWidth: 0 }}>
+        <div className="i-table-wrap">
           <table className="i-table" data-testid="retail-low-stock">
             <thead>
               <tr><th>Product</th><th>SKU</th><th data-numeric>On hand</th><th data-numeric>Alert at</th></tr>
@@ -42,9 +42,9 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
             <tbody>
               {items.map((item) => (
                 <tr key={item.id}>
-                  <td style={{ color: 'var(--text)', fontWeight: 560 }}>{item.name}</td>
-                  <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{item.sku || '—'}</td>
-                  <td data-numeric style={{ color: 'var(--hold)' }}>{fmtCount(item.stockQty ?? 0)}</td>
+                  <td style={{ color: 'var(--text)', fontWeight: 500 }}>{item.name}</td>
+                  <td>{item.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{item.sku}</span> : '—'}</td>
+                  <td data-numeric>{fmtCount(item.stockQty ?? 0)}</td>
                   <td data-numeric>{fmtCount(item.lowStockThreshold || 5)}</td>
                 </tr>
               ))}

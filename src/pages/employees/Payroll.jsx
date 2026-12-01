@@ -12,7 +12,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpCircle, Banknote, CheckCircle2, Clock, ShieldAlert, TrendingUp, Users, Wallet, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, Banknote, CheckCircle2, Clock, ShieldAlert, TrendingUp, Users, Wallet, Zap } from 'lucide-react';
 
 import { payrollApi, ewaApi } from '@/lib/marketplaceApi';
 import {
@@ -55,6 +55,10 @@ function lastTwelveMonths(now = new Date()) {
 
 const roleWords = (role) => (role ? String(role).charAt(0) + String(role).slice(1).toLowerCase() : 'Staff');
 const deductionsOf = (r) => (num(r.deductionAmount) || 0) + (num(r.taxAmount) || 0) + (num(r.ewaDeduction) || 0);
+const PAY_TYPE_WORDS = { HOURLY: 'Hourly', SALARY: 'Salary' };
+
+// The large figure in a dialog: the same face as the words, figures of equal width.
+const bigFigure = { fontSize: 30, fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--text)' };
 
 function StatusTag({ status }) {
   const s = STATUS[status] || { tone: 'neutral', label: status || 'Unknown' };
@@ -433,12 +437,14 @@ export default function Payroll() {
         lede="What each person is owed for the month, and early wage access. All amounts are in USDC."
         actions={tab === 'payroll' && (
           <>
-            <Select
-              aria-label="Payroll period"
-              value={period}
-              onChange={(e) => { setPeriod(e.target.value); setLastRun(null); }}
-              options={periods}
-            />
+            <div style={{ width: 200 }}>
+              <Select
+                aria-label="Payroll period"
+                value={period}
+                onChange={(e) => { setPeriod(e.target.value); setLastRun(null); }}
+                options={periods}
+              />
+            </div>
             {canProcess && (
               <Button variant="primary" icon={Zap} busy={processMutation.isPending} onClick={() => processMutation.mutate()}>
                 Process payroll for {periodLabel}
@@ -476,26 +482,27 @@ export default function Payroll() {
           )}
 
           {lastRun && lastRun.reasons.length > 0 && (
-            <Card style={{ marginTop: 16 }}>
-              <CardBody>
-                <div style={{ font: '620 13px/1.4 var(--font)', color: 'var(--text)' }}>
+            <div className="i-banner i-banner--hold" role="status" style={{ marginTop: 16 }}>
+              <AlertTriangle size={18} strokeWidth={1.75} aria-hidden />
+              <div className="i-banner__body">
+                <div className="i-banner__title">
                   {lastRun.done} of {lastRun.total} worked out for {lastRun.period}
                 </div>
-                <ul style={{ margin: '6px 0 0', paddingLeft: 18, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }}>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 18, listStyle: 'disc' }}>
                   {lastRun.reasons.map((r) => <li key={r.reason}>{r.reason}{r.count > 1 ? ` (${r.count} people)` : ''}</li>)}
                 </ul>
-              </CardBody>
-            </Card>
+              </div>
+            </div>
           )}
 
-          <section className="i-section" style={{ marginTop: 24 }}>
+          <section className="i-section" style={{ marginTop: 32, gridTemplateColumns: 'minmax(0, 1fr)' }}>
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Payroll register</h2>
                 <p className="i-section__lede">Pay, deductions and what is left for {periodLabel}.</p>
               </div>
               {canDisburse && pendingRecords.length > 0 && (
-                <Button variant="primary" icon={CheckCircle2} busy={disbursingAll} onClick={handleDisburseAll}>
+                <Button icon={CheckCircle2} busy={disbursingAll} onClick={handleDisburseAll}>
                   Disburse all pending payments
                 </Button>
               )}
@@ -517,14 +524,14 @@ export default function Payroll() {
                   ? 'Process payroll to work out what each person is owed. Nothing is paid until you disburse it.'
                   : 'Payroll has not been processed for this month.'}
                 action={canProcess && (
-                  <Button variant="primary" icon={Zap} busy={processMutation.isPending} onClick={() => processMutation.mutate()}>
+                  <Button icon={Zap} busy={processMutation.isPending} onClick={() => processMutation.mutate()}>
                     Process payroll
                   </Button>
                 )}
               /></Card>
             ) : (
-              <Card flush>
-                <div style={{ overflowX: 'auto' }}>
+              <Card>
+                <div className="i-table-wrap">
                   <table className="i-table" data-testid="payroll-register">
                     <thead>
                       <tr>
@@ -543,33 +550,33 @@ export default function Payroll() {
                         const ewaTaken = num(record.ewaDeduction) || 0;
                         return (
                           <tr key={record.id}>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                <Avatar name={name} size={28} />
-                                <div>
-                                  <div style={{ fontWeight: 600, color: 'var(--text)' }}>{name}</div>
-                                  <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{record.employee?.title || roleWords(record.employee?.role)}</div>
+                            <td style={{ paddingBlock: 10 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                <Avatar name={name} size={32} />
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontWeight: 500, color: 'var(--text)' }}>{name}</div>
+                                  <div className="i-small">{record.employee?.title || roleWords(record.employee?.role)}</div>
                                 </div>
                               </div>
                             </td>
-                            <td><Tag tone="neutral">{record.payrollType === 'HOURLY' ? 'Hourly' : record.payrollType === 'SALARY' ? 'Salary' : record.payrollType || 'Salary'}</Tag></td>
+                            <td>{PAY_TYPE_WORDS[record.payrollType] || record.payrollType || 'Salary'}</td>
                             <td data-numeric>{usdc(record.grossAmount)}</td>
-                            <td data-numeric>
+                            <td data-numeric style={{ paddingBlock: 10 }}>
                               {usdc(-deductionsOf(record))}
-                              {ewaTaken > 0 && <div style={{ fontSize: 11, color: 'var(--hold)' }}>incl. {usdc(ewaTaken)} EWA</div>}
+                              {ewaTaken > 0 && <div className="i-small i-num" style={{ whiteSpace: 'nowrap' }}>incl. {usdc(ewaTaken)} EWA</div>}
                             </td>
-                            <td data-numeric style={{ fontWeight: 620, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</td>
-                            <td>
+                            <td data-numeric style={{ fontWeight: 600, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</td>
+                            <td style={{ paddingBlock: 10 }}>
                               <StatusTag status={record.status} />
                               {record.failureReason && (
-                                <div style={{ fontSize: 11, color: 'var(--stop)', marginTop: 3, maxWidth: 220 }}>{record.failureReason}</div>
+                                <div className="i-small" style={{ color: 'var(--stop)', marginTop: 4, maxWidth: 220 }}>{record.failureReason}</div>
                               )}
                             </td>
                             <td data-numeric>
                               <div style={{ display: 'inline-flex', gap: 6 }}>
-                                <Button size="xs" onClick={() => setSelectedRecord(record)}>View breakdown</Button>
+                                <Button size="sm" variant="ghost" onClick={() => setSelectedRecord(record)}>View breakdown</Button>
                                 {canDisburse && record.status === 'PENDING' && (
-                                  <Button size="xs" variant="primary" busy={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>
+                                  <Button size="sm" busy={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>
                                     Disburse
                                   </Button>
                                 )}
@@ -598,7 +605,7 @@ export default function Payroll() {
               loading={ewaSummaryQuery.isLoading} failed={ewaSummaryQuery.isError} testId="ewa-outstanding" />
           </div>
 
-          <section className="i-section" style={{ marginTop: 24 }}>
+          <section className="i-section" style={{ marginTop: 32, gridTemplateColumns: 'minmax(0, 1fr)' }}>
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Early wage access</h2>
@@ -617,8 +624,8 @@ export default function Payroll() {
                 body="People appear here once they are added as employees and have clocked shifts."
               /></Card>
             ) : (
-              <Card flush>
-                <div style={{ overflowX: 'auto' }}>
+              <Card>
+                <div className="i-table-wrap">
                   <table className="i-table" data-testid="ewa-registry">
                     <thead>
                       <tr>
@@ -637,16 +644,16 @@ export default function Payroll() {
                         return (
                           <tr key={emp.id}>
                             <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                <Avatar name={name} size={28} />
-                                <span style={{ fontWeight: 600, color: 'var(--text)' }}>{name}</span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                <Avatar name={name} size={32} />
+                                <span style={{ fontWeight: 500, color: 'var(--text)' }}>{name}</span>
                               </div>
                             </td>
                             <td data-numeric>{usdc(emp.accrued)}</td>
                             <td data-numeric>{usdc(emp.withdrawn)}</td>
-                            <td data-numeric style={{ fontWeight: 620 }}>{usdc(emp.available)}</td>
+                            <td data-numeric style={{ fontWeight: 600 }}>{usdc(emp.available)}</td>
                             <td>{eligible ? <Tag tone="go">Eligible</Tag> : <Tag tone="neutral">Nothing to take</Tag>}</td>
-                            <td data-numeric><Button size="xs" onClick={() => handleSelectEmployeeEwa(emp)}>Manage EWA</Button></td>
+                            <td data-numeric><Button size="sm" onClick={() => handleSelectEmployeeEwa(emp)}>Manage EWA</Button></td>
                           </tr>
                         );
                       })}
@@ -667,10 +674,10 @@ export default function Payroll() {
       {/* Early wage access for one person */}
       <Dialog open={isEwaModalOpen} onClose={closeEwa} title="Early wage access" width={520}>
         {selectedEmployee && (
-          <div style={{ display: 'grid', gap: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="i-stack">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <Avatar name={personName(selectedEmployee)} size={36} />
-              <div style={{ fontWeight: 620, color: 'var(--text)' }}>{personName(selectedEmployee)}</div>
+              <div className="i-h3">{personName(selectedEmployee)}</div>
             </div>
 
             {eligibilityQuery.isLoading ? (
@@ -683,27 +690,27 @@ export default function Payroll() {
               <div style={{ display: 'grid', gap: 14 }}>
                 {num(eligibility?.accruedWages) !== null ? (
                   <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: 14, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
-                      <div>
-                        <div style={{ font: '560 11px/1.2 var(--font)', letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-3)' }}>Earned so far</div>
-                        <div style={{ font: '640 22px/1.3 var(--font)', color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>{usdc(eligibility.accruedWages)}</div>
+                    <div className="i-well" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16, padding: 16 }}>
+                      <div style={{ display: 'grid', gap: 4 }}>
+                        <p className="i-caption">Earned so far</p>
+                        <div className="i-num" style={bigFigure}>{usdc(eligibility.accruedWages)}</div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ font: '560 11px/1.2 var(--font)', letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-3)' }}>Can take now</div>
-                        <div style={{ font: '640 22px/1.3 var(--font)', color: 'var(--go)', fontVariantNumeric: 'tabular-nums' }}>{usdc(eligibility.remainingWithdrawable)}</div>
+                      <div style={{ display: 'grid', gap: 4, textAlign: 'right' }}>
+                        <p className="i-caption">Can take now</p>
+                        <div className="i-num" style={bigFigure}>{usdc(eligibility.remainingWithdrawable)}</div>
                       </div>
                     </div>
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', font: '500 12px/1.4 var(--font)', color: 'var(--text-3)', marginBottom: 6 }}>
+                      <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
                         <span>Taken early of the {eligibility.limitPercent ?? 30}% allowed</span>
-                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{usdc(eligibility.alreadyWithdrawn)} / {usdc(eligibility.maxWithdrawable)}</span>
+                        <span className="i-num">{usdc(eligibility.alreadyWithdrawn)} / {usdc(eligibility.maxWithdrawable)}</span>
                       </div>
                       <Progress value={num(eligibility.alreadyWithdrawn) || 0} max={num(eligibility.maxWithdrawable) || 1} />
                     </div>
                   </>
                 ) : null}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBlock: 10, borderBlock: '1px solid var(--line)' }}>
-                  <span style={{ fontWeight: 560, color: 'var(--text)' }}>Early wage status</span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBlock: 12, borderBlock: '1px solid var(--line)' }}>
+                  <span style={{ fontWeight: 500, color: 'var(--text)' }}>Early wage status</span>
                   {eligibility?.eligible
                     ? <Tag tone="go">Eligible for withdrawal</Tag>
                     : <Tag tone="stop">{eligibility?.reason || 'Not available right now'}</Tag>}
@@ -715,30 +722,30 @@ export default function Payroll() {
                 unknown-outcome request is an explicit operator action: retry the
                 preserved request. */}
             {withdrawIntent?.unresolved && (
-              <div
-                data-testid="unresolved-withdrawal-banner"
-                style={{ borderRadius: 'var(--r3)', border: '1px solid var(--hold-edge)', background: 'var(--hold-bg)', padding: 12 }}
-              >
-                <p style={{ margin: 0, font: '620 13px/1.4 var(--font)', color: 'var(--hold)' }}>
-                  Unresolved withdrawal — {withdrawIntent.amount} USDC may have gone through
-                </p>
-                <p style={{ margin: '4px 0 0', font: '400 12px/1.5 var(--font)', color: 'var(--text-2)' }}>
-                  An earlier request for this employee received no server answer. Its original request ID is preserved: retrying the same amount reuses it, so the backend replays the committed withdrawal and cannot pay twice. The request cannot be discarded — it stays preserved until the server gives an authoritative answer.
-                </p>
-                <p style={{ margin: '4px 0 0', font: '400 12px/1.5 var(--font)', color: 'var(--text-2)' }}>
-                  If the retry cannot reach the server, check this employee&rsquo;s EWA history for the committed withdrawal and contact support for manual reconciliation.
-                </p>
-                <div style={{ marginTop: 8 }}>
-                  <Button type="button" size="sm" variant="primary" onClick={handleWithdrawEwaSubmit}>Retry same request</Button>
+              <div data-testid="unresolved-withdrawal-banner" className="i-banner i-banner--hold">
+                <AlertTriangle size={18} strokeWidth={1.75} aria-hidden />
+                <div className="i-banner__body" style={{ display: 'grid', gap: 6 }}>
+                  <p className="i-banner__title">
+                    Unresolved withdrawal — {withdrawIntent.amount} USDC may have gone through
+                  </p>
+                  <p>
+                    An earlier request for this employee received no server answer. Its original request ID is preserved: retrying the same amount reuses it, so the backend replays the committed withdrawal and cannot pay twice. The request cannot be discarded — it stays preserved until the server gives an authoritative answer.
+                  </p>
+                  <p>
+                    If the retry cannot reach the server, check this employee&rsquo;s EWA history for the committed withdrawal and contact support for manual reconciliation.
+                  </p>
+                  <div style={{ marginTop: 4 }}>
+                    <Button type="button" size="sm" onClick={handleWithdrawEwaSubmit}>Retry same request</Button>
+                  </div>
                 </div>
               </div>
             )}
 
             {/* Withdrawal form: only for someone eligible with something left to take. */}
             {eligibility?.eligible && (num(eligibility.remainingWithdrawable) || 0) > 0 && (
-              <form onSubmit={handleWithdrawEwaSubmit} style={{ display: 'grid', gap: 10 }}>
+              <form onSubmit={handleWithdrawEwaSubmit} style={{ display: 'grid', gap: 12 }}>
                 <Input
-                  label="Withdraw Amount"
+                  label="Withdraw amount"
                   hint={`USDC, up to 8 decimal places. The most to take now is ${usdc(eligibility.remainingWithdrawable)}.`}
                   placeholder="0.00"
                   data-testid="withdraw-amount-input"
@@ -765,23 +772,23 @@ export default function Payroll() {
             )}
 
             {/* History */}
-            <div>
-              <div style={{ font: '620 12px/1.3 var(--font)', letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-3)', marginBottom: 8 }}>Withdrawal history</div>
+            <div style={{ display: 'grid', gap: 8 }}>
+              <p className="i-caption">Withdrawal history</p>
               {historyQuery.isLoading ? (
                 <Skel h={34} />
               ) : historyQuery.isError && !historyQuery.data ? (
                 <Failed inline title="The history could not be loaded just now." onRetry={() => historyQuery.refetch()} />
               ) : history.length === 0 ? (
-                <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>No early wage withdrawals yet.</p>
+                <p className="i-muted">No early wage withdrawals yet.</p>
               ) : (
-                <div style={{ display: 'grid', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+                <div className="i-rows" style={{ maxHeight: 200, overflowY: 'auto' }}>
                   {history.map((w, i) => (
-                    <div key={w.id || i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)' }}>
-                      <div>
-                        <div style={{ fontWeight: 620, fontVariantNumeric: 'tabular-nums', color: 'var(--text)' }}>{usdc(Math.abs(num(w.amount) ?? 0))}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{dateTime(w.createdAt)}</div>
+                    <div key={w.id || i} className="i-row" style={{ minHeight: 52, paddingBlock: 8 }}>
+                      <div className="i-row__main">
+                        <div className="i-row__title i-num" style={{ fontWeight: 600 }}>{usdc(Math.abs(num(w.amount) ?? 0))}</div>
+                        <div className="i-row__meta">{dateTime(w.createdAt)}</div>
                       </div>
-                      <Tag tone="go">Paid out</Tag>
+                      <div className="i-row__end"><Tag tone="go">Paid out</Tag></div>
                     </div>
                   ))}
                 </div>
@@ -798,11 +805,15 @@ export default function Payroll() {
   );
 }
 
-function Row({ label, value, strong, tone }) {
+function Row({ label, value, strong }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '3px 0', fontWeight: strong ? 640 : 500, color: tone ? `var(--${tone})` : strong ? 'var(--text)' : 'var(--text-2)' }}>
+    <div style={{
+      display: 'flex', justifyContent: 'space-between', gap: 12, padding: strong ? '8px 0 0' : '4px 0',
+      borderTop: strong ? '1px solid var(--line)' : undefined, marginTop: strong ? 4 : 0,
+      font: `${strong ? 600 : 400} 14px/1.45 var(--font)`, color: strong ? 'var(--text)' : 'var(--text-2)',
+    }}>
       <span>{label}</span>
-      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+      <span className="i-num" style={{ whiteSpace: 'nowrap' }}>{value}</span>
     </div>
   );
 }
@@ -813,45 +824,48 @@ function Breakdown({ record, onClose }) {
   const tips = num(record.tipsAmount) || 0;
   const totalDeductions = deductionsOf(record);
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <div className="i-stack" style={{ gap: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <Avatar name={name} size={36} />
-        <div>
-          <div style={{ fontWeight: 620, color: 'var(--text)' }}>{name}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{record.employee?.title || roleWords(record.employee?.role)} · {record.period}</div>
+        <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+          <div className="i-h3">{name}</div>
+          <div className="i-small">{record.employee?.title || roleWords(record.employee?.role)} · {record.period}</div>
         </div>
         <div style={{ marginLeft: 'auto' }}><StatusTag status={record.status} /></div>
       </div>
 
-      <div style={{ display: 'grid', gap: 2 }}>
-        <div style={{ font: '620 12px/1.3 var(--font)', letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-3)', marginBottom: 4 }}>Earnings</div>
+      <div style={{ display: 'grid' }}>
+        <p className="i-caption" style={{ marginBottom: 4 }}>Earnings</p>
         <Row label={record.payrollType === 'HOURLY' ? `Regular pay (${num(record.totalHours) ?? 0} h worked)` : 'Regular pay'} value={usdc(record.baseAmount)} />
         <Row label={`Overtime (${num(record.overtimeHours) ?? 0} h)`} value={usdc(record.overtimeAmount)} />
-        {bonus > 0 && <Row label="Bonus" value={usdc(bonus)} tone="go" />}
-        {tips > 0 && <Row label="Tips" value={usdc(tips)} tone="go" />}
+        {bonus > 0 && <Row label="Bonus" value={usdc(bonus)} />}
+        {tips > 0 && <Row label="Tips" value={usdc(tips)} />}
         <Row label="Gross earnings" value={usdc(record.grossAmount)} strong />
       </div>
 
-      <div style={{ display: 'grid', gap: 2 }}>
-        <div style={{ font: '620 12px/1.3 var(--font)', letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-3)', marginBottom: 4 }}>Deductions</div>
+      <div style={{ display: 'grid' }}>
+        <p className="i-caption" style={{ marginBottom: 4 }}>Deductions</p>
         <Row label="Tax withheld" value={usdc(-(num(record.taxAmount) || 0))} />
         <Row label="Other deductions" value={usdc(-(num(record.deductionAmount) || 0))} />
-        <Row label="Early wage access taken" value={usdc(-(num(record.ewaDeduction) || 0))} tone="hold" />
+        <Row label="Early wage access taken" value={usdc(-(num(record.ewaDeduction) || 0))} />
         <Row label="Total deductions" value={usdc(-totalDeductions)} strong />
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 14, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)' }}>
-        <div>
-          <div style={{ fontWeight: 620, color: 'var(--text)' }}>Net pay</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{record.status === 'PROCESSED' ? 'Paid to the employee' : 'What they will be paid'}</div>
+      <div className="i-well" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 16 }}>
+        <div style={{ display: 'grid', gap: 2 }}>
+          <div style={{ fontWeight: 600, color: 'var(--text)' }}>Net pay</div>
+          <div className="i-small">{record.status === 'PROCESSED' ? 'Paid to the employee' : 'What they will be paid'}</div>
         </div>
-        <div style={{ font: '660 22px/1.2 var(--font)', fontVariantNumeric: 'tabular-nums', color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</div>
+        <div className="i-num" style={{ ...bigFigure, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</div>
       </div>
 
-      {record.paidAt && <div style={{ fontSize: 12, color: 'var(--text-3)', textAlign: 'right' }}>Paid on {dateOnly(record.paidAt)}</div>}
+      {record.paidAt && <p className="i-small" style={{ textAlign: 'right' }}>Paid on {dateOnly(record.paidAt)}</p>}
       {record.failureReason && (
-        <div style={{ padding: 10, borderRadius: 'var(--r3)', background: 'var(--stop-bg)', border: '1px solid var(--stop-edge)', color: 'var(--stop)', fontSize: 12.5 }}>
-          <strong>{record.status === 'FAILED' ? 'Disbursement failed' : 'Not fully paid'}:</strong> {record.failureReason}
+        <div className="i-banner i-banner--stop">
+          <AlertTriangle size={18} strokeWidth={1.75} aria-hidden />
+          <div className="i-banner__body">
+            <span className="i-banner__title">{record.status === 'FAILED' ? 'Disbursement failed' : 'Not fully paid'}:</span> {record.failureReason}
+          </div>
         </div>
       )}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

@@ -17,21 +17,18 @@ export default function BusinessMovedNotice() {
     <div
       role="status"
       data-testid="business-moved-notice"
-      style={{
-        display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap',
-        padding: '10px 14px', marginBottom: 16,
-        borderRadius: 'var(--r3)',
-        background: 'color-mix(in oklch, var(--warn, var(--accent)) 10%, transparent)',
-        border: '1px solid color-mix(in oklch, var(--warn, var(--accent)) 30%, transparent)',
-      }}
+      className="i-banner i-banner--cool"
+      style={{ marginBottom: 16, flexWrap: 'wrap' }}
     >
-      <ArrowLeftRight size={14} color="var(--text-2)" style={{ flex: 'none', marginTop: 2 }} />
-      <p style={{ flex: 1, minWidth: 220, margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text)' }}>
-        <strong>You are now working in {businessMoved.toName}</strong>, not {businessMoved.fromName}.
-        {' '}Azaman's server chose it: when you own more than one business it opens one of them, and
-        choosing which is not possible yet. Everything on screen now belongs to {businessMoved.toName}.
-      </p>
-      <Button variant="ghost" size="sm" onClick={() => clearBusinessMoved?.()}>Understood</Button>
+      <ArrowLeftRight size={18} strokeWidth={1.75} aria-hidden />
+      <div className="i-banner__body" style={{ minWidth: 220 }}>
+        <div className="i-banner__title">You are now working in {businessMoved.toName}, not {businessMoved.fromName}</div>
+        <p style={{ margin: 0 }}>
+          Azaman's server chose it: when you own more than one business it opens one of them, and
+          choosing which is not possible yet. Everything on screen now belongs to {businessMoved.toName}.
+        </p>
+      </div>
+      <Button size="sm" onClick={() => clearBusinessMoved?.()}>Understood</Button>
     </div>
   );
 }

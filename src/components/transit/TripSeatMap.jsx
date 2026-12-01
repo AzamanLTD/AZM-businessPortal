@@ -14,13 +14,17 @@ import { Armchair } from 'lucide-react';
 import { transit as transitApi } from '@/lib/marketplaceApi';
 import { Button, Dialog, Empty, Input, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { LoadFailed, SeatButton, SeatGrid, SpaceCell } from '@/components/transit/TransitBits';
+import { FormProblem, LoadFailed, SeatButton, SeatGrid, SeatLegend, SpaceCell } from '@/components/transit/TransitBits';
 import {
   SEAT_TIERS, isBlockedCell, isSeatCell, makeGrid, serverSaid, toNum, usd, vehicleName,
 } from '@/lib/transitView';
 
+// The tiers as a person reads them (VIP stays VIP).
+const TIER_LABEL = { ECONOMY: 'Economy', STANDARD: 'Standard', VIP: 'VIP' };
+const SEAT_WORD = { ECONOMY: 'economy', STANDARD: 'standard', VIP: 'VIP', BOOKED: 'booked', BLOCKED: 'blocked' };
 const LEGEND = [
-  ['ECONOMY', 'Economy'], ['STANDARD', 'Standard'], ['VIP', 'VIP'], ['BOOKED', 'Booked'], ['BLOCKED', 'Blocked'],
+  { caption: 'Free, by tier', items: [['ECONOMY', 'Economy'], ['STANDARD', 'Standard'], ['VIP', 'VIP']] },
+  { caption: 'Not free', items: [['BOOKED', 'Booked'], ['BLOCKED', 'Blocked']] },
 ];
 
 export default function TripSeatMap({ trip, canEdit, onClose }) {
@@ -77,7 +81,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
       const text = String(typedFares[tier] ?? '').trim();
       if (text === '') continue;
       const n = Number(text);
-      if (!Number.isFinite(n) || n <= 0 || n > 10000) { setProblem(`The ${tier.toLowerCase()} fare must be more than 0 and at most 10,000 USDC, or left empty.`); return; }
+      if (!Number.isFinite(n) || n <= 0 || n > 10000) { setProblem(`The ${SEAT_WORD[tier] || tier.toLowerCase()} fare must be more than 0 and at most 10,000 USDC, or left empty.`); return; }
       tierFares[tier] = n;
     }
     setSaving(true);
@@ -94,7 +98,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
   };
 
   const body = () => {
-    if (q.isLoading) return <Skel style={{ height: 260 }} />;
+    if (q.isLoading) return <Skel style={{ height: 320 }} />;
     if (q.isError) return <LoadFailed query={q} subject="this seat map" />;
     if (!cells) {
       return (
@@ -109,29 +113,23 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
       );
     }
     return (
-      <div style={{ display: 'grid', gap: 14 }}>
-        <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-3)' }}>
+      <div style={{ display: 'grid', gap: 16 }}>
+        <p className="i-muted" style={{ margin: 0 }}>
           This is the seat map of {vehicleName(trip.vehicle)}: a change here is a change for every trip it runs.
           {canEdit ? ' Click a seat to change its tier, then to block it.' : ' You can look at it; changing it needs transit.fleet.manage.'}
         </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, font: '500 var(--t-xs)/1 var(--font)', color: 'var(--text-2)' }}>
-          {LEGEND.map(([kind, label]) => (
-            <span key={kind} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <SeatButton cell={{ seatId: '' }} paint={kind}>{''}</SeatButton>{label}
-            </span>
-          ))}
-        </div>
+        <SeatLegend groups={LEGEND} />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
           {SEAT_TIERS.map((tier) => (
             <Input
               key={tier}
-              label={`${tier[0]}${tier.slice(1).toLowerCase()} fare (USDC)`}
+              label={`${TIER_LABEL[tier] || tier} fare (USDC)`}
               type="number" min="0" step="0.01" inputMode="decimal"
               placeholder={usd(data?.fareUsdc)}
               value={typedFares[tier] ?? ''}
               disabled={!canEdit}
               onChange={(e) => setFares({ ...typedFares, [tier]: e.target.value })}
-              style={{ width: 130 }}
+              style={{ width: 140 }}
             />
           ))}
         </div>
@@ -149,13 +147,13 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
                 paint={paint}
                 disabled={isBooked || !canEdit}
                 onClick={() => cycle(cell.seatId)}
-                title={isBooked ? (who ? `Booked: ${who}` : 'Booked') : `${cell.seatId}, ${paint.toLowerCase()}`}
+                title={isBooked ? (who ? `Booked: ${who}` : 'Booked') : `${cell.seatId}, ${SEAT_WORD[paint] || String(paint).toLowerCase()}`}
               />
             );
           }}
         />
-        {problem && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</div>}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        {problem && <FormProblem>{problem}</FormProblem>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <Button variant="ghost" onClick={onClose}>{canEdit ? 'Cancel' : 'Close'}</Button>
           {canEdit && <Button variant="primary" onClick={save} busy={saving}>Save seat map</Button>}
         </div>

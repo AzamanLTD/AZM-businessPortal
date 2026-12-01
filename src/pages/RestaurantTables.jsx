@@ -28,6 +28,15 @@ import {
 const TILE = 100;
 const defaultSpot = (index) => ({ positionX: 40 + (index % 4) * 140, positionY: 30 + Math.floor(index / 4) * 130 });
 const when = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** A status's own colour, for its dot and its word on a table. */
+const TONE_INK = { go: 'var(--go)', hold: 'var(--hold)', stop: 'var(--stop)', cool: 'var(--cool)' };
+/** One of a set of choices: a pill, the chosen one on the business's soft tint. */
+const chip = (on) => ({
+  display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--h-sm)', padding: '0 14px',
+  borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 13px/1 var(--font)',
+  border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line-firm)'}`,
+  background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
+});
 
 export default function RestaurantTables() {
   const qc = useQueryClient();
@@ -203,9 +212,9 @@ export default function RestaurantTables() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 16, alignItems: 'start' }}>
             <Card>
               <CardHead>
-                <div>
-                  <div className="i-h2">Tables</div>
-                  <div className="i-section__lede">{layoutMode ? 'Drag a table to move it. Select one to change its shape and seats.' : 'Select a table to see its tab.'}</div>
+                <div style={{ display: 'grid', gap: 2 }}>
+                  <div>Tables</div>
+                  <div className="i-small">{layoutMode ? 'Drag a table to move it. Select one to change its shape and seats.' : 'Select a table to see its tab.'}</div>
                 </div>
               </CardHead>
               <CardBody>
@@ -222,7 +231,8 @@ export default function RestaurantTables() {
                     onMouseMove={moveDrag}
                     onMouseUp={endDrag}
                     onMouseLeave={endDrag}
-                    style={{ position: 'relative', height: 460, borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface-sunk)', backgroundImage: 'radial-gradient(var(--line) 1px, transparent 1px)', backgroundSize: '20px 20px', overflow: 'hidden' }}
+                    // The dot grid is the floor's own: tables snap to it when they are moved.
+                    style={{ position: 'relative', height: 460, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface-sunk)', backgroundImage: 'radial-gradient(var(--line-firm) 1px, transparent 1px)', backgroundSize: '20px 20px', overflow: 'hidden' }}
                   >
                     {tables.map((table, index) => {
                       const spot = layoutOf(table, index);
@@ -241,19 +251,23 @@ export default function RestaurantTables() {
                             if (layoutMode && manage) setConfig({ table, shape: spot.shape, seats: spot.seats ? String(spot.seats) : '' });
                             setSelectedId(table.id);
                           }}
+                          // A table is a plain tile: its status is the dot and the word on it, never its fill.
                           style={{
                             position: 'absolute', left: spot.x, top: spot.y, width: TILE, height: TILE, display: 'flex', flexDirection: 'column',
-                            alignItems: 'center', justifyContent: 'center', gap: 4, padding: 6, cursor: layoutMode ? 'grab' : 'pointer', userSelect: 'none',
-                            borderRadius: spot.shape === 'round' ? '50%' : 'var(--r3)',
-                            border: `2px solid ${on ? 'var(--accent-edge)' : st.tone === 'go' ? 'var(--go-edge)' : st.tone === 'stop' ? 'var(--stop-edge)' : st.tone === 'hold' ? 'var(--hold-edge)' : 'var(--line-firm)'}`,
-                            background: on ? 'var(--accent-soft)' : st.tone === 'go' ? 'var(--go-bg)' : st.tone === 'stop' ? 'var(--stop-bg)' : st.tone === 'hold' ? 'var(--hold-bg)' : 'var(--surface)',
-                            color: 'var(--text)', zIndex: drag?.id === table.id ? 5 : 1, boxShadow: drag?.id === table.id ? 'var(--d2)' : 'none',
+                            alignItems: 'center', justifyContent: 'center', gap: 5, padding: 8, cursor: layoutMode ? 'grab' : 'pointer', userSelect: 'none',
+                            borderRadius: spot.shape === 'round' ? '50%' : 'var(--r4)', font: 'inherit',
+                            border: `1px solid ${on ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
+                            outline: on ? '1px solid var(--accent-ink)' : 'none', outlineOffset: -2,
+                            background: on ? 'var(--accent-soft)' : 'var(--surface)',
+                            color: 'var(--text)', zIndex: drag?.id === table.id ? 5 : 1,
                           }}
                         >
-                          <span style={{ font: '700 13px/1.15 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
-                          <span style={{ font: '600 10.5px/1 var(--font)', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-2)' }}>{st.label}</span>
+                          <span style={{ font: '600 14px/1.2 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', font: '500 13px/1.1 var(--font)', color: TONE_INK[st.tone] || 'var(--text-2)', textAlign: 'center' }}>
+                            <i aria-hidden style={{ width: 6, height: 6, flex: 'none', borderRadius: '50%', background: 'currentColor' }} />{st.label}
+                          </span>
                           {spot.seats != null && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, font: '500 11px/1 var(--font)', color: 'var(--text-3)' }}><Users size={11} />{spot.seats}</span>
+                            <span className="i-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, lineHeight: 1, color: 'var(--text-3)' }}><Users size={14} strokeWidth={1.75} />{spot.seats}</span>
                           )}
                         </button>
                       );
@@ -265,44 +279,44 @@ export default function RestaurantTables() {
 
             <div style={{ display: 'grid', gap: 16 }}>
               <Card>
-                <CardHead><div className="i-h2">{selected ? selected.label : 'Table'}</div>{selected && <Button size="xs" variant="ghost" iconOnly icon={X} aria-label="Close" onClick={() => setSelectedId(null)} />}</CardHead>
+                <CardHead><div>{selected ? selected.label : 'Table'}</div>{selected && <Button size="sm" variant="ghost" iconOnly icon={X} aria-label="Close" onClick={() => setSelectedId(null)} />}</CardHead>
                 <CardBody>
                   {!selected ? (
-                    <p style={{ margin: 0, font: '400 13px/1.5 var(--font)', color: 'var(--text-3)' }}>Select a table on the plan to see its tab and change its status.</p>
+                    <p className="i-muted" style={{ margin: 0 }}>Select a table on the plan to see its tab and change its status.</p>
                   ) : (
-                    <div style={{ display: 'grid', gap: 14 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'grid', gap: 16 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <Tag tone={state.tone}>{state.label}</Tag>
-                        {selected.currentTab && <span style={{ font: '400 12.5px/1.3 var(--font)', color: 'var(--text-3)' }}>{selected.currentTab.customerName} · opened {when(selected.currentTab.openedAt)} ({minutesBetween(selected.currentTab.openedAt)} min)</span>}
+                        {selected.currentTab && <span className="i-small">{selected.currentTab.customerName} · opened <span className="i-num">{when(selected.currentTab.openedAt)} ({minutesBetween(selected.currentTab.openedAt)} min)</span></span>}
                       </div>
 
                       {tab && (
                         <div>
-                          <div style={{ font: '650 12px/1 var(--font)', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>On the tab</div>
+                          <p className="i-caption" style={{ marginBottom: 6 }}>On the tab</p>
                           {tab.items.length === 0 ? (
-                            <p style={{ margin: 0, font: '400 13px/1.4 var(--font)', color: 'var(--text-3)' }}>Nothing ordered yet.</p>
+                            <p className="i-muted" style={{ margin: 0 }}>Nothing ordered yet.</p>
                           ) : (
                             <table className="i-table" aria-label="Items on the tab">
                               <tbody>
                                 {tab.items.map((item) => (
                                   <tr key={item.id}>
-                                    <td>{item.quantity}× {item.name}</td>
-                                    <td data-numeric>
+                                    <td style={{ paddingLeft: 0 }}>{item.quantity}× {item.name}</td>
+                                    <td data-numeric style={{ paddingRight: 0 }}>
                                       {total.unpriced.includes(item)
-                                        ? <span style={{ color: 'var(--stop-ink, var(--text-3))' }}>{total.currency === 'GHS' ? 'No cedi price' : 'No price'}</span>
+                                        ? <span style={{ color: 'var(--stop)' }}>{total.currency === 'GHS' ? 'No cedi price' : 'No price'}</span>
                                         : moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency)}
                                     </td>
                                   </tr>
                                 ))}
                                 <tr>
-                                  <td style={{ fontWeight: 650 }}>Total so far</td>
-                                  <td data-numeric style={{ fontWeight: 650 }} data-testid="tab-total">
+                                  <td style={{ paddingLeft: 0, fontWeight: 600, color: 'var(--text)' }}>Total so far</td>
+                                  <td data-numeric style={{ paddingRight: 0, fontWeight: 600 }} data-testid="tab-total">
                                     {total.total == null ? 'Cannot be given' : moneyIn(total.total, total.currency)}
                                   </td>
                                 </tr>
                                 {total.total == null && (
                                   <tr>
-                                    <td colSpan={2} data-testid="tab-total-unpriced" style={{ font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>
+                                    <td colSpan={2} data-testid="tab-total-unpriced" className="i-small" style={{ paddingLeft: 0, paddingRight: 0, height: 'auto', paddingTop: 10, paddingBottom: 10 }}>
                                       The total cannot be given: {total.unpriced.map((i) => i.name || 'an item').join(', ')}
                                       {total.unpriced.length === 1 ? ' has' : ' have'} no {total.currency === 'GHS' ? 'cedi ' : ''}price on this tab.
                                     </td>
@@ -315,24 +329,25 @@ export default function RestaurantTables() {
                       )}
 
                       {counterOwns(selected) ? (
-                        <div style={{ display: 'grid', gap: 8 }}>
-                          <p style={{ margin: 0, font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>
+                        <div style={{ display: 'grid', gap: 10, justifyItems: 'start' }}>
+                          <p className="i-small" style={{ margin: 0 }}>
                             This tab is being served at the counter. Adding to it and taking payment happen there.
                           </p>
-                          <Button size="sm" icon={Receipt} onClick={() => navigate('/dine-in')}>Open the counter</Button>
+                          <Button icon={Receipt} onClick={() => navigate('/dine-in')}>Open the counter</Button>
                         </div>
                       ) : manage && (
                         <div style={{ display: 'grid', gap: 8 }}>
-                          <div style={{ font: '650 12px/1 var(--font)', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Set the status</div>
+                          <p className="i-caption">Set the status</p>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             {TABLE_STATUS_CHOICES.map((choice) => (
-                              <Button key={choice.status} size="xs" variant={selected.currentTab?.status === choice.status ? 'primary' : 'default'}
+                              <Button key={choice.status} size="sm"
+                                style={selected.currentTab?.status === choice.status ? { background: 'var(--accent-soft)', borderColor: 'var(--accent-edge)', color: 'var(--accent-ink)' } : undefined}
                                 busy={setStatus.isPending && setStatus.variables?.status === choice.status}
                                 onClick={() => setStatus.mutate({ id: selected.id, status: choice.status })}>{choice.label}</Button>
                             ))}
-                            {selected.currentTab && <Button size="xs" variant="outline" onClick={() => setStatus.mutate({ id: selected.id, status: 'OPEN' })}>Free the table</Button>}
+                            {selected.currentTab && <Button size="sm" variant="ghost" onClick={() => setStatus.mutate({ id: selected.id, status: 'OPEN' })}>Free the table</Button>}
                           </div>
-                          {!selected.currentTab && <p style={{ margin: 0, font: '400 12px/1.45 var(--font)', color: 'var(--text-3)' }}>Seating a table that has no tab records a walk-in guest at it.</p>}
+                          {!selected.currentTab && <p className="i-small" style={{ margin: 0 }}>Seating a table that has no tab records a walk-in guest at it.</p>}
                         </div>
                       )}
                     </div>
@@ -342,61 +357,69 @@ export default function RestaurantTables() {
 
               <Card>
                 <CardHead>
-                  <div>
-                    <div className="i-h2">Waiting list</div>
-                    <div className="i-section__lede">Marking a party notified records it here; the guest is not messaged.</div>
+                  <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                    <div>Waiting list</div>
+                    <div className="i-small">Marking a party notified records it here; the guest is not messaged.</div>
                   </div>
-                  {manage && <Button size="sm" icon={Plus} onClick={() => setPartyOpen(true)}>Add a party</Button>}
+                  {manage && <Button size="sm" icon={Plus} onClick={() => setPartyOpen(true)} style={{ flex: 'none' }}>Add a party</Button>}
                 </CardHead>
-                <CardBody style={{ padding: 0 }}>
+                <CardBody style={{ paddingBottom: 8 }}>
                   {waiting.isLoading || notified.isLoading ? (
-                    <div style={{ padding: 14 }}><Skel h={64} /></div>
+                    <Skel h={64} />
                   ) : waitFailed ? (
-                    <div style={{ padding: 14 }}><Failed inline title="The waiting list could not be loaded just now." onRetry={() => { waiting.refetch(); notified.refetch(); }} /></div>
+                    <Failed inline title="The waiting list could not be loaded just now." onRetry={() => { waiting.refetch(); notified.refetch(); }} />
                   ) : parties.length === 0 ? (
                     <Empty icon={Clock} title="Nobody is waiting" body="Parties you add appear here, oldest first." />
-                  ) : parties.map((p) => (
-                    <div key={p.id} data-testid={`party-${p.id}`} style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap', padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
-                      <div style={{ minWidth: 0, flex: '1 1 160px' }}>
-                        <div style={{ font: '650 13px/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{p.partyName} · {p.partySize}</div>
-                        <div style={{ font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>
-                          {p.quotedWaitMinutes != null ? `Quoted ${p.quotedWaitMinutes} min` : 'No wait quoted'} · added {when(p.createdAt)}{p.phone ? ` · ${p.phone}` : ''}
+                  ) : (
+                    <div className="i-rows">
+                      {parties.map((p) => (
+                        <div key={p.id} data-testid={`party-${p.id}`} className="i-row" style={{ flexWrap: 'wrap' }}>
+                          <div className="i-row__main" style={{ flex: '1 1 160px' }}>
+                            <div className="i-row__title">{p.partyName} · <span className="i-num">{p.partySize}</span></div>
+                            <div className="i-row__meta">
+                              {p.quotedWaitMinutes != null ? `Quoted ${p.quotedWaitMinutes} min` : 'No wait quoted'} · added {when(p.createdAt)}{p.phone ? ` · ${p.phone}` : ''}
+                            </div>
+                          </div>
+                          <div className="i-row__end">
+                            {p.status === 'NOTIFIED' ? <Tag tone="hold">Notified</Tag> : manage && (
+                              <Button size="sm" onClick={() => moveParty.mutate({ id: p.id, data: { status: 'NOTIFIED' } })}>Mark notified</Button>
+                            )}
+                            {manage && freeTables.length > 0 && (
+                              <Select aria-label={`Seat ${p.partyName}`} value="" style={{ maxWidth: 130, height: 'var(--h-sm)' }}
+                                onChange={(e) => { if (e.target.value) moveParty.mutate({ id: p.id, data: { status: 'SEATED', tableId: e.target.value } }); }}>
+                                <option value="">Seat at…</option>
+                                {freeTables.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                              </Select>
+                            )}
+                            {manage && <Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Remove ${p.partyName}`} onClick={() => dropParty.mutate(p.id)} />}
+                          </div>
                         </div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        {p.status === 'NOTIFIED' ? <Tag tone="hold">Notified</Tag> : manage && (
-                          <Button size="xs" onClick={() => moveParty.mutate({ id: p.id, data: { status: 'NOTIFIED' } })}>Mark notified</Button>
-                        )}
-                        {manage && freeTables.length > 0 && (
-                          <Select aria-label={`Seat ${p.partyName}`} value="" style={{ maxWidth: 130 }}
-                            onChange={(e) => { if (e.target.value) moveParty.mutate({ id: p.id, data: { status: 'SEATED', tableId: e.target.value } }); }}>
-                            <option value="">Seat at…</option>
-                            {freeTables.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                          </Select>
-                        )}
-                        {manage && <Button size="xs" variant="ghost" iconOnly icon={Trash2} aria-label={`Remove ${p.partyName}`} onClick={() => dropParty.mutate(p.id)} />}
-                      </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </CardBody>
               </Card>
 
               {manage && (
                 <Card>
-                  <CardHead><div className="i-h2">Add or remove tables</div></CardHead>
+                  <CardHead>Add or remove tables</CardHead>
                   <CardBody>
-                    <form style={{ display: 'flex', gap: 8, marginBottom: 12 }} onSubmit={(e) => { e.preventDefault(); if (newLabel.trim()) addTable.mutate(newLabel.trim()); else toast.stop('Give the table a name or number.'); }}>
-                      <div style={{ flex: 1 }}><Input aria-label="New table name" placeholder="e.g. Table 15" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} /></div>
-                      <Button type="submit" size="md" busy={addTable.isPending} disabled={!branchId}>Add table</Button>
+                    <form style={{ display: 'flex', gap: 8, marginBottom: 8 }} onSubmit={(e) => { e.preventDefault(); if (newLabel.trim()) addTable.mutate(newLabel.trim()); else toast.stop('Give the table a name or number.'); }}>
+                      <div style={{ flex: 1, minWidth: 0 }}><Input aria-label="New table name" placeholder="e.g. Table 15" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} /></div>
+                      <Button type="submit" icon={Plus} busy={addTable.isPending} disabled={!branchId}>Add a table</Button>
                     </form>
                     {tables.length === 0 ? (
-                      <p style={{ margin: 0, font: '400 13px/1.4 var(--font)', color: 'var(--text-3)' }}>No tables on this branch.</p>
-                    ) : tables.map((t) => (
-                      <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
-                        <span style={{ font: '500 13px/1.3 var(--font)', overflowWrap: 'anywhere' }}>{t.label}</span>
-                        <Button size="xs" variant="ghost" iconOnly icon={Trash2} aria-label={`Remove ${t.label}`} onClick={() => setToDelete(t)} />
+                      <p className="i-muted" style={{ margin: 0 }}>No tables on this branch.</p>
+                    ) : (
+                      <div className="i-rows">
+                        {tables.map((t) => (
+                          <div key={t.id} className="i-row" style={{ minHeight: 48, padding: '6px 0' }}>
+                            <span className="i-row__title">{t.label}</span>
+                            <Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Remove ${t.label}`} onClick={() => setToDelete(t)} />
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </CardBody>
                 </Card>
               )}
@@ -408,9 +431,12 @@ export default function RestaurantTables() {
       <Dialog open={Boolean(config)} onClose={() => setConfig(null)} title={config ? `${config.table.label}: shape and seats` : ''}>
         {config && (
           <div style={{ display: 'grid', gap: 14 }}>
-            <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="Shape">
-              <Button variant={config.shape === 'rectangle' ? 'primary' : 'default'} onClick={() => setConfig({ ...config, shape: 'rectangle' })}>Square</Button>
-              <Button variant={config.shape === 'round' ? 'primary' : 'default'} onClick={() => setConfig({ ...config, shape: 'round' })}>Round</Button>
+            <div className="i-field">
+              <span className="i-label">Shape</span>
+              <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="Shape">
+                <button type="button" style={{ ...chip(config.shape === 'rectangle'), height: 'var(--h-md)', padding: '0 18px', fontSize: 14 }} onClick={() => setConfig({ ...config, shape: 'rectangle' })}>Square</button>
+                <button type="button" style={{ ...chip(config.shape === 'round'), height: 'var(--h-md)', padding: '0 18px', fontSize: 14 }} onClick={() => setConfig({ ...config, shape: 'round' })}>Round</button>
+              </div>
             </div>
             <Input label="Seats" type="number" min="1" max="30" value={config.seats} onChange={(e) => setConfig({ ...config, seats: e.target.value })} />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -450,7 +476,7 @@ export default function RestaurantTables() {
       <Dialog open={Boolean(toDelete)} onClose={() => setToDelete(null)} title="Remove this table?">
         {toDelete && (
           <div style={{ display: 'grid', gap: 14 }}>
-            <p style={{ margin: 0, font: '400 13.5px/1.5 var(--font)', color: 'var(--text-2)' }}>{toDelete.label} leaves the floor plan. Tabs already taken at it are kept.</p>
+            <p className="i-text" style={{ margin: 0 }}>{toDelete.label} leaves the floor plan. Tabs already taken at it are kept.</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button variant="ghost" onClick={() => setToDelete(null)}>Keep it</Button>
               <Button variant="danger" busy={removeTable.isPending} onClick={() => removeTable.mutate(toDelete.id)}>Remove table</Button>

@@ -1,6 +1,7 @@
 import { QRCodeCanvas } from 'qrcode.react';
 import { Download } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { Button } from '@/components/instrument';
 
 // qrcode.react v4 exposes named exports (QRCodeCanvas / QRCodeSVG) — there is
 // no default export and no `renderAs` prop. QRCodeCanvas forwards `id` onto the
@@ -21,8 +22,9 @@ export default function QrCodePanel({ label, url }) {
   };
 
   return (
-    <div className="flex items-center gap-4 p-4 bg-[#0a0a12] border border-[#1e1e2e] rounded-2xl">
-      <div className="bg-[var(--f-surface)] p-2 rounded-xl flex-shrink-0">
+    <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: 16, minWidth: 0, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
+      {/* A QR code is read on white whatever the theme, so its box stays white. */}
+      <div style={{ flex: 'none', padding: 8, borderRadius: 'var(--r2)', border: '1px solid var(--line)', background: '#ffffff', lineHeight: 0 }}>
         <QRCodeCanvas
           id={canvasId}
           value={url}
@@ -32,15 +34,10 @@ export default function QrCodePanel({ label, url }) {
           level="M"
         />
       </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-[#e8e8f0] truncate">{label}</p>
-        <p className="text-xs text-[#4a4a6a] truncate mt-0.5 font-mono">{url}</p>
-        <button
-          onClick={downloadQr}
-          className="mt-2 flex items-center gap-1.5 text-xs text-[#00d97e] hover:text-[#00b870] transition-colors"
-        >
-          <Download className="w-3 h-3" /> Download PNG
-        </button>
+      <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2, justifyItems: 'start' }}>
+        <p style={{ margin: 0, maxWidth: '100%', font: '500 14px/1.4 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</p>
+        <p className="i-small" style={{ margin: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{url}</p>
+        <Button size="sm" icon={Download} onClick={downloadQr} style={{ marginTop: 8 }}>Download PNG</Button>
       </div>
     </div>
   );

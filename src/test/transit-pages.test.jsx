@@ -164,7 +164,7 @@ describe('Trips', () => {
     expect(await screen.findByText('You do not have the right to see trips.')).toBeTruthy();
     expect(askedFor('/marketplace/business/trips')).toBe(false);
     expect(askedFor('/transit/fleet')).toBe(false);
-    expect(screen.queryByRole('button', { name: /New trip/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a trip/ })).toBeNull();
   }, T);
 
   it('asks before cancelling a trip, and cancels only when told to', async () => {
@@ -190,7 +190,7 @@ describe('Trips', () => {
 
   it('reads route templates by the names the server uses: minutes, times, fare and vehicle', async () => {
     open(TransitTrips, '', { route: '/transit' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Route templates' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show route templates' }));
     expect(await screen.findByText('Accra - Kumasi Daily')).toBeTruthy();
     expect(screen.getByText('About 270 min')).toBeTruthy();
     expect(screen.getByText('Leaves at 06:00, 13:00, 19:30')).toBeTruthy();
@@ -252,7 +252,7 @@ describe('Fleet', () => {
   it('schedules service with the kinds the server knows and the cost as `cost`', async () => {
     open(TransitFleet, '', { route: '/transit-fleet' });
     await screen.findByText('Yutong ZK6122H9');
-    fireEvent.click(await screen.findByRole('button', { name: /Schedule service/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Schedule a service/ }));
     const dialog = await screen.findByRole('button', { name: 'Schedule' });
     const vehicleId = standInSays('GET', '/api/business-os/transit/fleet').fleet[0].id;
     fireEvent.change(screen.getByLabelText('Vehicle'), { target: { value: vehicleId } });
@@ -279,8 +279,8 @@ describe('Fleet', () => {
     expect(await screen.findByText('Yutong ZK6122H9')).toBeTruthy();
     expect(askedFor('/fleet/maintenance')).toBe(false);
     expect(askedFor('/maintenance/overdue')).toBe(false);
-    expect(screen.queryByRole('button', { name: /Schedule service/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Add vehicle/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Schedule a service/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a vehicle/ })).toBeNull();
     // the page still shows what is due, because the fleet answer carries it
     expect(await screen.findByTestId('fleet-overdue')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Mark done' })).toBeNull();
@@ -400,7 +400,7 @@ describe('Cargo', () => {
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
     expect(askedFor('/marketplace/business/trips')).toBe(false);
     expect(screen.getByText(/need the right to see trips/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /New parcel/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a parcel/ })).toBeNull();
   }, T);
 
   it('links a parcel\u2019s proof of delivery only when it is an http(s) address', async () => {

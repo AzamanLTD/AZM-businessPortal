@@ -11,6 +11,11 @@ import { asList, categoryLabel, tagLabel } from '@/lib/productsModel';
 import { safeImageUrl } from '@/lib/safeUrl';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const clamp = (lines) => ({ display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' });
+const CHIP = {
+  display: 'inline-flex', alignItems: 'center', height: 24, padding: '0 10px', borderRadius: 'var(--rp)',
+  background: 'var(--surface-sunk)', color: 'var(--text-2)', font: '500 13px/1 var(--font)',
+};
 
 export default function ProductCard({
   product, sectionName, soldOut, canEdit, canMark, marking, onEdit, onDuplicate, onDeactivate, onMark,
@@ -27,68 +32,66 @@ export default function ProductCard({
   ].filter(Boolean);
 
   return (
-    <Card data-testid={`product-${product.id}`} style={{ display: 'flex', flexDirection: 'column', minWidth: 0, opacity: inactive ? 0.72 : 1 }}>
-      <CardBody style={{ display: 'flex', gap: 12, flex: 1, minWidth: 0 }}>
-        <div style={{ width: 64, height: 64, flex: 'none', borderRadius: 'var(--r3)', overflow: 'hidden', background: 'var(--surface-sunk)', display: 'grid', placeItems: 'center', border: '1px solid var(--line)' }}>
+    <Card data-testid={`product-${product.id}`} style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <CardBody style={{ display: 'flex', gap: 14, flex: 1, minWidth: 0 }}>
+        <div style={{ width: 64, height: 64, flex: 'none', borderRadius: 'var(--r2)', overflow: 'hidden', background: 'var(--surface-sunk)', display: 'grid', placeItems: 'center' }}>
           {safeImageUrl(photo)
             ? <img src={safeImageUrl(photo)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            : <Package size={22} strokeWidth={1.5} color="var(--text-3)" />}
+            : <Package size={20} strokeWidth={1.75} color="var(--text-2)" />}
         </div>
-        <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 4, alignContent: 'start' }}>
-          {(product.category || sectionName) && (
-            <div style={{ fontSize: 11.5, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {[categoryLabel(product.category), sectionName].filter(Boolean).join(' · ')}
+        <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 6, alignContent: 'start' }}>
+          <div style={{ display: 'grid', gap: 2 }}>
+            {(product.category || sectionName) && (
+              <div className="i-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {[categoryLabel(product.category), sectionName].filter(Boolean).join(' · ')}
+              </div>
+            )}
+            <div className="i-h3" style={clamp(2)}>
+              {product.name || 'Unnamed item'}
             </div>
-          )}
-          <div style={{ font: '620 13.5px/1.3 var(--font)', color: 'var(--text)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {product.name || 'Unnamed item'}
           </div>
           {product.description && (
-            <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+            <div className="i-small" style={clamp(2)}>
               {product.description}
             </div>
           )}
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginTop: 2 }}>
-            <span className="i-num" data-testid={`product-${product.id}-usdc`} style={{ font: '650 14px/1.2 var(--mono)', color: 'var(--text)' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+            <span className="i-num" data-testid={`product-${product.id}-usdc`} style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>
               {fmtDollar(product.priceUsdc)}
             </span>
-            {product.priceGhs === null && <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>No cedi price</span>}
+            {product.priceGhs === null && <span className="i-small">No cedi price</span>}
             {product.priceGhs != null && (
-              <span className="i-num" data-testid={`product-${product.id}-ghs`} style={{ font: '560 12.5px/1.2 var(--mono)', color: 'var(--text-2)' }}>
+              <span className="i-num" data-testid={`product-${product.id}-ghs`} style={{ font: '500 13px/1.3 var(--font)', color: 'var(--text-2)' }}>
                 {fmtCedi(product.priceGhs)}
               </span>
             )}
           </div>
           {tags.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {tags.map((t) => (
-                <span key={t} style={{ padding: '1px 7px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--surface-sunk)', fontSize: 11, color: 'var(--text-2)' }}>
-                  {tagLabel(t)}
-                </span>
-              ))}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {tags.map((t) => <span key={t} style={CHIP}>{tagLabel(t)}</span>)}
             </div>
           )}
-          {facts.length > 0 && <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{facts.join(' · ')}</div>}
+          {facts.length > 0 && <div className="i-small">{facts.join(' · ')}</div>}
         </div>
       </CardBody>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 14px', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 14px 10px 20px', borderTop: '1px solid var(--line)', flexWrap: 'wrap', minHeight: 52 }}>
         {inactive ? (
           <Tag tone="neutral">Off the menu</Tag>
         ) : canMark ? (
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: marking ? 'progress' : 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: marking ? 'progress' : 'pointer' }}>
             <Switch checked={!soldOut} disabled={marking} onChange={(onSale) => onMark(product, !onSale)} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: soldOut ? 'var(--stop)' : 'var(--text-2)' }}>{soldOut ? 'Sold out' : 'On sale'}</span>
+            <span style={{ font: '500 13px/1.3 var(--font)', color: soldOut ? 'var(--stop)' : 'var(--text-2)' }}>{soldOut ? 'Sold out' : 'On sale'}</span>
           </label>
         ) : (
           <Tag tone={soldOut ? 'stop' : 'go'}>{soldOut ? 'Sold out' : 'On sale'}</Tag>
         )}
         {canEdit && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Button size="xs" variant="ghost" iconOnly icon={Copy} aria-label={`Copy ${product.name}`} title="Make a copy" onClick={() => onDuplicate(product)} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <Button size="sm" variant="ghost" iconOnly icon={Copy} aria-label={`Copy ${product.name}`} title="Make a copy" onClick={() => onDuplicate(product)} />
             {!inactive && (
-              <Button size="xs" variant="ghost" iconOnly icon={PowerOff} aria-label={`Take ${product.name} off the menu`} title="Take off the menu" onClick={() => onDeactivate(product)} />
+              <Button size="sm" variant="ghost" iconOnly icon={PowerOff} aria-label={`Take ${product.name} off the menu`} title="Take off the menu" onClick={() => onDeactivate(product)} />
             )}
-            <Button size="xs" variant="outline" icon={Pencil} aria-label={`Edit ${product.name}`} onClick={() => onEdit(product)}>Edit</Button>
+            <Button size="sm" icon={Pencil} aria-label={`Edit ${product.name}`} onClick={() => onEdit(product)} style={{ marginLeft: 4 }}>Edit</Button>
           </div>
         )}
       </div>

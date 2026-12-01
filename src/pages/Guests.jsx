@@ -9,9 +9,9 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Ban, Copy, Search, Users } from 'lucide-react';
+import { Copy, Search, Users } from 'lucide-react';
 import { marketplaceApi } from '@/lib/marketplaceApi';
-import { Avatar, Button, Card, Empty, Failed, Input, PageHead, Skel, StatCard } from '@/components/instrument';
+import { Avatar, Button, Card, CardBody, Empty, Failed, Input, PageHead, Skel, StatCard } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { failureText, useRight } from '@/lib/restaurantModel';
 
@@ -58,8 +58,12 @@ export default function Guests() {
     return (
       <div data-testid="guest-book">
         <PageHead title="Guest book" lede="The people who have had a tab here." />
-        <Empty icon={Ban} title="You do not have access to the guest book"
-          body="Seeing guests needs the right “restaurant.dinein.manage”. Ask the owner to give it to you." />
+        <Card>
+          <CardBody>
+            <Failed title="You do not have access to the guest book"
+              body="Seeing guests needs the right “restaurant.dinein.manage”. Ask the owner to give it to you." />
+          </CardBody>
+        </Card>
       </div>
     );
   }
@@ -68,55 +72,61 @@ export default function Guests() {
     <div data-testid="guest-book">
       <PageHead title="Guest book" lede="The people who have had a tab here: find one by name or AZM-ID." />
 
-      <div className="i-stat-row" style={{ marginBottom: 16 }}>
-        <StatCard
-          label="Guests on record" icon={Users}
-          value={list.data ? (list.data.guests.length >= LIST_LIMIT ? `${LIST_LIMIT}+` : list.data.guests.length) : null}
-          hint={list.data?.guests.length >= LIST_LIMIT ? `Showing the first ${LIST_LIMIT}; search finds the others` : 'People who have had a tab here'}
-          loading={right.pending || list.isLoading} failed={list.isError}
-        />
-      </div>
-
-      <div style={{ maxWidth: 380, marginBottom: 14 }}>
-        <Input icon={Search} aria-label="Search guests" placeholder="Name or AZM-ID" value={query} onChange={(e) => setQuery(e.target.value)}
-          hint={query.trim().length > 0 && !searching ? `Type at least ${MIN_SEARCH} letters to search.` : undefined} />
-      </div>
-
-      <Card flush>
-        {loading ? (
-          <div style={{ padding: 14, display: 'grid', gap: 10 }}><Skel h={40} /><Skel h={40} /><Skel h={40} /></div>
-        ) : failure ? (
-          <div style={{ padding: 14 }}><Failed testId="guests-failed" title={failure.title} body={failure.body} onRetry={() => source.refetch()} /></div>
-        ) : guests.length === 0 ? (
-          <Empty
-            icon={Users}
-            title={searching ? 'No guest found' : 'No guests yet'}
-            body={searching ? 'Nobody who has had a tab here matches that. Check the spelling or the AZM-ID.' : 'Guests appear here after their first tab.'}
+      <div className="i-stack">
+        <div className="i-stat-row">
+          <StatCard
+            label="Guests on record" icon={Users}
+            value={list.data ? (list.data.guests.length >= LIST_LIMIT ? `${LIST_LIMIT}+` : list.data.guests.length) : null}
+            hint={list.data?.guests.length >= LIST_LIMIT ? `Showing the first ${LIST_LIMIT}; search finds the others` : 'People who have had a tab here'}
+            loading={right.pending || list.isLoading} failed={list.isError}
           />
-        ) : (
-          <table className="i-table">
-            <thead><tr><th>Guest</th><th>AZM-ID</th><th /></tr></thead>
-            <tbody>
-              {guests.map((guest) => (
-                <tr key={guest.id} data-testid={`guest-${guest.id}`}>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <Avatar name={guest.username} size={30} />
-                      <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{guest.username}</span>
-                    </div>
-                  </td>
-                  <td><span className="i-num" style={{ font: '500 12.5px/1 var(--font-mono, var(--font))', color: 'var(--text-2)' }}>{guest.azamanId}</span></td>
-                  <td style={{ textAlign: 'right' }}><Button size="xs" variant="ghost" icon={Copy} onClick={() => copy(guest)}>Copy ID</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
+        </div>
 
-      <p style={{ margin: '14px 0 0', font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>
-        Visits, spending and trust level are not available yet. Nothing in the server sends them.
-      </p>
+        <div className="i-toolbar">
+          <div style={{ flex: '0 1 380px', minWidth: 0 }}>
+            <Input icon={Search} aria-label="Search guests" placeholder="Name or AZM-ID" value={query} onChange={(e) => setQuery(e.target.value)}
+              hint={query.trim().length > 0 && !searching ? `Type at least ${MIN_SEARCH} letters to search.` : undefined} />
+          </div>
+        </div>
+
+        <Card style={{ minWidth: 0 }}>
+          {loading ? (
+            <CardBody><div style={{ display: 'grid', gap: 10 }}><Skel h={40} /><Skel h={40} /><Skel h={40} /></div></CardBody>
+          ) : failure ? (
+            <CardBody><Failed testId="guests-failed" title={failure.title} body={failure.body} onRetry={() => source.refetch()} /></CardBody>
+          ) : guests.length === 0 ? (
+            <Empty
+              icon={Users}
+              title={searching ? 'No guest found' : 'No guests yet'}
+              body={searching ? 'Nobody who has had a tab here matches that. Check the spelling or the AZM-ID.' : 'Guests appear here after their first tab.'}
+            />
+          ) : (
+            <div className="i-table-wrap">
+              <table className="i-table">
+                <thead><tr><th>Guest</th><th>AZM-ID</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {guests.map((guest) => (
+                    <tr key={guest.id} data-testid={`guest-${guest.id}`}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span style={{ flex: 'none', display: 'inline-flex' }}><Avatar name={guest.username} size={30} /></span>
+                          <span className="i-strong" style={{ overflowWrap: 'anywhere' }}>{guest.username}</span>
+                        </div>
+                      </td>
+                      <td><span className="i-code" style={{ color: 'var(--text-2)' }}>{guest.azamanId}</span></td>
+                      <td style={{ textAlign: 'right' }}><Button size="sm" variant="ghost" icon={Copy} onClick={() => copy(guest)}>Copy ID</Button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        <p className="i-small">
+          Visits, spending and trust level are not available yet. Nothing in the server sends them.
+        </p>
+      </div>
     </div>
   );
 }

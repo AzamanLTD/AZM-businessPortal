@@ -30,7 +30,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, UserX, Users, CheckCircle2,
+  CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Info, RefreshCw, Search, UserX, Users, CheckCircle2,
 } from 'lucide-react';
 
 import { toast } from '@/lib/toast';
@@ -74,6 +74,7 @@ const STATUS_OPTIONS = [
   ...Object.entries(STATUS).map(([value, meta]) => ({ value, label: meta.label })),
 ];
 
+// A booking on the calendar takes the colour of its status, flat; its title says the status in words.
 const CHIP = {
   go: { bg: 'var(--go-bg)', fg: 'var(--go)', edge: 'var(--go-edge)' },
   hold: { bg: 'var(--hold-bg)', fg: 'var(--hold)', edge: 'var(--hold-edge)' },
@@ -81,6 +82,9 @@ const CHIP = {
   cool: { bg: 'var(--cool-bg)', fg: 'var(--cool)', edge: 'var(--cool-edge)' },
   neutral: { bg: 'var(--surface-sunk)', fg: 'var(--text-2)', edge: 'var(--line)' },
 };
+
+/** A code or an ID (a booking reference): the one place for the monospace face. */
+const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
 
 // ── Small helpers ───────────────────────────────────────────────────────────
 
@@ -318,7 +322,7 @@ export default function Reservations() {
   // ── Admin view: the feed is the owner's ───────────────────────────────────
   if (isAdminView) {
     return (
-      <div data-testid="reservations-page" style={{ display: 'grid', gap: 20 }}>
+      <div data-testid="reservations-page">
         <PageHead title="Reservations" lede={LEDE} />
         <OwnerOnlyRefusal label="The reservations feed" testId="reservations-owner-only" />
       </div>
@@ -329,18 +333,18 @@ export default function Reservations() {
   const refreshing = statsQuery.isFetching || listQuery.isFetching;
 
   return (
-    <div data-testid="reservations-page" style={{ display: 'grid', gap: 20 }}>
+    <div data-testid="reservations-page">
       <PageHead
         title="Reservations"
         lede={LEDE}
         actions={readable && (
           <>
             {can.peek && (
-              <Button size="sm" variant="outline" icon={CalendarClock} aria-pressed={showSlots} onClick={() => setShowSlots((v) => !v)} data-testid="reservations-slots-toggle">
-                {showSlots ? 'Hide next 7 days' : 'Next 7 days'}
+              <Button icon={CalendarClock} aria-pressed={showSlots} onClick={() => setShowSlots((v) => !v)} data-testid="reservations-slots-toggle">
+                {showSlots ? 'Hide the next 7 days' : 'Show the next 7 days'}
               </Button>
             )}
-            <Button size="sm" variant="ghost" icon={RefreshCw} busy={refreshing} onClick={refresh}>Refresh</Button>
+            <Button variant="ghost" icon={RefreshCw} busy={refreshing} onClick={refresh}>Refresh</Button>
           </>
         )}
       >
@@ -352,105 +356,110 @@ export default function Reservations() {
         )}
       </PageHead>
 
-      {!readable ? (
-        <Card>
-          <QueryFailed error={{ statusCode: 403 }} what="the reservations" right={READ} testId="reservations-no-right" />
-        </Card>
-      ) : (
-        <>
-          <StatRow stats={stats} loading={resolving || statsQuery.isLoading} failed={statsQuery.isError} />
+      <div className="i-stack">
+        {!readable ? (
+          <Card>
+            <QueryFailed error={{ statusCode: 403 }} what="the reservations" right={READ} testId="reservations-no-right" />
+          </Card>
+        ) : (
+          <>
+            <StatRow stats={stats} loading={resolving || statsQuery.isLoading} failed={statsQuery.isError} />
 
-          {(can.peek || can.settings) && (
-            <OverbookingCard
-              known={overbooking}
-              loading={dashboardQuery.isLoading && overbooking == null}
-              canRead={can.peek}
-              canChange={can.settings}
-              busy={overbookingM.isPending}
-              onSet={(allowed) => overbookingM.mutate({ allowed })}
-            />
-          )}
+            {(can.peek || can.settings) && (
+              <OverbookingCard
+                known={overbooking}
+                loading={dashboardQuery.isLoading && overbooking == null}
+                canRead={can.peek}
+                canChange={can.settings}
+                busy={overbookingM.isPending}
+                onSet={(allowed) => overbookingM.mutate({ allowed })}
+              />
+            )}
 
-          {showSlots && can.peek && <SlotsSection query={slotsQuery} onHide={() => setShowSlots(false)} />}
+            {showSlots && can.peek && <SlotsSection query={slotsQuery} onHide={() => setShowSlots(false)} />}
 
-          <section className="i-section" aria-label="Bookings">
-            <div className="i-section__head">
-              <div>
-                <h2 className="i-h2">Bookings</h2>
-                <p className="i-section__lede">Upcoming ones first, then past ones, latest first.</p>
+            <section className="i-section" aria-label="Bookings">
+              <div className="i-section__head">
+                <div>
+                  <h2 className="i-h2">Bookings</h2>
+                  <p className="i-section__lede">Upcoming ones first, then past ones, latest first.</p>
+                </div>
               </div>
-            </div>
 
-            <Toolbar
-              search={search} onSearch={setSearch}
-              statusFilter={statusFilter} onStatus={setStatusFilter}
-              branches={branches} branchId={branchId} onBranch={setBranchId}
-              from={from} onFrom={setFrom} to={to} onTo={setTo}
-              narrowing={narrowing} onClear={clearNarrowing}
-            />
-            {branchesQuery.isError && can.branches && (
-              <QueryFailed query={branchesQuery} what="the branches" right={BRANCH_READ} inline />
-            )}
+              <Toolbar
+                search={search} onSearch={setSearch}
+                statusFilter={statusFilter} onStatus={setStatusFilter}
+                branches={branches} branchId={branchId} onBranch={setBranchId}
+                from={from} onFrom={setFrom} to={to} onTo={setTo}
+                narrowing={narrowing} onClear={clearNarrowing}
+              />
+              {branchesQuery.isError && can.branches && (
+                <QueryFailed query={branchesQuery} what="the branches" right={BRANCH_READ} inline />
+              )}
 
-            {listQuery.isLoading || resolving ? (
-              <Card flush><div style={{ display: 'grid', gap: 10, padding: 14 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={36} />)}</div></Card>
-            ) : listQuery.isError ? (
-              <Card><QueryFailed query={listQuery} what="the reservations" right={READ} testId="reservations-list-failed" /></Card>
-            ) : (
-              <>
-                {partial && (
-                  <Well style={{ padding: '9px 12px', font: '500 12.5px/1.45 var(--font)', color: 'var(--text-2)' }} data-testid="reservations-partial">
-                    {`Only the first ${fmtCount(everything.length)} reservations (oldest first) are loaded here. `}
-                    Pick a status to narrow what is asked for; search, branch and dates only look through what is loaded.
-                  </Well>
-                )}
-                {everything.length === 0 ? (
-                  <Card>
-                    <Empty
-                      icon={CalendarDays}
-                      title={statusFilter === 'all' ? 'No reservations yet' : `No ${statusOf(statusFilter).label.toLowerCase()} reservations`}
-                      body={statusFilter === 'all'
-                        ? 'Bookings from guests show here as they come in.'
-                        : 'None of your reservations have this status.'}
-                      action={statusFilter !== 'all' ? <Button size="sm" onClick={() => setStatusFilter('all')}>Show every status</Button> : undefined}
-                    />
-                  </Card>
-                ) : shown.length === 0 ? (
-                  <Card>
-                    <Empty
-                      icon={Search}
-                      title="No reservation matches"
-                      body="Nothing in what is loaded matches the search, branch or dates."
-                      action={<Button size="sm" onClick={clearNarrowing}>Clear them</Button>}
-                    />
-                  </Card>
-                ) : (
-                  <>
-                    {narrowing && (
-                      <p className="i-section__lede" data-testid="reservations-count">{`${fmtCount(shown.length)} of ${fmtCount(everything.length)} loaded`}</p>
-                    )}
-                    {view === 'calendar' ? (
-                      <CalendarView rows={shown} month={month} onMonth={setMonth} />
-                    ) : (
-                      <ReservationTable
-                        rows={shown} can={can} busyId={busyId} branchName={branchName}
-                        branchesReady={branchesQuery.isSuccess}
-                        onConfirm={(r) => confirmM.mutate({ id: r.id })}
-                        onCheckIn={(r) => checkInM.mutate({ id: r.id })}
-                        onCheckOut={(r) => checkOutM.mutate({ id: r.id })}
-                        onNoShow={setNoShowing}
-                        onCancel={(r) => { setCancelling(r); setCancelReason(''); }}
-                        onMove={openMove}
-                        onAnswer={(r, accept) => answerM.mutate({ id: r.id, accept })}
+              {listQuery.isLoading || resolving ? (
+                <Card><CardBody><div style={{ display: 'grid', gap: 10 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={36} />)}</div></CardBody></Card>
+              ) : listQuery.isError ? (
+                <Card><QueryFailed query={listQuery} what="the reservations" right={READ} testId="reservations-list-failed" /></Card>
+              ) : (
+                <>
+                  {partial && (
+                    <div className="i-banner i-banner--cool" data-testid="reservations-partial">
+                      <Info size={16} strokeWidth={1.75} />
+                      <div className="i-banner__body">
+                        {`Only the first ${fmtCount(everything.length)} reservations (oldest first) are loaded here. `}
+                        Pick a status to narrow what is asked for; search, branch and dates only look through what is loaded.
+                      </div>
+                    </div>
+                  )}
+                  {everything.length === 0 ? (
+                    <Card>
+                      <Empty
+                        icon={CalendarDays}
+                        title={statusFilter === 'all' ? 'No reservations yet' : `No ${statusOf(statusFilter).label.toLowerCase()} reservations`}
+                        body={statusFilter === 'all'
+                          ? 'Bookings from guests show here as they come in.'
+                          : 'None of your reservations have this status.'}
+                        action={statusFilter !== 'all' ? <Button size="sm" onClick={() => setStatusFilter('all')}>Show every status</Button> : undefined}
                       />
-                    )}
-                  </>
-                )}
-              </>
-            )}
-          </section>
-        </>
-      )}
+                    </Card>
+                  ) : shown.length === 0 ? (
+                    <Card>
+                      <Empty
+                        icon={Search}
+                        title="No reservation matches"
+                        body="Nothing in what is loaded matches the search, branch or dates."
+                        action={<Button size="sm" onClick={clearNarrowing}>Clear them</Button>}
+                      />
+                    </Card>
+                  ) : (
+                    <>
+                      {narrowing && (
+                        <p className="i-small" data-testid="reservations-count">{`${fmtCount(shown.length)} of ${fmtCount(everything.length)} loaded`}</p>
+                      )}
+                      {view === 'calendar' ? (
+                        <CalendarView rows={shown} month={month} onMonth={setMonth} />
+                      ) : (
+                        <ReservationTable
+                          rows={shown} can={can} busyId={busyId} branchName={branchName}
+                          branchesReady={branchesQuery.isSuccess}
+                          onConfirm={(r) => confirmM.mutate({ id: r.id })}
+                          onCheckIn={(r) => checkInM.mutate({ id: r.id })}
+                          onCheckOut={(r) => checkOutM.mutate({ id: r.id })}
+                          onNoShow={setNoShowing}
+                          onCancel={(r) => { setCancelling(r); setCancelReason(''); }}
+                          onMove={openMove}
+                          onAnswer={(r, accept) => answerM.mutate({ id: r.id, accept })}
+                        />
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </section>
+          </>
+        )}
+      </div>
 
       {/* Cancel or decline: the business's route, with a reason the guest is told. */}
       <Dialog open={cancelling !== null} onClose={() => { setCancelling(null); setCancelReason(''); }} width={460}
@@ -467,7 +476,7 @@ export default function Reservations() {
               onChange={(e) => setCancelReason(e.target.value)}
               data-testid="reservation-cancel-reason"
             />
-            <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>
+            <p className="i-small">
               A booking the guest paid for in Azaman is refunded to them.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -524,7 +533,7 @@ function StatRow({ stats, loading, failed }) {
     <StatCard key={key} testId={`reservations-stat-${key}`} label={label} value={stats ? fmtCount(value) : undefined} loading={loading} failed={failed} {...extra} />
   );
   return (
-    <div className="i-stat-row" data-testid="reservations-stats">
+    <div className="i-stat-row" data-testid="reservations-stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))' }}>
       {tile('total', 'All bookings', stats?.total, { icon: CalendarDays, hint: stats ? `${fmtCount(stats.cancelled)} cancelled` : undefined })}
       {tile('pending', 'Pending', stats?.pending, { icon: Clock, tone: stats?.pending > 0 ? 'hold' : 'neutral', hint: 'Waiting for your answer' })}
       {tile('confirmed', 'Confirmed', stats?.confirmed, { icon: CheckCircle2 })}
@@ -543,10 +552,10 @@ function OverbookingCard({ known, loading, canRead, canChange, busy, onSet }) {
       <CardBody style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <div style={{ minWidth: 0, flex: '1 1 320px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ font: '620 13.5px/1.3 var(--font)', color: 'var(--text)' }}>Overbooking</span>
+            <span className="i-h3">Overbooking</span>
             {loading ? <Skel w={64} h={19} /> : unknown ? <Tag tone="neutral">Not available yet</Tag> : <Tag tone={known ? 'cool' : 'neutral'}>{known ? 'On' : 'Off'}</Tag>}
           </div>
-          <p style={{ margin: '3px 0 0', font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' }}>
+          <p className="i-muted" style={{ marginTop: 4 }}>
             An opt-in setting for taking more bookings than you have room for, expecting some no-shows.
             {!loading && unknown && (canRead
               ? ' The current setting could not be read, so it is not shown as on or off.'
@@ -556,8 +565,8 @@ function OverbookingCard({ known, loading, canRead, canChange, busy, onSet }) {
         </div>
         {canChange && !loading && (
           <div style={{ display: 'flex', gap: 8 }}>
-            {(unknown || known === false) && <Button size="sm" busy={busy} onClick={() => onSet(true)} data-testid="overbooking-on">Turn on</Button>}
-            {(unknown || known === true) && <Button size="sm" busy={busy} onClick={() => onSet(false)} data-testid="overbooking-off">Turn off</Button>}
+            {(unknown || known === false) && <Button busy={busy} onClick={() => onSet(true)} data-testid="overbooking-on">Turn on</Button>}
+            {(unknown || known === true) && <Button busy={busy} onClick={() => onSet(false)} data-testid="overbooking-off">Turn off</Button>}
           </div>
         )}
       </CardBody>
@@ -576,11 +585,11 @@ function SlotsSection({ query, onHide }) {
           <h2 className="i-h2">Next 7 days</h2>
           <p className="i-section__lede">Opening hours, and how many bookings fall on each day.</p>
         </div>
-        <Button size="xs" variant="ghost" onClick={onHide}>Hide</Button>
+        <Button size="sm" variant="ghost" onClick={onHide}>Hide</Button>
       </div>
-      <Card flush>
+      <Card>
         {query.isLoading ? (
-          <div style={{ display: 'grid', gap: 8, padding: 14 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={30} />)}</div>
+          <CardBody><div style={{ display: 'grid', gap: 8 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={30} />)}</div></CardBody>
         ) : query.isError ? (
           <QueryFailed query={query} what="the opening hours" right="reservations.view" />
         ) : reportsNone ? (
@@ -590,17 +599,14 @@ function SlotsSection({ query, onHide }) {
             body="The server reports no day as open and no booking windows for the next 7 days. If you have set opening hours, they are not available here yet."
           />
         ) : (
-          <div style={{ display: 'grid' }}>
+          <div className="i-rows" style={{ padding: '0 20px' }}>
             {slots.map((slot, i) => (
-              <div key={slot.date || i} data-testid="reservations-slot-day" style={{
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 14px', padding: '10px 14px',
-                borderTop: i === 0 ? 'none' : '1px solid var(--line)',
-              }}>
-                <span style={{ width: 120, font: '600 13px/1.3 var(--font)', color: 'var(--text)' }}>{dayLabel(slot)}</span>
+              <div key={slot.date || i} className="i-row" data-testid="reservations-slot-day" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '6px 16px' }}>
+                <span className="i-strong" style={{ width: 120 }}>{dayLabel(slot)}</span>
                 <Tag tone={slot.open ? 'go' : 'neutral'}>{slot.open ? 'Open' : 'Closed'}</Tag>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
                   {(slot.windows || []).map((w, k) => (
-                    <span key={k} style={{ font: '500 12.5px/1.3 var(--font)', color: 'var(--text-2)' }}>
+                    <span key={k} className="i-text i-num">
                       {`${w.startTime} to ${w.endTime}`}
                       <span style={{ color: 'var(--text-3)' }}>{` · ${fmtCount(w.booked)} booked that day`}</span>
                     </span>
@@ -625,7 +631,7 @@ function Toolbar({
   search, onSearch, statusFilter, onStatus, branches, branchId, onBranch, from, onFrom, to, onTo, narrowing, onClear,
 }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }} data-testid="reservations-filters">
+    <div className="i-toolbar" data-testid="reservations-filters">
       <div style={{ flex: '1 1 220px', minWidth: 180 }}>
         <Input label="Search" icon={Search} placeholder="Reference, username or phone" value={search} onChange={(e) => onSearch(e.target.value)} data-testid="reservations-search" />
       </div>
@@ -640,16 +646,16 @@ function Toolbar({
       )}
       <div style={{ flex: '0 1 150px' }}><Input type="date" label="From" value={from} onChange={(e) => onFrom(e.target.value)} /></div>
       <div style={{ flex: '0 1 150px' }}><Input type="date" label="To" value={to} onChange={(e) => onTo(e.target.value)} /></div>
-      {narrowing && <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>}
+      {narrowing && <div className="i-toolbar__end"><Button variant="ghost" onClick={onClear}>Clear the filters</Button></div>}
     </div>
   );
 }
 
 function Summary({ r }) {
   return (
-    <Well style={{ padding: '10px 12px', display: 'grid', gap: 2 }}>
-      <span style={{ font: '620 13px/1.3 var(--font)', color: 'var(--text)' }}>{r.customer?.username || 'Unknown guest'}</span>
-      <span style={{ font: '500 12px/1.4 var(--font)', color: 'var(--text-3)' }}>{`${r.reservationRef} · ${formatDateTime(r.startDatetime)}`}</span>
+    <Well style={{ padding: '12px 16px', display: 'grid', gap: 2 }}>
+      <span className="i-strong">{r.customer?.username || 'Unknown guest'}</span>
+      <span className="i-small"><Code>{r.reservationRef}</Code>{` · ${formatDateTime(r.startDatetime)}`}</span>
     </Well>
   );
 }
@@ -662,12 +668,12 @@ function NoShowTerms({ r }) {
   if (pct > 0) terms.push(`${percentOf(pct)} of the price (${fmtDollar(r.amountUsdc)})`);
   if (flat > 0) terms.push(fmtDollar(flat));
   return (
-    <div style={{ display: 'grid', gap: 8, font: '400 13px/1.5 var(--font)', color: 'var(--text-2)' }} data-testid="reservation-noshow-terms">
+    <div className="i-text" style={{ display: 'grid', gap: 8 }} data-testid="reservation-noshow-terms">
       <div>
         <span style={{ color: 'var(--text-3)' }}>Penalty set on this booking: </span>
-        <strong style={{ color: 'var(--text)' }}>{terms.length ? terms.join(' and ') : 'none'}</strong>
+        <strong className="i-strong">{terms.length ? terms.join(' and ') : 'none'}</strong>
       </div>
-      <p style={{ margin: 0, color: 'var(--text-3)' }}>
+      <p className="i-muted">
         {isPaidIn(r)
           ? 'The guest paid in Azaman. If a penalty is set, it is taken from the payment held and the rest goes back to the guest; if none is set, all of it goes back.'
           : 'No payment is held for this booking, so nothing is taken from the guest. It is only recorded as a no-show.'}
@@ -681,9 +687,9 @@ function ReservationTable({
 }) {
   const now = Date.now();
   return (
-    <Card flush>
-      <div style={{ overflowX: 'auto' }}>
-        <table className="i-table" style={{ minWidth: 860 }} data-testid="reservations-table">
+    <Card style={{ minWidth: 0 }}>
+      <div className="i-table-wrap">
+        <table className="i-table" style={{ minWidth: 900 }} data-testid="reservations-table">
           <thead>
             <tr>
               <th>Guest</th>
@@ -706,71 +712,71 @@ function ReservationTable({
               const name = r.customer?.username || 'Unknown guest';
               return (
                 <tr key={r.id} data-testid="reservation-row" data-ref={r.reservationRef} style={{ verticalAlign: 'top' }}>
-                  <td style={{ paddingTop: 8, paddingBottom: 8 }}>
+                  <td style={{ paddingTop: 12, paddingBottom: 12 }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                      <Avatar name={name} size={28} src={r.customer?.profilePictureUrl || undefined} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ font: '620 13px/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{name}</div>
-                        <div style={{ font: '500 11.5px/1.4 var(--mono)', color: 'var(--text-3)' }}>
-                          {r.reservationRef}{r.customer?.phoneNumber ? ` · ${r.customer.phoneNumber}` : ''}
+                      <span style={{ flex: 'none', display: 'inline-flex' }}><Avatar name={name} size={28} src={r.customer?.profilePictureUrl || undefined} /></span>
+                      <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                        <div className="i-strong" style={{ overflowWrap: 'anywhere' }}>{name}</div>
+                        <div className="i-small">
+                          <Code>{r.reservationRef}</Code>{r.customer?.phoneNumber ? ` · ${r.customer.phoneNumber}` : ''}
                         </div>
-                        {r.customerNotes && <div style={{ font: '400 12px/1.4 var(--font)', color: 'var(--text-3)', marginTop: 2 }}>{`“${r.customerNotes}”`}</div>}
-                        {r.businessNotes && <div style={{ font: '400 12px/1.4 var(--font)', color: 'var(--text-3)', marginTop: 2 }}>{`Your note: ${r.businessNotes}`}</div>}
+                        {r.customerNotes && <div className="i-small">{`“${r.customerNotes}”`}</div>}
+                        {r.businessNotes && <div className="i-small">{`Your note: ${r.businessNotes}`}</div>}
                       </div>
                     </div>
                   </td>
-                  <td style={{ paddingTop: 8, paddingBottom: 8 }}>
+                  <td style={{ paddingTop: 12, paddingBottom: 12 }}>
                     <div style={{ color: 'var(--text)', whiteSpace: 'nowrap' }}>{formatDateTime(r.startDatetime)}</div>
-                    {untilText(r.startDatetime, r.endDatetime) && <div style={{ font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>{untilText(r.startDatetime, r.endDatetime)}</div>}
+                    {untilText(r.startDatetime, r.endDatetime) && <div className="i-small">{untilText(r.startDatetime, r.endDatetime)}</div>}
                     {proposal && (
-                      <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 'var(--r2)', background: 'var(--hold-bg)', border: '1px solid var(--hold-edge)', display: 'grid', gap: 6 }} data-testid="reservation-proposal">
-                        <div style={{ font: '620 12px/1.3 var(--font)', color: 'var(--hold)' }}>New time proposed</div>
-                        <div style={{ font: '500 12.5px/1.4 var(--font)', color: 'var(--text)' }}>{formatDateTime(r.proposedStartDatetime)}</div>
-                        {r.counterProposeMessage && <div style={{ font: '400 12px/1.4 var(--font)', color: 'var(--text-2)' }}>{`“${r.counterProposeMessage}”`}</div>}
+                      <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 'var(--r2)', background: 'var(--hold-bg)', border: '1px solid var(--hold-edge)', display: 'grid', gap: 6 }} data-testid="reservation-proposal">
+                        <div style={{ font: '600 13px/1.3 var(--font)', color: 'var(--hold)' }}>New time proposed</div>
+                        <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{formatDateTime(r.proposedStartDatetime)}</div>
+                        {r.counterProposeMessage && <div className="i-small" style={{ color: 'var(--text-2)' }}>{`“${r.counterProposeMessage}”`}</div>}
                         {can.negotiate && (
                           <div style={{ display: 'flex', gap: 6 }}>
                             {!paid && (
-                              <Button size="xs" variant="primary" disabled={busy} aria-label={`Accept the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, true)}>Accept</Button>
+                              <Button size="sm" disabled={busy} aria-label={`Accept the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, true)}>Accept</Button>
                             )}
-                            <Button size="xs" disabled={busy} aria-label={`Decline the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, false)}>Decline</Button>
+                            <Button size="sm" variant="ghost" disabled={busy} aria-label={`Decline the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, false)}>Decline</Button>
                           </div>
                         )}
                       </div>
                     )}
                   </td>
-                  <td data-numeric style={{ paddingTop: 8 }}>{r.partySize ?? '—'}</td>
-                  <td style={{ paddingTop: 8, color: 'var(--text-2)' }}>
+                  <td data-numeric style={{ paddingTop: 12 }}>{r.partySize ?? '—'}</td>
+                  <td style={{ paddingTop: 12, color: 'var(--text-2)' }}>
                     {!r.locationId ? 'No branch recorded' : branchesReady ? (branchName(r.locationId) || 'Branch no longer listed') : '—'}
                   </td>
-                  <td data-numeric style={{ paddingTop: 8 }}>
+                  <td data-numeric style={{ paddingTop: 12 }}>
                     <div>{fmtDollar(r.amountUsdc)}</div>
-                    {paid && live && <div style={{ font: '400 11.5px/1.4 var(--font)', color: 'var(--text-3)' }}>Paid in Azaman</div>}
+                    {paid && live && <div className="i-small">Paid in Azaman</div>}
                   </td>
-                  <td style={{ paddingTop: 8 }}><Tag tone={meta.tone}>{meta.label}</Tag></td>
-                  <td style={{ paddingTop: 6, paddingBottom: 6 }}>
+                  <td style={{ paddingTop: 12 }}><Tag tone={meta.tone}>{meta.label}</Tag></td>
+                  <td style={{ paddingTop: 8, paddingBottom: 8 }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
                       {can.work && r.status === 'PENDING' && (
-                        <Button size="xs" variant="primary" disabled={busy} aria-label={`Confirm booking ${r.reservationRef}`} onClick={() => onConfirm(r)}>Confirm</Button>
+                        <Button size="sm" disabled={busy} aria-label={`Confirm booking ${r.reservationRef}`} onClick={() => onConfirm(r)}>Confirm</Button>
                       )}
                       {can.work && r.status === 'CONFIRMED' && !paid && (
-                        <Button size="xs" variant="primary" disabled={busy} aria-label={`Check in ${r.reservationRef}`} onClick={() => onCheckIn(r)}>Check in</Button>
+                        <Button size="sm" disabled={busy} aria-label={`Check in ${r.reservationRef}`} onClick={() => onCheckIn(r)}>Check in</Button>
                       )}
                       {r.status === 'CONFIRMED' && paid && (
                         can.negotiate
-                          ? <Link to="/checkin" className="i-btn i-btn--xs" aria-label={`Check in ${r.reservationRef} by QR or ID check`}>Check in by QR or ID</Link>
-                          : <span style={{ font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>Checks in by QR or ID check</span>
+                          ? <Link to="/checkin" className="i-btn i-btn--sm" aria-label={`Check in ${r.reservationRef} by QR or ID check`}>Check in by QR or ID</Link>
+                          : <span className="i-small">Checks in by QR or ID check</span>
                       )}
                       {can.work && r.status === 'CHECKED_IN' && (
-                        <Button size="xs" variant="primary" disabled={busy} aria-label={`Check out ${r.reservationRef}`} onClick={() => onCheckOut(r)}>Check out</Button>
+                        <Button size="sm" disabled={busy} aria-label={`Check out ${r.reservationRef}`} onClick={() => onCheckOut(r)}>Check out</Button>
                       )}
                       {can.work && r.status === 'CONFIRMED' && ended && (
-                        <Button size="xs" disabled={busy} aria-label={`Mark ${r.reservationRef} as a no-show`} onClick={() => onNoShow(r)}>No-show</Button>
+                        <Button size="sm" disabled={busy} aria-label={`Mark ${r.reservationRef} as a no-show`} onClick={() => onNoShow(r)}>No-show</Button>
                       )}
                       {can.negotiate && live && !proposal && !paid && (
-                        <Button size="xs" variant="outline" disabled={busy} aria-label={`Propose another time for ${r.reservationRef}`} onClick={() => onMove(r)}>Another time</Button>
+                        <Button size="sm" variant="ghost" disabled={busy} aria-label={`Propose another time for ${r.reservationRef}`} onClick={() => onMove(r)}>Another time</Button>
                       )}
                       {can.work && live && (
-                        <Button size="xs" variant="danger" disabled={busy}
+                        <Button size="sm" variant="danger" disabled={busy}
                           aria-label={`${r.status === 'PENDING' ? 'Decline' : 'Cancel'} booking ${r.reservationRef}`} onClick={() => onCancel(r)}>
                           {r.status === 'PENDING' ? 'Decline' : 'Cancel'}
                         </Button>
@@ -813,9 +819,9 @@ function CalendarView({ rows, month, onMonth }) {
   const today = dayKey(new Date());
 
   return (
-    <Card flush data-testid="reservations-calendar">
+    <Card data-testid="reservations-calendar" style={{ minWidth: 0 }}>
       <CardHead>
-        <span style={{ font: '640 13.5px/1 var(--font)', color: 'var(--text)' }}>{month.toLocaleString('en-GB', { month: 'long', year: 'numeric' })}</span>
+        <span>{month.toLocaleString('en-GB', { month: 'long', year: 'numeric' })}</span>
         <div style={{ display: 'flex', gap: 6 }}>
           <Button size="sm" variant="ghost" iconOnly icon={ChevronLeft} aria-label="Previous month" onClick={() => onMonth(new Date(year, mon - 1, 1))} />
           <Button size="sm" variant="ghost" onClick={() => onMonth(new Date())}>Today</Button>
@@ -823,10 +829,10 @@ function CalendarView({ rows, month, onMonth }) {
         </div>
       </CardHead>
       <div style={{ overflowX: 'auto' }}>
-        <div style={{ minWidth: 700, padding: 10 }}>
+        <div style={{ minWidth: 760, padding: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, marginBottom: 4 }}>
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-              <div key={d} style={{ textAlign: 'center', font: '600 11px/1 var(--font)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', padding: '4px 0' }}>{d}</div>
+              <div key={d} className="i-caption" style={{ textAlign: 'center', padding: '4px 0' }}>{d}</div>
             ))}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
@@ -836,25 +842,24 @@ function CalendarView({ rows, month, onMonth }) {
               const isToday = key === today;
               return (
                 <div key={key} data-testid="reservations-day" style={{
-                  minHeight: 96, padding: 6, borderRadius: 'var(--r2)', display: 'grid', alignContent: 'start', gap: 3,
+                  minHeight: 108, padding: 6, borderRadius: 'var(--r2)', display: 'grid', alignContent: 'start', gap: 4,
                   background: isToday ? 'var(--accent-soft)' : cell.inMonth ? 'var(--surface)' : 'var(--surface-sunk)',
-                  border: `1px solid ${isToday ? 'var(--accent-edge)' : 'var(--line)'}`,
-                  opacity: cell.inMonth ? 1 : 0.6,
+                  border: '1px solid var(--line)',
                 }}>
-                  <span style={{ font: '620 11.5px/1 var(--font)', color: isToday ? 'var(--accent-ink)' : 'var(--text-3)' }}>{cell.date.getDate()}</span>
+                  <span className="i-num" style={{ font: `${isToday ? 600 : 500} 13px/1.2 var(--font)`, color: isToday ? 'var(--accent-ink)' : cell.inMonth ? 'var(--text-2)' : 'var(--text-3)' }}>{cell.date.getDate()}</span>
                   {list.slice(0, 3).map((r) => {
                     const meta = statusOf(r.status);
                     const c = CHIP[meta.tone] || CHIP.neutral;
                     return (
                       <div key={r.id} title={`${r.customer?.username || 'Unknown guest'} · ${r.reservationRef} · ${meta.label}`} style={{
-                        padding: '2px 5px', borderRadius: 'var(--r1)', background: c.bg, color: c.fg, border: `1px solid ${c.edge}`,
-                        font: '560 11px/1.3 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                        padding: '3px 7px', borderRadius: 'var(--r2)', background: c.bg, color: c.fg, border: `1px solid ${c.edge}`,
+                        font: '500 13px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}>
                         {`${clock(r.startDatetime)} ${r.customer?.username || 'Unknown guest'}`}
                       </div>
                     );
                   })}
-                  {list.length > 3 && <span style={{ font: '600 11px/1.3 var(--font)', color: 'var(--text-3)' }}>{`+ ${list.length - 3} more`}</span>}
+                  {list.length > 3 && <span className="i-small">{`+ ${list.length - 3} more`}</span>}
                 </div>
               );
             })}

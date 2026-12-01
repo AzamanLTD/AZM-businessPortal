@@ -18,7 +18,11 @@ import { toast } from '@/lib/toast';
 import { NoRight } from '@/components/growth/Problem';
 import { useMay, plainError } from '@/lib/growthShared';
 
-const BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://azm-backend.onrender.com' : 'http://localhost:3000');
+// A card's words at the start, its action at the end; they stack on a phone.
+const ROW = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' };
+const WORDS = { display: 'grid', gap: 6, maxWidth: 560, minWidth: 0, flex: '1 1 280px' };
+
+const BASE_URL =import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://azm-backend.onrender.com' : 'http://localhost:3000');
 
 async function downloadExport() {
   const headers = { Authorization: `Bearer ${getAccessToken()}` };
@@ -64,31 +68,32 @@ export default function DangerZone() {
   if (ready && !canPause && !canExport) return <NoRight what="the danger zone" right={['settings.manage', 'finance.export']} inline={false} testId="danger-no-right" />;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="i-stack">
       <div className="i-section__head">
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <TriangleAlert size={18} color="var(--stop)" />
+          <TriangleAlert size={18} strokeWidth={1.75} color="var(--text-3)" />
           <div><h2 className="i-h2">Danger zone</h2><p className="i-section__lede">Actions with a big effect. Each one asks before it goes ahead.</p></div>
         </div>
       </div>
 
       <Card>
         <CardBody>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-            <div style={{ maxWidth: 520 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 650 }}>
-                {isPaused ? <Play size={15} /> : <Pause size={15} />} {isPaused ? 'Resume the business' : 'Pause the business'}
+          <div style={ROW}>
+            <div style={WORDS}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {isPaused ? <Play size={16} strokeWidth={1.75} color="var(--text-2)" /> : <Pause size={16} strokeWidth={1.75} color="var(--text-2)" />}
+                <span className="i-h3">{isPaused ? 'Resume the business' : 'Pause the business'}</span>
                 {isPaused && <Tag tone="hold">Paused</Tag>}
               </div>
-              <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>
+              <p className="i-muted" style={{ margin: 0 }}>
                 {isPaused
                   ? 'The business is paused. Resume it to take new orders and bookings again.'
                   : 'Stop taking new orders and bookings for now. Nothing is deleted: orders, employees and settings stay as they are.'}
               </p>
-              {!canPause && ready && <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-3)' }}>This needs the settings.manage right.</p>}
+              {!canPause && ready && <p className="i-small" style={{ margin: 0 }}>This needs the settings.manage right.</p>}
             </div>
             <Button
-              variant={isPaused ? 'primary' : 'danger'} disabled={!canPause || pause.isPending} busy={pause.isPending}
+              variant={isPaused ? 'primary' : 'danger'} icon={isPaused ? Play : Pause} disabled={!canPause || pause.isPending} busy={pause.isPending}
               onClick={() => { if (window.confirm(isPaused ? 'Resume taking orders and bookings?' : 'Pause the business? New orders and bookings stop until you resume.')) pause.mutate(!isPaused); }}
             >
               {isPaused ? 'Resume business' : 'Pause business'}
@@ -99,25 +104,30 @@ export default function DangerZone() {
 
       <Card>
         <CardBody>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-            <div style={{ maxWidth: 520 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 650 }}><Download size={15} /> Export your data</div>
-              <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>
+          <div style={ROW}>
+            <div style={WORDS}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Download size={16} strokeWidth={1.75} color="var(--text-2)" />
+                <span className="i-h3">Export your data</span>
+              </div>
+              <p className="i-muted" style={{ margin: 0 }}>
                 A zip of your orders, invoices, reviews, products and employee records, for accounting or moving elsewhere.
               </p>
-              {!canExport && ready && <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-3)' }}>This needs the settings.manage or finance.export right.</p>}
+              {!canExport && ready && <p className="i-small" style={{ margin: 0 }}>This needs the settings.manage or finance.export right.</p>}
             </div>
-            <Button variant="outline" icon={Download} disabled={!canExport || exporting.isPending} busy={exporting.isPending} onClick={() => exporting.mutate()}>Export data</Button>
+            <Button icon={Download} disabled={!canExport || exporting.isPending} busy={exporting.isPending} onClick={() => exporting.mutate()}>Export data</Button>
           </div>
         </CardBody>
       </Card>
 
       <Card>
         <CardBody>
-          <div style={{ fontWeight: 650 }}>Close the account</div>
-          <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>
-            Closing an account is not done from here. Contact Azaman support and they will take you through it.
-          </p>
+          <div style={WORDS}>
+            <span className="i-h3">Close the account</span>
+            <p className="i-muted" style={{ margin: 0 }}>
+              Closing an account is not done from here. Contact Azaman support and they will take you through it.
+            </p>
+          </div>
         </CardBody>
       </Card>
     </div>

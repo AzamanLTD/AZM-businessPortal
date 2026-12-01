@@ -79,7 +79,7 @@ describe('the till', () => {
     expect(screen.queryByRole('button', { name: /AZM Balance|Split/ })).toBeNull();
     const cash = await screen.findByRole('spinbutton');
     fireEvent.change(cash, { target: { value: '100' } });
-    fireEvent.click(screen.getByRole('button', { name: /Confirm Payment/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm payment/ }));
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     const order = sent.find((r) => r.method === 'POST' && r.path === '/api/business-os/pos/order');
     expect(order.body.items).toEqual([{ productId: 'p4', quantity: 2 }]);

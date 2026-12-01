@@ -89,3 +89,16 @@ describe('Storefront Editor', () => {
     expect(screen.queryByText('edit title')).toBeNull();
   });
 });
+
+describe('a draft that did not load', () => {
+  it('says so, offers to load it again, and shows no editor to save from', () => {
+    const loadAll = vi.fn();
+    mocks.state = { ...mocks.state, draft: null, failures: { draft: 'Service unavailable' }, loadAll };
+    renderEditor();
+    expect(screen.getByTestId('storefront-draft-failed')).toHaveTextContent(/could not be loaded/);
+    expect(screen.queryByRole('button', { name: /Save draft/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Publish/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
+    expect(loadAll).toHaveBeenCalled();
+  });
+});

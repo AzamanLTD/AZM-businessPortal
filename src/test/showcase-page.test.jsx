@@ -61,16 +61,16 @@ describe('Showcase page', () => {
     state.perms = ['showcase.manage'];
     render(page());
     await waitFor(() => expect(screen.getByText('Slide 1')).toBeTruthy());
-    expect(screen.getByText('Publish Version')).toBeTruthy();
+    expect(screen.getByText('Publish a version')).toBeTruthy();
   });
 
   it('marketing.view alone reads the slides without editing controls', async () => {
     state.perms = ['marketing.view'];
     render(page());
     await waitFor(() => expect(screen.getByText('Slide 1')).toBeTruthy());
-    expect(screen.queryByText('Publish Version')).toBeNull();
+    expect(screen.queryByText('Publish a version')).toBeNull();
     // Saved versions need a showcase right on the server, so they are not offered.
-    expect(screen.queryByText('Version History')).toBeNull();
+    expect(screen.queryByText('See version history')).toBeNull();
   });
 
   it('without any showcase right, nothing is fetched', async () => {

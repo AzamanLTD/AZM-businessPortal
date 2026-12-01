@@ -2,8 +2,8 @@
  * The order line: every tab being served, as a row of cards across the top
  * of the counter. A table that asked for the bill comes first.
  */
-import { Tag, Skel } from '@/components/instrument';
-import { Clock } from 'lucide-react';
+import { Tag, Skel, Empty } from '@/components/instrument';
+import { Ban, Clock, CloudOff, Receipt } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { refusalWords } from '@/lib/refusal';
 
@@ -25,7 +25,7 @@ function amountOf(tab) {
 
 export default function OrderLine({ tabs, selectedId, onSelect, loading, failed, error, now, tableLabels }) {
   if (loading) {
-    return <div style={{ display: 'flex', gap: 12 }}>{[0, 1, 2].map((i) => <Skel key={i} h={104} style={{ flex: '0 0 220px' }} />)}</div>;
+    return <div style={{ display: 'flex', gap: 12 }}>{[0, 1, 2].map((i) => <Skel key={i} h={124} style={{ flex: '0 0 240px', borderRadius: 'var(--r4)' }} />)}</div>;
   }
   // A refusal says why (src/lib/refusal.js): the tabs are refused to a
   // business that is not verified yet (dineInRoutes: kybGate), or to someone
@@ -33,26 +33,29 @@ export default function OrderLine({ tabs, selectedId, onSelect, loading, failed,
   const refusal = failed ? refusalWords(error, { right: 'restaurant.dinein.manage' }) : null;
   if (refusal) {
     return (
-      <div data-testid={`order-line-${refusal.kind === 'right' ? 'refused' : refusal.kind}`} role="status"
-        style={{ padding: '14px 16px', borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-2)' }}>
-        <strong style={{ color: 'var(--text)' }}>{refusal.kind === 'right' ? 'The open tabs are not open to you.' : refusal.title}</strong> {refusal.body}
-        {refusal.to && <> <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link></>}
+      <div data-testid={`order-line-${refusal.kind === 'right' ? 'refused' : refusal.kind}`} role="status" className="i-banner">
+        <Ban size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+        <div className="i-banner__body">
+          <span className="i-banner__title">{refusal.kind === 'right' ? 'The open tabs are not open to you.' : refusal.title}</span> {refusal.body}
+          {refusal.to && <> <Link to={refusal.to} className="i-link">Open verification</Link></>}
+        </div>
       </div>
     );
   }
   if (failed) {
     return (
-      <div data-testid="order-line-failed" role="status"
-        style={{ padding: '14px 16px', borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-2)' }}>
-        <strong style={{ color: 'var(--text)' }}>The open tabs could not be loaded.</strong> Nothing here means "not known", not "no tabs". Refresh to try again.
+      <div data-testid="order-line-failed" role="status" className="i-banner">
+        <CloudOff size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+        <div className="i-banner__body">
+          <span className="i-banner__title">The open tabs could not be loaded.</span> Nothing here means "not known", not "no tabs". Refresh to try again.
+        </div>
       </div>
     );
   }
   if (!tabs.length) {
     return (
-      <div data-testid="order-line-empty"
-        style={{ padding: '18px 16px', borderRadius: 'var(--r4)', border: '1px dashed var(--line-firm)', fontSize: 13, color: 'var(--text-3)' }}>
-        No tabs are open. Open one for a guest to start taking their order.
+      <div data-testid="order-line-empty" className="i-card">
+        <Empty icon={Receipt} title="No tabs are open" body="Open one for a guest to start taking their order." />
       </div>
     );
   }
@@ -67,22 +70,21 @@ export default function OrderLine({ tabs, selectedId, onSelect, loading, failed,
         return (
           <button key={tab.id} type="button" role="listitem" data-testid={`tab-card-${tab.id}`}
             aria-pressed={selected} onClick={() => onSelect(tab.id)}
-            className="i-counter-tab"
+            className="i-card i-counter-tab"
             style={{
-              flex: '0 0 228px', scrollSnapAlign: 'start', textAlign: 'left', cursor: 'pointer',
-              padding: 14, borderRadius: 'var(--r4)', background: 'var(--surface)',
-              border: selected ? '1.5px solid var(--text)' : '1px solid var(--line)',
-              boxShadow: selected ? 'var(--d2)' : 'none', display: 'flex', flexDirection: 'column', gap: 10,
+              flex: '0 0 240px', scrollSnapAlign: 'start', textAlign: 'left', font: 'inherit', color: 'var(--text)',
+              padding: 16, borderRadius: 'var(--r4)', display: 'flex', flexDirection: 'column', gap: 10,
+              ...(selected ? { borderColor: 'var(--accent-ink)', outline: '1px solid var(--accent-ink)', outlineOffset: -2, background: 'var(--accent-soft)' } : null),
             }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-              <span style={{ fontSize: 14, fontWeight: 650, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tableName(tab, tableLabels)}</span>
-              <span className="i-num" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', flex: 'none' }}>{amountOf(tab)}</span>
+              <span style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tableName(tab, tableLabels)}</span>
+              <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', flex: 'none' }}>{amountOf(tab)}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: 'var(--text-3)' }}>
+            <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {tab.customer?.username ? `@${tab.customer.username}` : 'Guest'} · {count} item{count === 1 ? '' : 's'}
+                {tab.customer?.username ? `@${tab.customer.username}` : 'Guest'} · <span className="i-num">{count}</span> item{count === 1 ? '' : 's'}
               </span>
-              {mins != null && <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={11} />{mins} min</span>}
+              {mins != null && <span className="i-num" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={14} strokeWidth={1.75} />{mins} min</span>}
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <Tag tone={state.tone}>{state.label}</Tag>
