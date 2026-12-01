@@ -39,13 +39,25 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/admin-marketplace': { level: 'supported' }, // the admin landing surface itself
   '/seat-map': { level: 'supported' },          // pure redirect to /transit — renders no data
   '/messages': { level: 'supported' },
-  '/dine-in': { level: 'supported' },
-  '/groups': { level: 'supported' },
+  // The tabs are dine-in routes (admin-capable); the menu on the page is the
+  // product catalog, which the server finds by its caller and refuses an
+  // admin (checked against the server, 30 Nov).
+  '/dine-in': { level: 'mixed', ownerOnly: ['menu (product catalog)'] },
+  // Business groups count the CALLER's own businesses: an admin gets zeros.
+  '/groups': { level: 'owner-only' },
   '/employees': { level: 'supported' },
   '/scheduling': { level: 'supported' },
   '/payroll': { level: 'supported' },
   '/time-off': { level: 'supported' },
-  '/settings/messaging': { level: 'supported' },
+  // Messaging config is found by the caller's ownership on main: an admin
+  // sees "not connected". Back to supported once the server reads the
+  // scoped business (backend batch, fault C2).
+  '/settings/messaging': { level: 'owner-only' },
+  // The business's look is kept on the server (businessMeta.portalLook, read with the
+  // profile, saved with PUT and DELETE /api/business-os/portal-look: settings.manage);
+  // the page shows it to an admin looking in but locks it. Light or dark, movement and
+  // the menu are each person's own and stay on their device.
+  '/settings/appearance': { level: 'supported' },
   '/hotel-rooms': { level: 'supported' },
   '/hotel-housekeeping': { level: 'supported' },
   '/guests': { level: 'supported' },
@@ -53,9 +65,12 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/storefront/analytics': { level: 'supported' },
 
   // ── Mixed (admin-capable + owner-only surfaces on the same page) ────────────
+  // Reservation, check-in, review and invoice counts answer an admin scoped
+  // to the business (routes/businessRoutes.js actingFor, requirePermission);
+  // the order feed and the trip list are still found by the owner.
   '/': {
     level: 'mixed',
-    ownerOnly: ['legacy order feed', 'invoice stats', 'reservation stats', 'check-in stats', 'review stats', 'trip list'],
+    ownerOnly: ['legacy order feed', 'trip list'],
   },
   '/analytics': {
     level: 'mixed',
@@ -69,13 +84,16 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/finance/expenses': { level: 'mixed', ownerOnly: ['payout destinations'] },
   '/finance/payouts': { level: 'mixed', ownerOnly: ['payout destinations'] },
   '/finance/disputes': { level: 'mixed', ownerOnly: ['payout destinations'] },
-  '/transit-fleet': { level: 'mixed', ownerOnly: ['legacy trip list'] },
-  '/transit-drivers': { level: 'mixed', ownerOnly: ['legacy trip list'] },
-  '/transit-manifests': { level: 'mixed', ownerOnly: ['legacy trip list'] },
+  // Fleet, drivers and manifests read only Business OS routes, which an admin
+  // looking in is answered (checked 30 Nov against main).
+  '/transit-fleet': { level: 'supported' },
+  '/transit-drivers': { level: 'supported' },
+  '/transit-manifests': { level: 'supported' },
   '/transit-cargo': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
   '/transit': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
-  '/restaurant-kitchen': { level: 'mixed', ownerOnly: ['menu catalog'] },
-  '/restaurant-inventory': { level: 'mixed', ownerOnly: ['menu catalog', 'product catalog'] },
+  // The kitchen and stock pages no longer read the owner's product catalog.
+  '/restaurant-kitchen': { level: 'supported' },
+  '/restaurant-inventory': { level: 'supported' },
   '/restaurant-tables': { level: 'mixed', ownerOnly: ['locations', 'tables'] },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
@@ -84,19 +102,28 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/invoices': { level: 'mixed', ownerOnly: ['legacy invoice feed', 'customer lookup', 'locations'] },
   '/products': { level: 'mixed', ownerOnly: ['product catalog', 'locations'] },
   '/reservations': { level: 'mixed', ownerOnly: ['locations', 'tables'] },
-  '/marketing': { level: 'mixed', ownerOnly: ['ads', 'followers', 'business profile'] },
+  // Promotions, followers and broadcast history answer an admin; ads and the
+  // business profile are the owner's.
+  '/marketing': { level: 'mixed', ownerOnly: ['ads', 'business profile'] },
   '/marketing/web-ordering': { level: 'mixed', ownerOnly: ['business profile'] },
   '/storefront/experience': { level: 'mixed', ownerOnly: ['product catalog', 'legacy trips'] },
   '/hotel-front-desk': { level: 'mixed', ownerOnly: ['legacy reservation mutations'] },
 
   // ── Owner-only (no admin-capable data; refuse the route) ───────────────────
   '/checkin': { level: 'owner-only' },
+  // A hotel's stay terms: GET /api/reservations/policy/checkin and
+  // /policy/penalties find the business by the caller and answer an admin
+  // "Business profile not found." (checked against the server, 30 Nov).
+  '/settings/stays': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
   '/kyb': { level: 'owner-only' },
   '/locations': { level: 'owner-only' },
-  '/reviews': { level: 'owner-only' },
+  // The review feed, its counts and replies are on /api/business-os and
+  // /api/business/reviews/stats (requirePermission): an admin looking in is
+  // answered for the scoped business (checked against the server, 30 Nov).
+  '/reviews': { level: 'supported' },
 
   // ── Mock-only (no live backend; stays a preview until the separate
   //    backend security task for developer API keys/webhooks lands) ──────────

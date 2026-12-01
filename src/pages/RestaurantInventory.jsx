@@ -1,1152 +1,538 @@
-import { useState } from 'react';
+/**
+ * Stock: the ingredients the kitchen cooks with, what is left of each, and
+ * which dishes use them.
+ *
+ * Read as the server sends it (routes/businessOSRoutes.js, restaurant/inventory
+ * and restaurant/recipes; routes/businessOSInventoryRoutes.js for restocks):
+ *   - an ingredient is { id, name, unit, currentStock, minimumStock, costPerUnit (cedis), category,
+ *     supplier, recipeIngredients, isLowStock, isOutOfStock, totalCostGhs }, all numbers;
+ *   - editing sends only the details the person changed (minimum, cost, category, supplier): the name
+ *     and the unit are fixed, and the stock is never sent from the edit form (it would write back the
+ *     figure read when the form opened over every sale and restock since). Stock changes go through
+ *     Restock (a purchase) or Adjust, which sends `adjustment`, applied by the server to the stock as
+ *     it is at that moment;
+ *   - a dish's recipe is { id, name, priceUsdc (dollars), ingredients[{ inventoryItemId, inventoryItemName,
+ *     unit, quantityRequired, costGhs (cedis) }], totalCostGhs (cedis) }, so a price and a cost are in
+ *     different currencies and no margin is worked out between them;
+ *   - a restock is registered as an intent first and recovered from the server if the answer is lost.
+ */
+import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { inventoryApi } from '../lib/marketplaceApi';
-import { products as productsApi } from '../lib/api';
-import { usePermission } from '../hooks/usePermission';
+import { AlertTriangle, Ban, Check, Pencil, Plus, Package, RefreshCw, Scale, Trash2, X } from 'lucide-react';
+import { inventoryApi, restaurantOpsApi } from '@/lib/marketplaceApi';
 import {
-  Card,
-  Tag,
-  Button,
-  Input,
-  Select,
-  Empty,
-  Skel,
-  Dialog,
-  Tabs,
-  Progress,
-  Tooltip
+  Button, Card, CardHead, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
-import {
-  Package,
-  AlertTriangle,
-  Plus,
-  RefreshCw,
-  Scale,
-  Trash2,
-  Edit2,
-  ChevronRight,
-  TrendingUp,
-  TrendingDown,
-  DollarSign,
-  Layers,
-  ArrowRight,
-  AlertCircle,
-  Truck,
-  FileText,
-  Eye,
-  Check,
-  X
-} from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { useAuth } from '@/lib/AuthContext';
 import { useRestockIntents } from '@/hooks/useRestockIntents';
-import { describeDeductOutcome } from '@/lib/mutationOutcome';
-import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import { asNumber, cedi, failureText, usd, useRight } from '@/lib/restaurantModel';
 
-// Custom Stocks level bar
-function StockBar({ current, minimum }) {
-  const safeMin = parseFloat(minimum) || 0;
-  const safeCur = parseFloat(current) || 0;
-  const pct = safeMin > 0 ? Math.min(100, (safeCur / (safeMin * 3)) * 100) : safeCur > 0 ? 100 : 0;
-  const color = safeCur <= 0
-    ? 'var(--stop)'
-    : safeCur <= safeMin
-      ? 'var(--hold)'
-      : 'var(--go)';
-  return (
-    <Progress
-      value={pct}
-      className="h-2 rounded-full bg-[var(--line)] overflow-hidden"
-      style={{ '--progress-color': color }}
-    />
-  );
+const CATEGORIES = ['Proteins', 'Vegetables', 'Dry Goods', 'Beverages', 'Dairy', 'Spices', 'Other'];
+// The stored names stay as they are; a person reads them in sentence case.
+const categoryWords = (c) => (CATEGORIES.includes(c) ? c.charAt(0) + c.slice(1).toLowerCase() : c);
+const categoryOptions = (list) => list.map((c) => ({ value: c, label: categoryWords(c) }));
+// A chosen filter: the business's soft colour behind it and its ink on the words and the edge.
+const CHOSEN = { '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-fg': 'var(--accent-ink)', '--btn-line': 'var(--accent-ink)' };
+const NOTE = { margin: 0 };
+const PROBLEM = { color: 'var(--stop)', fontWeight: 500 };
+const UNITS = [{ value: 'kg', label: 'Kilograms (kg)' }, { value: 'liters', label: 'Liters' }, { value: 'pieces', label: 'Pieces' }, { value: 'grams', label: 'Grams (g)' }];
+const BLANK = { name: '', unit: 'kg', currentStock: '', minimumStock: '', costPerUnit: '', category: 'Proteins', supplier: '' };
+const LOW = '__low';
+// A signed change of stock for Adjust: -2.5 or 3, at most 8 places, not zero.
+const SIGNED_DECIMAL = /^-?\d+(\.\d{1,8})?$/;
+// The server takes a plain decimal and nothing else (no sign, no exponent), at most 8 places.
+const PLAIN_DECIMAL = /^\d+(?:\.\d{1,8})?$/;
+
+const stockOf = (item) => asNumber(item.currentStock) ?? 0;
+const minOf = (item) => asNumber(item.minimumStock) ?? 0;
+const isOut = (item) => stockOf(item) <= 0;
+const isLow = (item) => stockOf(item) <= minOf(item);
+const shown = (n) => (asNumber(n) == null ? '—' : String(asNumber(n)));
+
+function Level({ item }) {
+  const cur = stockOf(item);
+  const min = minOf(item);
+  const pct = min > 0 ? Math.min(100, (cur / (min * 3)) * 100) : cur > 0 ? 100 : 0;
+  return <Progress value={pct} tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'} />;
 }
 
-const CATEGORIES = ['All', 'Proteins', 'Vegetables', 'Dry Goods', 'Beverages', 'Dairy', 'Spices', 'Other'];
-
 export default function RestaurantInventory() {
-  const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
-  const canManage = hasPermission('restaurant.inventory.manage');
-  const canView = hasPermission('restaurant.inventory.view') || canManage;
+  const qc = useQueryClient();
+  const view = useRight('restaurant.inventory.view');
+  const manage = useRight('restaurant.inventory.manage').can;
+  const sellOut = useRight('restaurant.menu.manage').can;
 
-  const [activeTab, setActiveTab] = useState('stock');
-  const [filterCat, setFilterCat] = useState('All');
-  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [tab, setTab] = useState('stock');
+  const [filter, setFilter] = useState('All');
+  const [productId, setProductId] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(BLANK);
+  const [editing, setEditing] = useState(null);
+  const [restocking, setRestocking] = useState(null);
+  const [adjusting, setAdjusting] = useState(null);
+  const [change, setChange] = useState('');
+  const [changeError, setChangeError] = useState('');
+  const [qty, setQty] = useState('');
+  const [qtyError, setQtyError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [link, setLink] = useState({ inventoryItemId: '', quantityRequired: '' });
 
-  // Modals state
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState(null);
-  const [restockItem, setRestockItem] = useState(null);
-  const [restockQty, setRestockQty] = useState('');
-  const [linkForm, setLinkForm] = useState({ inventoryItemId: '', quantityRequired: '' });
-
-  // Form states for Create/Edit
-  const [form, setForm] = useState({
-    name: '',
-    unit: 'kg',
-    currentStock: '',
-    minimumStock: '',
-    costPerUnit: '',
-    category: 'Proteins',
-    supplier: '',
-  });
-
-  // Fetch Inventory items
-  const { data: inventoryData, isLoading: invLoading, error: invError } = useQuery({
+  const inventory = useQuery({
     queryKey: ['inventory'],
-    queryFn: async () => {
-      const res = await inventoryApi.list();
-      return res?.data?.items || res?.items || [];
-    },
-    enabled: canView,
+    queryFn: async () => (await inventoryApi.list())?.items || [],
+    enabled: view.ask,
   });
-
-  // Fetch recipes (product linked ingredients)
-  const { data: recipesData, isLoading: recipesLoading } = useQuery({
+  const recipes = useQuery({
     queryKey: ['recipes'],
-    queryFn: async () => {
-      const res = await inventoryApi.recipes();
-      return res?.data?.products || res?.products || [];
-    },
-    enabled: canView,
+    queryFn: async () => (await inventoryApi.recipes())?.products || [],
+    enabled: view.ask,
   });
+  const items = useMemo(() => inventory.data || [], [inventory.data]);
+  const dishes = useMemo(() => recipes.data || [], [recipes.data]);
 
-  // Fetch full products list (to link to recipes)
-  const { isAdminView } = useAuth();
-  const { data: productsData } = useQuery({
-    queryKey: ['products'],
-    queryFn: async () => {
-      const res = await productsApi.list({ limit: 100 });
-      return res?.products || res?.data || [];
-    },
-    enabled: canView && activeTab === 'recipes' && !isAdminView, // product catalog is owner-only — refused in admin view
-  });
+  const { unresolved, current, intentFor, acknowledge, abandon, retry } = useRestockIntents(inventoryApi, { enabled: manage });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['inventory'] }); qc.invalidateQueries({ queryKey: ['recipes'] }); };
+  const said = (err, did) => toast.stop(err.statusCode === 403 ? `You do not have the right to ${did}. ${err.message}` : (err.message || `Could not ${did}.`));
 
-  // Mutations
-  const createMutation = useMutation({
+  const create = useMutation({
     mutationFn: (data) => inventoryApi.create(data),
-    onSuccess: () => {
-      toast.go('Inventory item created successfully');
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
-      setIsCreateOpen(false);
-      resetForm();
-    },
-    onError: (err) => {
-      toast.stop(err.message || 'Failed to create item');
-    },
+    onSuccess: () => { toast.go('Ingredient added'); setCreateOpen(false); setForm(BLANK); refresh(); },
+    onError: (err) => said(err, 'add this ingredient'),
   });
-
-  const updateMutation = useMutation({
+  const update = useMutation({
     mutationFn: ({ id, data }) => inventoryApi.update(id, data),
-    onSuccess: () => {
-      toast.go('Inventory item updated successfully');
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
-      setEditingItem(null);
-    },
-    onError: (err) => {
-      toast.stop(err.message || 'Failed to update item');
-    },
+    onSuccess: () => { toast.go('Ingredient updated'); setEditing(null); refresh(); },
+    onError: (err) => said(err, 'change this ingredient'),
   });
-
-  // §r40 restock contract: the backend fingerprints the EXACT decimal string
-  // (fingerprint v2). Send the raw input string — parseFloat would destroy
-  // it ("1.10"→"1.1") and float artifacts could collide distinct purchases.
-  // §r40.4 — SERVER-OWNED INTENT LIFECYCLE: the server registers and owns
-  // every restock operation's durable identity (the intent id IS the
-  // idempotency key). The client only reuses the same server intent while
-  // the dialog's operation is unresolved and drives the recovery banner
-  // from the server-owned unresolved list — after any browser or storage
-  // loss, the exact prior operation is recoverable, never re-minted.
-  const { unresolved: unresolvedIntents, current: currentIntent, intentFor, acknowledge, abandon, retry: retryIntent } = useRestockIntents(inventoryApi);
-
-  const restockMutation = useMutation({
-    mutationFn: ({ id, qty, idempotencyKey }) => inventoryApi.restock(id, qty, idempotencyKey),
-    onSuccess: (data, variables) => {
-      const updatedItem = inventoryData?.find(i => i.id === variables.id);
-      const name = updatedItem?.name || 'Item';
-      const unit = updatedItem?.unit || '';
-      toast.go(`Restocked ${variables.qty} ${unit} of ${name}`, {
-        description: `Current Stock updated. Log summary: Restock of ${variables.qty} completed.`,
+  const adjust = useMutation({
+    mutationFn: ({ id, adjustment }) => inventoryApi.update(id, { adjustment }),
+    onSuccess: (data, vars) => {
+      toast.go(`Stock of ${vars.item.name} adjusted`, { description: `Stock is now ${shown(data?.item?.currentStock)} ${vars.item.unit}.` });
+      setAdjusting(null); setChange(''); refresh();
+    },
+    onError: (err) => said(err, 'adjust this stock'),
+  });
+  const restock = useMutation({
+    mutationFn: ({ id, quantity, key }) => inventoryApi.restock(id, quantity, key),
+    onSuccess: (data, vars) => {
+      const unit = vars.item.unit;
+      toast.go(`Restocked ${vars.quantity} ${unit} of ${vars.item.name}`, {
+        description: `Stock is now ${shown(data.item?.currentStock)} ${unit}. ${cedi(data.totalCostGhs)} recorded as supplies.`,
       });
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
-      // §r40.4: the outcome is OBSERVED — acknowledge exactly THIS intent
-      // (by id, never by item/quantity, so a late success can never
-      // resolve a newer operation it does not own). The server clears it
-      // from the recovery list; other unresolved intents are untouched.
-      if (variables.idempotencyKey) acknowledge(variables.idempotencyKey).catch(() => {});
-      setRestockItem(null);
-      setRestockQty('');
+      refresh();
+      if (vars.key) acknowledge(vars.key).catch(() => {});
+      setRestocking(null);
+      setQty('');
     },
-    onError: (err) => {
-      // FAILED/timeout: the server intent deliberately STAYS UNRESOLVED —
-      // a retry of the same dialog operation reuses the SAME server intent
-      // id and the backend replays the original operation (exactly-once).
-      // The recovery banner keeps it resolvable across reloads, tab close
-      // and full browser termination.
-      toast.stop(err.message || 'Failed to restock item');
-    },
+    // The intent stays unresolved on purpose: trying again replays the same restock, and the banner keeps it across a reload.
+    onError: (err) => said(err, 'restock this ingredient'),
+  });
+  const sellOutDishes = useMutation({
+    mutationFn: (productIds) => Promise.all(productIds.map((id) => restaurantOpsApi.toggle86({ productId: id, is86ed: true }))),
+    onSuccess: (res) => { toast.go(`${res.length} ${res.length === 1 ? 'dish' : 'dishes'} sold out`); },
+    onError: (err) => said(err, 'sell these dishes out'),
+  });
+  const addLink = useMutation({
+    mutationFn: ({ id, data }) => inventoryApi.linkIngredient(id, data),
+    onSuccess: () => { toast.go('Ingredient added to the recipe'); setLink({ inventoryItemId: '', quantityRequired: '' }); refresh(); },
+    onError: (err) => said(err, 'change this recipe'),
+  });
+  const dropLink = useMutation({
+    mutationFn: ({ id, itemId }) => inventoryApi.unlinkIngredient(id, itemId),
+    onSuccess: () => { toast.go('Ingredient taken out of the recipe'); refresh(); },
+    onError: (err) => said(err, 'change this recipe'),
   });
 
-  const linkMutation = useMutation({
-    mutationFn: ({ productId, data }) => inventoryApi.linkIngredient(productId, data),
-    onSuccess: () => {
-      toast.go('Ingredient linked to recipe');
-      queryClient.invalidateQueries({ queryKey: ['recipes'] });
-      setLinkForm({ inventoryItemId: '', quantityRequired: '' });
-    },
-    onError: (err) => {
-      toast.stop(err.message || 'Failed to link ingredient');
-    },
-  });
-
-  const unlinkMutation = useMutation({
-    mutationFn: ({ productId, itemId }) => inventoryApi.unlinkIngredient(productId, itemId),
-    onSuccess: () => {
-      toast.go('Ingredient unlinked from recipe');
-      queryClient.invalidateQueries({ queryKey: ['recipes'] });
-    },
-    onError: (err) => {
-      toast.stop(err.message || 'Failed to unlink ingredient');
-    },
-  });
-
-  // Auto-deduction direct simulator (as requested: "surface a toast/log so staff can see, and flag any item that would go negative with 86 item quick action")
-  const deductMutation = useMutation({
-    mutationFn: (orderId) => inventoryApi.deductForOrder(orderId),
-    onSuccess: (res) => {
-      // Backend contract: replay:true means the order was ALREADY deducted
-      // and no stock changed now — the route is exactly-once per order.
-      const outcome = describeDeductOutcome(res);
-      toast.go(outcome.message, { description: outcome.description });
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
-    },
-    onError: (err) => {
-      toast.stop(`Auto-deduction warning: ${err.message}`);
-    },
-  });
-
-  // "86 this item" quick action - set item stock to 0 or flag it as out of stock/inactive
-  const quick86Mutation = useMutation({
-    mutationFn: (item) => inventoryApi.update(item.id, { currentStock: 0 }),
-    onSuccess: (data, variables) => {
-      toast.warning(`"${variables.name}" has been marked out of stock (86'd)`);
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
-    },
-    onError: (err) => {
-      toast.stop(`Failed to 86 item: ${err.message}`);
-    },
-  });
-
-  const resetForm = () => {
-    setForm({
-      name: '',
-      unit: 'kg',
-      currentStock: '',
-      minimumStock: '',
-      costPerUnit: '',
-      category: 'Proteins',
-      supplier: '',
-    });
+  const closeRestock = () => {
+    if (current) abandon(current.intentId).catch(() => {});
+    setRestocking(null);
+    setQtyError('');
+    setSubmitting(false);
   };
-
-  const handleCreateSubmit = (e) => {
+  const submitRestock = (e) => {
     e.preventDefault();
-    if (!form.name || !form.unit || form.currentStock === '' || form.costPerUnit === '') {
-      toast.stop('Please fill in all required fields');
+    if (submitting || restock.isPending) return;
+    const text = qty.trim();
+    if (!PLAIN_DECIMAL.test(text) || Number(text) <= 0) {
+      setQtyError('Enter the quantity as a plain number, like 12.5 (no minus sign or exponent).');
       return;
     }
-    createMutation.mutate({
-      ...form,
-      currentStock: parseFloat(form.currentStock),
-      minimumStock: parseFloat(form.minimumStock) || 0,
-      costPerUnit: parseFloat(form.costPerUnit),
-    });
+    setQtyError('');
+    setSubmitting(true);
+    intentFor(restocking.id, text)
+      .then((key) => restock.mutate({ id: restocking.id, quantity: text, key, item: restocking }))
+      .catch((err) => toast.stop(err?.message || 'Could not register the restock, nothing was sent'))
+      .finally(() => setSubmitting(false));
   };
-
-  const handleEditSubmit = (e) => {
+  const submitCreate = (e) => {
     e.preventDefault();
-    if (!editingItem.name || !editingItem.unit || editingItem.currentStock === '' || editingItem.costPerUnit === '') {
-      toast.stop('Please fill in all required fields');
-      return;
-    }
-    updateMutation.mutate({
-      id: editingItem.id,
-      data: {
-        name: editingItem.name,
-        unit: editingItem.unit,
-        currentStock: parseFloat(editingItem.currentStock),
-        minimumStock: parseFloat(editingItem.minimumStock) || 0,
-        costPerUnit: parseFloat(editingItem.costPerUnit),
-        category: editingItem.category,
-        supplier: editingItem.supplier,
-      },
+    if (!form.name.trim() || !form.unit || form.currentStock === '' || form.costPerUnit === '') { toast.stop('Name, unit, stock and cost are needed.'); return; }
+    create.mutate({
+      name: form.name.trim(), unit: form.unit, category: form.category, supplier: form.supplier.trim() || undefined,
+      currentStock: parseFloat(form.currentStock), minimumStock: parseFloat(form.minimumStock) || 0, costPerUnit: parseFloat(form.costPerUnit),
     });
   };
-
-  // Closing the dialog abandons the (still unresolved) dialog operation:
-  // the SERVER decides safely — if the request actually committed, the
-  // cancel is refused and the recovery banner surfaces the completed
-  // restock; the client never guesses.
-  const closeRestockDialog = () => {
-    if (currentIntent) {
-      abandon(currentIntent.intentId).catch(() => {});
-    }
-    setRestockItem(null);
-  };
-
-  // §r40.5 — VISIBLE SUBMIT LOCK (final-audit P1): the Complete Restock
-  // action is disabled while THIS dialog's registration/restock is in
-  // flight, so a rapid double-click can never mint two server intents.
-  const [restockSubmitting, setRestockSubmitting] = useState(false);
-  const handleRestockSubmit = (e) => {
+  const submitEdit = (e) => {
     e.preventDefault();
-    if (restockSubmitting || restockMutation.isPending) return; // re-entry guard
-    setRestockSubmitting(true);
-    // Same pattern as the backend's DECIMAL_STRING guard (strictString):
-    // plain decimal notation only — no exponent, no sign, no whitespace.
-    const qty = (restockQty || '').trim();
-    if (!/^\d+(?:\.\d+)?$/.test(qty)) {
-      toast.stop('Please enter a valid quantity (plain decimal, e.g. 12.5)');
+    if (editing.costPerUnit === '') { toast.stop('The cost is needed.'); return; }
+    // Only the details the person changed; never the stock (see the note at the top).
+    const was = editing.was;
+    const data = {};
+    const minimum = parseFloat(editing.minimumStock) || 0;
+    if (minimum !== (asNumber(was.minimumStock) ?? 0)) data.minimumStock = minimum;
+    const cost = parseFloat(editing.costPerUnit);
+    if (cost !== asNumber(was.costPerUnit)) data.costPerUnit = cost;
+    if (editing.category !== (was.category || 'Other')) data.category = editing.category;
+    if (editing.supplier.trim() !== (was.supplier || '')) data.supplier = editing.supplier.trim();
+    if (Object.keys(data).length === 0) { toast.neutral?.('Nothing was changed'); setEditing(null); return; }
+    update.mutate({ id: editing.id, data });
+  };
+  const submitAdjust = (e) => {
+    e.preventDefault();
+    const text = change.trim();
+    if (!SIGNED_DECIMAL.test(text) || Number(text) === 0) {
+      setChangeError('Enter the change as a plain number: -2.5 to take some off, 3 to add some.');
       return;
     }
-    // §r40.4: register the operation on the SERVER (or reuse the same
-    // server intent while this dialog operation is unresolved) — the server
-    // is the durable authority for the retry identity. A NEW submit after
-    // resolution registers a NEW intent: two distinct restocks of the same
-    // item and quantity are two separate operations, never conflated.
-    intentFor(restockItem.id, qty)
-      .then((intentId) => restockMutation.mutate({ id: restockItem.id, qty, idempotencyKey: intentId }))
-      .catch((err) => toast.stop(err?.message || 'Could not register the restock — nothing was sent'))
-      .finally(() => setRestockSubmitting(false));
+    setChangeError('');
+    adjust.mutate({ id: adjusting.id, adjustment: Number(text), item: adjusting });
+  };
+  const submitLink = (productId2) => {
+    const q = Number(link.quantityRequired);
+    if (!link.inventoryItemId || !Number.isFinite(q) || q <= 0) { toast.stop('Choose an ingredient and a quantity above zero.'); return; }
+    addLink.mutate({ id: productId2, data: { inventoryItemId: link.inventoryItemId, quantityRequired: q } });
   };
 
-  const handleLinkSubmit = (productId) => {
-    if (!linkForm.inventoryItemId || !linkForm.quantityRequired || parseFloat(linkForm.quantityRequired) <= 0) {
-      toast.stop('Please select an ingredient and enter a valid quantity');
-      return;
+  const nameOf = (id) => items.find((i) => i.id === id)?.name || 'an ingredient';
+  const categories = useMemo(() => [...new Set(items.map((i) => i.category).filter(Boolean))].sort(), [items]);
+  const hasUncategorised = items.some((i) => !i.category);
+  const chips = ['All', LOW, ...categories.filter((c) => c !== 'Other'), ...(hasUncategorised || categories.includes('Other') ? ['Other'] : [])];
+  const inChip = (item) => (filter === 'All' ? true : filter === LOW ? isLow(item)
+    : filter === 'Other' ? !item.category || item.category === 'Other' : item.category === filter);
+  const groups = useMemo(() => {
+    const out = new Map();
+    for (const item of items.filter(inChip)) {
+      const key = item.category || 'Other';
+      if (!out.has(key)) out.set(key, []);
+      out.get(key).push(item);
     }
-    linkMutation.mutate({
-      productId,
-      data: {
-        inventoryItemId: linkForm.inventoryItemId,
-        quantityRequired: parseFloat(linkForm.quantityRequired),
-      },
-    });
-  };
+    return [...out.entries()];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, filter]);
 
-  if (!canView) {
+  const value = items.reduce((sum, i) => sum + stockOf(i) * (asNumber(i.costPerUnit) ?? 0), 0);
+  const dish = dishes.find((d) => d.id === productId) || null;
+
+  if (view.denied) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] text-center p-6 bg-[var(--f-bg)]">
-        <AlertCircle className="w-12 h-12 text-[var(--stop)] mb-4" />
-        <h2 className="text-lg font-bold text-[var(--text)]">Permission Denied</h2>
-        <p className="text-sm text-[var(--text-3)] mt-1">You do not have permission to view or manage the restaurant inventory.</p>
+      <div data-testid="stock">
+        <PageHead title="Stock" lede="What the kitchen cooks with, what is left, and which dishes use it." />
+        <Card>
+          <Empty icon={Ban} title="You do not have access to stock"
+            body="Seeing stock needs the right “restaurant.inventory.view”. Ask the owner to give it to you." />
+        </Card>
       </div>
     );
   }
 
-  // Calculate items and metrics
-  const itemsList = inventoryData || [];
-
-  // §r40.4 — RECOVERY BANNER: the server-owned list of unresolved restock
-  // intents (loaded on mount by the hook, refreshed after every outcome).
-  // This is what makes an interrupted restock recoverable across page
-  // reloads, tab close and full browser termination — the identity lives in
-  // PostgreSQL, not in this browser.
-  const itemNameFor = (itemId) => itemsList.find(i => i.id === itemId)?.name || 'an item';
-
-  const handleAckIntent = (intent) => {
-    acknowledge(intent.id).then(() => {
-      toast.go('Restock outcome saved');
-    }).catch((err) => {
-      toast.stop(err?.message || 'Could not save the restock outcome');
-    });
-  };
-
-  const handleDiscardIntent = (intent) => {
-    abandon(intent.id).then(() => {
-      toast.go('Unsent restock discarded');
-    }).catch((err) => {
-      // The server refuses to cancel an intent that actually executed —
-      // truth wins: refresh and let the banner surface the real outcome.
-      toast.stop(err?.message || 'This restock already went through — check the banner');
-    });
-  };
-
-  const handleRetryIntent = (intent) => {
-    toast.go('Retrying restock — sending the original request');
-    retryIntent(intent).then(() => {
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
-      toast.go(`Restock of ${intent.quantity} ${itemNameFor(intent.itemId)} completed`, {
-        description: 'The original request was replayed by the backend — no duplicate was created.',
-      });
-    }).catch((err) => {
-      toast.stop(err?.message || 'Retry failed — the restock stays recoverable');
-    });
-  };
-  const lowStockItems = itemsList.filter(item => {
-    const cur = parseFloat(item.currentStock) || 0;
-    const min = parseFloat(item.minimumStock) || 0;
-    return cur <= min;
-  });
-
-  const outOfStockItems = itemsList.filter(item => (parseFloat(item.currentStock) || 0) <= 0);
-
-  const filteredItems = filterCat === 'All'
-    ? itemsList
-    : itemsList.filter(item => item.category?.toLowerCase() === filterCat.toLowerCase());
-
-  // Grouped by Category
-  const groupedItems = filteredItems.reduce((acc, item) => {
-    const cat = item.category || 'Other';
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(item);
-    return acc;
-  }, {});
-
-  const totalValueGhs = itemsList.reduce((sum, item) => {
-    const stock = parseFloat(item.currentStock) || 0;
-    const cost = parseFloat(item.costPerUnit) || 0;
-    return sum + (stock * cost);
-  }, 0);
+  const stockFailure = inventory.isError ? failureText(inventory.error, 'stock') : null;
+  const recipeFailure = recipes.isError ? failureText(recipes.error, 'the recipes') : null;
+  const loadingStock = view.pending || inventory.isLoading;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-4 md:px-6 py-6 text-[var(--text)]">
-      {/* §r40.4 — RECOVERY BANNER: server-owned unresolved restock intents.
-          EXECUTED entries committed unseen (the browser lost the response);
-          PENDING entries were never confirmed sent. Nothing expires: each
-          stays here until the operator acknowledges or resolves it. */}
-      {unresolvedIntents.length > 0 && (
-        <Card className="border border-[var(--hold)]/40 bg-[var(--f-card)] p-4 space-y-2">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-[var(--hold)]" />
-            <span className="text-sm font-bold text-[var(--text)]">
-              Restock recovery ({unresolvedIntents.length})
-            </span>
-            <span className="text-xs text-[var(--text-3)]">
-              — restocks that were interrupted or finished off-screen. They stay recoverable until resolved.
-            </span>
-          </div>
-          {unresolvedIntents.map(intent => (
-            <div key={intent.id} className="flex flex-wrap items-center gap-2 justify-between rounded-lg border border-[var(--line)] px-3 py-2">
-              <span className="text-sm text-[var(--text)]">
-                {intent.status === 'EXECUTED' ? (
-                  <>Restock of <b>{intent.quantity}</b> of {itemNameFor(intent.itemId)} <b>completed</b>{intent.executionResult?.stockAfter !== undefined ? ` — stock now ${intent.executionResult.stockAfter}` : ''} (finished while this page was away)</>
-                ) : (
-                  <>Unconfirmed restock of <b>{intent.quantity}</b> of {itemNameFor(intent.itemId)}</>
-                )}
-              </span>
-              <span className="flex items-center gap-2">
-                {intent.status === 'EXECUTED' ? (
-                  <Button size="sm" onClick={() => handleAckIntent(intent)}><Check className="w-3.5 h-3.5 mr-1" />Got it</Button>
-                ) : (
-                  <>
-                    <Button size="sm" onClick={() => handleRetryIntent(intent)}><RefreshCw className="w-3.5 h-3.5 mr-1" />Retry</Button>
-                    <Button size="sm" variant="secondary" onClick={() => handleDiscardIntent(intent)}><X className="w-3.5 h-3.5 mr-1" />Discard</Button>
-                  </>
-                )}
-              </span>
-            </div>
-          ))}
-        </Card>
-      )}
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text)] flex items-center gap-2">
-            <Package className="w-6 h-6 text-[var(--accent)]" />
-            Restaurant Inventory & Recipe Manager
-          </h1>
-          <p className="text-sm text-[var(--text-3)]">
-            Manage ingredient stock levels, cost sheets, and link ingredients directly to product menus.
-          </p>
-        </div>
-        {canManage && (
-          <div className="flex gap-2 flex-wrap">
-            {import.meta.env.DEV && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const dummyOrder = 'ORD-' + Math.floor(1000 + Math.random() * 9000);
-                deductMutation.mutate(dummyOrder);
-              }}
-              className="flex items-center gap-1.5 border-[var(--line)]:border-[var(--accent)] text-xs text-[var(--text-3)]"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Test Deduct Order
-            </Button>
-            )}
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIsCreateOpen(true)}
-              className="flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              Add Inventory Item
-            </Button>
-          </div>
-        )}
-      </div>
+    <div data-testid="stock">
+      <PageHead
+        title="Stock"
+        lede="What the kitchen cooks with, what is left, and which dishes use it."
+        actions={manage && <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)}>Add an ingredient</Button>}
+      >
+        <Tabs value={tab} onValueChange={setTab} label="Stock or recipes" options={[{ value: 'stock', label: 'Stock levels' }, { value: 'recipes', label: 'Recipes' }]} />
+      </PageHead>
 
-      {/* Low Stock Highlight Alert Panel */}
-      {lowStockItems.length > 0 && (
-        <Card className="border-[var(--stop)] bg-[rgba(239,68,68,0.03)] p-4 flex flex-col gap-3">
-          <div className="flex items-center gap-2 text-[var(--stop)] font-semibold">
-            <AlertTriangle className="w-5 h-5" />
-            <span>CRITICAL ALERT: {lowStockItems.length} Low Stock Ingredients detected</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-            {lowStockItems.map(item => {
-              const isOut = parseFloat(item.currentStock) <= 0;
-              return (
-                <div
-                  key={item.id}
-                  className="bg-[var(--f-ink-900)] border border-[var(--line)] p-3 rounded-xl flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="font-semibold text-sm truncate">{item.name}</span>
-                      <Tag color={isOut ? 'var(--stop)' : 'var(--hold)'}>
-                        {isOut ? '86 Needed' : 'Low'}
-                      </Tag>
-                    </div>
-                    <p className="text-xs text-[var(--text-3)]">
-                      Current: <strong className="text-[var(--text)]">{item.currentStock} {item.unit}</strong> (Min: {item.minimumStock})
-                    </p>
+      {unresolved.length > 0 && (
+        <Card style={{ marginBottom: 24 }} data-testid="restock-recovery">
+          <CardHead>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <AlertTriangle size={16} strokeWidth={1.75} color="var(--hold)" aria-hidden />
+              Restocks to confirm
+              <span className="i-count">{unresolved.length}</span>
+            </span>
+          </CardHead>
+          <CardBody style={{ display: 'grid', gap: 4 }}>
+            <p className="i-muted" style={NOTE}>These restocks were interrupted or finished while this page was away. They stay here until you confirm them.</p>
+            <div className="i-rows">
+              {unresolved.map((intent) => {
+                const left = asNumber(intent.executionResult?.item?.currentStock);
+                return (
+                  <div key={intent.id} className="i-row" style={{ flexWrap: 'wrap' }}>
+                    <span className="i-row__main" style={{ flex: '1 1 260px', font: '400 14px/1.45 var(--font)', color: 'var(--text-2)' }}>
+                      <span>
+                        {intent.status === 'EXECUTED'
+                          ? <>Restock of <span className="i-strong">{intent.quantity}</span> of {nameOf(intent.itemId)} <span className="i-strong">went through</span>{left != null ? `; stock is now ${left}` : ''}.</>
+                          : <>Restock of <span className="i-strong">{intent.quantity}</span> of {nameOf(intent.itemId)} was not confirmed.</>}
+                      </span>
+                    </span>
+                    <span className="i-row__end">
+                      {intent.status === 'EXECUTED' ? (
+                        <Button size="sm" icon={Check} onClick={() => acknowledge(intent.id).then(() => toast.go('Restock confirmed')).catch((err) => said(err, 'confirm this restock'))}>Got it</Button>
+                      ) : (
+                        <>
+                          <Button size="sm" icon={RefreshCw} onClick={() => { toast.go('Sending the original restock again'); retry(intent).then(() => { refresh(); toast.go(`Restock of ${intent.quantity} ${nameOf(intent.itemId)} done`); }).catch((err) => said(err, 'send this restock again')); }}>Try again</Button>
+                          <Button size="sm" variant="ghost" icon={X} onClick={() => abandon(intent.id).then(() => toast.go('Restock dropped')).catch((err) => toast.stop(err?.message || 'This restock already went through. Check the list.'))}>Drop it</Button>
+                        </>
+                      )}
+                    </span>
                   </div>
-                  {canManage && (
-                    <div className="flex items-center gap-1.5 mt-3">
-                      <button
-                        onClick={() => {
-                          setRestockItem(item);
-                          setRestockQty('');
-                        }}
-                        className="flex-1 bg-[var(--accent)]:bg-[#00c870] text-[var(--f-ink-900)] text-xs font-semibold py-1 rounded-lg transition-colors"
-                      >
-                        Restock
-                      </button>
-                      <button
-                        onClick={() => quick86Mutation.mutate(item)}
-                        className="px-2 py-1 bg-[rgba(239,68,68,0.1)]:bg-[var(--stop)] text-[var(--stop)]:text-[var(--text)] rounded-lg text-xs font-semibold transition-colors border border-[rgba(239,68,68,0.2)]"
-                        title="Mark item out of stock (86 menu)"
-                      >
-                        86 Item
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </CardBody>
         </Card>
       )}
 
-      {/* Main KPI Summary Widgets */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="flex items-center gap-4 bg-[var(--surface)] p-4 border border-[var(--line)]">
-          <div className="p-3 bg-[var(--line)] rounded-xl text-[var(--accent)]">
-            <Package className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)]">Total Ingredients</p>
-            <p className="text-xl font-bold f-mono mt-0.5">{itemsList.length}</p>
-          </div>
-        </Card>
-
-        <Card className="flex items-center gap-4 bg-[var(--surface)] p-4 border border-[var(--line)]">
-          <div className="p-3 bg-[rgba(245,158,11,0.1)] rounded-xl text-[var(--hold)]">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)]">Low Stock Items</p>
-            <p className="text-xl font-bold f-mono mt-0.5 text-[var(--hold)]">{lowStockItems.length}</p>
-          </div>
-        </Card>
-
-        <Card className="flex items-center gap-4 bg-[var(--surface)] p-4 border border-[var(--line)]">
-          <div className="p-3 bg-[rgba(239,68,68,0.1)] rounded-xl text-[var(--stop)]">
-            <TrendingDown className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)]">Out of Stock</p>
-            <p className="text-xl font-bold f-mono mt-0.5 text-[var(--stop)]">{outOfStockItems.length}</p>
-          </div>
-        </Card>
-
-        <Card className="flex items-center gap-4 bg-[var(--surface)] p-4 border border-[var(--line)]">
-          <div className="p-3 bg-[rgba(16,185,129,0.1)] rounded-xl text-[var(--go)]">
-            <DollarSign className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)]">Total Assets Value</p>
-            <p className="text-xl font-bold f-mono mt-0.5 text-[var(--go)]">GHS {totalValueGhs.toFixed(2)}</p>
-          </div>
-        </Card>
-      </div>
-
-      {/* Tabs Menu */}
-      <div className="flex items-center justify-between border-b border-[var(--line)] pb-px">
-        <div className="flex gap-4">
-          <button
-            onClick={() => setActiveTab('stock')}
-            className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === 'stock'
-                ? 'border-[var(--accent)] text-[var(--accent)]'
-                : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            Stock Levels & Ledger
-          </button>
-          <button
-            onClick={() => setActiveTab('recipes')}
-            className={`pb-3 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === 'recipes'
-                ? 'border-[var(--accent)] text-[var(--accent)]'
-                : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'
-            }`}
-          >
-            <Scale className="w-4 h-4" />
-            Recipe Cost Matrices
-          </button>
-        </div>
-      </div>
-
-      {/* Tab content: Stock Levels */}
-      {activeTab === 'stock' && (
-        <div className="space-y-4">
-          {/* Categories select list */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-            {CATEGORIES.map(cat => (
-              <button
-                key={cat}
-                onClick={() => setFilterCat(cat)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
-                  filterCat === cat
-                    ? 'bg-[var(--accent)] text-[var(--f-ink-900)] border-[var(--accent)] font-bold'
-                    : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:text-[var(--text)]'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+      {tab === 'stock' && (
+        <>
+          <div className="i-stat-row" style={{ marginBottom: 24 }}>
+            <StatCard label="Ingredients" icon={Package} value={items.length} loading={loadingStock} failed={inventory.isError} />
+            <StatCard label="Low on stock" icon={AlertTriangle} value={items.filter(isLow).length} tone={items.some(isLow) ? 'hold' : 'neutral'} hint="At or under the minimum" loading={loadingStock} failed={inventory.isError} />
+            <StatCard label="Out of stock" value={items.filter(isOut).length} tone={items.some(isOut) ? 'stop' : 'neutral'} loading={loadingStock} failed={inventory.isError} />
+            <StatCard label="Stock value" value={cedi(value)} hint="Stock times cost per unit" loading={loadingStock} failed={inventory.isError} />
           </div>
 
-          {invLoading ? (
-            <div className="space-y-3">
-              <Skel className="h-16 w-full" />
-              <Skel className="h-16 w-full" />
-              <Skel className="h-16 w-full" />
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <Empty
-              icon={Package}
-              title="No ingredients found"
-              description="No stock items matched the category filter or none have been created yet."
-            />
+          {stockFailure ? (
+            <Card><Failed testId="stock-failed" title={stockFailure.title} body={stockFailure.body} onRetry={() => inventory.refetch()} /></Card>
+          ) : loadingStock ? (
+            <div style={{ display: 'grid', gap: 10 }}><Skel h={56} /><Skel h={56} /><Skel h={56} /></div>
+          ) : items.length === 0 ? (
+            <Card>
+              <Empty icon={Package} title="No ingredients yet" body="Add what the kitchen cooks with to track what is left." action={manage ? <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)}>Add an ingredient</Button> : undefined} />
+            </Card>
           ) : (
-            <div className="space-y-6">
-              {Object.keys(groupedItems).map(category => (
-                <div key={category} className="space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-3)] border-l-2 border-[var(--accent)] pl-2">
-                    {category} ({groupedItems[category].length})
-                  </h3>
-                  <div className="grid grid-cols-1 gap-3">
-                    {groupedItems[category].map(item => {
-                      const cur = parseFloat(item.currentStock) || 0;
-                      const min = parseFloat(item.minimumStock) || 0;
-                      const isLow = cur <= min;
-                      const isOut = cur <= 0;
-
-                      return (
-                        <Card
-                          key={item.id}
-                          className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--surface)] p-4:border-[var(--accent)]/40 transition-colors"
-                        >
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h4 className="font-semibold text-base text-[var(--text)] truncate">{item.name}</h4>
-                              <Tag color={isOut ? 'var(--stop)' : isLow ? 'var(--hold)' : 'var(--go)'}>
-                                {isOut ? 'OUT' : isLow ? 'LOW' : 'IN STOCK'}
-                              </Tag>
-                              {item.supplier && (
-                                <span className="text-[10px] bg-[var(--line)] text-[var(--text-3)] px-1.5 py-0.5 rounded flex items-center gap-1">
-                                  <Truck className="w-3 h-3" />
-                                  {item.supplier}
-                                </span>
-                              )}
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 mt-2 text-xs text-[var(--text-3)]">
-                              <div>
-                                Cost per unit: <strong className="text-[var(--text)]">GHS {parseFloat(item.costPerUnit || 0).toFixed(2)} / {item.unit}</strong>
-                              </div>
-                              <div>
-                                Supplier: <span className="text-[var(--text)] font-semibold">{item.supplier || 'N/A'}</span>
-                              </div>
-                              <div>
-                                Total Value: <strong className="text-[var(--text)]">GHS {(cur * parseFloat(item.costPerUnit || 0)).toFixed(2)}</strong>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Progress bar info */}
-                          <div className="w-full md:w-48">
-                            <div className="flex justify-between text-xs font-semibold mb-1">
-                              <span>{cur} {item.unit}</span>
-                              <span className="text-[var(--text-3)]">min: {min} {item.unit}</span>
-                            </div>
-                            <StockBar current={cur} minimum={min} />
-                          </div>
-
-                          {/* Actions */}
-                          {canManage && (
-                            <div className="flex items-center gap-2 self-end md:self-auto">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                  setRestockItem(item);
-                                  setRestockQty('');
-                                }}
-                                className="flex items-center gap-1 border-[var(--line)] text-xs h-9"
-                              >
-                                <RefreshCw className="w-3.5 h-3.5" />
-                                Restock
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => setEditingItem(item)}
-                                className="flex items-center gap-1 border-[var(--line)] text-xs h-9"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                                Edit
-                              </Button>
-                            </div>
-                          )}
-                        </Card>
-                      );
-                    })}
+            <>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 24 }} role="group" aria-label="Show">
+                {chips.map((c) => (
+                  <Button key={c} size="sm" aria-pressed={filter === c} onClick={() => setFilter(c)} style={filter === c ? CHOSEN : undefined}>
+                    {c === 'All' ? 'All' : c === LOW ? 'Low or out' : categoryWords(c)}
+                  </Button>
+                ))}
+              </div>
+              {groups.length === 0 ? (
+                <Card>
+                  <Empty icon={Package} title="Nothing here" body="No ingredient matches this filter." action={<Button onClick={() => setFilter('All')}>Show all</Button>} />
+                </Card>
+              ) : groups.map(([category, rows]) => (
+                <section key={category} className="i-section" aria-label={category}>
+                  <div className="i-section__head">
+                    <h2 className="i-h2" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>{categoryWords(category)} <span className="i-count">{rows.length}</span></h2>
                   </div>
-                </div>
+                  <Card style={{ minWidth: 0 }}>
+                    <div className="i-table-wrap">
+                    <table className="i-table">
+                      <thead>
+                        <tr><th>Ingredient</th><th>In stock</th><th data-numeric>Minimum</th><th data-numeric>Cost per unit</th><th data-numeric>Value</th><th>Status</th>{manage && <th />}</tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((item) => {
+                          const dishIds = [...new Set((item.recipeIngredients || []).map((r) => r.productId))];
+                          return (
+                            <tr key={item.id} data-testid={`stock-${item.id}`}>
+                              <td style={{ paddingTop: 10, paddingBottom: 10, minWidth: 180 }}>
+                                <div style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{item.name}</div>
+                                {item.supplier && <div className="i-small">{item.supplier}</div>}
+                              </td>
+                              <td style={{ minWidth: 150 }}>
+                                <div className="i-num" style={{ marginBottom: 6, whiteSpace: 'nowrap' }}>{shown(item.currentStock)} {item.unit}</div>
+                                <Level item={item} />
+                              </td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{shown(item.minimumStock)} {item.unit}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(item.costPerUnit)}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(stockOf(item) * (asNumber(item.costPerUnit) ?? 0))}</td>
+                              <td><Tag tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'}>{isOut(item) ? 'Out' : isLow(item) ? 'Low' : 'In stock'}</Tag></td>
+                              {manage && (
+                                <td>
+                                  <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
+                                    {isOut(item) && sellOut && dishIds.length > 0 && (
+                                      <Button size="sm" title="Sell out every dish that uses this ingredient" busy={sellOutDishes.isPending} onClick={() => sellOutDishes.mutate(dishIds)}>
+                                        86 {dishIds.length === 1 ? 'the dish' : `${dishIds.length} dishes`}
+                                      </Button>
+                                    )}
+                                    <Button size="sm" icon={RefreshCw} onClick={() => { setRestocking(item); setQty(''); setQtyError(''); }}>Restock</Button>
+                                    <Button size="sm" variant="ghost" icon={Scale} aria-label={`Adjust ${item.name}`} onClick={() => { setAdjusting(item); setChange(''); setChangeError(''); }}>Adjust</Button>
+                                    <Button size="sm" variant="ghost" icon={Pencil} aria-label={`Edit ${item.name}`} onClick={() => setEditing({ id: item.id, name: item.name, unit: item.unit, currentStock: item.currentStock, minimumStock: item.minimumStock ?? '', costPerUnit: item.costPerUnit ?? '', supplier: item.supplier || '', category: item.category || 'Other', was: item })}>Edit</Button>
+                                  </div>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    </div>
+                  </Card>
+                </section>
               ))}
-            </div>
+            </>
           )}
-        </div>
+        </>
       )}
 
-      {/* Tab content: Recipe Costs */}
-      {activeTab === 'recipes' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left / Middle side: Product List */}
-          <div className="lg:col-span-2 space-y-4">
-            <h3 className="text-base font-bold text-[var(--text)]">Restaurant Products Catalog</h3>
-            {isAdminView && <OwnerOnlyRefusal label="The product catalog (needed to link recipes to products)" testId="restaurant-inventory-owner-only" />}
-            {recipesLoading ? (
-              <div className="space-y-3">
-                <Skel className="h-16 w-full" />
-                <Skel className="h-16 w-full" />
+      {tab === 'recipes' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 16, alignItems: 'start' }}>
+          <Card>
+            <CardHead style={{ alignItems: 'flex-start' }}>
+              <div style={{ display: 'grid', gap: 2 }}>
+                <span>Dishes</span>
+                <span className="i-small">A price is in dollars and a cost in cedis, so they are shown side by side, not as a margin.</span>
               </div>
-            ) : (recipesData || []).length === 0 ? (
-              <Empty
-                icon={Scale}
-                title="No recipes found"
-                description="Make sure menu products exist in the store catalog to configure recipes."
-              />
+            </CardHead>
+            {view.pending || recipes.isLoading ? (
+              <div style={{ padding: 20, display: 'grid', gap: 8 }}><Skel h={48} /><Skel h={48} /></div>
+            ) : recipeFailure ? (
+              <div style={{ padding: 20 }}><Failed inline title={recipeFailure.title} onRetry={() => recipes.refetch()} /></div>
+            ) : dishes.length === 0 ? (
+              <Empty icon={Scale} title="No dishes yet" body="Dishes come from your menu. Add products first, then link their ingredients here." />
             ) : (
-              <div className="grid grid-cols-1 gap-3">
-                {(recipesData || []).map(product => {
-                  const ingredients = product.recipeIngredients || product.ingredients || [];
-                  const sellingPrice = parseFloat(product.priceUsdc) || 0;
-                  const totalCost = parseFloat(product.totalCostGhs) || 0;
-                  const marginPct = sellingPrice > 0 ? ((sellingPrice - totalCost) / sellingPrice) * 100 : 0;
-
-                  return (
-                    <Card
-                      key={product.id}
-                      onClick={() => setSelectedProduct(product)}
-                      className={`cursor-pointer transition-all border p-4 ${
-                        selectedProduct?.id === product.id
-                          ? 'border-[var(--accent)] bg-[rgba(168,85,247,0.02)]'
-                          : 'bg-[var(--surface)] border-[var(--line)]:border-[var(--accent)]/40'
-                      }`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-semibold text-base text-[var(--text)]">{product.name}</h4>
-                            <span className="text-[10px] bg-[var(--line)] text-[var(--text-3)] px-1.5 py-0.5 rounded font-mono">
-                              ID: {product.id}
-                            </span>
-                          </div>
-                          <div className="flex gap-4 mt-2 text-xs">
-                            <span className="text-[var(--text-3)]">
-                              Sells: <strong className="text-[var(--text)]">GHS {sellingPrice.toFixed(2)}</strong>
-                            </span>
-                            <span className="text-[var(--text-3)]">
-                              Cost: <strong className="text-[var(--text)]">GHS {totalCost.toFixed(2)}</strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Cost analysis badge */}
-                        <div className="text-right flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2">
-                          <span className="text-xs text-[var(--text-3)] uppercase tracking-wider font-semibold">Margin</span>
-                          <span className={`text-sm font-bold px-2 py-0.5 rounded-full ${
-                            marginPct <= 20
-                              ? 'bg-[rgba(239,68,68,0.1)] text-[var(--stop)]'
-                              : marginPct <= 45
-                                ? 'bg-[rgba(245,158,11,0.1)] text-[var(--hold)]'
-                                : 'bg-[rgba(16,185,129,0.1)] text-[var(--go)]'
-                          }`}>
-                            {marginPct.toFixed(0)}%
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Ingredients inside product summary */}
-                      <div className="mt-4 pt-3 border-t border-[var(--line)]">
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs font-semibold text-[var(--text-3)] flex items-center gap-1">
-                            <Layers className="w-3.5 h-3.5" />
-                            Ingredients Linked ({ingredients.length})
-                          </span>
-                        </div>
-                        {ingredients.length === 0 ? (
-                          <p className="text-xs text-[var(--text-3)] italic">No recipe elements configured yet.</p>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {ingredients.map(ing => (
-                              <Tag key={ing.inventoryItemId || ing.id} color="var(--accent)">
-                                {ing.inventoryItemName || ing.name}: {ing.quantityRequired || ing.quantity}
-                              </Tag>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </Card>
-                  );
-                })}
+              <div className="i-table-wrap">
+              <table className="i-table">
+                <thead><tr><th>Dish</th><th data-numeric>Sells for</th><th data-numeric>Ingredient cost</th><th data-numeric>Ingredients</th></tr></thead>
+                <tbody>
+                  {dishes.map((d) => (
+                    <tr key={d.id} data-testid={`dish-${d.id}`} data-selected={d.id === productId} onClick={() => setProductId(d.id)} style={{ cursor: 'pointer' }}>
+                      <td style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{d.name}</td>
+                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{usd(d.priceUsdc)}</td>
+                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.ingredients?.length ? cedi(d.totalCostGhs) : '—'}</td>
+                      <td data-numeric>{d.ingredients?.length || 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
               </div>
             )}
-          </div>
+          </Card>
 
-          {/* Right side: Detailed recipe inspector & linkages editor */}
-          <div className="space-y-4">
-            <h3 className="text-base font-bold text-[var(--text)] flex items-center gap-1">
-              <Scale className="w-5 h-5 text-[var(--accent)]" />
-              Recipe Cost Sheet Details
-            </h3>
-
-            {selectedProduct ? (
-              <Card className="bg-[var(--surface)] border-[var(--accent)] p-5 space-y-4 sticky top-4">
-                <div className="flex items-start justify-between border-b border-[var(--line)] pb-3">
-                  <div>
-                    <h4 className="font-bold text-lg text-[var(--text)]">{selectedProduct.name}</h4>
-                    <span className="text-xs text-[var(--text-3)] font-mono">Product ID: {selectedProduct.id}</span>
+          <Card>
+            <CardHead><span>{dish ? dish.name : 'Recipe'}</span>{dish && <Button size="sm" variant="ghost" iconOnly icon={X} aria-label="Close" onClick={() => setProductId(null)} />}</CardHead>
+            <CardBody>
+              {!dish ? (
+                <p className="i-muted" style={NOTE}>Choose a dish to see what goes into it{manage ? ' and to change its recipe' : ''}.</p>
+              ) : (
+                <div style={{ display: 'grid', gap: 16 }}>
+                  <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{usd(dish.priceUsdc)}</div></div>
+                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Ingredient cost</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.ingredients?.length ? cedi(dish.totalCostGhs) : '—'}</div></div>
                   </div>
-                  <button
-                    onClick={() => setSelectedProduct(null)}
-                    className="p-1.5:bg-[var(--line)] rounded-lg text-[var(--text-3)] transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Subtotals & calculations */}
-                <div className="grid grid-cols-2 gap-3 bg-[var(--f-ink-900)] p-3 rounded-xl border border-[var(--line)] text-center">
-                  <div>
-                    <span className="text-xs text-[var(--text-3)]">Selling Price</span>
-                    <p className="text-base font-bold text-[var(--text)] mt-0.5">
-                      GHS {parseFloat(selectedProduct.priceUsdc || 0).toFixed(2)}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-xs text-[var(--text-3)]">Ingredient Cost</span>
-                    <p className="text-base font-bold text-[var(--accent)] mt-0.5">
-                      GHS {parseFloat(selectedProduct.totalCostGhs || 0).toFixed(2)}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Ingredients List */}
-                <div className="space-y-2">
-                  <span className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider">
-                    Linked Ingredients & Quantity
-                  </span>
-
-                  {(selectedProduct.recipeIngredients || selectedProduct.ingredients || []).length === 0 ? (
-                    <div className="text-center py-6 border border-dashed border-[var(--line)] rounded-xl">
-                      <p className="text-xs text-[var(--text-3)]">No ingredients linked yet.</p>
+                  {dish.ingredients?.length ? (
+                    <div style={{ overflowX: 'auto' }}>
+                    <table className="i-table" aria-label="Ingredients">
+                      <thead><tr><th>Ingredient</th><th data-numeric>Quantity</th><th data-numeric>Cost</th>{manage && <th />}</tr></thead>
+                      <tbody>
+                        {dish.ingredients.map((ing) => (
+                          <tr key={ing.id}>
+                            <td>{ing.inventoryItemName}</td>
+                            <td data-numeric>{shown(ing.quantityRequired)} {ing.unit}</td>
+                            <td data-numeric>{cedi(ing.costGhs)}</td>
+                            {manage && <td style={{ textAlign: 'right' }}><Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Take ${ing.inventoryItemName} out`} onClick={() => dropLink.mutate({ id: dish.id, itemId: ing.inventoryItemId })} /></td>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                     </div>
                   ) : (
-                    <div className="divide-y divide-[var(--line)] bg-[var(--f-ink-900)] rounded-xl border border-[var(--line)] overflow-hidden">
-                      {(selectedProduct.recipeIngredients || selectedProduct.ingredients || []).map(ing => {
-                        const itemCost = parseFloat(ing.costPerUnit || ing.cost) || 0;
-                        const qty = parseFloat(ing.quantityRequired || ing.quantity) || 0;
-                        const lineCost = qty * itemCost;
-
-                        return (
-                          <div key={ing.inventoryItemId || ing.id} className="p-3 flex items-center justify-between text-xs">
-                            <div>
-                              <p className="font-semibold text-[var(--text)]">{ing.inventoryItemName || ing.name}</p>
-                              <p className="text-[10px] text-[var(--text-3)]">
-                                {qty} {ing.unit} x GHS {itemCost.toFixed(2)}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <span className="font-semibold text-[var(--text)]">GHS {lineCost.toFixed(2)}</span>
-                              {canManage && (
-                                <button
-                                  onClick={() => unlinkMutation.mutate({
-                                    productId: selectedProduct.id,
-                                    itemId: ing.inventoryItemId || ing.id
-                                  })}
-                                  className="text-[var(--stop)]:bg-[rgba(239,68,68,0.1)] p-1.5 rounded-lg transition-colors"
-                                  title="Unlink ingredient"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <p className="i-muted" style={NOTE}>No ingredients are linked to this dish yet.</p>
+                  )}
+                  {manage && (
+                    <div style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 8 }}>
+                        <Select aria-label="Ingredient" value={link.inventoryItemId} onChange={(e) => setLink({ ...link, inventoryItemId: e.target.value })}>
+                          <option value="">Choose an ingredient</option>
+                          {items.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
+                        </Select>
+                        <Input aria-label="Quantity per dish" type="number" step="any" min="0" placeholder="Quantity" value={link.quantityRequired} onChange={(e) => setLink({ ...link, quantityRequired: e.target.value })} />
+                      </div>
+                      <div><Button icon={Plus} busy={addLink.isPending} onClick={() => submitLink(dish.id)}>Add to the recipe</Button></div>
                     </div>
                   )}
                 </div>
-
-                {/* Form to link new ingredient */}
-                {canManage && (
-                  <div className="border-t border-[var(--line)] pt-4 space-y-3">
-                    <span className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider">
-                      Link Ingredient
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Select
-                        value={linkForm.inventoryItemId}
-                        onChange={(e) => setLinkForm({ ...linkForm, inventoryItemId: e.target.value })}
-                        options={[
-                          { value: '', label: 'Select ingredient' },
-                          ...(inventoryData || []).map(item => ({
-                            value: item.id,
-                            label: `${item.name} (${item.unit})`
-                          }))
-                        ]}
-                      />
-                      <Input
-                        type="number"
-                        step="any"
-                        placeholder="Qty required"
-                        value={linkForm.quantityRequired}
-                        onChange={(e) => setLinkForm({ ...linkForm, quantityRequired: e.target.value })}
-                      />
-                    </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleLinkSubmit(selectedProduct.id)}
-                      className="w-full h-10 mt-1"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add to Recipe
-                    </Button>
-                  </div>
-                )}
-              </Card>
-            ) : (
-              <Card className="p-8 text-center border-dashed border-[var(--line)]">
-                <p className="text-sm text-[var(--text-3)]">
-                  Select a product from the catalog on the left to edit and inspect its recipe cost sheet, link ingredients and verify profit margins.
-                </p>
-              </Card>
-            )}
-          </div>
+              )}
+            </CardBody>
+          </Card>
         </div>
       )}
 
-      {/* --- MODALS SECTION --- */}
-
-      {/* Create Inventory Item Modal */}
-      <Dialog open={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="Add Inventory Item">
-        <form onSubmit={handleCreateSubmit} className="space-y-4">
-          <Input
-            label="Ingredient Name *"
-            required
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="e.g. Tomatoes, Chicken breast, Vegetable oil"
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Select
-              label="Category *"
-              value={form.category}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
-              options={CATEGORIES.filter(c => c !== 'All').map(c => ({ value: c, label: c }))}
-            />
-            <Select
-              label="Stock Unit *"
-              value={form.unit}
-              onChange={(e) => setForm({ ...form, unit: e.target.value })}
-              options={[
-                { value: 'kg', label: 'Kilograms (kg)' },
-                { value: 'liters', label: 'Liters' },
-                { value: 'pieces', label: 'Pieces' },
-                { value: 'grams', label: 'Grams (g)' },
-              ]}
-            />
+      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Add an ingredient">
+        <form onSubmit={submitCreate} style={{ display: 'grid', gap: 14 }}>
+          <Input label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Tomatoes, chicken thighs" />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Select label="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} options={categoryOptions(CATEGORIES)} />
+            <Select label="Unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} options={UNITS} />
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Input
-              type="number"
-              step="any"
-              label="Current Stock *"
-              required
-              value={form.currentStock}
-              onChange={(e) => setForm({ ...form, currentStock: e.target.value })}
-              placeholder="e.g. 50"
-            />
-            <Input
-              type="number"
-              step="any"
-              label="Min Stock *"
-              value={form.minimumStock}
-              onChange={(e) => setForm({ ...form, minimumStock: e.target.value })}
-              placeholder="e.g. 10"
-            />
-            <Input
-              type="number"
-              step="any"
-              label="Cost/Unit (GHS) *"
-              required
-              value={form.costPerUnit}
-              onChange={(e) => setForm({ ...form, costPerUnit: e.target.value })}
-              placeholder="e.g. 120"
-            />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+            <Input label="In stock" type="number" step="any" min="0" value={form.currentStock} onChange={(e) => setForm({ ...form, currentStock: e.target.value })} />
+            <Input label="Minimum" type="number" step="any" min="0" value={form.minimumStock} onChange={(e) => setForm({ ...form, minimumStock: e.target.value })} />
+            <Input label="Cost per unit (GH₵)" type="number" step="any" min="0" value={form.costPerUnit} onChange={(e) => setForm({ ...form, costPerUnit: e.target.value })} />
           </div>
-          <Input
-            label="Supplier"
-            value={form.supplier}
-            onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-            placeholder="e.g. Accra Central Wholesale Foods"
-          />
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
-            <Button variant="secondary" type="button" onClick={() => setIsCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit">
-              Create Item
-            </Button>
+          <Input label="Supplier" value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={create.isPending}>Add ingredient</Button>
           </div>
         </form>
       </Dialog>
 
-      {/* Edit Inventory Item Modal */}
-      <Dialog open={!!editingItem} onClose={() => setEditingItem(null)} title="Edit Inventory Item">
-        {editingItem && (
-          <form onSubmit={handleEditSubmit} className="space-y-4">
-            <Input
-              label="Ingredient Name *"
-              required
-              value={editingItem.name}
-              onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <Select
-                label="Category *"
-                value={editingItem.category || 'Proteins'}
-                onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value })}
-                options={CATEGORIES.filter(c => c !== 'All').map(c => ({ value: c, label: c }))}
-              />
-              <Select
-                label="Stock Unit *"
-                value={editingItem.unit}
-                onChange={(e) => setEditingItem({ ...editingItem, unit: e.target.value })}
-                options={[
-                  { value: 'kg', label: 'Kilograms (kg)' },
-                  { value: 'liters', label: 'Liters' },
-                  { value: 'pieces', label: 'Pieces' },
-                  { value: 'grams', label: 'Grams (g)' },
-                ]}
-              />
+      <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} title={editing ? `Edit ${editing.name}` : ''}>
+        {editing && (
+          <form onSubmit={submitEdit} style={{ display: 'grid', gap: 14 }}>
+            <p className="i-small" style={NOTE}>The name and the unit ({editing.unit}) are fixed once an ingredient is added.</p>
+            <Select label="Category" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+              options={categoryOptions([...new Set([...CATEGORIES, editing.category])])} />
+            <p data-testid="edit-stock-note" className="i-small" style={NOTE}>
+              In stock: {shown(editing.currentStock)} {editing.unit}. To change it, use Restock for a purchase or Adjust for waste or a count.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <Input label="Minimum" type="number" step="any" min="0" value={editing.minimumStock} onChange={(e) => setEditing({ ...editing, minimumStock: e.target.value })} />
+              <Input label="Cost per unit (GH₵)" type="number" step="any" min="0" value={editing.costPerUnit} onChange={(e) => setEditing({ ...editing, costPerUnit: e.target.value })} />
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <Input
-                type="number"
-                step="any"
-                label="Current Stock *"
-                required
-                value={editingItem.currentStock}
-                onChange={(e) => setEditingItem({ ...editingItem, currentStock: e.target.value })}
-              />
-              <Input
-                type="number"
-                step="any"
-                label="Min Stock *"
-                value={editingItem.minimumStock}
-                onChange={(e) => setEditingItem({ ...editingItem, minimumStock: e.target.value })}
-              />
-              <Input
-                type="number"
-                step="any"
-                label="Cost/Unit (GHS) *"
-                required
-                value={editingItem.costPerUnit}
-                onChange={(e) => setEditingItem({ ...editingItem, costPerUnit: e.target.value })}
-              />
-            </div>
-            <Input
-              label="Supplier"
-              value={editingItem.supplier || ''}
-              onChange={(e) => setEditingItem({ ...editingItem, supplier: e.target.value })}
-            />
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
-              <Button variant="secondary" type="button" onClick={() => setEditingItem(null)}>
-                Cancel
-              </Button>
-              <Button variant="primary" type="submit">
-                Save Changes
-              </Button>
+            <Input label="Supplier" value={editing.supplier} onChange={(e) => setEditing({ ...editing, supplier: e.target.value })} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={update.isPending}>Save changes</Button>
             </div>
           </form>
         )}
       </Dialog>
 
-      {/* Restock Modal */}
-      <Dialog open={!!restockItem} onClose={() => { closeRestockDialog(); }} title="Quick Restock">
-        {restockItem && (
-          <form onSubmit={handleRestockSubmit} className="space-y-4">
-            <div className="p-3 bg-[var(--f-ink-900)] rounded-xl border border-[var(--line)]">
-              <p className="text-xs text-[var(--text-3)] font-semibold uppercase tracking-wider">Item Details</p>
-              <p className="text-base font-bold text-[var(--text)] mt-1">{restockItem.name}</p>
-              <div className="grid grid-cols-2 gap-4 mt-2 text-xs">
-                <div>
-                  Current Stock: <strong className="text-[var(--text)]">{restockItem.currentStock} {restockItem.unit}</strong>
-                </div>
-                <div>
-                  Unit Cost: <strong className="text-[var(--text)]">GHS {parseFloat(restockItem.costPerUnit || 0).toFixed(2)}</strong>
-                </div>
+      <Dialog open={Boolean(adjusting)} onClose={() => setAdjusting(null)} title={adjusting ? `Adjust ${adjusting.name}` : ''}>
+        {adjusting && (
+          <form onSubmit={submitAdjust} style={{ display: 'grid', gap: 14 }}>
+            <p className="i-small" style={NOTE}>
+              In stock: {shown(adjusting.currentStock)} {adjusting.unit}. The change is applied to the stock as it is when it reaches the server, so a sale or restock in the meantime is kept.
+            </p>
+            <Input label={`Change by (${adjusting.unit})`} hint="-2.5 takes 2.5 off (waste, a miscount); 3 adds 3. Stock never goes below 0." inputMode="decimal"
+              value={change} onChange={(e) => { setChange(e.target.value); setChangeError(''); }} />
+            {changeError && <div role="alert" className="i-small" style={PROBLEM}>{changeError}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setAdjusting(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={adjust.isPending}>Adjust stock</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+
+      <Dialog open={Boolean(restocking)} onClose={closeRestock} title="Restock">
+        {restocking && (
+          <form onSubmit={submitRestock} style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'grid', gap: 2 }}>
+              <div className="i-h3">{restocking.name}</div>
+              <div className="i-small">
+                {shown(restocking.currentStock)} {restocking.unit} in stock · {cedi(restocking.costPerUnit)} per {restocking.unit}
               </div>
             </div>
-            <Input
-              type="number"
-              step="any"
-              label={`Restock Quantity (${restockItem.unit}) *`}
-              required
-              autoFocus
-              value={restockQty}
-              onChange={(e) => setRestockQty(e.target.value)}
-              placeholder="e.g. 25"
-            />
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--line)]">
-              <Button variant="secondary" type="button" onClick={() => { closeRestockDialog(); }}>
-                Cancel
-              </Button>
-              <Button variant="primary" type="submit" disabled={restockSubmitting || restockMutation.isPending}>
-                {restockSubmitting || restockMutation.isPending ? 'Restocking…' : 'Complete Restock'}
-              </Button>
+            <Input label={`Quantity bought (${restocking.unit})`} inputMode="decimal" autoFocus placeholder="e.g. 25" value={qty}
+              onChange={(e) => { setQty(e.target.value); setQtyError(''); }} hint={qtyError ? undefined : 'A plain number: 12.5, not 1e3.'} />
+            {qtyError && <div role="alert" className="i-small" style={PROBLEM}>{qtyError}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={closeRestock}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={submitting || restock.isPending}>Restock</Button>
             </div>
           </form>
         )}

@@ -1,886 +1,553 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { hotelOpsApi } from '@/lib/marketplaceApi';
-import { reservations as resApi } from '@/lib/marketplaceApi';
-import { usePermission } from '@/hooks/usePermission';
+/**
+ * Front desk: who arrives, who is in the house, who leaves, and the room rack.
+ *
+ * Built on what the server does today:
+ *   - the day's lists come from GET .../hotel/front-desk?date= (an `overview`);
+ *     the rack from GET .../hotel/room-rack?date= (a `rack`), one date at a time;
+ *   - a stay is checked in and out by PATCH /api/reservations/:id/checkin and
+ *     /checkout, for the owner and staff only (an admin looking in is refused).
+ *     A stay paid in the Azaman app is checked in by the guest's QR or an ID
+ *     check on the Check-in page, never by hand;
+ *   - checking out closes the stay. It does not mark the room dirty or make a
+ *     cleaning task; that is said on the dialog, not promised;
+ *   - a walk-in is booked for a guest with an Azaman account, whose id the
+ *     check-in search gives from their AZM-ID.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, RefreshCw, Search } from 'lucide-react';
+
+import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
+import { useAuth } from '@/lib/AuthContext';
+import { usePaneActive } from '@/lib/paneActive';
+import { toast } from '@/lib/toast';
 import {
-  Card,
-  Button,
-  Tag,
-  Skel,
-  Empty,
-  Dialog,
-  Input,
-  Select,
-  StatCard,
-  Avatar,
-  Tabs,
-  Tooltip
+  Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import {
-  LogIn,
-  LogOut,
-  BedDouble,
-  Calendar,
-  Plus,
-  RefreshCw,
-  Move,
-  Info
-} from 'lucide-react';
-import { toast } from '@/lib/toast';
-import { useAuth } from '@/lib/AuthContext';
+  RACK_KINDS, RESERVATION_WORK, addDays, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
+  rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, usdc, useRights, weekdayLabel, whenLabel,
+} from '@/lib/hotelModel';
+
+// A guest in one of the day's lists: who, where, when, then what can be done.
+const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 20px' };
+const TAGS = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' };
+const ACTIONS = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
+
+// The rack's cells take the colour of their state, flat, and always say it in words.
+const TONE_COLOUR = {
+  go: ['var(--go-bg)', 'var(--go)', 'var(--go-edge)'],
+  cool: ['var(--cool-bg)', 'var(--cool)', 'var(--cool-edge)'],
+  hold: ['var(--hold-bg)', 'var(--hold)', 'var(--hold-edge)'],
+  stop: ['var(--stop-bg)', 'var(--stop)', 'var(--stop-edge)'],
+  neutral: ['var(--surface-sunk)', 'var(--text-2)', 'var(--line)'],
+};
+const cellColour = (kind) => TONE_COLOUR[RACK_KINDS[kind]?.tone] || TONE_COLOUR.neutral;
+
+/** A code or an ID (AZM-ID, reference): the one place for the monospace face. */
+const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
 
 export default function HotelFrontDesk() {
-    const { hasPermission } = usePermission();
+  const queryClient = useQueryClient();
+  const { isAdminView } = useAuth() || {};
+  const { allowed, resolving } = useRights();
+  const inUse = usePaneActive();
 
-  // Active Tab: 0 = Today's Operations, 1 = Room Rack
-  const [activeTab, setActiveTab] = useState(0);
+  const [tab, setTab] = useState('today');
+  const [date, setDate] = useState(todayUtc);
+  const [walkInFor, setWalkInFor] = useState(null);     // null closed; '' or a room id when open
+  const [moving, setMoving] = useState(null);           // the stay being moved
+  const [leaving, setLeaving] = useState(null);         // the stay being checked out
 
-  // States
-  const [frontDeskData, setFrontDeskData] = useState(null);
-  const [roomRackData, setRoomRackData] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const can = {
+    read: allowed(['hotel.front_desk.manage', 'hotel.guests.view']),
+    rooms: allowed('hotel.rooms.view'),
+    // PATCH .../checkin and .../checkout: reservations.manage or hotel.front_desk.manage, owner and staff only
+    act: allowed(RESERVATION_WORK) && !isAdminView,
+    move: allowed('hotel.front_desk.manage'),
+    // a walk-in needs the front-desk right, and the guest's account id, which the check-in search gives to the owner and reservations.manage
+    walkIn: allowed('hotel.front_desk.manage') && allowed('reservations.manage') && !isAdminView,
+  };
 
-  // Selected date for query (defaults to today)
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const [selectedDate, setSelectedDate] = useState(todayStr);
-
-  // Modal control states
-  const [walkInOpen, setWalkInOpen] = useState(false);
-  const [moveRoomOpen, setMoveRoomOpen] = useState(false);
-  const [checkoutConfirmOpen, setCheckoutConfirmOpen] = useState(false);
-
-  // Form states for modals
-  const [walkInForm, setWalkInForm] = useState({
-    customerAzamanId: '',
-    phone: '',
-    roomId: '',
-    nights: 1,
-    depositUsdc: 0,
-    notes: ''
+  // ── What the server holds ────────────────────────────────────────────────
+  const overviewQuery = useQuery({
+    queryKey: ['hotelFrontDesk', date],
+    queryFn: async () => readOverview(await hotelOpsApi.getFrontDesk({ date })),
+    enabled: can.read && !resolving,
+    refetchInterval: inUse ? 60_000 : false,
   });
+  const overview = overviewQuery.data;
 
-  const [moveRoomForm, setMoveRoomForm] = useState({
-    reservationId: '',
-    guestName: '',
-    currentRoomNumber: '',
-    newRoomId: '',
-    reason: ''
+  // The rack answers for one date. The first date is always asked for (the
+  // dialogs pick their rooms from it); the other six when the rack is open.
+  const rackDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(date, i)), [date]);
+  const racks = useQueries({
+    queries: rackDates.map((d, i) => ({
+      queryKey: ['hotelRack', d],
+      queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
+      enabled: can.rooms && !resolving && (i === 0 || tab === 'rack'),
+      staleTime: 20_000,
+      refetchInterval: inUse && i === 0 ? 60_000 : false,
+    })),
   });
+  const firstRack = racks[0];
+  const rooms = firstRack.data || [];
+  const freeRooms = rooms.filter(isFreeToday);
 
-  const [checkoutConfirmData, setCheckoutConfirmData] = useState({
-    reservationId: '',
-    guestName: '',
-    roomNumber: '',
-    balanceDue: 0
-  });
+  // The rack knows a stay by its reference; the day's lists know who it is.
+  const guestNames = useMemo(() => {
+    const names = {};
+    if (overview) [...overview.arrivalList, ...overview.inHouseList, ...overview.departureList].forEach((s) => { if (guestOf(s)) names[s.id] = guestOf(s); });
+    return names;
+  }, [overview]);
 
-  // Action pending state
-  const [actionPending, setActionPending] = useState(false);
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['hotelFrontDesk'] });
+    queryClient.invalidateQueries({ queryKey: ['hotelRack'] });
+    queryClient.invalidateQueries({ queryKey: ['hotelRooms'] });
+  };
 
-  // Load all required page data
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [fdRes, rrRes] = await Promise.all([
-        hotelOpsApi.getFrontDesk({ date: selectedDate }),
-        hotelOpsApi.getRoomRack({ date: selectedDate })
-      ]);
-
-      setFrontDeskData(fdRes?.data || fdRes || {});
-      setRoomRackData(rrRes?.data || rrRes || []);
-    } catch (err) {
-      console.error(err);
-      toast.stop('Failed to load front desk data. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedDate, toast]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const { isAdminView } = useAuth();
-
-  // Check In / Check Out hit the legacy reservation endpoints, which resolve
-  // from the owner's identity — refused for a scoped admin (403). The catch
-  // already surfaces the server refusal as a toast; never claim success.
+  // ── Changes ──────────────────────────────────────────────────────────────
+  // Check-in and check-out are the owner's and staff's: the server refuses an
+  // admin looking in, so the guard answers before the request is made.
   const legacyMutationRefused = () => {
-    if (isAdminView) {
-      toast.stop('Legacy reservation mutations are owner-only; the server refused this action in admin view.');
-      return true;
-    }
-    return false;
+    if (!isAdminView) return false;
+    toast.stop('Legacy reservation mutations are owner-only; the server refused this action in admin view.');
+    return true;
   };
 
-  // Check In Handler
-  const handleCheckIn = async (reservationId) => {
-    try {
-      setActionPending(true);
-      if (legacyMutationRefused()) return;
-      await resApi.checkIn(reservationId);
-      toast.go('Guest checked in successfully!');
-      loadData();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to complete check-in');
-    } finally {
-      setActionPending(false);
-    }
-  };
+  const checkInMutation = useMutation({
+    mutationFn: (stay) => reservationsApi.checkIn(stay.id),
+    onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked in`); refresh(); },
+    onError: (error) => toast.stop(error.message || 'The check-in was refused.'),
+  });
+  const checkOutMutation = useMutation({
+    mutationFn: (stay) => reservationsApi.checkOut(stay.id),
+    onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked out`); setLeaving(null); refresh(); },
+    onError: (error) => toast.stop(error.message || 'The check-out was refused.'),
+  });
+  const checkIn = (stay) => { if (!legacyMutationRefused()) checkInMutation.mutate(stay); };
+  const checkOut = (stay) => { if (!legacyMutationRefused()) checkOutMutation.mutate(stay); };
 
-  // Open Check Out Dialog
-  const openCheckoutConfirm = (reservation) => {
-    setCheckoutConfirmData({
-      reservationId: reservation.id,
-      guestName: reservation.customer?.username || reservation.customerName || 'Guest',
-      roomNumber: reservation.room?.roomNumber || 'Unassigned',
-      balanceDue: reservation.amountUsdc || 0
-    });
-    setCheckoutConfirmOpen(true);
-  };
-
-  // Confirm Check Out Handler
-  const handleCheckOut = async () => {
-    try {
-      setActionPending(true);
-      if (legacyMutationRefused()) return;
-      await resApi.checkOut(checkoutConfirmData.reservationId);
-      toast.go('Guest checked out successfully! Room status set to DIRTY.');
-      setCheckoutConfirmOpen(false);
-      loadData();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to complete check-out');
-    } finally {
-      setActionPending(false);
-    }
-  };
-
-  // Walk-In Booking Submission
-  const handleWalkInSubmit = async (e) => {
-    e.preventDefault();
-    if (!walkInForm.customerAzamanId || !walkInForm.roomId) {
-      toast.stop('Please fill in all required fields');
-      return;
-    }
-
-    try {
-      setActionPending(true);
-      const res = await fetch('/api/business-os/hotel/front-desk/walk-in', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerAzamanId: walkInForm.customerAzamanId,
-          phone: walkInForm.phone,
-          roomId: walkInForm.roomId,
-          nights: Number(walkInForm.nights),
-          depositUsdc: Number(walkInForm.depositUsdc),
-          notes: walkInForm.notes
-        })
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Walk-in booking failed');
-      }
-
-      toast.go('Walk-in booking created successfully!');
-      setWalkInOpen(false);
-      // Reset form
-      setWalkInForm({
-        customerAzamanId: '',
-        phone: '',
-        roomId: '',
-        nights: 1,
-        depositUsdc: 0,
-        notes: ''
-      });
-      loadData();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to register walk-in guest');
-    } finally {
-      setActionPending(false);
-    }
-  };
-
-  // Open Move Room modal
-  const openMoveRoomModal = (reservation) => {
-    setMoveRoomForm({
-      reservationId: reservation.id,
-      guestName: reservation.customer?.username || reservation.customerName || 'Guest',
-      currentRoomNumber: reservation.room?.roomNumber || 'Unassigned',
-      newRoomId: '',
-      reason: ''
-    });
-    setMoveRoomOpen(true);
-  };
-
-  // Move Room Submission
-  const handleMoveRoomSubmit = async (e) => {
-    e.preventDefault();
-    if (!moveRoomForm.newRoomId || !moveRoomForm.reason) {
-      toast.stop('Please select a new room and state a reason');
-      return;
-    }
-
-    try {
-      setActionPending(true);
-      const res = await fetch(`/api/business-os/hotel/front-desk/${moveRoomForm.reservationId}/move-room`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          newRoomId: moveRoomForm.newRoomId,
-          reason: moveRoomForm.reason
-        })
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Failed to move room');
-      }
-
-      toast.go('Room moved successfully!');
-      setMoveRoomOpen(false);
-      loadData();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to move guest room');
-    } finally {
-      setActionPending(false);
-    }
-  };
-
-  // Create list of 7 days starting from selected date for Room Rack column rendering
-  const rackDates = useMemo(() => {
-    const baseDate = new Date(selectedDate);
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(baseDate);
-      d.setDate(baseDate.getDate() + i);
-      return {
-        dateStr: d.toISOString().split('T')[0],
-        label: d.toLocaleDateString('en', { weekday: 'short', day: 'numeric' })
-      };
-    });
-  }, [selectedDate]);
-
-  // Group room rack by floor
-  const roomsByFloor = useMemo(() => {
-    if (!Array.isArray(roomRackData)) return {};
-    return roomRackData.reduce((acc, room) => {
-      const floor = room.floor || 'Floor 1';
-      if (!acc[floor]) acc[floor] = [];
-      acc[floor].push(room);
-      return acc;
-    }, {});
-  }, [roomRackData]);
-
-  // List of unique available rooms for walk-in/move dropdown selectors
-  const availableRoomsList = useMemo(() => {
-    if (!Array.isArray(roomRackData)) return [];
-    return roomRackData.filter(room => !room.isOccupied && room.status !== 'DIRTY' && room.status !== 'MAINTENANCE');
-  }, [roomRackData]);
-
-  // Main UI components
-  if (loading && !frontDeskData) {
+  if (resolving) {
     return (
-      <div className="space-y-6">
-        <div className="flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-bold text-[var(--text)]">Hotel Front Desk</h1>
-            <p className="text-sm text-[var(--text-3)] mt-0.5">Manage daily operations, bookings, and room allocations.</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Skel className="h-24" />
-          <Skel className="h-24" />
-          <Skel className="h-24" />
-          <Skel className="h-24" />
-        </div>
-        <Skel className="h-96" />
+      <div>
+        <PageHead title="Front desk" lede="Arrivals, guests in the house, departures and the room rack." />
+        <div className="i-stack"><Skel className="h-24" /><Skel className="h-72" /></div>
       </div>
     );
   }
 
-  const arrivals = frontDeskData?.arrivalList || [];
-  const departures = frontDeskData?.departureList || [];
-  const inHouse = frontDeskData?.inHouseList || [];
-  const availableRoomsCount = frontDeskData?.availableRooms ?? 0;
+  const overviewFailure = overviewQuery.isError ? loadFailure(overviewQuery.error, { what: "today's front desk", right: 'the front desk right (Front desk operations or View guests)' }) : null;
+  const rackFailure = racks.some((q) => q.isError)
+    ? loadFailure(racks.find((q) => q.isError).error, { what: 'the room rack', right: 'the rooms right (View rooms)' }) : null;
+  const rackLoading = racks.some((q, i) => (i === 0 || tab === 'rack') && q.isLoading);
+  const isToday = date === todayUtc();
 
-  // Render Tabs list
-  const tabConfig = [
-    {
-      label: 'Today\'s Operations',
-      icon: BedDouble,
-      count: arrivals.length + inHouse.length + departures.length,
-      content: (
-        <div className="space-y-8 mt-6">
-          {/* Quick Actions / Date Controls */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[var(--surface)] p-4 rounded-xl border border-[var(--line)]">
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Viewing Date:</label>
-              <Input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-40 py-1"
-              />
-              <Button variant="ghost" size="sm" onClick={loadData} title="Reload operations data">
-                <RefreshCw size={16} />
-              </Button>
-            </div>
-
-            <div className="flex gap-2">
-              <Button onClick={() => setWalkInOpen(true)} className="flex items-center gap-1.5">
-                <Plus size={16} /> Walk-in Booking
-              </Button>
-            </div>
-          </div>
-
-          {/* Grid of lists */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Arrivals Card */}
-            <Card className="flex flex-col h-full border border-[var(--line)]">
-              <div className="p-4 border-b border-[var(--line)] flex items-center justify-between bg-[rgba(108,79,209,0.02)]">
-                <div className="flex items-center gap-2">
-                  <LogIn className="text-[var(--accent)]" size={18} />
-                  <h3 className="font-semibold text-[var(--text)]">Arrivals Today</h3>
-                </div>
-                <Tag tone="neutral">{arrivals.length}</Tag>
-              </div>
-              <div className="p-4 flex-1 overflow-y-auto max-h-[500px] space-y-3">
-                {arrivals.length === 0 ? (
-                  <Empty icon={Calendar} title="No arrivals remaining" description="All expected guests for today have been checked in or cancelled." />
-                ) : (
-                  arrivals.map(guest => (
-                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)]:border-[var(--accent)] transition-all">
-                      <div className="flex justify-between items-start mb-2">
-                        <div>
-                          <p className="font-semibold text-sm text-[var(--text)]">{guest.customer?.username || guest.customerName || 'Guest'}</p>
-                          <p className="text-xs text-[var(--text-3)]">Room Type: {guest.roomType?.name || 'Standard'}</p>
-                        </div>
-                        <Tag color={guest.amountUsdc ? 'var(--go)' : 'var(--hold)'}>
-                          {guest.amountUsdc ? `${guest.amountUsdc} USDC` : 'No Deposit'}
-                        </Tag>
-                      </div>
-                      <div className="flex items-center justify-between mt-3 pt-2 border-t border-[var(--line)]">
-                        <span className="text-xs text-[var(--text-3)]">
-                          Check-in: {guest.startDatetime ? new Date(guest.startDatetime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : 'Flexible'}
-                        </span>
-                        <Button
-                          size="sm"
-                          disabled={actionPending}
-                          onClick={() => handleCheckIn(guest.id)}
-                          className="px-3 py-1 bg-[var(--accent)] text-[var(--text)]:bg-[var(--accent)] opacity-90:opacity-100 flex items-center gap-1 text-xs"
-                        >
-                          <LogIn size={12} /> Check In
-                        </Button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Card>
-
-            {/* In-House Card */}
-            <Card className="flex flex-col h-full border border-[var(--line)]">
-              <div className="p-4 border-b border-[var(--line)] flex items-center justify-between bg-[rgba(61,116,219,0.02)]">
-                <div className="flex items-center gap-2">
-                  <BedDouble className="text-[var(--info)]" size={18} />
-                  <h3 className="font-semibold text-[var(--text)]">In-House Guests</h3>
-                </div>
-                <Tag tone="neutral">{inHouse.length}</Tag>
-              </div>
-              <div className="p-4 flex-1 overflow-y-auto max-h-[500px] space-y-3">
-                {inHouse.length === 0 ? (
-                  <Empty icon={BedDouble} title="No active guests" description="There are currently no guests registered in-house." />
-                ) : (
-                  inHouse.map(guest => (
-                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)]:border-[var(--info)] transition-all">
-                      <div className="flex justify-between items-start mb-2">
-                        <div>
-                          <p className="font-semibold text-sm text-[var(--text)]">{guest.customer?.username || guest.customerName || 'Guest'}</p>
-                          <p className="text-xs text-[var(--text-3)]">Room {guest.room?.roomNumber || 'Unassigned'} ({guest.room?.roomType || 'Standard'})</p>
-                        </div>
-                        <Tag tone="neutral">In House</Tag>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 my-2 text-xs text-[var(--text-3)] bg-[var(--surface)] p-2 rounded">
-                        <div>Nights Remaining: <strong className="text-[var(--text)]">{guest.nightsRemaining ?? 1}</strong></div>
-                        <div>Total spend: <strong className="text-[var(--text)]">{guest.amountUsdc || 0} USDC</strong></div>
-                      </div>
-                      <div className="flex justify-end gap-2 mt-3 pt-2 border-t border-[var(--line)]">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => openMoveRoomModal(guest)}
-                          className="px-2 py-1 text-xs text-[var(--text-3)]:text-[var(--text)] border border-[var(--line)] flex items-center gap-1"
-                        >
-                          <Move size={12} /> Move Room
-                        </Button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Card>
-
-            {/* Departures Card */}
-            <Card className="flex flex-col h-full border border-[var(--line)]">
-              <div className="p-4 border-b border-[var(--line)] flex items-center justify-between bg-[rgba(222,168,50,0.02)]">
-                <div className="flex items-center gap-2">
-                  <LogOut className="text-[var(--hold)]" size={18} />
-                  <h3 className="font-semibold text-[var(--text)]">Departures Today</h3>
-                </div>
-                <Tag tone="neutral">{departures.length}</Tag>
-              </div>
-              <div className="p-4 flex-1 overflow-y-auto max-h-[500px] space-y-3">
-                {departures.length === 0 ? (
-                  <Empty icon={Calendar} title="No departures today" description="No departures are scheduled or outstanding for today." />
-                ) : (
-                  departures.map(guest => (
-                    <div key={guest.id} className="p-3 bg-[var(--f-bg)] rounded-lg border border-[var(--line)]:border-[var(--hold)] transition-all">
-                      <div className="flex justify-between items-start mb-2">
-                        <div>
-                          <p className="font-semibold text-sm text-[var(--text)]">{guest.customer?.username || guest.customerName || 'Guest'}</p>
-                          <p className="text-xs text-[var(--text-3)]">Room {guest.room?.roomNumber || 'Unassigned'}</p>
-                        </div>
-                        <Tag color={guest.amountUsdc ? 'var(--stop)' : 'var(--go)'}>
-                          {guest.amountUsdc ? `${guest.amountUsdc} USDC Due` : 'No Balance'}
-                        </Tag>
-                      </div>
-                      <div className="flex items-center justify-between mt-3 pt-2 border-t border-[var(--line)]">
-                        <span className="text-xs text-[var(--text-3)]">
-                          Checkout: {guest.endDatetime ? new Date(guest.endDatetime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : 'Flexible'}
-                        </span>
-                        <Button
-                          size="sm"
-                          disabled={actionPending}
-                          onClick={() => openCheckoutConfirm(guest)}
-                          className="px-3 py-1 bg-[var(--hold)] text-[var(--text)]:bg-[var(--hold)] opacity-90:opacity-100 flex items-center gap-1 text-xs"
-                        >
-                          <LogOut size={12} /> Check Out
-                        </Button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Card>
-          </div>
-        </div>
-      )
-    },
-    {
-      label: 'Room Rack Grid',
-      icon: Calendar,
-      count: 0,
-      content: (
-        <div className="space-y-6 mt-6">
-          {/* Room Rack Legend */}
-          <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-[var(--surface)] border border-[var(--line)] rounded-xl">
-            <div className="flex flex-wrap gap-4 items-center">
-              <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mr-2">Status Legend:</span>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="w-3.5 h-3.5 rounded bg-[var(--go)] inline-block" />
-                <span>Available</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="w-3.5 h-3.5 rounded bg-[var(--info)] inline-block" />
-                <span>Occupied</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="w-3.5 h-3.5 rounded bg-[var(--accent)] inline-block" />
-                <span>Reserved</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="w-3.5 h-3.5 rounded bg-[var(--hold)] inline-block" />
-                <span>Dirty / Cleaning</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="w-3.5 h-3.5 rounded bg-[var(--stop)] inline-block" />
-                <span>Maintenance</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Start Date:</label>
-              <Input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-40 py-1"
-              />
-            </div>
-          </div>
-
-          {/* Grid Rack View */}
-          <Card className="overflow-x-auto border border-[var(--line)] p-4">
-            <table className="w-full border-collapse min-w-[800px]">
-              <thead>
-                <tr>
-                  <th className="p-3 text-left text-xs font-semibold text-[var(--text-3)] border-b border-[var(--line)] uppercase tracking-wider min-w-[200px]">
-                    Room Information
-                  </th>
-                  {rackDates.map((rd, i) => (
-                    <th key={rd.dateStr} className={`p-3 text-center text-xs font-semibold border-b border-[var(--line)] uppercase tracking-wider ${i === 0 ? 'text-[var(--accent)] font-bold bg-[rgba(108,79,209,0.02)]' : 'text-[var(--text-3)]'}`}>
-                      {rd.label} {i === 0 && '(Today)'}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {Object.keys(roomsByFloor).length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="p-8 text-center text-sm text-[var(--text-3)]">
-                      No hotel rooms configured or found.
-                    </td>
-                  </tr>
-                ) : (
-                  Object.entries(roomsByFloor).map(([floor, rooms]) => (
-                    <tr key={floor}>
-                      <td colSpan={8} className="p-0">
-                        <table className="w-full table-fixed">
-                          <thead>
-                            <tr className="bg-[var(--f-bg)]">
-                              <td colSpan={8} className="p-2 text-xs font-bold text-[var(--text)] border-b border-t border-[var(--line)]">
-                                {floor}
-                              </td>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rooms.map(room => {
-                              return (
-                                <tr key={room.id} className="hover:bg-[rgba(214,210,203,0.1)]">
-                                  {/* Room description column */}
-                                  <td className="p-3 text-sm border-b border-[var(--line)] w-[200px]">
-                                    <div className="font-semibold text-[var(--text)]">
-                                      Room {room.roomNumber}
-                                    </div>
-                                    <div className="text-xs text-[var(--text-3)] capitalize">
-                                      {room.roomType || 'Standard'}
-                                    </div>
-                                  </td>
-
-                                  {/* Days schedule grids */}
-                                  {rackDates.map((rd, idx) => {
-                                    // Status and meta matching logic
-                                    let status = 'AVAILABLE';
-                                    let guestName = '';
-                                    let checkOutDate = '';
-
-                                    if (idx === 0) {
-                                      // Utilize direct room status mapping if on current day
-                                      status = room.status || 'AVAILABLE';
-                                      if (room.isOccupied) {
-                                        status = 'OCCUPIED';
-                                        guestName = room.guestName || 'Occupied';
-                                      } else if (room.reservation) {
-                                        status = 'RESERVED';
-                                        guestName = room.reservation?.customer?.username || room.reservation?.customerName || 'Reserved';
-                                      }
-                                    } else {
-                                      // Future reservations logic fallback simulation
-                                      if (room.futureReservations?.some(f => f.startDate <= rd.dateStr && f.endDate >= rd.dateStr)) {
-                                        status = 'RESERVED';
-                                        const resMatch = room.futureReservations.find(f => f.startDate <= rd.dateStr && f.endDate >= rd.dateStr);
-                                        guestName = resMatch?.guestName || 'Reserved';
-                                      }
-                                    }
-
-                                    // Color mapping
-                                    let cellColor = 'var(--go)';
-                                    if (status === 'OCCUPIED') cellColor = 'var(--info)';
-                                    if (status === 'RESERVED') cellColor = 'var(--accent)';
-                                    if (status === 'DIRTY') cellColor = 'var(--hold)';
-                                    if (status === 'MAINTENANCE') cellColor = 'var(--stop)';
-
-                                    const displayTooltip = status === 'OCCUPIED' || status === 'RESERVED';
-
-                                    return (
-                                      <td key={rd.dateStr} className="p-2 border-b border-r border-[var(--line)] text-center relative">
-                                        {displayTooltip ? (
-                                          <Tooltip
-                                            content={
-                                              <div className="text-xs p-1">
-                                                <p className="font-semibold">{guestName}</p>
-                                                <p className="opacity-80">Status: {status}</p>
-                                                {checkOutDate && <p className="opacity-80">Checkout: {checkOutDate}</p>}
-                                              </div>
-                                            }
-                                          >
-                                            <div
-                                              style={{ backgroundColor: cellColor }}
-                                              className="h-9 rounded flex items-center justify-center text-[10px] font-bold text-[var(--text)] cursor-pointer:brightness-95 transition-all shadow-sm"
-                                            >
-                                              {status.slice(0, 3)}
-                                            </div>
-                                          </Tooltip>
-                                        ) : (
-                                          <div
-                                            style={{ backgroundColor: cellColor }}
-                                            onClick={() => {
-                                              if (status === 'AVAILABLE') {
-                                                setWalkInForm(prev => ({
-                                                  ...prev,
-                                                  roomId: room.id
-                                                }));
-                                                setWalkInOpen(true);
-                                              }
-                                            }}
-                                            className="h-9 rounded flex items-center justify-center text-[10px] font-bold text-[var(--text)] cursor-pointer:brightness-95 transition-all shadow-sm"
-                                            title={status === 'AVAILABLE' ? 'Click to Book for this date' : status}
-                                          >
-                                            {status.slice(0, 3)}
-                                          </div>
-                                        )}
-                                      </td>
-                                    );
-                                  })}
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </Card>
-        </div>
-      )
-    }
-  ];
+  const figures = overviewQuery.isError || overviewQuery.isLoading || !can.read ? null : overview;
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text)] tracking-tight">Hotel Front Desk</h1>
-          <p className="text-sm text-[var(--text-3)] mt-0.5">
-            Overview of arrivals, in-house guests, checkouts and reservations.
-          </p>
+    <div data-testid="front-desk">
+      <PageHead
+        title="Front desk"
+        lede="Arrivals, guests in the house, departures and the room rack."
+        actions={(
+          <>
+            <Button icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>
+            {can.walkIn && <Button variant="primary" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Book a walk-in</Button>}
+          </>
+        )}
+      >
+        <Tabs value={tab} onValueChange={setTab} label="Front desk views" options={[{ value: 'today', label: 'Today' }, { value: 'rack', label: 'Room rack' }]} />
+      </PageHead>
+
+      <div className="i-stack">
+        <div className="i-toolbar">
+          <div style={{ width: 190 }}>
+            <Input label={tab === 'rack' ? 'Rack starts on' : 'Day'} type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+          </div>
+          {!isToday && <Button variant="ghost" onClick={() => setDate(todayUtc())}>Back to today</Button>}
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={loadData} className="border border-[var(--line)] flex items-center gap-1.5 text-sm">
-            <RefreshCw size={14} /> Refresh Desk
-          </Button>
+
+        {can.read && (
+        <div className="i-stat-row">
+          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Departures" icon={LogOut} value={figures?.departures} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
         </div>
+        )}
+
+        {tab === 'today' && (
+          <TodayLists
+            can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading} failure={overviewFailure}
+            noRight={!can.read} onRetry={() => overviewQuery.refetch()}
+            busy={checkInMutation.isPending || checkOutMutation.isPending}
+            onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
+          />
+        )}
+
+        {tab === 'rack' && (
+          <section className="i-section" aria-label="Room rack">
+            <div className="i-section__head">
+              <div>
+                <h2 className="i-h2">Room rack</h2>
+                <p className="i-section__lede">Seven days from the day chosen. A room shows what is booked or happening on each day; today also shows the room's own status.</p>
+              </div>
+              <div style={TAGS}>{Object.entries(RACK_KINDS).map(([k, v]) => <Tag key={k} tone={v.tone}>{v.label}</Tag>)}</div>
+            </div>
+            {!can.rooms ? (
+              <Card><CardBody><Failed title="You do not have access to the room rack." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
+            ) : rackFailure ? (
+              <Card><CardBody><Failed title={rackFailure.title} body={rackFailure.body} onRetry={rackFailure.refused ? undefined : () => racks.forEach((q) => q.isError && q.refetch())} /></CardBody></Card>
+            ) : rackLoading ? (
+              <Skel className="h-72" />
+            ) : rooms.length === 0 ? (
+              <Card><Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms on the Rooms page and they appear here." action={<Link to="/hotel-rooms" className="i-btn i-btn--sm">Go to Rooms</Link>} /></Card>
+            ) : (
+              <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday ? (room) => setWalkInFor(room.id) : null} />
+            )}
+          </section>
+        )}
       </div>
 
-      {/* Stats Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Arrivals Today"
-          value={arrivals.length}
-          icon={LogIn}
-          color="var(--accent)"
-        />
-        <StatCard
-          label="In-House Guests"
-          value={inHouse.length}
-          icon={BedDouble}
-          color="var(--info)"
-        />
-        <StatCard
-          label="Departures Today"
-          value={departures.length}
-          icon={LogOut}
-          color="var(--hold)"
-        />
-        <StatCard
-          label="Available Rooms"
-          value={availableRoomsCount}
-          icon={Calendar}
-          color="var(--go)"
-        />
-      </div>
-
-      {/* Page Navigation Tabs */}
-      <Tabs
-        value={activeTab}
-        onValueChange={setActiveTab}
-        options={tabConfig.map((t, i) => ({ label: t.label, value: i }))}
+      <WalkInDialog
+        open={walkInFor !== null} presetRoomId={walkInFor || ''} onClose={() => setWalkInFor(null)}
+        rooms={freeRooms} roomsLoading={firstRack.isLoading} roomsUnavailable={!can.rooms || firstRack.isError}
+        onBooked={() => { setWalkInFor(null); refresh(); }}
       />
-      {/* The instrument Tabs renders only the tab bar — the active tab's
-          content is rendered here. */}
-      <div className="mt-6">
-        {tabConfig[activeTab]?.content}
-      </div>
+      <MoveDialog
+        stay={moving} onClose={() => setMoving(null)} rooms={freeRooms} roomsLoading={firstRack.isLoading} roomsUnavailable={!can.rooms || firstRack.isError}
+        onMoved={() => { setMoving(null); refresh(); }}
+      />
+      <CheckOutDialog stay={leaving} busy={checkOutMutation.isPending} onClose={() => setLeaving(null)} onConfirm={() => checkOut(leaving)} />
+    </div>
+  );
+}
 
-      {/* MODAL 1: Walk-In Booking Form */}
-      <Dialog
-        open={walkInOpen}
-        onClose={() => setWalkInOpen(false)}
-        title="Walk-In Booking Registration"
-        className="max-w-lg"
-      >
-        <form onSubmit={handleWalkInSubmit} className="space-y-4 pt-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Customer Azaman ID *"
-              required
-              placeholder="e.g. AZM-123456789"
-              value={walkInForm.customerAzamanId}
-              onChange={(e) => setWalkInForm(prev => ({ ...prev, customerAzamanId: e.target.value.trim().toUpperCase() }))}
-            />
-            <Input
-              label="Phone Number"
-              placeholder="+233..."
-              value={walkInForm.phone}
-              onChange={(e) => setWalkInForm(prev => ({ ...prev, phone: e.target.value }))}
-            />
-          </div>
+// ── Today ────────────────────────────────────────────────────────────────────
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Select
-              label="Assign Room *"
-              required
-              value={walkInForm.roomId}
-              onChange={(e) => setWalkInForm(prev => ({ ...prev, roomId: e.target.value }))}
-              options={[
-                { label: 'Select Room...', value: '' },
-                ...availableRoomsList.map(r => ({
-                  label: `Room ${r.roomNumber} - ${r.roomType || 'Standard'}`,
-                  value: r.id
-                }))
-              ]}
-            />
-            <Input
-              label="Nights Stay *"
-              type="number"
-              min={1}
-              required
-              value={walkInForm.nights}
-              onChange={(e) => setWalkInForm(prev => ({ ...prev, nights: e.target.value }))}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Deposit Received (USDC)"
-              type="number"
-              min={0}
-              step="any"
-              value={walkInForm.depositUsdc}
-              onChange={(e) => setWalkInForm(prev => ({ ...prev, depositUsdc: e.target.value }))}
-            />
-          </div>
-
-          <Input
-            label="Notes / Special Requirements"
-            placeholder="e.g. Extra towels, quiet room request"
-            value={walkInForm.notes}
-            onChange={(e) => setWalkInForm(prev => ({ ...prev, notes: e.target.value }))}
-          />
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--line)]">
-            <Button variant="ghost" type="button" onClick={() => setWalkInOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={actionPending}>
-              Create Booking
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* MODAL 2: Move Room Form */}
-      <Dialog
-        open={moveRoomOpen}
-        onClose={() => setMoveRoomOpen(false)}
-        title="Move Room Allocation"
-        className="max-w-md"
-      >
-        <form onSubmit={handleMoveRoomSubmit} className="space-y-4 pt-3">
-          <div className="bg-[var(--f-bg)] p-3 rounded border border-[var(--line)] text-sm space-y-1">
-            <p className="text-[var(--text-3)]">Guest Name: <strong className="text-[var(--text)]">{moveRoomForm.guestName}</strong></p>
-            <p className="text-[var(--text-3)]">Current Room: <strong className="text-[var(--text)]">{moveRoomForm.currentRoomNumber}</strong></p>
-          </div>
-
-          <Select
-            label="Select New Room *"
-            required
-            value={moveRoomForm.newRoomId}
-            onChange={(e) => setMoveRoomForm(prev => ({ ...prev, newRoomId: e.target.value }))}
-            options={[
-              { label: 'Select Room...', value: '' },
-              ...availableRoomsList.map(r => ({
-                label: `Room ${r.roomNumber} - ${r.roomType || 'Standard'}`,
-                value: r.id
-              }))
-            ]}
-          />
-
-          <Input
-            label="Reason for Room Move *"
-            required
-            placeholder="e.g. AC unit malfunction, guest request"
-            value={moveRoomForm.reason}
-            onChange={(e) => setMoveRoomForm(prev => ({ ...prev, reason: e.target.value }))}
-          />
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--line)]">
-            <Button variant="ghost" type="button" onClick={() => setMoveRoomOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={actionPending}>
-              Update Room
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* MODAL 3: Check-out Confirmation */}
-      <Dialog
-        open={checkoutConfirmOpen}
-        onClose={() => setCheckoutConfirmOpen(false)}
-        title="Confirm Guest Check-Out"
-        className="max-w-md"
-      >
-        <div className="space-y-4 pt-3">
-          <div className="bg-[rgba(222,168,50,0.05)] border border-[var(--hold)] p-4 rounded-lg flex items-start gap-3">
-            <Info className="text-[var(--hold)] shrink-0 mt-0.5" size={18} />
-            <div className="text-sm">
-              <p className="font-semibold text-[var(--text)]">Review Checkout Details</p>
-              <p className="text-[var(--text-3)] mt-1">
-                You are checking out <strong className="text-[var(--text)]">{checkoutConfirmData.guestName}</strong> from Room <strong className="text-[var(--text)]">{checkoutConfirmData.roomNumber}</strong>.
-              </p>
-            </div>
-          </div>
-
-          <div className="p-3 bg-[var(--f-bg)] rounded border border-[var(--line)] space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-[var(--text-3)]">Outstanding Balance:</span>
-              <strong className={checkoutConfirmData.balanceDue > 0 ? 'text-[var(--stop)] font-bold' : 'text-[var(--go)] font-bold'}>
-                {checkoutConfirmData.balanceDue ? `${checkoutConfirmData.balanceDue} USDC` : 'Settled'}
-              </strong>
-            </div>
-            <div className="flex justify-between border-t border-[var(--line)] pt-2 mt-1">
-              <span className="text-[var(--text-3)]">Housekeeping Task:</span>
-              <span className="text-[var(--text)] font-medium">Automatic Clean Created (DIRTY)</span>
-            </div>
-          </div>
-
-          <p className="text-xs text-[var(--text-3)] italic">
-            Note: Once finalized, Room {checkoutConfirmData.roomNumber} will immediately set to DIRTY status to notify cleaning crews.
-          </p>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-[var(--line)]">
-            <Button variant="ghost" type="button" onClick={() => setCheckoutConfirmOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCheckOut}
-              disabled={actionPending}
-              className="bg-[var(--hold)]:bg-[var(--hold)] text-[var(--text)]"
-            >
-              Confirm Checkout
-            </Button>
+function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onRetry, busy, onCheckIn, onCheckOut, onMove }) {
+  if (noRight) {
+    return <Card><CardBody><Failed title="You do not have access to today's front desk." body="It needs the front desk right (Front desk operations or View guests). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>;
+  }
+  if (failure) {
+    return <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : onRetry} /></CardBody></Card>;
+  }
+  const stats = overview;
+  return (
+    <>
+      {isAdminView && (
+        <div className="i-banner i-banner--cool" data-testid="admin-front-desk-note">
+          <Info size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            You are looking in as an admin. Checking guests in and out is for the owner and staff, so those buttons are off.
           </div>
         </div>
-      </Dialog>
+      )}
+      <div className="i-grid-3">
+        <GuestColumn title="Arrivals" icon={LogIn} count={stats?.arrivals} loading={loading} stays={stats?.arrivalList} empty={{ title: 'No arrivals', body: 'Nobody is expected on this day.' }}
+          render={(stay) => <ArrivalRow key={stay.id} stay={stay} can={can} adminView={isAdminView} busy={busy} onCheckIn={onCheckIn} />} />
+        <GuestColumn title="In the house" icon={BedDouble} count={stats?.inHouse} loading={loading} stays={stats?.inHouseList} empty={{ title: 'Nobody in the house', body: 'No guest is checked in right now.' }}
+          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={onMove} />} />
+        <GuestColumn title="Departures" icon={LogOut} count={stats?.departures} loading={loading} stays={stats?.departureList} empty={{ title: 'No departures', body: 'Nobody is due out on this day.' }}
+          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={null} due />} />
+      </div>
+    </>
+  );
+}
+
+function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }) {
+  return (
+    <Card>
+      <CardHead>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Icon size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /> {title}
+        </span>
+        {!loading && <span className="i-count">{count ?? 0}</span>}
+      </CardHead>
+      {loading ? <div style={{ padding: 20 }}><Skel className="h-24" /></div>
+        : (stays || []).length === 0 ? <Empty title={empty.title} body={empty.body} />
+          : <div className="i-rows" style={{ maxHeight: 560, overflowY: 'auto' }}>{stays.map(render)}</div>}
+    </Card>
+  );
+}
+
+function StayMoney({ stay }) {
+  const deposit = Number(stay.depositUsdc);
+  return (
+    <span className="i-small i-num">
+      Stay {usdc(stay.amountUsdc)}{deposit > 0 ? ` · deposit ${usdc(deposit)}` : ''}
+    </span>
+  );
+}
+
+function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
+  const paid = isPaidInApp(stay);
+  const pending = stay.status === 'PENDING';
+  return (
+    <div className="i-row" style={ROW} data-testid="arrival-row">
+      <div className="i-row__main">
+        <div className="i-row__title">{guestOf(stay) || 'Guest'}</div>
+        <div className="i-row__meta">{roomLine(stay)}</div>
+        <div className="i-row__meta">{stayLine(stay)}</div>
+      </div>
+      <div style={TAGS}>
+        {paid && <Tag tone="go">Paid in the app</Tag>}
+        {pending && <Tag tone="hold">Awaiting confirmation</Tag>}
+        <StayMoney stay={stay} />
+      </div>
+      {stay.customerNotes && <div className="i-small">“{stay.customerNotes}”</div>}
+      <div style={ACTIONS}>
+        {pending ? (
+          <span className="i-small">Confirm this booking on Reservations before check-in.</span>
+        ) : paid ? (
+          <Link to="/checkin" className="i-btn i-btn--sm">Check in by QR or ID</Link>
+        ) : (
+          <Button size="sm" icon={LogIn} disabled={!can.act || busy} onClick={() => onCheckIn(stay)}
+            title={adminView ? 'Checking in is for the owner and staff.' : undefined}>
+            Check in
+          </Button>
+        )}
+      </div>
     </div>
+  );
+}
+
+function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
+  const overdue = new Date(stay.endDatetime).getTime() < Date.parse(`${todayUtc()}T00:00:00Z`);
+  return (
+    <div className="i-row" style={ROW} data-testid={due ? 'departure-row' : 'house-row'}>
+      <div className="i-row__main">
+        <div className="i-row__title">{guestOf(stay) || 'Guest'}</div>
+        <div className="i-row__meta">{roomLine(stay)}</div>
+        <div className="i-row__meta">{stayLine(stay)}{stay.checkedInAt ? ` · in since ${whenLabel(stay.checkedInAt)}` : ' · arrival time not recorded'}</div>
+      </div>
+      <div style={TAGS}>
+        {isPaidInApp(stay) && <Tag tone="go">Paid in the app</Tag>}
+        {overdue && <Tag tone="stop">Past check-out day</Tag>}
+        <StayMoney stay={stay} />
+      </div>
+      <div style={ACTIONS}>
+        <Button size="sm" icon={LogOut} disabled={!can.act} onClick={() => onCheckOut(stay)}
+          title={adminView ? 'Checking out is for the owner and staff.' : undefined}>
+          Check out
+        </Button>
+        {onMove && can.move && <Button size="sm" variant="ghost" icon={Move} onClick={() => onMove(stay)}>Move room</Button>}
+      </div>
+    </div>
+  );
+}
+
+// ── The rack ─────────────────────────────────────────────────────────────────
+
+function Rack({ racks, dates, guestNames, isToday, onBook }) {
+  const rows = racks[0].data || [];
+  const floors = [...new Set(rows.map((r) => r.floor ?? null))];
+  return (
+    <Card style={{ minWidth: 0 }}>
+      <div className="i-table-wrap">
+        <table className="i-table" style={{ minWidth: 900, tableLayout: 'fixed' }}>
+          <thead>
+            <tr>
+              <th style={{ width: 150 }}>Room</th>
+              {dates.map((d, i) => <th key={d} style={{ textAlign: 'center' }}>{weekdayLabel(d)}{i === 0 && isToday ? ' (today)' : ''}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {floors.map((floor) => (
+              <FloorRows key={String(floor)} floor={floor} rooms={rows.filter((r) => (r.floor ?? null) === floor)}
+                racks={racks} dates={dates} guestNames={guestNames} isToday={isToday} onBook={onBook} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+// One line of a rack cell, cut short with an ellipsis (the cell's title holds the whole of it).
+const CELL_LINE = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+
+function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) {
+  return (
+    <>
+      <tr><td colSpan={dates.length + 1} className="i-caption" style={{ height: 36, background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>{floorLabel(floor)}</td></tr>
+      {rooms.map((room) => (
+        <tr key={room.id}>
+          <td>
+            <div className="i-strong">Room {room.roomNumber}</div>
+            <div className="i-small">{roomTypeLabel(room.roomType)}</div>
+          </td>
+          {dates.map((d, i) => {
+            const there = racks[i].data?.find((r) => r.id === room.id);
+            if (racks[i].isError || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
+            const cell = rackCell(there, Date.parse(`${d}T00:00:00Z`), { today: i === 0 && isToday });
+            const [bg, ink, edge] = cellColour(cell.kind);
+            const named = cell.stay ? guestNames[cell.stay.id] : null;
+            const who = cell.stay ? (named || cell.stay.reservationRef) : null;
+            const bookable = onBook && i === 0 && cell.kind === 'free' && there.status === 'AVAILABLE';
+            const label = RACK_KINDS[cell.kind].label;
+            const title = [label, who, cell.stay ? stayLine(cell.stay) : null, cell.stay?.status === 'PENDING' ? 'awaiting confirmation' : null].filter(Boolean).join(' · ');
+            return (
+              <td key={d} style={{ padding: 4 }}>
+                <button
+                  type="button" title={bookable ? `${title} · click to book a walk-in` : title} disabled={!bookable}
+                  onClick={() => onBook(room)}
+                  style={{
+                    width: '100%', minHeight: 40, borderRadius: 'var(--r2)', border: `1px solid ${edge}`, background: bg, color: ink,
+                    font: '500 13px/1.3 var(--font)', cursor: bookable ? 'pointer' : 'default', padding: '4px 8px', textAlign: 'left',
+                  }}
+                >
+                  <span style={CELL_LINE}>{label}</span>
+                  {who && cell.kind !== 'free' && (
+                    <span style={{ ...CELL_LINE, fontWeight: 400, color: 'var(--text-2)' }}>{named ? who : <span className="i-code">{who}</span>}</span>
+                  )}
+                </button>
+              </td>
+            );
+          })}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+// ── Dialogs ──────────────────────────────────────────────────────────────────
+
+const roomOptions = (rooms, none) => [
+  { value: '', label: none },
+  ...rooms.map((r) => ({ value: r.id, label: `Room ${r.roomNumber} · ${roomTypeLabel(r.roomType)}${r.floor != null ? ` · floor ${r.floor}` : ''}` })),
+];
+
+function RoomsNote({ loading, unavailable, count }) {
+  if (loading) return <p className="i-small">Loading the rooms…</p>;
+  if (unavailable) return <p className="i-small" style={{ color: 'var(--stop)' }}>The rooms could not be loaded, or you do not have the rooms right (View rooms). Without them a room cannot be chosen.</p>;
+  if (count === 0) return <p className="i-small">No room is free right now: a room must have the status Available and no stay due today.</p>;
+  return null;
+}
+
+function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsUnavailable, onBooked }) {
+  const [azamanId, setAzamanId] = useState('');
+  const [guest, setGuest] = useState(null);
+  const [lookupError, setLookupError] = useState(null);
+  const [form, setForm] = useState({ roomId: '', nights: 1, deposit: '', phone: '', notes: '' });
+  const roomId = form.roomId;
+  useEffect(() => { if (open) setForm((f) => ({ ...f, roomId: presetRoomId })); }, [open, presetRoomId]);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const close = () => { setAzamanId(''); setGuest(null); setLookupError(null); setForm({ roomId: '', nights: 1, deposit: '', phone: '', notes: '' }); onClose(); };
+
+  // The server books a walk-in for a user id; the front desk knows the AZM-ID, and the check-in search gives the id.
+  const find = useMutation({
+    mutationFn: () => checkInApi.searchByAzamanId(azamanId.trim()),
+    onSuccess: (answer) => {
+      const customer = answer && answer.customer;
+      if (!customer || customer.id == null) { setGuest(null); setLookupError('The server did not say who this guest is.'); return; }
+      setGuest(customer); setLookupError(null);
+    },
+    onError: (error) => { setGuest(null); setLookupError(error.message || 'No guest was found.'); },
+  });
+  const book = useMutation({
+    mutationFn: () => hotelOpsApi.walkIn({
+      customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined, roomId,
+      nights: Number(form.nights), depositUsdc: form.deposit === '' ? 0 : Number(form.deposit), notes: form.notes.trim() || undefined,
+    }),
+    onSuccess: () => { toast.go(`${guest.username || 'The guest'} is booked in`); close(); onBooked(); },
+    onError: (error) => toast.stop(error.message || 'The walk-in could not be booked.'),
+  });
+
+  const ready = guest && roomId && Number(form.nights) >= 1 && (form.deposit === '' || Number(form.deposit) >= 0);
+  return (
+    <Dialog open={open} onClose={close} title="Walk-in booking" width={480}>
+      <form onSubmit={(e) => { e.preventDefault(); if (ready) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <p className="i-text">The guest is checked in now. They need an Azaman account.</p>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+          <div style={{ flex: 1 }}>
+            <Input label="Guest's AZM-ID" placeholder="AZM-000000123" value={azamanId} onChange={(e) => { setAzamanId(e.target.value); setGuest(null); }} />
+          </div>
+          <Button type="button" icon={Search} disabled={!azamanId.trim() || find.isPending} onClick={() => find.mutate()}>Find guest</Button>
+        </div>
+        {lookupError && <p role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{lookupError}</p>}
+        {guest && (
+          <p className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }} data-testid="walk-in-guest">
+            <CheckCircle2 size={16} strokeWidth={1.75} style={{ color: 'var(--go)', flex: 'none' }} />
+            <span><span className="i-strong">{guest.username}</span> · <Code>{guest.azamanId}</Code></span>
+          </p>
+        )}
+        <Select label="Room" value={roomId} onChange={set('roomId')} options={roomOptions(rooms, 'Choose a room')} />
+        <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} />
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <Input label="Nights" type="number" min={1} value={form.nights} onChange={set('nights')} />
+          <Input label="Deposit taken ($)" type="number" min={0} step="any" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
+        </div>
+        <Input label="Phone" placeholder="+233…" value={form.phone} onChange={set('phone')} />
+        <Textarea label="Notes" placeholder="e.g. quiet room, extra towels" value={form.notes} onChange={set('notes')} />
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={book.isPending} disabled={!ready}>Book and check in</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onMoved }) {
+  const [newRoomId, setNewRoomId] = useState('');
+  const [reason, setReason] = useState('');
+  const close = () => { setNewRoomId(''); setReason(''); onClose(); };
+  const move = useMutation({
+    mutationFn: () => hotelOpsApi.moveRoom(stay.id, { newRoomId, reason: reason.trim() }),
+    onSuccess: () => { toast.go(`${guestOf(stay) || 'The guest'} is moved`); setNewRoomId(''); setReason(''); onMoved(); },
+    onError: (error) => toast.stop(error.message || 'The move was refused.'),
+  });
+  const choices = rooms.filter((r) => r.id !== stay?.room?.id);
+  return (
+    <Dialog open={!!stay} onClose={close} title="Move to another room" width={440}>
+      {stay && (
+        <form onSubmit={(e) => { e.preventDefault(); if (newRoomId && reason.trim()) move.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="i-text">
+            <strong className="i-strong">{guestOf(stay) || 'Guest'}</strong> is in {stay.room ? `room ${stay.room.roomNumber}` : 'no room yet'}. The room they leave is marked dirty.
+          </div>
+          <Select label="New room" value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} options={roomOptions(choices, 'Choose a room')} />
+          <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={choices.length} />
+          <Input label="Reason" placeholder="e.g. AC fault, guest request" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={move.isPending} disabled={!newRoomId || !reason.trim()}>Move guest</Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
+  const deposit = Number(stay?.depositUsdc);
+  return (
+    <Dialog open={!!stay} onClose={onClose} title="Check out" width={440}>
+      {stay && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <p className="i-text">
+            Check out <strong className="i-strong">{guestOf(stay) || 'the guest'}</strong> from {stay.room ? `room ${stay.room.roomNumber}` : 'their stay'}.
+          </p>
+          <dl className="i-kv">
+            <dt>Stay</dt><dd>{stayLine(stay)}</dd>
+            <dt>Stay price</dt><dd className="i-num">{usdc(stay.amountUsdc)}</dd>
+            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num">{usdc(deposit)}</dd></>)}
+            <dt>Payment</dt>
+            <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
+          </dl>
+          <p className="i-small">
+            Checking out closes the stay. It does not mark the room dirty or give housekeeping a task yet: set the room from Rooms.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="primary" icon={LogOut} busy={busy} onClick={onConfirm}>Check out</Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
   );
 }

@@ -11,6 +11,7 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
 import { Trash2, Plus, Image, Info, ShoppingBag, Star, Phone, MapPin, MousePointerClick, Video, BadgePercent, Instagram, BarChart, Hash, Code, Sparkles, Layers, Move } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/instrument';
 import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';
 import { clampGridPosition, commitGridPosition, connectedGroupIds, gridGeometry, magneticSnap } from '@/lib/storefrontStudioDrag';
 
@@ -39,6 +40,12 @@ const GAP = STOREFRONT_STUDIO_TOKENS.studio.canvas.gapDp * STOREFRONT_STUDIO_TOK
 const SETTLE_MS = STOREFRONT_STUDIO_TOKENS.snap.settleDurationMs;
 
 const samePosition = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// 'hero_header' → 'Hero header'
+const widgetName = (type) => {
+  const text = String(type || '').replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 export default function StorefrontCanvas({
   draft, theme, selectedTileId, onSelectTile, onUpdateTile, onRemoveTile, onReorderTiles,
@@ -236,18 +243,18 @@ export default function StorefrontCanvas({
 
   if (!tiles.length) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 rounded-2xl border-2 border-dashed"
-        style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface)' }}>
-        <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center mb-4"
-          style={{ background: 'var(--f-surface-sunken)' }}>
-          <Plus className="w-8 h-8" style={{ color: 'var(--f-tint-color)' }} />
+      <div className="flex flex-col items-center justify-center text-center gap-2 px-6 py-12"
+        style={{ border: '1px dashed var(--line-firm)', borderRadius: 'var(--r4)', background: 'var(--surface)' }}>
+        <div className="w-11 h-11 mx-auto flex items-center justify-center mb-1"
+          style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)', borderRadius: 'var(--r4)' }}>
+          <Plus size={20} strokeWidth={1.75} />
         </div>
-        <h3 className="text-lg font-bold mb-1" style={{ color: 'var(--f-text)' }}>Start Building</h3>
-        <p className="text-sm" style={{ color: 'var(--f-text-3)' }}>
+        <h3 className="i-h3">Start building</h3>
+        <p className="i-muted" style={{ margin: 0, maxWidth: 380 }}>
           Add widgets from the left panel to build your storefront layout.
         </p>
-        <p className="text-xs mt-2" style={{ color: 'var(--f-text-3)' }}>
-          Drag tiles to reposition • Drag corners to resize
+        <p className="i-small" style={{ margin: 0 }}>
+          Drag tiles to reposition · Drag corners to resize
         </p>
       </div>
     );
@@ -255,28 +262,28 @@ export default function StorefrontCanvas({
 
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-xs font-medium" style={{ color: 'var(--f-text-3)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <p className="i-small" style={{ margin: 0 }}>
           {tiles.length} tile{tiles.length !== 1 ? 's' : ''} — drag to move, drag corner to resize
         </p>
         <div className="flex items-center gap-2">
-          <span className="text-xs px-2 py-1 rounded-md" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-3)' }}>
-            {GRID_COLS} cols
-          </span>
-          {dragState && <span className="text-[10px] font-semibold" style={{ color: 'var(--f-tint-color)' }}>Editing locally — release to save</span>}
+          {dragState && <span className="i-small" style={{ color: 'var(--text-2)' }}>Editing locally — release to save</span>}
+          <span className="i-small i-num">{GRID_COLS} columns</span>
         </div>
       </div>
 
       <div
         ref={canvasRef}
-        className="relative rounded-2xl border-2 overflow-hidden"
+        className="relative overflow-hidden"
         style={{
-          background: 'var(--f-surface-sunken)',
-          borderColor: 'var(--f-line)',
+          background: 'var(--surface-sunk)',
+          border: '1px solid var(--line)',
+          borderRadius: 'var(--r4)',
           height: canvasHeight,
+          // The grid the tiles snap to (functional, not decoration).
           backgroundImage: `
-            linear-gradient(to right, var(--f-line) 1px, transparent 1px),
-            linear-gradient(to bottom, var(--f-line) 1px, transparent 1px)
+            linear-gradient(to right, var(--line) 1px, transparent 1px),
+            linear-gradient(to bottom, var(--line) 1px, transparent 1px)
           `,
           backgroundSize: `${colWidth + GAP}px ${ROW_HEIGHT + GAP}px`,
           backgroundPosition: '0 0',
@@ -292,6 +299,7 @@ export default function StorefrontCanvas({
           const isSelected = selectedTileId === tile.id;
           const Icon = WIDGET_ICONS[tile.widgetType] || Layers;
           const isDragging = dragState?.groupIds?.includes(tile.id);
+          const compact = Math.round(position.rowSpan) < 2;
 
           return (
             <div
@@ -303,59 +311,63 @@ export default function StorefrontCanvas({
               onPointerCancel={handlePointerCancel}
               onClick={(e) => { e.stopPropagation(); onSelectTile(tile.id); }}
               className={cn(
-                'absolute rounded-xl border-2 transition-shadow cursor-move select-none overflow-hidden',
-                isDragging && 'opacity-80 shadow-2xl z-50',
-                !isDragging && 'transition-all'
+                'absolute border cursor-move select-none overflow-hidden',
+                isDragging && 'opacity-80 z-50',
               )}
               style={{
                 left: pos.left,
                 top: pos.top,
                 width: pos.width,
                 height: pos.height,
-                background: 'var(--f-surface)',
-                borderColor: isSelected ? 'var(--f-tint-color)' : 'var(--f-line)',
-                boxShadow: isSelected
-                  ? '0 0 0 3px var(--f-surface-sunken), 0 4px 12px rgba(0,0,0,0.08)'
-                  : '0 1px 3px rgba(0,0,0,0.04)',
+                background: 'var(--surface)',
+                borderRadius: 'var(--r2)',
+                borderColor: isSelected ? 'var(--accent-ink)' : 'var(--line)',
+                // A selected tile is ringed in the selection colour (a mark, not decoration).
+                boxShadow: isSelected ? '0 0 0 1px var(--accent-ink)' : 'none',
                 cursor: isDragging ? 'grabbing' : 'grab',
                 transition: isDragging ? 'none' : `left ${SETTLE_MS}ms ease-out, top ${SETTLE_MS}ms ease-out, width ${SETTLE_MS}ms ease-out, height ${SETTLE_MS}ms ease-out, box-shadow 150ms ease-out`,
                 touchAction: 'none',
               }}
             >
-              <div className="flex flex-col h-full p-3">
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ background: 'var(--f-surface-sunken)' }}>
-                    <Icon className="w-4 h-4" style={{ color: isSelected ? 'var(--f-tint-color)' : 'var(--f-text-3)' }} />
+              <div className={cn('flex flex-col h-full', compact ? 'px-3 py-1.5' : 'p-3')}>
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className={cn('flex items-center justify-center flex-shrink-0', compact ? 'w-7 h-7' : 'w-8 h-8')}
+                    style={{ background: 'var(--surface-sunk)', borderRadius: 'var(--r2)', color: isSelected ? 'var(--accent-ink)' : 'var(--text-2)' }}>
+                    <Icon size={16} strokeWidth={1.75} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold truncate" style={{ color: 'var(--f-text)' }}>
-                      {(tile.widgetType || '').replace(/_/g, ' ')}
+                    <p className="truncate" style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>
+                      {widgetName(tile.widgetType)}
                     </p>
-                    {tile.props?.title && (
-                      <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--f-text-3)' }}>
+                    {/* A one-row tile has room for its name only. */}
+                    {!compact && tile.props?.title && (
+                      <p className="i-small truncate" style={{ margin: 0 }}>
                         {tile.props.title}
                       </p>
                     )}
-                    <p className="text-[10px] mt-0.5" style={{ color: 'var(--f-text-3)', opacity: 0.7 }}>
-                      {Math.round(position.colSpan)}×{Math.round(position.rowSpan)} · col {Number(position.col).toFixed(2)} row {Number(position.row).toFixed(2)}
-                    </p>
+                    {!compact && (
+                      <p className="i-small i-num truncate" style={{ margin: 0 }}>
+                        {Math.round(position.colSpan)}×{Math.round(position.rowSpan)} · col {Number(position.col).toFixed(2)} row {Number(position.row).toFixed(2)}
+                      </p>
+                    )}
                   </div>
                   {isSelected && (
-                    <button
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      iconOnly
+                      icon={Trash2}
                       onClick={(e) => { e.stopPropagation(); onRemoveTile(tile.id); }}
-                      className="p-1.5 rounded-lg transition-all flex-shrink-0"
-                      style={{ background: 'var(--f-bad-bg)', color: 'var(--f-bad)' }}
+                      className="flex-shrink-0"
                       title="Remove tile"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      aria-label="Remove tile"
+                    />
                   )}
                 </div>
               </div>
 
               {isSelected && (
-                <div className="absolute left-0 top-0 bottom-0 w-1" style={{ background: 'var(--f-tint-color)' }} />
+                <div className="absolute left-0 top-0 bottom-0 w-1" style={{ background: 'var(--accent-ink)' }} />
               )}
 
               {isSelected && (
@@ -363,15 +375,16 @@ export default function StorefrontCanvas({
                   onPointerDown={(e) => startDrag(e, tile, 'resize')}
                   className="absolute bottom-0 right-0 w-6 h-6 cursor-se-resize flex items-end justify-end"
                   style={{ touchAction: 'none' }}
+                  aria-label="Resize tile"
                 >
-                  <div className="w-3 h-3 border-r-2 border-b-2 rounded-br-md" style={{ borderColor: 'var(--f-tint-color)' }} />
+                  <div className="w-3 h-3 border-r-2 border-b-2 rounded-br-md" style={{ borderColor: 'var(--accent-ink)' }} />
                 </div>
               )}
 
               {isSelected && (
-                <div className="absolute -top-2 -left-2 px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1"
-                  style={{ background: 'var(--f-tint-color)', color: 'white' }}>
-                  <Move className="w-2.5 h-2.5" />
+                <div className="absolute -top-2 -left-2 px-1.5 py-0.5 rounded-md flex items-center gap-1"
+                  style={{ background: 'var(--accent-ink)', color: 'var(--surface)' }}>
+                  <Move size={12} strokeWidth={1.75} />
                 </div>
               )}
             </div>

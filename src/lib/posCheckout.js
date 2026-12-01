@@ -92,28 +92,50 @@ export function taxRowLabel(defaultPreset) {
 }
 
 /**
- * Receipt money amounts. Prefers the server-computed truth; falls back to the
- * pre-charge client estimate only for offline-enqueued sales, which have no
- * server response yet. `authoritative` tells the receipt whether it may
- * present the numbers as settled truth or must label them as an estimate.
+ * The currency the server's POS answer is in: the order's own `currency`
+ * ('GHS' keeps the cedi amount in amountGhs), or USDC for an order that
+ * carries only amountUsdc (posOrderService writes amountUsdc). Null when the
+ * answer does not say: its figures are then not labelled as any currency.
+ */
+export function serverCurrency(server) {
+  const order = server?.order;
+  const said = String(order?.currency || server?.currency || '').toUpperCase();
+  if (said === 'GHS' || said === 'USDC') return said;
+  if (order && order.amountUsdc != null) return 'USDC';
+  return null;
+}
+
+/**
+ * Receipt money amounts, with the currency they are in. Prefers the
+ * server-computed truth, in the server's currency; falls back to the
+ * pre-charge client estimate (the till's cedi prices) only for offline-enqueued
+ * sales, which have no server response yet. The two are never mixed: a figure
+ * the server did not send is left out (null), never filled from the estimate,
+ * which may be in another currency. `authoritative` tells the receipt whether
+ * it may present the numbers as settled truth or must label them as an estimate.
  */
 export function receiptAmounts(server, estimate) {
   const authoritative = !!(server && server.computedGrand != null);
-  const total = authoritative
-    ? Number(server.computedGrand)
-    : (estimate && Number.isFinite(estimate.total) ? estimate.total : 0);
-  const sub = server && server.computedSubtotal != null
-    ? Number(server.computedSubtotal)
-    : (estimate && Number.isFinite(estimate.subtotal) ? estimate.subtotal : null);
-  const tax = server && server.computedTax != null
-    ? Number(server.computedTax)
-    : (estimate && Number.isFinite(estimate.tax) ? estimate.tax : null);
-  const change = server && server.change != null
-    ? Number(server.change)
-    : (estimate && Number.isFinite(estimate.cashGiven)
-      ? Math.max(0, estimate.cashGiven - total)
-      : null);
-  return { subtotal: sub, tax, total, change, authoritative };
+  const num = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+  if (authoritative) {
+    return {
+      subtotal: num(server.computedSubtotal),
+      tax: num(server.computedTax),
+      total: num(server.computedGrand),
+      change: num(server.change),
+      currency: serverCurrency(server),
+      authoritative: true,
+    };
+  }
+  const total = estimate && Number.isFinite(estimate.total) ? estimate.total : null;
+  return {
+    subtotal: estimate && Number.isFinite(estimate.subtotal) ? estimate.subtotal : null,
+    tax: estimate && Number.isFinite(estimate.tax) ? estimate.tax : null,
+    total,
+    change: total != null && estimate && Number.isFinite(estimate.cashGiven) ? Math.max(0, estimate.cashGiven - total) : null,
+    currency: 'GHS',
+    authoritative: false,
+  };
 }
 
 /**

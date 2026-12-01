@@ -20,6 +20,37 @@ function wireSocket(token, userId) {
 
 const SELECTED_BIZ_KEY = 'admin_selected_biz';
 
+/** The claims of an access token the server signed ({} for anything else). */
+function tokenClaims(token) {
+  const part = typeof token === 'string' ? token.split('.')[1] : null;
+  if (!part) return {};
+  try {
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '='));
+    const claims = JSON.parse(json);
+    return claims && typeof claims === 'object' ? claims : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Who signed in, from a login or session answer. The login answer's `user`
+ * comes without the role and the username (the server builds it from a row
+ * narrowed to the lockout fields); the access token it signs carries both,
+ * and they are the very claims the server reads to honour an admin's choice
+ * of business. The answer's own fields win where it sends them.
+ */
+export function identityOf(session) {
+  const user = session?.user || {};
+  const claims = tokenClaims(session?.accessToken);
+  return {
+    ...user,
+    id: user.id ?? claims.id,
+    username: user.username ?? claims.username,
+    role: user.role ?? claims.role,
+  };
+}
+
 /**
  * Controlled admin business-context transition.
  *
@@ -51,6 +82,23 @@ const SELECTED_BIZ_KEY = 'admin_selected_biz';
  */
 export const AuthContext = createContext(null);
 
+// Key-order-independent JSON, so two answers with the same content compare
+// equal whatever order the server wrote their fields in.
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Whether two profile answers say the same thing (same business, same content). */
+export function sameProfile(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.id !== b.id) return false;
+  return stableJson(a) === stableJson(b);
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [bizProfile, setBizProfile] = useState(null);
@@ -58,6 +106,7 @@ export function AuthProvider({ children }) {
   const [authed, setAuthed] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminBusinesses, setAdminBusinesses] = useState([]);
+  const [adminContactsHidden, setAdminContactsHidden] = useState(false);
   const [selectedBusinessId, setSelectedBusinessId] = useState(null);
   // { targetId, targetName, waitingForMutations } while a transition is running.
   const [switching, setSwitching] = useState(null);
@@ -74,11 +123,19 @@ export function AuthProvider({ children }) {
   // failure path clears, and only when it is not superseded), and cleared by
   // clearPendingEntry() right after AppRoutes navigates.
   const [pendingEntry, setPendingEntry] = useState(null);
+  // { fromName, toName } when the server began answering for another of the
+  // person's businesses than the one on screen (see loadProfile).
+  const [businessMoved, setBusinessMoved] = useState(null);
 
   const switchSeq = useRef(0);
   const isAdminRef = useRef(false);
   const mutationWatcher = useRef(null);
   const pendingSwitch = useRef(null);
+  // The business on screen, read by loadProfile without waiting for a render.
+  const shownBusiness = useRef(null);
+  // Each profile read takes a number; only the latest read may apply its
+  // answer, so an older answer arriving late never overwrites a newer one.
+  const profileSeq = useRef(0);
 
   const nameOf = (list, id) => (list || []).find(b => b.id === id)?.businessName || 'the selected business';
 
@@ -189,14 +246,65 @@ export function AuthProvider({ children }) {
   const loadAdminBusinesses = useCallback(async () => {
     const adminData = await request('/api/admin/marketplace-businesses');
     setAdminBusinesses(adminData.businesses || []);
+    // An admin role without users.view is sent no owner contact details: the
+    // list says so (contactsHidden) and leaves them out.
+    setAdminContactsHidden(adminData.contactsHidden === true);
     return adminData.businesses || [];
   }, []);
 
+  // The business an owner or member of staff works in is the server's to say:
+  // GET /api/business/me answers with the one every other request acts for.
+  // An owner of several businesses cannot choose it, and the server's choice
+  // can change under them (it takes the first of their businesses the
+  // database returns, and a write to a business changes that order). When
+  // the answer names another business than the one on screen, everything
+  // shown so far belongs to the old one: the cache is dropped, the new
+  // business is taken, and the person is told, never left reading one
+  // business's figures under another's name.
+  //
+  // The profile object is replaced only when the answer says something new:
+  // the check below runs after every focus and every saved change, and pages
+  // that seed a form from the profile must not see a "new" profile (and lose
+  // what the person was typing) when nothing changed.
   const loadProfile = useCallback(async () => {
+    const seq = ++profileSeq.current;
     const data = await business.me();
-    setBizProfile(data.business || null);
+    if (seq !== profileSeq.current) return data; // a newer read owns the answer
+    const answer = data.business || null;
+    const was = shownBusiness.current;
+    if (was && answer && was.id !== answer.id) {
+      await queryClient.cancelQueries();
+      queryClient.removeQueries();
+      if (seq !== profileSeq.current) return data;
+      setBusinessMoved({ fromName: was.businessName || 'your business', toName: answer.businessName || 'another business' });
+    }
+    const next = sameProfile(was, answer) ? was : answer;
+    shownBusiness.current = next;
+    setBizProfile((current) => (sameProfile(current, next) ? current : next));
     return data;
   }, []);
+
+  // Check which business the server answers for after each change the
+  // person makes and when they come back to the window, so a move is caught
+  // at once rather than on the next sign-in. An admin chooses the business
+  // (x-admin-business-id) and is not checked this way.
+  useEffect(() => {
+    if (!authed || isAdmin) return undefined;
+    let timer = 0;
+    const check = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { loadProfile().catch(() => {}); }, 400);
+    };
+    const unsubscribe = queryClient.getMutationCache?.()?.subscribe?.((event) => {
+      if (event?.type === 'updated' && event.action?.type === 'success') check();
+    });
+    window.addEventListener('focus', check);
+    return () => {
+      window.clearTimeout(timer);
+      if (typeof unsubscribe === 'function') unsubscribe();
+      window.removeEventListener('focus', check);
+    };
+  }, [authed, isAdmin, loadProfile]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,7 +313,7 @@ export function AuthProvider({ children }) {
         const session = await auth.restore();
         if (cancelled) return;
         setAccessToken(session.accessToken);
-        const me = session.user || {};
+        const me = identityOf(session);
         setUser(me);
         isAdminRef.current = me.role?.toUpperCase() === 'ADMIN';
         localStorage.setItem('biz_user', JSON.stringify(me));
@@ -258,7 +366,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await auth.login(email, password);
-    const me = data.user || {};
+    const me = identityOf(data);
     localStorage.setItem('biz_user', JSON.stringify(me));
     setUser(me);
     setAuthed(true);
@@ -296,11 +404,15 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('biz_user');
     localStorage.removeItem(SELECTED_BIZ_KEY);
     setUser(null);
+    profileSeq.current++;
+    shownBusiness.current = null;
+    setBusinessMoved(null);
     setBizProfile(null);
     setAuthed(false);
     setIsAdmin(false);
     isAdminRef.current = false;
     setAdminBusinesses([]);
+    setAdminContactsHidden(false);
     setSelectedBusinessId(null);
     setSwitching(null);
     setSwitchError(null);
@@ -309,6 +421,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshProfile = useCallback(() => loadProfile(), [loadProfile]);
+  const clearBusinessMoved = useCallback(() => setBusinessMoved(null), []);
+  const clearPendingEntry = useCallback(() => setPendingEntry(null), []);
+  const clearSwitchError = useCallback(() => setSwitchError(null), []);
 
   // True while an admin is actually scoped to a business (impersonation
   // active). Consumers use this for context indicators and contract gates.
@@ -322,10 +437,9 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user, bizProfile, loading, authed, login, logout, refreshProfile,
       isAdmin, isAdminView, isOwner,
-      adminBusinesses, selectedBusinessId, selectBusiness,
+      adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness,
       switching, switchError, pendingEntry,
-      clearPendingEntry: useCallback(() => setPendingEntry(null), []),
-      clearSwitchError: () => setSwitchError(null),
+      businessMoved, clearBusinessMoved, clearPendingEntry, clearSwitchError,
     }}>
       {children}
     </AuthContext.Provider>

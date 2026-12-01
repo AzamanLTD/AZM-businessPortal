@@ -1,4 +1,5 @@
 import { BedDouble, BusFront, ImageOff, Layers3, Package, Utensils } from 'lucide-react';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 function money(value) {
   const amount = Number(value);
@@ -19,7 +20,8 @@ function Card({ children }) {
   );
 }
 
-function ImageTile({ src, label }) {
+function ImageTile({ src: given, label }) {
+  const src = safeImageUrl(given);
   return src ? (
     <img src={src} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
   ) : (
@@ -40,7 +42,7 @@ function ProductPreview({ category, products }) {
     <Card>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent)' }}>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent-ink)' }}>
             Your storefront content
           </p>
           <h3 className="mt-1 text-base font-bold" style={{ color: 'var(--text)' }}>
@@ -50,7 +52,7 @@ function ProductPreview({ category, products }) {
             The simulator uses these real catalog records when customers browse this experience.
           </p>
         </div>
-        {isDining ? <Utensils size={18} style={{ color: 'var(--accent)' }} /> : <Layers3 size={18} style={{ color: 'var(--accent)' }} />}
+        {isDining ? <Utensils size={18} style={{ color: 'var(--accent-ink)' }} /> : <Layers3 size={18} style={{ color: 'var(--accent-ink)' }} />}
       </div>
 
       {items.length ? (
@@ -92,11 +94,11 @@ function HotelPreview({ rooms }) {
     <Card>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent)' }}>Your property</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent-ink)' }}>Your property</p>
           <h3 className="mt-1 text-base font-bold" style={{ color: 'var(--text)' }}>Live room map preview</h3>
           <p className="mt-1 text-xs leading-5" style={{ color: 'var(--text-3)' }}>Rooms and floors come from your hotel inventory.</p>
         </div>
-        <BedDouble size={18} style={{ color: 'var(--accent)' }} />
+        <BedDouble size={18} style={{ color: 'var(--accent-ink)' }} />
       </div>
       {floors.length ? (
         <div className="mt-4 space-y-2">
@@ -106,7 +108,7 @@ function HotelPreview({ rooms }) {
               <div key={floor} className="rounded-xl border px-3 py-3" style={{ borderColor: 'var(--line)', background: 'var(--bg)' }}>
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs font-bold" style={{ color: 'var(--text)' }}>Floor {floor}</p>
-                  <span className="text-[10px] font-semibold" style={{ color: available ? 'var(--accent)' : 'var(--text-3)' }}>{available} available</span>
+                  <span className="text-[10px] font-semibold" style={{ color: available ? 'var(--accent-ink)' : 'var(--text-3)' }}>{available} available</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {floorRooms.slice(0, 8).map((room) => (
@@ -137,11 +139,11 @@ function TransitPreview({ trips }) {
     <Card>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent)' }}>Your service</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent-ink)' }}>Your service</p>
           <h3 className="mt-1 text-base font-bold" style={{ color: 'var(--text)' }}>Next journey preview</h3>
           <p className="mt-1 text-xs leading-5" style={{ color: 'var(--text-3)' }}>The customer journey can use your actual scheduled service.</p>
         </div>
-        <BusFront size={18} style={{ color: 'var(--accent)' }} />
+        <BusFront size={18} style={{ color: 'var(--accent-ink)' }} />
       </div>
       {trip ? (
         <div className="mt-4 rounded-xl border p-4" style={{ borderColor: 'var(--line)', background: 'var(--bg)' }}>
@@ -150,7 +152,7 @@ function TransitPreview({ trips }) {
               <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{trip.origin || 'Origin'} → {trip.destination || 'Destination'}</p>
               <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>{trip.routeName || 'Scheduled service'}</p>
             </div>
-            <p className="text-sm font-bold" style={{ color: 'var(--accent)' }}>{money(trip.fareUsdc)}</p>
+            <p className="text-sm font-bold" style={{ color: 'var(--accent-ink)' }}>{money(trip.fareUsdc)}</p>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {[
@@ -184,7 +186,7 @@ export default function ExperienceContentPreview({ category, products = [], room
   return (
     <Card>
       <div className="flex items-center gap-3">
-        <Package size={18} style={{ color: 'var(--accent)' }} />
+        <Package size={18} style={{ color: 'var(--accent-ink)' }} />
         <div><p className="text-sm font-semibold" style={{ color: 'var(--text)' }}>Your storefront content</p><p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>Add live catalog content to make this preview concrete.</p></div>
       </div>
     </Card>

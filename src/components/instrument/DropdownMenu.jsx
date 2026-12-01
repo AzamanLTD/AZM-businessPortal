@@ -25,7 +25,7 @@ export function DropdownMenu({ trigger, children, align = 'right' }) {
           background: 'var(--surface-raised)',
           border: '1px solid var(--line)',
           borderRadius: 'var(--r3)',
-          boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+          boxShadow: 'var(--shadow-float)',
           padding: 4,
         }}
           onClick={() => setOpen(false)}

@@ -1,6 +1,6 @@
 // src/components/storefront/StorefrontHealthScore.jsx
 // Live storefront scoring panel — evaluates completeness and suggests improvements.
-import { Card } from '@/components/instrument';
+import { Card, Tag } from '@/components/instrument';
 import { Check, X, TrendingUp, AlertTriangle, Lightbulb } from 'lucide-react';
 
 // ── Scoring Rules ─────────────────────────────────────────────────────
@@ -13,56 +13,56 @@ const SCORING_RULES = [
     label: 'Has a hero banner',
     weight: 15,
     check: (tiles) => tiles.some(t => t.widgetType === 'hero_header' || t.widgetType === 'gradient_hero'),
-    suggestion: 'Add a Hero Header to make a strong first impression.',
+    suggestion: 'Add a hero header to make a strong first impression.',
   },
   {
     id: 'has_info_bar',
     label: 'Has business info (hours, rating)',
     weight: 10,
     check: (tiles) => tiles.some(t => t.widgetType === 'quick_info_bar'),
-    suggestion: 'Add a Quick Info Bar so customers see your hours and rating at a glance.',
+    suggestion: 'Add a quick info bar so customers see your hours and rating at a glance.',
   },
   {
     id: 'has_products',
     label: 'Has products/services listing',
     weight: 15,
     check: (tiles) => tiles.some(t => t.widgetType === 'product_grid'),
-    suggestion: 'Add a Product Grid to showcase what you offer.',
+    suggestion: 'Add a product grid to showcase what you offer.',
   },
   {
     id: 'has_cta',
     label: 'Has action buttons (order/book)',
     weight: 12,
     check: (tiles) => tiles.some(t => t.widgetType === 'action_buttons'),
-    suggestion: 'Add Action Buttons so customers can order or book directly.',
+    suggestion: 'Add action buttons so customers can order or book directly.',
   },
   {
     id: 'has_reviews',
     label: 'Has customer reviews',
     weight: 10,
     check: (tiles) => tiles.some(t => t.widgetType === 'review_carousel'),
-    suggestion: 'Add a Review Carousel — social proof drives 40% more engagement.',
+    suggestion: 'Add a review carousel — social proof drives 40% more engagement.',
   },
   {
     id: 'has_contact',
     label: 'Has contact information',
     weight: 10,
     check: (tiles) => tiles.some(t => t.widgetType === 'contact_card'),
-    suggestion: 'Add a Contact Card so customers can reach you.',
+    suggestion: 'Add a contact card so customers can reach you.',
   },
   {
     id: 'has_location',
     label: 'Has location/map',
     weight: 8,
     check: (tiles) => tiles.some(t => t.widgetType === 'location_map'),
-    suggestion: 'Add a Location Map so customers can find you.',
+    suggestion: 'Add a location map so customers can find you.',
   },
   {
     id: 'has_gallery',
     label: 'Has photo gallery',
     weight: 8,
     check: (tiles) => tiles.some(t => t.widgetType === 'showcase_gallery'),
-    suggestion: 'Add a Showcase Gallery — visual content increases time on page.',
+    suggestion: 'Add a showcase gallery — visual content increases time on page.',
   },
   {
     id: 'has_4plus_widgets',
@@ -76,7 +76,7 @@ const SCORING_RULES = [
     label: 'Has promotional content',
     weight: 5,
     check: (tiles) => tiles.some(t => t.widgetType === 'promo_banner'),
-    suggestion: 'Add a Promo Banner to highlight special offers and drive conversions.',
+    suggestion: 'Add a promo banner to highlight special offers and drive conversions.',
   },
 ];
 
@@ -92,7 +92,7 @@ function getEnhancementTips(tiles, businessType) {
     tips.push({
       icon: TrendingUp,
       title: 'Add video content',
-      desc: 'Storefronts with video see 2x more engagement. Try the Video Player widget.',
+      desc: 'Storefronts with video see 2x more engagement. Try the video player widget.',
       tier: 'NITRO_BRONZE',
     });
   }
@@ -116,7 +116,7 @@ function getEnhancementTips(tiles, businessType) {
     tips.push({
       icon: Lightbulb,
       title: 'Pro tip for restaurants',
-      desc: 'Put your best-looking food photo in the Hero Header — it\'s the #1 driver of menu orders.',
+      desc: 'Put your best-looking food photo in the hero header — it\'s the #1 driver of menu orders.',
       tier: null,
     });
   }
@@ -124,113 +124,104 @@ function getEnhancementTips(tiles, businessType) {
     tips.push({
       icon: Lightbulb,
       title: 'Pro tip for hotels',
-      desc: 'Use the Showcase Gallery before the Product Grid — guests browse rooms visually first.',
+      desc: 'Use the showcase gallery before the product grid — guests browse rooms visually first.',
       tier: null,
     });
   }
   return tips.slice(0, 3);
 }
 
-function getScoreColor(score) {
-  if (score >= 80) return '#1FA37A'; // success green
-  if (score >= 50) return '#E2A33D'; // warning amber
-  return '#E15361'; // danger red
+// The ring and the word beside it say the same thing; the word is the status.
+function getScoreTone(score) {
+  if (score >= 80) return 'go';
+  if (score >= 50) return 'hold';
+  return 'stop';
 }
 
 function getScoreLabel(score) {
   if (score >= 80) return 'Excellent';
   if (score >= 60) return 'Good';
-  if (score >= 40) return 'Needs Work';
-  if (score >= 20) return 'Getting Started';
+  if (score >= 40) return 'Needs work';
+  if (score >= 20) return 'Getting started';
   return 'Empty';
 }
 
-export default function StorefrontHealthScore({ draft, businessType, onAddWidget }) {
+// 'NITRO_BRONZE' → 'Bronze'
+const tierWord = (tier) => {
+  const text = String(tier || '').replace('NITRO_', '').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+export default function StorefrontHealthScore({ draft, businessType }) {
   const tiles = draft?.layoutJson?.tiles || [];
   const totalWeight = SCORING_RULES.reduce((sum, r) => sum + r.weight, 0);
   const passedWeight = SCORING_RULES.reduce((sum, r) => sum + (r.check(tiles) ? r.weight : 0), 0);
   const score = Math.round((passedWeight / totalWeight) * 100);
-  const scoreColor = getScoreColor(score);
+  const tone = getScoreTone(score);
   const failedRules = SCORING_RULES.filter(r => !r.check(tiles));
   const enhancementTips = getEnhancementTips(tiles, businessType);
 
   // Circular progress SVG
-  const radius = 28;
+  const radius = 32;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (score / 100) * circumference;
 
   return (
-    <GlassPanel className="p-4 space-y-4">
+    <Card className="p-4 space-y-5">
       {/* Score Header */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-shrink-0" style={{ width: 70, height: 70 }}>
-          <svg width="70" height="70" className="transform -rotate-90">
-            <circle cx="35" cy="35" r={radius} fill="none"
-              stroke="var(--f-line)" strokeWidth="4" />
-            <circle cx="35" cy="35" r={radius} fill="none"
-              stroke={scoreColor} strokeWidth="4" strokeLinecap="round"
+        <div className="relative flex-shrink-0" style={{ width: 76, height: 76 }} role="img" aria-label={`Score ${score} of 100`}>
+          <svg width="76" height="76" className="transform -rotate-90" aria-hidden>
+            <circle cx="38" cy="38" r={radius} fill="none"
+              stroke="var(--line)" strokeWidth="4" />
+            <circle cx="38" cy="38" r={radius} fill="none"
+              stroke={`var(--${tone})`} strokeWidth="4" strokeLinecap="round"
               strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
-              style={{ transition: 'stroke-dashoffset 0.5s ease' }} />
+              strokeDashoffset={strokeDashoffset} />
           </svg>
-          <div className="absolute inset-0 flex items-center justify-center flex-col">
-            <span className="text-lg font-bold" style={{ color: scoreColor }}>{score}</span>
-            <span className="text-[8px] font-medium" style={{ color: 'var(--f-text-3)' }}>/100</span>
+          <div className="absolute inset-0 flex items-center justify-center flex-col" aria-hidden>
+            <span className="i-num" style={{ font: '600 20px/1.1 var(--font)', color: 'var(--text)' }}>{score}</span>
+            <span className="i-small" style={{ lineHeight: 1.2 }}>of 100</span>
           </div>
         </div>
-        <div className="flex-1">
-          <h3 className="text-sm font-bold" style={{ color: 'var(--f-text)' }}>Storefront Score</h3>
-          <p className="text-xs" style={{ color: scoreColor, fontWeight: 600 }}>{getScoreLabel(score)}</p>
-          <p className="text-[11px] mt-0.5" style={{ color: 'var(--f-text-3)' }}>
-            {tiles.length} widget{tiles.length !== 1 ? 's' : ''} · {SCORING_RULES.length - failedRules.length}/{SCORING_RULES.length} checks passed
+        <div className="flex-1 min-w-0 grid gap-1.5 justify-items-start">
+          <h3 className="i-h3">Storefront score</h3>
+          <Tag tone={tone}>{getScoreLabel(score)}</Tag>
+          <p className="i-small" style={{ margin: 0 }}>
+            {tiles.length} widget{tiles.length !== 1 ? 's' : ''} · <span className="i-num">{SCORING_RULES.length - failedRules.length}/{SCORING_RULES.length}</span> checks passed
           </p>
         </div>
       </div>
 
       {/* Checklist */}
-      <div className="space-y-1.5">
+      <ul className="grid gap-2" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
         {SCORING_RULES.map(rule => {
           const passed = rule.check(tiles);
           return (
-            <div key={rule.id} className="flex items-center gap-2 text-xs">
-              {passed ? (
-                <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0"
-                  style={{ background: 'rgba(31, 163, 122, 0.15)' }}>
-                  <Check className="w-2.5 h-2.5" style={{ color: '#1FA37A' }} />
-                </div>
-              ) : (
-                <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0"
-                  style={{ background: 'rgba(225, 83, 97, 0.1)' }}>
-                  <X className="w-2.5 h-2.5" style={{ color: 'var(--f-bad)' }} />
-                </div>
-              )}
-              <span style={{
-                color: passed ? 'var(--f-text-2)' : 'var(--f-text-3)',
-                textDecoration: passed ? 'none' : 'none',
-              }}>
+            <li key={rule.id} className="flex items-start gap-2" style={{ font: '400 13px/1.4 var(--font)' }}>
+              {passed
+                ? <Check size={16} strokeWidth={1.75} className="flex-shrink-0" style={{ color: 'var(--go)' }} aria-label="Done" />
+                : <X size={16} strokeWidth={1.75} className="flex-shrink-0" style={{ color: 'var(--text-3)' }} aria-label="Not yet" />}
+              <span style={{ color: passed ? 'var(--text-2)' : 'var(--text-3)' }}>
                 {rule.label}
               </span>
-              <span className="ml-auto text-[10px]" style={{ color: 'var(--f-text-3)' }}>
-                {rule.weight}pts
+              <span className="i-num ml-auto flex-shrink-0" style={{ color: 'var(--text-3)' }}>
+                {rule.weight} pts
               </span>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
       {/* Smart Suggestions */}
       {failedRules.length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--f-text-3)' }}>
-            Suggested Actions
-          </p>
+          <p className="i-caption">Suggested actions</p>
           {failedRules.slice(0, 3).map(rule => (
-            <div key={rule.id} className="flex items-start gap-2 p-2.5 rounded-lg"
-              style={{ background: 'var(--f-surface-sunken)' }}>
-              <AlertTriangle className="w-3 h-3 flex-shrink-0 mt-0.5" style={{ color: 'var(--f-tint-color)' }} />
-              <div className="flex-1">
-                <p className="text-xs" style={{ color: 'var(--f-text-2)' }}>{rule.suggestion}</p>
-              </div>
+            <div key={rule.id} className="flex items-start gap-2 p-3"
+              style={{ background: 'var(--surface-sunk)', borderRadius: 'var(--r2)' }}>
+              <AlertTriangle size={16} strokeWidth={1.75} className="flex-shrink-0" style={{ color: 'var(--text-3)', marginTop: 1 }} />
+              <p style={{ margin: 0, font: '400 13px/1.45 var(--font)', color: 'var(--text-2)' }}>{rule.suggestion}</p>
             </div>
           ))}
         </div>
@@ -239,29 +230,22 @@ export default function StorefrontHealthScore({ draft, businessType, onAddWidget
       {/* Enhancement Tips */}
       {enhancementTips.length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--f-text-3)' }}>
-            Enhancement Tips
-          </p>
+          <p className="i-caption">Enhancement tips</p>
           {enhancementTips.map((tip, i) => (
-            <div key={i} className="flex items-start gap-2 p-2.5 rounded-lg"
-              style={{ background: 'var(--f-surface)', border: '1px solid var(--f-line)' }}>
-              <tip.icon className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" style={{ color: 'var(--f-tint-color)' }} />
-              <div className="flex-1">
-                <div className="flex items-center gap-1.5">
-                  <p className="text-xs font-semibold" style={{ color: 'var(--f-text)' }}>{tip.title}</p>
-                  {tip.tier && (
-                    <span className="text-[8px] px-1.5 py-0.5 rounded-full font-bold"
-                      style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-tint-color)' }}>
-                      {tip.tier.replace('NITRO_', '')}
-                    </span>
-                  )}
+            <div key={i} className="flex items-start gap-2 p-3"
+              style={{ border: '1px solid var(--line)', borderRadius: 'var(--r2)' }}>
+              <tip.icon size={16} strokeWidth={1.75} className="flex-shrink-0" style={{ color: 'var(--text-3)', marginTop: 1 }} />
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p style={{ margin: 0, font: '500 13px/1.4 var(--font)', color: 'var(--text)' }}>{tip.title}</p>
+                  {tip.tier && <Tag>{tierWord(tip.tier)}</Tag>}
                 </div>
-                <p className="text-[11px] mt-0.5" style={{ color: 'var(--f-text-3)' }}>{tip.desc}</p>
+                <p className="i-small" style={{ margin: '2px 0 0' }}>{tip.desc}</p>
               </div>
             </div>
           ))}
         </div>
       )}
-    </GlassPanel>
+    </Card>
   );
 }

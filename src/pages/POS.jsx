@@ -1,10 +1,13 @@
 /**
  * POS — Point of Sale (Section 2, Phase 2)
  * Touch-optimized, offline-aware, cash + AZM balance + split payments.
+ *
+ * The till fills its sheet: the items on the left (above, on a phone), the
+ * cart on the right (below), so the total and the charge button never scroll
+ * out of reach.
  */
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { m, AnimatePresence } from 'motion/react';
 import { products as productsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
@@ -13,23 +16,52 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import {
   checkoutIntentFingerprint, resolveIntentKey, estimateTax, taxRowLabel, receiptAmounts, isUnknownOutcome,
 } from '@/lib/posCheckout';
-import { cn } from '@/lib/utils';
+import { fmtCedi, fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
-import { Card, Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
+import { safeImageUrl } from '@/lib/safeUrl';
+import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
-  ShoppingCart, Plus, Minus, X, Trash2, CreditCard, Banknote,
-  SplitSquareHorizontal, CheckCircle2, Printer, Search,
-  Wifi, WifiOff, Clock, Package, Utensils, Coffee,
-  ShoppingBag, Zap, RefreshCw, TagIcon
+  ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search,
+  WifiOff, Package, Utensils, Coffee, ShoppingBag, TagIcon, Ban, CloudOff, AlertTriangle,
 } from 'lucide-react';
 
-const fmt = (n) => `GHS ${Number(n || 0).toFixed(2)}`;
+// The till sells for cash, in cedis. A product's cedi price is the server's
+// `priceGhs` (null when none is set); `priceUsdc` is its dollar price and is
+// never shown here as cedis. An item with no cedi price cannot be rung up.
+const fmt = (n) => { const v = toNumber(n); return v === null ? '—' : fmtCedi(v); };
+const cediPrice = (product) => toNumber(product?.priceGhs);
+// GET /api/business-os/tax-presets: the rights the server reads it for.
+const TAX_READ = ['invoices.view', 'invoices.manage', 'settings.manage'];
 const CAT_ICONS = { food: Utensils, drink: Coffee, beverage: Coffee, retail: ShoppingBag, product: Package };
-const OUTBOX_KEY = 'az_pos_outbox';
-const readOutbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch { return []; } };
-const writeOutbox = (items) => localStorage.setItem(OUTBOX_KEY, JSON.stringify(items));
-const enqueue = (action) => { const b = readOutbox(); b.push({ ...action, id: crypto.randomUUID(), ts: Date.now(), status: 'PENDING' }); writeOutbox(b); };
+/** An amount in the currency it is in; one the server did not label is not called cedis or dollars. */
+const moneyText = (n, currency) => {
+  const v = toNumber(n);
+  if (v === null) return '—';
+  if (currency === 'GHS') return fmtCedi(v);
+  if (currency === 'USDC') return fmtDollar(v);
+  return `${v.toFixed(2)} (currency not stated)`;
+};
+const when = (ms) => new Date(ms).toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
+/** A server's word ('CASH', 'food_beverage') as a person reads it. */
+const asWords = (s) => {
+  const words = String(s || '').replace(/_/g, ' ').toLowerCase();
+  if (words === 'food beverage') return 'Food and beverage';
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** A filter chip: a pill, the chosen one on the business's soft tint. Tall enough for a finger. */
+const chip = (on) => ({
+  display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
+  borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 14px/1 var(--font)',
+  border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line-firm)'}`,
+  background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
+  transition: 'background-color var(--t-hover) var(--ease), border-color var(--t-hover) var(--ease)',
+});
+const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 };
+const figure = { fontSize: 14, color: 'var(--text)', flex: 'none', whiteSpace: 'nowrap' };
+const stepper = { width: 'var(--h-lg)', height: 'var(--h-lg)' };
 
 function useOnlineStatus() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -41,67 +73,73 @@ function useOnlineStatus() {
   return online;
 }
 
-function ReceiptModal({ order, bizName, onClose }) {
+export function ReceiptModal({ order, bizName, onClose }) {
   const now = new Date().toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
+  // The server's figures are in the server's currency; the lines are the till's cedi prices.
+  const currency = order.amounts?.currency ?? null;
+  const total = (n) => moneyText(n, currency);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <m.div initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.92, opacity: 0 }}
-        className="bg-[var(--f-surface)] rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden">
-        <div style={{ background: 'var(--f-tint-color)' }} className="p-6 text-center text-[var(--f-text)]">
-          <div className="text-2xl font-bold">{bizName || 'AZM POS'}</div>
-          <div className="text-[var(--f-text)]/80 text-sm mt-1">{now}</div>
+    // A receipt stays until the cashier is done with it: a tap beside it does not close it.
+    <Dialog open onClose={() => {}} width={400} label="Receipt">
+      <div style={{ display: 'grid', gap: 16 }}>
+        <div style={{ textAlign: 'center', paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
+          <div className="i-h2">{bizName || 'AZM POS'}</div>
+          <div className="i-small" style={{ marginTop: 4 }}>{now}</div>
         </div>
-        <div className="p-5 space-y-2">
+        <div style={{ display: 'grid', gap: 8 }}>
           {order.items.map((item, i) => (
-            <div key={i} className="flex justify-between text-sm">
-              <span className="text-[var(--text-2)]">{item.qty}× {item.name}</span>
-              <span className="font-semibold tabular-nums">{fmt(item.price * item.qty)}</span>
+            <div key={i} style={row}>
+              <span className="i-text" style={{ minWidth: 0 }}><span className="i-num">{item.qty}×</span> {item.name}</span>
+              <span className="i-num" style={{ ...figure, fontWeight: 500, flex: 'none' }}>{fmt(item.price * item.qty)}</span>
             </div>
           ))}
-          <div className="border-t border-gray-200 my-2 pt-2 space-y-2">
-            {order.amounts?.subtotal != null && (
-              <div className="flex justify-between text-sm text-[var(--text-3)]">
-                <span>Subtotal</span><span className="tabular-nums">{fmt(order.amounts.subtotal)}</span>
-              </div>
-            )}
-            {order.amounts?.tax != null && (
-              <div className="flex justify-between text-sm text-[var(--text-3)]">
-                <span>Tax</span><span className="tabular-nums">{fmt(order.amounts.tax)}</span>
-              </div>
-            )}
-            <div className="flex justify-between font-bold text-base">
-              <span>Total</span><span className="tabular-nums" style={{ color: 'var(--f-tint-color)' }}>{fmt(order.amounts?.total ?? 0)}</span>
+        </div>
+        <div style={{ display: 'grid', gap: 8, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+          {order.amounts?.subtotal != null && (
+            <div style={row}><span className="i-muted">Subtotal</span><span className="i-num" style={figure}>{total(order.amounts.subtotal)}</span></div>
+          )}
+          {order.amounts?.tax != null && (
+            <div style={row}><span className="i-muted">Tax</span><span className="i-num" style={figure}>{total(order.amounts.tax)}</span></div>
+          )}
+          <div style={row}>
+            <span className="i-h3">Total</span>
+            <span className="i-num" data-testid="receipt-total" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{total(order.amounts?.total)}</span>
+          </div>
+          {currency !== 'GHS' && order.amounts?.authoritative && (
+            <div data-testid="receipt-currency-note" className="i-small">
+              {currency === 'USDC'
+                ? 'The server recorded this sale in USDC. The lines above are the till’s cedi prices.'
+                : 'The server did not say which currency it recorded this sale in.'}
             </div>
-          </div>
-          <div className="flex justify-between text-sm text-[var(--text-3)]">
-            <span>Payment</span><span className="font-medium capitalize">{order.paymentMethod || 'cash'}</span>
-          </div>
+          )}
+        </div>
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div style={row}><span className="i-muted">Payment</span><span className="i-strong" style={{ fontWeight: 500 }}>{asWords(order.paymentMethod || 'cash')}</span></div>
           {!order.amounts?.authoritative && (
-            <div className="flex justify-between text-xs text-[var(--text-3)] pt-1">
-              <span>Offline sale</span><span>Totals are a local estimate, confirmed when the order syncs</span>
+            <div style={row}>
+              <span className="i-small" style={{ flex: 'none' }}>Offline sale</span>
+              <span className="i-small" style={{ textAlign: 'right' }}>Totals are a local estimate, confirmed when the order syncs</span>
             </div>
           )}
           {order.cashGiven > 0 && order.amounts?.change != null && (
-            <div className="flex justify-between text-sm font-semibold text-green-600">
-              <span>Change</span><span className="tabular-nums">{fmt(order.amounts.change)}</span>
+            <div style={{ ...row, padding: '12px 14px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
+              <span className="i-text">Change</span>
+              <span className="i-num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{total(order.amounts.change)}</span>
             </div>
           )}
           {order.offline && (
-            <div className="mt-3 bg-warn-bg border border-warn rounded-lg p-2 text-xs text-warn text-center">
-              ⚠️ Offline sale — will sync when connection restores
+            <div className="i-banner i-banner--hold">
+              <WifiOff size={16} strokeWidth={1.75} />
+              <div className="i-banner__body">Offline sale — will sync when connection restores</div>
             </div>
           )}
         </div>
-        <div className="px-5 pb-5 flex gap-2">
-          <button onClick={() => window.print()} className="flex-1 flex items-center justify-center gap-2 bg-[var(--surface-sunk)] text-[var(--text-2)] rounded-xl py-3 text-sm font-semibold transition-colors">
-            <Printer className="w-4 h-4" /> Print
-          </button>
-          <button onClick={onClose} className="flex-1 flex items-center justify-center gap-2 text-[var(--f-text)] rounded-xl py-3 text-sm font-semibold transition-colors" style={{ background: 'var(--f-tint-color)' }}>
-            <CheckCircle2 className="w-4 h-4" /> Done
-          </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button size="lg" icon={Printer} onClick={() => window.print()} style={{ flex: 1 }}>Print</Button>
+          <Button variant="primary" size="lg" icon={CheckCircle2} onClick={onClose} style={{ flex: 1 }}>Done</Button>
         </div>
-      </m.div>
-    </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -114,85 +152,94 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
   const cashRequired = method === 'SPLIT' ? Math.max(0, total - azmAmt) : total;
   const change = (method === 'CASH' || method === 'SPLIT') ? Math.max(0, cashAmt - cashRequired) : 0;
   const canConfirm = method === 'AZM' || (method === 'CASH' && cashAmt >= total) || (method === 'SPLIT' && (cashAmt + azmAmt) >= total);
+  // The server takes cash only: AZM is loyalty value, not money it can settle
+  // a sale in, so "AZM Balance" and "Split" are refused every time
+  // (services/businessOS/posOrderService.js). They are not offered.
   const METHODS = [
     { id: 'CASH', label: 'Cash', icon: Banknote },
-    { id: 'AZM', label: 'AZM Balance', icon: CreditCard },
-    { id: 'SPLIT', label: 'Split', icon: SplitSquareHorizontal },
   ];
+  const amountField = { height: 'var(--h-xl)', fontSize: 20, fontWeight: 600 };
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <m.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
-        style={{ background: 'var(--f-surface-sunken)', borderColor: 'var(--f-line)' }}
-        className="border rounded-2xl shadow-2xl w-full max-w-md">
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b" style={{ borderColor: 'var(--f-line)' }}>
-          <h3 className="font-bold text-lg" style={{ color: 'var(--f-text)' }}>Payment</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg transition-colors" style={{ color: 'var(--f-text-3)' }}><X className="w-5 h-5" /></button>
+    <Dialog open onClose={onClose} title="Payment" width={440}>
+      <div style={{ display: 'grid', gap: 20 }}>
+        <div style={{ textAlign: 'center', padding: '12px 0', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
+          <div className="i-small">Amount due</div>
+          <div className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--text)', marginTop: 2 }}>{fmt(total)}</div>
         </div>
-        <div className="p-6 space-y-5">
-          <div className="text-center">
-            <div className="text-sm mb-1" style={{ color: 'var(--f-text-3)' }}>Amount Due</div>
-            <div className="text-4xl font-bold tabular-nums" style={{ color: 'var(--f-text)' }}>{fmt(total)}</div>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {METHODS.map(m => (
-              <button key={m.id} onClick={() => setMethod(m.id)}
-                className={cn('flex flex-col items-center gap-1.5 p-3 rounded-xl border-2 text-xs font-semibold transition-all', method === m.id ? 'border-current' : 'border-gray-200 text-[var(--text-3)]:border-gray-300')}
-                style={method === m.id ? { borderColor: 'var(--f-tint-color)', color: 'var(--f-tint-color)', background: 'var(--f-surface-sunken)' } : {}}>
-                <m.icon className="w-5 h-5" />{m.label}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {METHODS.map((opt) => {
+            const Icon = opt.icon;
+            return (
+              <button key={opt.id} type="button" onClick={() => setMethod(opt.id)} style={chip(method === opt.id)}>
+                <Icon size={16} strokeWidth={1.75} />{opt.label}
               </button>
-            ))}
-          </div>
-          {(method === 'CASH' || method === 'SPLIT') && (
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>{method === 'SPLIT' ? 'Cash Amount' : 'Cash Given'}</label>
-              <input type="number" value={cashInput} onChange={e => setCashInput(e.target.value)} placeholder={cashRequired.toFixed(2)}
-                className="w-full bg-[var(--f-surface)] border rounded-xl px-4 py-3 text-lg font-bold tabular-nums focus:outline-none" style={{ borderColor: 'var(--f-line)', color: 'var(--f-text)' }} />
-              {change > 0 && (
-                <div className="bg-ok-bg border border-ok rounded-lg px-3 py-2 text-sm flex justify-between">
-                  <span className="text-ok">Change</span><span className="font-bold text-ok tabular-nums">{fmt(change)}</span>
-                </div>
-              )}
-            </div>
-          )}
-          {method === 'SPLIT' && (
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--f-text-3)' }}>AZM Amount</label>
-              <input type="number" value={azmInput} onChange={e => setAzmInput(e.target.value)} placeholder="0.00"
-                className="w-full bg-[var(--f-surface)] border rounded-xl px-4 py-3 text-lg font-bold tabular-nums focus:outline-none" style={{ borderColor: 'var(--f-line)', color: 'var(--f-text)' }} />
-            </div>
-          )}
-          <button onClick={() => onConfirm({ method, cashGiven: cashAmt, azmAmount: azmAmt })} disabled={!canConfirm || isLoading}
-            className="w-full py-4 text-[var(--f-text)] font-bold rounded-xl text-base transition-all active:scale-[0.98] flex items-center justify-center gap-2 shadow-sm disabled:opacity-40"
-            style={{ background: 'var(--f-tint-color)' }}>
-            {isLoading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
-            Confirm Payment
-          </button>
+            );
+          })}
         </div>
-      </m.div>
-    </div>
+        {(method === 'CASH' || method === 'SPLIT') && (
+          <div className="i-field">
+            <label className="i-label" htmlFor="pos-cash-given">{method === 'SPLIT' ? 'Cash amount' : 'Cash given'}</label>
+            <input id="pos-cash-given" className="i-input i-num" type="number" value={cashInput} onChange={e => setCashInput(e.target.value)}
+              placeholder={cashRequired.toFixed(2)} style={amountField} />
+            {change > 0 && (
+              <div style={{ ...row, marginTop: 4, padding: '12px 14px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
+                <span className="i-text">Change</span>
+                <span className="i-num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{fmt(change)}</span>
+              </div>
+            )}
+          </div>
+        )}
+        {method === 'SPLIT' && (
+          <div className="i-field">
+            <label className="i-label" htmlFor="pos-azm-amount">AZM amount</label>
+            <input id="pos-azm-amount" className="i-input i-num" type="number" value={azmInput} onChange={e => setAzmInput(e.target.value)}
+              placeholder="0.00" style={amountField} />
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button variant="ghost" size="lg" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" size="lg" icon={CheckCircle2} busy={isLoading} disabled={!canConfirm}
+            onClick={() => onConfirm({ method, cashGiven: cashAmt, azmAmount: azmAmt })} style={{ flex: 1 }}>
+            Confirm payment
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
 export default function POS() {
-  const { bizProfile } = useAuth();
+  const { bizProfile, user } = useAuth();
   const { hasPermission } = usePermission();
   const qc = useQueryClient();
   const online = useOnlineStatus();
+  // The offline queue of this business and this person only.
+  const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
   const [activeCategory, setActiveCategory] = useState('all');
   const [searchQ, setSearchQ] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
-  const [outboxCount, setOutboxCount] = useState(readOutbox().length);
+  const [outboxCount, setOutboxCount] = useState(() => outbox.queued().length);
+  // Queued sales the server refused for good: shown until the cashier has seen them.
+  const [notRecorded, setNotRecorded] = useState(() => outbox.notRecorded());
+  // Sales queued on this device before each queue had a business and a person.
+  // They are never sent (whose they were cannot be proven): shown until dismissed.
+  const [oldSales, setOldSales] = useState(() => legacySales());
   const [syncing, setSyncing] = useState(false);
   // Backend POS charge routes (pos/order, pos/cash-sale, pos/cash-close-tab)
   // all require orders.manage — the canonical key the server enforces.
   const canRing = hasPermission('orders.manage');
   const { isAdminView } = useAuth();
 
-  const refreshOutbox = useCallback(() => setOutboxCount(readOutbox().length), []);
+  const refreshOutbox = useCallback(() => {
+    setOutboxCount(outbox.queued().length);
+    setNotRecorded(outbox.notRecorded());
+    setOldSales(legacySales());
+  }, [outbox]);
+  useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
-  const { data: productsData = [], isLoading: loadingProducts } = useQuery({
+  const { data: productsData = [], isLoading: loadingProducts, error: productsError } = useQuery({
     queryKey: ['pos-products'],
     queryFn: () => productsApi.list({ limit: 200 }),
     enabled: !isAdminView, // product catalog is owner-only — refused in admin view
@@ -208,11 +255,15 @@ export default function POS() {
     return inCat && inSearch && p.isAvailable !== false;
   });
 
-  const addToCart = (product) => setCart(prev => {
-    const existing = prev.find(i => i.id === product.id);
-    if (existing) return prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
-    return [...prev, { id: product.id, name: product.name, price: Number(product.price || 0), qty: 1, imageUrl: product.imageUrl }];
-  });
+  const addToCart = (product) => {
+    const price = cediPrice(product);
+    if (price === null) return; // no cedi price: not sold at the till
+    setCart(prev => {
+      const existing = prev.find(i => i.id === product.id);
+      if (existing) return prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
+      return [...prev, { id: product.id, name: product.name, price, qty: 1, imageUrl: product.imageUrl || product.imageUrls?.[0] }];
+    });
+  };
 
   const updateQty = (id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, i.qty + delta) } : i).filter(i => i.qty > 0));
   const clearCart = () => setCart([]);
@@ -222,9 +273,13 @@ export default function POS() {
   // the business's preset differed (including 0%). The pre-charge figure is
   // an ESTIMATE from the same configured preset; the receipt shows the
   // server-computed truth from the order response.
+  // Only people the server answers the presets for ask; for the rest the
+  // tax is "at checkout", worked out by the server.
+  const canSeeTax = isAdminView || hasPermission(TAX_READ);
   const { data: taxPresets } = useQuery({
     queryKey: ['tax-presets'],
     queryFn: () => bookingOpsApi.taxPresets(),
+    enabled: canSeeTax,
     staleTime: 5 * 60 * 1000,
     retry: 1,
     throwOnError: false,
@@ -265,14 +320,17 @@ export default function POS() {
         checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout) };
       }
       const payload = {
-        items: cart.map(i => ({ productId: i.id, qty: i.qty })),
+        // services/businessOS/posOrderService.js reads `quantity` (an integer, 1 to 50).
+        items: cart.map(i => ({ productId: i.id, quantity: i.qty })),
         paymentMethod: method,
         cashGiven: method !== 'AZM' ? cashGiven : undefined,
         azmAmount: method !== 'CASH' ? azmAmount : undefined,
         idempotencyKey: checkoutIntentRef.current.key, source: 'POS',
       };
       if (!online) {
-        enqueue({ type: 'CREATE_ORDER', payload });
+        outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
+          items: cart.map((i) => ({ name: i.name, qty: i.qty, price: i.price })), total, currency: 'GHS',
+        });
         refreshOutbox();
         return { offline: true };
       }
@@ -310,216 +368,261 @@ export default function POS() {
     if (!online || outboxCount === 0) return;
     const syncOutbox = async () => {
       setSyncing(true);
-      const box = readOutbox(); const remaining = [];
-      let synced = 0;
-      for (const item of box) {
-        if (item.type === 'CREATE_ORDER') {
-          try {
-            await request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(item.payload) });
-            synced++;
-          } catch (e) {
-            const retries = (item.retryCount || 0) + 1;
-            if (retries < 3) remaining.push({ ...item, status: 'FAILED', retryCount: retries });
-            // After 3 retries, drop the item to avoid infinite loop
-          }
-        }
-      }
-      writeOutbox(remaining); refreshOutbox(); setSyncing(false);
+      const { synced, kept, voided } = await outbox.sync(
+        (payload) => request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) }),
+      );
+      refreshOutbox(); setSyncing(false);
       if (synced > 0) { toast.go(`${synced} offline order(s) synced!`); qc.invalidateQueries({ queryKey: ['orders'] }); }
-      if (remaining.length > 0) toast.stop(`${remaining.length} order(s) failed to sync — will retry.`);
+      if (voided.length > 0) {
+        toast.stop(`${voided.length} queued sale${voided.length === 1 ? ' was' : 's were'} not recorded`, {
+          description: 'The server refused it three times. Its receipt is void: take the money back or ring it up again.',
+        });
+      }
+      if (kept > 0) toast.stop(`${kept} order(s) are not sent yet — will retry.`);
     };
     syncOutbox();
-  }, [online, outboxCount]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, outboxCount, outbox]);
+
+  const tileGrid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 };
+  const itemCount = cart.reduce((s, i) => s + i.qty, 0);
 
   return (
-    <div className="flex overflow-hidden" style={{ height: 'calc(100vh - 4rem)', background: 'var(--f-bg)' }}>
-      {/* Product Grid */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Toolbar */}
-        <div className="flex items-center gap-3 px-5 py-3 border-b" style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface-sunken)' }}>
-          <div className="relative flex-1 max-w-xs">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: 'var(--f-text-3)' }} />
-            <input value={searchQ} onChange={e => setSearchQ(e.target.value)} placeholder="Search items…"
-              className="w-full pl-9 pr-4 py-2.5 bg-[var(--f-surface)] border rounded-xl text-sm focus:outline-none"
-              style={{ borderColor: 'var(--f-line)', color: 'var(--f-text)' }} />
-            {searchQ && <button onClick={() => setSearchQ('')} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--f-text-3)' }}><X className="w-3.5 h-3.5" /></button>}
+    // From a tablet up the till fills its sheet and the items scroll beside
+    // the cart. On a phone the page scrolls and the cart stays at the bottom.
+    <div className="flex flex-col md:flex-row gap-4 md:h-full md:min-h-[480px]">
+      {/* The items */}
+      <section aria-label="Items" className="flex-1 min-w-0 md:min-h-0 flex flex-col gap-3">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 380, minWidth: 0 }}>
+            <Input icon={Search} value={searchQ} onChange={e => setSearchQ(e.target.value)} placeholder="Search items…" aria-label="Search items"
+              style={{ height: 'var(--h-lg)', paddingRight: searchQ ? 44 : undefined }} />
+            {searchQ && (
+              <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear the search" onClick={() => setSearchQ('')}
+                style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
+            )}
           </div>
-          <div className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border', online ? 'bg-ok-bg text-ok border-ok' : 'bg-warn-bg text-warn border-warn')}>
-            {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-            {online ? (syncing ? 'Syncing…' : 'Online') : 'Offline'}
-          </div>
-          {outboxCount > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-warn-bg text-warn border border-warn">
-              <Clock className="w-3.5 h-3.5" />{outboxCount} queued
-            </div>
-          )}
+          <Tag tone={online ? 'go' : 'hold'}>{online ? (syncing ? 'Syncing…' : 'Online') : 'Offline'}</Tag>
+          {outboxCount > 0 && <Tag tone="hold">{outboxCount} queued</Tag>}
         </div>
 
         {/* Categories */}
-        <div className="flex items-center gap-1.5 px-5 py-3 overflow-x-auto no-scrollbar border-b" style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface-sunken)' }}>
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', flex: 'none', paddingBottom: 2 }}>
           {categories.map(cat => {
             const Icon = CAT_ICONS[cat] || TagIcon;
             const isActive = activeCategory === cat;
             return (
-              <button key={cat} onClick={() => setActiveCategory(cat)}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all border"
-                style={isActive ? { background: 'var(--f-tint-color)', color: '#fff', borderColor: 'var(--f-tint-color)' } : { background: 'white', color: 'var(--f-text-3)', borderColor: 'var(--f-line)' }}>
-                <Icon className="w-3.5 h-3.5" />
-                {cat.charAt(0).toUpperCase() + cat.slice(1)}
+              <button key={cat} type="button" onClick={() => setActiveCategory(cat)} style={chip(isActive)}>
+                <Icon size={16} strokeWidth={1.75} />
+                {asWords(cat)}
               </button>
             );
           })}
         </div>
 
-        {/* Grid */}
-        <div className="flex-1 overflow-y-auto p-5">
-          {loadingProducts ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="aspect-[3/4] rounded-2xl animate-pulse" style={{ background: 'var(--f-line)' }} />
+        {/* Queued sales the server refused for good, and sales queued before
+            the update: never dropped or sent in silence. */}
+        {(notRecorded.length > 0 || oldSales.length > 0) && (
+          <div data-testid="pos-not-recorded" role="alert" className="i-banner i-banner--stop" style={{ flex: 'none', maxHeight: '40%', overflowY: 'auto' }}>
+            <AlertTriangle size={18} strokeWidth={1.75} />
+            <div className="i-banner__body" style={{ display: 'grid', gap: 10 }}>
+              {notRecorded.length > 0 && (
+                <div className="i-banner__title">
+                  {notRecorded.length === 1 ? 'A sale rung up offline was not recorded.' : `${notRecorded.length} sales rung up offline were not recorded.`}
+                  {' '}Their receipts are void: take the money back or ring the sale up again.
+                </div>
+              )}
+              {notRecorded.map((sale) => (
+                <div key={sale.id} data-testid="pos-not-recorded-sale" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 10, borderTop: '1px solid var(--stop-edge)' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <span className="i-strong">Receipt void</span>
+                    {' · '}{when(sale.ts)}
+                    {sale.receipt?.items?.length ? ` · ${sale.receipt.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}` : ''}
+                    {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS')} (the till's estimate)` : ''}
+                    {sale.lastReason && <div className="i-small">The server said: {sale.lastReason}</div>}
+                  </div>
+                  <Button size="sm" style={{ flex: 'none' }} onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</Button>
+                </div>
               ))}
+              {oldSales.length > 0 && (
+                <div data-testid="pos-not-recorded-legacy" style={{ display: 'grid', gap: 10 }}>
+                  <div className="i-banner__title">
+                    {oldSales.length === 1 ? 'A sale rung up offline before the last update was not recorded.' : `${oldSales.length} sales rung up offline before the last update were not recorded.`}
+                    {' '}They will not be sent: this device cannot tell which business or cashier they were for. Check whether the customer paid, and ring the sale up again if needed.
+                  </div>
+                  {oldSales.map((sale) => (
+                    <div key={sale.id} data-testid="pos-not-recorded-legacy-sale" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 10, borderTop: '1px solid var(--stop-edge)' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <span className="i-strong">From before the update</span>
+                        {' · '}{sale.ts != null ? when(sale.ts) : 'time not recorded'}
+                        {sale.items.length > 0 && ` · ${sale.items.map((line) => `${line.qty ?? '?'}× ${productsData.find((p) => p.id === line.productId)?.name || 'an item this till does not list'}`).join(', ')}`}
+                        {/* The old till kept no total and no currency: what was handed over is shown as it was typed, and cash and AZM are never added. */}
+                        {sale.cashGiven != null && ` · cash handed over ${moneyText(sale.cashGiven, null)}`}
+                        {sale.azmAmount != null && ` · AZM ${sale.azmAmount.toFixed(2)}`}
+                      </div>
+                      <Button size="sm" style={{ flex: 'none' }} onClick={() => { dismissLegacySale(sale.id); refreshOutbox(); }}>Dismiss</Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Grid */}
+        <div className="md:flex-1 md:min-h-0 md:overflow-y-auto" style={{ margin: '0 -4px', padding: '2px 4px 4px' }}>
+          {loadingProducts ? (
+            <div style={tileGrid}>
+              {Array.from({ length: 12 }).map((_, i) => <Skel key={i} h={188} style={{ borderRadius: 'var(--r4)' }} />)}
             </div>
           ) : isAdminView ? (
             <OwnerOnlyRefusal label="The product catalog (POS can only run for the business owner)" testId="pos-owner-only-products" />
-          ) : visibleProducts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3" style={{ color: 'var(--f-text-3)' }}>
-              <Package className="w-12 h-12 opacity-30" /><p className="text-sm">No items found</p>
+          ) : productsError ? (
+            <div data-testid="pos-products-failed" role="status" className="i-failed" style={{ height: '100%' }}>
+              <span className="i-failed__icon">
+                {productsError.statusCode === 403 ? <Ban size={22} strokeWidth={1.75} /> : <CloudOff size={22} strokeWidth={1.75} />}
+              </span>
+              <div className="i-failed__title">
+                {productsError.statusCode === 403 ? 'The menu is not open to you' : 'The menu could not be loaded just now'}
+              </div>
+              <div className="i-failed__body">
+                {productsError.statusCode === 403
+                  ? 'Ringing up items needs the right to see the menu or the products. Ask the owner to add it in Settings, under Team Access.'
+                  : 'Nothing can be rung up until it loads. Refresh to try again.'}
+              </div>
             </div>
+          ) : visibleProducts.length === 0 ? (
+            <Empty icon={Package} title="No items found" />
           ) : (
-            <m.div variants={{ show: { transition: { staggerChildren: 0.03 } } }} initial="hidden" animate="show"
-              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            <div style={tileGrid}>
               {visibleProducts.map(product => {
                 const cartItem = cart.find(i => i.id === product.id);
+                const price = cediPrice(product);
+                const photo = safeImageUrl(product.imageUrl);
                 return (
-                  <m.button key={product.id}
-                    variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+                  <button key={product.id} type="button"
                     onClick={() => addToCart(product)}
-                    className="group relative flex flex-col bg-[var(--f-surface)] border rounded-2xl overflow-hidden shadow-sm:shadow-md transition-all active:scale-[0.97] text-left"
-                    style={{ borderColor: 'var(--f-line)' }}>
-                    <div className="aspect-square relative overflow-hidden" style={{ background: 'var(--f-bg)' }}>
-                      {product.imageUrl
-                        ? <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                        : <div className="w-full h-full flex items-center justify-center"><Package className="w-10 h-10 opacity-20" style={{ color: 'var(--f-text-3)' }} /></div>
-                      }
+                    disabled={price === null}
+                    data-testid="pos-item"
+                    className="i-card"
+                    style={{
+                      display: 'flex', flexDirection: 'column', minWidth: 0, padding: 0, overflow: 'hidden', textAlign: 'left',
+                      borderRadius: 'var(--r4)', font: 'inherit', color: 'var(--text)', opacity: price === null ? 0.62 : 1,
+                      cursor: price === null ? 'not-allowed' : 'pointer',
+                      ...(cartItem ? { borderColor: 'var(--accent-ink)', outline: '1px solid var(--accent-ink)', outlineOffset: -2 } : null),
+                    }}>
+                    <div className="aspect-[16/10] md:aspect-[4/3]" style={{ position: 'relative', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
+                      {photo
+                        ? <img src={photo} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        : <Package size={20} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />}
                       {cartItem && (
-                        <div className="absolute top-2 right-2 w-6 h-6 rounded-full text-[var(--f-text)] text-xs font-bold flex items-center justify-center shadow-md" style={{ background: 'var(--f-tint-color)' }}>
+                        <span className="i-num"
+                          style={{ position: 'absolute', top: 8, right: 8, minWidth: 28, height: 28, padding: '0 8px', display: 'grid', placeItems: 'center', borderRadius: 'var(--rp)', background: 'var(--text)', color: 'var(--surface)', fontSize: 14, fontWeight: 600 }}>
                           {cartItem.qty}
-                        </div>
+                        </span>
                       )}
-                      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" style={{ background: 'rgba(108,79,209,0.08)' }}>
-                        <Plus className="w-7 h-7 drop-shadow" style={{ color: 'var(--f-tint-color)' }} />
-                      </div>
                     </div>
-                    <div className="p-3 flex-1 flex flex-col">
-                      <span className="text-sm font-semibold line-clamp-2" style={{ color: 'var(--f-text)' }}>{product.name}</span>
-                      <div className="mt-auto pt-2 flex items-center justify-between">
-                        <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--f-tint-color)' }}>{fmt(product.price)}</span>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px 12px' }}>
+                      <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{product.name}</span>
+                      <div style={{ ...row, marginTop: 'auto', gap: 8 }}>
+                        {price === null
+                          ? <span className="i-small" title="Set a cedi price for it in Products to sell it at the till">No cedi price</span>
+                          : <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{fmt(price)}</span>}
                         {product.stockQuantity != null && product.stockQuantity < 5 && (
-                          <span className="text-xs font-medium" style={{ color: 'var(--f-bad)' }}>{product.stockQuantity} left</span>
+                          <span className="i-num" style={{ fontSize: 13, fontWeight: 500, color: 'var(--stop)', flex: 'none' }}>{product.stockQuantity} left</span>
                         )}
                       </div>
                     </div>
-                  </m.button>
+                  </button>
                 );
               })}
-            </m.div>
+            </div>
           )}
         </div>
-      </div>
+      </section>
 
-      {/* Cart Panel */}
-      <div className="w-80 xl:w-96 flex flex-col border-l" style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface-sunken)' }}>
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--f-line)' }}>
-          <div className="flex items-center gap-2">
-            <ShoppingCart className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />
-            <h2 className="font-bold" style={{ color: 'var(--f-text)' }}>Cart</h2>
-            {cart.length > 0 && (
-              <span className="text-xs font-bold text-[var(--f-text)] px-2 py-0.5 rounded-full" style={{ background: 'var(--f-tint-color)' }}>
-                {cart.reduce((s, i) => s + i.qty, 0)}
-              </span>
-            )}
+      {/* The cart */}
+      {/* Sticky: on a phone it rides at the bottom of the sheet over the
+          items; beside them it already fills the height and never moves. */}
+      <aside aria-label="Cart" className="i-card w-full md:w-80 xl:w-96 max-h-[45vh] md:max-h-none"
+        style={{ position: 'sticky', bottom: -16, zIndex: 3, flex: 'none', display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
+        <div className="i-card__head" style={{ flex: 'none' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ShoppingCart size={18} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} />
+            <h2 className="i-h3">Cart</h2>
+            {cart.length > 0 && <span className="i-count">{itemCount}</span>}
           </div>
           {cart.length > 0 && (
-            <button onClick={clearCart} className="text-xs font-semibold flex items-center gap-1 px-2 py-1 rounded-lg transition-colors"
-              style={{ color: 'var(--f-bad)' }}>
-              <Trash2 className="w-3.5 h-3.5" /> Clear
-            </button>
+            <Button variant="ghost" size="sm" icon={Trash2} onClick={clearCart}>Clear the cart</Button>
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
-          <AnimatePresence>
-            {cart.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full gap-3" style={{ color: 'var(--f-text-3)' }}>
-                <ShoppingCart className="w-12 h-12 opacity-20" />
-                <p className="text-sm text-center">Tap items on the left<br/>to add them here</p>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 16px', display: 'flex', flexDirection: 'column' }}>
+          {cart.length === 0 ? (
+            <>
+              <div className="hidden md:block" style={{ margin: 'auto 0' }}>
+                <Empty icon={ShoppingCart} title="Nothing in the cart yet" body="Tap an item to add it here." />
               </div>
-            ) : cart.map(item => (
-              <m.div key={item.id} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
-                className="flex items-center gap-3 bg-[var(--f-surface)] border rounded-xl p-3" style={{ borderColor: 'var(--f-line)' }}>
-                <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0" style={{ background: 'var(--f-bg)' }}>
-                  {item.imageUrl
-                    ? <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
-                    : <div className="w-full h-full flex items-center justify-center"><Package className="w-4 h-4 opacity-30" /></div>
-                  }
+              <p className="i-small md:hidden" style={{ margin: 0, padding: '12px 0 14px' }}>Nothing in the cart yet. Tap an item to add it here.</p>
+            </>
+          ) : (
+            <div className="i-rows">
+              {cart.map(item => (
+                <div key={item.id} className="i-row" style={{ alignItems: 'flex-start' }}>
+                  <div style={{ width: 44, height: 44, flex: 'none', borderRadius: 'var(--r2)', overflow: 'hidden', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
+                    {safeImageUrl(item.imageUrl)
+                      ? <img src={safeImageUrl(item.imageUrl)} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : <Package size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 6 }}>
+                    <div style={row}>
+                      <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{item.name}</span>
+                      <span className="i-num" style={{ ...figure, fontWeight: 600, flex: 'none' }}>{fmt(item.price * item.qty)}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span className="i-small i-num">{fmt(item.price)} each</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
+                        <Button iconOnly icon={Minus} aria-label={`One fewer ${item.name}`} onClick={() => updateQty(item.id, -1)} style={stepper} />
+                        <span className="i-num" style={{ minWidth: 28, textAlign: 'center', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{item.qty}</span>
+                        <Button iconOnly icon={Plus} aria-label={`One more ${item.name}`} onClick={() => updateQty(item.id, 1)} style={stepper} />
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold truncate" style={{ color: 'var(--f-text)' }}>{item.name}</p>
-                  <p className="text-xs tabular-nums" style={{ color: 'var(--f-text-3)' }}>{fmt(item.price)}</p>
-                </div>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <button onClick={() => updateQty(item.id, -1)} className="w-7 h-7 rounded-lg border flex items-center justify-center transition-colors:bg-bad-bg:border-bad"
-                    style={{ background: 'var(--f-bg)', borderColor: 'var(--f-line)', color: 'var(--f-text-2)' }}>
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <span className="w-7 text-center text-sm font-bold tabular-nums" style={{ color: 'var(--f-text)' }}>{item.qty}</span>
-                  <button onClick={() => updateQty(item.id, 1)} className="w-7 h-7 rounded-lg border flex items-center justify-center transition-colors"
-                    style={{ background: 'var(--f-bg)', borderColor: 'var(--f-line)', color: 'var(--f-text-2)' }}>
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
-                <span className="text-sm font-bold tabular-nums w-16 text-right" style={{ color: 'var(--f-text)' }}>{fmt(item.price * item.qty)}</span>
-              </m.div>
-            ))}
-          </AnimatePresence>
+              ))}
+            </div>
+          )}
         </div>
 
         {cart.length > 0 && (
-          <div className="p-5 border-t bg-[var(--f-surface)] space-y-3" style={{ borderColor: 'var(--f-line)' }}>
-            <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between" style={{ color: 'var(--f-text-2)' }}>
-                <span>Subtotal</span><span className="tabular-nums">{fmt(subtotal)}</span>
-              </div>
-              <div className="flex justify-between" style={{ color: 'var(--f-text-2)' }}>
-                <span>{taxRow}</span><span className="tabular-nums">{taxEstimate == null ? 'at checkout' : fmt(taxEstimate)}</span>
-              </div>
-              <div className="flex justify-between font-bold text-base pt-1 border-t mt-1" style={{ borderColor: 'var(--f-line)', color: 'var(--f-text)' }}>
-                <span>Total</span><span className="tabular-nums" style={{ color: 'var(--f-tint-color)' }}>{fmt(total)}</span>
+          <div style={{ flex: 'none', display: 'grid', gap: 12, padding: 16, borderTop: '1px solid var(--line)' }}>
+            <div style={{ display: 'grid', gap: 6 }}>
+              <div style={row}><span className="i-text">Subtotal</span><span className="i-num" style={figure}>{fmt(subtotal)}</span></div>
+              <div style={row}><span className="i-text">{taxRow}</span><span className="i-num" style={figure}>{taxEstimate == null ? 'at checkout' : fmt(taxEstimate)}</span></div>
+              <div style={{ ...row, alignItems: 'center', marginTop: 4, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+                <span className="i-h3">Total</span>
+                <span className="i-num text-[24px] md:text-[30px]" style={{ fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--text)', whiteSpace: 'nowrap' }}>{fmt(total)}</span>
               </div>
             </div>
-            <button onClick={() => setShowPayment(true)} disabled={!canRing}
-              className="w-full py-4 text-[var(--f-text)] font-bold rounded-xl text-base transition-all active:scale-[0.98] flex items-center justify-center gap-2 shadow-sm disabled:opacity-40"
-              style={{ background: 'var(--f-tint-color)' }}>
-              <Zap className="w-5 h-5" /> Charge {fmt(total)}
-            </button>
+            <Button variant="primary" size="lg" icon={Banknote} onClick={() => setShowPayment(true)} disabled={!canRing} style={{ width: '100%' }}>
+              Charge {fmt(total)}
+            </Button>
             {!online && (
-              <p className="text-xs text-center flex items-center justify-center gap-1 text-warn">
-                <WifiOff className="w-3 h-3" /> Order will be queued offline
+              <p className="i-small" style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'var(--hold)' }}>
+                <WifiOff size={14} strokeWidth={1.75} /> Order will be queued offline
               </p>
             )}
           </div>
         )}
-      </div>
+      </aside>
 
-      <AnimatePresence>
-        {showPayment && (
-          <PaymentModal total={total} onClose={() => setShowPayment(false)}
-            onConfirm={(payData) => placeOrderMutation.mutate(payData)} isLoading={placeOrderMutation.isPending} />
-        )}
-        {completedOrder && (
-          <ReceiptModal order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)} />
-        )}
-      </AnimatePresence>
+      {showPayment && (
+        <PaymentModal total={total} onClose={() => setShowPayment(false)}
+          onConfirm={(payData) => placeOrderMutation.mutate(payData)} isLoading={placeOrderMutation.isPending} />
+      )}
+      {completedOrder && (
+        <ReceiptModal order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)} />
+      )}
     </div>
   );
 }

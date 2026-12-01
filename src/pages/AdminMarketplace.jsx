@@ -10,22 +10,34 @@
 // failed loads honestly instead of falling back to stale data.
 // =============================================================================
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
-import { getTypeConfig, BUSINESS_TYPES } from '@/lib/businessTypes';
-import { Card, Button, Tag, Input } from '@/components/instrument';
+import { getTypeConfig } from '@/lib/businessTypes';
+import { Card, Button, Tag, Input, PageHead, StatCard, Empty } from '@/components/instrument';
 import { Search, MapPin, ShieldAlert, RefreshCw } from 'lucide-react';
-import { KYB_STATUS_META } from '@/lib/utils';
+import { PAGE_STYLE } from '@/lib/growthShared';
 
 const CATEGORY_ORDER = [
   'FOOD_BEVERAGE', 'REAL_ESTATE', 'LOGISTICS', 'RETAIL',
   'FREELANCE_SERVICES', 'HOSPITALITY', 'TECHNOLOGY', 'EDUCATION',
   'HEALTH_WELLNESS', 'ENTERTAINMENT', 'FINANCIAL_SERVICES', 'OTHER',
 ];
+// Verification, as a status in words.
+const KYB_TONE = { VERIFIED: 'go', PENDING: 'hold', REJECTED: 'stop', UNVERIFIED: 'neutral' };
+const KYB_LABEL = { VERIFIED: 'Verified', PENDING: 'Under review', REJECTED: 'Rejected', UNVERIFIED: 'Not started' };
+const sentence = (s) => { const t = String(s || '').replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+// A code (an AZ ID, a server category) in the code face, never under 13px.
+const CODE = { color: 'var(--text-2)', fontSize: 13 };
+// The kind of business, in sentence case ("Transit & transport").
+const typeLabel = (category) => sentence(getTypeConfig(category).label);
 
 export default function AdminMarketplace() {
-  const { adminBusinesses, selectedBusinessId, selectBusiness, switching, switchError, clearSwitchError } = useAuth();
+  const { adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness, switching, switchError, clearSwitchError } = useAuth();
+  // An admin role without users.view gets the list without owner contact
+  // details (the server says contactsHidden): nothing here needs them, and
+  // the page does not offer to search by them.
+  const contactsHidden = adminContactsHidden === true;
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
 
@@ -78,168 +90,156 @@ export default function AdminMarketplace() {
   };
 
   return (
-    <div data-testid="admin-marketplace">
-      <div data-testid="marketplace-header" style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: 20, fontWeight: 650, color: 'var(--text)' }}>Marketplace Overview</h1>
-        <p style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 4 }}>
-          Select a business to view and manage their portal in admin scope.
-        </p>
+    <div data-testid="admin-marketplace" style={PAGE_STYLE}>
+      <div data-testid="marketplace-header">
+        <PageHead title="Marketplace overview" lede="Select a business to view and manage their portal in admin scope." />
       </div>
 
       {/* Honest error states — never silent fallbacks to stale data */}
       {switchError && (
-        <div data-testid="marketplace-switch-error" className="mb-4">
-          <Card>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
-              <ShieldAlert size={16} color="var(--stop)" style={{ flex: 'none' }} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
-                  {switchError.kind === 'restore'
-                    ? 'Previous selection unavailable'
-                    : `Could not switch to ${switchError.targetName}`}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
-                  {switchError.message}
-                  {switchError.fromName
-                    ? ` — you are still viewing ${switchError.fromName}. No context was changed.`
-                    : ' — no business is currently selected.'}
-                </div>
-              </div>
-              {switchError.fromName && (
-                <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
-                  Back to {switchError.fromName}
-                </Button>
-              )}
+        <div data-testid="marketplace-switch-error" className="i-banner i-banner--stop" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <ShieldAlert size={16} strokeWidth={1.75} style={{ marginTop: 0 }} />
+          <div className="i-banner__body" style={{ flex: '1 1 260px' }}>
+            <div className="i-banner__title">
+              {switchError.kind === 'restore'
+                ? 'Previous selection unavailable'
+                : `Could not switch to ${switchError.targetName}`}
             </div>
-          </Card>
+            <div>
+              {switchError.message}
+              {switchError.fromName
+                ? ` — you are still viewing ${switchError.fromName}. No context was changed.`
+                : ' — no business is currently selected.'}
+            </div>
+          </div>
+          {switchError.fromName && (
+            <Button size="sm" onClick={() => navigate('/')}>
+              Back to {switchError.fromName}
+            </Button>
+          )}
         </div>
       )}
 
       {switching && (
-        <div data-testid="marketplace-switching" className="mb-4">
-          <Card>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
-              <RefreshCw size={16} className="animate-spin" color="var(--accent)" style={{ flex: 'none' }} />
-              <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
-                {switching.waitingForMutations
-                  ? `Waiting for in-progress business operations to finish before switching to ${switching.targetName}…`
-                  : `Switching to ${switching.targetName}…`}
-              </div>
-              {switching.waitingForMutations && (
-                <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
-                  {switching.targetName}'s dashboard will open automatically once the switch completes.
-                </div>
-              )}
+        <div data-testid="marketplace-switching" className="i-banner">
+          <RefreshCw size={16} strokeWidth={1.75} className="animate-spin" color="var(--text-2)" />
+          <div className="i-banner__body">
+            <div>
+              {switching.waitingForMutations
+                ? `Waiting for in-progress business operations to finish before switching to ${switching.targetName}…`
+                : `Switching to ${switching.targetName}…`}
             </div>
-          </Card>
+            {switching.waitingForMutations && (
+              <div className="i-small" style={{ marginTop: 2 }}>
+                {switching.targetName}'s dashboard will open automatically once the switch completes.
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* Search */}
-      <div style={{ maxWidth: 360, marginBottom: 20 }}>
+      <div style={{ maxWidth: 420, display: 'grid', gap: 6 }}>
         <Input
+          icon={Search}
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Search by name, category, AZ ID or owner email…"
+          placeholder={contactsHidden ? 'Search by name, category or AZ ID…' : 'Search by name, category, AZ ID or owner email…'}
+          aria-label="Search businesses"
         />
+        {contactsHidden && (
+          <p data-testid="marketplace-contacts-hidden" className="i-small" style={{ margin: 0 }}>
+            Owners' contact details are not shown to your admin role.
+          </p>
+        )}
       </div>
 
       {/* Headline metrics — every category, not just the four big verticals */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 24 }}>
-        <Card><div style={{ padding: 14 }}>
-          <div style={{ fontSize: 22, fontWeight: 650, color: 'var(--text)' }}>{adminBusinesses?.length ?? 0}</div>
-          <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>Total registered</div>
-        </div></Card>
+      <div className="i-stat-row">
+        <StatCard label="Total registered" value={adminBusinesses?.length ?? 0} />
         {Object.entries(stats).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([cat, n]) => (
-          <Card key={cat}><div style={{ padding: 14 }}>
-            <div style={{ fontSize: 22, fontWeight: 650, color: 'var(--text)' }}>{n}</div>
-            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
-              {getTypeConfig(cat).label} <span style={{ opacity: .6 }}>({cat})</span>
-            </div>
-          </div></Card>
+          <StatCard key={cat} label={typeLabel(cat)} value={n} hint={<span className="i-code" style={CODE}>{cat}</span>} />
         ))}
       </div>
 
       {/* Business groups by actual category */}
       {grouped.length === 0 && (
-        <Card><div style={{ padding: 24, textAlign: 'center', color: 'var(--text-3)', fontSize: 13 }}>
-          No businesses match this search.
-        </div></Card>
+        <Card><Empty icon={Search} title="No businesses match this search." /></Card>
       )}
-      {grouped.map(([category, list]) => {
-        const cfg = getTypeConfig(category);
-        return (
-          <div key={category} style={{ marginBottom: 28 }} data-testid={`marketplace-group-${category}`}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 12 }}>
-              <span className="i-eyebrow" style={{ color: cfg.color }}>{cfg.label}</span>
-              <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{category} · {list.length}</span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-              {list.map(b => {
-                const kybMeta = KYB_STATUS_META[b.kybStatus || 'UNVERIFIED'];
-                const isSelected = selectedBusinessId === b.id;
-                return (
-                  <Card key={b.id} style={{ border: isSelected ? '1px solid var(--accent)' : undefined }}>
-                    <div style={{ padding: 14 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 13, fontWeight: 650, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {b.businessName}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
-                            {b.azamanId ? `${b.azamanId} · ` : ''}{cfg.label}
-                          </div>
-                        </div>
-                        <Tag tone={kybMeta?.tone || 'neutral'}>{kybMeta?.label || b.kybStatus || 'UNVERIFIED'}</Tag>
-                      </div>
-
-                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 10, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                        <span>Owner: {b.user?.username || b.user?.email || '—'}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <MapPin size={11} style={{ flex: 'none' }} />
-                          {b.locations?.length
-                            ? b.locations.slice(0, 2).map(l => l.city || l.label).filter(Boolean).join(', ') + (b.locations.length > 2 ? ` +${b.locations.length - 2}` : '')
-                            : 'No locations'}
-                        </span>
-                        <span>
-                          {[
-                            b._count?.reservations ? `${b._count.reservations} reservations` : null,
-                            b._count?.transitTrips ? `${b._count.transitTrips} trips` : null,
-                            b._count?.dineInTabs ? `${b._count.dineInTabs} dine-in tabs` : null,
-                            b._count?.followers ? `${b._count.followers} followers` : null,
-                          ].filter(Boolean).join(' · ') || 'No activity yet'}
-                        </span>
-                      </div>
-
-                      <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-                        <Button
-                          size="sm"
-                          variant={isSelected ? 'secondary' : 'primary'}
-                          disabled={!!switching}
-                          onClick={() => handleSelect(b)}
-                          data-testid={`select-business-${b.id}`}
-                        >
-                          {isSelected ? 'Currently viewing' : `Select ${b.businessName}`}
-                        </Button>
-                        {isSelected && !switching && (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            onClick={() => navigate('/')}
-                            data-testid={`open-dashboard-${b.id}`}
-                          >
-                            Open Dashboard
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
+      {grouped.map(([category, list]) => (
+        <section key={category} className="i-section" data-testid={`marketplace-group-${category}`}>
+          <div className="i-section__head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2 className="i-h2">{typeLabel(category)}</h2>
+              <span className="i-count">{list.length}</span>
+              <span className="i-code" style={CODE}>{category}</span>
             </div>
           </div>
-        );
-      })}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: 12 }}>
+            {list.map(b => {
+              const kyb = b.kybStatus || 'UNVERIFIED';
+              const isSelected = selectedBusinessId === b.id;
+              return (
+                <Card key={b.id} style={isSelected ? { borderColor: 'var(--accent-ink)' } : undefined}>
+                  <div style={{ padding: 20, display: 'grid', gap: 14 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                        <div className="i-h3" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {b.businessName}
+                        </div>
+                        <div className="i-small">
+                          {b.azamanId ? <><span className="i-code" style={CODE}>{b.azamanId}</span> · </> : null}{typeLabel(category)}
+                        </div>
+                      </div>
+                      <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>
+                    </div>
+
+                    <div className="i-small" style={{ display: 'grid', gap: 4 }}>
+                      <span>Owner: {b.user?.username || (!contactsHidden && b.user?.email) || '—'}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <MapPin size={16} strokeWidth={1.75} style={{ flex: 'none' }} />
+                        {b.locations?.length
+                          ? b.locations.slice(0, 2).map(l => l.city || l.label).filter(Boolean).join(', ') + (b.locations.length > 2 ? ` +${b.locations.length - 2}` : '')
+                          : 'No locations'}
+                      </span>
+                      <span>
+                        {[
+                          b._count?.reservations ? `${b._count.reservations} reservations` : null,
+                          b._count?.transitTrips ? `${b._count.transitTrips} trips` : null,
+                          b._count?.dineInTabs ? `${b._count.dineInTabs} dine-in tabs` : null,
+                          b._count?.followers ? `${b._count.followers} followers` : null,
+                        ].filter(Boolean).join(' · ') || 'No activity yet'}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <Button
+                        size="sm"
+                        variant={isSelected ? 'ghost' : 'default'}
+                        disabled={!!switching}
+                        onClick={() => handleSelect(b)}
+                        data-testid={`select-business-${b.id}`}
+                      >
+                        {isSelected ? 'Currently viewing' : `Select ${b.businessName}`}
+                      </Button>
+                      {isSelected && !switching && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => navigate('/')}
+                          data-testid={`open-dashboard-${b.id}`}
+                        >
+                          Open dashboard
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 
@@ -78,11 +79,11 @@ async function renderAnalytics({ pages }) {
   render(
     <QueryClientProvider client={qc()}>
       <AuthProvider>
-        <Analytics />
+        <MemoryRouter><Analytics /></MemoryRouter>
       </AuthProvider>
     </QueryClientProvider>
   );
-  await waitFor(() => expect(screen.getByText('30-day Orders')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Orders, 30 days')).toBeTruthy());
   // Let the async cursor walk settle.
   await waitFor(() => expect(requestMock.mock.calls.filter(c => String(c[0]).includes('/api/business/orders')).length).toBeGreaterThanOrEqual(1));
 }
@@ -125,7 +126,7 @@ describe('Analytics orders feed — backend cursor pagination', () => {
     render(
       <QueryClientProvider client={qc()}>
         <AuthProvider>
-          <Analytics />
+          <MemoryRouter><Analytics /></MemoryRouter>
         </AuthProvider>
       </QueryClientProvider>
     );
@@ -134,6 +135,6 @@ describe('Analytics orders feed — backend cursor pagination', () => {
     // older orders sit outside the window — never a silent partial surface.
     expect(screen.getByTestId('orders-truncated-notice').textContent).toMatch(/most recent 500 orders/i);
     expect(screen.getByTestId('orders-truncated-notice').textContent).toMatch(/of about 9,?999/i);
-    expect(screen.getByTestId('orders-truncated-notice').textContent).toMatch(/older\s+orders are outside this analytics window/i);
+    expect(screen.getByTestId('orders-truncated-notice').textContent).toMatch(/older ones are outside this window/i);
   });
 });

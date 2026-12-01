@@ -1,968 +1,541 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { hotelOpsApi, employeeApi } from '@/lib/marketplaceApi';
-import {
-  Card,
-  Button,
-  Tag,
-  Skel,
-  Empty,
-  Dialog,
-  Input,
-  Select,
-  Avatar,
-  StatCard,
-  Switch
-} from '@/components/instrument';
-import { usePermission } from '@/hooks/usePermission';
-import { request } from '@/lib/apiCore';
-import {
-  Sparkles,
-  Bath,
-  CheckCircle2,
-  AlertTriangle,
-  RotateCcw,
-  Plus,
-  Filter,
-  UserCheck,
-  ClipboardList,
-  Clock,
-  Camera,
-  Layers,
-  ChevronRight,
-  Info,
-  CheckSquare,
-  Square
-} from 'lucide-react';
+/**
+ * Housekeeping: the rooms to clean and inspect, as the server keeps them.
+ *
+ * Built on what the server does today:
+ *   - the board is GET .../hotel/housekeeping: { board: { pending, inProgress,
+ *     completed, inspected, failed } }, each task with its room (a task in
+ *     progress or done also with its employee);
+ *   - a task's checklist is `checklistItems`, [{ task, done }]; ticking an item
+ *     sends { itemIndex, done }, and the last tick completes the task, but
+ *     does not make the room ready (only "complete" does that), so the page
+ *     follows the last tick with "complete" itself, and keeps "Mark done"
+ *     offered while the room still shows as being cleaned;
+ *   - assigning a housekeeper starts the task (status IN_PROGRESS);
+ *   - "complete" marks it COMPLETED; an inspector then passes it (INSPECTED) or
+ *     fails it, which sends it back to IN_PROGRESS with the inspector's note;
+ *   - assigning needs the employees list (employees.view), inspecting needs
+ *     hotel.housekeeping.inspect; a housekeeper without the first can take a
+ *     task for themselves.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from 'lucide-react';
+
+import { employeeApi, hotelOpsApi } from '@/lib/marketplaceApi';
+import { usePaneActive } from '@/lib/paneActive';
+import { safeImageUrl } from '@/lib/safeUrl';
 import { toast } from '@/lib/toast';
+import {
+  Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tag, Textarea,
+} from '@/components/instrument';
+import {
+  ASSIGNABLE_ROLES, TASK_COLUMNS, TASK_TYPES, assignable, checklistOf, employeeName, floorLabel, isOverdue, loadFailure, minutesOpen,
+  openFor, priorityOf, readBoard, readEmployees, readRooms, readTemplates, roomStatus, roomTypeLabel, taskTypeLabel, useRights, whenLabel,
+} from '@/lib/hotelModel';
 
-const COLUMNS = [
-  { key: 'PENDING', label: 'Pending', color: 'var(--text-3)', bg: 'rgba(154, 160, 172, 0.15)', icon: Sparkles },
-  { key: 'IN_PROGRESS', label: 'In Progress', color: 'var(--info)', bg: 'rgba(0, 122, 255, 0.15)', icon: Bath },
-  { key: 'AWAITING_INSPECTION', label: 'Awaiting Inspection', color: 'var(--hold)', bg: 'rgba(255, 159, 10, 0.15)', icon: ClipboardList },
-  { key: 'COMPLETED', label: 'Completed', color: 'var(--go)', bg: 'rgba(48, 209, 88, 0.15)', icon: CheckCircle2 },
-  { key: 'FAILED', label: 'Failed', color: 'var(--stop)', bg: 'rgba(255, 69, 58, 0.15)', icon: AlertTriangle }
-];
-
-const SLA_LIMITS = {
-  CHECKOUT_CLEAN: 45 * 60, // 45 min
-  DAILY_REFRESH: 30 * 60,  // 30 min
-  DEEP_CLEAN: 90 * 60,     // 90 min
-  INSPECTION: 20 * 60      // Default/Fallback SLA: 20 min
-};
-
-const TASK_TYPE_META = {
-  CHECKOUT_CLEAN: { label: 'Checkout Clean', color: 'var(--hold)', sla: '45m' },
-  DAILY_REFRESH: { label: 'Daily Refresh', color: 'var(--info)', sla: '30m' },
-  DEEP_CLEAN: { label: 'Deep Clean', color: 'var(--accent)', sla: '90m' },
-  INSPECTION: { label: 'Inspection', color: 'var(--text-3)', sla: '20m' }
-};
-
-const PRIORITY_META = {
-  1: { label: 'URGENT', color: 'var(--stop)' },
-  2: { label: 'HIGH', color: 'var(--hold)' },
-  3: { label: 'HIGH', color: 'var(--hold)' },
-  4: { label: 'HIGH', color: 'var(--hold)' },
-  5: { label: 'NORMAL', color: 'var(--text-3)' }
-};
-
-function ElapsedTimer({ task }) {
-  const [elapsed, setElapsed] = useState(0);
-
-  useEffect(() => {
-    const getSeconds = () => {
-      const baseTime = task.startedAt || task.createdAt || task.created_date;
-      if (!baseTime) return 0;
-      return Math.floor((Date.now() - new Date(baseTime).getTime()) / 1000);
-    };
-
-    setElapsed(getSeconds());
-    const interval = setInterval(() => {
-      setElapsed(getSeconds());
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [task.startedAt, task.createdAt, task.created_date]);
-
-  const slaMax = SLA_LIMITS[task.taskType] || SLA_LIMITS.INSPECTION;
-  const isOverdue = elapsed > slaMax;
-
-  let timerColor = 'var(--go)';
-  if (isOverdue) {
-    timerColor = 'var(--stop)';
-  } else if (elapsed > slaMax * 0.75) {
-    timerColor = 'var(--hold)';
-  }
-
-  const formatTime = (secs) => {
-    if (secs < 0) secs = 0;
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = secs % 60;
-    return `${h > 0 ? h + 'h ' : ''}${m}m ${s}s`;
-  };
-
-  return (
-    <div className="flex items-center gap-1.5 mt-2" style={{ color: timerColor }}>
-      <Clock className="w-3.5 h-3.5" />
-      <span className="text-xs font-mono font-medium">{formatTime(elapsed)}</span>
-      {isOverdue && (
-        <span className="text-[10px] uppercase font-bold tracking-wider px-1 bg-[var(--stop)]/10 text-[var(--stop)] rounded">
-          Overdue
-        </span>
-      )}
-    </div>
-  );
-}
 
 export default function HotelHousekeeping() {
-    const { hasPermission } = usePermission();
+  const queryClient = useQueryClient();
+  const { allowed, resolving } = useRights();
+  const inUse = usePaneActive();
 
-  // Tasks and Employees State
-  const [tasks, setTasks] = useState({
-    PENDING: [],
-    IN_PROGRESS: [],
-    AWAITING_INSPECTION: [],
-    COMPLETED: [],
-    FAILED: []
-  });
-  const [allTasksRaw, setAllTasksRaw] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [rooms, setRooms] = useState([]);
-  const [templates, setTemplates] = useState({});
-  const [loading, setLoading] = useState(true);
-
-  // Filters State
   const [floorFilter, setFloorFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [selectedId, setSelectedId] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
-  // Modals State
-  const [selectedTask, setSelectedTask] = useState(null);
-  const [detailModalOpen, setDetailModalOpen] = useState(false);
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  useEffect(() => {
+    if (!inUse) return undefined;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [inUse]);
 
-  // Create Task Form State
-  const [createForm, setCreateForm] = useState({
-    roomId: '',
-    taskType: 'CHECKOUT_CLEAN',
-    priority: 5,
-    notes: '',
-    useTemplateChecklist: true,
-    customChecklist: ''
+  const can = {
+    board: allowed('hotel.housekeeping.manage'),
+    inspect: allowed('hotel.housekeeping.inspect'),
+    employees: allowed('employees.view'),
+    rooms: allowed('hotel.rooms.view'),
+  };
+
+  // ── What the server holds ────────────────────────────────────────────────
+  const boardQuery = useQuery({
+    queryKey: ['hotelBoard'],
+    queryFn: async () => readBoard(await hotelOpsApi.getHousekeepingTasks()),
+    enabled: can.board && !resolving,
+    refetchInterval: inUse ? 30_000 : false,
+  });
+  const tasks = boardQuery.data || [];
+
+  // Only people who may read the team are asked for it.
+  const employeesQuery = useQuery({
+    queryKey: ['hotelEmployees'],
+    queryFn: async () => readEmployees(await employeeApi.list()),
+    enabled: can.employees && can.board && !resolving,
+    staleTime: 60_000,
+  });
+  const housekeepers = assignable(employeesQuery.data || []);
+
+  // A housekeeper who cannot read the team can still take a task: their own employment says who they are.
+  const meQuery = useQuery({
+    queryKey: ['hotelMyEmployment'],
+    queryFn: async () => (await employeeApi.me())?.employee || null,
+    enabled: can.board && !resolving && !can.employees,
+    staleTime: 5 * 60_000,
+  });
+  const me = meQuery.data && ASSIGNABLE_ROLES.includes(meQuery.data.role) ? meQuery.data : null;
+
+  const roomsQuery = useQuery({
+    queryKey: ['hotelRooms'],
+    queryFn: async () => readRooms(await hotelOpsApi.getRooms()),
+    enabled: creating && can.rooms,
+    staleTime: 30_000,
+  });
+  const templatesQuery = useQuery({
+    queryKey: ['hotelTemplates'],
+    queryFn: async () => readTemplates(await hotelOpsApi.getHousekeepingTemplates()),
+    enabled: creating && can.board,
+    staleTime: 60_000,
   });
 
-  // Action input states
-  const [inspectionNote, setInspectionNote] = useState('');
-  const [isSelfInspect, setIsSelfInspect] = useState(false);
-
-  // Load All Core Data
-  const loadData = useCallback(async () => {
-    try {
-      // 1. Load Tasks
-      const tasksRes = await hotelOpsApi.getHousekeepingTasks();
-      const rawTasks = tasksRes?.data?.tasks || tasksRes?.tasks || [];
-      setAllTasksRaw(rawTasks);
-
-      // Group tasks by status manually to ensure we perfectly align with the columns
-      const grouped = {
-        PENDING: [],
-        IN_PROGRESS: [],
-        AWAITING_INSPECTION: [],
-        COMPLETED: [],
-        FAILED: []
-      };
-
-      rawTasks.forEach(t => {
-        // Map backend state representations to board columns
-        let col = 'PENDING';
-        if (t.status === 'IN_PROGRESS' || t.status === 'INPROGRESS') col = 'IN_PROGRESS';
-        else if (t.status === 'AWAITING_INSPECTION' || t.status === 'INSPECTED') col = 'AWAITING_INSPECTION';
-        else if (t.status === 'COMPLETED' || t.status === 'DONE') col = 'COMPLETED';
-        else if (t.status === 'FAILED') col = 'FAILED';
-        else if (t.status === 'PENDING') col = 'PENDING';
-
-        if (grouped[col]) {
-          grouped[col].push(t);
-        }
-      });
-      setTasks(grouped);
-
-      // Refresh Detail modal if open to pick up update values
-      if (selectedTask) {
-        const freshTask = rawTasks.find(t => t.id === selectedTask.id);
-        if (freshTask) setSelectedTask(freshTask);
-      }
-
-      // 2. Load Employees
-      const empRes = await employeeApi.list();
-      setEmployees(empRes?.employees || empRes?.data?.employees || []);
-
-      // 3. Load Rooms for Creation Dropdown
-      const roomsRes = await hotelOpsApi.getRooms();
-      setRooms(roomsRes?.rooms || roomsRes?.data?.rooms || []);
-
-      // 4. Load Templates
-      const templatesRes = await request('/api/business-os/hotel/housekeeping/templates');
-      if (templatesRes && (templatesRes.data || templatesRes.templates)) {
-        setTemplates(templatesRes.templates || templatesRes.data || {});
-      }
-    } catch (err) {
-      console.error(err);
-      toast.stop('Failed to reload housekeeping dashboard.');
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedTask, toast]);
-
-  // Initial and Polling Loads
-  useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 30000);
-    return () => clearInterval(interval);
-  }, [loadData]);
-
-  // Housekeeper filter dropdown list
-  const housekeepers = employees.filter(
-    emp => emp.role === 'HOUSEKEEPER' || emp.role?.toUpperCase() === 'HOUSEKEEPER' || emp.permissions?.includes('housekeeping.view')
-  );
-
-  // Apply filters on the raw list, then group them for Kanban render
-  const getFilteredAndGroupedTasks = () => {
-    const filtered = allTasksRaw.filter(t => {
-      const roomNum = t.room?.roomNumber || '';
-      const floorStr = roomNum.toString().substring(0, 1);
-      
-      const matchFloor = !floorFilter || floorStr === floorFilter;
-      const matchType = !typeFilter || t.taskType === typeFilter;
-      const matchAssignee = !assigneeFilter || t.assignedTo?.id === assigneeFilter || t.assignedToId === assigneeFilter;
-      
-      return matchFloor && matchType && matchAssignee;
-    });
-
-    const grouped = {
-      PENDING: [],
-      IN_PROGRESS: [],
-      AWAITING_INSPECTION: [],
-      COMPLETED: [],
-      FAILED: []
-    };
-
-    filtered.forEach(t => {
-      let col = 'PENDING';
-      if (t.status === 'IN_PROGRESS' || t.status === 'INPROGRESS') col = 'IN_PROGRESS';
-      else if (t.status === 'AWAITING_INSPECTION' || t.status === 'INSPECTED') col = 'AWAITING_INSPECTION';
-      else if (t.status === 'COMPLETED' || t.status === 'DONE') col = 'COMPLETED';
-      else if (t.status === 'FAILED') col = 'FAILED';
-      else if (t.status === 'PENDING') col = 'PENDING';
-
-      if (grouped[col]) grouped[col].push(t);
-    });
-
-    return grouped;
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['hotelBoard'] });
+    queryClient.invalidateQueries({ queryKey: ['hotelRooms'] });
   };
+  const selected = tasks.find((t) => t.id === selectedId) || null;
 
-  const groupedTasks = getFilteredAndGroupedTasks();
+  // ── Changes ──────────────────────────────────────────────────────────────
+  const assignMutation = useMutation({
+    mutationFn: ({ taskId, employeeId }) => hotelOpsApi.assignTask(taskId, employeeId),
+    onSuccess: () => { toast.go('Assigned, and started'); refresh(); },
+    onError: (error) => toast.stop(error.message || 'The task was not assigned.'),
+  });
+  const tickMutation = useMutation({
+    mutationFn: async ({ taskId, index, done }) => {
+      const answer = await hotelOpsApi.setChecklistItem(taskId, index, done);
+      // The last tick completes the task on the server, but leaves its room
+      // "being cleaned": only POST .../complete makes the room ready (and it
+      // may be called on a task already completed). So the page completes it,
+      // as "Mark done" would.
+      if (answer?.task?.status !== 'COMPLETED') return { completed: false };
+      try { await hotelOpsApi.completeTask(taskId); return { completed: true, freed: true }; }
+      catch (error) { return { completed: true, freed: false, error }; }
+    },
+    onSuccess: (outcome) => {
+      refresh();
+      if (outcome.completed && outcome.freed) toast.go('Checklist done: marked done, waiting for an inspector');
+      else if (outcome.completed) toast.stop('The checklist is done, but the room was not made ready', { description: outcome.error?.message || 'Use "Mark done" to try again.' });
+    },
+    onError: (error) => toast.stop(error.message || 'The checklist item was not saved.'),
+  });
+  const completeMutation = useMutation({
+    mutationFn: async ({ taskId, notes, selfInspect }) => {
+      await hotelOpsApi.completeTask(taskId, notes ? { notes } : undefined);
+      if (!selfInspect) return { inspected: null };
+      try { await hotelOpsApi.inspectTask(taskId, { passed: true, notes: 'Self-inspected' }); return { inspected: true }; }
+      catch (error) { return { inspected: false, error }; }
+    },
+    onSuccess: (outcome) => {
+      refresh();
+      if (outcome.inspected === false) toast.stop('Marked done, but the inspection was not recorded', { description: outcome.error?.message || 'An inspector can pass it.' });
+      else toast.go(outcome.inspected ? 'Done and inspected' : 'Marked done, waiting for an inspector');
+    },
+    onError: (error) => toast.stop(error.message || 'The task was not marked done.'),
+  });
+  const inspectMutation = useMutation({
+    mutationFn: ({ taskId, passed, notes }) => hotelOpsApi.inspectTask(taskId, { passed, notes }),
+    onSuccess: (_a, { passed }) => { toast.go(passed ? 'Passed inspection' : 'Failed, and sent back to housekeeping'); refresh(); },
+    onError: (error) => toast.stop(error.message || 'The inspection was not recorded.'),
+  });
 
-  // Helper Stats calculations
-  const totalPending = tasks.PENDING.length;
-  const totalInProgress = tasks.IN_PROGRESS.length;
-  const totalAwaiting = tasks.AWAITING_INSPECTION.length;
-
-  const totalOverdue = allTasksRaw.filter(t => {
-    if (t.status === 'COMPLETED' || t.status === 'DONE') return false;
-    const baseTime = t.startedAt || t.createdAt || t.created_date;
-    if (!baseTime) return false;
-    const elapsed = Math.floor((Date.now() - new Date(baseTime).getTime()) / 1000);
-    const limit = SLA_LIMITS[t.taskType] || SLA_LIMITS.INSPECTION;
-    return elapsed > limit;
-  }).length;
-
-  // Actions
-  const handleAssign = async (taskId, employeeId) => {
-    try {
-      await hotelOpsApi.assignTask(taskId, employeeId);
-      toast.go('Housekeeper assigned successfully!');
-      loadData();
-    } catch {
-      toast.stop('Failed to assign task.');
-    }
-  };
-
-  const handleAutoAssign = () => {
-    if (!selectedTask || housekeepers.length === 0) return;
-
-    // Calculate load (number of non-completed tasks assigned to each housekeeper)
-    const loadMap = {};
-    housekeepers.forEach(hk => {
-      loadMap[hk.id] = 0;
-    });
-
-    allTasksRaw.forEach(t => {
-      if (t.status !== 'COMPLETED' && t.status !== 'DONE' && t.assignedTo?.id) {
-        if (loadMap[t.assignedTo.id] !== undefined) {
-          loadMap[t.assignedTo.id]++;
-        }
-      }
-    });
-
-    // Find the housekeeper with the lowest load
-    let leastLoaded = housekeepers[0];
-    let minLoad = loadMap[leastLoaded.id] || 0;
-
-    housekeepers.forEach(hk => {
-      const currentLoad = loadMap[hk.id] || 0;
-      if (currentLoad < minLoad) {
-        minLoad = currentLoad;
-        leastLoaded = hk;
-      }
-    });
-
-    handleAssign(selectedTask.id, leastLoaded.id);
-  };
-
-  const handleUpdateChecklist = async (taskId, updatedChecklist) => {
-    try {
-      await hotelOpsApi.updateChecklist(taskId, updatedChecklist);
-      loadData();
-    } catch {
-      toast.stop('Failed to update checklist item.');
-    }
-  };
-
-  const handleToggleChecklistItem = (itemIndex) => {
-    if (!selectedTask) return;
-    const currentChecklist = selectedTask.checklist || [];
-    const updated = currentChecklist.map((item, idx) => {
-      if (idx === itemIndex) {
-        return { ...item, completed: !item.completed };
-      }
-      return item;
-    });
-    handleUpdateChecklist(selectedTask.id, updated);
-  };
-
-  const handleStartTask = async (taskId) => {
-    try {
-      // Start task sets the state to IN_PROGRESS via updateChecklist
-      await hotelOpsApi.updateChecklist(taskId, { status: 'IN_PROGRESS', startedAt: new Date().toISOString() });
-      toast.go('Task started!');
-      loadData();
-    } catch {
-      toast.stop('Failed to start task.');
-    }
-  };
-
-  const handleMarkComplete = async (taskId, selfInspect = false) => {
-    try {
-      await hotelOpsApi.completeTask(taskId);
-      if (selfInspect) {
-        // Instantly mark passed
-        await hotelOpsApi.inspectTask(taskId, { passed: true, notes: 'Self-inspected' });
-        toast.go('Task completed and successfully self-inspected!');
-      } else {
-        toast.go('Task marked completed and awaiting inspection.');
-      }
-      loadData();
-    } catch {
-      toast.stop('Failed to mark task complete.');
-    }
-  };
-
-  const handleInspection = async (taskId, passed) => {
-    if (!passed && !inspectionNote.trim()) {
-      toast.stop('An inspection note is required when failing an inspection.');
-      return;
-    }
-    try {
-      await hotelOpsApi.inspectTask(taskId, { passed, notes: inspectionNote });
-      toast.go(passed ? 'Task passed inspection!' : 'Task failed inspection.');
-      setInspectionNote('');
-      loadData();
-    } catch {
-      toast.stop('Failed to submit inspection status.');
-    }
-  };
-
-  const handleReassignAndRestart = async (taskId, assigneeId) => {
-    try {
-      if (assigneeId) {
-        await hotelOpsApi.assignTask(taskId, assigneeId);
-      }
-      await hotelOpsApi.updateChecklist(taskId, { status: 'IN_PROGRESS', startedAt: new Date().toISOString() });
-      toast.go('Task reassigned and restarted!');
-      loadData();
-    } catch {
-      toast.stop('Failed to reassign and restart task.');
-    }
-  };
-
-  const handleCreateTask = async (e) => {
-    e.preventDefault();
-    if (!createForm.roomId) {
-      toast.stop('Please select a room.');
-      return;
-    }
-
-    let checklistItems = [];
-    if (createForm.useTemplateChecklist) {
-      checklistItems = templates[createForm.taskType] || [];
-    } else if (createForm.customChecklist.trim()) {
-      checklistItems = createForm.customChecklist
-        .split('\n')
-        .map(x => x.trim())
-        .filter(Boolean);
-    }
-
-    try {
-      await request('/api/business-os/hotel/housekeeping', {
-        method: 'POST',
-        body: JSON.stringify({
-          roomId: createForm.roomId,
-          taskType: createForm.taskType,
-          priority: Number(createForm.priority),
-          notes: createForm.notes,
-          checklistItems
-        })
-      });
-      toast.go('Housekeeping task created successfully!');
-      setCreateForm({
-        roomId: '',
-        taskType: 'CHECKOUT_CLEAN',
-        priority: 5,
-        notes: '',
-        useTemplateChecklist: true,
-        customChecklist: ''
-      });
-      setCreateModalOpen(false);
-      loadData();
-    } catch {
-      toast.stop('Failed to create task.');
-    }
-  };
-
-  const isGlobalEmpty = allTasksRaw.length === 0;
-
-  if (loading) {
+  if (resolving) {
     return (
-      <div className="space-y-6 p-6">
-        <div className="flex justify-between items-center">
-          <Skel className="h-8 w-64" />
-          <Skel className="h-10 w-36" />
-        </div>
-        <div className="grid grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(n => <Skel key={n} className="h-28" />)}
-        </div>
-        <div className="grid grid-cols-5 gap-4">
-          {[1, 2, 3, 4, 5].map(n => <Skel key={n} className="h-96" />)}
-        </div>
+      <div>
+        <PageHead title="Housekeeping" lede="Rooms to clean and inspect." />
+        <div className="i-stack"><Skel className="h-24" /><Skel className="h-72" /></div>
       </div>
     );
   }
 
+  const failure = boardQuery.isError ? loadFailure(boardQuery.error, { what: 'the housekeeping board', right: 'the housekeeping right (Manage housekeeping)' }) : null;
+  const loading = can.board && boardQuery.isLoading;
+  const failedFigures = boardQuery.isError || !can.board;
+
+  // ── Filters ──────────────────────────────────────────────────────────────
+  const floors = [...new Set(tasks.map((t) => t.room?.floor ?? null))].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
+  const staff = employeesQuery.data
+    ? housekeepers.map((e) => ({ value: e.id, label: employeeName(e) }))
+    : [...new Map(tasks.filter((t) => t.employee).map((t) => [t.employee.id, { value: t.employee.id, label: employeeName(t.employee) }])).values()];
+  const shown = tasks.filter((t) => (
+    (floorFilter === '' || String(t.room?.floor ?? 'none') === floorFilter)
+    && (!typeFilter || t.taskType === typeFilter)
+    && (!assigneeFilter || t.employeeId === assigneeFilter)
+  ));
+  const filtering = floorFilter !== '' || typeFilter || assigneeFilter;
+  const count = (status) => tasks.filter((t) => t.status === status).length;
+
   return (
-    <div className="space-y-6 p-6 min-h-screen text-[var(--text)]" style={{ background: 'var(--f-ink-900)' }}>
-      
-      {/* Top Header & Stats */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Hotel Housekeeping</h1>
-          <p className="text-sm text-[var(--text-3)] mt-0.5">Manage daily refreshes, deep cleans, tasks, and room inspections.</p>
+    <div data-testid="housekeeping">
+      <PageHead
+        title="Housekeeping"
+        lede="Rooms to clean and inspect, who has them, and how long they have been open."
+        actions={can.board && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="new-task">Add a task</Button>}
+      />
+
+      <div className="i-stack">
+
+        {can.board && (
+        <div className="i-stat-row">
+          <StatCard label="To do" icon={Sparkles} value={count('PENDING')} loading={loading} failed={failedFigures} />
+          <StatCard label="In progress" icon={Clock} value={count('IN_PROGRESS')} loading={loading} failed={failedFigures} />
+          <StatCard label="Done, to inspect" icon={ClipboardList} tone={count('COMPLETED') > 0 ? 'hold' : undefined} value={count('COMPLETED')} loading={loading} failed={failedFigures} />
+          <StatCard label="Overdue" icon={AlertTriangle} tone={tasks.some((t) => isOverdue(t, now)) ? 'stop' : undefined} value={tasks.filter((t) => isOverdue(t, now)).length} hint="past their target time" loading={loading} failed={failedFigures} />
         </div>
-        <Button variant="primary" onClick={() => setCreateModalOpen(true)} className="flex items-center gap-2 self-start md:self-auto">
-          <Plus className="w-4 h-4" /> Create Task
-        </Button>
-      </div>
+        )}
 
-      {/* Stats row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Pending" value={totalPending} icon={Sparkles} color="var(--text-3)" />
-        <StatCard label="In Progress" value={totalInProgress} icon={Bath} color="var(--info)" />
-        <StatCard label="Awaiting Inspection" value={totalAwaiting} icon={ClipboardList} color="var(--hold)" />
-        <StatCard label="Overdue Tasks" value={totalOverdue} icon={AlertTriangle} color="var(--stop)" />
-      </div>
-
-      {/* Filter Bar */}
-      <Card className="p-4 flex flex-wrap gap-4 items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-[var(--text-3)]" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)]">Filters</span>
-        </div>
-        <div className="flex flex-wrap gap-3 flex-1 justify-end">
-          <div className="w-40">
-            <Select
-              value={floorFilter}
-              onChange={(e) => setFloorFilter(e.target.value)}
-              options={[
-                { value: '', label: 'All Floors' },
-                { value: '1', label: '1st Floor' },
-                { value: '2', label: '2nd Floor' },
-                { value: '3', label: '3rd Floor' },
-                { value: '4', label: '4th Floor' },
-                { value: '5', label: '5th Floor' }
-              ]}
-            />
-          </div>
-          <div className="w-44">
-            <Select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              options={[
-                { value: '', label: 'All Task Types' },
-                { value: 'CHECKOUT_CLEAN', label: 'Checkout Clean' },
-                { value: 'DAILY_REFRESH', label: 'Daily Refresh' },
-                { value: 'DEEP_CLEAN', label: 'Deep Clean' },
-                { value: 'INSPECTION', label: 'Inspection' }
-              ]}
-            />
-          </div>
-          <div className="w-48">
-            <Select
-              value={assigneeFilter}
-              onChange={(e) => setAssigneeFilter(e.target.value)}
-              options={[
-                { value: '', label: 'All Housekeepers' },
-                ...housekeepers.map(h => ({ value: h.id, label: h.user?.fullName || h.name || 'Unassigned' }))
-              ]}
-            />
-          </div>
-          {(floorFilter || typeFilter || assigneeFilter) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setFloorFilter('');
-                setTypeFilter('');
-                setAssigneeFilter('');
-              }}
-              className="text-xs underline flex items-center gap-1"
-            >
-              <RotateCcw className="w-3 h-3" /> Reset Filters
-            </Button>
-          )}
-        </div>
-      </Card>
-
-      {/* Kanban Board */}
-      {isGlobalEmpty ? (
-        <Empty
-          icon={CheckCircle2}
-          title="No housekeeping tasks today"
-          description="Rooms are all perfectly clean! Great work to your team."
-        />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 items-start">
-          {COLUMNS.map(col => {
-            const colTasks = groupedTasks[col.key] || [];
-            return (
-              <div key={col.key} className="flex flex-col gap-3 h-full">
-                {/* Column Header */}
-                <div className="flex items-center justify-between pb-2 border-b-2" style={{ borderColor: col.color }}>
-                  <div className="flex items-center gap-2">
-                    <col.icon className="w-4 h-4" style={{ color: col.color }} />
-                    <span className="text-sm font-bold">{col.label}</span>
-                  </div>
-                  <Tag color={col.color} bg={col.bg} className="text-xs">
-                    {colTasks.length}
-                  </Tag>
-                </div>
-
-                {/* Column Tasks List */}
-                <div className="flex flex-col gap-3 min-h-[400px] rounded-xl bg-[var(--surface)]/30 p-2">
-                  {colTasks.map(task => {
-                    const typeMeta = TASK_TYPE_META[task.taskType] || TASK_TYPE_META.INSPECTION;
-                    const priorityMeta = PRIORITY_META[task.priority] || PRIORITY_META[5];
-                    const chkTotal = task.checklist?.length || 0;
-                    const chkDone = task.checklist?.filter(i => i.completed).length || 0;
-
-                    return (
-                      <Card
-                        key={task.id}
-                        onClick={() => {
-                          setSelectedTask(task);
-                          setDetailModalOpen(true);
-                        }}
-                        className="p-4 border-[var(--line)]:border-[var(--accent)] flex flex-col gap-3 shadow-md"
-                      >
-                        {/* Title & Priority Tag */}
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <h3 className="font-bold text-sm tracking-tight text-[var(--text)]">
-                              Room {task.room?.roomNumber || 'N/A'}
-                            </h3>
-                            <span className="text-[10px] text-[var(--text-3)] font-medium uppercase tracking-wider block">
-                              Floor {task.room?.roomNumber?.toString().substring(0, 1) || 'N/A'}
-                            </span>
-                          </div>
-                          <Tag color={priorityMeta.color} className="text-[10px] uppercase font-bold tracking-wide">
-                            {priorityMeta.label}
-                          </Tag>
-                        </div>
-
-                        {/* Task Type and SLA Indicator */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Tag color={typeMeta.color} className="text-[10px]">
-                            {typeMeta.label}
-                          </Tag>
-                          <span className="text-[10px] text-[var(--text-3)] flex items-center gap-1">
-                            <Clock className="w-3 h-3" /> SLA: {typeMeta.sla}
-                          </span>
-                        </div>
-
-                        {/* Checklist progress bar */}
-                        {chkTotal > 0 && (
-                          <div className="space-y-1">
-                            <div className="flex justify-between text-[10px] text-[var(--text-3)]">
-                              <span>Checklist Progress</span>
-                              <span>{chkDone}/{chkTotal} done</span>
-                            </div>
-                            <div className="w-full h-1.5 bg-[var(--line)] rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-[var(--accent)] transition-all duration-300"
-                                style={{ width: `${(chkDone / chkTotal) * 100}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Housekeeper Info */}
-                        <div className="flex items-center gap-2 pt-2 border-t border-[var(--line)]/50">
-                          <Avatar
-                            name={task.assignedTo?.user?.fullName || task.assignedTo?.name || 'Unassigned'}
-                            size="xs"
-                          />
-                          <div className="text-xs truncate flex-1">
-                            <span className="text-[var(--text-3)]">By: </span>
-                            <span className="font-medium text-[var(--text)]">
-                              {task.assignedTo?.user?.fullName || task.assignedTo?.name || 'Unassigned'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Running Timer for non-completed columns */}
-                        {col.key !== 'COMPLETED' && <ElapsedTimer task={task} />}
-                      </Card>
-                    );
-                  })}
-
-                  {colTasks.length === 0 && (
-                    <div className="flex flex-col items-center justify-center py-12 text-center">
-                      <col.icon className="w-6 h-6 text-[var(--text-3)] opacity-40 mb-2" />
-                      <p className="text-xs font-medium text-[var(--text-3)]">No tasks in {col.label}</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Detail Modal */}
-      <Dialog
-        open={detailModalOpen}
-        onClose={() => {
-          setDetailModalOpen(false);
-          setSelectedTask(null);
-          setInspectionNote('');
-          setIsSelfInspect(false);
-        }}
-        title={`Room ${selectedTask?.room?.roomNumber || ''} Task Details`}
-        className="max-w-2xl"
-      >
-        {selectedTask && (
-          <div className="space-y-6">
-            
-            {/* Header info blocks */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div>
-                <span className="text-[10px] text-[var(--text-3)] uppercase font-semibold">Task Type</span>
-                <p className="font-bold text-sm mt-0.5">{TASK_TYPE_META[selectedTask.taskType]?.label || selectedTask.taskType}</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-[var(--text-3)] uppercase font-semibold">Priority</span>
-                <p className="font-bold text-sm mt-0.5" style={{ color: PRIORITY_META[selectedTask.priority]?.color }}>
-                  {PRIORITY_META[selectedTask.priority]?.label || 'NORMAL'}
-                </p>
-              </div>
-              <div>
-                <span className="text-[10px] text-[var(--text-3)] uppercase font-semibold">Room Status</span>
-                <p className="font-bold text-sm mt-0.5 uppercase">{selectedTask.room?.status || 'N/A'}</p>
-              </div>
-              <div>
-                <span className="text-[10px] text-[var(--text-3)] uppercase font-semibold">Current SLA</span>
-                <p className="font-bold text-sm mt-0.5">{TASK_TYPE_META[selectedTask.taskType]?.sla || '20m'}</p>
-              </div>
+        {can.board && !failure && (
+          <div className="i-toolbar">
+            <div style={{ width: 160 }}>
+              <Select label="Floor" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}
+                options={[{ value: '', label: 'All floors' }, ...floors.map((f) => ({ value: String(f ?? 'none'), label: floorLabel(f) }))]} />
             </div>
-
-            {/* Checklist */}
-            <div className="space-y-3">
-              <div className="flex justify-between items-center">
-                <h4 className="font-bold text-sm flex items-center gap-1.5">
-                  <ClipboardList className="w-4 h-4 text-[var(--accent)]" /> Checklist
-                </h4>
-                <span className="text-xs text-[var(--text-3)]">
-                  {selectedTask.checklist?.filter(i => i.completed).length || 0} of {selectedTask.checklist?.length || 0} items completed
-                </span>
-              </div>
-              <div className="max-h-56 overflow-y-auto space-y-2 pr-1 border border-[var(--line)]/50 rounded-xl p-3 bg-[var(--f-ink-900)]">
-                {selectedTask.checklist && selectedTask.checklist.length > 0 ? (
-                  selectedTask.checklist.map((item, index) => (
-                    <div
-                      key={index}
-                      onClick={() => handleToggleChecklistItem(index)}
-                      className="flex items-start gap-3 p-2 rounded-lg:bg-[var(--line)]/20 cursor-pointer transition-colors"
-                    >
-                      {item.completed ? (
-                        <CheckSquare className="w-4 h-4 text-[var(--accent)] mt-0.5 flex-shrink-0" />
-                      ) : (
-                        <Square className="w-4 h-4 text-[var(--text-3)] mt-0.5 flex-shrink-0" />
-                      )}
-                      <span className={`text-xs flex-1 ${item.completed ? 'line-through text-[var(--text-3)]' : 'text-[var(--text)]'}`}>
-                        {item.item || item.name || `Task checklist item #${index + 1}`}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-[var(--text-3)] text-center py-4">No checklist items defined.</p>
-                )}
-              </div>
+            <div style={{ width: 180 }}>
+              <Select label="Task type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
+                options={[{ value: '', label: 'All task types' }, ...Object.entries(TASK_TYPES).map(([value, t]) => ({ value, label: t.label }))]} />
             </div>
-
-            {/* Assignment Section */}
-            <div className="space-y-3">
-              <h4 className="font-bold text-sm flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-[var(--accent)]" /> Assign Housekeeper
-              </h4>
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <Select
-                    value={selectedTask.assignedTo?.id || selectedTask.assignedToId || ''}
-                    onChange={(e) => handleAssign(selectedTask.id, e.target.value)}
-                    options={[
-                      { value: '', label: 'Unassigned' },
-                      ...housekeepers.map(h => ({ value: h.id, label: h.user?.fullName || h.name }))
-                    ]}
-                  />
-                </div>
-                <Button variant="outline" size="sm" onClick={handleAutoAssign}>
-                  Auto-Assign
-                </Button>
-              </div>
+            <div style={{ width: 200 }}>
+              <Select label="Housekeeper" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}
+                options={[{ value: '', label: 'Everyone' }, ...staff]} />
             </div>
-
-            {/* Photos section */}
-            <div className="space-y-3">
-              <h4 className="font-bold text-sm flex items-center gap-1.5">
-                <Camera className="w-4 h-4 text-[var(--accent)]" /> Before / After Proof
-              </h4>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="border border-[var(--line)]/50 rounded-xl p-3 bg-[var(--f-ink-900)] text-center space-y-2">
-                  <span className="text-[10px] text-[var(--text-3)] uppercase block">Before Photo</span>
-                  {selectedTask.photoBeforeUrl ? (
-                    <img src={selectedTask.photoBeforeUrl} alt="Before housekeeping" className="h-28 w-full object-cover rounded-lg" />
-                  ) : (
-                    <div className="h-28 bg-[var(--surface)] rounded-lg flex items-center justify-center border border-dashed border-[var(--line)]">
-                      <Camera className="w-6 h-6 text-[var(--text-3)] opacity-40" />
-                    </div>
-                  )}
-                </div>
-                <div className="border border-[var(--line)]/50 rounded-xl p-3 bg-[var(--f-ink-900)] text-center space-y-2">
-                  <span className="text-[10px] text-[var(--text-3)] uppercase block">After Photo</span>
-                  {selectedTask.photoProofUrl || selectedTask.photoAfterUrl ? (
-                    <img src={selectedTask.photoProofUrl || selectedTask.photoAfterUrl} alt="After housekeeping" className="h-28 w-full object-cover rounded-lg" />
-                  ) : (
-                    <div className="h-28 bg-[var(--surface)] rounded-lg flex items-center justify-center border border-dashed border-[var(--line)]">
-                      <Camera className="w-6 h-6 text-[var(--text-3)] opacity-40" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Notes */}
-            {selectedTask.notes && (
-              <div className="p-3 bg-[var(--line)]/10 rounded-xl border border-[var(--line)]/50">
-                <span className="text-[10px] text-[var(--text-3)] uppercase font-semibold flex items-center gap-1">
-                  <Info className="w-3.5 h-3.5" /> Notes
-                </span>
-                <p className="text-xs mt-1 italic text-[var(--text)]">{selectedTask.notes}</p>
-              </div>
-            )}
-
-            {/* Status Actions */}
-            <div className="pt-4 border-t border-[var(--line)] flex flex-col gap-4">
-              <div className="flex flex-wrap gap-2 items-center justify-end">
-                {/* PENDING -> START TASK */}
-                {(selectedTask.status === 'PENDING') && (
-                  <Button variant="primary" onClick={() => handleStartTask(selectedTask.id)}>
-                    Start Task
-                  </Button>
-                )}
-
-                {/* IN_PROGRESS -> COMPLETE TASK */}
-                {(selectedTask.status === 'IN_PROGRESS' || selectedTask.status === 'INPROGRESS') && (
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 w-full justify-between">
-                    <Switch
-                      checked={isSelfInspect}
-                      onChange={setIsSelfInspect}
-                      label="Complete & Self-Inspect"
-                    />
-                    <Button variant="primary" onClick={() => handleMarkComplete(selectedTask.id, isSelfInspect)}>
-                      Mark Complete
-                    </Button>
-                  </div>
-                )}
-
-                {/* AWAITING INSPECTION Actions */}
-                {(selectedTask.status === 'AWAITING_INSPECTION' || selectedTask.status === 'INSPECTED') && (
-                  <div className="w-full space-y-3">
-                    <Input
-                      label="Inspection Notes (Required for Fail)"
-                      placeholder="Add observations about room cleanliness..."
-                      value={inspectionNote}
-                      onChange={(e) => setInspectionNote(e.target.value)}
-                    />
-                    <div className="flex gap-2 justify-end">
-                      <Button
-                        onClick={() => handleInspection(selectedTask.id, false)}
-                        className="bg-[var(--stop)] text-[var(--text)]:bg-bad border-none px-4 py-2"
-                      >
-                        Fail Inspection
-                      </Button>
-                      <Button
-                        onClick={() => handleInspection(selectedTask.id, true)}
-                        className="bg-[var(--go)] text-black:bg-ok border-none px-4 py-2"
-                      >
-                        Pass Inspection
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* FAILED / COMPLETED -> REASSIGN & RESTART */}
-                {(selectedTask.status === 'FAILED' || selectedTask.status === 'COMPLETED' || selectedTask.status === 'DONE') && (
-                  <div className="w-full flex flex-col gap-2">
-                    {selectedTask.status === 'FAILED' && selectedTask.notes && (
-                      <div className="p-3 bg-[var(--stop)]/10 text-[var(--stop)] rounded-xl text-xs mb-2">
-                        <span className="font-bold">Failure Reason:</span> {selectedTask.notes}
-                      </div>
-                    )}
-                    <div className="flex gap-2 justify-end items-center">
-                      <span className="text-xs text-[var(--text-3)] font-medium">Reassign to:</span>
-                      <div className="w-48">
-                        <Select
-                          value={selectedTask.assignedTo?.id || selectedTask.assignedToId || ''}
-                          onChange={(e) => handleAssign(selectedTask.id, e.target.value)}
-                          options={[
-                            { value: '', label: 'Unassigned' },
-                            ...housekeepers.map(h => ({ value: h.id, label: h.user?.fullName || h.name }))
-                          ]}
-                        />
-                      </div>
-                      <Button variant="primary" onClick={() => handleReassignAndRestart(selectedTask.id, selectedTask.assignedTo?.id)}>
-                        Reassign & Restart
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
+            {filtering && <Button variant="ghost" icon={RotateCcw} onClick={() => { setFloorFilter(''); setTypeFilter(''); setAssigneeFilter(''); }}>Reset filters</Button>}
           </div>
         )}
-      </Dialog>
 
-      {/* Create Task Modal */}
-      <Dialog
-        open={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
-        title="Create Housekeeping Task"
-      >
-        <form onSubmit={handleCreateTask} className="space-y-4">
-          <div>
-            <Select
-              label="Select Room"
-              value={createForm.roomId}
-              onChange={(e) => setCreateForm({ ...createForm, roomId: e.target.value })}
-              options={[
-                { value: '', label: '-- Choose Room --' },
-                ...rooms.map(r => ({ value: r.id, label: `Room ${r.roomNumber} (${r.status})` }))
-              ]}
-              required
-            />
-          </div>
-
-          <div>
-            <Select
-              label="Task Type"
-              value={createForm.taskType}
-              onChange={(e) => setCreateForm({ ...createForm, taskType: e.target.value })}
-              options={[
-                { value: 'CHECKOUT_CLEAN', label: 'Checkout Clean (45m SLA)' },
-                { value: 'DAILY_REFRESH', label: 'Daily Refresh (30m SLA)' },
-                { value: 'DEEP_CLEAN', label: 'Deep Clean (90m SLA)' },
-                { value: 'INSPECTION', label: 'Inspection Task (20m SLA)' }
-              ]}
-            />
-          </div>
-
-          <div>
-            <Select
-              label="Priority"
-              value={createForm.priority}
-              onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })}
-              options={[
-                { value: 1, label: '1 - Urgent' },
-                { value: 2, label: '2 - High' },
-                { value: 3, label: '3 - High' },
-                { value: 4, label: '4 - High' },
-                { value: 5, label: '5 - Normal' }
-              ]}
-            />
-          </div>
-
-          <div className="flex items-center justify-between py-2 border-y border-[var(--line)]/50">
-            <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Use Template Checklist</span>
-            <Switch
-              checked={createForm.useTemplateChecklist}
-              onChange={(checked) => setCreateForm({ ...createForm, useTemplateChecklist: checked })}
-            />
-          </div>
-
-          {!createForm.useTemplateChecklist && (
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block mb-1">Custom Checklist Items</label>
-              <textarea
-                className="w-full p-3 text-sm bg-[var(--f-ink-900)] border border-[var(--line)] rounded-xl outline-none focus:border-[var(--accent)] text-[var(--text)]"
-                rows={3}
-                placeholder="Item 1&#10;Item 2&#10;Item 3"
-                value={createForm.customChecklist}
-                onChange={(e) => setCreateForm({ ...createForm, customChecklist: e.target.value })}
-              />
-              <p className="text-[10px] text-[var(--text-3)] mt-1">Write each checklist item on a new line.</p>
+        {!can.board ? (
+          <Card><CardBody><Failed title="You do not have access to housekeeping." body="It needs the housekeeping right (Manage housekeeping). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
+        ) : failure ? (
+          <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => boardQuery.refetch()} /></CardBody></Card>
+        ) : loading ? (
+          <Skel className="h-72" />
+        ) : tasks.length === 0 ? (
+          <Card><Empty icon={Sparkles} title="No housekeeping tasks" body="Tasks appear here when a room needs cleaning or inspecting." /></Card>
+        ) : (
+          <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(230px, 1fr))', gap: 12, alignItems: 'start', minWidth: 1180 }}>
+              {TASK_COLUMNS.map((column) => {
+                const inColumn = shown.filter((t) => t.status === column.key);
+                return (
+                  <Card key={column.key} data-testid={`column-${column.key}`} style={{ background: 'var(--surface-sunk)' }}>
+                    <CardHead>
+                      <span>{column.label}</span>
+                      <span className="i-count" style={{ background: 'var(--surface)' }}>{inColumn.length}</span>
+                    </CardHead>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, minHeight: 120 }}>
+                      {inColumn.length === 0 && <p className="i-small" style={{ textAlign: 'center', margin: '18px 0' }}>{filtering ? 'None match the filters.' : 'Nothing here.'}</p>}
+                      {inColumn.map((task) => <TaskCard key={task.id} task={task} now={now} employees={employeesQuery.data} onOpen={() => setSelectedId(task.id)} />)}
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
-          )}
-
-          <div>
-            <Input
-              label="Special Notes"
-              placeholder="e.g. guest requested extra pillows, check AC unit..."
-              value={createForm.notes}
-              onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
-            />
           </div>
+        )}
+      </div>
 
-          <div className="flex gap-2 justify-end pt-4">
-            <Button type="button" variant="ghost" onClick={() => setCreateModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary">
-              Create Task
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-
+      <TaskDialog
+        task={selected} now={now} onClose={() => setSelectedId(null)}
+        roomHasOpenTask={Boolean(selected && tasks.some((t) => t.id !== selected.id && t.roomId === selected.roomId && (t.status === 'PENDING' || t.status === 'IN_PROGRESS')))}
+        can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} employees={employeesQuery.data}
+        mutations={{ assign: assignMutation, tick: tickMutation, complete: completeMutation, inspect: inspectMutation }}
+      />
+      <CreateDialog
+        open={creating} onClose={() => setCreating(false)} canRooms={can.rooms}
+        roomsQuery={roomsQuery} templatesQuery={templatesQuery} onCreated={() => { setCreating(false); refresh(); }}
+      />
     </div>
+  );
+}
+
+// ── A task on the board ──────────────────────────────────────────────────────
+
+function assigneeName(task, employees) {
+  if (task.employee) return employeeName(task.employee);
+  const known = employees?.find((e) => e.id === task.employeeId);
+  if (known) return employeeName(known);
+  return task.employeeId ? 'Assigned' : null;
+}
+
+function TaskCard({ task, now, employees, onOpen }) {
+  const items = checklistOf(task);
+  const done = items.filter((i) => i.done).length;
+  const priority = priorityOf(task.priority);
+  const overdue = isOverdue(task, now);
+  const open = minutesOpen(task, now);
+  const who = assigneeName(task, employees);
+  const sentBack = task.status === 'IN_PROGRESS' && task.inspectionPassed === false;
+  return (
+    <button
+      type="button" onClick={onOpen} data-testid="task-card" className="i-card"
+      style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 'var(--r4)', width: '100%' }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
+        <div>
+          <div className="i-h3">Room {task.room?.roomNumber ?? '—'}</div>
+          <div className="i-small">{floorLabel(task.room?.floor)}</div>
+        </div>
+        <Tag tone={priority.tone}>{priority.label}</Tag>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        <Tag tone="neutral">{taskTypeLabel(task.taskType)}</Tag>
+        {sentBack && <Tag tone="stop">Sent back</Tag>}
+        {overdue && <Tag tone="stop">Overdue</Tag>}
+      </div>
+      {items.length > 0 && (
+        <div style={{ display: 'grid', gap: 4 }}>
+          <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between' }}><span>Checklist</span><span className="i-num">{done}/{items.length}</span></div>
+          <Progress value={done} max={items.length} tone={done === items.length ? 'go' : 'accent'} />
+        </div>
+      )}
+      <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <span>{who || 'Not assigned'}</span>
+        {(task.status === 'PENDING' || task.status === 'IN_PROGRESS') && open != null && <span>{task.status === 'PENDING' ? 'Waiting' : 'Open'} {openFor(open)}</span>}
+      </div>
+    </button>
+  );
+}
+
+// ── One task ─────────────────────────────────────────────────────────────────
+
+function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me, employees, mutations, roomHasOpenTask }) {
+  const [assignee, setAssignee] = useState('');
+  const [note, setNote] = useState('');
+  const [selfInspect, setSelfInspect] = useState(false);
+  useEffect(() => { setAssignee(''); setNote(''); setSelfInspect(false); }, [task?.id]);
+
+  if (!task) return <Dialog open={false} onClose={onClose} />;
+  const items = checklistOf(task);
+  const inProgress = task.status === 'IN_PROGRESS';
+  const canAssign = task.status === 'PENDING' || task.status === 'FAILED' || inProgress;
+  const type = TASK_TYPES[task.taskType];
+  const priority = priorityOf(task.priority);
+  const room = task.room ? roomStatus(task.room.status) : null;
+  const who = assigneeName(task, employees);
+  const sentBack = inProgress && task.inspectionPassed === false;
+
+  return (
+    <Dialog open onClose={onClose} title={`Room ${task.room?.roomNumber ?? ''} · ${taskTypeLabel(task.taskType)}`} width={600}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="task-dialog">
+        <dl className="i-kv">
+          <dt>Priority</dt><dd><Tag tone={priority.tone}>{priority.label}</Tag></dd>
+          <dt>Room now</dt><dd>{room ? <Tag tone={room.tone}>{room.label}</Tag> : '—'}</dd>
+          <dt>Target</dt><dd className="i-num">{type ? `${type.minutes} min` : '—'}</dd>
+          <dt>Housekeeper</dt><dd>{who || 'Not assigned'}</dd>
+        </dl>
+
+        {sentBack && (
+          <div role="status" className="i-banner i-banner--stop">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Sent back after an inspection{task.inspectionNote ? `: ${task.inspectionNote}` : '.'}</div>
+          </div>
+        )}
+        {task.status === 'FAILED' && task.inspectionNote && (
+          <div role="status" className="i-banner i-banner--stop">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Failed inspection: {task.inspectionNote}</div>
+          </div>
+        )}
+
+        <section>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+            <span className="i-h3">Checklist</span>
+            <span className="i-small">{items.filter((i) => i.done).length} of {items.length} done</span>
+          </div>
+          {items.length === 0 ? (
+            <p className="i-small">This task has no checklist.</p>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 2, maxHeight: 220, overflowY: 'auto' }}>
+              {items.map((item, index) => (
+                <li key={`${index}-${item.task}`}>
+                  <button
+                    type="button" disabled={!inProgress || mutations.tick.isPending}
+                    onClick={() => mutations.tick.mutate({ taskId: task.id, index, done: !item.done })}
+                    style={{ display: 'flex', gap: 10, alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '7px 4px', background: 'none', border: 0, cursor: inProgress ? 'pointer' : 'default', color: item.done ? 'var(--text-3)' : 'var(--text)', textDecoration: item.done ? 'line-through' : 'none', font: '400 14px/1.45 var(--font)' }}
+                  >
+                    {item.done ? <CheckSquare size={16} strokeWidth={1.75} style={{ color: 'var(--accent-ink)', flex: 'none', marginTop: 2 }} /> : <Square size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)', flex: 'none', marginTop: 2 }} />}
+                    <span>{item.task || `Item ${index + 1}`}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!inProgress && items.length > 0 && task.status === 'PENDING' && <p className="i-small" style={{ marginTop: 8 }}>Assign the task to start it; then the list can be ticked off.</p>}
+        </section>
+
+        {(task.beforePhotoUrl || task.afterPhotoUrl) && (
+          <section style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            {[['Before', task.beforePhotoUrl], ['After', task.afterPhotoUrl]].map(([label, url]) => (
+              <div key={label}>
+                <div className="i-caption" style={{ marginBottom: 6 }}>{label}</div>
+                {safeImageUrl(url) ? <img src={safeImageUrl(url)} alt={`${label} cleaning`} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 'var(--r4)', border: '1px solid var(--line)' }} /> : <p className="i-small">No photo.</p>}
+              </div>
+            ))}
+          </section>
+        )}
+
+        {task.description && (
+          <div><div className="i-caption">Note</div><p className="i-text" style={{ marginTop: 4 }}>{task.description}</p></div>
+        )}
+        {task.status === 'INSPECTED' && (
+          <div>
+            <div className="i-caption">Inspection</div>
+            <p className="i-text" style={{ marginTop: 4 }}>
+              Passed{task.inspectedAt ? ` · ${whenLabel(task.inspectedAt)}` : ''}{task.inspectionNote ? ` · ${task.inspectionNote}` : ''}
+            </p>
+          </div>
+        )}
+
+        {canAssign && (
+          <section style={{ display: 'grid', gap: 8 }}>
+            <span className="i-h3">{inProgress ? 'Reassign' : 'Assign and start'}</span>
+            {can.employees ? (
+              employeesQuery.isError ? (
+                <Failed inline title="The team could not be loaded just now." onRetry={() => employeesQuery.refetch()} />
+              ) : (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                  <div style={{ flex: 1 }}>
+                    <Select value={assignee} onChange={(e) => setAssignee(e.target.value)}
+                      options={[{ value: '', label: employeesQuery.isLoading ? 'Loading the team…' : 'Choose a housekeeper' }, ...housekeepers.map((h) => ({ value: h.id, label: employeeName(h) }))]} />
+                  </div>
+                  <Button variant="primary" icon={UserCheck} disabled={!assignee} busy={mutations.assign.isPending}
+                    onClick={() => mutations.assign.mutate({ taskId: task.id, employeeId: assignee })}>
+                    {inProgress ? 'Reassign' : 'Assign and start'}
+                  </Button>
+                </div>
+              )
+            ) : me ? (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <Button variant="primary" icon={UserCheck} busy={mutations.assign.isPending} onClick={() => mutations.assign.mutate({ taskId: task.id, employeeId: me.id })}>
+                  {inProgress ? 'Take it over' : 'Take it and start'}
+                </Button>
+                <span className="i-small">Choosing someone else needs the employees right.</span>
+              </div>
+            ) : (
+              <p className="i-small">Choosing a housekeeper needs the employees right. Ask the owner.</p>
+            )}
+          </section>
+        )}
+
+        {inProgress && (
+          <section style={{ display: 'grid', gap: 10 }}>
+            <Textarea label="Note for the inspector (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+            {can.inspect && (
+              <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text)' }}>
+                <Switch checked={selfInspect} onChange={setSelfInspect} /> Complete and inspect it myself
+              </label>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Button variant="primary" busy={mutations.complete.isPending}
+                onClick={() => mutations.complete.mutate({ taskId: task.id, notes: note.trim(), selfInspect: can.inspect && selfInspect })}>
+                Mark done
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {/* Done, but the room still shows as being cleaned (a finished checklist
+            completes the task without making the room ready): the way out stays
+            offered, unless another open task is still cleaning that room. */}
+        {task.status === 'COMPLETED' && task.room?.status === 'CLEANING' && !roomHasOpenTask && (
+          <section data-testid="room-still-cleaning" style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <span className="i-small">The task is done, but the room still shows as being cleaned.</span>
+            <Button busy={mutations.complete.isPending}
+              onClick={() => mutations.complete.mutate({ taskId: task.id, notes: '', selfInspect: false })}>
+              Mark done
+            </Button>
+          </section>
+        )}
+
+        {task.status === 'COMPLETED' && (
+          can.inspect ? (
+            <section style={{ display: 'grid', gap: 10 }}>
+              <Input label="Inspection note (needed to fail)" placeholder="What you saw in the room" value={note} onChange={(e) => setNote(e.target.value)} />
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <Button variant="danger" disabled={!note.trim() || mutations.inspect.isPending}
+                  onClick={() => mutations.inspect.mutate({ taskId: task.id, passed: false, notes: note.trim() })}>Fail inspection</Button>
+                <Button variant="primary" busy={mutations.inspect.isPending}
+                  onClick={() => mutations.inspect.mutate({ taskId: task.id, passed: true, notes: note.trim() || undefined })}>Pass inspection</Button>
+              </div>
+            </section>
+          ) : (
+            <p className="i-small">Done, and waiting for an inspector. Inspecting needs the inspect right.</p>
+          )
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+// ── A new task ───────────────────────────────────────────────────────────────
+
+function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onCreated }) {
+  const blank = { roomId: '', taskType: 'CHECKOUT_CLEAN', priority: '5', notes: '', useTemplate: true, custom: '' };
+  const [form, setForm] = useState(blank);
+  const [problem, setProblem] = useState(null);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const close = () => { setForm(blank); setProblem(null); onClose(); };
+
+  const templates = templatesQuery.data || {};
+  const rooms = roomsQuery.data || [];
+  const create = useMutation({
+    mutationFn: () => {
+      const lines = form.useTemplate ? (templates[form.taskType] || []) : form.custom.split('\n').map((x) => x.trim()).filter(Boolean);
+      return hotelOpsApi.createTask({
+        roomId: form.roomId, taskType: form.taskType, priority: Number(form.priority), notes: form.notes.trim() || undefined,
+        checklistItems: lines.map((task) => ({ task, done: false })),
+      });
+    },
+    onSuccess: () => { toast.go('Task created'); setForm(blank); setProblem(null); onCreated(); },
+    // The server's route for this throws before it writes anything ("businessProfileId is not defined").
+    onError: (error) => setProblem(/is not defined/.test(error.message || '')
+      ? 'Creating a task by hand is not available yet. It is a fault on the server, not something you did.'
+      : (error.message || 'The task was not created.')),
+  });
+
+  return (
+    <Dialog open={open} onClose={close} title="New housekeeping task" width={480}>
+      <form onSubmit={(e) => { e.preventDefault(); if (form.roomId) create.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {!canRooms ? (
+          <p className="i-small">Choosing a room needs the rooms right (View rooms). Ask the owner.</p>
+        ) : roomsQuery.isError ? (
+          <Failed inline title="The rooms could not be loaded just now." onRetry={() => roomsQuery.refetch()} />
+        ) : (
+          <Select label="Room" value={form.roomId} onChange={set('roomId')}
+            options={[{ value: '', label: roomsQuery.isLoading ? 'Loading the rooms…' : 'Choose a room' }, ...rooms.map((r) => ({ value: r.id, label: `Room ${r.roomNumber} · ${roomTypeLabel(r.roomType)} · ${roomStatus(r.status).label}` }))]} />
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <Select label="Task type" value={form.taskType} onChange={set('taskType')}
+            options={Object.entries(TASK_TYPES).map(([value, t]) => ({ value, label: `${t.label} (${t.minutes} min)` }))} />
+          <Select label="Priority" value={form.priority} onChange={set('priority')}
+            options={[{ value: '1', label: '1 · Urgent' }, { value: '2', label: '2 · High' }, { value: '3', label: '3 · High' }, { value: '4', label: '4 · High' }, { value: '5', label: '5 · Normal' }]} />
+        </div>
+        <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text)' }}>
+          <Switch checked={form.useTemplate} onChange={(v) => setForm((f) => ({ ...f, useTemplate: v }))} /> Use the hotel's checklist for this type
+        </label>
+        {form.useTemplate ? (
+          templatesQuery.isError ? <Failed inline title="The checklist templates could not be loaded just now." onRetry={() => templatesQuery.refetch()} />
+            : <p className="i-small">{templatesQuery.isLoading ? 'Loading the checklist…' : `${(templates[form.taskType] || []).length} items from the hotel's template.`}</p>
+        ) : (
+          <Textarea label="Checklist, one item per line" value={form.custom} onChange={set('custom')} />
+        )}
+        <Input label="Note" placeholder="e.g. guest asked for extra pillows" value={form.notes} onChange={set('notes')} />
+        {problem && <p role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{problem}</p>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={create.isPending} disabled={!form.roomId}>Create task</Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

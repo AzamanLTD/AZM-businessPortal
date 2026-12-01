@@ -1,0 +1,437 @@
+// The hotel pages (front desk, check-in, housekeeping, rooms, stay terms)
+// against the stand-in server in e2e/standin/hotel.js, which answers in the
+// real routes' shapes and with their refusals (each named beside it there).
+//
+// What these pages used to do: read `data` where the server sends `overview`,
+// `rack` and `board` (every count 0, every list empty); show a failed request as
+// 0 or "No ..."; ask for feeds the person's rights do not allow; book a walk-in
+// with a field the server does not read. Nothing here mocks the portal's own
+// API client: each request goes all the way down to fetch.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LazyMotion, domAnimation } from 'motion/react';
+
+import { AuthContext } from '@/lib/AuthContext';
+import { invalidatePermissionCache } from '@/lib/permissionCache';
+import { homeStandIn } from '../../e2e/standin/home.js';
+import { hotelStandIn } from '../../e2e/standin/hotel.js';
+import { serve } from '../../e2e/standin/serve.js';
+import { rackCell, readBoard, readOverview, readRack, settableStatuses, weekendJobsFor } from '@/lib/hotelModel';
+
+const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
+vi.mock('@/lib/toast', () => ({ toast }));
+
+const { default: HotelFrontDesk } = await import('@/pages/HotelFrontDesk');
+const { default: CheckIn } = await import('@/pages/CheckIn');
+const { default: HotelHousekeeping } = await import('@/pages/HotelHousekeeping');
+const { default: HotelRooms } = await import('@/pages/HotelRooms');
+const { default: StayTerms } = await import('@/pages/settings/StayTerms');
+
+let sent;
+
+/** The stand-in for one person: `as=staff&rights=a,b`, `as=admin`, `fail=feed`, `empty`. */
+function startServer(search = '') {
+  const q = new URLSearchParams(search);
+  const home = homeStandIn(q);
+  const hotel = hotelStandIn(q, home.who);
+  serve([...hotel.shadowed, ...home.routes, ...hotel.routes], { failing: home.failing });
+  const inner = window.fetch;
+  sent = [];
+  const spy = vi.fn(async (input, init = {}) => {
+    sent.push({
+      method: (init.method || 'GET').toUpperCase(),
+      path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''),
+      body: init.body ? JSON.parse(init.body) : undefined,
+    });
+    return inner(input, init);
+  });
+  vi.stubGlobal('fetch', spy);
+  window.fetch = spy;
+  return home;
+}
+
+const asked = (method, pattern) => sent.filter((r) => r.method === method && pattern.test(r.path));
+
+function mount(ui, home) {
+  const auth = {
+    user: { id: home.user.id, role: home.user.role }, bizProfile: home.bizProfile,
+    isAdmin: home.isAdmin, isAdminView: home.isAdmin,
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <AuthContext.Provider value={auth}>
+        <LazyMotion features={domAnimation}>
+          <MemoryRouter>{ui}</MemoryRouter>
+        </LazyMotion>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => { invalidatePermissionCache(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+// ── The reading rules, with no screen ────────────────────────────────────────
+describe('what the pages read from the server', () => {
+  it('refuses an answer in another shape instead of reading it as nothing', () => {
+    expect(() => readOverview({ success: true, data: { arrivalList: [] } })).toThrow();
+    expect(() => readRack({ success: true, data: [] })).toThrow();
+    expect(() => readBoard({ success: true, tasks: [] })).toThrow();
+    expect(readOverview({ success: true, overview: { arrivals: 2, arrivalList: [{ id: 'a' }] } }).arrivalList).toHaveLength(1);
+  });
+
+  it('reads a rack day strictly: a stay starting at midnight tomorrow is not on today', () => {
+    const day = Date.parse('2026-12-01T00:00:00Z');
+    const room = { status: 'AVAILABLE', reservation: { status: 'CONFIRMED', startDatetime: '2026-12-02T00:00:00.000Z', endDatetime: '2026-12-04T00:00:00.000Z' } };
+    expect(rackCell(room, day, { today: true }).kind).toBe('free');
+    expect(rackCell(room, day + 86_400_000, { today: false }).kind).toBe('reserved');
+    expect(rackCell({ status: 'DIRTY', reservation: null }, day, { today: true }).kind).toBe('dirty');
+    expect(rackCell({ status: 'DIRTY', reservation: null }, day, { today: false }).kind).toBe('free');
+  });
+
+  it('offers only the statuses the server lets a person set by hand', () => {
+    expect(settableStatuses({ currentReservationId: null })).toEqual(['AVAILABLE', 'DIRTY', 'CLEANING', 'MAINTENANCE', 'RESERVED']);
+    expect(settableStatuses({ currentReservationId: 'r1' })).not.toContain('AVAILABLE');
+    expect(settableStatuses({ currentReservationId: 'r1' })).not.toContain('OCCUPIED');
+  });
+});
+
+// ── Front desk ───────────────────────────────────────────────────────────────
+describe('front desk', () => {
+  it('shows the day as the server holds it: names, rooms, amounts in dollars, counts', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    expect(await screen.findByText('kojo.appiah')).toBeTruthy();                 // an arrival
+    expect(screen.getByText('ama.owusu')).toBeTruthy();                          // in the house
+    expect(screen.getAllByText(/Room 202 · Deluxe/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Stay \$130\.00 · deposit \$20\.00/)).toBeTruthy();
+    const arrivals = screen.getAllByTestId('arrival-row');
+    expect(arrivals).toHaveLength(4);
+    // the figure comes from the server's count, not from a field the server never sent
+    expect(within(screen.getByText('Arrivals', { selector: '.i-stat__label' }).closest('.i-stat')).getByText('4')).toBeTruthy();
+    expect(asked('GET', /front-desk\?date=/)).toHaveLength(1);
+  });
+
+  it('says so when the day cannot be loaded, and draws no zero', async () => {
+    mount(<HotelFrontDesk />, startServer('fail=frontdesk'));
+    expect(await screen.findByText(/today's front desk could not be loaded just now/i)).toBeTruthy();
+    expect(screen.getAllByText('Could not be loaded just now.').length).toBeGreaterThanOrEqual(4);
+    expect(screen.queryByText('No arrivals')).toBeNull();
+    expect(screen.queryByText('Nobody in the house')).toBeNull();
+  });
+
+  it('does not ask for the room rack of someone without the rooms right, and still shows the day', async () => {
+    mount(<HotelFrontDesk />, startServer('as=staff&rights=hotel.front_desk.manage'));
+    expect(await screen.findByText('kojo.appiah')).toBeTruthy();
+    expect(asked('GET', /room-rack/)).toHaveLength(0);
+  });
+
+  it('checks an unpaid arrival in by hand, and sends a paid one to the QR', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    const paid = screen.getAllByTestId('arrival-row').find((row) => within(row).queryByText('adwoa.sarpong'));
+    expect(within(paid).getByText('Check in by QR or ID').getAttribute('href')).toBe('/checkin');
+    expect(within(paid).queryByRole('button', { name: /^Check in$/ })).toBeNull();
+    const unpaid = screen.getAllByTestId('arrival-row').find((row) => within(row).queryByText('kojo.appiah'));
+    fireEvent.click(within(unpaid).getByRole('button', { name: /^Check in$/ }));
+    await waitFor(() => expect(asked('PATCH', /\/api\/reservations\/[^/]+\/checkin$/)).toHaveLength(1));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('kojo.appiah is checked in'));
+  });
+
+  it('books a walk-in with the guest id the server reads, found from the AZM-ID', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(screen.getByTestId('walk-in-open'));
+    fireEvent.change(await screen.findByLabelText("Guest's AZM-ID"), { target: { value: 'AZM-000000301' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find guest' }));
+    await screen.findByTestId('walk-in-guest');
+    await waitFor(() => expect(screen.getByLabelText('Room').querySelectorAll('option').length).toBeGreaterThan(1));
+    const room = [...screen.getByLabelText('Room').querySelectorAll('option')].find((o) => /Room 101/.test(o.textContent));
+    fireEvent.change(screen.getByLabelText('Room'), { target: { value: room.value } });
+    fireEvent.change(screen.getByLabelText('Nights'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Book and check in' }));
+    await waitFor(() => expect(asked('POST', /front-desk\/walk-in$/)).toHaveLength(1));
+    const body = asked('POST', /front-desk\/walk-in$/)[0].body;
+    expect(body).toMatchObject({ customerId: 301, customerAzamanId: 'AZM-000000301', roomId: room.value, nights: 2 });
+    await waitFor(() => expect(toast.stop).not.toHaveBeenCalled());
+  });
+
+  it('in admin view the check-in and check-out buttons are off and the page says why', async () => {
+    mount(<HotelFrontDesk />, startServer('as=admin'));
+    await screen.findByText('kojo.appiah');
+    expect(screen.getByTestId('admin-front-desk-note')).toBeTruthy();
+    screen.getAllByRole('button', { name: /^Check (in|out)$/ }).forEach((b) => expect(b.disabled).toBe(true));
+  });
+});
+
+// ── Check-in ─────────────────────────────────────────────────────────────────
+describe('check-in', () => {
+  it('shows the counts and the recent check-ins the server holds', async () => {
+    mount(<CheckIn />, startServer());
+    const counts = await screen.findByTestId('checkin-counts');
+    await waitFor(() => expect(within(counts).queryAllByText('Could not be loaded just now.')).toHaveLength(0));
+    expect(within(counts).getByText('Checked in today')).toBeTruthy();
+    const recent = await screen.findByTestId('recent-checkins');
+    expect(within(recent).getByText('RES-0D7E5A13')).toBeTruthy();
+    expect(within(recent).getByText('$240.00')).toBeTruthy();       // USDC, as the server sent it
+    expect(screen.queryByText('No guests checked in yet')).toBeNull();
+  });
+
+  it('says so when the counts and the list fail, instead of 0 and "No check-ins"', async () => {
+    mount(<CheckIn />, startServer('fail=checkins'));
+    expect(await screen.findByText('Recent check-ins could not be loaded just now.')).toBeTruthy();
+    expect(screen.getAllByText('Could not be loaded just now.')).toHaveLength(3);
+    expect(screen.queryByText('No guests checked in yet')).toBeNull();
+  });
+
+  it('asks staff without a reservations or front-desk right for neither', async () => {
+    mount(<CheckIn />, startServer('as=staff&rights=orders.view'));
+    expect(await screen.findByText('Check a guest in')).toBeTruthy();
+    await waitFor(() => expect(sent.some((r) => /employees\/me/.test(r.path))).toBe(true));
+    expect(asked('GET', /checkin\/(stats|recent)/)).toHaveLength(0);
+    expect(screen.queryByTestId('checkin-counts')).toBeNull();
+  });
+
+  it('asks staff who hold a front-desk right, whom the server now answers by right', async () => {
+    mount(<CheckIn />, startServer('as=staff&rights=reservations.manage'));
+    await screen.findByTestId('checkin-counts');
+    await waitFor(() => expect(asked('GET', /checkin\/stats/)).toHaveLength(1));
+    expect(asked('GET', /checkin\/recent/)).toHaveLength(1);
+  });
+
+  it('finds a guest by AZM-ID and checks an unpaid stay in', async () => {
+    mount(<CheckIn />, startServer());
+    fireEvent.click(await screen.findByText('AZM-ID'));
+    fireEvent.change(screen.getByPlaceholderText('e.g. AZM-1234...'), { target: { value: 'azm-308' } });
+    fireEvent.click(screen.getByText('Find the guest'));
+    await screen.findByText('Guest found');
+    expect(screen.getByText('kojo.appiah')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Check in/ }));
+    await waitFor(() => expect(asked('POST', /checkin\/direct$/)).toHaveLength(1));
+    expect(asked('POST', /checkin\/direct$/)[0].body).toMatchObject({ reservationId: expect.any(String) });
+    expect(await screen.findByText('Check-in successful')).toBeTruthy();
+  });
+});
+
+// ── Housekeeping ─────────────────────────────────────────────────────────────
+describe('housekeeping', () => {
+  it('shows the board the server holds: rooms, who has them, checklist progress', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    expect((await screen.findAllByTestId('task-card')).length).toBe(13);
+    const inProgress = screen.getByTestId('column-IN_PROGRESS');
+    expect(within(inProgress).getByText('Room 204')).toBeTruthy();
+    expect(within(inProgress).getAllByText('gifty.acquah').length).toBeGreaterThan(0);
+    expect(within(inProgress).getByText('4/7')).toBeTruthy();
+    expect(within(inProgress).getByText('Sent back')).toBeTruthy();         // the failed inspection that reopened Room 105
+    expect(within(screen.getByTestId('column-FAILED')).getByText('Room 206')).toBeTruthy();
+    expect(screen.queryByText('No housekeeping tasks')).toBeNull();
+  });
+
+  it('says so when the board cannot be loaded, not "all clear"', async () => {
+    mount(<HotelHousekeeping />, startServer('fail=housekeeping'));
+    expect(await screen.findByText('The housekeeping board could not be loaded just now.')).toBeTruthy();
+    expect(screen.getAllByText('Could not be loaded just now.').length).toBeGreaterThanOrEqual(4);
+    expect(screen.queryByText('No housekeeping tasks')).toBeNull();
+    expect(screen.queryByTestId('task-card')).toBeNull();
+  });
+
+  it('ticks a checklist item with the fields the server reads', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
+    fireEvent.click(card);
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Check minibar and restock/ }));
+    await waitFor(() => expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)).toHaveLength(1));
+    expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)[0].body).toEqual({ itemIndex: 5, done: true });
+  });
+
+  it('the last tick completes the task and makes the room ready, not left "being cleaned"', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
+    fireEvent.click(card);
+    const dialog = await screen.findByTestId('task-dialog');
+    expect(within(dialog).getByText('Being cleaned')).toBeTruthy();
+    for (const [n, name] of [[1, /Empty bins and replace liners/], [2, /Check minibar and restock/], [3, /Replace towels/]]) {
+      await waitFor(() => expect(within(dialog).getByRole('button', { name }).disabled).toBe(false));
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      await waitFor(() => expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)).toHaveLength(n));
+    }
+    // The server's last tick completes the task without freeing the room; the page completes it.
+    await waitFor(() => expect(asked('POST', /housekeeping\/[^/]+\/complete$/)).toHaveLength(1));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Checklist done: marked done, waiting for an inspector'));
+    // The room's real state, read back from the server.
+    await waitFor(() => expect(within(screen.getByTestId('task-dialog')).queryByText('Being cleaned')).toBeNull());
+    expect(screen.queryByTestId('room-still-cleaning')).toBeNull();
+  });
+
+  it('when making the room ready fails after the last tick, says so and keeps "Mark done" offered', async () => {
+    mount(<HotelHousekeeping />, startServer('fail=hk-complete'));
+    const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
+    fireEvent.click(card);
+    const dialog = await screen.findByTestId('task-dialog');
+    for (const [n, name] of [[1, /Empty bins and replace liners/], [2, /Check minibar and restock/], [3, /Replace towels/]]) {
+      await waitFor(() => expect(within(dialog).getByRole('button', { name }).disabled).toBe(false));
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      await waitFor(() => expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)).toHaveLength(n));
+    }
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('The checklist is done, but the room was not made ready', expect.anything()));
+    const still = await screen.findByTestId('room-still-cleaning');
+    expect(within(still).getByRole('button', { name: 'Mark done' })).toBeTruthy();
+    expect(within(screen.getByTestId('task-dialog')).getByText('Being cleaned')).toBeTruthy();
+  });
+
+  it('does not ask a housekeeper for the team list, and says what they cannot do', async () => {
+    mount(<HotelHousekeeping />, startServer('as=staff&rights=hotel.housekeeping.manage,hotel.rooms.view'));
+    const cards = await screen.findAllByTestId('task-card');
+    expect(asked('GET', /\/api\/business-os\/employees$/)).toHaveLength(0);
+    fireEvent.click(cards.find((c) => within(c).queryByText('Room 103')));
+    expect(await screen.findByText('Choosing a housekeeper needs the employees right. Ask the owner.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pass inspection' })).toBeNull();
+  });
+
+  it('a task made by hand says the server cannot do it yet, not "created"', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    await screen.findAllByTestId('task-card');
+    fireEvent.click(screen.getByTestId('new-task'));
+    const room = await screen.findByLabelText('Room');
+    await waitFor(() => expect(room.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(room, { target: { value: room.querySelectorAll('option')[1].value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
+    expect(await screen.findByText(/not available yet/)).toBeTruthy();
+    expect(toast.go).not.toHaveBeenCalledWith('Task created');
+    expect(asked('POST', /housekeeping$/)[0].body.checklistItems[0]).toEqual({ task: expect.any(String), done: false });
+  });
+});
+
+// ── Rooms ────────────────────────────────────────────────────────────────────
+describe('rooms', () => {
+  it('lists the rooms with their price in dollars, floor and status', async () => {
+    mount(<HotelRooms />, startServer());
+    const rows = await screen.findAllByTestId('room-row');
+    expect(rows).toHaveLength(18);
+    const room101 = rows.find((r) => within(r).queryByText('Room 101'));
+    expect(within(room101).getByText(/\$45\.00/)).toBeTruthy();
+    expect(within(room101).getByText(/weekend \$55\.00/)).toBeTruthy();
+    expect(within(room101).getByText('Available')).toBeTruthy();
+    expect(within(rows.find((r) => within(r).queryByText('Room G01'))).getByText('No floor')).toBeTruthy();
+    expect(within(rows.find((r) => within(r).queryByText('Room 305'))).getByText('Family')).toBeTruthy();
+  });
+
+  it('says so when the rooms cannot be loaded, and draws no zero or "No rooms"', async () => {
+    mount(<HotelRooms />, startServer('fail=hotel-rooms'));
+    expect(await screen.findByText('The rooms could not be loaded just now.')).toBeTruthy();
+    expect(screen.getAllByText('Could not be loaded just now.')).toHaveLength(5);
+    expect(screen.queryByText('No rooms yet')).toBeNull();
+    expect(screen.queryByText('No rooms match')).toBeNull();
+  });
+
+  it('saves a room without sending its status, and adds one with the price field the server reads', async () => {
+    mount(<HotelRooms />, startServer());
+    const rows = await screen.findAllByTestId('room-row');
+    fireEvent.click(within(rows.find((r) => within(r).queryByText('Room 101'))).getByRole('button', { name: 'Manage' }));
+    fireEvent.change(await screen.findByLabelText('Notes'), { target: { value: 'New curtains' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(asked('PATCH', /hotel\/rooms\/[^/]+$/)).toHaveLength(1));
+    const body = asked('PATCH', /hotel\/rooms\/[^/]+$/)[0].body;
+    expect(body).not.toHaveProperty('status');
+    expect(body).toMatchObject({ roomNumber: '101', notes: 'New curtains', basePriceUsdc: 45, weekendPriceUsdc: 55 });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Room 101 saved'));
+
+    fireEvent.click(screen.getByTestId('add-room'));
+    fireEvent.change(await screen.findByLabelText('Room number'), { target: { value: '401' } });
+    fireEvent.change(screen.getAllByLabelText('Floor').at(-1), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Base price per night ($)'), { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
+    await waitFor(() => expect(asked('POST', /hotel\/rooms$/)).toHaveLength(1));
+    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePrice: 80, roomType: 'STANDARD' });
+    expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePriceUsdc');
+  });
+
+  it('a change of status goes to the status route, and OCCUPIED is not offered', async () => {
+    mount(<HotelRooms />, startServer());
+    const rows = await screen.findAllByTestId('room-row');
+    fireEvent.click(within(rows.find((r) => within(r).queryByText('Room 101'))).getByRole('button', { name: 'Manage' }));
+    expect(screen.queryByRole('button', { name: 'Occupied' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Dirty' }));
+    await waitFor(() => expect(asked('PATCH', /rooms\/[^/]+\/status$/)).toHaveLength(1));
+    expect(asked('PATCH', /rooms\/[^/]+\/status$/)[0].body).toEqual({ status: 'DIRTY' });
+  });
+
+  it('shows the rate calendar the server sends: its room types, its dates, its custom rates', async () => {
+    mount(<HotelRooms />, startServer());
+    await screen.findAllByTestId('room-row');
+    fireEvent.click(screen.getByRole('tab', { name: 'Rate calendar' }));
+    const table = await screen.findByTestId('rate-calendar');
+    expect(within(table).getByText('Presidential')).toBeTruthy();
+    expect(within(table).getByText('Family')).toBeTruthy();                   // a type the hotel has that the portal did not list
+    const suite = within(table).getByText('Suite').closest('tr');
+    expect(within(suite).getByText('$150.00')).toBeTruthy();                // the Suite custom rate
+    expect(within(table).getAllByText('Custom').length).toBeGreaterThanOrEqual(4);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(15);       // a type column and 14 nights
+  });
+
+  it('keeps the rate calendar from people without the rates right, and does not ask for it', async () => {
+    mount(<HotelRooms />, startServer('as=staff&rights=hotel.rooms.view'));
+    await screen.findAllByTestId('room-row');
+    expect(screen.queryByRole('tab', { name: 'Rate calendar' })).toBeNull();
+    expect(screen.queryByTestId('add-room')).toBeNull();
+    expect(asked('GET', /rate-calendar/)).toHaveLength(0);
+  });
+
+  it('weekend rates only touch weekend nights without a custom rate', () => {
+    const calendar = {
+      roomTypes: ['SUITE'],
+      calendar: [
+        { date: '2026-12-05', isWeekend: true, cells: { SUITE: { hasOverride: false } } },
+        { date: '2026-12-06', isWeekend: true, cells: { SUITE: { hasOverride: true } } },
+        { date: '2026-12-07', isWeekend: false, cells: { SUITE: { hasOverride: false } } },
+      ],
+    };
+    expect(weekendJobsFor(calendar, [{ roomType: 'SUITE', basePriceUsdc: 120 }])).toEqual([{ roomType: 'SUITE', date: '2026-12-05', priceUsdc: 144 }]);
+  });
+});
+
+// ── Stay terms ───────────────────────────────────────────────────────────────
+describe('stay terms', () => {
+  it('shows the saved terms and the limits Azaman set, and saves basis points', async () => {
+    mount(<StayTerms />, startServer());
+    expect(await screen.findByDisplayValue('15')).toBeTruthy();                // late share, 1500 bps
+    expect(screen.getByText('At most 20%, set by Azaman.')).toBeTruthy();
+    expect(screen.getByText('At most 15%, set by Azaman.')).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue('15'), { target: { value: '18' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save terms' }));
+    await waitFor(() => expect(asked('PUT', /policy\/penalties$/)).toHaveLength(1));
+    expect(asked('PUT', /policy\/penalties$/)[0].body).toEqual({ lateCancelHours: 48, lateCancelBps: 1800, noShowBps: 1000 });
+  });
+
+  it('says so when the terms cannot be loaded: no zeros, nothing to save', async () => {
+    mount(<StayTerms />, startServer('fail=stay-terms'));
+    expect(await screen.findByText('The stay terms could not be loaded just now.')).toBeTruthy();
+    expect(screen.queryByText(/At most 0%/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save terms' })).toBeNull();
+  });
+
+  it('does not show the check-in switch as on while its setting is unknown', async () => {
+    mount(<StayTerms />, startServer('fail=stay-checkin'));
+    expect(await screen.findByText('The check-in setting could not be loaded just now.')).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('lets staff without settings rights read the terms but not change them', async () => {
+    mount(<StayTerms />, startServer('as=staff&rights=reservations.manage'));
+    expect(await screen.findByDisplayValue('15')).toBeTruthy();
+    expect(screen.getByText('Only the owner or a manager with settings rights can change these.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save terms' })).toBeNull();
+    expect(screen.getByRole('switch').disabled).toBe(true);
+  });
+
+  it('does not ask the server for them in admin view, where the server answers "not found"', async () => {
+    mount(<StayTerms />, startServer('as=admin'));
+    expect(await screen.findByText('These terms are not available in admin view.')).toBeTruthy();
+    expect(asked('GET', /policy\//)).toHaveLength(0);
+  });
+});

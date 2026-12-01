@@ -15,21 +15,23 @@
 //     'unavailable' (permission info could not be fetched — network/5xx).
 //     Consumers must treat 'unavailable' as UNKNOWN, never as a refusal:
 //     render normally and let the server refuse what it must.
-//   • The cache is invalidated by any server 403 (see permissionCache.js) and
-//     on window focus, so a mid-session role downgrade converges the UI back
-//     to the server's truth instead of advertising revoked capabilities
-//     indefinitely.
+//
+// One answer for the whole portal: the set is a single react-query entry
+// (one key per business and person), so however many components ask, the
+// server is asked once. It is asked again only
+//   • when the window regains focus and the answer is older than STALE_MS
+//     (one request per focus, not one per component), and
+//   • when the server refuses something with a 403 that names a right
+//     (apiCore signals it through permissionCache.js), so a mid-session role
+//     downgrade converges the UI back to the server's truth.
+// The server rate-limits; a request per component per focus was too many.
 // =============================================================================
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useCallback, useContext, useEffect } from 'react';
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/AuthContext';
 import { request } from '@/lib/api';
-import {
-  getCachedPermissions,
-  setCachedPermissions,
-  invalidatePermissionCache,
-  onPermissionsInvalidated,
-} from '@/lib/permissionCache';
+import { invalidatePermissionCache, onPermissionsInvalidated } from '@/lib/permissionCache';
 
 // A few older business-portal consumers used the pre-template dine-in names.
 // Keep those call sites compatible while the backend enforces the canonical
@@ -39,106 +41,120 @@ const PERMISSION_ALIASES = {
   'dinein.view': 'restaurant.dinein.manage',
 };
 
+export const RIGHTS_KEY = 'business-rights';
+const STALE_MS = 30_000;
+const ALL = Object.freeze(['*']);
+const NONE = Object.freeze([]);
+
+/** The react-query key of one person's rights in one business. */
+export const rightsKey = (bizId, userId) => [RIGHTS_KEY, bizId || 'none', userId];
+
+async function fetchRights() {
+  const data = await request('/api/business-os/employees/me');
+  // Definitive server answer: this account is not an active employee of any
+  // business → no permissions.
+  if (!data?.employee) return NONE;
+  const emp = data.employee;
+  // r26/P0-6: the backend returns effectivePermissions — the exact set
+  // requirePermission() enforces. Prefer it; fall back to the stored set only
+  // for older backend builds.
+  const effective = emp.effectivePermissions || emp.permissions || [];
+  return effective.includes('*') || emp.role === 'OWNER' ? ALL : effective;
+}
+
+// Pages are always inside the app's QueryClientProvider; a component rendered
+// on its own (a test, a harness) gets this client instead of a crash. A
+// permission invalidation clears it, so nothing carries over between renders.
+let fallbackClient = null;
+const fallback = () => {
+  if (!fallbackClient) fallbackClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return fallbackClient;
+};
+onPermissionsInvalidated(() => { fallbackClient?.removeQueries({ queryKey: [RIGHTS_KEY] }); });
+
+// One focus listener and one invalidation listener per query client, however
+// many components use the hook (counted, and removed with the last one).
+const wired = new Map();
+function useRefreshOncePerClient(client) {
+  useEffect(() => {
+    let entry = wired.get(client);
+    if (!entry) {
+      // cancelRefetch: false joins a request already on its way instead of
+      // sending another, so a burst of refusals asks the server once.
+      const onRefused = () => { client.invalidateQueries({ queryKey: [RIGHTS_KEY] }, { cancelRefetch: false }); };
+      const onFocus = () => { client.refetchQueries({ queryKey: [RIGHTS_KEY], stale: true, type: 'active' }, { cancelRefetch: false }); };
+      const offRefused = onPermissionsInvalidated(onRefused);
+      if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+      entry = {
+        count: 0,
+        off: () => {
+          offRefused();
+          if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+        },
+      };
+      wired.set(client, entry);
+    }
+    entry.count += 1;
+    return () => {
+      entry.count -= 1;
+      if (entry.count === 0) {
+        entry.off();
+        wired.delete(client);
+      }
+    };
+  }, [client]);
+}
+
 export function usePermission() {
   // Tests and partial providers may render without an AuthContext; a null
   // context is an unknown identity, not a crash.
   const { bizProfile, user, isAdmin } = useAuth() || {};
-  const [permissions, setPermissions] = useState([]);
-  const [status, setStatus] = useState('unresolved');
+  const client = useContext(QueryClientContext) || fallback();
   const bizId = bizProfile?.id;
-  // Bump to refetch (403-driven invalidation, window focus).
-  const [refreshTick, setRefreshTick] = useState(0);
-  const ownerLike = Boolean(
-    (isAdmin) ||
-    (bizProfile && user && bizProfile.userId === user.id)
-  );
+  const ownerLike = Boolean(isAdmin || (bizProfile && user && bizProfile.userId === user.id));
 
-  // Server-refusal convergence: a 403 anywhere invalidates the cache and
-  // forces a refetch of the authoritative permission set.
-  useEffect(() => {
-    const bump = () => setRefreshTick(t => t + 1);
-    return onPermissionsInvalidated(bump);
-  }, []);
+  // Employees do NOT own a BusinessProfile — GET /api/business/me 404s for
+  // them, so bizProfile (and bizId) may be null on the employee path.
+  // /api/business-os/employees/me resolves the business by employment, so
+  // the request is not gated on a bizId.
+  //
+  // The key always names the PERSON as well as the business: staff are given
+  // their employer's profile, so the business id alone is shared by everyone
+  // who works there, and the owner's ['*'] must never be served to the next
+  // person to sign in on the same till.
+  const query = useQuery({
+    queryKey: rightsKey(bizId, user?.id ?? null),
+    queryFn: fetchRights,
+    enabled: Boolean(user?.id) && !ownerLike,
+    staleTime: STALE_MS,
+    retry: false,
+    refetchOnWindowFocus: false, // the one focus listener above decides
+    refetchOnMount: false,       // another component's answer is this one's
+    refetchOnReconnect: false,
+    // Never one person's or one business's rights while another's load (the
+    // app's default keeps the previous answer on screen).
+    placeholderData: () => undefined,
+  }, client);
+  useRefreshOncePerClient(client);
 
-  useEffect(() => {
-    if (isAdmin || (bizProfile && user && bizProfile.userId === user.id)) {
-      setPermissions(['*']);
-      setStatus('resolved');
-      setCachedPermissions(bizId, ['*']);
-      return;
-    }
+  let permissions;
+  let status;
+  if (ownerLike) { permissions = ALL; status = 'resolved'; }
+  else if (!user?.id) { permissions = NONE; status = 'unresolved'; }
+  // UNKNOWN, not "no permissions": a failed fetch must never be presented
+  // as a server refusal. Consumers read status to avoid locking operators
+  // out of surfaces the server may still allow.
+  else if (query.isError) { permissions = query.data || NONE; status = 'unavailable'; }
+  else if (query.data && !query.isPlaceholderData) { permissions = query.data; status = 'resolved'; }
+  else { permissions = NONE; status = 'unresolved'; }
 
-    if (!user?.id) {
-      setPermissions([]);
-      setStatus('unresolved');
-      return;
-    }
-
-    // Employees do NOT own a BusinessProfile — GET /api/business/me 404s for
-    // them, so bizProfile (and bizId) is null on the employee path.
-    // /api/business-os/employees/me is built precisely for that (the worker
-    // surface resolves the business by employment, no profile needed), so we
-    // must NOT gate the fetch on having a bizId. Cache by user when the
-    // business id is unknown.
-    const cacheKey = bizId || `user:${user.id}`;
-
-    let cancelled = false;
-    (async () => {
-      // Serve the cached set instantly (if any), then refetch when forced by
-      // a refresh tick; the cache is a UX accelerator, not an authority.
-      const cached = getCachedPermissions(cacheKey);
-      if (cached) {
-        if (!cancelled) { setPermissions(cached); setStatus('resolved'); }
-        if (refreshTick === 0) return;
-      }
-      try {
-        const data = await request('/api/business-os/employees/me');
-        if (cancelled) return;
-        if (!data?.employee) {
-          // Definitive server answer: this account is not an active employee
-          // of any business → no permissions.
-          setPermissions([]);
-          setStatus('resolved');
-          setCachedPermissions(cacheKey, []);
-          return;
-        }
-        const emp = data.employee;
-        // r26/P0-6: the backend returns effectivePermissions — the exact
-        // set requirePermission() enforces. Prefer it; fall back to the
-        // stored set only for older backend builds.
-        const effective = emp.effectivePermissions || emp.permissions || [];
-        const perms = effective.includes('*') || emp.role === 'OWNER'
-          ? ['*']
-          : effective;
-        if (!cancelled) {
-          setPermissions(perms);
-          setStatus('resolved');
-          setCachedPermissions(cacheKey, perms);
-        }
-      } catch (err) {
-        // UNKNOWN, not "no permissions": a failed fetch must never be
-        // presented as a server refusal. Consumers read status to avoid
-        // locking operators out of surfaces the server may still allow.
-        if (!cancelled) setStatus('unavailable');
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [bizId, user?.id, isAdmin, bizProfile?.userId, refreshTick]);
-
-  // Window focus: cheap convergence for role changes that happened while the
-  // portal was backgrounded. The server remains the authority either way.
-  useEffect(() => {
-    const onFocus = () => setRefreshTick(t => t + 1);
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, []);
-
+  // A list means any of the keys, as the backend's requirePermission([...]):
+  // a broad key and the precise key for one job open the same surface.
   const hasPermission = useCallback((key) => {
     if (!key) return true;
     if (permissions.includes('*')) return true;
-    const canonicalKey = PERMISSION_ALIASES[key] || key;
-    return permissions.includes(canonicalKey);
+    const keys = Array.isArray(key) ? key : [key];
+    return keys.some((k) => permissions.includes(PERMISSION_ALIASES[k] || k));
   }, [permissions]);
 
   return { hasPermission, permissions, status, isOwner: ownerLike };

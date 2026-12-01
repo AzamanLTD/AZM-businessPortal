@@ -1,182 +1,134 @@
 // src/pages/settings/DangerZone.jsx
-// =============================================================================
-// Settings → Danger Zone
+// Settings, Danger zone: pause or resume the business, and take a copy of its
+// data.
 //
-// Owner-only area with destructive/high-impact actions:
-// - Pause/resume business operations
-// - Export business data (stub for now)
-// - Request account closure (creates a support ticket)
-// All actions require password re-entry confirmation.
-// =============================================================================
-
+// PATCH /api/business-os/pause (settings.manage) answers { success,
+// isPausedByOwner }. GET /api/business-os/export (settings.manage or
+// finance.export) answers a zip, so it is fetched with the session's token
+// (the same one every other request carries) rather than through the JSON
+// helper. The server has no route for closing an account.
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
+import { Download, Pause, Play, TriangleAlert } from 'lucide-react';
 import { businessOS } from '@/lib/api';
+import { getAccessToken } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';
-import { usePermission } from '@/hooks/usePermission';
-import { Card, Button, Input, Tag } from '@/components/instrument';
-import { AlertTriangle, Pause, Play, Download, Trash2, Lock } from 'lucide-react';
+import { Card, CardBody, Button, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { NoRight } from '@/components/growth/Problem';
+import { useMay, plainError } from '@/lib/growthShared';
+
+// A card's words at the start, its action at the end; they stack on a phone.
+const ROW = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' };
+const WORDS = { display: 'grid', gap: 6, maxWidth: 560, minWidth: 0, flex: '1 1 280px' };
+
+const BASE_URL =import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://azm-backend.onrender.com' : 'http://localhost:3000');
+
+async function downloadExport() {
+  const headers = { Authorization: `Bearer ${getAccessToken()}` };
+  const adminBiz = typeof localStorage !== 'undefined' ? localStorage.getItem('admin_selected_biz') : null;
+  if (adminBiz) headers['x-admin-business-id'] = adminBiz;
+  const res = await fetch(`${BASE_URL}/api/business-os/export`, { headers, credentials: 'include' });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || data.error || 'The export could not be made.');
+  }
+  const blob = await res.blob();
+  const name = /filename="?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'business_data_export.zip';
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function DangerZone() {
-  const { bizProfile, user } = useAuth();
-  const { hasPermission } = usePermission();
-  const canManage = hasPermission('settings.manage');
-  const qc = useQueryClient();
+  const { bizProfile, refreshProfile } = useAuth() || {};
+  const { ready, may } = useMay();
+  const canPause = may('settings.manage');
+  const canExport = may(['settings.manage', 'finance.export']);
+  const [paused, setPaused] = useState(null);
+  const isPaused = paused ?? Boolean(bizProfile?.isPausedByOwner);
 
-  const [confirmText, setConfirmText] = useState('');
-  const [showPauseConfirm, setShowPauseConfirm] = useState(false);
-  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
-  const isPaused = bizProfile?.isPausedByOwner;
-
-  // Pause/resume mutation
-  const pauseMutation = useMutation({
-    mutationFn: (paused) => businessOS.togglePause(paused),
+  const pause = useMutation({
+    mutationFn: (next) => businessOS.togglePause(next),
     onSuccess: (data) => {
-      toast.go(data.isPausedByOwner ? 'Business paused — new orders and bookings are suspended.' : 'Business resumed — accepting orders and bookings again.');
-      qc.invalidateQueries(['bizProfile']);
-      setShowPauseConfirm(false);
+      setPaused(Boolean(data.isPausedByOwner));
+      toast.go(data.isPausedByOwner ? 'Business paused: new orders and bookings are stopped.' : 'Business resumed: it takes orders and bookings again.');
+      refreshProfile?.();
     },
-    onError: (e) => toast.stop('Failed: ' + e.message),
+    onError: (e) => toast.stop(plainError(e, 'The business could not be paused or resumed.')),
+  });
+  const exporting = useMutation({
+    mutationFn: downloadExport,
+    onSuccess: () => toast.go('Your data export is ready'),
+    onError: (e) => toast.stop(plainError(e, 'The export could not be made.')),
   });
 
-  if (!canManage) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <Lock className="w-10 h-10 text-[var(--f-text-3)] opacity-40 mb-3" />
-        <h3 className="font-semibold text-[var(--f-text)]">Owner Only</h3>
-        <p className="text-sm text-[var(--f-text-3)] mt-1">
-          Danger Zone actions require owner-level access.
-        </p>
-      </div>
-    );
-  }
+  if (ready && !canPause && !canExport) return <NoRight what="the danger zone" right={['settings.manage', 'finance.export']} inline={false} testId="danger-no-right" />;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <AlertTriangle className="w-6 h-6 text-destructive" />
-        <div>
-          <h2 className="text-lg font-bold text-[var(--f-text)]">Danger Zone</h2>
-          <p className="text-sm text-[var(--f-text-3)]">
-            High-impact actions. These require confirmation before proceeding.
-          </p>
+    <div className="i-stack">
+      <div className="i-section__head">
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <TriangleAlert size={18} strokeWidth={1.75} color="var(--text-3)" />
+          <div><h2 className="i-h2">Danger zone</h2><p className="i-section__lede">Actions with a big effect. Each one asks before it goes ahead.</p></div>
         </div>
       </div>
 
-      {/* Pause / Resume */}
-      <Card className="p-5 border-destructive/30">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="font-semibold text-[var(--f-text)] flex items-center gap-2">
-              {isPaused ? <Play className="w-4 h-4 text-emerald-500" /> : <Pause className="w-4 h-4 text-destructive" />}
-              {isPaused ? 'Resume Business' : 'Pause Business'}
-            </h3>
-            <p className="text-sm text-[var(--f-text-3)] mt-1">
-              {isPaused
-                ? 'Your business is currently paused. Resume to accept new orders and bookings again.'
-                : 'Temporarily stop accepting new orders and bookings without deleting any data. Your existing orders, employees, and settings are preserved.'}
-            </p>
-            {isPaused && (
-              <Tag color="var(--f-bad)" className="mt-2 text-xs">
-                Currently Paused
-              </Tag>
-            )}
+      <Card>
+        <CardBody>
+          <div style={ROW}>
+            <div style={WORDS}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {isPaused ? <Play size={16} strokeWidth={1.75} color="var(--text-2)" /> : <Pause size={16} strokeWidth={1.75} color="var(--text-2)" />}
+                <span className="i-h3">{isPaused ? 'Resume the business' : 'Pause the business'}</span>
+                {isPaused && <Tag tone="hold">Paused</Tag>}
+              </div>
+              <p className="i-muted" style={{ margin: 0 }}>
+                {isPaused
+                  ? 'The business is paused. Resume it to take new orders and bookings again.'
+                  : 'Stop taking new orders and bookings for now. Nothing is deleted: orders, employees and settings stay as they are.'}
+              </p>
+              {!canPause && ready && <p className="i-small" style={{ margin: 0 }}>This needs the settings.manage right.</p>}
+            </div>
+            <Button
+              variant={isPaused ? 'primary' : 'danger'} icon={isPaused ? Play : Pause} disabled={!canPause || pause.isPending} busy={pause.isPending}
+              onClick={() => { if (window.confirm(isPaused ? 'Resume taking orders and bookings?' : 'Pause the business? New orders and bookings stop until you resume.')) pause.mutate(!isPaused); }}
+            >
+              {isPaused ? 'Resume business' : 'Pause business'}
+            </Button>
           </div>
-          <Button
-            variant={isPaused ? 'default' : 'destructive'}
-            onClick={() => {
-              if (showPauseConfirm) {
-                pauseMutation.mutate(!isPaused);
-              } else {
-                setShowPauseConfirm(true);
-                setTimeout(() => setShowPauseConfirm(false), 5000);
-              }
-            }}
-            disabled={pauseMutation.isPending}
-            loading={pauseMutation.isPending}
-          >
-            {showPauseConfirm
-              ? 'Click again to confirm'
-              : isPaused
-                ? 'Resume Business'
-                : 'Pause Business'}
-          </Button>
-        </div>
+        </CardBody>
       </Card>
 
-      {/* Export Data */}
-      <Card className="p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="font-semibold text-[var(--f-text)] flex items-center gap-2">
-              <Download className="w-4 h-4" />
-              Export Business Data
-            </h3>
-            <p className="text-sm text-[var(--f-text-3)] mt-1">
-              Download a zip of your orders, invoices, reviews, and employee records. Useful for accounting or migration.
-            </p>
+      <Card>
+        <CardBody>
+          <div style={ROW}>
+            <div style={WORDS}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Download size={16} strokeWidth={1.75} color="var(--text-2)" />
+                <span className="i-h3">Export your data</span>
+              </div>
+              <p className="i-muted" style={{ margin: 0 }}>
+                A zip of your orders, invoices, reviews, products and employee records, for accounting or moving elsewhere.
+              </p>
+              {!canExport && ready && <p className="i-small" style={{ margin: 0 }}>This needs the settings.manage or finance.export right.</p>}
+            </div>
+            <Button icon={Download} disabled={!canExport || exporting.isPending} busy={exporting.isPending} onClick={() => exporting.mutate()}>Export data</Button>
           </div>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              try {
-                const token = localStorage.getItem('biz_token');
-                const BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://azm-backend.onrender.com' : 'http://localhost:3000');
-                const res = await fetch(`${BASE_URL}/api/business-os/export`, {
-                  headers: { Authorization: `Bearer ${token}` },
-                });
-                if (!res.ok) throw new Error('Export failed');
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'business_data_export.zip';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                toast.go('Export downloaded successfully');
-              } catch (e) {
-                toast.stop('Export failed: ' + e.message);
-              }
-            }}
-          >
-            <Download className="w-4 h-4 mr-1.5" />
-            Export Data
-          </Button>
-        </div>
+        </CardBody>
       </Card>
 
-      {/* Close Account */}
-      <Card className="p-5 border-destructive/30">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="font-semibold text-destructive flex items-center gap-2">
-              <Trash2 className="w-4 h-4" />
-              Request Account Closure
-            </h3>
-            <p className="text-sm text-[var(--f-text-3)] mt-1">
-              This will open a support ticket with the AZM team to permanently close your business account.
-              Your data will be retained for 90 days before permanent deletion, per compliance requirements.
+      <Card>
+        <CardBody>
+          <div style={WORDS}>
+            <span className="i-h3">Close the account</span>
+            <p className="i-muted" style={{ margin: 0 }}>
+              Closing an account is not done from here. Contact Azaman support and they will take you through it.
             </p>
           </div>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              if (showCloseConfirm) {
-                // For now, just show a toast — actual closure requires backend support ticket system
-                toast.neutral('Closure request submitted. The AZM team will contact you within 48 hours.');
-                setShowCloseConfirm(false);
-              } else {
-                setShowCloseConfirm(true);
-                setTimeout(() => setShowCloseConfirm(false), 5000);
-              }
-            }}
-          >
-            {showCloseConfirm ? 'Click again to confirm' : 'Request Closure'}
-          </Button>
-        </div>
+        </CardBody>
       </Card>
     </div>
   );

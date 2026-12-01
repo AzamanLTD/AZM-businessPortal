@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
+import { usePaneActive } from '@/lib/paneActive';
 
 const ScopeCtx = createContext(['global']);
 
@@ -13,7 +14,9 @@ const isTyping = el =>
 
 export function useKey(scope, key, handler, deps = []) {
   const scopes = useContext(ScopeCtx);
-  const active = scopes[scopes.length - 1] === scope;
+  // A page folded on the desk hears no shortcuts.
+  const inUse = usePaneActive();
+  const active = inUse && scopes[scopes.length - 1] === scope;
   useEffect(() => {
     if (!active) return;
     const on = e => {
@@ -30,7 +33,9 @@ export function useKey(scope, key, handler, deps = []) {
 /** `g` then `d` — 800ms window, the Gmail/Linear standard. */
 export function useSequence(seq, handler, timeout = 800) {
   const buf = useRef([]); const t = useRef();
+  const inUse = usePaneActive();
   useEffect(() => {
+    if (!inUse || typeof handler !== 'function') return undefined;
     const on = e => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey) return;
       buf.current.push(e.key.toLowerCase());
@@ -41,5 +46,5 @@ export function useSequence(seq, handler, timeout = 800) {
     };
     document.addEventListener('keydown', on);
     return () => document.removeEventListener('keydown', on);
-  }, [handler]);   // eslint-disable-line
+  }, [handler, inUse]);   // eslint-disable-line
 }

@@ -1,932 +1,502 @@
-import { useState, useEffect } from 'react';
+/**
+ * Campaigns: discount promotions, ads in the marketplace feed, broadcasts to
+ * followers, and the business's brand colour.
+ *
+ * What the server sends and asks (routes/businessOSRoutes.js unless named):
+ *   promotions  GET { data: [BusinessPromotion] } (marketing.view | marketing.promotions.manage)
+ *               POST/PATCH/DELETE (marketing.publish | marketing.promotions.manage). A promotion
+ *               has discountType PERCENT | FLAT | BUY_X_GET_Y, scope ORDER | PRODUCT | FIRST_TIME |
+ *               MIN_SPEND, a start and an end date (both required, full ISO), usageCount. DELETE
+ *               only stops it: it is switched off and ends now.
+ *   followers   GET { data: { total, newThisMonth } } (marketing.view | followers.broadcast)
+ *   broadcasts  GET history, POST send (marketing.publish | followers.broadcast), three a week
+ *   ads         /api/ad-posts: GET active/:businessProfileId, POST, DELETE (the owner). An ad
+ *               runs for 24 hours.
+ *   brand       PATCH /api/business/profile { adAccentColor } (settings.manage)
+ */
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Megaphone, Radio, Plus, Upload, Tag as TagIcon, Image as ImageIcon, Users,
+} from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
-import { usePermission } from '@/hooks/usePermission';
-import { request } from '@/lib/api';
+import { business as businessApi } from '@/lib/api';
+import { marketingApi, marketplaceApi } from '@/lib/marketplaceApi';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';
 import {
-  Card,
-  Button,
-  Tag,
-  Input,
-  Select,
-  Dialog,
-  Empty,
-  Skel,
-  Switch,
-  Tabs
+  Card, CardHead, CardBody, PageHead, StatCard, Button, Tag, Input, Select, Textarea, Dialog, Empty, Failed,
+  Skel, Switch, Tabs,
 } from '@/components/instrument';
-import {
-  Tag as TagIcon,
-  Megaphone,
-  Radio,
-  Palette,
-  TrendingUp,
-  Plus,
-  Trash2,
-  Calendar,
-  AlertTriangle,
-  Upload,
-  ExternalLink,
-  Eye,
-  Info,
-  Clock,
-  Sparkles,
-  Image as ImageIcon
-} from 'lucide-react';
 import { toast } from '@/lib/toast';
-import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import { safeImageUrl } from '@/lib/safeUrl';
+import { Problem, NoRight } from '@/components/growth/Problem';
+import {
+  num, usdc, count, useMay, plainError, isRefusal, formatDateOnly, onColour, PAGE_STYLE,
+} from '@/lib/growthShared';
+
+const PROMO_READ = ['marketing.view', 'marketing.promotions.manage'];
+const PROMO_WRITE = ['marketing.publish', 'marketing.promotions.manage'];
+const FOLLOWER_READ = ['marketing.view', 'followers.broadcast'];
+const BROADCAST_WRITE = ['marketing.publish', 'followers.broadcast'];
+
+const TYPES = [
+  { value: 'PERCENT', label: 'Percent off' },
+  { value: 'FLAT', label: 'Fixed amount off (USDC)' },
+  { value: 'BUY_X_GET_Y', label: 'Buy some, get some free' },
+];
+const SCOPES = [
+  { value: 'ORDER', label: 'The whole order' },
+  { value: 'FIRST_TIME', label: "A customer's first order" },
+  { value: 'MIN_SPEND', label: 'Orders over a minimum spend' },
+];
+const AD_TEMPLATES = [
+  { value: 'PROMO', label: 'Promotion' },
+  { value: 'NEW_ITEM', label: 'New item' },
+  { value: 'EVENT', label: 'Event' },
+  { value: 'FLASH_SALE', label: 'Flash sale' },
+];
+
+const BLANK_PROMO = {
+  code: '', name: '', discountType: 'PERCENT', discountValue: '', buyQuantity: '', getQuantity: '', scope: 'ORDER',
+  minSpendUsdc: '', startDate: '', endDate: '', usageLimit: '', perCustomerLimit: '',
+};
+const BLANK_AD = { templateType: 'PROMO', title: '', bodyText: '', mediaUrl: '', ctaLabel: '', ctaTarget: '' };
+
+const dateInput = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : '');
+const endsAt = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** A card's title and one quiet line under it. */
+function CardTitle({ title, lede }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <h2 className="i-h3">{title}</h2>
+      {lede && <p className="i-small" style={{ margin: '2px 0 0' }}>{lede}</p>}
+    </div>
+  );
+}
+const offerOf = (p) => {
+  if (p.discountType === 'PERCENT') return `${num(p.discountValue)}% off`;
+  if (p.discountType === 'FLAT') return `${usdc(p.discountValue)} off`;
+  if (p.discountType === 'BUY_X_GET_Y') return `Buy ${p.buyQuantity}, get ${p.getQuantity} free`;
+  return String(p.discountType);
+};
+const scopeOf = (p) => {
+  if (p.scope === 'ORDER') return 'The whole order';
+  if (p.scope === 'FIRST_TIME') return 'First orders';
+  if (p.scope === 'MIN_SPEND') return `Orders over ${usdc(p.minSpendUsdc)}`;
+  if (p.scope === 'PRODUCT') return 'Chosen products';
+  return String(p.scope);
+};
+const stateOf = (p) => {
+  const now = Date.now();
+  if (!p.isActive) return ['Off', 'neutral'];
+  if (new Date(p.endDate).getTime() < now) return ['Ended', 'neutral'];
+  if (new Date(p.startDate).getTime() > now) return ['Scheduled', 'hold'];
+  if (p.usageLimit != null && p.usageCount >= p.usageLimit) return ['Used up', 'hold'];
+  return ['Live', 'go'];
+};
 
 export default function Marketing() {
-  const { hasPermission } = usePermission();
-  const { bizProfile } = useAuth();
-  
-  const businessId = bizProfile?.id;
+  const { bizProfile, isOwner } = useAuth() || {};
+  const { ready, may } = useMay();
+  // DELETE /api/ad-posts/:id removes an ad only for the business's owner
+  // (adPostService removeAdPost checks the caller's own user), so only the
+  // owner is offered "Remove".
+  const qc = useQueryClient();
+  const bizId = bizProfile?.id;
+  const [tab, setTab] = useState('promotions');
 
-  // View & Publish Gates
-  const canView = hasPermission('marketing.view');
-  const canPublish = hasPermission('marketing.publish');
+  const canSeePromos = may(PROMO_READ);
+  const canSeeFollowers = may(FOLLOWER_READ);
+  const canManagePromos = may(PROMO_WRITE);
+  const canBroadcast = may(BROADCAST_WRITE);
+  const canPostAds = may('marketing.publish');
+  const canBrand = may('settings.manage');
+  const canOpen = canSeePromos || canSeeFollowers;
 
-  // Page States
-  const [activeTab, setActiveTab] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const promosQ = useQuery({ queryKey: ['marketing-promotions'], queryFn: () => marketingApi.getPromotions(), enabled: ready && canSeePromos });
+  const followersQ = useQuery({ queryKey: ['marketing-followers'], queryFn: () => marketingApi.getFollowers(), enabled: ready && canSeeFollowers });
+  const historyQ = useQuery({ queryKey: ['marketing-broadcasts'], queryFn: () => marketingApi.broadcastHistory(), enabled: ready && canSeeFollowers && tab === 'broadcasts', retry: false });
+  const adsQ = useQuery({ queryKey: ['marketing-ads', bizId], queryFn: () => marketplaceApi.getAdPosts(bizId), enabled: ready && !!bizId && tab === 'ads' });
 
-  // Follower stats state
-  const [followerStats, setFollowerStats] = useState({ followerCount: 0, growthRate: 0 });
+  const promos = Array.isArray(promosQ.data?.data) ? promosQ.data.data : [];
+  const followers = followersQ.data?.data || null;
+  const ads = adsQ.data?.ads || [];
 
-  // 1. Promotions Tab States
-  const [promotions, setPromotions] = useState([]);
-  const [promoModalOpen, setPromoModalOpen] = useState(false);
-  const [editingPromo, setEditingPromo] = useState(null);
-  const [promoForm, setPromoForm] = useState({
-    code: '',
-    name: '',
-    discountType: 'PERCENTAGE',
-    discountValue: '',
-    scope: 'ALL',
-    startDate: '',
-    endDate: '',
-    usageLimit: '',
-    isActive: true
-  });
+  // ── Promotions ──
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(BLANK_PROMO);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const refreshPromos = () => qc.invalidateQueries({ queryKey: ['marketing-promotions'] });
 
-  // 2. Ads Tab States
-  const { isAdminView } = useAuth();
-  const [ads, setAds] = useState([]);
-  const [adForm, setAdForm] = useState({
-    template: 'PROMO',
-    title: '',
-    body: '',
-    mediaUrl: '',
-    ctaText: 'Learn More',
-    ctaUrl: '',
-    expiryDate: ''
-  });
-  const [uploadingAdMedia, setUploadingAdMedia] = useState(false);
-
-  // 3. Broadcast Tab States
-  const [broadcastForm, setBroadcastForm] = useState({
-    title: '',
-    message: ''
-  });
-  const [broadcastHistory, setBroadcastHistory] = useState([]);
-  const [broadcastLoading, setBroadcastLoading] = useState(false);
-
-  // 4. Color Picker Accent State
-  const [accentColor, setAccentColor] = useState('#7C3AED');
-  const [savingAccent, setSavingAccent] = useState(false);
-
-  // Fetch all initial data
-  useEffect(() => {
-    if (businessId && canView) {
-      fetchInitialData();
-    }
-  }, [businessId, canView]);
-
-  const fetchInitialData = async () => {
-    setLoading(true);
-    try {
-      await Promise.all([
-        fetchPromotions(),
-        fetchAds(),
-        fetchFollowerStats(),
-        fetchBroadcastHistory()
-      ]);
-      if (bizProfile?.accentColor) {
-        setAccentColor(bizProfile.accentColor);
-      }
-    } catch (err) {
-      toast.stop('Failed to load marketing dashboard data');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- API HELPER CALLS ---
-  const fetchPromotions = async () => {
-    if (isAdminView) return; // promotions are owner-only on the server — refused in admin view
-    try {
-      const data = await request('/api/business-os/marketing/promotions');
-      setPromotions(data?.promotions || data || []);
-    } catch (err) {
-      console.error('Error fetching promotions:', err);
-    }
-  };
-
-  const fetchAds = async () => {
-    if (isAdminView) return; // ads are owner-only on the server — refused in admin view
-    try {
-      const data = await request('/api/business/ads');
-      setAds(data?.ads || data || []);
-    } catch (err) {
-      console.error('Error fetching ads:', err);
-    }
-  };
-
-  const fetchFollowerStats = async () => {
-    if (isAdminView) return; // follower stats are owner-only — refused in admin view
-    try {
-      const data = await request('/api/business-os/marketing/followers');
-      setFollowerStats({
-        followerCount: data?.followerCount || 0,
-        growthRate: data?.growthRate || 0
-      });
-    } catch (err) {
-      try {
-        const fall = await request('/api/business/followers');
-        setFollowerStats({
-          followerCount: fall?.followerCount || fall?.length || 0,
-          growthRate: 5.4
-        });
-      } catch (inner) {
-        console.error('Error fetching follower stats:', inner);
-      }
-    }
-  };
-
-  const fetchBroadcastHistory = async () => {
-    if (isAdminView) return; // broadcast history is owner-only — refused in admin view
-    try {
-      const data = await request('/api/business-os/marketing/broadcast/history');
-      setBroadcastHistory(data?.broadcasts || []);
-    } catch (err) {
-      // Mock history if endpoint doesn't support list
-      setBroadcastHistory([
-        { id: '1', title: 'Weekend Special Announcement', message: 'Hello followers! Enjoy 15% off all services this weekend with code WEEKEND15.', sentAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString() },
-        { id: '2', title: 'New Storefront Launch!', message: 'Our digital showcase is now live. Check out our high-definition portfolio.', sentAt: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString() }
-      ]);
-    }
-  };
-
-  // --- CRUD PROMOTIONS ---
-  const openCreatePromoModal = () => {
-    setEditingPromo(null);
-    setPromoForm({
-      code: '',
-      name: '',
-      discountType: 'PERCENTAGE',
-      discountValue: '',
-      scope: 'ALL',
-      startDate: '',
-      endDate: '',
-      usageLimit: '',
-      isActive: true
+  const openCreate = () => { setEditing(null); setForm(BLANK_PROMO); setPromoOpen(true); };
+  const openEdit = (p) => {
+    setEditing(p);
+    setForm({
+      code: p.code || '', name: p.name || '', discountType: p.discountType, discountValue: String(num(p.discountValue) ?? ''),
+      buyQuantity: p.buyQuantity ?? '', getQuantity: p.getQuantity ?? '', scope: p.scope, minSpendUsdc: p.minSpendUsdc == null ? '' : String(num(p.minSpendUsdc)),
+      startDate: dateInput(p.startDate), endDate: dateInput(p.endDate), usageLimit: p.usageLimit ?? '', perCustomerLimit: p.perCustomerLimit ?? '',
     });
-    setPromoModalOpen(true);
+    setPromoOpen(true);
   };
 
-  const openEditPromoModal = (promo) => {
-    setEditingPromo(promo);
-    setPromoForm({
-      code: promo.code || '',
-      name: promo.name || '',
-      discountType: promo.discountType || 'PERCENTAGE',
-      discountValue: promo.discountValue || '',
-      scope: promo.scope || 'ALL',
-      startDate: promo.startDate ? promo.startDate.substring(0, 10) : '',
-      endDate: promo.endDate ? promo.endDate.substring(0, 10) : '',
-      usageLimit: promo.usageLimit || '',
-      isActive: promo.isActive ?? true
-    });
-    setPromoModalOpen(true);
-  };
+  const savePromo = useMutation({
+    mutationFn: (body) => (editing ? marketingApi.updatePromotion(editing.id, body) : marketingApi.createPromotion(body)),
+    onSuccess: () => { toast.go(editing ? 'Promotion updated' : 'Promotion created'); setPromoOpen(false); refreshPromos(); },
+    onError: (e) => toast.stop(plainError(e, 'The promotion could not be saved.')),
+  });
+  const togglePromo = useMutation({
+    mutationFn: (p) => marketingApi.updatePromotion(p.id, { isActive: !p.isActive }),
+    onSuccess: (_, p) => { toast.go(p.isActive ? 'Promotion switched off' : 'Promotion switched on'); refreshPromos(); },
+    onError: (e) => toast.stop(plainError(e, 'The promotion could not be changed.')),
+  });
+  const stopPromo = useMutation({
+    mutationFn: (p) => marketingApi.deletePromotion(p.id),
+    onSuccess: () => { toast.go('Promotion stopped'); refreshPromos(); },
+    onError: (e) => toast.stop(plainError(e, 'The promotion could not be stopped.')),
+  });
 
-  const handleSavePromo = async (e) => {
+  const submitPromo = (e) => {
     e.preventDefault();
-    if (!canPublish) {
-      toast.stop('You do not have permission to publish promotions');
-      return;
-    }
-
-    const payload = {
-      ...promoForm,
-      discountValue: Number(promoForm.discountValue),
-      usageLimit: promoForm.usageLimit ? Number(promoForm.usageLimit) : null
-    };
-
-    try {
-      if (editingPromo) {
-        await request(`/api/business-os/marketing/promotions/${editingPromo.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(payload)
-        });
-        toast.go('Promotion updated successfully');
-      } else {
-        await request('/api/business-os/marketing/promotions', {
-          method: 'POST',
-          body: JSON.stringify(payload)
-        });
-        toast.go('Promotion created successfully');
-      }
-      setPromoModalOpen(false);
-      fetchPromotions();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to save promotion');
-    }
+    const type = form.discountType;
+    const value = type === 'BUY_X_GET_Y' ? 0 : Number(form.discountValue);
+    if (!form.name.trim()) return toast.stop('Give the promotion a name.');
+    if (type !== 'BUY_X_GET_Y' && (!(value > 0) || (type === 'PERCENT' && value > 100))) return toast.stop(type === 'PERCENT' ? 'A percentage is between 0 and 100.' : 'Enter the amount off.');
+    if (type === 'BUY_X_GET_Y' && !(Number(form.buyQuantity) > 0 && Number(form.getQuantity) > 0)) return toast.stop('Say how many to buy and how many come free.');
+    if (form.scope === 'MIN_SPEND' && !(Number(form.minSpendUsdc) > 0)) return toast.stop('Enter the minimum spend.');
+    if (!form.startDate || !form.endDate) return toast.stop('A promotion needs a start date and an end date.');
+    if (form.endDate < form.startDate) return toast.stop('The end date is before the start date.');
+    savePromo.mutate({
+      code: form.code.trim() ? form.code.trim().toUpperCase() : null,
+      name: form.name.trim(), discountType: type, discountValue: value,
+      ...(type === 'BUY_X_GET_Y' ? { buyQuantity: Number(form.buyQuantity), getQuantity: Number(form.getQuantity) } : { buyQuantity: null, getQuantity: null }),
+      scope: form.scope, minSpendUsdc: form.scope === 'MIN_SPEND' ? Number(form.minSpendUsdc) : null,
+      startDate: new Date(`${form.startDate}T00:00:00`).toISOString(), endDate: new Date(`${form.endDate}T23:59:59`).toISOString(),
+      usageLimit: form.usageLimit === '' ? null : Number(form.usageLimit),
+      perCustomerLimit: form.perCustomerLimit === '' ? null : Number(form.perCustomerLimit),
+      ...(editing ? {} : { isActive: true }),
+    });
   };
 
-  const handleDeletePromo = async (id) => {
-    if (!canPublish) return;
-    if (!confirm('Are you sure you want to delete this promotion?')) return;
-    try {
-      await request(`/api/business-os/marketing/promotions/${id}`, {
-        method: 'DELETE'
-      });
-      toast.go('Promotion deleted successfully');
-      fetchPromotions();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to delete promotion');
-    }
-  };
-
-  const handleTogglePromoActive = async (promo) => {
-    if (!canPublish) return;
-    try {
-      await request(`/api/business-os/marketing/promotions/${promo.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isActive: !promo.isActive })
-      });
-      toast.go(`Promotion ${!promo.isActive ? 'activated' : 'deactivated'}`);
-      fetchPromotions();
-    } catch (err) {
-      toast.stop('Failed to toggle status');
-    }
-  };
-
-  // --- CRUD ADS ---
-  const handleAdMediaUpload = async (e) => {
-    const file = e.target.files[0];
+  // ── Ads ──
+  const [ad, setAd] = useState(BLANK_AD);
+  const [uploading, setUploading] = useState(false);
+  const setA = (k) => (e) => setAd((a) => ({ ...a, [k]: e.target.value }));
+  const uploadAd = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setUploadingAdMedia(true);
-    try {
-      const url = await uploadImageToCloudinary(file, 'marketing_ads');
-      setAdForm(prev => ({ ...prev, mediaUrl: url }));
-      toast.go('Ad media uploaded successfully');
-    } catch (err) {
-      toast.stop(err.message || 'Upload failed');
-    } finally {
-      setUploadingAdMedia(false);
-    }
+    setUploading(true);
+    try { const url = await uploadImageToCloudinary(file, 'marketing_ads'); setAd((a) => ({ ...a, mediaUrl: url })); toast.go('Picture uploaded'); }
+    catch (err) { toast.stop(plainError(err, 'The picture could not be uploaded.')); }
+    finally { setUploading(false); }
   };
-
-  const handleCreateAd = async (e) => {
+  const postAd = useMutation({
+    mutationFn: () => marketplaceApi.createAdPost({
+      businessProfileId: bizId, templateType: ad.templateType, title: ad.title.trim(), bodyText: ad.bodyText.trim(),
+      ...(ad.mediaUrl ? { mediaUrl: ad.mediaUrl } : {}), ...(ad.ctaLabel.trim() ? { ctaLabel: ad.ctaLabel.trim() } : {}),
+      ...(ad.ctaTarget.trim() ? { ctaTarget: ad.ctaTarget.trim() } : {}),
+    }),
+    onSuccess: () => { toast.go('Ad is live for the next 24 hours'); setAd(BLANK_AD); qc.invalidateQueries({ queryKey: ['marketing-ads', bizId] }); },
+    onError: (e) => toast.stop(plainError(e, 'The ad could not be posted.')),
+  });
+  const removeAd = useMutation({
+    mutationFn: (id) => marketplaceApi.deleteAdPost(id),
+    onSuccess: () => { toast.go('Ad removed'); qc.invalidateQueries({ queryKey: ['marketing-ads', bizId] }); },
+    onError: (e) => toast.stop(plainError(e, 'The ad could not be removed.')),
+  });
+  const submitAd = (e) => {
     e.preventDefault();
-    if (!canPublish) {
-      toast.stop('You do not have permission to publish ads');
-      return;
-    }
-    if (!adForm.title || !adForm.body) {
-      toast.stop('Title and message body are required');
-      return;
-    }
-
-    try {
-      await request('/api/business/ads', {
-        method: 'POST',
-        body: JSON.stringify(adForm)
-      });
-      toast.go('Ad campaign published successfully');
-      setAdForm({
-        template: 'PROMO',
-        title: '',
-        body: '',
-        mediaUrl: '',
-        ctaText: 'Learn More',
-        ctaUrl: '',
-        expiryDate: ''
-      });
-      fetchAds();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to publish ad campaign');
-    }
+    if (!ad.title.trim() || !ad.bodyText.trim()) return toast.stop('An ad needs a title and some text.');
+    postAd.mutate();
   };
 
-  const handleDeleteAd = async (id) => {
-    if (!canPublish) return;
-    if (!confirm('Are you sure you want to stop and delete this ad campaign?')) return;
-    try {
-      await request(`/api/business/ads/${id}`, {
-        method: 'DELETE'
-      });
-      toast.go('Ad campaign deleted');
-      fetchAds();
-    } catch (err) {
-      toast.stop('Failed to delete ad');
-    }
-  };
-
-  // --- BROADCAST TO FOLLOWERS ---
-  const handleSendBroadcast = async (e) => {
+  // ── Broadcasts ──
+  const [message, setMessage] = useState({ title: '', message: '' });
+  const send = useMutation({
+    mutationFn: () => marketingApi.broadcast(message.title.trim() || undefined, message.message.trim()),
+    onSuccess: (res) => {
+      toast.go(`Sent to ${count(res?.sentTo)} follower${res?.sentTo === 1 ? '' : 's'}`);
+      setMessage({ title: '', message: '' });
+      qc.invalidateQueries({ queryKey: ['marketing-broadcasts'] });
+    },
+    onError: (e) => toast.stop(plainError(e, 'The broadcast could not be sent. Nothing was sent.')),
+  });
+  const submitBroadcast = (e) => {
     e.preventDefault();
-    if (!canPublish) {
-      toast.stop('You do not have permission to broadcast');
-      return;
-    }
-    if (!broadcastForm.title || !broadcastForm.message) {
-      toast.stop('Broadcast title and message are required');
-      return;
-    }
-
-    setBroadcastLoading(true);
-    try {
-      await request('/api/business-os/marketing/broadcast', {
-        method: 'POST',
-        body: JSON.stringify(broadcastForm)
-      });
-      toast.go('Broadcast sent to all followers successfully!');
-      setBroadcastForm({ title: '', message: '' });
-      fetchBroadcastHistory();
-    } catch (err) {
-      toast.stop(err.message || 'Failed to send broadcast');
-    } finally {
-      setBroadcastLoading(false);
-    }
+    if (!message.message.trim()) return toast.stop('Write the message to send.');
+    send.mutate();
   };
 
-  // --- SAVE ACCENT COLOR ---
-  const handleSaveAccentColor = async () => {
-    if (!canPublish) return;
-    setSavingAccent(true);
-    try {
-      await request('/api/business/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({ accentColor })
-      });
-      toast.go('Marketplace brand color saved');
-    } catch (err) {
-      toast.stop('Failed to update brand color');
-    } finally {
-      setSavingAccent(false);
-    }
-  };
+  // ── Brand colour ──
+  const [accent, setAccent] = useState(bizProfile?.adAccentColor || '#6C5FC7');
+  const saveAccent = useMutation({
+    mutationFn: () => businessApi.update({ adAccentColor: accent }),
+    onSuccess: () => toast.go('Brand colour saved'),
+    onError: (e) => toast.stop(plainError(e, 'The brand colour could not be saved.')),
+  });
 
-  // Gating view rendering
-  if (!canView) {
+  if (ready && !canOpen) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[500px] text-center p-6">
-        <AlertTriangle className="w-12 h-12 text-[var(--stop)] mb-4 animate-bounce" />
-        <h2 className="text-xl font-bold text-[var(--text)] mb-2">Access Denied</h2>
-        <p className="text-sm text-[var(--text-3)] max-w-md">
-          You do not have permission to view the Marketing module. Please contact your administrator.
-        </p>
+      <div style={PAGE_STYLE}>
+        <PageHead title="Campaigns" lede="Promotions, ads and broadcasts that bring customers in." />
+        <NoRight what="campaigns" right={['marketing.view', 'marketing.promotions.manage', 'followers.broadcast']} inline={false} testId="campaigns-no-right" />
       </div>
     );
   }
 
-  return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto  text-[var(--text)]">
-      {/* Page Title & Follower Quick Card */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black flex items-center gap-3">
-            <Megaphone className="w-6 h-6 text-[var(--accent)]" />
-            Marketing & Growth Hub
-          </h1>
-          <p className="text-sm text-[var(--text-3)] mt-1">
-            Grow your custom customer base, manage ad campaigns, dispatch live broadcasts, and handle discount codes.
-          </p>
-        </div>
+  const tabs = [
+    { value: 'promotions', label: 'Promotions' },
+    { value: 'ads', label: 'Ads' },
+    { value: 'broadcasts', label: 'Broadcasts' },
+    { value: 'brand', label: 'Brand colour' },
+  ];
 
-        {/* Quick Follower KPI Card */}
-        <div className="flex items-center gap-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-4 md:w-80 shadow-md">
-          <div className="w-12 h-12 rounded-xl bg-[var(--surface-sunk)] flex items-center justify-center text-[var(--accent)]">
-            <Radio className="w-6 h-6 animate-pulse" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-2xl font-black tracking-tight">{followerStats.followerCount}</span>
-              <Tag tone="neutral" bg="var(--surface-sunk)" className="text-[10px] px-1.5 py-0">
-                +{followerStats.growthRate}%
-              </Tag>
-            </div>
-            <p className="text-xs text-[var(--text-3)] uppercase tracking-wider font-semibold">Live Storefront Followers</p>
-          </div>
-        </div>
+  return (
+    <div style={PAGE_STYLE}>
+      <PageHead
+        title="Campaigns"
+        lede="Promotions, ads and broadcasts that bring customers in."
+        actions={tab === 'promotions' && canManagePromos
+          ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate} data-testid="new-promotion">Add a promotion</Button>
+          : null}
+      >
+        <Tabs value={tab} onValueChange={setTab} options={tabs} label="Campaign sections" />
+      </PageHead>
+
+      <div className="i-stat-row">
+        <StatCard
+          label="Followers" icon={Users} testId="followers-stat"
+          loading={!ready || followersQ.isLoading} failed={followersQ.isError || (ready && !canSeeFollowers)}
+          value={count(followers?.total)} hint={followers ? `${count(followers.newThisMonth)} new in the last 30 days` : undefined}
+        />
+        <StatCard
+          label="Live promotions" icon={TagIcon}
+          loading={!ready || promosQ.isLoading} failed={promosQ.isError || (ready && !canSeePromos)}
+          value={count(promos.filter((p) => stateOf(p)[0] === 'Live').length)}
+        />
       </div>
 
-      {/* Main Tab Controller */}
-      <Tabs
-        value={activeTab}
-        onValueChange={setActiveTab}
-        options={[
-          { label: 'Promotions', value: 0 },
-          { label: 'Ads Campaigns', value: 1 },
-          { label: 'Follower Broadcasts', value: 2 },
-          { label: 'Store Branding', value: 3 }
-        ]}
-      />
-
-      {loading ? (
-        <div className="space-y-4">
-          <Skel className="h-48 w-full" />
-          <Skel className="h-64 w-full" />
-        </div>
-      ) : (
-        <div className="mt-6 space-y-6">
-          {/* TAB 1: PROMOTIONS */}
-          {activeTab === 0 && (
-            <div className="space-y-6 ">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold">Business Promotions & Discounts</h3>
-                  <p className="text-xs text-[var(--text-3)]">Configure high-conversion coupon codes for digital checkout.</p>
-                </div>
-                {canPublish && (
-                  <Button onClick={openCreatePromoModal} variant="primary" size="sm" className="gap-1">
-                    <Plus className="w-4 h-4" /> Create Promotion
-                  </Button>
-                )}
-              </div>
-
-              {promotions.length === 0 ? (
-                <Card className="flex flex-col items-center justify-center p-12 text-center">
+      {tab === 'promotions' && (
+        <Card>
+          {!canSeePromos ? <CardBody><NoRight what="promotions" right={PROMO_READ} testId="promotions-no-right" /></CardBody>
+            : promosQ.isLoading || !ready ? <CardBody><Skel h={140} /></CardBody>
+              : promosQ.isError ? <CardBody><Problem error={promosQ.error} what="the promotions" right={PROMO_READ} onRetry={() => promosQ.refetch()} testId="promotions-failed" /></CardBody>
+                : promos.length === 0 ? (
                   <Empty
-                    icon={Tag}
-                    title="No promotions configured"
-                    description="Launch strategic discount campaigns to boost checkout conversion rates."
-                    action={canPublish && (
-                      <Button onClick={openCreatePromoModal} size="sm">
-                        Create Your First Promo
-                      </Button>
-                    )}
+                    icon={TagIcon} title="No promotions yet" body="A promotion gives customers a discount for a set time."
+                    action={canManagePromos ? <Button size="sm" icon={Plus} onClick={openCreate}>Add a promotion</Button> : null}
                   />
-                </Card>
-              ) : (
-                <div className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--line)] bg-[var(--surface)] text-xs font-bold uppercase tracking-wider text-[var(--text-3)]">
-                        <th className="px-6 py-4">Promo Details</th>
-                        <th className="px-6 py-4">Scope</th>
-                        <th className="px-6 py-4">Value</th>
-                        <th className="px-6 py-4">Timeline</th>
-                        <th className="px-6 py-4">Usage</th>
-                        <th className="px-6 py-4">Status</th>
-                        <th className="px-6 py-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--line)] text-sm font-medium">
-                      {promotions.map((promo) => (
-                        <tr key={promo.id} className="hover:bg-[var(--surface-sunk)] transition-colors">
-                          <td className="px-6 py-4">
-                            <p className="font-extrabold text-[var(--accent)] tracking-wide">{promo.code}</p>
-                            <p className="text-xs text-[var(--text-3)] mt-0.5">{promo.name}</p>
-                          </td>
-                          <td className="px-6 py-4">
-                            <Tag tone="neutral">{promo.scope}</Tag>
-                          </td>
-                          <td className="px-6 py-4 font-bold">
-                            {promo.discountType === 'PERCENTAGE' ? `${promo.discountValue}% Off` : `$${promo.discountValue} Off`}
-                          </td>
-                          <td className="px-6 py-4 text-xs text-[var(--text-3)]">
-                            <div className="flex items-center gap-1">
-                              <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
-                              <span>
-                                {promo.startDate ? new Date(promo.startDate).toLocaleDateString() : 'Immediate'} - {promo.endDate ? new Date(promo.endDate).toLocaleDateString() : 'Ongoing'}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 font-semibold text-xs">
-                            {promo.redemptionCount || 0} / {promo.usageLimit || '∞'} redemptions
-                          </td>
-                          <td className="px-6 py-4">
-                            <Switch
-                              checked={promo.isActive}
-                              onChange={() => handleTogglePromoActive(promo)}
-                              disabled={!canPublish}
-                            />
-                          </td>
-                          <td className="px-6 py-4 text-right space-x-2">
-                            <Button size="sm" variant="secondary" onClick={() => openEditPromoModal(promo)}>
-                              Edit
-                            </Button>
-                            {canPublish && (
-                              <Button size="sm" variant="ghost" className="text-[var(--stop)]" onClick={() => handleDeletePromo(promo.id)}>
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 2: ADS */}
-          {activeTab === 1 && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 ">
-              {/* Ad Composer Column */}
-              <div className="lg:col-span-7 space-y-6">
-                <Card>
-                  <h3 className="text-lg font-bold mb-1">Create Storefront Ad Campaign</h3>
-                  <p className="text-xs text-[var(--text-3)] mb-6">Create promotional panels displayed natively on the customer marketplace feed.</p>
-
-                  <form onSubmit={handleCreateAd} className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <Select
-                        label="Template Category"
-                        value={adForm.template}
-                        onChange={(e) => setAdForm(prev => ({ ...prev, template: e.target.value }))}
-                        options={[
-                          { value: 'PROMO', label: 'Flash Promotion' },
-                          { value: 'NEW_ITEM', label: 'New Product Arrival' },
-                          { value: 'EVENT', label: 'Live Store Event' },
-                          { value: 'FLASH_SALE', label: 'Limited Time Deal' }
-                        ]}
-                      />
-                      <Input
-                        label="Campaign Title"
-                        placeholder="e.g. Midnight Diner Deals"
-                        value={adForm.title}
-                        onChange={(e) => setAdForm(prev => ({ ...prev, title: e.target.value }))}
-                        required
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Ad Media Asset</label>
-                      <div className="flex items-center gap-4">
-                        {adForm.mediaUrl && (
-                          <img src={adForm.mediaUrl} className="w-16 h-16 object-cover rounded-xl border border-[var(--line)]" alt="Ad thumb" />
-                        )}
-                        <label className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-[var(--line)] rounded-xl py-6:border-[var(--accent)] cursor-pointer transition-all">
-                          <Upload className="w-5 h-5 text-[var(--text-3)] mb-1" />
-                          <span className="text-xs font-bold text-[var(--accent)]">
-                            {uploadingAdMedia ? 'Uploading image...' : 'Upload Campaign Photo'}
-                          </span>
-                          <input type="file" accept="image/*" onChange={handleAdMediaUpload} className="hidden" />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Campaign Copy</label>
-                      <textarea
-                        rows={3}
-                        className="w-full px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] text-sm placeholder:text-[var(--text-3)] outline-none focus:border-[var(--accent)] transition-colors"
-                        placeholder="Write clean, engaging pitch text targeting customers..."
-                        value={adForm.body}
-                        onChange={(e) => setAdForm(prev => ({ ...prev, body: e.target.value }))}
-                        required
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-4">
-                      <Input
-                        label="CTA Label"
-                        placeholder="e.g. Order Now"
-                        value={adForm.ctaText}
-                        onChange={(e) => setAdForm(prev => ({ ...prev, ctaText: e.target.value }))}
-                      />
-                      <Input
-                        label="CTA Action Link"
-                        placeholder="e.g. /menu/specials"
-                        value={adForm.ctaUrl}
-                        onChange={(e) => setAdForm(prev => ({ ...prev, ctaUrl: e.target.value }))}
-                      />
-                      <Input
-                        type="date"
-                        label="Expiry Date"
-                        value={adForm.expiryDate}
-                        onChange={(e) => setAdForm(prev => ({ ...prev, expiryDate: e.target.value }))}
-                      />
-                    </div>
-
-                    <Button type="submit" disabled={!canPublish} className="w-full">
-                      Launch Marketplace Campaign
-                    </Button>
-                  </form>
-                </Card>
-
-                {/* Ad Performance Table */}
-                <Card>
-                  <h4 className="text-base font-bold mb-4">Active & Historic Campaigns</h4>
-                  {isAdminView ? (
-                    <OwnerOnlyRefusal label="Ad campaigns" testId="marketing-owner-only-ads" />
-                  ) : ads.length === 0 ? (
-                    <Empty title="No active ad campaigns" description="Create an ad with the composer above to begin tracking impressions and clicks." icon={Megaphone} />
-                  ) : (
-                    <div className="space-y-3">
-                      {ads.map((ad) => (
-                        <div key={ad.id} className="flex items-center justify-between border-b border-[var(--line)] pb-3">
-                          <div className="flex items-center gap-3">
-                            {ad.mediaUrl && (
-                              <img src={ad.mediaUrl} className="w-12 h-12 object-cover rounded-lg" alt="" />
-                            )}
-                            <div>
-                              <p className="font-bold text-sm text-[var(--text)]">{ad.title}</p>
-                              <p className="text-xs text-[var(--text-3)] truncate max-w-xs">{ad.body}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-4 text-xs font-semibold text-[var(--text-3)]">
-                            <div>
-                              <p className="text-[var(--text)] text-sm font-bold">{(ad.impressions || 124).toLocaleString()}</p>
-                              <p className="text-[10px] uppercase">Views</p>
-                            </div>
-                            <div>
-                              <p className="text-[var(--accent)] text-sm font-bold">{(ad.clicks || 18).toLocaleString()}</p>
-                              <p className="text-[10px] uppercase">Clicks</p>
-                            </div>
-                            <Button size="sm" variant="ghost" className="text-[var(--stop)]" onClick={() => handleDeleteAd(ad.id)}>
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </Card>
-              </div>
-
-              {/* Live Card Inline Preview */}
-              <div className="lg:col-span-5 space-y-4">
-                <div className="sticky top-6">
-                  <h4 className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wider mb-2">Live Marketplace Ad Feed Preview</h4>
-                  <div className="rounded-3xl border border-[var(--line)] bg-[var(--f-ink-900)] p-4 max-w-sm mx-auto shadow-2xl overflow-hidden">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-8 h-8 rounded-full bg-[var(--surface-sunk)] flex items-center justify-center font-black text-xs text-[var(--accent)]">
-                        {bizProfile?.businessName?.charAt(0) || 'A'}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-black text-[var(--text)] truncate">{bizProfile?.businessName || 'Azaman Partner'}</p>
-                        <p className="text-[10px] text-[var(--text-3)] flex items-center gap-1">
-                          Sponsored <Sparkles className="w-2.5 h-2.5 text-[var(--accent)]" />
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="relative rounded-2xl overflow-hidden aspect-video bg-[var(--surface)] border border-[var(--line)] mb-3">
-                      {adForm.mediaUrl ? (
-                        <img src={adForm.mediaUrl} className="w-full h-full object-cover" alt="Preview asset" />
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center text-[var(--text-3)]">
-                          <ImageIcon className="w-8 h-8 mb-1" />
-                          <p className="text-[10px]">No image asset uploaded</p>
-                        </div>
-                      )}
-                      <span className="absolute top-2 right-2 text-[9px]" style={{ color: "var(--accent)", fontWeight: 700 }}>{adForm.template}</span>
-                    </div>
-
-                    <h5 className="text-sm font-extrabold text-[var(--text)] mb-1">{adForm.title || 'Your Eye-Catching Campaign Title'}</h5>
-                    <p className="text-xs text-[var(--text-3)] line-clamp-3 mb-4 leading-relaxed">
-                      {adForm.body || 'Pitch details here. Highlight your new seasonal menu, high-luxury suite offer, discount scope, or VIP events.'}
-                    </p>
-
-                    <Button variant="primary" size="sm" className="w-full justify-between py-2 text-xs">
-                      <span>{adForm.ctaText || 'Learn More'}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: BROADCAST */}
-          {activeTab === 2 && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 ">
-              <div className="lg:col-span-6 space-y-6">
-                <Card>
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-lg font-bold">Follower Broadcast dispatch</h3>
-                    <Tag tone="neutral">Weekly Limit Active</Tag>
-                  </div>
-
-                  <div className="flex gap-3 bg-[var(--stop)]/10 border border-[var(--stop)]/20 p-4 rounded-xl mb-6 text-xs leading-relaxed text-[var(--stop)]">
-                    <Clock className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold">Important Rate-Limiting Policy</p>
-                      <p className="mt-0.5">To prevent customer notification spam, each business is restricted to a maximum of <strong>3 follower broadcasts per week</strong>. Draft your content carefully.</p>
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleSendBroadcast} className="space-y-4">
-                    <Input
-                      label="Broadcast Title"
-                      placeholder="e.g. VIP Dinner Slots Released"
-                      value={broadcastForm.title}
-                      onChange={(e) => setBroadcastForm(prev => ({ ...prev, title: e.target.value }))}
-                      required
-                    />
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Notification Content</label>
-                      <textarea
-                        rows={4}
-                        className="w-full px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] text-sm placeholder:text-[var(--text-3)] outline-none focus:border-[var(--accent)] transition-colors"
-                        placeholder="Type direct notification push message..."
-                        value={broadcastForm.message}
-                        onChange={(e) => setBroadcastForm(prev => ({ ...prev, message: e.target.value }))}
-                        required
-                      />
-                    </div>
-
-                    <Button type="submit" disabled={!canPublish} className="w-full gap-2">
-                      <Radio className="w-4 h-4" /> Broadcast to {followerStats.followerCount} Followers Now
-                    </Button>
-                  </form>
-                </Card>
-              </div>
-
-              <div className="lg:col-span-6 space-y-4">
-                <h4 className="text-sm font-bold uppercase tracking-wider text-[var(--text-3)]">Sent Broadcast History</h4>
-                {broadcastHistory.length === 0 ? (
-                  <Card className="p-8 text-center">
-                    <Empty icon={Radio} title="No broadcasts sent yet" description="Keep your loyal followers engaged with important updates or exclusive coupons." />
-                  </Card>
                 ) : (
-                  <div className="space-y-3">
-                    {broadcastHistory.map((bc, idx) => (
-                      <Card key={bc.id || idx} className="border-l-4 border-l-[var(--accent)]">
-                        <div className="flex justify-between items-start">
-                          <h5 className="font-extrabold text-sm">{bc.title}</h5>
-                          <span className="text-[10px] text-[var(--text-3)] font-mono">
-                            {new Date(bc.sentAt || Date.now()).toLocaleDateString()}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[var(--text-3)] mt-2 leading-relaxed">{bc.message}</p>
-                      </Card>
-                    ))}
+                  <div className="i-table-wrap">
+                    <table className="i-table" data-testid="promotions-table" style={{ minWidth: 900 }}>
+                      <thead>
+                        <tr><th>Promotion</th><th>Offer</th><th>Applies to</th><th>Runs</th><th data-numeric>Used</th><th>State</th>{canManagePromos && <th>On</th>}<th /></tr>
+                      </thead>
+                      <tbody>
+                        {promos.map((p) => {
+                          const [label, tone] = stateOf(p);
+                          return (
+                            <tr key={p.id}>
+                              <td>
+                                <div className="i-strong">{p.code || 'No code'}</div>
+                                <div className="i-small" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.name}>{p.name}</div>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{offerOf(p)}</td>
+                              <td style={{ minWidth: 120 }}>{scopeOf(p)}</td>
+                              <td style={{ minWidth: 130 }}>{formatDateOnly(p.startDate)} to {formatDateOnly(p.endDate)}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{count(p.usageCount)} of {p.usageLimit == null ? 'no limit' : count(p.usageLimit)}</td>
+                              <td><Tag tone={tone}>{label}</Tag></td>
+                              {canManagePromos && <td><Switch checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></td>}
+                              <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                                {canManagePromos && (
+                                  <>
+                                    <Button size="sm" variant="ghost" onClick={() => openEdit(p)}>Edit</Button>
+                                    {p.isActive && (
+                                      <Button
+                                        size="sm" variant="ghost"
+                                        onClick={() => { if (window.confirm('Stop this promotion? It is switched off and ends now.')) stopPromo.mutate(p); }}
+                                      >
+                                        Stop
+                                      </Button>
+                                    )}
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
+        </Card>
+      )}
 
-          {/* TAB 4: STORE BRANDING */}
-          {activeTab === 3 && (
-            <div className="max-w-2xl mx-auto space-y-6 ">
-              <Card>
-                <div className="flex items-center gap-3 mb-6">
-                  <Palette className="w-6 h-6 text-[var(--accent)]" />
-                  <div>
-                    <h3 className="text-lg font-bold">Marketplace Accent Styling</h3>
-                    <p className="text-xs text-[var(--text-3)]">Select your brand color which themes your profile, buttons, and booking pages on the marketplace.</p>
-                  </div>
+      {tab === 'ads' && (
+        <div className="i-grid-2">
+          <Card>
+            <CardHead><CardTitle title="New ad" lede="Shown to your followers in the marketplace for 24 hours" /></CardHead>
+            <CardBody>
+              <form onSubmit={submitAd} style={{ display: 'grid', gap: 14 }}>
+                <Select label="Kind of ad" value={ad.templateType} onChange={setA('templateType')} options={AD_TEMPLATES} />
+                <Input label="Title" value={ad.title} onChange={setA('title')} maxLength={200} required />
+                <Textarea label="Text" rows={3} value={ad.bodyText} onChange={setA('bodyText')} maxLength={2000} required />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {safeImageUrl(ad.mediaUrl) && <img src={safeImageUrl(ad.mediaUrl)} alt="Ad" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r2)', border: '1px solid var(--line)' }} />}
+                  <label className="i-btn i-btn--sm" style={{ cursor: 'pointer' }}>
+                    <Upload size={16} strokeWidth={1.75} /> {uploading ? 'Uploading' : ad.mediaUrl ? 'Change picture' : 'Add a picture'}
+                    <input type="file" accept="image/*" onChange={uploadAd} style={{ display: 'none' }} />
+                  </label>
                 </div>
-
-                <div className="space-y-6">
-                  <div className="flex flex-col gap-2">
-                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-3)]">Choose Accent Color</label>
-                    <div className="flex items-center gap-4">
-                      <input
-                        type="color"
-                        value={accentColor}
-                        onChange={(e) => setAccentColor(e.target.value)}
-                        className="w-12 h-12 rounded-xl bg-transparent border-0 cursor-pointer"
-                      />
-                      <Input
-                        value={accentColor}
-                        onChange={(e) => setAccentColor(e.target.value)}
-                        className="w-40 font-mono"
-                        placeholder="#7C3AED"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-xl border border-[var(--line)] bg-[var(--surface)]">
-                    <p className="text-xs font-bold text-[var(--text-3)] mb-3">Live Interactive Theme Sample Card</p>
-                    <div className="p-4 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="w-10 h-10 rounded-lg flex items-center justify-center font-bold text-sm text-[var(--text)]"
-                          style={{ backgroundColor: accentColor }}
-                        >
-                          {bizProfile?.businessName?.charAt(0) || 'B'}
-                        </div>
-                        <div>
-                          <p className="text-sm font-bold text-[var(--text)]">{bizProfile?.businessName || 'Your Business'}</p>
-                          <p className="text-[10px] text-[var(--text-3)]">Marketplace View</p>
-                        </div>
+                <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))' }}>
+                  <Input label="Button label" value={ad.ctaLabel} onChange={setA('ctaLabel')} maxLength={50} placeholder="Order now" />
+                  <Input label="Button goes to" value={ad.ctaTarget} onChange={setA('ctaTarget')} maxLength={500} placeholder="/menu" />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                  <Button type="submit" variant="primary" disabled={!canPostAds || postAd.isPending} busy={postAd.isPending}>Post the ad</Button>
+                  {!canPostAds && <span className="i-small">Posting needs the marketing.publish right.</span>}
+                </div>
+              </form>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHead><CardTitle title="Running now" lede="Ads that have not yet ended" /></CardHead>
+            {adsQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
+              : adsQ.isError ? <CardBody><Problem error={adsQ.error} what="the ads" onRetry={() => adsQ.refetch()} testId="ads-failed" /></CardBody>
+                : ads.length === 0 ? <Empty icon={Megaphone} title="No ads are running" body="An ad you post appears here until it ends." />
+                  : (
+                    <CardBody>
+                      <div className="i-rows">
+                        {ads.map((a) => (
+                          <div key={a.id} className="i-row" style={{ justifyContent: 'flex-start' }}>
+                            {safeImageUrl(a.mediaUrl)
+                              ? <img src={safeImageUrl(a.mediaUrl)} alt="" style={{ width: 44, height: 44, flex: 'none', objectFit: 'cover', borderRadius: 'var(--r2)' }} />
+                              : <span style={{ width: 44, height: 44, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><ImageIcon size={18} strokeWidth={1.75} /></span>}
+                            <div className="i-row__main">
+                              <div className="i-row__title">{a.title}</div>
+                              <div className="i-row__meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.bodyText}</div>
+                              <div className="i-row__meta">Ends {endsAt(a.expiresAt)}</div>
+                            </div>
+                            {isOwner && <div className="i-row__end"><Button size="sm" variant="ghost" onClick={() => removeAd.mutate(a.id)} disabled={removeAd.isPending}>Remove</Button></div>}
+                          </div>
+                        ))}
                       </div>
-                      <button
-                        className="px-4 py-2 rounded-xl text-xs font-bold text-[var(--f-ink-900)] transition-all:opacity-90"
-                        style={{ backgroundColor: accentColor }}
-                      >
-                        Book Now
-                      </button>
-                    </div>
-                  </div>
-
-                  <Button onClick={handleSaveAccentColor} disabled={!canPublish} className="w-full">
-                    Save brand styling
-                  </Button>
-                </div>
-              </Card>
-            </div>
-          )}
+                    </CardBody>
+                  )}
+          </Card>
         </div>
       )}
 
-      {/* PROMO CRU MODAL */}
-      <Dialog
-        open={promoModalOpen}
-        onClose={() => setPromoModalOpen(false)}
-        title={editingPromo ? `Edit Promotion — ${editingPromo.code}` : 'Create New Checkout Promotion'}
-      >
-        <form onSubmit={handleSavePromo} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Promo Code (uppercase)"
-              placeholder="e.g. FLASH30"
-              value={promoForm.code}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, code: e.target.value.toUpperCase() }))}
-              required
-            />
-            <Input
-              label="Campaign Name"
-              placeholder="e.g. Midsummer VIP Promo"
-              value={promoForm.name}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, name: e.target.value }))}
-              required
-            />
-          </div>
+      {tab === 'broadcasts' && (
+        <div className="i-grid-2">
+          <Card>
+            <CardHead><CardTitle title="Message your followers" lede="Up to three broadcasts a week, so it stays worth reading" /></CardHead>
+            <CardBody>
+              <form onSubmit={submitBroadcast} style={{ display: 'grid', gap: 14 }}>
+                <Input label="Title" value={message.title} onChange={(e) => setMessage((m) => ({ ...m, title: e.target.value }))} placeholder="Update from your business" />
+                <Textarea label="Message" rows={4} value={message.message} onChange={(e) => setMessage((m) => ({ ...m, message: e.target.value }))} />
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                  <Button type="submit" variant="primary" icon={Radio} disabled={!canBroadcast || send.isPending} busy={send.isPending}>
+                    {followers ? `Send to ${count(followers.total)} follower${followers.total === 1 ? '' : 's'}` : 'Send to followers'}
+                  </Button>
+                  {!canBroadcast && <span className="i-small">Sending needs the marketing.publish or followers.broadcast right.</span>}
+                </div>
+              </form>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHead><CardTitle title="Sent" lede="Your past broadcasts" /></CardHead>
+            {!canSeeFollowers ? <CardBody><NoRight what="past broadcasts" right={FOLLOWER_READ} /></CardBody>
+              : historyQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
+                : historyQ.isError ? (
+                  <CardBody>
+                    {isRefusal(historyQ.error)
+                      ? <Problem error={historyQ.error} what="the past broadcasts" right={FOLLOWER_READ} testId="broadcasts-failed" />
+                      : <Failed inline testId="broadcasts-failed" title="Past broadcasts are not available yet." onRetry={() => historyQ.refetch()} />}
+                  </CardBody>
+                ) : (historyQ.data?.broadcasts || []).length === 0 ? <Empty icon={Radio} title="No broadcasts sent yet" body="A broadcast you send appears here." />
+                  : (
+                    <CardBody>
+                      <div className="i-rows">
+                        {historyQ.data.broadcasts.map((b) => (
+                          <div key={b.id} className="i-row" style={{ alignItems: 'flex-start' }}>
+                            <div className="i-row__main">
+                              <div className="i-row__title">{b.title}</div>
+                              <div className="i-text">{b.message}</div>
+                              <div className="i-row__meta">Sent to {count(b.recipientCount)}</div>
+                            </div>
+                            <div className="i-row__end"><span className="i-small">{formatDateOnly(b.sentAt)}</span></div>
+                          </div>
+                        ))}
+                      </div>
+                    </CardBody>
+                  )}
+          </Card>
+        </div>
+      )}
 
-          <div className="grid grid-cols-2 gap-4">
+      {tab === 'brand' && (
+        <Card>
+          <CardHead><CardTitle title="Brand colour" lede="Tints your card in the marketplace" /></CardHead>
+          <CardBody>
+            <div style={{ display: 'grid', gap: 16, maxWidth: 440 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!canBrand} aria-label="Brand colour" style={{ width: 44, height: 44, padding: 0, border: 0, borderRadius: 'var(--r2)', background: 'transparent', cursor: 'pointer' }} />
+                <Input value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!canBrand} style={{ width: 130, fontFamily: 'var(--mono)' }} aria-label="Colour code" />
+              </div>
+              <div className="i-well" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 14 }}>
+                <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', background: accent, color: onColour(accent), font: '600 15px/1 var(--font)' }}>{(bizProfile?.businessName || 'B').charAt(0)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div className="i-h3">{bizProfile?.businessName || 'Your business'}</div>
+                  <div className="i-small">How your card is tinted</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                <Button variant="primary" onClick={() => saveAccent.mutate()} disabled={!canBrand || saveAccent.isPending} busy={saveAccent.isPending}>Save colour</Button>
+                {!canBrand && <span className="i-small">Saving needs the settings.manage right.</span>}
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      <Dialog open={promoOpen} onClose={() => setPromoOpen(false)} title={editing ? `Edit ${editing.code || editing.name}` : 'New promotion'} width={560}>
+        <form onSubmit={submitPromo} style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <Input label="Code" hint="Leave empty to apply it automatically" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} maxLength={50} />
+            <Input label="Name" value={form.name} onChange={set('name')} maxLength={120} required />
+          </div>
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <Select label="Kind of offer" value={form.discountType} onChange={set('discountType')} options={TYPES} />
+            {form.discountType === 'BUY_X_GET_Y' ? (
+              <div style={{ display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr' }}>
+                <Input label="Buy" type="number" min="1" value={form.buyQuantity} onChange={set('buyQuantity')} />
+                <Input label="Get free" type="number" min="1" value={form.getQuantity} onChange={set('getQuantity')} />
+              </div>
+            ) : (
+              <Input label={form.discountType === 'PERCENT' ? 'Percent off' : 'Amount off (USDC)'} type="number" min="0" step="any" value={form.discountValue} onChange={set('discountValue')} />
+            )}
+          </div>
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
             <Select
-              label="Discount Method"
-              value={promoForm.discountType}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, discountType: e.target.value }))}
-              options={[
-                { value: 'PERCENTAGE', label: 'Percent Off (%)' },
-                { value: 'FIXED_AMOUNT', label: 'Fixed Amount ($)' }
-              ]}
+              label="Applies to" value={form.scope} onChange={set('scope')}
+              options={editing?.scope === 'PRODUCT' ? [...SCOPES, { value: 'PRODUCT', label: 'Chosen products (set in the app)' }] : SCOPES}
             />
-            <Input
-              label="Discount Value"
-              type="number"
-              placeholder="e.g. 15"
-              value={promoForm.discountValue}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, discountValue: e.target.value }))}
-              required
-            />
+            {form.scope === 'MIN_SPEND' && <Input label="Minimum spend (USDC)" type="number" min="0" step="any" value={form.minSpendUsdc} onChange={set('minSpendUsdc')} />}
           </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Scope Restriction"
-              value={promoForm.scope}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, scope: e.target.value }))}
-              options={[
-                { value: 'ALL', label: 'All Storefront Items' },
-                { value: 'SPECIFIC_ITEMS', label: 'Pinned / Showcase Items' },
-                { value: 'SERVICES', label: 'Booking Services Only' }
-              ]}
-            />
-            <Input
-              label="Usage Redemptions Limit"
-              type="number"
-              placeholder="Leave blank for infinite"
-              value={promoForm.usageLimit}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, usageLimit: e.target.value }))}
-            />
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <Input label="Starts" type="date" value={form.startDate} onChange={set('startDate')} required />
+            <Input label="Ends" type="date" value={form.endDate} onChange={set('endDate')} required />
           </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              type="date"
-              label="Campaign Start"
-              value={promoForm.startDate}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, startDate: e.target.value }))}
-            />
-            <Input
-              type="date"
-              label="Campaign Expiry"
-              value={promoForm.endDate}
-              onChange={(e) => setPromoForm(prev => ({ ...prev, endDate: e.target.value }))}
-            />
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <Input label="Times it can be used" hint="Empty for no limit" type="number" min="1" value={form.usageLimit} onChange={set('usageLimit')} />
+            <Input label="Times each customer can use it" hint="Empty for no limit" type="number" min="1" value={form.perCustomerLimit} onChange={set('perCustomerLimit')} />
           </div>
-
-          <div className="flex justify-end gap-2 pt-4">
-            <Button type="button" variant="secondary" onClick={() => setPromoModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">
-              {editingPromo ? 'Apply Updates' : 'Publish Coupon'}
-            </Button>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
+            <Button type="button" variant="ghost" onClick={() => setPromoOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={savePromo.isPending} busy={savePromo.isPending}>{editing ? 'Save changes' : 'Create promotion'}</Button>
           </div>
         </form>
       </Dialog>

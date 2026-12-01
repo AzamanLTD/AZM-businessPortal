@@ -68,7 +68,13 @@ export function handleBusinessNotificationProjection(payload, { refreshNotifs, i
   }
 }
 
-export function useBizNotifications() {
+/**
+ * @param {object} [options]
+ * @param {boolean} [options.count]  ask for the unread count. The server answers
+ *   it to the business's owner only (anyone else is refused), so the caller
+ *   says whether this person is the owner. The live updates do not depend on it.
+ */
+export function useBizNotifications({ count = true } = {}) {
   const qc = useQueryClient();
   const socket = getSocket();
 
@@ -77,6 +83,7 @@ export function useBizNotifications() {
     queryFn: () => notifApi.unreadCount(),
     staleTime: 30_000,
     refetchInterval: 60_000,
+    enabled: count,
   });
 
   useEffect(() => {

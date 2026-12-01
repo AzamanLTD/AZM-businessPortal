@@ -9,6 +9,7 @@
     "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:real": "vitest run --config vitest.real.config.js",
     "test:rendered": "playwright test"
   },
   "dependencies": {

@@ -1,1084 +1,522 @@
-import { useState, useEffect } from 'react';
+/**
+ * Reservations: who is booked, what is waiting for an answer, and the days
+ * ahead.
+ *
+ * Built on what the server really sends:
+ *   - GET /api/reservations/business/:bizId answers `{ reservations, hasMore,
+ *     nextCursor }`, OLDEST start first, at most 50 a page, and reads only
+ *     `status`, `limit` and `cursor`. So the page walks the cursor (up to a
+ *     bound) and filters by branch, search and dates on what it loaded, and
+ *     says so when part of the list is not loaded.
+ *   - A row has `reservationRef`, `customer { username, phoneNumber }`,
+ *     `startDatetime` / `endDatetime`, `partySize`, `amountUsdc` (USDC),
+ *     `status` (ReservationStatus) and, when a new time is on the table,
+ *     `proposedStartDatetime` / `proposedEndDatetime` / `counterProposeMessage`
+ *     (the business's own proposal and the guest's counter share them).
+ *   - The business cancels with PATCH .../decline; .../cancel is the guest's.
+ *   - Who may do what (the server's keys): read = reservations.view,
+ *     reservations.manage, hotel.front_desk.manage or hotel.guests.view;
+ *     confirm, check in/out, no-show, decline = reservations.manage or
+ *     hotel.front_desk.manage; propose and answer a new time = reservations.manage;
+ *     opening hours and the overbooking setting's value = reservations.view;
+ *     changing overbooking = settings.manage.
+ *
+ * Two server faults sit under this page and are shown as "not available yet",
+ * never as an empty or a switched-off state: the booking dashboard (the only
+ * place the overbooking setting is read) is a 400 for everyone, and the
+ * opening-hours preview reports every day closed.
+ */
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Info, RefreshCw, Search, UserX, Users, CheckCircle2,
+} from 'lucide-react';
+
 import { toast } from '@/lib/toast';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { describeNoShowOutcome } from '@/lib/mutationOutcome';
 import { locations } from '@/lib/api';
 import { reservations, bookingOpsApi } from '@/lib/marketplaceApi';
-import { 
-  Card, 
-  Button, 
-  Tag, 
-  Skel, 
-  Empty, 
-  Dialog, 
-  Input, 
-  Select, 
-  Textarea, 
-  Tabs, 
-  Progress 
-} from '@/components/instrument';
-// Widget replaced by KpiCard/Card
-import { fmtUSDC, fmt, formatDateTime, relativeTime, cn } from '@/lib/utils';
-import { 
-  Calendar, 
-  Clock, 
-  Users, 
-  CheckCircle2, 
-  XCircle, 
-  AlertCircle, 
-  MapPin, 
-  Eye, 
-  Search, 
-  Filter, 
-  ChevronLeft, 
-  ChevronRight, 
-  SlidersHorizontal, 
-  UserX, 
-  RefreshCw, 
-  Info, 
-  Check, 
-  CornerDownRight,
-  ShieldAlert,
-  ArrowRight
-} from 'lucide-react';
+import { fmtCount, fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { formatDateTime } from '@/lib/utils';
 import { useAuth } from '@/lib/AuthContext';
+import { usePermission } from '@/hooks/usePermission';
+import {
+  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea, Well,
+} from '@/components/instrument';
+import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 
-const RESERVATION_STATUS = {
-  PENDING: { label: 'Pending', color: 'var(--hold)' },
-  CONFIRMED: { label: 'Confirmed', color: 'var(--info)' },
-  CHECKED_IN: { label: 'Checked In', color: 'var(--accent)' },
-  COMPLETED: { label: 'Completed', color: 'var(--go)' },
-  CANCELLED: { label: 'Cancelled', color: 'var(--stop)' },
-  NO_SHOW: { label: 'No-Show', color: 'var(--stop)' },
+// The server's keys (reservationController.js, businessRoutes.js, businessOSRoutes.js).
+const READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
+const WORK = ['reservations.manage', 'hotel.front_desk.manage'];
+const BRANCH_READ = ['locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage'];
+
+const PAGE_SIZE = 50;   // the most the server gives at a time
+const MAX_PAGES = 12;   // so at most 600 reservations are loaded
+
+const LEDE = 'Who is booked, what is waiting for your answer, and the days ahead.';
+
+// ReservationStatus (schema.prisma): every value, with the tone it carries.
+const STATUS = {
+  PENDING: { label: 'Pending', tone: 'hold' },
+  CONFIRMED: { label: 'Confirmed', tone: 'cool' },
+  CHECKED_IN: { label: 'Checked in', tone: 'go' },
+  CHECKED_OUT: { label: 'Checked out', tone: 'neutral' },
+  COMPLETED: { label: 'Completed', tone: 'go' },
+  CANCELLED_CUSTOMER: { label: 'Cancelled by guest', tone: 'stop' },
+  CANCELLED_BUSINESS: { label: 'Cancelled by business', tone: 'stop' },
+  NO_SHOW: { label: 'No-show', tone: 'stop' },
 };
+const statusOf = (status) => STATUS[status] || { label: status ? String(status) : 'Unknown status', tone: 'neutral' };
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'Every status' },
+  ...Object.entries(STATUS).map(([value, meta]) => ({ value, label: meta.label })),
+];
+
+// A booking on the calendar takes the colour of its status, flat; its title says the status in words.
+const CHIP = {
+  go: { bg: 'var(--go-bg)', fg: 'var(--go)', edge: 'var(--go-edge)' },
+  hold: { bg: 'var(--hold-bg)', fg: 'var(--hold)', edge: 'var(--hold-edge)' },
+  stop: { bg: 'var(--stop-bg)', fg: 'var(--stop)', edge: 'var(--stop-edge)' },
+  cool: { bg: 'var(--cool-bg)', fg: 'var(--cool)', edge: 'var(--cool-edge)' },
+  neutral: { bg: 'var(--surface-sunk)', fg: 'var(--text-2)', edge: 'var(--line)' },
+};
+
+/** A code or an ID (a booking reference): the one place for the monospace face. */
+const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
+
+// ── Small helpers ───────────────────────────────────────────────────────────
+
+/** Every reservation (status as asked), walking the cursor up to a bound. */
+async function everyReservation(status) {
+  const found = [];
+  let cursor;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const answer = await reservations.list({
+      limit: PAGE_SIZE, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}),
+    });
+    found.push(...(answer?.reservations || []));
+    if (!answer?.hasMore || !answer?.nextCursor) return { rows: found, partial: false };
+    cursor = answer.nextCursor;
+  }
+  return { rows: found, partial: true };
+}
+
+const stamp = (value) => {
+  const t = new Date(value).getTime();
+  return Number.isNaN(t) ? null : t;
+};
+const pad = (n) => String(n).padStart(2, '0');
+/** A date-time-local input's value, in the person's own time zone. */
+const toLocalInput = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** How long it runs, said after the start: "until 21:30" or "until 4 Dec 2026, 12:00". */
+const untilText = (start, end) => {
+  const s = new Date(start);
+  const e = new Date(end);
+  if (Number.isNaN(e.getTime())) return null;
+  return s.toDateString() === e.toDateString() ? `until ${clock(end)}` : `until ${formatDateTime(end)}`;
+};
+/** noShowPenaltyPct is a fraction (Decimal(5,4)): 0.25 is 25%. */
+const percentOf = (fraction) => `${Number((fraction * 100).toFixed(2))}%`;
+
+/** Upcoming and under way first (soonest first), then the past (latest first). */
+function orderForReading(rows, now) {
+  const ended = (r) => !((stamp(r.endDatetime) ?? -Infinity) >= now);
+  const start = (r) => stamp(r.startDatetime) ?? 0;
+  return [
+    ...rows.filter((r) => !ended(r)).sort((a, b) => start(a) - start(b)),
+    ...rows.filter(ended).sort((a, b) => start(b) - start(a)),
+  ];
+}
+
+const hasProposal = (r) => Boolean(r.proposedStartDatetime);
+const isPaidIn = (r) => Boolean(r.escrowId);
+
+// ── The page ────────────────────────────────────────────────────────────────
 
 export default function Reservations() {
   const qc = useQueryClient();
-  
-  // View States
-  const [activeTab, setActiveTab] = useState('list'); // 'list' or 'calendar'
-  const [showSlotsPanel, setShowSlotsPanel] = useState(false);
+  const auth = useAuth();
+  const isAdminView = Boolean(auth?.isAdminView);
+  const { hasPermission, status: rightsStatus } = usePermission();
+  // 'unresolved' is still finding out; 'unavailable' is unknown, so the server decides.
+  const resolving = rightsStatus === 'unresolved';
+  const allow = (keys) => rightsStatus === 'unavailable' || hasPermission(keys);
+  const can = {
+    read: allow(READ),
+    work: allow(WORK),
+    negotiate: allow('reservations.manage'),
+    peek: allow('reservations.view'),
+    branches: allow(BRANCH_READ),
+    settings: allow('settings.manage'),
+  };
+  const live = !isAdminView && !resolving;
 
-  // Filters
-  const [locationId, setLocationId] = useState('all');
+  const [view, setView] = useState('list');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateRange, setDateRange] = useState({ start: '', end: '' });
-  const [searchQuery, setSearchQuery] = useState('');
+  const [branchId, setBranchId] = useState('all');
+  const [search, setSearch] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [month, setMonth] = useState(() => new Date());
+  const [showSlots, setShowSlots] = useState(false);
 
-  // Modals & Action States
-  const [cancelReservation, setCancelReservation] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
-  
-  const [rescheduleReservation, setRescheduleReservation] = useState(null);
-  const [rescheduleDate, setRescheduleDate] = useState('');
-  const [rescheduleNotes, setRescheduleNotes] = useState('');
+  const [moving, setMoving] = useState(null);
+  const [moveTo, setMoveTo] = useState('');
+  const [moveNote, setMoveNote] = useState('');
+  const [noShowing, setNoShowing] = useState(null);
+  const [overbookingSet, setOverbookingSet] = useState(null);
 
-  const [noShowReservation, setNoShowReservation] = useState(null);
-
-  // Calendar Pagination State
-  const [currentDate, setCurrentDate] = useState(new Date());
-
-  // Overbooking mode state
-  const [overbookingAllowed, setOverbookingAllowed] = useState(false);
-
-  const { isAdminView } = useAuth();
-
-  // Fetch Locations
-  const { data: locationsData } = useQuery({
-    queryKey: ['locations'],
-    queryFn: () => locations.list(),
-    enabled: !isAdminView, // owner-only on the server — refused in admin view
-  });
-  const locationList = locationsData?.locations || [];
-
-  // Fetch Dashboard details to sync Overbooking & stats
-  const { data: dashboardData } = useQuery({
-    queryKey: ['bookingDashboard'],
-    queryFn: () => bookingOpsApi.bookingDashboard(),
-  });
-
-  useEffect(() => {
-    if (dashboardData?.overbookingAllowed !== undefined) {
-      setOverbookingAllowed(dashboardData.overbookingAllowed);
-    }
-  }, [dashboardData]);
-
-  // Fetch Reservations Stats
-  const { data: statsData } = useQuery({
+  // ── What the server holds ─────────────────────────────────────────────────
+  const statsQuery = useQuery({
     queryKey: ['reservation-stats'],
     queryFn: () => reservations.stats(),
+    enabled: live && can.read,
   });
-  const stats = statsData?.stats || {};
-
-  // Fetch Reservations List
-  const { data: resData, isLoading, isError, refetch } = useQuery({
-    queryKey: ['reservations', locationId, statusFilter, dateRange, searchQuery],
-    queryFn: () => reservations.list({
-      locationId: locationId !== 'all' ? locationId : undefined,
-      status: statusFilter !== 'all' ? statusFilter : undefined,
-      startDate: dateRange.start || undefined,
-      endDate: dateRange.end || undefined,
-      search: searchQuery || undefined,
-    }),
-      enabled: !isAdminView, // owner-only on the server — refused in admin view
+  const listQuery = useQuery({
+    queryKey: ['reservations', 'list', statusFilter],
+    queryFn: () => everyReservation(statusFilter === 'all' ? undefined : statusFilter),
+    enabled: live && can.read,
   });
-  const reservationList = resData?.reservations || [];
-
-  // Fetch Slot Preview (Next 7 days)
-  const { data: slotPreviewData, isLoading: isLoadingSlots } = useQuery({
-    queryKey: ['slotsPreview'],
+  const branchesQuery = useQuery({
+    queryKey: ['reservations', 'branches'],
+    queryFn: () => locations.list(),
+    enabled: live && can.read && can.branches,
+  });
+  // The only place the overbooking setting is read. It is a 400 on the server today.
+  const dashboardQuery = useQuery({
+    queryKey: ['reservations', 'dashboard'],
+    queryFn: () => bookingOpsApi.bookingDashboard(),
+    enabled: live && can.peek,
+    retry: false,
+  });
+  const slotsQuery = useQuery({
+    queryKey: ['reservations', 'slots', 7],
     queryFn: () => bookingOpsApi.slotsPreview({ days: 7 }),
-    enabled: showSlotsPanel,
-  });
-  const slotsPreview = slotPreviewData?.slots || [];
-
-  // Mutations
-  const confirmMutation = useMutation({
-    mutationFn: (id) => reservations.confirm(id),
-    onSuccess: () => {
-      toast.go('Reservation confirmed');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
-    },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
+    enabled: live && can.peek && showSlots,
   });
 
-  const cancelMutation = useMutation({
-    mutationFn: ({ id, reason }) => reservations.cancel(id, reason),
-    onSuccess: () => {
-      toast.go('Reservation cancelled');
-      setCancelReservation(null);
-      setCancelReason('');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
-    },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
-  });
+  const stats = statsQuery.data?.stats;
+  const branches = branchesQuery.data?.locations || [];
+  const branchName = (id) => branches.find((b) => b.id === id)?.label;
+  const everything = listQuery.data?.rows || [];
+  const partial = Boolean(listQuery.data?.partial);
 
-  const checkInMutation = useMutation({
-    mutationFn: (id) => reservations.checkIn(id),
-    onSuccess: () => {
-      toast.go('Guest checked in successfully');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
-    },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
-  });
+  const dashboardSays = dashboardQuery.data?.overbookingAllowed;
+  const overbooking = typeof dashboardSays === 'boolean' ? dashboardSays : overbookingSet;
 
-  const checkOutMutation = useMutation({
-    mutationFn: (id) => reservations.checkOut(id),
-    onSuccess: () => {
-      toast.go('Guest checked out successfully');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
-    },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
-  });
+  // ── Changes ───────────────────────────────────────────────────────────────
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['reservations'] });
+    qc.invalidateQueries({ queryKey: ['reservation-stats'] });
+  };
+  const failed = (fallback) => (error) => toast.stop(error?.message || fallback);
 
-  const noShowMutation = useMutation({
-    mutationFn: (id) => reservations.markNoShow(id),
+  const confirmM = useMutation({
+    mutationFn: ({ id }) => reservations.confirm(id),
+    onSuccess: () => { toast.go('Reservation confirmed'); refresh(); },
+    onError: failed('The reservation was not confirmed.'),
+  });
+  const checkInM = useMutation({
+    mutationFn: ({ id }) => reservations.checkIn(id),
+    onSuccess: () => { toast.go('Guest checked in'); refresh(); },
+    onError: failed('The guest was not checked in.'),
+  });
+  const checkOutM = useMutation({
+    mutationFn: ({ id }) => reservations.checkOut(id),
+    onSuccess: () => { toast.go('Guest checked out'); refresh(); },
+    onError: failed('The guest was not checked out.'),
+  });
+  const noShowM = useMutation({
+    mutationFn: ({ id }) => reservations.markNoShow(id),
     onSuccess: (data) => {
-      // The backend decides whether a penalty applies (only configured ones,
-      // and only against a claimable escrow). Report what it recorded.
+      // The server decides whether a penalty applied; say what it recorded.
       const outcome = describeNoShowOutcome(data);
       toast.go(outcome.message, { description: outcome.description });
-      setNoShowReservation(null);
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+      setNoShowing(null);
+      refresh();
     },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
+    onError: failed('The reservation was not marked as a no-show.'),
   });
-
-  const rescheduleMutation = useMutation({
+  const cancelM = useMutation({
+    // The business's own route; `reservations.cancel` is the guest's.
+    mutationFn: ({ id, reason }) => reservations.decline(id, reason),
+    onSuccess: () => {
+      toast.go('Booking cancelled');
+      setCancelling(null); setCancelReason('');
+      refresh();
+    },
+    onError: failed('The booking was not cancelled.'),
+  });
+  const proposeM = useMutation({
     mutationFn: ({ id, data }) => bookingOpsApi.proposeReschedule(id, data),
     onSuccess: () => {
-      toast.go('Reschedule proposed to customer');
-      setRescheduleReservation(null);
-      setRescheduleDate('');
-      setRescheduleNotes('');
-      qc.invalidateQueries(['reservations']);
+      toast.go('New time proposed to the guest');
+      setMoving(null); setMoveTo(''); setMoveNote('');
+      refresh();
     },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
+    onError: failed('The new time was not proposed.'),
   });
-
-  const respondRescheduleMutation = useMutation({
+  const answerM = useMutation({
     mutationFn: ({ id, accept }) => bookingOpsApi.respondReschedule(id, accept),
-    onSuccess: (_, variables) => {
-      toast.go(variables.accept ? 'Reschedule proposal accepted' : 'Reschedule proposal rejected');
-      qc.invalidateQueries(['reservations']);
-      qc.invalidateQueries(['reservation-stats']);
+    onSuccess: (_, { accept }) => {
+      toast.go(accept ? 'New time accepted' : 'New time declined');
+      refresh();
     },
-    onError: (e) => toast.stop(e.message || 'Action failed'),
+    onError: failed('The answer was not recorded.'),
   });
-
-  const overbookingMutation = useMutation({
-    mutationFn: (allowed) => bookingOpsApi.setOverbooking(allowed),
-    onSuccess: (data, allowed) => {
-      setOverbookingAllowed(allowed);
-      toast.go(allowed ? 'Overbooking is now enabled' : 'Overbooking is now disabled');
-      qc.invalidateQueries(['bookingDashboard']);
+  const overbookingM = useMutation({
+    mutationFn: ({ allowed }) => bookingOpsApi.setOverbooking(allowed),
+    onSuccess: (data, { allowed }) => {
+      const now = typeof data?.allowOverbooking === 'boolean' ? data.allowOverbooking : allowed;
+      setOverbookingSet(now);
+      qc.setQueryData(['reservations', 'dashboard'], (old) => (old ? { ...old, overbookingAllowed: now } : old));
+      toast.go(now ? 'Overbooking is on' : 'Overbooking is off');
     },
-    onError: (e) => toast.stop(e.message || 'Failed to update settings'),
+    onError: failed('The overbooking setting was not changed.'),
   });
+  const busyId = [confirmM, checkInM, checkOutM, noShowM, cancelM, proposeM, answerM].find((m) => m.isPending)?.variables?.id;
 
-  // Filtered reservations logic
-  const filteredReservations = reservationList.filter(res => {
-    // Front-end safety filtering if backend list parameters aren't fully robust
-    if (locationId !== 'all' && res.locationId !== locationId) return false;
-    if (statusFilter !== 'all' && res.status !== statusFilter) return false;
-    
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      const matchRef = res.reference?.toLowerCase().includes(query);
-      const matchCustomer = res.customerName?.toLowerCase().includes(query) || res.azamanId?.toLowerCase().includes(query);
-      if (!matchRef && !matchCustomer) return false;
-    }
-
-    if (dateRange.start) {
-      const resDate = new Date(res.scheduledFor || res.createdAt);
-      if (resDate < new Date(dateRange.start)) return false;
-    }
-    if (dateRange.end) {
-      const resDate = new Date(res.scheduledFor || res.createdAt);
-      const endLimit = new Date(dateRange.end);
-      endLimit.setHours(23, 59, 59, 999);
-      if (resDate > endLimit) return false;
-    }
-
-    return true;
-  });
-
-  // Calendar Helper Logic (Month Grid)
-  const getDaysInMonth = (date) => {
-    const year = date.getFullYear();
-    const month = date.getMonth();
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    
-    const days = [];
-    // Pad previous month's days
-    const startPadding = firstDay.getDay();
-    for (let i = startPadding - 1; i >= 0; i--) {
-      days.push({ date: new Date(year, month, -i), isCurrentMonth: false });
-    }
-    // Current month days
-    for (let i = 1; i <= lastDay.getDate(); i++) {
-      days.push({ date: new Date(year, month, i), isCurrentMonth: true });
-    }
-    // Pad next month's days to fill up full grid weeks
-    const totalSlots = 42; // 6 rows of 7 days
-    const nextPadding = totalSlots - days.length;
-    for (let i = 1; i <= nextPadding; i++) {
-      days.push({ date: new Date(year, month + 1, i), isCurrentMonth: false });
-    }
-
-    return days;
-  };
-
-  const calendarDays = getDaysInMonth(currentDate);
-
-  const prevMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1));
-  };
-
-  const nextMonth = () => {
-    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1));
-  };
-
-  const getReservationsForDate = (date) => {
-    return filteredReservations.filter(res => {
-      const resDate = new Date(res.scheduledFor || res.createdAt);
-      return (
-        resDate.getDate() === date.getDate() &&
-        resDate.getMonth() === date.getMonth() &&
-        resDate.getFullYear() === date.getFullYear()
-      );
+  // ── What is shown ─────────────────────────────────────────────────────────
+  const narrowing = Boolean(search.trim() || from || to || branchId !== 'all');
+  const shown = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const fromAt = from ? new Date(`${from}T00:00:00`).getTime() : null;
+    const toAt = to ? new Date(`${to}T23:59:59.999`).getTime() : null;
+    const matching = everything.filter((r) => {
+      if (branchId !== 'all' && r.locationId !== branchId) return false;
+      if (needle) {
+        const hay = [r.reservationRef, r.customer?.username, r.customer?.phoneNumber].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      const startsAt = stamp(r.startDatetime);
+      if (fromAt !== null && !(startsAt !== null && startsAt >= fromAt)) return false;
+      if (toAt !== null && !(startsAt !== null && startsAt <= toAt)) return false;
+      return true;
     });
+    return orderForReading(matching, Date.now());
+  }, [everything, branchId, search, from, to]);
+
+  const clearNarrowing = () => { setBranchId('all'); setSearch(''); setFrom(''); setTo(''); };
+
+  const openMove = (r) => { setMoving(r); setMoveTo(toLocalInput(r.startDatetime)); setMoveNote(''); };
+  const sendMove = () => {
+    const start = new Date(moveTo);
+    if (Number.isNaN(start.getTime())) return;
+    // Keep the booking's own length: the server reads an end of its own.
+    const length = (stamp(moving.endDatetime) ?? 0) - (stamp(moving.startDatetime) ?? 0);
+    const data = { proposedStartDatetime: start.toISOString(), message: moveNote.trim() || undefined };
+    if (length > 0) data.proposedEndDatetime = new Date(start.getTime() + length).toISOString();
+    proposeM.mutate({ id: moving.id, data });
   };
+
+  // ── Admin view: the feed is the owner's ───────────────────────────────────
+  if (isAdminView) {
+    return (
+      <div data-testid="reservations-page">
+        <PageHead title="Reservations" lede={LEDE} />
+        <OwnerOnlyRefusal label="The reservations feed" testId="reservations-owner-only" />
+      </div>
+    );
+  }
+
+  const readable = resolving || can.read;
+  const refreshing = statsQuery.isFetching || listQuery.isFetching;
 
   return (
-    <div className="min-h-screen bg-[var(--f-bg)] text-[var(--text)] p-6 ">
-      {/* Upper Dashboard Header & Fast Stats */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text)] flex items-center gap-2">
-            <Calendar className="w-6 h-6 text-[var(--info)]" />
-            Reservations Console
-          </h1>
-          <p className="text-sm text-[var(--text-3)]">
-            Unified status deck, reschedule negotiations, slot previews, and customer trust ratings.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Overbooking Mode Controller */}
-          <div className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)]">
-            <SlidersHorizontal className="w-4 h-4 text-[var(--text-3)]" />
-            <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Overbooking Mode</span>
-            <button
-              onClick={() => overbookingMutation.mutate(!overbookingAllowed)}
-              disabled={overbookingMutation.isPending}
-              className={cn(
-                "relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none",
-                overbookingAllowed ? "bg-[var(--info)]" : "bg-[var(--line)]"
-              )}
-            >
-              <span
-                className={cn(
-                  "pointer-events-none inline-block h-4 w-4 transform rounded-full bg-[var(--f-bg)] shadow ring-0 transition duration-200 ease-in-out",
-                  overbookingAllowed ? "translate-x-4" : "translate-x-0"
-                )}
-              />
-            </button>
-          </div>
-
-          <Button
-            variant="secondary"
-            onClick={() => setShowSlotsPanel(!showSlotsPanel)}
-            className="flex items-center gap-2"
-          >
-            <Eye className="w-4 h-4" />
-            {showSlotsPanel ? "Hide Slot Preview" : "Show Slot Preview"}
-          </Button>
-
-          <Button
-            variant="secondary"
-            onClick={() => refetch()}
-            className="p-2.5 rounded-xl border border-[var(--line)] text-[var(--text-3)]:text-[var(--text)]"
-            title="Reload Data"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Numerical Stats Bar */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <KpiCard title="All Bookings" icon={Calendar} iconColor="var(--info)">
-          <KpiCardStat value={fmt(stats.total || filteredReservations.length, 0)} label="Total reservation scope" />
-        </KpiCard>
-        <KpiCard title="Pending Confirmation" icon={Clock} iconColor="var(--hold)">
-          <KpiCardStat value={fmt(stats.pending || 0, 0)} label="Requires verification" color="var(--hold)" />
-        </KpiCard>
-        <KpiCard title="Checked In" icon={CheckCircle2} iconColor="var(--accent)">
-          <KpiCardStat value={fmt(stats.checkedIn || 0, 0)} label="Currently on premises" color="var(--accent)" />
-        </KpiCard>
-        <KpiCard title="No-Shows / Reschedules" icon={UserX} iconColor="var(--stop)">
-          <KpiCardStat value={fmt(stats.noShows || 0, 0)} label="No-shows reported" color="var(--stop)" />
-        </KpiCard>
-      </div>
-
-      <div className="flex gap-6 items-start">
-        {/* Main Work Console Container */}
-        <div className="flex-1 min-w-0 space-y-6">
-          {/* Hybrid View Selector + Filters Toolbar */}
-          <Card className="p-4 space-y-4">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
-              <div className="flex items-center gap-1.5 p-1 bg-[var(--f-bg)] rounded-xl border border-[var(--line)] w-fit">
-                <button
-                  onClick={() => setActiveTab('list')}
-                  className={cn(
-                    "px-4 py-2 rounded-lg text-xs font-bold transition-all",
-                    activeTab === 'list' 
-                      ? "bg-[var(--surface)] text-[var(--info)] border border-[var(--line)] shadow" 
-                      : "text-[var(--text-3)]:text-[var(--text)]"
-                  )}
-                >
-                  Filtered List
-                </button>
-                <button
-                  onClick={() => setActiveTab('calendar')}
-                  className={cn(
-                    "px-4 py-2 rounded-lg text-xs font-bold transition-all",
-                    activeTab === 'calendar' 
-                      ? "bg-[var(--surface)] text-[var(--info)] border border-[var(--line)] shadow" 
-                      : "text-[var(--text-3)]:text-[var(--text)]"
-                  )}
-                >
-                  Calendar Hybrid Grid
-                </button>
-              </div>
-
-              {/* Fast Location Selector & Status Filter Bubbles */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={locationId}
-                  onChange={(e) => setLocationId(e.target.value)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--f-bg)] border border-[var(--line)] text-[var(--text)] focus:border-[var(--info)] outline-none cursor-pointer"
-                >
-                  <option value="all">All Locations</option>
-                  {locationList.map(loc => (
-                    <option key={loc.id} value={loc.id}>{loc.name}</option>
-                  ))}
-                </select>
-
-                <div className="flex items-center gap-1.5 bg-[var(--f-bg)] p-1 rounded-lg border border-[var(--line)]">
-                  {['all', 'PENDING', 'CONFIRMED', 'CHECKED_IN', 'NO_SHOW'].map(status => (
-                    <button
-                      key={status}
-                      onClick={() => setStatusFilter(status)}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors uppercase tracking-wider",
-                        statusFilter === status
-                          ? "bg-[var(--info)] text-[var(--f-bg)]"
-                          : "text-[var(--text-3)]:text-[var(--text)]"
-                      )}
-                    >
-                      {status === 'all' ? 'All Status' : status.replace('_', ' ')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Advanced Filters & Search (Reference / Customer Name) */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-3)]" />
-                <input
-                  type="text"
-                  placeholder="Search reservationRef or customer name..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2.5 text-xs rounded-xl bg-[var(--f-bg)] border border-[var(--line)] text-[var(--text)] placeholder:text-[var(--text-3)] outline-none focus:border-[var(--info)] focus:ring-1 focus:ring-[var(--info)] transition-colors"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-[var(--text-3)] flex-shrink-0">From:</span>
-                <input
-                  type="date"
-                  value={dateRange.start}
-                  onChange={(e) => setDateRange({ ...dateRange, start: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--f-bg)] border border-[var(--line)] text-[var(--text)] focus:border-[var(--info)] outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-[var(--text-3)] flex-shrink-0">To:</span>
-                <input
-                  type="date"
-                  value={dateRange.end}
-                  onChange={(e) => setDateRange({ ...dateRange, end: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--f-bg)] border border-[var(--line)] text-[var(--text)] focus:border-[var(--info)] outline-none"
-                />
-              </div>
-            </div>
-          </Card>
-
-          {/* MAIN VIEWPORT */}
-          {isLoading ? (
-            <div className="space-y-4">
-              <Skel className="h-20 w-full" />
-              <Skel className="h-64 w-full" />
-            </div>
-          ) : isError ? (
-            <Card className="flex flex-col items-center justify-center py-16 text-center border-[var(--stop)] bg-[#ef444405]">
-              <AlertCircle className="w-10 h-10 text-[var(--stop)] mb-3" />
-              <p className="text-base font-bold text-[var(--text)]">Failed to retrieve reservations</p>
-              <p className="text-sm text-[var(--text-3)] mt-1 max-w-sm">
-                There was a network error fetching your booking details. Please refresh the query deck.
-              </p>
-              <Button variant="secondary" onClick={() => refetch()} className="mt-4">
-                Retry Query
+    <div data-testid="reservations-page">
+      <PageHead
+        title="Reservations"
+        lede={LEDE}
+        actions={readable && (
+          <>
+            {can.peek && (
+              <Button icon={CalendarClock} aria-pressed={showSlots} onClick={() => setShowSlots((v) => !v)} data-testid="reservations-slots-toggle">
+                {showSlots ? 'Hide the next 7 days' : 'Show the next 7 days'}
               </Button>
-            </Card>
-          ) : isAdminView ? (
-            <OwnerOnlyRefusal label="The reservations feed" testId="reservations-owner-only" />
-          ) : filteredReservations.length === 0 ? (
-            <Card className="p-0">
-              <Empty
-                icon={Calendar}
-                title="No Reservations Found"
-                description="Adjust your search criteria, selected location, or filters to view reservation bookings."
-                action={
-                  <Button variant="outline" onClick={() => {
-                    setLocationId('all');
-                    setStatusFilter('all');
-                    setDateRange({ start: '', end: '' });
-                    setSearchQuery('');
-                  }}>
-                    Reset Filters
-                  </Button>
-                }
+            )}
+            <Button variant="ghost" icon={RefreshCw} busy={refreshing} onClick={refresh}>Refresh</Button>
+          </>
+        )}
+      >
+        {readable && (
+          <Tabs value={view} onValueChange={setView} label="View" options={[
+            { value: 'list', label: 'List' },
+            { value: 'calendar', label: 'Calendar' },
+          ]} />
+        )}
+      </PageHead>
+
+      <div className="i-stack">
+        {!readable ? (
+          <Card>
+            <QueryFailed error={{ statusCode: 403 }} what="the reservations" right={READ} testId="reservations-no-right" />
+          </Card>
+        ) : (
+          <>
+            <StatRow stats={stats} loading={resolving || statsQuery.isLoading} failed={statsQuery.isError} />
+
+            {(can.peek || can.settings) && (
+              <OverbookingCard
+                known={overbooking}
+                loading={dashboardQuery.isLoading && overbooking == null}
+                canRead={can.peek}
+                canChange={can.settings}
+                busy={overbookingM.isPending}
+                onSet={(allowed) => overbookingM.mutate({ allowed })}
               />
-            </Card>
-          ) : activeTab === 'calendar' ? (
-            /* Calendar Hybrid View Grid */
-            <Card className="p-5">
-              <div className="flex items-center justify-between mb-4 border-b border-[var(--line)] pb-4">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text)]">
-                    {currentDate.toLocaleString('default', { month: 'long', year: 'numeric' })}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button 
-                    onClick={prevMonth}
-                    className="p-1.5 rounded-lg border border-[var(--line)]:bg-[var(--f-bg)] transition"
-                  >
-                    <ChevronLeft className="w-4 h-4 text-[var(--text-3)]:text-[var(--text)]" />
-                  </button>
-                  <button 
-                    onClick={() => setCurrentDate(new Date())}
-                    className="px-2.5 py-1 text-xs font-semibold border border-[var(--line)] rounded-lg:bg-[var(--f-bg)] transition"
-                  >
-                    Today
-                  </button>
-                  <button 
-                    onClick={nextMonth}
-                    className="p-1.5 rounded-lg border border-[var(--line)]:bg-[var(--f-bg)] transition"
-                  >
-                    <ChevronRight className="w-4 h-4 text-[var(--text-3)]:text-[var(--text)]" />
-                  </button>
+            )}
+
+            {showSlots && can.peek && <SlotsSection query={slotsQuery} onHide={() => setShowSlots(false)} />}
+
+            <section className="i-section" aria-label="Bookings">
+              <div className="i-section__head">
+                <div>
+                  <h2 className="i-h2">Bookings</h2>
+                  <p className="i-section__lede">Upcoming ones first, then past ones, latest first.</p>
                 </div>
               </div>
 
-              {/* Day names headers */}
-              <div className="grid grid-cols-7 gap-1.5 text-center mb-1.5">
-                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                  <div key={d} className="text-[10px] font-bold text-[var(--text-3)] uppercase tracking-widest py-1">
-                    {d}
-                  </div>
-                ))}
-              </div>
-
-              {/* Month calendar cells */}
-              <div className="grid grid-cols-7 gap-1.5">
-                {calendarDays.map((cell, idx) => {
-                  const dayReservations = getReservationsForDate(cell.date);
-                  const isToday = new Date().toDateString() === cell.date.toDateString();
-
-                  return (
-                    <div
-                      key={idx}
-                      className={cn(
-                        "min-h-[110px] p-2 rounded-xl border flex flex-col justify-between transition-all",
-                        cell.isCurrentMonth 
-                          ? "bg-[var(--f-bg)] border-[var(--line)]" 
-                          : "bg-black/10 border-[var(--line)] opacity-40",
-                        isToday && "border-[var(--info)] ring-1 ring-[var(--info)]"
-                      )}
-                    >
-                      <div className="flex justify-between items-center mb-1">
-                        <span className={cn(
-                          "text-xs font-bold",
-                          isToday ? "text-[var(--info)]" : "text-[var(--text-3)]"
-                        )}>
-                          {cell.date.getDate()}
-                        </span>
-                        {dayReservations.length > 0 && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--line)] text-[var(--text)] font-semibold">
-                            {dayReservations.length}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Displaying Colored Block reservations inside current cell */}
-                      <div className="flex-1 space-y-1 overflow-y-auto max-h-[70px] custom-scrollbar">
-                        {dayReservations.slice(0, 3).map((res) => {
-                          const statusMeta = RESERVATION_STATUS[res.status] || RESERVATION_STATUS.PENDING;
-                          return (
-                            <div
-                              key={res.id}
-                              className="px-1.5 py-0.5 rounded text-[10px] font-medium truncate border flex flex-col"
-                              style={{ 
-                                backgroundColor: `${statusMeta.color}15`, 
-                                borderColor: `${statusMeta.color}35`,
-                                color: statusMeta.color 
-                              }}
-                            >
-                              <div className="font-semibold truncate">
-                                {res.customerName || res.reference || 'Guest'}
-                              </div>
-                              <div className="text-[8px] opacity-80 flex items-center gap-0.5">
-                                <Clock className="w-2.5 h-2.5" />
-                                {new Date(res.scheduledFor || res.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {dayReservations.length > 3 && (
-                          <div className="text-[9px] text-[var(--text-3)] text-center font-semibold pt-0.5">
-                            + {dayReservations.length - 3} more
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          ) : (
-            /* Filtered Table List View */
-            <div className="space-y-4">
-              {filteredReservations.map((res) => {
-                const statusMeta = RESERVATION_STATUS[res.status] || RESERVATION_STATUS.PENDING;
-                const locationName = locationList.find(loc => loc.id === res.locationId)?.name || 'Unknown Location';
-                const hasProposedReschedule = res.proposedStartDatetime ? true : false;
-
-                return (
-                  <Card key={res.id} className="p-5 border-[var(--line)] bg-[var(--surface)]:border-slate-700 transition duration-150">
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                      {/* Left: Customer + Location Context */}
-                      <div className="flex items-start gap-4">
-                        <div className="w-10 h-10 rounded-xl bg-[var(--line)] flex items-center justify-center flex-shrink-0 border border-slate-700">
-                          <span className="text-sm font-bold text-[var(--info)]">
-                            {(res.customerName || res.azamanId || '?').charAt(0).toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-sm text-[var(--text)]">
-                              {res.customerName || 'Anonymous Guest'}
-                            </span>
-                            <Tag tone="neutral" className="text-[10px] tracking-widest uppercase">
-                              {res.reference || 'No Ref'}
-                            </Tag>
-                            
-                            {/* Reschedule Proposal Indicator Tag */}
-                            {hasProposedReschedule && (
-                              <Tag tone="neutral" className="animate-pulse text-[10px]">
-                                Reschedule Proposed
-                              </Tag>
-                            )}
-
-                            {/* Trust Rating Metric Indicator */}
-                            {res.customerTrustScore !== undefined && (
-                              <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--info)] px-2 py-0.5 rounded-full bg-[var(--info)]">
-                                Trust: {res.customerTrustScore}%
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3 text-xs text-[var(--text-3)] mt-1.5 flex-wrap">
-                            <span className="flex items-center gap-1 text-[10px] font-medium">
-                              <MapPin className="w-3 h-3 text-[var(--text-3)]" />
-                              {locationName}
-                            </span>
-                            <span className="flex items-center gap-1 text-[10px] font-medium">
-                              <Calendar className="w-3 h-3 text-[var(--text-3)]" />
-                              {formatDateTime(res.scheduledFor || res.createdAt)}
-                            </span>
-                            {res.partySize && (
-                              <span className="flex items-center gap-1 text-[10px] font-medium">
-                                <Users className="w-3 h-3 text-[var(--text-3)]" />
-                                {res.partySize} Guests
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Message / Proposed rescheduling block info */}
-                          {hasProposedReschedule && (
-                            <div className="mt-3 p-3 rounded-xl bg-[var(--f-bg)] border border-[var(--hold)]/20 flex flex-col gap-1.5">
-                              <div className="flex items-center gap-1.5 text-[var(--hold)] text-xs font-semibold">
-                                <Clock className="w-3.5 h-3.5 animate-spin" />
-                                Reschedule Requested by customer
-                              </div>
-                              <p className="text-xs text-[var(--text)] flex items-center gap-2">
-                                <span className="line-through text-[var(--text-3)]">
-                                  {formatDateTime(res.scheduledFor || res.createdAt)}
-                                </span>
-                                <ArrowRight className="w-3.5 h-3.5 text-[var(--text-3)]" />
-                                <span className="font-semibold text-[var(--info)]">
-                                  {formatDateTime(res.proposedStartDatetime)}
-                                </span>
-                              </p>
-                              {res.rescheduleReason && (
-                                <p className="text-xs text-[var(--text-3)] italic">
-                                  "{res.rescheduleReason}"
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right Side: Status Tag, Amount, and Action Center */}
-                      <div className="flex items-center justify-between lg:justify-end gap-6 flex-wrap lg:flex-nowrap border-t lg:border-t-0 border-[var(--line)] pt-3 lg:pt-0">
-                        <div className="text-left lg:text-right">
-                          <p className="text-xs text-[var(--text-3)] font-medium">Total Price</p>
-                          <p className="text-base font-bold text-[var(--info)] tracking-tight f-mono">
-                            {res.amountUsdc ? fmtUSDC(res.amountUsdc) : "—"}
-                          </p>
-                          <div className="mt-1">
-                            <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
-                          </div>
-                        </div>
-
-                        {/* Inline Actions Selector */}
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {/* Accept / Reject Customer Proposed Reschedule */}
-                          {hasProposedReschedule && (
-                            <div className="flex items-center gap-1.5 p-1 bg-[var(--f-bg)] border border-[var(--hold)]/35 rounded-xl">
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => respondRescheduleMutation.mutate({ id: res.id, accept: true })}
-                                disabled={respondRescheduleMutation.isPending}
-                                className="px-2.5 py-1 text-[10px] bg-[var(--go)] text-[var(--text)]:bg-ok h-7"
-                              >
-                                Accept Prop
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => respondRescheduleMutation.mutate({ id: res.id, accept: false })}
-                                disabled={respondRescheduleMutation.isPending}
-                                className="px-2.5 py-1 text-[10px] text-[var(--stop)] border-[var(--stop)]/40:bg-[var(--stop)]/10 h-7"
-                              >
-                                Decline Prop
-                              </Button>
-                            </div>
-                          )}
-
-                          {/* CONFIRM reservation */}
-                          {res.status === 'PENDING' && (
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              onClick={() => confirmMutation.mutate(res.id)}
-                              disabled={confirmMutation.isPending}
-                              className="text-xs h-8 flex items-center gap-1"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Confirm Booking
-                            </Button>
-                          )}
-
-                          {/* CHECK-IN / CHECK-OUT */}
-                          {res.status === 'CONFIRMED' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => checkInMutation.mutate(res.id)}
-                              disabled={checkInMutation.isPending}
-                              className="text-xs h-8 border-[var(--info)] text-[var(--info)]:bg-[var(--info)]/10"
-                            >
-                              Check-In Guest
-                            </Button>
-                          )}
-
-                          {res.status === 'CHECKED_IN' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => checkOutMutation.mutate(res.id)}
-                              disabled={checkOutMutation.isPending}
-                              className="text-xs h-8 border-[var(--go)] text-[var(--go)]:bg-[var(--go)]/10"
-                            >
-                              Check-Out
-                            </Button>
-                          )}
-
-                          {/* Propose reschedule (Business initiated) */}
-                          {['PENDING', 'CONFIRMED'].includes(res.status) && !hasProposedReschedule && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setRescheduleReservation(res);
-                                setRescheduleDate(res.scheduledFor ? new Date(res.scheduledFor).toISOString().slice(0, 16) : '');
-                              }}
-                              className="text-xs h-8 text-[var(--hold)] border-[var(--hold)]/20:bg-[var(--hold)]/5"
-                            >
-                              Reschedule
-                            </Button>
-                          )}
-
-                          {/* Mark No Show */}
-                          {res.status === 'CONFIRMED' && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setNoShowReservation(res)}
-                              className="text-xs h-8 text-[var(--stop)] border-[var(--stop)]/20:bg-[var(--stop)]/5"
-                            >
-                              No-Show
-                            </Button>
-                          )}
-
-                          {/* Cancel Booking */}
-                          {['PENDING', 'CONFIRMED'].includes(res.status) && (
-                            <button
-                              onClick={() => setCancelReservation(res)}
-                              className="p-2 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--stop)] transition-colors h-8 w-8 flex items-center justify-center border border-slate-800"
-                              title="Decline/Cancel Booking"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Collapsible Slots Preview Side Panel */}
-        {showSlotsPanel && (
-          <div className="w-[340px] flex-shrink-0 animate-scale-in">
-            <Card className="sticky top-6 p-4 border-[var(--line)] bg-[var(--surface)] space-y-4">
-              <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[var(--info)]" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text)]">
-                    Slots Monitor (7 Days)
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setShowSlotsPanel(false)}
-                  className="text-xs font-bold text-[var(--text-3)]:text-[var(--text)]"
-                >
-                  Close
-                </button>
-              </div>
-
-              {isLoadingSlots ? (
-                <div className="space-y-2.5">
-                  {[...Array(5)].map((_, i) => (
-                    <Skel key={i} className="h-14 w-full" />
-                  ))}
-                </div>
-              ) : slotsPreview.length === 0 ? (
-                <div className="text-center py-8">
-                  <p className="text-xs text-[var(--text-3)]">No slot configurations listed on the server.</p>
-                </div>
-              ) : (
-                <div className="space-y-3 max-h-[500px] overflow-y-auto custom-scrollbar pr-1">
-                  {slotsPreview.map((slot, index) => (
-                    <div 
-                      key={index} 
-                      className={cn(
-                        "p-3 rounded-xl border flex flex-col gap-1.5 transition-all",
-                        slot.isOpen 
-                          ? "bg-[var(--f-bg)] border-[var(--line)]" 
-                          : "bg-[var(--stop)]/5 border-red-500/15 opacity-60"
-                      )}
-                    >
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs font-bold text-[var(--text)]">
-                          {slot.date ? new Date(slot.date).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : `Day ${index + 1}`}
-                        </span>
-                        <Tag 
-                          color={slot.isOpen ? "var(--go)" : "var(--stop)"}
-                          className="text-[9px] tracking-wider uppercase font-semibold"
-                        >
-                          {slot.isOpen ? "Open" : "Closed"}
-                        </Tag>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[10px] text-[var(--text-3)]">
-                        <span className="flex items-center gap-1 font-medium">
-                          <Users className="w-3 h-3 text-[var(--text-3)]" />
-                          {slot.bookedCount || 0} Booked
-                        </span>
-                        <span>
-                          Remaining: {slot.remainingSlots !== undefined ? slot.remainingSlots : '—'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <Toolbar
+                search={search} onSearch={setSearch}
+                statusFilter={statusFilter} onStatus={setStatusFilter}
+                branches={branches} branchId={branchId} onBranch={setBranchId}
+                from={from} onFrom={setFrom} to={to} onTo={setTo}
+                narrowing={narrowing} onClear={clearNarrowing}
+              />
+              {branchesQuery.isError && can.branches && (
+                <QueryFailed query={branchesQuery} what="the branches" right={BRANCH_READ} inline />
               )}
 
-              <div className="p-3 rounded-xl bg-[var(--info)]/5 border border-blue-500/10 flex gap-2">
-                <Info className="w-4 h-4 text-[var(--info)] flex-shrink-0 mt-0.5" />
-                <p className="text-[10px] text-[var(--text-3)] leading-normal">
-                  This preview lets you audit what external customers see on the main marketplace scheduling feed.
-                </p>
-              </div>
-            </Card>
-          </div>
+              {listQuery.isLoading || resolving ? (
+                <Card><CardBody><div style={{ display: 'grid', gap: 10 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={36} />)}</div></CardBody></Card>
+              ) : listQuery.isError ? (
+                <Card><QueryFailed query={listQuery} what="the reservations" right={READ} testId="reservations-list-failed" /></Card>
+              ) : (
+                <>
+                  {partial && (
+                    <div className="i-banner i-banner--cool" data-testid="reservations-partial">
+                      <Info size={16} strokeWidth={1.75} />
+                      <div className="i-banner__body">
+                        {`Only the first ${fmtCount(everything.length)} reservations (oldest first) are loaded here. `}
+                        Pick a status to narrow what is asked for; search, branch and dates only look through what is loaded.
+                      </div>
+                    </div>
+                  )}
+                  {everything.length === 0 ? (
+                    <Card>
+                      <Empty
+                        icon={CalendarDays}
+                        title={statusFilter === 'all' ? 'No reservations yet' : `No ${statusOf(statusFilter).label.toLowerCase()} reservations`}
+                        body={statusFilter === 'all'
+                          ? 'Bookings from guests show here as they come in.'
+                          : 'None of your reservations have this status.'}
+                        action={statusFilter !== 'all' ? <Button size="sm" onClick={() => setStatusFilter('all')}>Show every status</Button> : undefined}
+                      />
+                    </Card>
+                  ) : shown.length === 0 ? (
+                    <Card>
+                      <Empty
+                        icon={Search}
+                        title="No reservation matches"
+                        body="Nothing in what is loaded matches the search, branch or dates."
+                        action={<Button size="sm" onClick={clearNarrowing}>Clear them</Button>}
+                      />
+                    </Card>
+                  ) : (
+                    <>
+                      {narrowing && (
+                        <p className="i-small" data-testid="reservations-count">{`${fmtCount(shown.length)} of ${fmtCount(everything.length)} loaded`}</p>
+                      )}
+                      {view === 'calendar' ? (
+                        <CalendarView rows={shown} month={month} onMonth={setMonth} />
+                      ) : (
+                        <ReservationTable
+                          rows={shown} can={can} busyId={busyId} branchName={branchName}
+                          branchesReady={branchesQuery.isSuccess}
+                          onConfirm={(r) => confirmM.mutate({ id: r.id })}
+                          onCheckIn={(r) => checkInM.mutate({ id: r.id })}
+                          onCheckOut={(r) => checkOutM.mutate({ id: r.id })}
+                          onNoShow={setNoShowing}
+                          onCancel={(r) => { setCancelling(r); setCancelReason(''); }}
+                          onMove={openMove}
+                          onAnswer={(r, accept) => answerM.mutate({ id: r.id, accept })}
+                        />
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </section>
+          </>
         )}
       </div>
 
-      {/* MODAL: Cancel / Decline Reservation */}
-      <Dialog
-        open={cancelReservation !== null}
-        onClose={() => { setCancelReservation(null); setCancelReason(''); }}
-        title="Decline / Cancel Reservation"
-        className="max-w-md"
-      >
-        {cancelReservation && (
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-[var(--f-bg)] border border-[var(--line)]">
-              <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Reservation Reference</p>
-              <p className="text-sm font-bold text-[var(--text)] mt-0.5">{cancelReservation.reference}</p>
-              
-              <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider mt-3">Customer Name</p>
-              <p className="text-sm font-bold text-[var(--text)] mt-0.5">{cancelReservation.customerName || 'Anonymous'}</p>
-            </div>
-
+      {/* Cancel or decline: the business's route, with a reason the guest is told. */}
+      <Dialog open={cancelling !== null} onClose={() => { setCancelling(null); setCancelReason(''); }} width={460}
+        title={cancelling?.status === 'PENDING' ? 'Decline this booking' : 'Cancel this booking'}>
+        {cancelling && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <Summary r={cancelling} />
             <Textarea
-              label="Reason for Cancellation"
-              placeholder="Provide a detailed explanation (visible to customer)..."
+              label="Reason"
+              hint="The guest is told this reason."
+              placeholder="Why the booking cannot go ahead"
+              maxLength={500}
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              required
+              data-testid="reservation-cancel-reason"
             />
-
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--hold)]/5 border border-amber-500/10">
-              <Info className="w-4 h-4 text-[var(--hold)] flex-shrink-0" />
-              <p className="text-[11px] text-[var(--text-3)]">
-                The customer will be notified, and the smart contract escrow balance will be fully refunded.
-              </p>
-            </div>
-
-            <div className="flex gap-3 justify-end pt-2">
-              <Button 
-                variant="secondary" 
-                onClick={() => { setCancelReservation(null); setCancelReason(''); }}
-              >
-                Close
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => cancelMutation.mutate({ id: cancelReservation.id, reason: cancelReason })}
-                disabled={cancelMutation.isPending || !cancelReason}
-                className="bg-[var(--stop)] text-[var(--text)]:bg-red-600"
-              >
-                Confirm Cancellation
-              </Button>
-            </div>
-          </div>
-        )}
-      </Dialog>
-
-      {/* MODAL: Propose Reschedule */}
-      <Dialog
-        open={rescheduleReservation !== null}
-        onClose={() => { setRescheduleReservation(null); setRescheduleDate(''); setRescheduleNotes(''); }}
-        title="Propose Alternative Time Slot"
-        className="max-w-md"
-      >
-        {rescheduleReservation && (
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-[var(--f-bg)] border border-[var(--line)]">
-              <p className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Current Schedule</p>
-              <p className="text-sm font-bold text-[var(--text)] mt-0.5">
-                {formatDateTime(rescheduleReservation.scheduledFor || rescheduleReservation.createdAt)}
-              </p>
-            </div>
-
-            <Input
-              type="datetime-local"
-              label="Proposed Date & Time"
-              value={rescheduleDate}
-              onChange={(e) => setRescheduleDate(e.target.value)}
-              required
-            />
-
-            <Textarea
-              label="Message to Customer"
-              placeholder="Explain why you are requesting this rescheduled time..."
-              value={rescheduleNotes}
-              onChange={(e) => setRescheduleNotes(e.target.value)}
-            />
-
-            <div className="flex gap-3 justify-end pt-2">
-              <Button 
-                variant="secondary" 
-                onClick={() => { setRescheduleReservation(null); setRescheduleDate(''); setRescheduleNotes(''); }}
-              >
-                Close
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => rescheduleMutation.mutate({ 
-                  id: rescheduleReservation.id, 
-                  data: {
-                    proposedStartDatetime: new Date(rescheduleDate).toISOString(),
-                    businessNotes: rescheduleNotes
-                  } 
-                })}
-                disabled={rescheduleMutation.isPending || !rescheduleDate}
-              >
-                Propose Reschedule
-              </Button>
-            </div>
-          </div>
-        )}
-      </Dialog>
-
-      {/* MODAL: No-Show Penalty Warning Center */}
-      <Dialog
-        open={noShowReservation !== null}
-        onClose={() => setNoShowReservation(null)}
-        title="Declare Customer No-Show"
-        className="max-w-md"
-      >
-        {noShowReservation && (
-          <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-[var(--f-bg)] border border-red-500/10 flex flex-col gap-3">
-              <div className="flex items-center gap-2 text-[var(--stop)] font-bold text-sm">
-                <ShieldAlert className="w-5 h-5 text-[var(--stop)]" />
-                Deductible Smart Penalty Warnings
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mt-1 text-xs">
-                <div className="bg-[var(--surface)] p-2.5 rounded-lg border border-[var(--line)]">
-                  <span className="text-[var(--text-3)] block text-[10px] uppercase tracking-wider">Computed Penalty</span>
-                  <span className="text-sm font-bold text-[var(--text)] f-mono">
-                    {fmtUSDC(noShowReservation.noShowPenaltyUsdc || noShowReservation.penaltyAmountUsdc || 0)}
-                  </span>
-                </div>
-
-                <div className="bg-[var(--surface)] p-2.5 rounded-lg border border-[var(--line)]">
-                  <span className="text-[var(--text-3)] block text-[10px] uppercase tracking-wider">Penalty Percentage</span>
-                  <span className="text-sm font-bold text-[var(--text)] f-mono">
-                    {noShowReservation.noShowPenaltyPct || 0}%
-                  </span>
-                </div>
-              </div>
-
-              {/* Customer trust level context alert box */}
-              {noShowReservation.customerTrustScore !== undefined && (
-                <div className={cn(
-                  "p-3 rounded-lg border flex flex-col gap-1 mt-1",
-                  noShowReservation.customerTrustScore < 80 
-                    ? "bg-[var(--stop)]/5 border-red-500/10" 
-                    : "bg-[var(--info)]/5 border-blue-500/10"
-                )}>
-                  <div className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Users className="w-3.5 h-3.5" />
-                    Customer Trust Rating: {noShowReservation.customerTrustScore}%
-                  </div>
-                  {noShowReservation.customerTrustScore < 80 ? (
-                    <p className="text-[10px] text-[var(--stop)] leading-normal">
-                      This customer has a history of high cancel / no-show percentages. Full penalty deduction is highly recommended.
-                    </p>
-                  ) : (
-                    <p className="text-[10px] text-[var(--text-3)] leading-normal">
-                      This customer has maintained an exemplary rating of creditworthy transactions.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <p className="text-xs text-[var(--text-3)] leading-relaxed">
-              Marking this reservation as No-Show triggers an immediate lock-and-charge function. The computed percentage penalty amount will be drawn from escrow to reimburse your business.
+            <p className="i-small">
+              A booking the guest paid for in Azaman is refunded to them.
             </p>
-
-            <div className="flex gap-3 justify-end pt-2">
-              <Button 
-                variant="secondary" 
-                onClick={() => setNoShowReservation(null)}
-              >
-                Close
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => { setCancelling(null); setCancelReason(''); }}>Keep the booking</Button>
+              <Button variant="danger" busy={cancelM.isPending} disabled={!cancelReason.trim()} data-testid="reservation-cancel-confirm"
+                onClick={() => cancelM.mutate({ id: cancelling.id, reason: cancelReason.trim() })}>
+                {cancelling.status === 'PENDING' ? 'Decline booking' : 'Cancel booking'}
               </Button>
-              <Button
-                variant="primary"
-                onClick={() => noShowMutation.mutate(noShowReservation.id)}
-                disabled={noShowMutation.isPending}
-                className="bg-[var(--stop)] text-[var(--text)]:bg-red-600"
-              >
-                Confirm Penalty Deduction
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* Propose another time. */}
+      <Dialog open={moving !== null} onClose={() => { setMoving(null); setMoveTo(''); setMoveNote(''); }} width={460} title="Propose another time">
+        {moving && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <Summary r={moving} />
+            <Input type="datetime-local" label="New start" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} data-testid="reservation-move-to" />
+            <Textarea label="Message to the guest" hint="Optional." value={moveNote} maxLength={500} onChange={(e) => setMoveNote(e.target.value)} data-testid="reservation-move-note" />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => { setMoving(null); setMoveTo(''); setMoveNote(''); }}>Close</Button>
+              <Button variant="primary" busy={proposeM.isPending} disabled={!moveTo || Number.isNaN(new Date(moveTo).getTime())} onClick={sendMove} data-testid="reservation-move-send">
+                Propose this time
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* No-show: what the booking itself says about a penalty. */}
+      <Dialog open={noShowing !== null} onClose={() => setNoShowing(null)} width={460} title="Mark as a no-show">
+        {noShowing && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <Summary r={noShowing} />
+            <NoShowTerms r={noShowing} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => setNoShowing(null)}>Close</Button>
+              <Button variant="danger" busy={noShowM.isPending} data-testid="reservation-noshow-confirm" onClick={() => noShowM.mutate({ id: noShowing.id })}>
+                Mark as a no-show
               </Button>
             </div>
           </div>
@@ -1088,29 +526,346 @@ export default function Reservations() {
   );
 }
 
-// ── Local KPI widgets ─────────────────────────────────────────────────────────
-// Small stat cards for the reservations console. Defined locally (with the
-// title/icon/iconColor + KpiCardStat children API the stats bar uses) so the
-// page never references undefined symbols — the previous code rendered
-// <KpiCard>/<KpiCardStat> without defining or importing them, which crashed
-// the whole page at runtime.
-function KpiCard({ title, icon: Icon, iconColor, children }) {
+// ── Pieces ──────────────────────────────────────────────────────────────────
+
+function StatRow({ stats, loading, failed }) {
+  const tile = (key, label, value, extra = {}) => (
+    <StatCard key={key} testId={`reservations-stat-${key}`} label={label} value={stats ? fmtCount(value) : undefined} loading={loading} failed={failed} {...extra} />
+  );
   return (
-    <Card className="p-4">
-      <div className="flex items-center gap-2 mb-2">
-        {Icon && <Icon className="w-4 h-4" style={{ color: iconColor }} />}
-        <span className="text-xs font-bold text-[var(--text-3)] uppercase tracking-wide">{title}</span>
-      </div>
-      <div className="space-y-1">{children}</div>
+    <div className="i-stat-row" data-testid="reservations-stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))' }}>
+      {tile('total', 'All bookings', stats?.total, { icon: CalendarDays, hint: stats ? `${fmtCount(stats.cancelled)} cancelled` : undefined })}
+      {tile('pending', 'Pending', stats?.pending, { icon: Clock, tone: stats?.pending > 0 ? 'hold' : 'neutral', hint: 'Waiting for your answer' })}
+      {tile('confirmed', 'Confirmed', stats?.confirmed, { icon: CheckCircle2 })}
+      {tile('checked-in', 'Checked in', stats?.checkedIn, { icon: Users, tone: stats?.checkedIn > 0 ? 'go' : 'neutral', hint: 'Arrived, not yet out' })}
+      {tile('completed', 'Completed', stats?.completed, { icon: CheckCircle2, hint: 'Checked out or completed' })}
+      {tile('no-show', 'No-shows', stats?.noShows, { icon: UserX, tone: stats?.noShows > 0 ? 'stop' : 'neutral' })}
+    </div>
+  );
+}
+
+/** The overbooking setting: shown only as what the server told us, never as "off" by default. */
+function OverbookingCard({ known, loading, canRead, canChange, busy, onSet }) {
+  const unknown = known == null;
+  return (
+    <Card data-testid="reservations-overbooking">
+      <CardBody style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="i-h3">Overbooking</span>
+            {loading ? <Skel w={64} h={19} /> : unknown ? <Tag tone="neutral">Not available yet</Tag> : <Tag tone={known ? 'cool' : 'neutral'}>{known ? 'On' : 'Off'}</Tag>}
+          </div>
+          <p className="i-muted" style={{ marginTop: 4 }}>
+            An opt-in setting for taking more bookings than you have room for, expecting some no-shows.
+            {!loading && unknown && (canRead
+              ? ' The current setting could not be read, so it is not shown as on or off.'
+              : ' Reading it needs reservations.view.')}
+            {!canChange && ' Changing it needs settings.manage.'}
+          </p>
+        </div>
+        {canChange && !loading && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            {(unknown || known === false) && <Button busy={busy} onClick={() => onSet(true)} data-testid="overbooking-on">Turn on</Button>}
+            {(unknown || known === true) && <Button busy={busy} onClick={() => onSet(false)} data-testid="overbooking-off">Turn off</Button>}
+          </div>
+        )}
+      </CardBody>
     </Card>
   );
 }
 
-function KpiCardStat({ value, label, color }) {
+/** The next seven days, as the server reports them: {date, dayName, open, windows:[{startTime,endTime,booked}]}. */
+function SlotsSection({ query, onHide }) {
+  const slots = query.data?.slots || [];
+  const reportsNone = query.isSuccess && !slots.some((s) => s.open || (s.windows || []).length > 0);
   return (
-    <div>
-      <span className="text-2xl font-bold text-[var(--text)]" style={color ? { color } : undefined}>{value}</span>
-      {label && <p className="text-xs text-[var(--text-3)]">{label}</p>}
+    <section className="i-section" aria-label="Next 7 days" data-testid="reservations-slots">
+      <div className="i-section__head">
+        <div>
+          <h2 className="i-h2">Next 7 days</h2>
+          <p className="i-section__lede">Opening hours, and how many bookings fall on each day.</p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onHide}>Hide</Button>
+      </div>
+      <Card>
+        {query.isLoading ? (
+          <CardBody><div style={{ display: 'grid', gap: 8 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={30} />)}</div></CardBody>
+        ) : query.isError ? (
+          <QueryFailed query={query} what="the opening hours" right="reservations.view" />
+        ) : reportsNone ? (
+          <Empty
+            icon={CalendarClock}
+            title="No opening hours to show yet"
+            body="The server reports no day as open and no booking windows for the next 7 days. If you have set opening hours, they are not available here yet."
+          />
+        ) : (
+          <div className="i-rows" style={{ padding: '0 20px' }}>
+            {slots.map((slot, i) => (
+              <div key={slot.date || i} className="i-row" data-testid="reservations-slot-day" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '6px 16px' }}>
+                <span className="i-strong" style={{ width: 120 }}>{dayLabel(slot)}</span>
+                <Tag tone={slot.open ? 'go' : 'neutral'}>{slot.open ? 'Open' : 'Closed'}</Tag>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
+                  {(slot.windows || []).map((w, k) => (
+                    <span key={k} className="i-text i-num">
+                      {`${w.startTime} to ${w.endTime}`}
+                      <span style={{ color: 'var(--text-3)' }}>{` · ${fmtCount(w.booked)} booked that day`}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function dayLabel(slot) {
+  const d = new Date(`${slot.date}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return slot.dayName || String(slot.date || '');
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function Toolbar({
+  search, onSearch, statusFilter, onStatus, branches, branchId, onBranch, from, onFrom, to, onTo, narrowing, onClear,
+}) {
+  return (
+    <div className="i-toolbar" data-testid="reservations-filters">
+      <div style={{ flex: '1 1 220px', minWidth: 180 }}>
+        <Input label="Search" icon={Search} placeholder="Reference, username or phone" value={search} onChange={(e) => onSearch(e.target.value)} data-testid="reservations-search" />
+      </div>
+      <div style={{ flex: '0 1 190px' }}>
+        <Select label="Status" value={statusFilter} onChange={(e) => onStatus(e.target.value)} options={STATUS_OPTIONS} data-testid="reservations-status" />
+      </div>
+      {branches.length > 0 && (
+        <div style={{ flex: '0 1 190px' }}>
+          <Select label="Branch" value={branchId} onChange={(e) => onBranch(e.target.value)} data-testid="reservations-branch"
+            options={[{ value: 'all', label: 'Every branch' }, ...branches.map((b) => ({ value: b.id, label: b.label || 'Unnamed branch' }))]} />
+        </div>
+      )}
+      <div style={{ flex: '0 1 150px' }}><Input type="date" label="From" value={from} onChange={(e) => onFrom(e.target.value)} /></div>
+      <div style={{ flex: '0 1 150px' }}><Input type="date" label="To" value={to} onChange={(e) => onTo(e.target.value)} /></div>
+      {narrowing && <div className="i-toolbar__end"><Button variant="ghost" onClick={onClear}>Clear the filters</Button></div>}
     </div>
+  );
+}
+
+function Summary({ r }) {
+  return (
+    <Well style={{ padding: '12px 16px', display: 'grid', gap: 2 }}>
+      <span className="i-strong">{r.customer?.username || 'Unknown guest'}</span>
+      <span className="i-small"><Code>{r.reservationRef}</Code>{` · ${formatDateTime(r.startDatetime)}`}</span>
+    </Well>
+  );
+}
+
+/** What the booking says about a no-show penalty (a fraction, and/or a flat USDC amount) and what that means. */
+function NoShowTerms({ r }) {
+  const pct = toNumber(r.noShowPenaltyPct);
+  const flat = toNumber(r.noShowPenaltyUsdc);
+  const terms = [];
+  if (pct > 0) terms.push(`${percentOf(pct)} of the price (${fmtDollar(r.amountUsdc)})`);
+  if (flat > 0) terms.push(fmtDollar(flat));
+  return (
+    <div className="i-text" style={{ display: 'grid', gap: 8 }} data-testid="reservation-noshow-terms">
+      <div>
+        <span style={{ color: 'var(--text-3)' }}>Penalty set on this booking: </span>
+        <strong className="i-strong">{terms.length ? terms.join(' and ') : 'none'}</strong>
+      </div>
+      <p className="i-muted">
+        {isPaidIn(r)
+          ? 'The guest paid in Azaman. If a penalty is set, it is taken from the payment held and the rest goes back to the guest; if none is set, all of it goes back.'
+          : 'No payment is held for this booking, so nothing is taken from the guest. It is only recorded as a no-show.'}
+      </p>
+    </div>
+  );
+}
+
+function ReservationTable({
+  rows, can, busyId, branchName, branchesReady, onConfirm, onCheckIn, onCheckOut, onNoShow, onCancel, onMove, onAnswer,
+}) {
+  const now = Date.now();
+  return (
+    <Card style={{ minWidth: 0 }}>
+      <div className="i-table-wrap">
+        <table className="i-table" style={{ minWidth: 900 }} data-testid="reservations-table">
+          <thead>
+            <tr>
+              <th>Guest</th>
+              <th>When</th>
+              <th data-numeric>Party</th>
+              <th>Branch</th>
+              <th data-numeric>Price</th>
+              <th>Status</th>
+              <th><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const meta = statusOf(r.status);
+              const live = r.status === 'PENDING' || r.status === 'CONFIRMED';
+              const ended = (stamp(r.endDatetime) ?? Infinity) < now;
+              const busy = busyId === r.id;
+              const proposal = hasProposal(r);
+              const paid = isPaidIn(r);
+              const name = r.customer?.username || 'Unknown guest';
+              return (
+                <tr key={r.id} data-testid="reservation-row" data-ref={r.reservationRef} style={{ verticalAlign: 'top' }}>
+                  <td style={{ paddingTop: 12, paddingBottom: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                      <span style={{ flex: 'none', display: 'inline-flex' }}><Avatar name={name} size={28} src={r.customer?.profilePictureUrl || undefined} /></span>
+                      <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                        <div className="i-strong" style={{ overflowWrap: 'anywhere' }}>{name}</div>
+                        <div className="i-small">
+                          <Code>{r.reservationRef}</Code>{r.customer?.phoneNumber ? ` · ${r.customer.phoneNumber}` : ''}
+                        </div>
+                        {r.customerNotes && <div className="i-small">{`“${r.customerNotes}”`}</div>}
+                        {r.businessNotes && <div className="i-small">{`Your note: ${r.businessNotes}`}</div>}
+                      </div>
+                    </div>
+                  </td>
+                  <td style={{ paddingTop: 12, paddingBottom: 12 }}>
+                    <div style={{ color: 'var(--text)', whiteSpace: 'nowrap' }}>{formatDateTime(r.startDatetime)}</div>
+                    {untilText(r.startDatetime, r.endDatetime) && <div className="i-small">{untilText(r.startDatetime, r.endDatetime)}</div>}
+                    {proposal && (
+                      <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 'var(--r2)', background: 'var(--hold-bg)', border: '1px solid var(--hold-edge)', display: 'grid', gap: 6 }} data-testid="reservation-proposal">
+                        <div style={{ font: '600 13px/1.3 var(--font)', color: 'var(--hold)' }}>New time proposed</div>
+                        <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{formatDateTime(r.proposedStartDatetime)}</div>
+                        {r.counterProposeMessage && <div className="i-small" style={{ color: 'var(--text-2)' }}>{`“${r.counterProposeMessage}”`}</div>}
+                        {can.negotiate && (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {!paid && (
+                              <Button size="sm" disabled={busy} aria-label={`Accept the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, true)}>Accept</Button>
+                            )}
+                            <Button size="sm" variant="ghost" disabled={busy} aria-label={`Decline the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, false)}>Decline</Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td data-numeric style={{ paddingTop: 12 }}>{r.partySize ?? '—'}</td>
+                  <td style={{ paddingTop: 12, color: 'var(--text-2)' }}>
+                    {!r.locationId ? 'No branch recorded' : branchesReady ? (branchName(r.locationId) || 'Branch no longer listed') : '—'}
+                  </td>
+                  <td data-numeric style={{ paddingTop: 12 }}>
+                    <div>{fmtDollar(r.amountUsdc)}</div>
+                    {paid && live && <div className="i-small">Paid in Azaman</div>}
+                  </td>
+                  <td style={{ paddingTop: 12 }}><Tag tone={meta.tone}>{meta.label}</Tag></td>
+                  <td style={{ paddingTop: 8, paddingBottom: 8 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
+                      {can.work && r.status === 'PENDING' && (
+                        <Button size="sm" disabled={busy} aria-label={`Confirm booking ${r.reservationRef}`} onClick={() => onConfirm(r)}>Confirm</Button>
+                      )}
+                      {can.work && r.status === 'CONFIRMED' && !paid && (
+                        <Button size="sm" disabled={busy} aria-label={`Check in ${r.reservationRef}`} onClick={() => onCheckIn(r)}>Check in</Button>
+                      )}
+                      {r.status === 'CONFIRMED' && paid && (
+                        can.negotiate
+                          ? <Link to="/checkin" className="i-btn i-btn--sm" aria-label={`Check in ${r.reservationRef} by QR or ID check`}>Check in by QR or ID</Link>
+                          : <span className="i-small">Checks in by QR or ID check</span>
+                      )}
+                      {can.work && r.status === 'CHECKED_IN' && (
+                        <Button size="sm" disabled={busy} aria-label={`Check out ${r.reservationRef}`} onClick={() => onCheckOut(r)}>Check out</Button>
+                      )}
+                      {can.work && r.status === 'CONFIRMED' && ended && (
+                        <Button size="sm" disabled={busy} aria-label={`Mark ${r.reservationRef} as a no-show`} onClick={() => onNoShow(r)}>No-show</Button>
+                      )}
+                      {can.negotiate && live && !proposal && !paid && (
+                        <Button size="sm" variant="ghost" disabled={busy} aria-label={`Propose another time for ${r.reservationRef}`} onClick={() => onMove(r)}>Another time</Button>
+                      )}
+                      {can.work && live && (
+                        <Button size="sm" variant="danger" disabled={busy}
+                          aria-label={`${r.status === 'PENDING' ? 'Decline' : 'Cancel'} booking ${r.reservationRef}`} onClick={() => onCancel(r)}>
+                          {r.status === 'PENDING' ? 'Decline' : 'Cancel'}
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+/** A month of the loaded bookings, by the day each starts. */
+function CalendarView({ rows, month, onMonth }) {
+  const year = month.getFullYear();
+  const mon = month.getMonth();
+  const days = useMemo(() => {
+    const first = new Date(year, mon, 1);
+    const last = new Date(year, mon + 1, 0);
+    const cells = [];
+    for (let i = first.getDay() - 1; i >= 0; i -= 1) cells.push({ date: new Date(year, mon, -i), inMonth: false });
+    for (let d = 1; d <= last.getDate(); d += 1) cells.push({ date: new Date(year, mon, d), inMonth: true });
+    for (let d = 1; cells.length < 42; d += 1) cells.push({ date: new Date(year, mon + 1, d), inMonth: false });
+    return cells;
+  }, [year, mon]);
+  const byDay = useMemo(() => {
+    const map = new Map();
+    rows.forEach((r) => {
+      const at = new Date(r.startDatetime);
+      if (Number.isNaN(at.getTime())) return;
+      const key = dayKey(at);
+      map.set(key, [...(map.get(key) || []), r].sort((a, b) => (stamp(a.startDatetime) ?? 0) - (stamp(b.startDatetime) ?? 0)));
+    });
+    return map;
+  }, [rows]);
+  const today = dayKey(new Date());
+
+  return (
+    <Card data-testid="reservations-calendar" style={{ minWidth: 0 }}>
+      <CardHead>
+        <span>{month.toLocaleString('en-GB', { month: 'long', year: 'numeric' })}</span>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Button size="sm" variant="ghost" iconOnly icon={ChevronLeft} aria-label="Previous month" onClick={() => onMonth(new Date(year, mon - 1, 1))} />
+          <Button size="sm" variant="ghost" onClick={() => onMonth(new Date())}>Today</Button>
+          <Button size="sm" variant="ghost" iconOnly icon={ChevronRight} aria-label="Next month" onClick={() => onMonth(new Date(year, mon + 1, 1))} />
+        </div>
+      </CardHead>
+      <div style={{ overflowX: 'auto' }}>
+        <div style={{ minWidth: 760, padding: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, marginBottom: 4 }}>
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+              <div key={d} className="i-caption" style={{ textAlign: 'center', padding: '4px 0' }}>{d}</div>
+            ))}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
+            {days.map((cell) => {
+              const key = dayKey(cell.date);
+              const list = byDay.get(key) || [];
+              const isToday = key === today;
+              return (
+                <div key={key} data-testid="reservations-day" style={{
+                  minHeight: 108, padding: 6, borderRadius: 'var(--r2)', display: 'grid', alignContent: 'start', gap: 4,
+                  background: isToday ? 'var(--accent-soft)' : cell.inMonth ? 'var(--surface)' : 'var(--surface-sunk)',
+                  border: '1px solid var(--line)',
+                }}>
+                  <span className="i-num" style={{ font: `${isToday ? 600 : 500} 13px/1.2 var(--font)`, color: isToday ? 'var(--accent-ink)' : cell.inMonth ? 'var(--text-2)' : 'var(--text-3)' }}>{cell.date.getDate()}</span>
+                  {list.slice(0, 3).map((r) => {
+                    const meta = statusOf(r.status);
+                    const c = CHIP[meta.tone] || CHIP.neutral;
+                    return (
+                      <div key={r.id} title={`${r.customer?.username || 'Unknown guest'} · ${r.reservationRef} · ${meta.label}`} style={{
+                        padding: '3px 7px', borderRadius: 'var(--r2)', background: c.bg, color: c.fg, border: `1px solid ${c.edge}`,
+                        font: '500 13px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                      }}>
+                        {`${clock(r.startDatetime)} ${r.customer?.username || 'Unknown guest'}`}
+                      </div>
+                    );
+                  })}
+                  {list.length > 3 && <span className="i-small">{`+ ${list.length - 3} more`}</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }

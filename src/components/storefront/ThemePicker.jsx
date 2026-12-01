@@ -1,6 +1,6 @@
 // src/components/storefront/ThemePicker.jsx
 import { Tag } from '@/components/instrument';
-import { Lock, Check, Palette, Sparkles } from 'lucide-react';
+import { Lock, Check, Palette } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // Map business types to theme categories for "Recommended" badges
@@ -11,6 +11,12 @@ const BUSINESS_TO_THEME_CATEGORY = {
   RETAIL: 'RETAIL',
   SERVICES: 'UNIVERSAL',
   GENERAL: 'UNIVERSAL',
+};
+
+// 'NITRO_BRONZE' → 'Bronze'
+const tierWord = (tier) => {
+  const text = String(tier || '').replace('NITRO_', '').replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
 export default function ThemePicker({ themes, currentThemeId, eligibility, onThemeChange, businessType = 'GENERAL' }) {
@@ -27,50 +33,45 @@ export default function ThemePicker({ themes, currentThemeId, eligibility, onThe
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 mb-2">
-        <Palette className="w-4 h-4" style={{ color: 'var(--f-text-3)' }} />
-        <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: 'var(--f-text)' }}>Theme</h3>
+      <div className="flex items-center gap-2">
+        <Palette size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+        <h3 className="i-h3">Theme</h3>
       </div>
       <div className="grid grid-cols-2 gap-2">
         {sortedThemes.map(theme => {
           const locked = theme.minAzmStake > (eligibility?.stakedBalance ?? 0);
           const isActive = theme.id === currentThemeId;
           const isRecommended = theme.category === recommendedCategory && theme.category !== 'UNIVERSAL';
+          // The swatches are the theme's own colours: that is what is chosen.
           const tokens = theme.tokenSet || {};
-          const accent = tokens.accent || 'var(--f-tint-color)';
-          const bg = tokens.background || 'var(--f-bg)';
+          const swatches = [tokens.accent, tokens.background, tokens.surface, tokens.textPrimary || tokens.text].filter(Boolean);
           return (
-            <button key={theme.id} disabled={locked} onClick={() => onThemeChange(theme.id)}
-              className={cn('relative rounded-xl border-2 p-3 transition-all text-left', locked && 'opacity-50 cursor-not-allowed')}
-              style={{
-                background: bg,
-                borderColor: isActive ? 'var(--f-tint-color)' : 'var(--f-line)',
-                boxShadow: isActive ? '0 0 0 3px var(--f-surface-sunken)' : 'none',
-              }}>
-              {isRecommended && !isActive && !locked && (
-                <div className="absolute -top-1.5 -right-1.5 flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8px] font-bold"
-                  style={{ background: 'var(--f-tint-color)', color: '#fff' }}>
-                  <Sparkles size={8} />FOR YOU
-                </div>
-              )}
+            <button key={theme.id} type="button" disabled={locked} onClick={() => onThemeChange(theme.id)}
+              aria-pressed={isActive}
+              className={cn(
+                'relative p-3 text-left border transition-colors rounded-[var(--r4)]',
+                isActive ? 'border-[color:var(--accent-ink)] bg-[var(--accent-soft)]' : 'border-[color:var(--line)] bg-[var(--surface)]',
+                locked ? 'opacity-50 cursor-not-allowed' : !isActive && 'hover:border-[color:var(--line-firm)]',
+              )}>
               <div className="flex gap-1 mb-2">
-                <div className="w-5 h-5 rounded-md" style={{ background: accent }} />
-                <div className="w-5 h-5 rounded-md border" style={{ background: tokens.surface || 'var(--f-surface)', borderColor: 'var(--f-line)' }} />
-                <div className="w-5 h-5 rounded-md border" style={{ background: tokens.textPrimary || 'var(--f-text)', borderColor: 'var(--f-line)' }} />
+                {swatches.map((colour, i) => (
+                  <div key={i} className="w-5 h-5" style={{ background: colour, border: '1px solid var(--line)', borderRadius: 6 }} />
+                ))}
               </div>
-              <p className="text-xs font-semibold truncate" style={{ color: 'var(--f-text)' }}>{theme.name}</p>
+              <p className="truncate" style={{ margin: 0, font: '500 13px/1.35 var(--font)', color: 'var(--text)' }}>{theme.name}</p>
               {locked
-                ? <div className="absolute top-2 right-2"><Lock className="w-3 h-3" style={{ color: 'var(--f-text-3)' }} /></div>
+                ? <div className="absolute top-2.5 right-2.5" style={{ color: 'var(--text-3)' }}><Lock size={14} strokeWidth={1.75} aria-label="Locked" /></div>
                 : isActive
-                  ? <div className="absolute top-2 right-2 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: 'var(--f-tint-color)' }}>
-                      <Check className="w-2.5 h-2.5 text-[var(--f-text)]" />
-                    </div>
+                  ? <div className="absolute top-2.5 right-2.5" style={{ color: 'var(--accent-ink)' }}><Check size={16} strokeWidth={1.75} aria-label="Chosen" /></div>
                   : null
               }
               {theme.minAzmStake > 0 && (
-                <p className="text-xs mt-1" style={{ color: 'var(--f-text-3)' }}>
-                  {locked ? `Stake ${theme.minAzmStake} AZM` : (theme.tier || '').replace('NITRO_', '')}
+                <p className="i-small" style={{ margin: '2px 0 0' }}>
+                  {locked ? `Stake ${theme.minAzmStake} AZM` : tierWord(theme.tier)}
                 </p>
+              )}
+              {isRecommended && !isActive && !locked && (
+                <div style={{ marginTop: 6 }}><Tag>Recommended</Tag></div>
               )}
             </button>
           );

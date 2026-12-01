@@ -1,6 +1,7 @@
 import { Image as ImageIcon, ShoppingBag } from 'lucide-react';
 
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
+import { safeImageUrl } from '@/lib/safeUrl';
 
 const retailTokens = STOREFRONT_STUDIO_TOKENS.layout.retailCollection;
 
@@ -121,8 +122,8 @@ export default function RetailCollectionBoxPreview({ props = {}, tokens = {} }) 
               justifyContent: 'center',
               overflow: 'hidden',
             }}>
-              {product.image ? (
-                <img src={product.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {safeImageUrl(product.image) ? (
+                <img src={safeImageUrl(product.image)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               ) : (
                 <ImageIcon size={toPreviewPx(22)} color={accent} />
               )}

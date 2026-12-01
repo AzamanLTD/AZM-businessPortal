@@ -1,9 +1,9 @@
 // src/components/storefront/NitroUpsellBanner.jsx
-import { Card } from '@/components/instrument';
+import { Button, Card } from '@/components/instrument';
 import { Zap, TrendingUp } from 'lucide-react';
+import { toast } from '@/lib/toast';
 
 export default function NitroUpsellBanner({ eligibility, onStakeClick }) {
-  
   if (!eligibility) return null;
   const staked = eligibility.stakedBalance ?? 0;
   const nextTier = staked < 500   ? { name: 'Bronze', needed: 500  - staked, min: 500 }
@@ -24,23 +24,20 @@ export default function NitroUpsellBanner({ eligibility, onStakeClick }) {
   };
 
   return (
-    <GlassPanel className="p-4 mt-4">
+    <Card className="p-4">
       <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: 'var(--f-surface-sunken)' }}>
-          <Zap className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />
+        <div className="w-9 h-9 flex items-center justify-center flex-shrink-0"
+          style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)', borderRadius: 'var(--r2)' }}>
+          <Zap size={18} strokeWidth={1.75} />
         </div>
-        <div className="flex-1">
-          <h4 className="text-sm font-bold" style={{ color: 'var(--f-text)' }}>Unlock Nitro {nextTier.name}</h4>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--f-text-3)' }}>
-            Stake {nextTier.needed} more AZM to unlock premium themes and widgets.
+        <div className="flex-1 min-w-0">
+          <h4 className="i-h3">Unlock Nitro {nextTier.name}</h4>
+          <p className="i-small" style={{ margin: '2px 0 0' }}>
+            Stake <span className="i-num">{nextTier.needed}</span> more AZM to unlock premium themes and widgets.
           </p>
-          <button onClick={handleStake} className="mt-2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
-            style={{ background: 'var(--f-tint-color)', color: '#fff' }}>
-            <TrendingUp className="w-3.5 h-3.5" />Stake AZM
-          </button>
+          <Button size="sm" icon={TrendingUp} onClick={handleStake} className="mt-3">Stake AZM</Button>
         </div>
       </div>
-    </GlassPanel>
+    </Card>
   );
 }

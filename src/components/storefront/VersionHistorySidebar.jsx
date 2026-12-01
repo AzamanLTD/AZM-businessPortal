@@ -1,66 +1,70 @@
 // src/components/storefront/VersionHistorySidebar.jsx
-import { Card } from '@/components/instrument';
-import { Tag } from '@/components/instrument';
+import { Button, Card, Empty, Failed, Skel } from '@/components/instrument';
 import { History, RotateCcw, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { storefrontApi } from '@/services/storefrontApi';
 
 export default function VersionHistorySidebar({ businessId, onRevert, onClose }) {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(true);
+  // A history that could not be read is said as such, never as "no versions".
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await storefrontApi.getHistory(10);
-        setVersions(data?.versions ?? []);
-      } catch (e) {
-        console.error(e);
-      } finally { setLoading(false); }
-    };
-    load();
-  }, [businessId]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const data = await storefrontApi.getHistory(10);
+      setVersions(data?.versions ?? []);
+    } catch (e) {
+      console.error(e);
+      setFailed(true);
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [businessId, load]);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" style={{ background: 'rgba(0,0,0,0.3)' }}>
-      <div className="w-96 h-full overflow-y-auto p-6 border-l" style={{ background: 'var(--f-surface-sunken)', borderColor: 'var(--f-line)' }}>
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-2">
-            <History className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />
-            <h3 className="text-lg font-bold" style={{ color: 'var(--f-text)' }}>Version History</h3>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg" style={{ color: 'var(--f-text-3)' }}>
-            <X className="w-4 h-4" />
-          </button>
+    <>
+      <div className="i-scrim" onClick={onClose} />
+      <aside
+        role="dialog" aria-modal="true" aria-label="Version history"
+        className="fixed top-0 right-0 bottom-0 flex flex-col"
+        style={{
+          zIndex: 81, width: 'min(384px, 92vw)', background: 'var(--surface-raise)',
+          borderLeft: '1px solid var(--line-firm)', boxShadow: 'var(--shadow-float)',
+        }}
+      >
+        <div className="flex items-center justify-between gap-3 px-5 py-4" style={{ borderBottom: '1px solid var(--line)' }}>
+          <h3 className="i-h2">Version history</h3>
+          <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Close" onClick={onClose} />
         </div>
-        {loading ? (
-          <div className="flex justify-center py-8">
-            <div className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--f-tint-color)', borderTopColor: 'transparent' }} />
-          </div>
-        ) : versions.length === 0 ? (
-          <GlassPanel className="p-6 text-center">
-            <p className="text-sm" style={{ color: 'var(--f-text-3)' }}>No published versions yet.</p>
-          </GlassPanel>
-        ) : (
-          <div className="space-y-3">
-            {versions.map(v => (
-              <GlassPanel key={v.id} className="p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <Tag variant="primary">v{v.version}</Tag>
-                  <span className="text-xs" style={{ color: 'var(--f-text-3)' }}>
-                    {new Date(v.createdAt).toLocaleDateString()}
-                  </span>
-                </div>
-                <button onClick={() => onRevert(v.id)}
-                  className="w-full flex items-center justify-center gap-2 mt-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-                  style={{ color: 'var(--f-text)', borderColor: 'var(--f-line)' }}>
-                  <RotateCcw className="w-3.5 h-3.5" />Revert to this version
-                </button>
-              </GlassPanel>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+        <div className="flex-1 overflow-y-auto p-5">
+          {loading ? (
+            <div className="grid gap-3"><Skel h={56} /><Skel h={56} /><Skel h={56} /></div>
+          ) : failed ? (
+            <Failed title="Version history could not be loaded just now." onRetry={load} />
+          ) : versions.length === 0 ? (
+            <Empty icon={History} title="No published versions yet." />
+          ) : (
+            <Card>
+              <div className="i-rows px-5">
+                {versions.map(v => (
+                  <div key={v.id} className="i-row">
+                    <div className="i-row__main">
+                      <span className="i-row__title">Version <span className="i-num">{v.version}</span></span>
+                      <span className="i-row__meta">{new Date(v.createdAt).toLocaleDateString()}</span>
+                    </div>
+                    <div className="i-row__end">
+                      <Button size="sm" icon={RotateCcw} onClick={() => onRevert(v.id)}>Revert to this version</Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </div>
+      </aside>
+    </>
   );
 }

@@ -1,4 +1,16 @@
 import { request } from './apiCore';
+import { readReservationStats, readCheckInStats, readReviewStats, readInvoiceStats } from './statsShapes';
+import { KITCHEN_STATUSES } from './kitchenBoard';
+
+// The counting endpoints each answer in their own shape. Every one comes back
+// from here as `{ stats }`, read by statsShapes.js, so no page has to know.
+// A count read by its reader; an answer the reader does not recognise fails
+// the request, so the page shows a failure rather than zeros.
+const counted = (path, read) => async () => {
+  const stats = read(await request(path));
+  if (stats === null) throw new Error('The server answered these figures in a shape this page does not recognise.');
+  return { stats };
+};
 
 export const transit = {
   // Backend: GET /api/marketplace/business/trips — scoped to the caller's
@@ -35,17 +47,29 @@ export const reservations = {
   get: (id) => request(`/api/reservations/${id}`),
   confirm: (id) => request(`/api/reservations/${id}/confirm`, { method: 'PATCH' }),
   cancel: (id, reason) => request(`/api/reservations/${id}/cancel`, { method: 'PATCH', body: JSON.stringify({ reason }) }),
+  // The BUSINESS's cancel. `cancel` above is the guest's own endpoint (it finds
+  // the reservation by the caller's customerId), so for a business it is a 404.
+  // A booking paid in the app is refunded in the same step; needs reservations.manage or hotel.front_desk.manage.
+  decline: (id, reason) => request(`/api/reservations/${id}/decline`, { method: 'PATCH', body: JSON.stringify({ reason }) }),
   markNoShow: (id) => request(`/api/reservations/${id}/no-show`, { method: 'PATCH' }),
   checkIn: (id) => request(`/api/reservations/${id}/checkin`, { method: 'PATCH' }),
   checkOut: (id) => request(`/api/reservations/${id}/checkout`, { method: 'PATCH' }),
-  stats: () => request('/api/business/reservations/stats'),
+  // Bare counts of the business's reservations. The owner and staff holding a
+  // reservations right (reservations.view, reservations.manage,
+  // hotel.front_desk.manage, hotel.guests.view) are answered; anyone else is a 403.
+  stats: counted('/api/business/reservations/stats', readReservationStats),
 };
 
 export const checkIn = {
   verifyToken: (token) => request('/api/marketplace/checkin/verify', { method: 'POST', body: JSON.stringify({ token }) }),
   searchByAzamanId: (azamanId) => request(`/api/marketplace/checkin/search?azamanId=${encodeURIComponent(azamanId)}`),
   directCheckIn: (reservationId) => request('/api/marketplace/checkin/direct', { method: 'POST', body: JSON.stringify({ reservationId }) }),
-  todayStats: () => request('/api/business/checkin/stats'),
+  // A stay paid in the app, checked in by the guest's photo ID and AZM-ID.
+  // The payment stays held until the guest confirms in the app, or 24 hours.
+  byIdCheck: (reservationId, azamanId) => request(`/api/reservations/${encodeURIComponent(reservationId)}/checkin-by-id`, { method: 'POST', body: JSON.stringify({ azamanId }) }),
+  // The same people as reservations.stats above: the owner, staff holding a
+  // reservations or front-desk right, or an admin scoped to the business.
+  todayStats: counted('/api/business/checkin/stats', readCheckInStats),
   recentCheckIns: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business/checkin/recent${qs ? `?${qs}` : ''}`);
@@ -57,7 +81,24 @@ export const reviews = {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business/reviews${qs ? `?${qs}` : ''}`);
   },
-  stats: () => request('/api/business/reviews/stats'),
+  // Staff with a review right are answered too (the server finds the business by employment).
+  stats: counted('/api/business/reviews/stats', readReviewStats),
+  // The business's own list, newest first, 50 a page (100 at most):
+  // GET /api/business-os/marketing/reviews?rating=1..5&source=order|invoice|reservation|transit&limit=&cursor=
+  // answers { success, reviews, hasMore, nextCursor }. Read: marketing.view, reviews.view or reviews.respond.
+  feed: ({ rating, source, cursor, limit } = {}) => {
+    const qs = new URLSearchParams({
+      ...(rating && rating !== 'all' ? { rating: String(rating) } : {}),
+      ...(source && source !== 'all' ? { source } : {}),
+      ...(limit ? { limit: String(limit) } : {}),
+      ...(cursor ? { cursor } : {}),
+    }).toString();
+    return request(`/api/business-os/marketing/reviews${qs ? `?${qs}` : ''}`);
+  },
+  // Answers { data: review } (no `success` key); errors are { message }. Needs marketing.publish or reviews.respond.
+  respond: (reviewId, response) => request(`/api/business-os/marketing/reviews/${reviewId}/respond`, { method: 'POST', body: JSON.stringify({ response }) }),
+  // Writes an audit entry for Azaman's admins and nothing else; answers { ok, message }. Needs marketing.publish or reviews.respond.
+  flag: (reviewId, reason) => request(`/api/business-os/marketing/reviews/${reviewId}/flag`, { method: 'POST', body: JSON.stringify({ reason }) }),
   promoteToStory: (reviewId) => request(`/api/marketplace/reviews/${reviewId}/share-story`, { method: 'POST' }),
   stories: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
@@ -74,14 +115,30 @@ export const marketplaceApi = {
   // Location/table are optional only for backwards-compatible callers. When
   // supplied, the server validates ownership and persists the context on the
   // tab; clients do not get to choose billing authority.
-  openDineInTab: (businessProfileId, customerAzamanId, { locationId, tableId } = {}) =>
+  // `currency: 'GHS'` opens a cedi tab: priced from each item's confirmed cedi
+  // price and closed at the counter with cash. Left out, the tab is in USDC
+  // and the guest pays it in the app. A tab cannot change currency later.
+  openDineInTab: (businessProfileId, customerAzamanId, { locationId, tableId, currency } = {}) =>
     request('/api/dine-in/tabs', {
       method: 'POST',
-      body: JSON.stringify({ businessProfileId, customerAzamanId, locationId, tableId }),
+      body: JSON.stringify({ businessProfileId, customerAzamanId, locationId, tableId, ...(currency ? { currency } : {}) }),
     }),
 
-  addDineInItem: (tabId, { productId, name, unitPriceUsdc, quantity }) =>
-    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, quantity }) }),
+  // For an item on the menu the server takes the price from the product (the
+  // confirmed cedi price on a cedi tab) and ignores any price sent. `priceGhs`
+  // is only for a line that is not on the menu, on a cedi tab: an exact string.
+  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity }) =>
+    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity }) }),
+
+  // The guest paid cash at the counter. Only an OPEN tab can be closed this
+  // way. The server works out tax and the total, refuses short cash, and
+  // records the tab and the business's cedi income together or not at all.
+  // The same idempotencyKey replays the same close; it never records twice.
+  cashCloseDineInTab: ({ tabId, cashReceived, idempotencyKey }) =>
+    request('/api/business-os/pos/cash-close-tab', {
+      method: 'POST',
+      body: JSON.stringify({ tabId, cashReceived, idempotencyKey, currency: 'GHS' }),
+    }),
 
   // Tax is server-authoritative for business-side dine-in settlement. The
   // portal may supply an optional tip, but must not submit a tax rate.
@@ -95,7 +152,10 @@ export const marketplaceApi = {
 
   // ── Guests (uses /api/dine-in/guests) ────────────────────────────────────
   getGuests: () => request('/api/dine-in/guests'),
-  searchGuest: (query) => request(`/api/dine-in/guests/search?q=${encodeURIComponent(query)}`),
+  // The server reads `query` (it was sent as `q`, so every search came back
+  // empty). It searches people who have had a tab here before, by username or
+  // AZM-ID; a first-time guest is found by typing their AZM-ID in full.
+  searchGuest: (query) => request(`/api/dine-in/guests/search?query=${encodeURIComponent(query)}`),
 
   // ── Ad Posts (uses /api/ad-posts) ─────────────────────────────────────────
   getAdPosts: (businessProfileId) => request(`/api/ad-posts/active/${businessProfileId}`),
@@ -195,6 +255,8 @@ export const employeeApi = {
   requestTimeOff: (data) => request('/api/business-os/time-off', { method: 'POST', body: JSON.stringify(data) }),
   timeOff: () => request('/api/business-os/employees/my-time-off'),
   myTimeOff: () => request('/api/business-os/time-off/my-requests'),
+  // The worker's own request: the server finds the employee from who is asking.
+  requestOwnTimeOff: (data) => request('/api/business-os/employees/time-off', { method: 'POST', body: JSON.stringify(data) }),
 };
 
 export const shiftApi = {
@@ -316,7 +378,6 @@ export const hotelOpsApi = {
   rooms: (params = {}) => hotelOpsApi.getRooms(params),  // alias
   createRoom: (data) => request('/api/business-os/hotel/rooms', { method: 'POST', body: JSON.stringify(data) }),
   updateRoomStatus: (id, status) => request(`/api/business-os/hotel/rooms/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  getRoomRack: (params = {}) => request(`/api/business-os/hotel/room-rack?days=${days}`),
   getRoomRack: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business-os/hotel/room-rack${qs ? `?${qs}` : ''}`);
@@ -330,7 +391,11 @@ export const hotelOpsApi = {
   housekeeping: (params = {}) => hotelOpsApi.getHousekeepingTasks(params),  // alias
   assignTask: (id, employeeId) => request(`/api/business-os/hotel/housekeeping/${id}/assign`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
   updateChecklist: (id, checklist) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ checklist }) }),
-  completeTask: (id) => request(`/api/business-os/hotel/housekeeping/${id}/complete`, { method: 'POST' }),
+  // The route reads { itemIndex, done } and nothing else (businessOSRoutes.js PATCH /hotel/housekeeping/:id/checklist);
+  // ticking the last item completes the task on the server.
+  setChecklistItem: (id, itemIndex, done) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ itemIndex, done }) }),
+  // data is { photoProofUrl?, notes? }
+  completeTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/complete`, { method: 'POST', ...(data ? { body: JSON.stringify(data) } : {}) }),
   inspectTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/inspect`, { method: 'POST', body: JSON.stringify(data) }),
   updateHousekeepingStatus: (id, status) => {
     // Map simple status to appropriate backend action
@@ -362,22 +427,37 @@ export const hotelOpsApi = {
   moveRoom: (reservationId, data) => request(`/api/business-os/hotel/front-desk/${reservationId}/move-room`, { method: 'POST', body: JSON.stringify(data) }),
   // Housekeeping create
   createTask: (data) => request('/api/business-os/hotel/housekeeping', { method: 'POST', body: JSON.stringify(data) }),
+  // { success, templates: { TASK_TYPE: [string] } }
+  getHousekeepingTemplates: () => request('/api/business-os/hotel/housekeeping/templates'),
 };
 
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
-  kitchenOrders: (params = {}) => {
-    // Don't send 'ACTIVE' status — backend defaults to NEW+PREPARING
-    const { status, ...rest } = params;
-    const qs = new URLSearchParams(rest).toString();
-    return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
+  // The server takes ONE status, or none for the tickets being cooked
+  // (NEW and PREPARING). It has no "all": that is asked for status by status
+  // and put together here. The old code dropped the status altogether, so the
+  // Served and All tabs showed the cooking queue again. `station` is not a
+  // server filter and is not sent.
+  kitchenOrders: async (params = {}) => {
+    const { status, locationId } = params;
+    const ask = (one) => {
+      const qs = new URLSearchParams({ ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}) }).toString();
+      return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
+    };
+    if (status === 'ALL') {
+      const boards = await Promise.all(KITCHEN_STATUSES.map(ask));
+      const allOrders = boards.flatMap((b) => b?.board?.allOrders || []);
+      return { success: true, board: { allOrders } };
+    }
+    return ask(KITCHEN_STATUSES.includes(status) ? status : null);
   },
   createKitchenOrder: (data) => request('/api/business-os/restaurant/kds', { method: 'POST', body: JSON.stringify(data) }),
   updateOrderStatus: (id, status) => request(`/api/business-os/restaurant/kds/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   bumpKitchenOrder: (id) => request(`/api/business-os/restaurant/kds/${id}/bump`, { method: 'POST' }),
   updateItemStatus: (orderId, itemId, status) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
-  assignChef: (orderId, chefId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ chefId }) }),
+  // The server reads `employeeId` (it was sent as `chefId` and ignored).
+  assignChef: (orderId, employeeId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
   getKitchenStats: () => request('/api/business-os/restaurant/kds/stats'),
 
   // Tables
@@ -415,6 +495,10 @@ export const transitOpsApi = {
   fleet: () => transitOpsApi.getVehicles(),  // alias
   updateVehicleStatus: (id, status) => request(`/api/business-os/transit/vehicles/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   createVehicle: (data) => request('/api/business-os/transit/fleet', { method: 'POST', body: JSON.stringify(data) }),
+  // A vehicle's seat grid: { layout, rows, cols } (transit.fleet.manage).
+  saveSeatMap: (vehicleId, data) => request(`/api/business-os/transit/vehicles/${vehicleId}/seat-map`, { method: 'PUT', body: JSON.stringify(data) }),
+  // The business's trips (an array, newest first; transit.trips.view).
+  trips: () => request('/api/business-os/transit/trips'),
 
   // Maintenance
   maintenance: (params = {}) => {
@@ -425,11 +509,15 @@ export const transitOpsApi = {
   updateMaintenance: (id, data) => request(`/api/business-os/transit/fleet/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
   // Drivers
-  drivers: () => request('/api/business-os/transit/drivers'),
+  // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the
+  // server sends only the assignments dated between them; without them it sends every one ever made.
+  drivers: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/business-os/transit/drivers${qs ? `?${qs}` : ''}`);
+  },
   assignDriver: (data) => request('/api/business-os/transit/drivers/assign', { method: 'POST', body: JSON.stringify(data) }),
   updateDriverStatus: (id, status) => request(`/api/business-os/transit/drivers/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   driverSchedule: () => request('/api/business-os/transit/drivers/my-schedule'),
-  driverCalendar: (month) => request(`/api/business-os/transit/drivers?month=${month}`),
 
   // Cargo & IROPS
   cargo: (params = {}) => cargoApi.list(params),
@@ -443,6 +531,7 @@ export const transitOpsApi = {
     return request(`/api/business-os/transit/manifests${qs ? `?${qs}` : ''}`);
   },
   liveManifest: (tripId) => request(`/api/business-os/transit/manifests/${tripId}`),
+  // Board by ID check: { bookingId, azamanId } (transit.manifests.manage).
   boardPassenger: (data) => request('/api/business-os/transit/manifests/board', { method: 'POST', body: JSON.stringify(data) }),
 
   // Routes — use transit trips endpoint
@@ -558,7 +647,8 @@ export const bookingOpsApi = {
   refundOrder: (id, reason) => request(`/api/business-os/orders/${id}/refund`, { method: 'POST', body: JSON.stringify({ reason }) }),
 
   // Invoice Stats
-  invoiceStats: () => request('/api/business-os/invoices/stats'),
+  // Needs the invoices.view right.
+  invoiceStats: counted('/api/business-os/invoices/stats', readInvoiceStats),
 
   // Recurring Invoices (Phase 3)
   listRecurring: () => request('/api/business-os/invoices/recurring'),
@@ -597,6 +687,8 @@ export const marketingApi = {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business-os/marketing/followers${qs ? `?${qs}` : ''}`);
   },
+  // Past broadcasts (marketing.view or followers.broadcast): { success, broadcasts: [{ id, title, message, recipientCount, sentAt }] }.
+  broadcastHistory: () => request('/api/business-os/marketing/broadcast/history'),
 };
 
 

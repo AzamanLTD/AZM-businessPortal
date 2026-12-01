@@ -4,8 +4,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig, getWidgetDefaults } from '@/lib/businessTypes';
 import { useStorefront } from '@/hooks/useStorefront';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
-import { Card } from '@/components/instrument';
-import { Tag } from '@/components/instrument';
+import { Button, Card, Empty, Failed, Skel, Tag } from '@/components/instrument';
 import WidgetPalette from '@/components/storefront/WidgetPalette';
 import StorefrontCanvas from '@/components/storefront/StorefrontCanvas';
 import TileConfigPanel from '@/components/storefront/TileConfigPanel';
@@ -16,19 +15,21 @@ import PublishConfirmModal from '@/components/storefront/PublishConfirmModal';
 import VersionHistorySidebar from '@/components/storefront/VersionHistorySidebar';
 import KeyboardTileManager from '@/components/storefront/KeyboardTileManager';
 import MagicLayout from '@/components/storefront/MagicLayout';
-import StorefrontStudioV2 from '@/components/storefront/StorefrontStudioV2';
 import StorefrontHealthScore from '@/components/storefront/StorefrontHealthScore';
 import TemplateGallery from '@/components/storefront/TemplateGallery';
 import QrCodePanel from '@/components/QrCodePanel';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTemplate, QrCode, BarChart3, ExternalLink, Copy, Undo2, Redo2 } from 'lucide-react';
+import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTemplate, QrCode, ExternalLink, Undo2, Redo2, ChevronRight } from 'lucide-react';
+import { usePaneActive } from '@/lib/paneActive';
+import { openSafe } from '@/lib/safeUrl';
 
 export default function StorefrontEditor() {
+  const inUse = usePaneActive();
   const { bizProfile } = useAuth();
   const businessId = bizProfile?.id;
 
   const {
-    draft, published, themes, widgets, eligibility, loading, saving, error,
+    draft, published, themes, widgets, eligibility, loading, saving, error, failures = {}, loadAll,
     saveDraft, publish, changeTheme, recordEvent, addTile, updateTile, removeTile, reorderTiles,
     applyTemplate, revertToVersion, setError,
   } = useStorefront(businessId);
@@ -36,13 +37,14 @@ export default function StorefrontEditor() {
   const { pushSnapshot, undo, redo, canUndo, canRedo, clear: clearHistory } = useUndoRedo();
 
   const [selectedTileId, setSelectedTileId]       = useState(null);
-  const [showPublishDialog, setShowPublishModal]     = useState(false);
+  // Read below as showPublishModal; it was declared as showPublishDialog, so
+  // the editor threw a ReferenceError as soon as it rendered.
+  const [showPublishModal, setShowPublishModal]     = useState(false);
   const [showHistory, setShowHistory]               = useState(false);
   const navigate = useNavigate();
   const [showPreview, setShowPreview]               = useState(true);
   const [showTemplates, setShowTemplates]             = useState(false);
   const [showQR, setShowQR]                           = useState(false);
-  const [showStudioV2, setShowStudioV2] = useState(false);
 
   const selectedTile   = useMemo(() => draft?.layoutJson?.tiles?.find(t => t.id === selectedTileId) ?? null, [draft, selectedTileId]);
   const selectedWidget = useMemo(() => selectedTile ? widgets.find(w => w.widgetType === selectedTile.widgetType) : null, [selectedTile, widgets]);
@@ -94,137 +96,138 @@ export default function StorefrontEditor() {
     return widget && widget.minAzmStake > (eligibility.stakedBalance ?? 0);
   }, [eligibility, widgets]);
 
-  if (!businessId) return (
-    <div className="flex items-center justify-center min-h-[60vh]">
-      <Card className="p-8 text-center">
-        <Layout className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--text-3)' }} />
-        <p className="font-semibold" style={{ color: 'var(--text)' }}>No business profile found</p>
-        <p className="text-sm mt-1" style={{ color: 'var(--text-3)' }}>Connect a business profile to start editing your storefront.</p>
-      </Card>
-    </div>
-  );
+  // Undo/redo restore a snapshot by saving it as the draft.
+  const applySnapshot = useCallback((snapshot) => {
+    if (!snapshot?.layoutJson) return;
+    saveDraft(snapshot.layoutJson, snapshot.themeId ?? draft?.themeId).catch(() => {});
+  }, [saveDraft, draft?.themeId]);
+  const handleUndo = useCallback(() => { if (draft) applySnapshot(undo(draft)); }, [draft, undo, applySnapshot]);
+  const handleRedo = useCallback(() => { if (draft) applySnapshot(redo(draft)); }, [draft, redo, applySnapshot]);
 
-  // Keyboard shortcuts: Ctrl+Z (undo), Ctrl+Shift+Z (redo)
+  // Keyboard shortcuts: Ctrl+Z (undo), Ctrl+Shift+Z / Ctrl+Y (redo). Declared
+  // before the early returns below, so the hook order never changes when the
+  // business profile arrives.
   useEffect(() => {
     const handler = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
-        if (canUndo) undo();
+        if (canUndo) handleUndo();
       } else if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
         e.preventDefault();
-        if (canRedo) redo();
+        if (canRedo) handleRedo();
       }
     };
+    // Folded on the desk, the editor hears no keys: undo pressed on another
+    // page must not undo an edit here.
+    if (!inUse) return undefined;
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [canUndo, canRedo, undo, redo]);
+  }, [canUndo, canRedo, handleUndo, handleRedo, inUse]);
 
+  if (!businessId) return (
+    <Card>
+      <Empty icon={Layout} title="No business profile found" body="Connect a business profile to start editing your storefront." />
+    </Card>
+  );
+
+  // Still while it loads: blocks the size of the toolbar and the three panes.
   if (loading) return (
-    <div className="flex items-center justify-center min-h-[60vh]">
-      <div className="text-center">
-        <div className="w-8 h-8 border-2 border-t-transparent rounded-full animate-spin mx-auto mb-3"
-          style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }} />
-        <p className="text-sm" style={{ color: 'var(--text-3)' }}>Loading storefront editor…</p>
+    <div className="i-card flex flex-col h-full overflow-hidden" role="status" aria-label="Loading storefront editor…">
+      <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+        <Skel w={160} h={20} />
+        <div className="ml-auto flex gap-2"><Skel w={96} h={32} /><Skel w={96} h={32} /></div>
+      </div>
+      <div className="flex flex-1 min-h-[420px]">
+        <div className="hidden md:grid w-56 xl:w-64 flex-shrink-0 p-4 content-start gap-3" style={{ borderRight: '1px solid var(--line)' }}>
+          <Skel h={56} /><Skel h={52} /><Skel h={52} /><Skel h={52} />
+        </div>
+        <div className="flex-1 p-4 md:p-6"><Skel h={320} /></div>
+        <div className="hidden md:grid w-72 xl:w-80 flex-shrink-0 p-4 content-start gap-3" style={{ borderLeft: '1px solid var(--line)' }}>
+          <Skel h={200} /><Skel h={120} />
+        </div>
       </div>
     </div>
   );
 
-  return (
-    <div className="flex flex-col h-full" style={{ background: 'var(--f-bg)' }}>
+  // The draft did not load: the editor is not shown, so nothing can be saved
+  // over a storefront it never read (see useStorefront).
+  if (failures.draft) return (
+    <Card>
+      <Failed
+        testId="storefront-draft-failed"
+        title="Your storefront could not be loaded"
+        body={`Nothing has been changed. Editing waits until it loads, so what you have saved is never written over. (${failures.draft})`}
+        onRetry={loadAll}
+      />
+    </Card>
+  );
 
-      {/* ── Toolbar ── */}
-      <Card className="flex items-center justify-between px-4 py-3 rounded-none border-x-0 border-t-0 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <Layout className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-          <h1 className="text-base font-bold" style={{ color: 'var(--text)' }}>Storefront Editor</h1>
-          {published && (
-            <Tag variant="success">Published</Tag>
-          )}
-          {saving && (
-            <span className="text-xs" style={{ color: 'var(--text-3)' }}>Saving…</span>
-          )}
+  return (
+    <div className="i-card flex flex-col h-full overflow-hidden">
+
+      {/* ── Toolbar: the title and the two main actions, then the tools ── */}
+      <div className="flex-shrink-0" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="i-h3">Storefront editor</h1>
+            {published && <Tag tone="go">Published</Tag>}
+            {saving && <span className="i-small">Saving…</span>}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" icon={Save} onClick={() => saveDraft(draft?.layoutJson, draft?.themeId)} disabled={saving}>
+              Save draft
+            </Button>
+            <Button size="sm" variant="primary" icon={Rocket} onClick={() => setShowPublishModal(true)} disabled={saving}>
+              Publish
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setShowPreview(p => !p)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)', background: showPreview ? 'var(--surface-sunk)' : 'transparent' }}>
-            {showPreview ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            {showPreview ? 'Hide' : 'Show'} Preview
-          </button>
-          <button onClick={() => setShowStudioV2(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)', background: 'var(--surface-sunk)' }}>
-            <Layout className="w-4 h-4" />Studio V2
-          </button>
-          <button onClick={() => navigate('/storefront/analytics')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)' }}>
-            <BarChart3 className="w-4 h-4" />Analytics
-          </button>
-          <button onClick={() => setShowTemplates(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)' }}>
-            <LayoutTemplate className="w-4 h-4" />Templates
-          </button>
-          <button onClick={() => { if (canUndo) undo(); }}
+        <div className="flex flex-wrap items-center gap-1 px-3 pb-2">
+          <Button size="sm" variant="ghost" iconOnly icon={Undo2} aria-label="Undo"
+            onClick={() => { if (canUndo) handleUndo(); }}
             disabled={!canUndo}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-sm font-medium border transition-all disabled:opacity-30"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)' }}
-            title="Undo (Ctrl+Z)">
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button onClick={() => { if (canRedo) redo(); }}
+            title="Undo (Ctrl+Z)" />
+          <Button size="sm" variant="ghost" iconOnly icon={Redo2} aria-label="Redo"
+            onClick={() => { if (canRedo) handleRedo(); }}
             disabled={!canRedo}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-sm font-medium border transition-all disabled:opacity-30"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)' }}
-            title="Redo (Ctrl+Shift+Z)">
-            <Redo2 className="w-4 h-4" />
-          </button>
-          <button onClick={() => setShowHistory(h => !h)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)' }}>
-            <History className="w-4 h-4" />History
-          </button>
+            title="Redo (Ctrl+Shift+Z)" />
+          <span aria-hidden className="mx-1 self-stretch my-1.5" style={{ width: 1, background: 'var(--line)' }} />
+          <Button size="sm" variant="ghost" icon={showPreview ? EyeOff : Eye} aria-pressed={showPreview}
+            onClick={() => setShowPreview(p => !p)}>
+            {showPreview ? 'Hide preview' : 'Show preview'}
+          </Button>
+          <Button size="sm" variant="ghost" icon={LayoutTemplate} onClick={() => setShowTemplates(true)}>Browse templates</Button>
+          <Button size="sm" variant="ghost" icon={History} aria-pressed={showHistory} onClick={() => setShowHistory(h => !h)}>Version history</Button>
           {published && (
-            <button onClick={() => setShowQR(q => !q)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-              style={{ color: 'var(--text)', borderColor: 'var(--line)', background: showQR ? 'var(--surface-sunk)' : 'transparent' }}>
-              <QrCode className="w-4 h-4" />QR
-            </button>
+            <Button size="sm" variant="ghost" icon={QrCode} aria-pressed={showQR} onClick={() => setShowQR(q => !q)}>
+              {showQR ? 'Hide QR code' : 'Show QR code'}
+            </Button>
           )}
           {published && (
-            <button onClick={() => {
+            <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => {
               const url = `https://azaman.app/storefront/${bizProfile?.id}`;
               navigator.clipboard.writeText(url);
-              navigator.open?.(url, '_blank') || window.open(url, '_blank');
-            }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all"
-              style={{ color: 'var(--text)', borderColor: 'var(--line)' }}>
-              <ExternalLink className="w-4 h-4" />View Live
-            </button>
+              openSafe(url);
+            }}>
+              View live
+            </Button>
           )}
-          <button onClick={() => saveDraft(draft?.layoutJson, draft?.themeId)} disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition-all disabled:opacity-50"
-            style={{ color: 'var(--text)', borderColor: 'var(--line)', background: 'var(--surface)' }}>
-            <Save className="w-4 h-4" />Save Draft
-          </button>
-          <button onClick={() => setShowPublishModal(true)} disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all disabled:opacity-50"
-            style={{ background: 'var(--accent)', color: '#fff' }}>
-            <Rocket className="w-4 h-4" />Publish
-          </button>
+          {/* How the store behaves in the app is set in Experience Studio.
+              Studio V2 (a freeform page designer) is parked: it saved into
+              the same layout slot, its saves never persisted, and the app
+              has no renderer for its pages (decided 28 Nov). Visits are
+              reached from the frame's side bar. */}
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => navigate('/storefront/experience')}>
+            Experience studio<ChevronRight size={16} strokeWidth={1.75} />
+          </Button>
         </div>
-      </Card>
-
-      {showStudioV2 && (
-        <StorefrontStudioV2 draft={draft} saveDraft={saveDraft} business={bizProfile} onClose={() => setShowStudioV2(false)} />
-      )}
+      </div>
 
       {/* ── QR Code Panel ── */}
       {showQR && published && (
-        <div className="mx-4 mt-3 p-3">
+        <div className="px-4 pt-4">
           <QrCodePanel
-            label={`${bizProfile?.businessName || 'Storefront'} — Live Preview`}
+            label={`${bizProfile?.businessName || 'Storefront'} — live preview`}
             url={`${window.location.origin}/api/storefront/${bizProfile?.id}/render`}
           />
         </div>
@@ -232,32 +235,31 @@ export default function StorefrontEditor() {
 
       {/* ── Error Banner ── */}
       {error && (
-        <div className="mx-4 mt-3 px-4 py-3 rounded-xl flex items-center gap-2 text-sm"
-          style={{ background: 'var(--f-bad-bg)', color: 'var(--stop)' }}>
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span className="flex-1">{error}</span>
-          <button onClick={() => setError(null)} className="p-1 rounded-lg">
-            <X className="w-4 h-4" />
-          </button>
+        <div className="px-4 pt-4">
+          <div className="i-banner i-banner--stop" role="alert">
+            <AlertCircle size={18} strokeWidth={1.75} />
+            <div className="i-banner__body">{error}</div>
+            <Button size="xs" variant="ghost" iconOnly icon={X} aria-label="Dismiss" onClick={() => setError(null)} />
+          </div>
         </div>
       )}
 
-      {/* ── Main Layout ── */}
-      <div className="flex flex-1 overflow-hidden">
+      {/* ── Main Layout: three panes side by side; on a phone, one under another ── */}
+      <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-y-auto md:overflow-hidden">
 
         {/* Left: Widget Palette */}
-        <div className="w-64 flex-shrink-0 overflow-y-auto border-r" style={{ background: 'var(--surface-sunk)', borderColor: 'var(--line)' }}>
-          <div className="p-3 border-b" style={{ borderColor: 'var(--line)' }}>
+        <div className="w-full md:w-56 xl:w-64 flex-shrink-0 md:overflow-y-auto border-b md:border-b-0 md:border-r border-[color:var(--line)]">
+          <div className="p-4" style={{ borderBottom: '1px solid var(--line)' }}>
             <MagicLayout businessType={bizType} widgets={widgets} themes={themes} draft={draft} onApply={handleMagicLayout} disabled={loading} />
           </div>
-          <KpiCardPalette widgets={widgets} eligibility={eligibility} businessType={bizType} onAdd={(widgetType, defaultProps) => {
+          <WidgetPalette widgets={widgets} eligibility={eligibility} businessType={bizType} failed={failures.widgets || null} onRetry={loadAll} onAdd={(widgetType, defaultProps) => {
               const typeDefaults = getWidgetDefaults(widgetType, bizType);
               handleAddTile(widgetType, { ...defaultProps, ...typeDefaults });
             }} isLocked={isTileLocked} />
         </div>
 
         {/* Center: Canvas */}
-        <div className="flex-1 overflow-y-auto p-6" style={{ background: 'var(--f-bg)' }}>
+        <div className="md:flex-1 min-w-0 md:overflow-y-auto p-4 md:p-6">
           <KeyboardTileManager
             tiles={draft?.layoutJson?.tiles || []}
             selectedTileId={selectedTileId}
@@ -272,28 +274,33 @@ export default function StorefrontEditor() {
               theme={theme}
               selectedTileId={selectedTileId}
               onSelectTile={setSelectedTileId}
-              onUpdateTile={updateTile}
-              onRemoveTile={removeTile}
-              onReorderTiles={reorderTiles}
+              onUpdateTile={handleUpdateTile}
+              onRemoveTile={handleRemoveTile}
+              onReorderTiles={handleReorderTiles}
             />
           </KeyboardTileManager>
         </div>
 
         {/* Right: Config + Preview */}
-        <div className="w-80 flex-shrink-0 overflow-y-auto border-l" style={{ background: 'var(--surface-sunk)', borderColor: 'var(--line)' }}>
+        <div className="w-full md:w-72 xl:w-80 flex-shrink-0 md:overflow-y-auto border-t md:border-t-0 md:border-l border-[color:var(--line)]">
           {selectedTile && selectedWidget ? (
             <TileConfigPanel
               tile={selectedTile}
               widget={selectedWidget}
-              onUpdate={(props) => updateTile(selectedTileId, props)}
-              onRemove={() => { removeTile(selectedTileId); setSelectedTileId(null); }}
+              // The panel sends changed fields ({ title: '…' }); they belong
+              // in the tile's props (updateTile patches the tile itself, so
+              // they used to land beside props and be dropped on save).
+              onUpdate={(changed) => handleUpdateTile(selectedTileId, { props: changed })}
+              onRemove={() => { handleRemoveTile(selectedTileId); setSelectedTileId(null); }}
             />
           ) : (
-            <div className="p-4 space-y-4">
+            <div className="p-4 space-y-6">
               <StorefrontHealthScore draft={draft} businessType={bizType} />
-              <ThemePicker themes={themes} currentThemeId={draft?.themeId} eligibility={eligibility} onThemeChange={handleChangeTheme} businessType={bizType} />
-              <NitroUpsellBanner 
-                eligibility={eligibility} 
+              {failures.themes
+                ? <Failed inline title="The themes could not be loaded just now." onRetry={loadAll} testId="themes-failed" />
+                : <ThemePicker themes={themes} currentThemeId={draft?.themeId} eligibility={eligibility} onThemeChange={handleChangeTheme} businessType={bizType} />}
+              <NitroUpsellBanner
+                eligibility={eligibility}
                 onStakeClick={(tier, currentStake) => recordEvent('nitro_upsell_clicked', {
                   targetTier: tier.name,
                   currentStake,
@@ -305,7 +312,7 @@ export default function StorefrontEditor() {
 
           {/* Phone Preview inline in right panel */}
           {showPreview && (
-            <div className="p-4 border-t" style={{ borderColor: 'var(--line)' }}>
+            <div className="p-4" style={{ borderTop: '1px solid var(--line)' }}>
               <StorefrontPhonePreview draft={draft} theme={theme} widgets={widgets} business={bizProfile} businessType={bizType} />
             </div>
           )}

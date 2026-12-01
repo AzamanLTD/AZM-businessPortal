@@ -1,0 +1,200 @@
+/**
+ * The home page's first card: the business's money, then what to do next.
+ *
+ * It shows only figures the portal really has for this business:
+ *   - what it earned in USDC in the last 30 days (its ledger), against the 30
+ *     before. The ledger's dashboard sums USDC entries only: a cedi entry has
+ *     no USDC amount and is left out (services/businessOS/businessLedgerService.js
+ *     getDashboardStats, _sumSigned), so the figure is labelled USDC and the
+ *     cedis are pointed to, never added in or implied to be nothing;
+ *   - what is held for open orders (released as each order is completed);
+ *   - how many invoices are still unpaid.
+ * It does not show a wallet balance: the business is paid into its owner's
+ * Azaman wallet, which also holds the owner's own money, and that is not a
+ * business figure to put in front of staff.
+ *
+ * Who sees what:
+ *   - someone with the finance right: the figures;
+ *   - staff without it: no figures, a plain sentence, and their own actions.
+ * An admin looking in is shown the figures: GET /finance/dashboard answers an
+ * admin scoped to the business.
+ */
+import { Link } from 'react-router-dom';
+import { TrendingUp, TrendingDown } from 'lucide-react';
+
+import { fmtUSDC } from '@/lib/utils';
+import { toNumber } from '@/lib/commerceMoney';
+
+/** "+12%" against the 30 days before, or null when there is nothing to compare with. */
+export function earnedChange(earned, previous) {
+  const now = Number(earned) || 0;
+  const before = Number(previous) || 0;
+  if (before <= 0) return null;
+  const pct = ((now - before) / before) * 100;
+  const rounded = Math.abs(pct) >= 10 ? Math.round(pct) : Math.round(pct * 10) / 10;
+  if (rounded === 0) return { label: 'Level with the 30 days before', direction: 'flat' };
+  return {
+    label: `${rounded > 0 ? '+' : '−'}${Math.abs(rounded)}% on the 30 days before`,
+    direction: rounded > 0 ? 'up' : 'down',
+  };
+}
+
+/**
+ * The finance dashboard answers either bare or wrapped in `data`.
+ *
+ * `held` is null until the held-money answer has arrived (or if it never
+ * does): the card then draws no figure, where 0 would say "nothing is
+ * waiting on an order" about a business it has not heard from.
+ */
+export function readMoney(dashboard, escrow) {
+  const d = dashboard?.data ?? dashboard ?? {};
+  const e = escrow?.data ?? escrow ?? null;
+  return {
+    earned: Number(d.revenue ?? d.totalRevenue ?? 0) || 0,
+    earnedBefore: Number(d.revenuePrevious ?? 0) || 0,
+    // An answer without the held figure is not "nothing held": no figure.
+    held: e ? toNumber(e.totalHeld) : null,
+    heldOrders: e ? (toNumber(e.escrowCount) ?? 0) : 0,
+  };
+}
+
+const shell = {
+  position: 'relative',
+  overflow: 'hidden',
+  borderRadius: 'var(--r5)',
+  padding: '24px',
+  minHeight: 212,
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'space-between',
+  gap: 20,
+  // One flat ink card, the same in light and dark.
+  background: 'var(--ink)',
+};
+
+const dim = 'var(--ink-lo)';
+
+function Stat({ label, value, hint, testId }) {
+  return (
+    <div data-testid={testId} style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 13, fontWeight: 500, color: dim }}>{label}</div>
+      <div className="i-num" style={{ fontSize: 20, fontWeight: 600, marginTop: 4, color: 'var(--ink-hi)' }}>{value}</div>
+      {hint && <div style={{ fontSize: 13, color: dim, marginTop: 2 }}>{hint}</div>}
+    </div>
+  );
+}
+
+function Action({ to, label, primary }) {
+  return (
+    <Link to={to} className={primary ? 'i-ink__btn i-ink__btn--primary' : 'i-ink__btn'}>
+      {label}
+    </Link>
+  );
+}
+
+/**
+ * @param {object} props
+ * @param {'figures'|'staff'} props.view
+ * @param {boolean} props.loading
+ * @param {boolean} props.failed
+ * @param {{earned:number, earnedBefore:number, held:number|null, heldOrders:number}} props.money
+ * @param {number|null} props.unpaidInvoices  null when not known (not asked, or not answered)
+ * @param {Array<{to:string,label:string}>} props.actions  first is the main one
+ * @param {string} props.businessName
+ * @param {boolean} [props.nothingOpen]  staff whose rights are known and open nothing on this page
+ */
+export default function MoneyHero({ view, loading, failed, money, unpaidInvoices = null, actions = [], businessName, nothingOpen = false }) {
+  const change = view === 'figures' && !loading && !failed ? earnedChange(money.earned, money.earnedBefore) : null;
+  const ChangeIcon = change?.direction === 'down' ? TrendingDown : TrendingUp;
+
+  return (
+    <section data-testid="money-hero" aria-label="Money" className="i-ink" style={shell}>
+      <div>
+        {view === 'figures' && (
+          <>
+            <div style={{ fontSize: 14, fontWeight: 500, color: dim }}>Earned in USDC in the last 30 days</div>
+            {loading ? (
+              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 'var(--r2)', background: 'var(--ink-wash)' }} />
+            ) : failed ? (
+              <div data-testid="money-hero-failed" style={{ marginTop: 10, fontSize: 14, lineHeight: 1.45, maxWidth: 420 }}>
+                The money figures could not be loaded just now. Your money is not affected. Open Money to try again.
+              </div>
+            ) : (
+              <>
+                <div className="i-num" data-testid="money-hero-earned"
+                  style={{ fontSize: 'clamp(34px, 4.2vw, 48px)', fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1.05, marginTop: 8 }}>
+                  {fmtUSDC(money.earned)}
+                </div>
+                {change && (
+                  <div data-testid="money-hero-change"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 14,
+                      color: change.direction === 'down' ? 'var(--ink-down)' : change.direction === 'up' ? 'var(--ink-up)' : dim }}>
+                    {change.direction !== 'flat' && <ChangeIcon size={16} strokeWidth={1.75} aria-hidden />}
+                    {change.label}
+                  </div>
+                )}
+                <div data-testid="money-hero-cedis" style={{ fontSize: 13, color: dim, marginTop: 6 }}>
+                  Cedi takings are kept apart, in their own figures under Money.
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {view === 'staff' && !nothingOpen && (
+          <>
+            <div style={{ fontSize: 14, color: dim }}>{businessName || 'Your workplace'}</div>
+            <div data-testid="money-hero-staff" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
+              Here is your work for today.
+            </div>
+            <div style={{ fontSize: 14, color: dim, marginTop: 8, maxWidth: 440 }}>
+              The business's money figures are shown to people the owner has given the finance right.
+            </div>
+          </>
+        )}
+        {/* Someone on the team with no right to anything: say so, and who can change it,
+            rather than promise "your work for today" above an empty page. */}
+        {view === 'staff' && nothingOpen && (
+          <>
+            <div style={{ fontSize: 14, color: dim }}>{businessName || 'Your workplace'}</div>
+            <div data-testid="money-hero-nothing-open" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
+              Nothing has been opened to you here yet.
+            </div>
+            <div style={{ fontSize: 14, color: dim, marginTop: 8, maxWidth: 440 }}>
+              The owner chooses what each person on the team can see and do. Ask them to set yours in Settings, under Team Access.
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Each figure is drawn only once it is known: null is "not heard", not 0. */}
+      {view === 'figures' && !loading && !failed && (money.held != null || unpaidInvoices != null) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 16 }}>
+          {money.held != null && (
+            <Stat
+              testId="money-hero-held"
+              label="Held for open orders"
+              value={fmtUSDC(money.held)}
+              hint={money.held > 0
+                ? `${money.heldOrders} order${money.heldOrders === 1 ? '' : 's'}. Released as each is completed.`
+                : 'Nothing waiting on an order.'}
+            />
+          )}
+          {unpaidInvoices != null && (
+            <Stat
+              testId="money-hero-invoices"
+              label="Invoices unpaid"
+              value={String(unpaidInvoices)}
+              hint={unpaidInvoices > 0 ? 'Sent and awaiting payment.' : 'All paid, or none sent.'}
+            />
+          )}
+        </div>
+      )}
+
+      {actions.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {actions.map((a, i) => <Action key={a.to} to={a.to} label={a.label} primary={i === 0} />)}
+        </div>
+      )}
+    </section>
+  );
+}

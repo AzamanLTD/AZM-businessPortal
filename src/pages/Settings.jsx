@@ -1,25 +1,19 @@
 // src/pages/Settings.jsx
-// =============================================================================
-// Settings — Main hub with tabs for all governance sub-screens
+// Settings: the business's profile and brand, who may do what, notifications,
+// the activity log, and the danger zone. One tab each.
 //
-// Tabs: Business Profile | Roles & Permissions | Notifications | Activity Log | Danger Zone
-// The existing Business Profile form (from the old Settings.jsx) lives in the
-// first tab; new governance screens are the remaining tabs.
-// =============================================================================
-
-import { useState, useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { business as businessApi, locations as locApi } from '@/lib/api';
-import { marketplaceApi } from '@/lib/marketplaceApi';
+// The profile is saved with PATCH /api/business/profile (owner, or staff with
+// settings.manage; an admin looking in is refused). The server keeps only the
+// fields in services/businessService.js UPDATABLE_FIELDS: businessMeta is not
+// among them, so the page does not send it.
+import { useEffect, useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { Bell, Building2, Code2, Eye, History, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from 'lucide-react';
+import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
-import { usePermission } from '@/hooks/usePermission';
-import { Card, Button, Input, Textarea, Tag, Switch, Tabs } from '@/components/instrument';
-import { KYB_STATUS_META } from '@/lib/utils';
-import { Building2, Save, Eye, BadgeCheck, QrCode, Wallet, ImagePlus, Palette, Shield, Bell, History, AlertTriangle, CheckCircle2, Users, Code2 } from 'lucide-react';
-import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
+import { Card, CardHead, CardBody, PageHead, Button, Input, Textarea, Select, Tag, Tabs } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import PublicProfilePreview from '@/components/PublicProfilePreview';
-import QrCodePanel from '@/components/QrCodePanel';
 import RolesPermissions from '@/pages/settings/RolesPermissions';
 import NotificationPrefs from '@/pages/settings/NotificationPrefs';
 import ActivityLog from '@/pages/settings/ActivityLog';
@@ -27,256 +21,222 @@ import DangerZone from '@/pages/settings/DangerZone';
 import TeamAccess from '@/pages/settings/TeamAccess';
 import BusinessMeta from '@/pages/settings/BusinessMeta';
 import Developer from '@/pages/settings/Developer';
+import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
+import { safeImageUrl } from '@/lib/safeUrl';
 
+// The categories the server accepts (services/businessService.js VALID_CATEGORIES).
 const CATEGORIES = [
-  { value: 'LOGISTICS',          label: 'Transit & Transport' },
-  { value: 'FOOD_BEVERAGE',      label: 'Restaurants' },
-  { value: 'REAL_ESTATE',        label: 'Hotels & Stays' },
-  { value: 'RETAIL',             label: 'Retail' },
-  { value: 'HEALTH_WELLNESS',    label: 'Health & Wellness' },
-  { value: 'EDUCATION',          label: 'Education' },
-  { value: 'ENTERTAINMENT',      label: 'Entertainment' },
+  { value: 'LOGISTICS', label: 'Transit and transport' },
+  { value: 'FOOD_BEVERAGE', label: 'Restaurants' },
+  { value: 'HOSPITALITY', label: 'Hotels and stays' },
+  { value: 'REAL_ESTATE', label: 'Real estate' },
+  { value: 'RETAIL', label: 'Retail' },
+  { value: 'HEALTH_WELLNESS', label: 'Health and wellness' },
+  { value: 'EDUCATION', label: 'Education' },
+  { value: 'ENTERTAINMENT', label: 'Entertainment' },
   { value: 'FREELANCE_SERVICES', label: 'Services' },
-  { value: 'TECHNOLOGY',         label: 'Technology' },
-  { value: 'FINANCIAL_SERVICES', label: 'Financial Services' },
-  { value: 'OTHER',              label: 'Other' },
+  { value: 'TECHNOLOGY', label: 'Technology' },
+  { value: 'FINANCIAL_SERVICES', label: 'Financial services' },
+  { value: 'OTHER', label: 'Other' },
 ];
 
-export default function Settings() {
-  const { bizProfile, user, refreshProfile } = useAuth();
-  const { hasPermission } = usePermission();
-  const canManage = hasPermission('settings.manage');
-  const qc = useQueryClient();
+/**
+ * The category choices, with the business's stored category among them even
+ * when it is not one of these: otherwise the field would show the first
+ * choice instead (the placeholder cannot be chosen), a category the business
+ * does not have. Saving unchanged keeps what is stored.
+ */
+function categoryOptions(current) {
+  const list = [{ value: '', label: 'Select a category' }, ...CATEGORIES];
+  if (current && !CATEGORIES.some((c) => c.value === current)) {
+    const words = current.charAt(0) + current.slice(1).toLowerCase().replace(/_/g, ' ');
+    list.splice(1, 0, { value: current, label: `${words} (as stored)` });
+  }
+  return list;
+}
+const KYB_TONE = { VERIFIED: 'go', PENDING: 'hold', REJECTED: 'stop', UNVERIFIED: 'neutral' };
+// The verification states in words, in sentence case.
+const KYB_LABEL = { VERIFIED: 'Verified', PENDING: 'Under review', REJECTED: 'Rejected', UNVERIFIED: 'Not started' };
+const sentence = (s) => { const t = String(s).replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+// A quiet well for an icon beside a card's words.
+const WELL = { width: 36, height: 36, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' };
 
-  // ── Business Profile form state (from old Settings) ──────────────────────
-  const [form, setForm] = useState({
-    businessName: '', description: '', website: '', phoneNumber: '',
-    contactEmail: '', address: '', country: '', category: '',
-    logoUrl: '', coverPhotoUrl: '', adAccentColor: '',
-    businessMeta: {},
-  });
-  const [showPreview, setShowPreview] = useState(false);
+const formOf = (b) => ({
+  businessName: b?.businessName || '', description: b?.description || '', website: b?.website || '', phoneNumber: b?.phoneNumber || '',
+  contactEmail: b?.contactEmail || '', address: b?.address || '', country: b?.country || '', category: b?.category || '',
+  logoUrl: b?.logoUrl || '', coverPhotoUrl: b?.coverPhotoUrl || '', adAccentColor: b?.adAccentColor || '',
+});
 
+export function ProfileTab() {
+  const { bizProfile, refreshProfile, isAdminView } = useAuth() || {};
+  const { may } = useMay();
+  const canManage = may('settings.manage') && !isAdminView;
+  const [form, setFormState] = useState(() => formOf(bizProfile));
+  // Whether the person has changed the form since it was last filled from the
+  // profile. The profile is re-read after every focus and every save; an
+  // untouched form follows it, a touched one keeps what the person typed.
+  // Only another business (another id) always refills the form.
+  const [touched, setTouched] = useState(false);
+  const seededFor = useRef(bizProfile?.id ?? null);
+  const [preview, setPreview] = useState(false);
   useEffect(() => {
-    if (bizProfile) {
-      setForm({
-        businessName: bizProfile.businessName || '',
-        description:  bizProfile.description  || '',
-        website:       bizProfile.website      || '',
-        phoneNumber:   bizProfile.phoneNumber  || '',
-        contactEmail:  bizProfile.contactEmail || '',
-        address:       bizProfile.address      || '',
-        country:       bizProfile.country      || '',
-        category:      bizProfile.category     || '',
-        logoUrl:       bizProfile.logoUrl      || '',
-        coverPhotoUrl: bizProfile.coverPhotoUrl || '',
-        adAccentColor: bizProfile.adAccentColor || '',
-        businessMeta: bizProfile.businessMeta || {},
-      });
+    const id = bizProfile?.id ?? null;
+    if (id !== seededFor.current) {
+      seededFor.current = id;
+      setTouched(false);
+      setFormState(formOf(bizProfile));
+      return;
     }
-  }, [bizProfile]);
+    if (!touched) setFormState(formOf(bizProfile));
+  }, [bizProfile, touched]);
+  const setForm = (update) => { setTouched(true); setFormState(update); };
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // The form as it is now, for a save that finishes after more was typed.
+  const formNow = useRef(form);
+  formNow.current = form;
 
-  const saveMutation = useMutation({
-    mutationFn: (data) => businessApi.update(data),
-    onSuccess: () => {
+  const save = useMutation({
+    // `sent` is the form as it was when Save was pressed.
+    mutationFn: (sent) => businessApi.update({ ...sent, adAccentColor: sent.adAccentColor || null }),
+    onSuccess: async (_answer, sent) => {
       toast.go('Settings saved');
-      refreshProfile();
+      // Once the saved profile is back, each field still as it was saved
+      // follows the profile (the server may have tidied it); a field typed
+      // into while the save was in flight keeps what was typed, and the form
+      // stays touched so the next profile read does not wipe it. If the
+      // re-read fails, the form keeps what it has.
+      let fresh;
+      try { fresh = (await refreshProfile?.())?.business; } catch { return; }
+      const editedSince = Object.keys(sent).some((k) => formNow.current[k] !== sent[k]);
+      if (!editedSince) { setTouched(false); return; }
+      if (fresh && fresh.id === bizProfile?.id) {
+        const saved = formOf(fresh);
+        setFormState((current) => Object.fromEntries(
+          Object.entries(current).map(([k, v]) => [k, v === sent[k] ? saved[k] : v]),
+        ));
+      }
     },
-    onError: (e) => toast.stop('Save failed: ' + e.message),
+    onError: (e) => toast.stop(plainError(e, 'The settings could not be saved.')),
   });
 
-  const handleSave = () => {
-    saveMutation.mutate({
-      businessName: form.businessName,
-      description:  form.description,
-      website:      form.website,
-      phoneNumber:  form.phoneNumber,
-      contactEmail: form.contactEmail,
-      address:      form.address,
-      country:      form.country,
-      category:     form.category,
-      logoUrl:      form.logoUrl,
-      coverPhotoUrl: form.coverPhotoUrl,
-      adAccentColor: form.adAccentColor || null,
-      businessMeta: form.businessMeta,
-    });
-  };
-
+  const kyb = bizProfile?.kybStatus || 'UNVERIFIED';
   const copyBizId = async () => {
     if (!bizProfile?.bizId) return;
-    try {
-      await navigator.clipboard.writeText(bizProfile.bizId);
-      toast.go('BIZ ID copied');
-    } catch { /* ignore */ }
+    try { await navigator.clipboard.writeText(bizProfile.bizId); toast.go('Business ID copied'); } catch { /* the browser refused the clipboard */ }
   };
 
-  // ── Business Profile tab content ────────────────────────────────────────
-  const profileContent = (
-    <div className="space-y-6">
-      {/* Logo + Cover Photo */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Logo */}
-        <Card className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[var(--accent)]" />
-            <h3 className="text-sm font-semibold text-[var(--text)]">Business Logo</h3>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="w-20 h-20 rounded-2xl overflow-hidden border border-[var(--line)] flex-shrink-0">
-              {form.logoUrl
-                ? <img src={form.logoUrl} alt="logo" className="w-full h-full object-cover" />
-                : <div className="w-full h-full flex items-center justify-center bg-[var(--surface-sunk)]">
-                    <span className="text-2xl font-black text-[var(--accent)]">{(form.businessName || 'B').charAt(0)}</span>
-                  </div>
-              }
-            </div>
-            <Input
-              placeholder="Logo URL"
-              value={form.logoUrl}
-              onChange={e => setForm({ ...form, logoUrl: e.target.value })}
-              disabled={!canManage}
-            />
-          </div>
-        </Card>
-
-        {/* Cover Photo */}
-        <Card className="space-y-3">
-          <h3 className="text-sm font-semibold text-[var(--text)]">Cover Photo</h3>
-          {form.coverPhotoUrl
-            ? <img src={form.coverPhotoUrl} alt="cover" className="w-full h-24 rounded-xl object-cover" />
-            : <div className="w-full h-24 rounded-xl border-2 border-dashed border-[var(--line)] flex items-center justify-center">
-                <ImagePlus className="w-6 h-6 text-[var(--text-3)]" />
+  return (
+    <div className="i-stack">
+      <div className="i-grid-2" style={{ alignItems: 'stretch' }}>
+        <Card>
+          <CardHead><h2 className="i-h3">Logo</h2></CardHead>
+          <CardBody>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              <span style={{ width: 56, height: 56, borderRadius: 'var(--r4)', overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', font: '600 20px/1 var(--font)' }}>
+                {safeImageUrl(form.logoUrl) ? <img src={safeImageUrl(form.logoUrl)} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.businessName || 'B').charAt(0)}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Input placeholder="Logo address" value={form.logoUrl} onChange={set('logoUrl')} disabled={!canManage} />
               </div>
-          }
-          <Input
-            placeholder="Cover photo URL"
-            value={form.coverPhotoUrl}
-            onChange={e => setForm({ ...form, coverPhotoUrl: e.target.value })}
-            disabled={!canManage}
-          />
+            </div>
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHead><h2 className="i-h3">Cover photo</h2></CardHead>
+          <CardBody>
+            <div style={{ display: 'grid', gap: 10 }}>
+              {safeImageUrl(form.coverPhotoUrl) && <img src={safeImageUrl(form.coverPhotoUrl)} alt="Cover" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 'var(--r2)' }} />}
+              <Input placeholder="Cover photo address" value={form.coverPhotoUrl} onChange={set('coverPhotoUrl')} disabled={!canManage} />
+            </div>
+          </CardBody>
         </Card>
       </div>
 
-      {/* Basic info */}
-      <Card className="space-y-4">
-        <h3 className="text-sm font-semibold text-[var(--text)]">Business Information</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Input label="Business Name" value={form.businessName} onChange={e => setForm({ ...form, businessName: e.target.value })} disabled={!canManage} />
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider">Category</label>
-            <select
-              className="w-full px-4 py-3 rounded-xl bg-[var(--f-ink-900)] border border-[var(--line)] text-[var(--text)] text-sm outline-none focus:border-[var(--accent)]"
-              value={form.category}
-              onChange={e => setForm({ ...form, category: e.target.value })}
-              disabled={!canManage}
-            >
-              <option value="">Select category</option>
-              {CATEGORIES.map(c => <option key={c.value} value={c.value} style={{ background: 'var(--surface)' }}>{c.label}</option>)}
-            </select>
+      <Card>
+        <CardHead><h2 className="i-h3">Business information</h2></CardHead>
+        <CardBody>
+          <div className="i-grid-3">
+            <Input label="Business name" value={form.businessName} onChange={set('businessName')} disabled={!canManage} maxLength={100} />
+            <Select label="Category" value={form.category} onChange={set('category')} disabled={!canManage} options={categoryOptions(form.category)} />
+            <Input label="Website" value={form.website} onChange={set('website')} disabled={!canManage} />
+            <Input label="Phone" value={form.phoneNumber} onChange={set('phoneNumber')} disabled={!canManage} maxLength={20} />
+            <Input label="Email" value={form.contactEmail} onChange={set('contactEmail')} disabled={!canManage} />
+            <Input label="Address" value={form.address} onChange={set('address')} disabled={!canManage} maxLength={255} />
+            <Input label="Country" hint="Two letters, such as GH" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase().slice(0, 2) }))} disabled={!canManage} maxLength={2} />
           </div>
-          <Input label="Website" value={form.website} onChange={e => setForm({ ...form, website: e.target.value })} disabled={!canManage} />
-          <Input label="Phone" value={form.phoneNumber} onChange={e => setForm({ ...form, phoneNumber: e.target.value })} disabled={!canManage} />
-          <Input label="Email" value={form.contactEmail} onChange={e => setForm({ ...form, contactEmail: e.target.value })} disabled={!canManage} />
-          <Input label="Address" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} disabled={!canManage} />
-        </div>
-        <Textarea label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} disabled={!canManage} rows={3} />
-      </Card>
-
-      {/* Accent color */}
-      <Card className="flex items-center gap-4">
-        <Palette className="w-5 h-5 text-[var(--accent)]" />
-        <div className="flex-1">
-          <h3 className="text-sm font-semibold text-[var(--text)]">Marketplace Accent Color</h3>
-          <p className="text-xs text-[var(--text-3)]">Customize the color of your marketplace card.</p>
-        </div>
-        <input
-          type="color"
-          value={form.adAccentColor || '#6C5FC7'}
-          onChange={e => setForm({ ...form, adAccentColor: e.target.value })}
-          disabled={!canManage}
-          className="w-12 h-10 rounded-lg border border-[var(--line)] cursor-pointer bg-transparent"
-        />
-      </Card>
-
-      {/* KYB status + BIZ ID */}
-      <Card className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <TagCheck className="w-5 h-5" style={{ color: KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED']?.color }} />
-          <div>
-            <span className="text-xs text-[var(--text-3)]">KYB Status</span>
-            <p className="text-sm font-semibold text-[var(--text)]">{KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED']?.label || bizProfile?.kybStatus}</p>
+          <div style={{ marginTop: 16 }}>
+            <Textarea label="Description" value={form.description} onChange={set('description')} disabled={!canManage} rows={3} maxLength={500} hint={`${form.description.length} of 500`} />
           </div>
-        </div>
-        <div className="flex items-center gap-2 ml-auto">
-          <Tag className="font-mono">{bizProfile?.bizId}</Tag>
-          <Button size="sm" variant="ghost" onClick={copyBizId}>Copy BIZ ID</Button>
-        </div>
+        </CardBody>
       </Card>
 
-      {/* Category-specific fields */}
-      <BusinessMeta
-        meta={form.businessMeta}
-        setMeta={(m) => setForm({ ...form, businessMeta: m })}
-        category={form.category}
-        canManage={canManage}
-      />
+      <Card>
+        <CardBody>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <span style={WELL}><Palette size={18} strokeWidth={1.75} /></span>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div className="i-h3">Marketplace colour</div>
+              <div className="i-small">Tints your card in the marketplace</div>
+            </div>
+            <input type="color" value={form.adAccentColor || '#6C5FC7'} onChange={set('adAccentColor')} disabled={!canManage} aria-label="Marketplace colour" style={{ width: 44, height: 36, border: 0, background: 'transparent', cursor: canManage ? 'pointer' : 'default' }} />
+            {form.adAccentColor && canManage && <Button size="sm" variant="ghost" onClick={() => setForm((f) => ({ ...f, adAccentColor: '' }))}>Use the default</Button>}
+          </div>
+        </CardBody>
+      </Card>
 
-      {/* Save + Preview buttons */}
-      <div className="flex items-center gap-3 justify-end">
-        <Button variant="ghost" onClick={() => setShowPreview(!showPreview)}>
-          <Eye className="w-4 h-4 mr-1.5" /> {showPreview ? 'Hide Preview' : 'Preview'}
-        </Button>
-        <Button onClick={handleSave} disabled={!canManage || saveMutation.isPending}>
-          <Save className="w-4 h-4 mr-1.5" /> Save Changes
-        </Button>
-      </div>
+      <Card>
+        <CardBody>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <span style={WELL}><BadgeCheck size={18} strokeWidth={1.75} /></span>
+            <div style={{ flex: 1, minWidth: 180, display: 'grid', gap: 4, justifyItems: 'start' }}>
+              <div className="i-h3">Verification</div>
+              <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>
+            </div>
+            {bizProfile?.bizId && <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 14 }}>{bizProfile.bizId}</span>}
+            {bizProfile?.bizId && <Button size="sm" onClick={copyBizId}>Copy business ID</Button>}
+          </div>
+        </CardBody>
+      </Card>
 
-      {!canManage && (
-        <p className="text-xs text-[var(--text-3)] italic text-center">
-          Only the owner or admins with "settings.manage" permission can edit these settings.
-        </p>
-      )}
-
-      {showPreview && bizProfile && (
-        <Card className="p-4">
-          <h3 className="text-sm font-semibold text-[var(--text)] mb-3">Public Profile Preview</h3>
-          <PublicProfilePreview bizProfile={{ ...bizProfile, ...form }} />
-        </Card>
-      )}
+      <BusinessMeta meta={bizProfile?.businessMeta} category={form.category || bizProfile?.category} />
 
       {bizProfile?.isPausedByOwner && (
-        <Card className="p-4 border-[var(--stop)]">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-[var(--stop)]" />
-            <p className="text-sm font-semibold text-[var(--stop)]">
-              Your business is currently paused. Go to the Danger Zone tab to resume.
-            </p>
-          </div>
-        </Card>
+        <div className="i-banner i-banner--hold" role="status" data-testid="paused-note">
+          <TriangleAlert size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">Your business is paused. Resume it in the Danger zone tab.</div>
+        </div>
       )}
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+        {!canManage && <span className="i-small" style={{ marginRight: 'auto' }}>{isAdminView ? 'Only the business can change its profile.' : 'Changing the profile needs the settings.manage right.'}</span>}
+        <Button icon={Eye} onClick={() => setPreview(true)} disabled={!bizProfile?.bizId}>Preview</Button>
+        <Button variant="primary" icon={Save} onClick={() => save.mutate({ ...form })} disabled={!canManage || save.isPending} busy={save.isPending}>Save changes</Button>
+      </div>
+
+      <PublicProfilePreview open={preview} onClose={() => setPreview(false)} bizId={bizProfile?.bizId} />
     </div>
   );
+}
 
-  // ── Build tabs array ────────────────────────────────────────────────────
+export default function Settings() {
+  const { bizProfile } = useAuth() || {};
   const tabs = [
-    { label: 'Profile', icon: Building2, content: profileContent },
-    { label: 'Roles & Permissions', icon: Shield, content: <RolesPermissions /> },
-    { label: "Team Access", icon: Users, content: <TeamAccess /> },
+    { label: 'Profile', icon: Building2, content: <ProfileTab /> },
+    { label: 'Roles and rights', icon: Shield, content: <RolesPermissions /> },
+    { label: 'Team access', icon: Users, content: <TeamAccess /> },
     { label: 'Notifications', icon: Bell, content: <NotificationPrefs /> },
-    { label: 'Activity Log', icon: History, content: <ActivityLog /> },
-    { label: 'Danger Zone', icon: AlertTriangle, content: <DangerZone /> },
-    { label: 'Developer', icon: Code2, content: <Developer /> },
+    { label: 'Activity log', icon: History, content: <ActivityLog /> },
+    { label: 'Danger zone', icon: TriangleAlert, content: <DangerZone /> },
+    { label: 'Developer', icon: Code2, content: <Developer embedded /> },
   ];
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-bold text-[var(--text)]">Settings</h1>
-        {bizProfile?.isPausedByOwner && (
-          <Tag tone="neutral" className="text-xs">Paused</Tag>
-        )}
-      </div>
-      <Tabs tabs={tabs} />
+    <div style={PAGE_STYLE}>
+      <PageHead
+        title="Settings"
+        lede="Your profile and brand, who can do what, and how you hear about things."
+        actions={bizProfile?.isPausedByOwner ? <Tag tone="hold">Paused</Tag> : null}
+      />
+      <Tabs tabs={tabs} label="Settings sections" />
     </div>
   );
 }

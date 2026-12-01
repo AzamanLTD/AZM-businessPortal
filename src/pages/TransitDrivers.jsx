@@ -1,214 +1,293 @@
-import { useState, useEffect } from 'react';
+/**
+ * Drivers: who drives which trip today and in the days ahead, and the
+ * emergency reassignment of a trip whose vehicle has broken down.
+ *
+ * What the server does (read, not guessed):
+ *   - GET /api/business-os/transit/drivers (transit.drivers.manage) sends { success, roster: [...] },
+ *     each assignment with its `employee` (and `employee.user.username`), `trip` and `vehicle`; with
+ *     startDate and endDate it sends only the assignments dated between them. There is no month view
+ *     and no phone number: the page shows what it is sent
+ *   - an assignment's status is ASSIGNED, CHECKED_IN, ON_DUTY, COMPLETED or CANCELLED
+ *   - POST .../irops/reassign (transit.trips.manage) CANCELS the source trip and moves its confirmed
+ *     passengers and its unloaded parcels onto a new trip on the chosen (active) vehicle
+ *   - no route in the portal makes an assignment: drivers are put on trips from elsewhere
+ */
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, Bus, CalendarDays, CheckCircle2, Clock, Truck, Users, XCircle } from 'lucide-react';
 import { transitOpsApi } from '@/lib/marketplaceApi';
-import { Card, Button, Tag, Skel, Empty, Dialog, Select, Input } from '@/components/instrument';
-import { Users, Bus, AlertCircle, Clock, CheckCircle2, XCircle, Calendar, Truck } from 'lucide-react';
+import { Button, Card, CardBody, Dialog, Empty, PageHead, Select, Skel, StatCard, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
+import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleName, when } from '@/lib/transitView';
 
-const DRIVER_STATUS = {
-  ASSIGNED: { label: 'Assigned', color: 'var(--text-3)' },
-  CHECKED_IN: { label: 'Checked In', color: 'var(--info)' },
-  ON_DUTY: { label: 'On Duty', color: 'var(--accent)' },
-  COMPLETED: { label: 'Completed', color: 'var(--go)' },
-  NO_SHOW: { label: 'No Show', color: 'var(--stop)' },
+const STATUS = {
+  ASSIGNED: { label: 'Assigned', tone: 'neutral' },
+  CHECKED_IN: { label: 'Checked in', tone: 'cool' },
+  ON_DUTY: { label: 'On duty', tone: 'go' },
+  COMPLETED: { label: 'Completed', tone: 'neutral' },
+  CANCELLED: { label: 'Cancelled', tone: 'stop' },
 };
+const NEXT = { ASSIGNED: 'CHECKED_IN', CHECKED_IN: 'ON_DUTY', ON_DUTY: 'COMPLETED' };
+const statusOf = (s) => STATUS[s] || { label: humanize(s) || 'Unknown', tone: 'neutral' };
 
-const NEXT_DRIVER_STATUS = {
-  ASSIGNED: 'CHECKED_IN',
-  CHECKED_IN: 'ON_DUTY',
-  ON_DUTY: 'COMPLETED',
-  COMPLETED: null,
-};
+const DAYS_AHEAD = 7;
+const dayOf = (a) => String(a.assignmentDate || '').slice(0, 10);
+const dayLabel = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+const driverName = (a) => a.employee?.user?.username || 'Driver';
+// A line of quiet facts with a small icon in front; the words wrap beside the icon.
+const FACT = { display: 'flex', alignItems: 'flex-start', gap: 6 };
+const ICON = { flex: 'none', color: 'var(--text-3)', marginTop: 1 };
 
 export default function TransitDrivers() {
-    const [assignments, setAssignments] = useState(null);
-  const [calendar, setCalendar] = useState(null);
-  const [viewMonth] = useState(new Date().toISOString().slice(0, 7));
-  const [iropsOpen, setIropsOpen] = useState(false);
-  const [iropsForm, setIropsForm] = useState({ sourceTripId: '', targetVehicleId: '' });
-  const [vehicles, setVehicles] = useState([]);
+  const qc = useQueryClient();
+  const { ready, can } = useRights();
+  const mayView = can('transit.drivers.manage');
+  const mayReassign = can('transit.trips.manage');
+  const mayFleet = can('transit.fleet.view');
 
-  const load = async () => {
-    try {
-      const [assignRes, calRes] = await Promise.all([
-        transitOpsApi.drivers(),
-        transitOpsApi.driverCalendar(viewMonth),
-      ]);
-      setAssignments(assignRes.data?.drivers || assignRes.data || []);
-      setCalendar(calRes.data?.days || calRes.data || []);
-    } catch { toast.stop('Failed to load driver data'); setAssignments([]); }
-  };
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [form, setForm] = useState({ sourceTripId: '', targetVehicleId: '' });
+  const [problem, setProblem] = useState('');
+  const [advancing, setAdvancing] = useState(null);
 
-  const loadVehicles = async () => {
-    try {
-      const res = await transitOpsApi.fleet();
-      setVehicles(res.data?.fleet || []);
-    } catch { /* optional */ }
-  };
+  const from = localDay(0);
+  const to = localDay(DAYS_AHEAD);
+  const rosterQ = useQuery({
+    queryKey: ['transit-roster', from, to],
+    queryFn: async () => {
+      const answer = await transitOpsApi.drivers({ startDate: from, endDate: to });
+      if (!answer || !Array.isArray(answer.roster)) throw new Error('The server answered the roster in a shape this page does not know.');
+      return answer.roster;
+    },
+    enabled: ready && mayView,
+  });
+  const roster = rosterQ.data || [];
+  const refresh = () => qc.invalidateQueries({ queryKey: ['transit-roster'] });
 
-  useEffect(() => { load(); loadVehicles(); }, []);
-
-  const handleStatusUpdate = async (id, status) => {
-    try {
-      await transitOpsApi.updateDriverStatus(id, status);
-      toast.go('Driver status updated');
-      load();
-    } catch { toast.stop('Failed to update status'); }
-  };
-
-  const handleIropsReassign = async () => {
-    try {
-      const res = await transitOpsApi.iropsReassign(iropsForm);
-      const data = res.data || res;
-      toast.go('Reassigned ' + (data.passengerCount || 0) + ' passengers and ' + (data.cargoCount || 0) + ' cargo items');
-      setIropsOpen(false);
-      setIropsForm({ sourceTripId: '', targetVehicleId: '' });
-      load();
-    } catch { toast.stop('Failed to reassign'); }
-  };
-
-  // Group assignments by driver
-  const byDriver = {};
-  const todayStr = new Date().toISOString().slice(0, 10);
-  (assignments || []).forEach(a => {
-    const dateStr = a.assignmentDate ? new Date(a.assignmentDate).toISOString().slice(0, 10) : todayStr;
-    if (dateStr === todayStr) {
-      const key = a.employeeId || a.id;
-      if (!byDriver[key]) {
-        byDriver[key] = {
-          name: a.employee?.user?.username || a.employee?.fullName || 'Unknown',
-          phone: a.employee?.phone || a.employee?.user?.phone || null,
-          assignments: [],
-        };
-      }
-      byDriver[key].assignments.push(a);
-    }
+  const fleetQ = useQuery({
+    queryKey: ['transit-fleet-for-reassign'],
+    queryFn: async () => {
+      const answer = await transitOpsApi.fleet();
+      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The server answered the fleet in a shape this page does not know.');
+      return answer.fleet;
+    },
+    enabled: ready && mayFleet && reassignOpen,
   });
 
-  const driverKeys = Object.keys(byDriver);
-  // Collect all trips for IROPS dropdown
-  const allTrips = (assignments || []).filter(a => a.trip).map(a => ({ id: a.trip.id, label: a.trip.routeName + ' → ' + (a.trip.destination || '') }));
+  const today = roster.filter((a) => dayOf(a) === from);
+  const coming = roster.filter((a) => dayOf(a) > from);
+  const byDriver = new Map();
+  for (const a of today) {
+    if (!byDriver.has(a.employeeId)) byDriver.set(a.employeeId, { name: driverName(a), title: a.employee?.title, items: [] });
+    byDriver.get(a.employeeId).items.push(a);
+  }
+  const days = [...new Set(coming.map(dayOf))].sort();
+  const openTrips = [...new Map(roster.filter((a) => a.trip && isOpenTrip(a.trip.status)).map((a) => [a.trip.id, a.trip])).values()]
+    .sort((a, b) => new Date(a.departureAt) - new Date(b.departureAt));
+  const sourceTrip = openTrips.find((t) => t.id === form.sourceTripId);
+  const vehicles = (fleetQ.data || []).filter((v) => v.isActive && v.id !== sourceTrip?.vehicleId);
 
-  if (!assignments) return <Skel className="h-96" />;
+  const advance = async (a) => {
+    setAdvancing(a.id);
+    try {
+      await transitOpsApi.updateDriverStatus(a.id, NEXT[a.status]);
+      toast.go(`${driverName(a)} is now ${statusOf(NEXT[a.status]).label.toLowerCase()}`);
+      refresh();
+    } catch (e) {
+      toast.stop(serverSaid(e, 'The status could not be changed.'));
+    }
+    setAdvancing(null);
+  };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--text)]">Driver Dispatch</h1>
-          <p className="text-sm text-[var(--text-3)] mt-0.5">Manage driver assignments and emergency reassignment</p>
-        </div>
-        <Button variant="destructive" onClick={() => setIropsOpen(true)}>
-          <AlertCircle className="w-4 h-4" /> Emergency Reassign
-        </Button>
-      </div>
+  const reassign = useMutation({
+    mutationFn: (body) => transitOpsApi.iropsReassign(body),
+    onSuccess: (answer) => {
+      toast.go(answer?.message || 'Trip reassigned');
+      setReassignOpen(false);
+      setForm({ sourceTripId: '', targetVehicleId: '' });
+      refresh();
+    },
+    onError: (e) => setProblem(serverSaid(e, 'The trip could not be reassigned.')),
+  });
 
-      {/* Dispatch Board */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
-          <Clock className="w-4 h-4" /> Today's Dispatch Board
-        </h3>
-        {driverKeys.length === 0 && (
-          <Empty icon={Users} title="No driver assignments today" description="Assign drivers to trips to see them here" />
-        )}
-        {driverKeys.map(key => {
-          const driver = byDriver[key];
-          return (
-            <Card key={key} className="p-4">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[var(--info)]/10 border border-[var(--info)]/30 flex items-center justify-center">
-                    <Bus className="w-5 h-5 text-[var(--info)]" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--text)]">{driver.name}</p>
-                    {driver.phone && <p className="text-xs text-[var(--text-3)]">{driver.phone}</p>}
+  // ── what is shown ───────────────────────────────────────────────────────
+  const loading = !ready || rosterQ.isLoading;
+  const failed = rosterQ.isError;
+  const onDuty = today.filter((a) => a.status === 'CHECKED_IN' || a.status === 'ON_DUTY').length;
+  const done = today.filter((a) => a.status === 'COMPLETED').length;
+
+  const board = () => {
+    if (!ready) return <Skel style={{ height: 220 }} />;
+    if (!mayView) return <NoRight what="the drivers" right="transit.drivers.manage" />;
+    if (rosterQ.isError) return <Card><LoadFailed query={rosterQ} subject="the roster" /></Card>;
+    if (rosterQ.isLoading) return <Skel style={{ height: 220 }} />;
+    if (byDriver.size === 0) {
+      return <Card><Empty icon={Users} title="Nobody is rostered today" body="No driver is assigned to a trip for today." /></Card>;
+    }
+    return (
+      <div style={{ display: 'grid', gap: 16 }}>
+        {[...byDriver.entries()].map(([id, driver]) => (
+          <Card key={id}>
+            <CardBody style={{ display: 'grid', gap: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                  <span aria-hidden style={{ width: 40, height: 40, borderRadius: 'var(--r4)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', flex: 'none' }}>
+                    <Bus size={18} strokeWidth={1.75} />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{driver.name}</div>
+                    {driver.title && <div className="i-small">{driver.title}</div>}
                   </div>
                 </div>
-                <span className="text-xs text-[var(--text-3)]">{driver.assignments.length} trip(s)</span>
+                <span className="i-small" style={{ flex: 'none' }}>{driver.items.length} assignment{driver.items.length === 1 ? '' : 's'}</span>
               </div>
-              {/* Timeline */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-2">
-                {driver.assignments.map(a => {
-                  const st = a.status || 'ASSIGNED';
-                  const stInfo = DRIVER_STATUS[st] || DRIVER_STATUS.ASSIGNED;
+              <div style={{ display: 'flex', gap: 12, overflowX: 'auto' }}>
+                {driver.items.map((a) => {
+                  const st = statusOf(a.status);
                   return (
-                    <div key={a.id} className="min-w-[200px] border border-[var(--line)] rounded-lg p-3 space-y-2" style={{ borderColor: stInfo.color + '40' }}>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[var(--text)]">{a.trip?.routeName || 'Trip'}</span>
-                        <Tag color={stInfo.color}>{stInfo.label}</Tag>
+                    <div key={a.id} className="i-well" style={{ flex: '0 0 auto', width: 260, maxWidth: '100%', padding: 14, display: 'grid', gap: 8, alignContent: 'start' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                        <span className="i-strong" style={{ fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{a.trip?.routeName || 'No trip yet'}</span>
+                        <Tag tone={st.tone}>{st.label}</Tag>
                       </div>
-                      <div className="text-xs text-[var(--text-3)]">
-                        {a.trip?.origin} → {a.trip?.destination}
-                      </div>
-                      <div className="flex items-center gap-1 text-xs text-[var(--text-3)]">
-                        <Clock className="w-3 h-3" />
-                        {a.trip?.departureAt ? new Date(a.trip.departureAt).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : 'TBD'}
+                      {a.trip && <div className="i-small">{a.trip.origin} to {a.trip.destination}</div>}
+                      <div className="i-small" style={{ ...FACT, color: 'var(--text-2)' }}>
+                        <Clock size={16} strokeWidth={1.75} aria-hidden style={ICON} />
+                        <span>
+                          <span className="i-num">{a.trip ? clock(a.trip.departureAt) : 'No departure'}</span>
+                          <span style={{ color: 'var(--text-3)' }}> · {humanize(a.role)}{a.shiftLabel ? `, ${a.shiftLabel}` : ''}</span>
+                        </span>
                       </div>
                       {a.vehicle && (
-                        <div className="flex items-center gap-1 text-xs text-[var(--text-3)]">
-                          <Truck className="w-3 h-3" /> {a.vehicle.make} {a.vehicle.model} ({a.vehicle.licensePlate || 'No plate'})
+                        <div className="i-small" style={{ ...FACT, color: 'var(--text-2)' }}>
+                          <Truck size={16} strokeWidth={1.75} aria-hidden style={ICON} />
+                          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {vehicleName(a.vehicle)} {a.vehicle.licensePlate ? <Code>{a.vehicle.licensePlate}</Code> : '(no plate)'}
+                          </span>
                         </div>
                       )}
-                      {st === 'NO_SHOW' ? (
-                        <div className="flex items-center gap-1 text-xs text-[var(--stop)]">
-                          <XCircle className="w-3 h-3" /> No-show flagged
-                        </div>
-                      ) : NEXT_DRIVER_STATUS[st] ? (
-                        <Button size="sm" variant="outline" className="w-full text-xs" onClick={() => handleStatusUpdate(a.id, NEXT_DRIVER_STATUS[st])}>
-                          Advance to {NEXT_DRIVER_STATUS[st].replace('_', ' ')}
+                      {NEXT[a.status] ? (
+                        <Button size="sm" busy={advancing === a.id} onClick={() => advance(a)} style={{ marginTop: 4 }}>
+                          Move to {statusOf(NEXT[a.status]).label.toLowerCase()}
                         </Button>
-                      ) : (
-                        <div className="flex items-center gap-1 text-xs text-[var(--go)]">
-                          <CheckCircle2 className="w-3 h-3" /> Completed
-                        </div>
-                      )}
+                      ) : a.status === 'COMPLETED' ? (
+                        <span className="i-small" style={{ ...FACT, color: 'var(--go)' }}><CheckCircle2 size={16} strokeWidth={1.75} aria-hidden /> Completed</span>
+                      ) : a.status === 'CANCELLED' ? (
+                        <span className="i-small" style={{ ...FACT, color: 'var(--stop)' }}><XCircle size={16} strokeWidth={1.75} aria-hidden /> Cancelled</span>
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
-            </Card>
-          );
-        })}
+            </CardBody>
+          </Card>
+        ))}
       </div>
+    );
+  };
 
-      {/* Monthly Calendar */}
-      {calendar?.length > 0 && (
-        <Card>
-          <h3 className="text-sm font-bold text-[var(--text)] mb-3 flex items-center gap-2">
-            <Calendar className="w-4 h-4" /> Monthly Schedule ({viewMonth})
-          </h3>
-          <div className="grid grid-cols-7 gap-1">
-            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => (
-              <p key={d} className="text-[10px] text-center text-[var(--text-3)] font-bold uppercase pb-1">{d}</p>
-            ))}
-            {calendar.map(day => (
-              <div key={day.date} className={'rounded-lg p-2 min-h-[60px] border ' + (day.hasAssignment ? 'border-[var(--info)]/30 bg-[var(--info)]/5' : 'border-[var(--line)]')}>
-                <p className="text-xs font-bold text-[var(--text)]">{day.day}</p>
-                {day.assignments?.map(a => (
-                  <div key={a.id} className="mt-1 text-[10px] rounded px-1 py-0.5 bg-[var(--info)]/10 text-[var(--info)] truncate">
-                    {a.driverName} → {a.route}
-                  </div>
-                ))}
-              </div>
-            ))}
+  const ahead = () => {
+    if (!ready || !mayView || rosterQ.isError || rosterQ.isLoading) return null;
+    return (
+      <section className="i-section" style={{ marginTop: 32 }}>
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">The next {DAYS_AHEAD} days</h2>
+            <p className="i-section__lede">Assignments already made, day by day.</p>
           </div>
-        </Card>
+        </div>
+        {days.length === 0 ? (
+          <Card><Empty icon={CalendarDays} title="Nothing is rostered for the days ahead" body={`No driver is assigned to a trip in the next ${DAYS_AHEAD} days.`} /></Card>
+        ) : (
+          <Card>
+            <div className="i-table-wrap">
+              <table className="i-table" style={{ minWidth: 720 }}>
+                <thead><tr><th>Day</th><th>Driver</th><th>Trip</th><th>Vehicle</th><th>Status</th></tr></thead>
+                <tbody>
+                  {days.flatMap((day) => coming.filter((a) => dayOf(a) === day).map((a, i) => (
+                    <tr key={a.id}>
+                      <td style={{ color: 'var(--text)' }}>{i === 0 ? dayLabel(day) : ''}</td>
+                      <td><span style={{ color: 'var(--text)' }}>{driverName(a)}</span><span className="i-small"> ({humanize(a.role)})</span></td>
+                      <td>{a.trip ? `${a.trip.routeName}, ${clock(a.trip.departureAt)}` : 'No trip yet'}</td>
+                      <td>{a.vehicle ? (a.vehicle.licensePlate ? <Code>{a.vehicle.licensePlate}</Code> : vehicleName(a.vehicle)) : '—'}</td>
+                      <td><Tag tone={statusOf(a.status).tone}>{statusOf(a.status).label}</Tag></td>
+                    </tr>
+                  )))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
+      </section>
+    );
+  };
+
+  const submitReassign = () => {
+    setProblem('');
+    reassign.mutate({ sourceTripId: form.sourceTripId, targetVehicleId: form.targetVehicleId });
+  };
+
+  return (
+    <div>
+      <PageHead
+        title="Drivers"
+        lede="Who drives which trip today and in the days ahead, and the emergency swap of a vehicle."
+        actions={mayReassign ? <Button variant="danger" icon={AlertCircle} onClick={() => { setProblem(''); setReassignOpen(true); }}>Emergency reassign</Button> : null}
+      />
+
+      {(ready && mayView) && (
+        <div className="i-stat-row">
+          <StatCard label="Rostered today" icon={Users} value={byDriver.size} hint="Drivers with a trip" loading={loading} failed={failed} />
+          <StatCard label="On duty" icon={Bus} value={onDuty} hint="Checked in or driving" loading={loading} failed={failed} />
+          <StatCard label="Done today" icon={CheckCircle2} value={done} loading={loading} failed={failed} />
+          <StatCard label={`Next ${DAYS_AHEAD} days`} icon={CalendarDays} value={coming.length} hint="Assignments made" loading={loading} failed={failed} />
+        </div>
       )}
 
-      {/* IROPS Reassignment Modal */}
-      <Dialog open={iropsOpen} onClose={() => setIropsOpen(false)} title="Emergency Vehicle Reassignment">
-        <div className="space-y-4">
-          <div className="flex items-center gap-2 text-[var(--stop)]">
-            <AlertCircle className="w-4 h-4" />
-            <p className="text-sm font-medium">Vehicle breakdown? Reassign all passengers and cargo to a replacement vehicle.</p>
+      <section className="i-section" style={{ marginTop: 32 }}>
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Today</h2>
+            <p className="i-section__lede">Each driver's trips, and where each stands. Assigning a driver to a trip is not done from this page.</p>
           </div>
-          <Select label="Source Trip" value={iropsForm.sourceTripId} onChange={e => setIropsForm({ ...iropsForm, sourceTripId: e.target.value })}
-            options={[{ value: '', label: 'Select trip...' }, ...allTrips.map(t => ({ value: t.id, label: t.label }))]} />
-          <Select label="Replacement Vehicle" value={iropsForm.targetVehicleId} onChange={e => setIropsForm({ ...iropsForm, targetVehicleId: e.target.value })}
-            options={[{ value: '', label: 'Select vehicle...' }, ...vehicles.map(v => ({ value: v.id, label: (v.make || '') + ' ' + (v.model || '') + ' (' + (v.licensePlate || 'No plate') + ')' }))]} />
-          <Button variant="destructive" onClick={handleIropsReassign} className="w-full" disabled={!iropsForm.sourceTripId || !iropsForm.targetVehicleId}>
-            Execute Emergency Reassignment
-          </Button>
+        </div>
+        {board()}
+      </section>
+
+      {ahead()}
+
+      <Dialog open={reassignOpen} onClose={() => setReassignOpen(false)} title="Emergency reassign" width={480}>
+        <div style={{ display: 'grid', gap: 14 }}>
+          <Notice tone="stop" icon={AlertCircle}>
+            This cancels the trip you choose and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.
+          </Notice>
+          {problem && <FormProblem>{problem}</FormProblem>}
+          <Select
+            label="Trip to move"
+            value={form.sourceTripId}
+            onChange={(e) => setForm({ sourceTripId: e.target.value, targetVehicleId: '' })}
+            // The trips listed span the next days: each says its date as well as its time.
+            options={[{ value: '', label: 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: `${t.routeName}, ${when(t.departureAt)}` }))]}
+          />
+          {openTrips.length === 0 && ready && !rosterQ.isLoading && (
+            <p className="i-small" style={{ margin: 0 }}>Only trips with a driver assigned in the next {DAYS_AHEAD} days are listed here.</p>
+          )}
+          {!mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
+            : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
+              : fleetQ.isLoading ? <Skel style={{ height: 40 }} />
+                : (
+                  <Select
+                    label="Replacement vehicle"
+                    value={form.targetVehicleId}
+                    onChange={(e) => setForm({ ...form, targetVehicleId: e.target.value })}
+                    options={[{ value: '', label: 'Select a vehicle...' }, ...vehicles.map((v) => ({ value: v.id, label: `${vehicleName(v)} (${v.licensePlate || 'no plate'}, ${v.capacity} seats)` }))]}
+                  />
+                )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+            <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
+            <Button variant="danger" busy={reassign.isPending} disabled={!form.sourceTripId || !form.targetVehicleId} onClick={submitReassign}>Move the trip now</Button>
+          </div>
         </div>
       </Dialog>
     </div>

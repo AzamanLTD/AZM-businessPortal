@@ -1,0 +1,232 @@
+// e2e/standin/counter.js
+// =============================================================================
+// A stand-in server for the restaurant counter: it keeps tabs in memory and
+// answers AS THE SERVER DOES (the real routes' shapes, prices, tax and
+// refusals, each named beside it). When a route changes, change it here.
+// Test infrastructure only.
+//
+// `who` is home.js's (the caller and the business, and the rows it builds
+// once). Given it, this stand-in answers as that person, lists home.js's
+// products and tax presets (catalogRows.js), and leaves GET /employees/me to
+// home.js, so `?as=staff&rights=…` is the one set of rights the portal sees.
+// Used alone (e2e/counter-harness.jsx) it is its own person and business.
+// =============================================================================
+
+import { CEDI_PRICES, buildProductRows, buildTaxPresets, listProducts } from './catalogRows.js';
+
+export function counterStandIn(q, who = null) {
+  const as = q.get('as') || 'owner';
+  const failing = new Set((q.get('fail') || '').split(',').filter(Boolean));
+
+  const OWNER_ID = who?.OWNER_ID ?? 20;
+  const isOwner = who ? who.isOwner : as === 'owner';
+  const isAdmin = who ? who.isAdmin : false;
+  const user = who ? who.user : { id: isOwner ? OWNER_ID : 77, username: isOwner ? 'abby' : 'kofi', role: 'USER' };
+  const bizProfile = who?.bizProfile || { id: 'biz-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen', business_type: 'RESTAURANT', kybStatus: 'VERIFIED' };
+  const rights = isOwner ? ['*']
+    : (q.get('rights') ?? 'restaurant.dinein.manage,restaurant.menu.view,restaurant.kitchen.manage').split(',').filter(Boolean);
+  const holds = who ? who.holds : (...keys) => rights.includes('*') || keys.some((k) => rights.includes(k));
+  // resolveBusinessActor / actorProfile (services/businessActor.js): the owner, or ACTIVE staff holding one
+  // of the rights. An admin is not an actor there (the admin scope is read by requirePermission only).
+  const actsFor = (...anyOf) => isOwner || (!isAdmin && holds(...anyOf));
+
+  // ── The business ────────────────────────────────────────────────────────────
+  // Its products and tax presets, in the server's row shape (catalogRows.js): home.js's when given, else
+  // this stand-in's own. Decimal columns are JSON numbers; only priceGhs, which the server builds itself
+  // as an exact 2dp string, is a string, and it is attached by the list (null when no cedi price is
+  // confirmed). `category` is the BusinessCategory enum (FOOD_BEVERAGE, RETAIL, ...).
+  const products = who?.products || buildProductRows({ empty: q.has('empty'), bizId: bizProfile.id, bizName: bizProfile.businessName });
+  // ?branches=2: a second branch, East Legon, and two menu items sold only there.
+  const twoBranches = q.get('branches') === '2';
+  if (twoBranches && !who?.products) {
+    for (const p of products) if (p.id === 'p5' || p.id === 'p6') p.locationId = 'loc-2';
+  }
+  const productById = (id) => products.find((p) => p.id === id);
+  const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
+  const tables = [
+    { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
+    { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
+    { id: 'tv', locationId: 'loc-1', label: 'VIP Room', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
+  ];
+  // services/businessLocationService.js listMyLocations: every BusinessLocation column plus its active tables
+  const locations = [{
+    id: 'loc-1', businessProfileId: 'biz-1', label: 'Osu branch', address: '14 Oxford Street, Osu', city: 'Accra', region: 'Greater Accra', country: 'GH',
+    latitude: 5.556, longitude: -0.1822, phoneNumber: null, operatingHours: null, galleryUrls: null, isPrimary: true, isActive: true,
+    createdAt: '2026-08-01T09:00:00.000Z', updatedAt: '2026-08-01T09:00:00.000Z', tables,
+  }];
+  if (q.get('branches') === '2') {
+    locations.push({
+      id: 'loc-2', businessProfileId: 'biz-1', label: 'East Legon branch', address: '3 Lagos Avenue, East Legon', city: 'Accra', region: 'Greater Accra', country: 'GH',
+      latitude: 5.635, longitude: -0.155, phoneNumber: null, operatingHours: null, galleryUrls: null, isPrimary: false, isActive: true,
+      createdAt: '2026-09-01T09:00:00.000Z', updatedAt: '2026-09-01T09:00:00.000Z', tables: [],
+    });
+  }
+  const people = [
+    { id: 301, username: 'ama.serwaa', azamanId: 'AZM-AMA-301' },
+    { id: 302, username: 'yawdarko', azamanId: 'AZM-YAW-302' },
+    { id: 303, username: 'efua_m', azamanId: 'AZM-EFUA-303' },
+    { id: 304, username: 'kwesi', azamanId: 'AZM-KWESI-304' },
+  ];
+  // BusinessTaxPreset rows (`value` is a Decimal: a JSON number). The counter's bill uses the default one.
+  const taxPresets = who?.taxPresets || buildTaxPresets({ none: q.get('tax') === 'none', bizId: bizProfile.id });
+  const defaultTax = () => taxPresets.find((t) => t.isDefault) || null;
+
+  // ── Tabs, in memory ─────────────────────────────────────────────────────────
+  const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
+  const cedi = (pesewas) => `${pesewas / 100n}.${(pesewas % 100n).toString().padStart(2, '0')}`;
+  const pesewas = (text) => { const [w, f = ''] = String(text).split('.'); return BigInt(w) * 100n + BigInt((f + '00').slice(0, 2)); };
+  let seq = 1;
+  const lineFor = (tab, product, quantity) => (tab.currency === 'GHS'
+    ? { id: `i${seq++}`, dineInTabId: tab.id, productId: product.id, name: product.name, quantity,
+      unitPriceGhs: Number(cediPrice(product)), lineTotalGhs: Number(cedi(pesewas(cediPrice(product)) * BigInt(quantity))),
+      unitPriceUsdc: 0, lineTotalUsdc: 0, addedAt: new Date().toISOString(), addedBy: user.id }
+    : { id: `i${seq++}`, dineInTabId: tab.id, productId: product.id, name: product.name, quantity,
+      unitPriceGhs: null, lineTotalGhs: null, unitPriceUsdc: product.priceUsdc,
+      lineTotalUsdc: Number((Number(product.priceUsdc) * quantity).toFixed(8)), addedAt: new Date().toISOString(), addedBy: user.id });
+  const newTab = (over) => ({
+    id: `tab-${seq++}`, businessProfileId: 'biz-1', locationId: null, tableId: null, customerId: 301, status: 'OPEN',
+    openedAt: new Date().toISOString(), closedAt: null, currency: null,
+    subtotalGhs: null, taxTotalGhs: null, tipGhs: null, grandTotalGhs: null,
+    subtotalUsdc: 0, taxTotalUsdc: 0, tipUsdc: 0, grandTotalUsdc: 0,
+    invoiceId: null, paymentMethod: null, cashReceived: null, items: [], billRequestedAt: null, ...over,
+  });
+  const tabs = [];
+  if (!q.has('empty')) {
+    const a = newTab({ customerId: 301, locationId: 'loc-1', tableId: 't6', currency: 'GHS', openedAt: minutesAgo(42) });
+    a.items.push(lineFor(a, productById('p1'), 2), lineFor(a, productById('p7'), 2), lineFor(a, productById('p4'), 1));
+    const b = newTab({ customerId: 302, locationId: 'loc-1', tableId: 't4', currency: null, openedAt: minutesAgo(18), billRequestedAt: minutesAgo(3) });
+    b.items.push(lineFor(b, productById('p3'), 1), lineFor(b, productById('p8'), 2));
+    const c = newTab({ customerId: 303, locationId: 'loc-1', tableId: 'tv', currency: null, openedAt: minutesAgo(65), status: 'FINALIZED',
+      subtotalUsdc: 13, taxTotalUsdc: 0.325, grandTotalUsdc: 13.325 });
+    c.items.push(lineFor(c, productById('p1'), 2));
+    tabs.push(a, b, c);
+  }
+  const person = (id) => people.find((p) => p.id === id) || null;
+  const listed = (tab) => ({ ...tab, customer: person(tab.customerId), invoice: null });
+  const detailed = (tab) => ({ ...listed(tab), table: tables.find((t) => t.id === tab.tableId) || null, businessProfile: { id: 'biz-1', businessName: bizProfile.businessName } });
+  let ticketNumber = 11;
+
+  const ok = (body, status = 200) => ({ status, body });
+  const bad = (message, status = 400, code) => ({ status, body: { success: false, ...(code ? { code } : {}), message } });
+  const refused = () => bad('You do not have permission for this.', 403);
+  const dineIn = (answer) => (...args) => (holds('restaurant.dinein.manage') ? answer(...args) : refused());
+
+  // [method, pattern, feed name for ?fail=, answer(match, body, url)]. First match wins.
+  const routes = [
+    // routes/businessOSRoutes.js:136-168 — the caller's own employment. Only when used alone: with `who`,
+    // home.js answers it (one place, one set of rights).
+    ...(who ? [] : [['GET', /^\/api\/business-os\/employees\/me/, null, () => ok(isOwner ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'WAITER', effectivePermissions: rights } })]]),
+    // routes/dineInRoutes.js — every business route needs restaurant.dinein.manage
+    ['GET', /^\/api\/dine-in\/tabs$/, 'tabs', dineIn(() => ok({ success: true, tabs: tabs.filter((t) => ['OPEN', 'FINALIZED'].includes(t.status)).map(listed) }))],
+    ['GET', /^\/api\/dine-in\/guests$/, 'guests', dineIn(() => ok({ success: true, guests: [...new Set(tabs.map((t) => t.customerId))].map(person) }))],
+    ['GET', /^\/api\/dine-in\/tabs\/([^/]+)$/, 'tab', dineIn((m) => {
+      const tab = tabs.find((t) => t.id === m[1]);
+      return tab ? ok({ success: true, tab: detailed(tab) }) : bad('Tab not found.');
+    })],
+    // services/marketplace/dineInService.js openTab
+    ['POST', /^\/api\/dine-in\/tabs$/, 'open', dineIn((m, body) => {
+      const customer = people.find((p) => p.azamanId === body.customerAzamanId);
+      if (!body.customerAzamanId) return bad('azamanId is required.');
+      if (!customer) return bad(`No customer found with AZM-ID: ${body.customerAzamanId}`);
+      if (body.tableId && !body.locationId) return bad('tableId requires locationId.');
+      if (tabs.some((t) => t.customerId === customer.id && t.status === 'OPEN')) return bad('Customer already has an open tab at this business.');
+      const tab = newTab({ customerId: customer.id, locationId: body.locationId || null, tableId: body.tableId || null, currency: body.currency === 'GHS' ? 'GHS' : null });
+      tabs.unshift(tab);
+      return ok(tab, 201);
+    })],
+    // services/dineInTabMutationService.js addItem
+    ['POST', /^\/api\/dine-in\/tabs\/([^/]+)\/items$/, 'items', dineIn((m, body) => {
+      const tab = tabs.find((t) => t.id === m[1]);
+      if (!tab) return bad('Tab not found.');
+      if (tab.status !== 'OPEN') return bad('Cannot mutate a tab that is not OPEN.');
+      const product = products.find((p) => p.id === body.productId && p.isActive && p.isAvailable);
+      if (!product) return bad('Product not found or unavailable.');
+      if (tab.currency === 'GHS' && !cediPrice(product)) return bad('This item has no confirmed GHS price. Set one before adding it to a cedi tab.', 422, 'GHS_PRICE_UNAVAILABLE');
+      const item = lineFor(tab, product, Number(body.quantity) || 1);
+      tab.items.push(item);
+      return ok(item);
+    })],
+    // services/marketplace/dineInService.js finalizeTab: totals set, status FINALIZED
+    ['POST', /^\/api\/dine-in\/tabs\/([^/]+)\/finalize$/, 'finalize', dineIn((m) => {
+      const tab = tabs.find((t) => t.id === m[1]);
+      if (!tab || tab.status !== 'OPEN') return bad('Tab is not open.');
+      const subtotal = tab.items.reduce((s, i) => s + Number(i.lineTotalUsdc), 0);
+      const taxPreset = defaultTax();
+      const tax = taxPreset ? subtotal * Number(taxPreset.value) / 100 : 0;
+      Object.assign(tab, { status: 'FINALIZED', subtotalUsdc: Number(subtotal.toFixed(8)), taxTotalUsdc: Number(tax.toFixed(8)), grandTotalUsdc: Number((subtotal + tax).toFixed(8)) });
+      return ok(tab);
+    })],
+    // controllers/businessProductController.js:84-108 listMyProducts — actorProfile with PRODUCT_READ (a menu or
+    // retail view or manage right), else 403 'You do not own a business profile.' (an admin is not an actor);
+    // services/businessProductService.js:303-321 listProducts — newest first, ?limit (20, at most 50), ?cursor,
+    // ?isActive, ?locationId; { success, products, hasMore, nextCursor } (catalogRows.js listProducts)
+    ['GET', /^\/api\/business\/products$/, 'menu', (m, body, url) => (actsFor('restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage')
+      ? ok({ success: true, ...listProducts(products, new URL(url, 'http://stand-in.invalid').searchParams) })
+      : bad('You do not own a business profile.', 403))],
+    // controllers/businessLocationController.js:48-60, 123-133 — actorProfile with the rights named (an admin is not an actor)
+    ['GET', /^\/api\/business\/locations$/, 'locations', () => (actsFor('locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage')
+      ? ok({ success: true, locations }) : refused())],
+    ['GET', /^\/api\/business\/locations\/([^/]+)\/tables$/, 'tables', (m) => (actsFor('restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage')
+      ? ok({ success: true, tables: tables.filter((t) => t.locationId === m[1]) }) : refused())],
+    // routes/businessTaxPresetCanonicalRoutes.js:51-55 (mounted ahead of businessOSRoutes) — requirePermission(
+    // ['invoices.view', 'invoices.manage', 'settings.manage']): the owner, staff holding one of them and an admin
+    // looking in get { success, presets } (oldest first); anyone else 403 naming the rights (checked 30 Nov).
+    ['GET', /^\/api\/business-os\/tax-presets$/, 'tax', () => (holds('invoices.view', 'invoices.manage', 'settings.manage')
+      ? ok({ success: true, presets: taxPresets.slice().sort((a, c) => (a.createdAt < c.createdAt ? -1 : 1)) })
+      : bad('You do not have permission to perform this action. Required: invoices.view or invoices.manage or settings.manage', 403))],
+    // routes/businessOSRoutes.js — restaurant.kitchen.manage; every item needs a product of this business
+    ['POST', /^\/api\/business-os\/restaurant\/kds$/, 'kitchen', (m, body) => {
+      if (!holds('restaurant.kitchen.manage')) return refused();
+      for (const item of body.items || []) if (!products.some((p) => p.id === item.productId)) return bad(`Product not found for this business: ${item.productId}`);
+      ticketNumber += 1;
+      return ok({ success: true, order: { id: `k${ticketNumber}`, ticketNumber, tableNumber: body.tableNumber || null, serverName: body.serverName || null, status: 'NEW', items: body.items } }, 201);
+    }],
+    // routes/businessOSPosRoutes.js POST /pos/order — orders.manage; services/businessOS/posOrderService.js checks
+    // each item ({ productId, quantity: an integer 1..50 }) and the payment method (CASH only), then refuses EVERY new
+    // till sale: 422 POS_SETTLEMENT_NOT_ENABLED (no truthful order currency yet; nothing created, nothing taken).
+    ['POST', /^\/api\/business-os\/pos\/order$/, 'pos', (m, body) => {
+      if (!holds('orders.manage')) return refused();
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) return bad('Items are required.', 400, 'POS_VALIDATION_ERROR');
+      if (items.some((i) => !i.productId || !Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > 50)) {
+        return bad('Each item requires a valid productId and integer quantity from 1 to 50.', 400, 'POS_VALIDATION_ERROR');
+      }
+      if (body.paymentMethod !== 'CASH') return bad(`Payment method ${body.paymentMethod} is not supported for POS settlement.`, 422, 'POS_PAYMENT_METHOD_UNSUPPORTED');
+      return {
+        status: 422,
+        body: {
+          success: false, code: 'POS_SETTLEMENT_NOT_ENABLED',
+          message: 'POS settlement is not available: this deployment cannot yet record a POS sale in a truthful order currency. No order was created, no payment was taken and no stock was moved.',
+          settlement: { available: false, currency: null },
+        },
+      };
+    }],
+    // routes/businessOSRoutes.js + services/businessOS/dineInCashCloseService.js — orders.manage
+    ['POST', /^\/api\/business-os\/pos\/cash-close-tab$/, 'cash', (m, body) => {
+      if (!holds('orders.manage')) return refused();
+      const tab = tabs.find((t) => t.id === body.tabId);
+      if (!tab) return bad('Open tab not found.', 404, 'TAB_NOT_FOUND');
+      if (tab.idempotencyKey && tab.idempotencyKey === body.idempotencyKey) {
+        return ok({ success: true, tab, currency: 'GHS', subtotal: Number(tab.subtotalGhs), taxTotal: Number(tab.taxTotalGhs), grandTotal: Number(tab.grandTotalGhs), change: Number(cedi(pesewas(tab.cashReceived) - pesewas(tab.grandTotalGhs))), message: 'Duplicate (idempotent)' });
+      }
+      if (tab.status !== 'OPEN') return bad(`Tab is ${tab.status}, not OPEN.`, 409, 'TAB_ALREADY_CLOSED');
+      if (tab.items.length === 0) return bad('Cannot close an empty tab.');
+      if (tab.currency !== 'GHS') return bad(`${tab.items.length} item(s) on this tab have no GHS price. Nothing was recorded.`, 422, 'GHS_PRICE_UNAVAILABLE');
+      const subtotal = tab.items.reduce((s, i) => s + pesewas(i.lineTotalGhs), 0n);
+      // Tax to 8 places then to the pesewa, both half up (computeTaxLinesExact, then the GHS quantize).
+      const taxPreset = defaultTax();
+      const rate = taxPreset ? BigInt(Math.round(Number(taxPreset.value) * 1e8)) : 0n;
+      const tax = ((subtotal * rate + 5_000n) / 10_000n + 500_000n) / 1_000_000n;
+      const grand = subtotal + tax;
+      const cash = pesewas(body.cashReceived);
+      if (cash < grand) return bad('Insufficient cash received.', 400, 'INSUFFICIENT_CASH');
+      Object.assign(tab, { status: 'PAID', closedAt: new Date().toISOString(), paymentMethod: 'CASH', idempotencyKey: body.idempotencyKey,
+        subtotalGhs: Number(cedi(subtotal)), taxTotalGhs: Number(cedi(tax)), grandTotalGhs: Number(cedi(grand)), cashReceived: Number(cedi(cash)) });
+      return ok({ success: true, tab, currency: 'GHS', subtotal: Number(cedi(subtotal)), taxTotal: Number(cedi(tax)), grandTotal: Number(cedi(grand)), change: Number(cedi(cash - grand)) });
+    }],
+  ];
+  return {
+    user, bizProfile, isOwner, rights, failing, tabs,
+    routes: routes.map(([verb, pattern, feed, answer]) => ({ verb, pattern, feed, answer })),
+  };
+}

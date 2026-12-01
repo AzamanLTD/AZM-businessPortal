@@ -28,7 +28,7 @@ const BACKEND_CATALOG = [
   'employees.terminate', 'employees.update', 'employees.view', 'ewa.approve',
   'ewa.manage', 'feedback.give', 'feedback.view', 'finance.export',
   'finance.ledger.manage', 'finance.payouts.manage', 'finance.view',
-  'followers.broadcast', 'hotel.front_desk.manage', 'hotel.guests.view',
+  'followers.broadcast', 'customers.messages', 'hotel.front_desk.manage', 'hotel.guests.view',
   'hotel.housekeeping.inspect', 'hotel.housekeeping.manage', 'hotel.rates.manage',
   'hotel.rooms.manage', 'hotel.rooms.view', 'invoices.manage', 'invoices.view',
   'invoices.void', 'locations.manage', 'marketing.promotions.manage',
@@ -42,7 +42,7 @@ const BACKEND_CATALOG = [
   'reviews.view', 'settings.manage', 'shifts.approve_swap',
   'shifts.approve_timeoff', 'shifts.create', 'shifts.delete', 'shifts.publish',
   'shifts.update', 'shifts.view', 'showcase.manage', 'storefront.manage',
-  'team_access.manage', 'transit.cargo.manage', 'transit.cargo.view',
+  'transit.cargo.manage', 'transit.cargo.view',
   'transit.drivers.manage', 'transit.fleet.manage', 'transit.fleet.view',
   'transit.maintenance.manage', 'transit.manifests.manage',
   'transit.manifests.view', 'transit.trips.manage', 'transit.trips.view',
@@ -63,6 +63,7 @@ vi.mock('./socket', () => ({
 }));
 
 import { ROUTE_GATES, gateFor } from '@/App';
+import { gateIn } from './routeGates';
 import { DOMAINS } from './nav';
 import {
   getCachedPermissions,
@@ -73,10 +74,13 @@ import {
 
 describe('route gates mirror the backend permission catalog', () => {
   it('every gated permission key is a real backend key', () => {
+    // A gate's permission is a key, or a list meaning any of the keys.
     const unknown = ROUTE_GATES
       .filter(g => g.permission)
-      .filter(g => !BACKEND_CATALOG.includes(g.permission));
+      .flatMap(g => [].concat(g.permission))
+      .filter(k => !BACKEND_CATALOG.includes(k));
     expect(unknown).toEqual([]);
+    expect(ROUTE_GATES.some(g => Array.isArray(g.permission))).toBe(true);
   });
 
   it('covers every nav route that the nav gates by permission', () => {
@@ -95,14 +99,14 @@ describe('route gates mirror the backend permission catalog', () => {
       const gate = gateFor(item.to);
       expect(gate, `no route gate for gated nav item ${item.to}`).not.toBeNull();
       if (item.ownerOnly) expect(gate.ownerOnly, `${item.to} nav says ownerOnly but route does not`).toBe(true);
-      if (item.perm) expect(gate.permission, `${item.to} nav perm must match route gate`).toBe(item.perm);
+      if (item.perm) expect(gate.permission, `${item.to} nav perm must match route gate`).toEqual(item.perm);
     }
   });
 
   it('every nav perm key is a real backend key', () => {
     const perms = [];
     DOMAINS.forEach(d => (d.groups || []).forEach(g =>
-      (g.items || []).forEach(i => { if (i.perm) perms.push(i.perm); })));
+      (g.items || []).forEach(i => { if (i.perm) perms.push(...[].concat(i.perm)); })));
     const unknown = perms.filter(p => !BACKEND_CATALOG.includes(p));
     expect(unknown).toEqual([]);
   });
@@ -110,14 +114,40 @@ describe('route gates mirror the backend permission catalog', () => {
   it('gateFor uses longest-prefix matching for nested routes', () => {
     expect(gateFor('/finance').permission).toBe('finance.view');
     expect(gateFor('/finance/payouts').permission).toBe('finance.view');
-    expect(gateFor('/orders/:id').ownerOnly).toBe(true);
-    expect(gateFor('/storefront/experience').ownerOnly).toBe(true);
+    // Staff with a read right are answered orders and invoices (main).
+    expect(gateFor('/orders/:id').permission).toEqual(['orders.view', 'orders.manage']);
+    expect(gateFor('/invoices').permission).toEqual(['invoices.view', 'invoices.manage']);
+    expect(gateFor('/products').permission).toContain('retail.view');
+    // The storefront routes are gated by storefront.manage on the backend.
+    expect(gateFor('/storefront/experience').permission).toBe('storefront.manage');
+    // Front-desk staff act for the business (backend businessActor).
+    // The reservation list is answered to any of RESERVATION_READ (businessRoutes.js:58).
+    expect(gateFor('/reservations').permission).toEqual(['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view']);
+    expect(gateFor('/checkin').permission).toBe('reservations.manage');
     expect(gateFor('/restaurant-inventory').permission).toBe('restaurant.inventory.view');
     // Ungated surfaces stay ungated — we mirror the backend, nothing else.
     expect(gateFor('/')).toBeNull();
     expect(gateFor('/settings')).toBeNull();
-    expect(gateFor('/notifications')).toBeNull();
-    expect(gateFor('/messages')).toBeNull();
+    // The business's notifications answer its owner only (bizNotificationController.js:21 on main).
+    expect(gateFor('/notifications').ownerOnly).toBe(true);
+    // Staff who may manage locations are answered (businessLocationController).
+    expect(gateFor('/locations').permission).toBe('locations.manage');
+    // Customer chats are private (backend customers.messages).
+    expect(gateFor('/messages').permission).toBe('customers.messages');
+  });
+
+  it('takes the longest matching gate whatever the order of the list', () => {
+    const gates = [
+      { path: '/finance', permission: 'finance.view' },
+      { path: '/finance/disputes', permission: ['orders.view', 'orders.manage'] },
+      { path: '/fin', permission: 'nope' },
+    ];
+    expect(gateIn(gates, '/finance/disputes').permission).toEqual(['orders.view', 'orders.manage']);
+    expect(gateIn(gates, '/finance/disputes/d1').permission).toEqual(['orders.view', 'orders.manage']);
+    expect(gateIn([...gates].reverse(), '/finance/disputes').permission).toEqual(['orders.view', 'orders.manage']);
+    expect(gateIn(gates, '/finance?tab=payouts').permission).toBe('finance.view');
+    expect(gateIn(gates, '/financed')).toBeNull();
+    expect(gateFor('/marketing/web-ordering').permission).toBe('marketing.view');
   });
 
   it('gates the settings messaging and developer surfaces on settings.manage', () => {
@@ -186,7 +216,7 @@ describe('permissionCache', () => {
     expect(fired).toBe(1); // listener removed
   });
 
-  it('a server 403 invalidates the cached permission view', async () => {
+  it('a server 403 that names a right invalidates the cached permission view', async () => {
     const { request } = await import('./apiCore');
     setCachedPermissions('biz-1', ['finance.view', 'orders.refund']);
 
@@ -194,18 +224,38 @@ describe('permissionCache', () => {
       ok: false,
       status: 403,
       statusText: 'Forbidden',
-      json: async () => ({ message: 'Insufficient permissions' }),
+      json: async () => ({ message: 'You do not have permission to perform this action. Required: orders.refund', requiredPermission: 'orders.refund' }),
     }));
 
     let fired = 0;
     const off = onPermissionsInvalidated(() => { fired += 1; });
 
-    await expect(request('/api/business-os/orders/o1/refund', { method: 'POST' }))
-      .rejects.toThrow('Insufficient permissions');
+    const err = await request('/api/business-os/orders/o1/refund', { method: 'POST' }).catch((e) => e);
+    expect(err.message).toMatch(/Required: orders.refund/);
+    expect(err.requiredPermission).toBe('orders.refund');
 
     // The stale cached set is proven wrong by the server's own refusal.
     expect(getCachedPermissions('biz-1')).toBeNull();
     expect(fired).toBe(1);
+    off();
+  });
+
+  it('a 403 that names no right (not verified, owner only) does not cost a rights request', async () => {
+    const { request } = await import('./apiCore');
+    setCachedPermissions('biz-1', ['finance.view']);
+    let fired = 0;
+    const off = onPermissionsInvalidated(() => { fired += 1; });
+    for (const body of [
+      { success: false, code: 'KYB_REQUIRED', message: 'Business verification required.' },
+      { success: false, message: 'You do not own a business profile.' },
+      { success: false, code: 'ADMIN_IMPERSONATION_FORBIDDEN', message: 'Admins cannot do this for a business.' },
+    ]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 403, statusText: 'Forbidden', json: async () => body }));
+      const err = await request('/api/business-os/x').catch((e) => e);
+      expect(err.statusCode).toBe(403);
+    }
+    expect(fired).toBe(0);
+    expect(getCachedPermissions('biz-1')).toEqual(['finance.view']);
     off();
   });
 

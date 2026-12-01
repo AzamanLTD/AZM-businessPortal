@@ -1,481 +1,364 @@
+/**
+ * Locations: the business's branches (address, hours, photos), their tables,
+ * and holiday hours.
+ *
+ * The server (controllers/businessLocationController.js): the list needs
+ * locations.manage, restaurant.tables.manage, reservations.view or
+ * reservations.manage, and finds the business through the caller's own
+ * ownership or employment (an admin looking in gets 404); each location comes
+ * with its active tables. Changing a location needs locations.manage and
+ * cannot change its coordinates; a deactivated location stays in the list.
+ * Tables need restaurant.tables.manage or locations.manage, and a table's
+ * label stays taken even after it is removed. Holiday hours are
+ * /api/business-os/locations/:id/hours-exceptions (locations.manage).
+ */
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, ChevronDown, ChevronUp, Clock, ImagePlus, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { locations as locApi, businessOS } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
 import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
-import { Card, Button, Input, Tag, Empty, Skel, Dialog } from '@/components/instrument';
-import { MapPin, Plus, Pencil, Trash2, Clock, ChevronDown, ChevronUp, Image, CalendarDays, X } from 'lucide-react';
+import { Card, CardBody, PageHead, Button, Input, Tag, Empty, Skel, Dialog } from '@/components/instrument';
+import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
+import { Problem, NoRight } from '@/components/growth/Problem';
+import { useMay, plainError, formatDateOnly, PAGE_STYLE } from '@/lib/growthShared';
+import { safeImageUrl } from '@/lib/safeUrl';
 
-const DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
-const DAY_LABELS = { mon:"Monday", tue:"Tuesday", wed:"Wednesday", thu:"Thursday", fri:"Friday", sat:"Saturday", sun:"Sunday" };
-const BLANK_HOURS = Object.fromEntries(DAYS.map(d => [d, { open:"08:00", close:"22:00", closed: d === "sun" }]));
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const DAY_LABELS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+const BLANK_HOURS = Object.fromEntries(DAYS.map((d) => [d, { open: '08:00', close: '22:00', closed: d === 'sun' }]));
+const BLANK = { label: '', address: '', city: '', region: '', country: 'GH', latitude: '', longitude: '', phoneNumber: '', galleryUrls: [], isPrimary: false };
+const LIST_RIGHTS = ['locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage'];
+const TABLE_READ = ['restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage'];
+const TABLE_WRITE = ['restaurant.tables.manage', 'locations.manage'];
 
-function serializeHours(hours) {
-  const out = {};
-  DAYS.forEach(d => {
-    out[d] = hours[d].closed ? "closed" : `${hours[d].open}-${hours[d].close}`;
-  });
-  return out;
-}
+// The branches, two to a row on a wide screen; one alone keeps its width.
+const GRID = { display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', alignItems: 'start' };
 
-function parseHours(raw) {
+const serialize = (hours) => Object.fromEntries(DAYS.map((d) => [d, hours[d].closed ? 'closed' : `${hours[d].open}-${hours[d].close}`]));
+const parseHours = (raw) => {
   if (!raw) return BLANK_HOURS;
-  return Object.fromEntries(DAYS.map(d => {
-    const v = raw[d] || "closed";
-    if (v === "closed") return [d, { open:"08:00", close:"22:00", closed: true }];
-    const [open, close] = v.split("-");
-    return [d, { open: open||"08:00", close: close||"22:00", closed: false }];
+  return Object.fromEntries(DAYS.map((d) => {
+    const v = raw[d] || 'closed';
+    if (v === 'closed') return [d, { open: '08:00', close: '22:00', closed: true }];
+    const [open, close] = v.split('-');
+    return [d, { open: open || '08:00', close: close || '22:00', closed: false }];
   }));
-}
-
-function hoursSummary(raw) {
-  if (!raw) return 'Hours not set';
-  const openDays = DAYS.filter(d => raw[d] && raw[d] !== 'closed').length;
-  if (openDays === 0) return 'Closed all week';
-  if (openDays === 7) return 'Open every day';
-  return `Open ${openDays} day${openDays > 1 ? 's' : ''}/week`;
-}
-
-const BLANK_LOC = {
-  label:'', address:'', city:'', region:'', country:'',
-  latitude:'', longitude:'', phoneNumber:'',
-  galleryUrls: [], isPrimary: false,
 };
+const summary = (raw) => {
+  if (!raw) return 'Hours not set';
+  const open = DAYS.filter((d) => raw[d] && raw[d] !== 'closed').length;
+  if (open === 0) return 'Closed all week';
+  return open === 7 ? 'Open every day' : `Open ${open} day${open > 1 ? 's' : ''} a week`;
+};
+
+function Holidays({ loc }) {
+  const qc = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const [exc, setExc] = useState({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' });
+  const q = useQuery({ queryKey: ['hours-exceptions', loc.id], queryFn: () => businessOS.getHoursExceptions(loc.id), retry: false });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['hours-exceptions', loc.id] });
+  const add = useMutation({
+    mutationFn: () => businessOS.addHoursException(loc.id, exc),
+    onSuccess: () => { toast.go('Holiday hours added'); refresh(); setAdding(false); setExc({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' }); },
+    onError: (e) => toast.stop(plainError(e, 'The holiday hours could not be added.')),
+  });
+  const del = useMutation({
+    mutationFn: (id) => businessOS.deleteHoursException(loc.id, id),
+    onSuccess: () => { toast.go('Holiday hours removed'); refresh(); },
+    onError: (e) => toast.stop(plainError(e, 'The holiday hours could not be removed.')),
+  });
+  const list = q.data?.exceptions || [];
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span className="i-caption">Holiday and special hours</span>
+        <Button size="sm" variant="ghost" icon={adding ? undefined : Plus} onClick={() => setAdding((a) => !a)}>{adding ? 'Cancel' : 'Add holiday hours'}</Button>
+      </div>
+      {q.isLoading ? <Skel h={40} />
+        : q.isError ? <Problem error={q.error} what="the holiday hours" right="locations.manage" onRetry={() => q.refetch()} />
+          : list.length === 0 ? <span className="i-small">No holiday hours are set.</span>
+            : list.map((e) => (
+              <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '4px 4px 4px 12px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', font: '400 14px/1.4 var(--font)', color: 'var(--text-2)', minWidth: 0 }}>
+                <CalendarDays size={16} strokeWidth={1.75} color="var(--text-3)" style={{ flex: 'none' }} />
+                <span className="i-num" style={{ fontWeight: 500, color: 'var(--text)', whiteSpace: 'nowrap' }}>{formatDateOnly(e.date)}</span>
+                {e.isClosed ? <Tag>Closed</Tag> : <span className="i-num" style={{ color: 'var(--text-3)', whiteSpace: 'nowrap' }}>{e.openTime} to {e.closeTime}</span>}
+                {e.note && <span style={{ color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{e.note}</span>}
+                <Button size="sm" variant="ghost" iconOnly icon={X} aria-label="Remove these holiday hours" style={{ marginLeft: 'auto', flex: 'none' }} onClick={() => del.mutate(e.id)} />
+              </div>
+            ))}
+      {adding && (
+        <div style={{ display: 'grid', gap: 10, padding: 14, borderRadius: 'var(--r4)', border: '1px solid var(--line)' }}>
+          <Input type="date" aria-label="Date" value={exc.date} onChange={(e) => setExc((x) => ({ ...x, date: e.target.value }))} />
+          <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={exc.isClosed} onChange={(e) => setExc((x) => ({ ...x, isClosed: e.target.checked }))} /> Closed all day
+          </label>
+          {!exc.isClosed && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Input type="time" aria-label="Opens" value={exc.openTime} onChange={(e) => setExc((x) => ({ ...x, openTime: e.target.value }))} />
+              <span className="i-small">to</span>
+              <Input type="time" aria-label="Closes" value={exc.closeTime} onChange={(e) => setExc((x) => ({ ...x, closeTime: e.target.value }))} />
+            </div>
+          )}
+          <Input placeholder="Note, such as Christmas Eve half day" value={exc.note} onChange={(e) => setExc((x) => ({ ...x, note: e.target.value }))} maxLength={255} />
+          <div><Button size="sm" icon={Plus} busy={add.isPending} onClick={() => (exc.date ? add.mutate() : toast.stop('Choose the date.'))}>Save holiday hours</Button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LocationCard({ loc, canManage, canTables, canTablesRead, onEdit, onDeactivate }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  const gallery = Array.isArray(loc.galleryUrls) ? loc.galleryUrls.length : 0;
+  const tablesQ = useQuery({
+    queryKey: ['biz-location-tables', loc.id], queryFn: () => locApi.listTables(loc.id), enabled: open && canTablesRead, retry: false,
+    initialData: loc.tables ? { success: true, tables: loc.tables } : undefined,
+  });
+  const tables = tablesQ.data?.tables || loc.tables || [];
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['biz-location-tables', loc.id] }); qc.invalidateQueries({ queryKey: ['biz-locations'] }); };
+  const addTable = useMutation({
+    mutationFn: () => locApi.createTable(loc.id, label.trim()),
+    onSuccess: () => { toast.go('Table added'); setLabel(''); refresh(); },
+    onError: (e) => toast.stop(plainError(e, 'The table could not be added.')),
+  });
+  const removeTable = useMutation({
+    mutationFn: (id) => locApi.deleteTable(id),
+    onSuccess: () => { toast.go('Table removed'); refresh(); },
+    onError: (e) => toast.stop(plainError(e, 'The table could not be removed.')),
+  });
+
+  return (
+    <Card style={loc.isActive ? undefined : { opacity: 0.75 }}>
+      <CardBody>
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 12, minWidth: 0 }}>
+              <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><MapPin size={18} strokeWidth={1.75} /></span>
+              <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="i-h3" style={{ overflowWrap: 'anywhere' }}>{loc.label}</span>
+                  {loc.isPrimary && <Tag>Primary</Tag>}
+                </div>
+                <div className="i-small">{loc.address}</div>
+                {(loc.city || loc.region) && <div className="i-small">{[loc.city, loc.region].filter(Boolean).join(', ')}</div>}
+              </div>
+            </div>
+            <Tag tone={loc.isActive ? 'go' : 'neutral'}>{loc.isActive ? 'Active' : 'Deactivated'}</Tag>
+          </div>
+          <div className="i-small" style={{ display: 'flex', gap: '6px 16px', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Clock size={16} strokeWidth={1.75} /> {summary(loc.operatingHours)}</span>
+            <span className="i-num" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ImagePlus size={16} strokeWidth={1.75} /> {gallery} photo{gallery === 1 ? '' : 's'}</span>
+            <span className="i-num">{(loc.tables || []).length} table{(loc.tables || []).length === 1 ? '' : 's'}</span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {canManage && <Button size="sm" icon={Pencil} onClick={onEdit}>Edit</Button>}
+            {(canTablesRead || canManage) && <Button size="sm" icon={open ? ChevronUp : ChevronDown} onClick={() => setOpen((o) => !o)}>Tables and holidays</Button>}
+            {canManage && loc.isActive && <Button size="sm" variant="danger" icon={Trash2} onClick={onDeactivate}>Deactivate</Button>}
+          </div>
+          {open && (
+            <div style={{ display: 'grid', gap: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+              {canManage && <Holidays loc={loc} />}
+              <div style={{ display: 'grid', gap: 8 }}>
+                <span className="i-caption">Tables</span>
+                {!canTablesRead ? <NoRight what="the tables" right={TABLE_READ} />
+                  : tablesQ.isError ? <Problem error={tablesQ.error} what="the tables" right={TABLE_READ} onRetry={() => tablesQ.refetch()} />
+                    : tables.length === 0 ? <span className="i-small">No tables yet.</span>
+                      : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {tables.map((t) => (
+                            <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, minHeight: 32, padding: canTables ? '0 0 0 12px' : '0 12px', borderRadius: 'var(--rp)', border: '1px solid var(--line)', font: '500 13px/1.3 var(--font)', color: 'var(--text-2)' }}>
+                              {t.label}
+                              {canTables && <Button size="sm" variant="ghost" iconOnly icon={X} aria-label={`Remove table ${t.label}`} onClick={() => { if (window.confirm(`Remove table "${t.label}"?`)) removeTable.mutate(t.id); }} />}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                {canTables && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Input placeholder="Table name, such as Table 1" aria-label="New table name" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={50}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) addTable.mutate(); }} />
+                    </div>
+                    <Button icon={Plus} busy={addTable.isPending} onClick={() => (label.trim() ? addTable.mutate() : toast.stop('Give the table a name.'))}>Add a table</Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
 
 export default function Locations() {
   const qc = useQueryClient();
-  const [modal, setModal] = useState(null); // null | "create" | { ...location }
-  const [form, setForm] = useState(BLANK_LOC);
+  const { isAdminView } = useAuth() || {};
+  const { ready, may } = useMay();
+  const canList = may(LIST_RIGHTS) && !isAdminView;
+  const canManage = may('locations.manage') && !isAdminView;
+  const canTables = may(TABLE_WRITE) && !isAdminView;
+  const canTablesRead = may(TABLE_READ) && !isAdminView;
+
+  const [modal, setModal] = useState(null); // null | 'create' | a location
+  const [form, setForm] = useState(BLANK);
   const [hours, setHours] = useState(BLANK_HOURS);
   const [uploading, setUploading] = useState(false);
-  const [expandedTables, setExpandedTables] = useState({}); // { [locId]: bool }
-  const [newTableLabel, setNewTableLabel] = useState({});
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['biz-locations'],
-    queryFn:  () => locApi.list(),
-  });
-  const locs = data?.locations || [];
+  const q = useQuery({ queryKey: ['biz-locations'], queryFn: () => locApi.list(), enabled: ready && canList, retry: false });
+  const locs = q.data?.locations || [];
+  const refresh = () => qc.invalidateQueries({ queryKey: ['biz-locations'] });
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["biz-locations"] });
-
-  const createMut = useMutation({
+  const create = useMutation({
     mutationFn: (d) => locApi.create(d),
-    onSuccess: () => { toast.go('Location added'); invalidate(); setModal(null); },
-    onError:   (e) => toast.stop(e.message),
+    onSuccess: () => { toast.go('Location added'); refresh(); setModal(null); },
+    onError: (e) => toast.stop(plainError(e, 'The location could not be added.')),
   });
-
-  const updateMut = useMutation({
-    mutationFn: ({ id, data: d }) => locApi.update(id, d),
-    onSuccess: () => { toast.go('Location updated'); invalidate(); setModal(null); },
-    onError:   (e) => toast.stop(e.message),
+  const update = useMutation({
+    mutationFn: ({ id, data }) => locApi.update(id, data),
+    onSuccess: () => { toast.go('Location updated'); refresh(); setModal(null); },
+    onError: (e) => toast.stop(plainError(e, 'The location could not be updated.')),
   });
-
-  const deleteMut = useMutation({
+  const deactivate = useMutation({
     mutationFn: (id) => locApi.remove(id),
-    onSuccess: () => { toast.go('Location deactivated'); invalidate(); },
-    onError:   (e) => toast.stop(e.message),
+    onSuccess: () => { toast.go('Location deactivated'); refresh(); },
+    onError: (e) => toast.stop(plainError(e, 'The location could not be deactivated.')),
   });
 
-  const createTableMut = useMutation({
-    mutationFn: ({ locId, label }) => locApi.createTable(locId, label),
-    onSuccess: (_, { locId }) => {
-      toast.go('Table added');
-      setNewTableLabel(s => ({ ...s, [locId]: '' }));
-      qc.invalidateQueries({ queryKey: ['biz-location-tables', locId] });
-      invalidate(); // refresh the table-count shown on the card
-    },
-    onError:   (e) => toast.stop(e.message),
-  });
+  const openCreate = () => { setForm(BLANK); setHours(BLANK_HOURS); setModal('create'); };
+  const openEdit = (loc) => {
+    setForm({ ...BLANK, ...loc, latitude: String(loc.latitude ?? ''), longitude: String(loc.longitude ?? ''), city: loc.city || '', region: loc.region || '', country: loc.country || '', phoneNumber: loc.phoneNumber || '', galleryUrls: loc.galleryUrls || [] });
+    setHours(parseHours(loc.operatingHours));
+    setModal(loc);
+  };
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const openCreate = () => { setForm(BLANK_LOC); setHours(BLANK_HOURS); setModal("create"); };
-  const openEdit   = (loc) => { setForm({ ...loc, galleryUrls: loc.galleryUrls || [] }); setHours(parseHours(loc.operatingHours)); setModal(loc); };
-  const closeModal = () => setModal(null);
-
-  const handleImageUpload = async (e) => {
+  const upload = async (e) => {
     const file = e.target.files?.[0];
-    e.target.value = ''; // allow re-selecting the same file
+    e.target.value = '';
     if (!file) return;
-    const err = validateImageFile(file); if (err) { toast.stop(err); return; }
-    if (form.galleryUrls.length >= 10) { toast.stop("Max 10 gallery images."); return; }
+    const bad = validateImageFile(file);
+    if (bad) return toast.stop(bad);
+    if (form.galleryUrls.length >= 10) return toast.stop('A location holds at most 10 photos.');
     setUploading(true);
-    try {
-      const url = await uploadImageToCloudinary(file, "azaman-locations");
-      setForm(f => ({ ...f, galleryUrls: [...f.galleryUrls, url] }));
-      toast.go('Image uploaded');
-    } catch (err) { toast.stop(err.message); }
+    try { const url = await uploadImageToCloudinary(file, 'azaman-locations'); setForm((f) => ({ ...f, galleryUrls: [...f.galleryUrls, url] })); toast.go('Photo added'); }
+    catch (err) { toast.stop(plainError(err, 'The photo could not be added.')); }
     finally { setUploading(false); }
   };
 
-  const handleSubmit = () => {
-    if (!form.label.trim()) { toast.stop("Branch name required."); return; }
-    if (!form.address.trim()) { toast.stop("Address required."); return; }
+  const submit = () => {
+    if (!form.label.trim()) return toast.stop('Give the branch a name.');
+    if (!form.address.trim()) return toast.stop('Enter the address.');
+    const editing = modal !== 'create';
     const lat = parseFloat(form.latitude); const lng = parseFloat(form.longitude);
-    if (isNaN(lat) || isNaN(lng)) { toast.stop("Valid latitude and longitude are required."); return; }
+    if (!editing && (Number.isNaN(lat) || Number.isNaN(lng))) return toast.stop('Enter the latitude and longitude.');
     const payload = {
-      label: form.label, address: form.address, city: form.city, region: form.region,
-      country: form.country, phoneNumber: form.phoneNumber, galleryUrls: form.galleryUrls,
-      isPrimary: form.isPrimary, latitude: lat, longitude: lng,
-      operatingHours: serializeHours(hours),
+      label: form.label.trim(), address: form.address.trim(), city: form.city, region: form.region, country: form.country, phoneNumber: form.phoneNumber,
+      galleryUrls: form.galleryUrls, isPrimary: form.isPrimary, operatingHours: serialize(hours),
+      ...(editing ? {} : { latitude: lat, longitude: lng }),
     };
-    if (modal === "create") createMut.mutate(payload);
-    else updateMut.mutate({ id: modal.id, data: payload });
+    if (editing) update.mutate({ id: modal.id, data: payload }); else create.mutate(payload);
   };
 
-  if (isLoading) return <div className="p-6 space-y-4">{[1,2,3].map(i=><Skel key={i} className="h-40" />)}</div>;
+  const body = isAdminView ? <OwnerOnlyRefusal label="Locations" testId="locations-owner-only" />
+    : ready && !canList ? <NoRight what="the locations" right={LIST_RIGHTS} inline={false} testId="locations-no-right" />
+      : q.isLoading || !ready ? <div style={GRID}><Skel h={196} style={{ borderRadius: 'var(--r5)' }} /><Skel h={196} style={{ borderRadius: 'var(--r5)' }} /></div>
+        : q.isError ? <Card><Problem error={q.error} what="the locations" right={LIST_RIGHTS} inline={false} onRetry={() => q.refetch()} testId="locations-failed" /></Card>
+          : locs.length === 0 ? (
+            <Card>
+              <Empty
+                icon={MapPin} title="No locations yet" body="Add your first branch so customers can find and visit you."
+                action={canManage ? <Button size="sm" icon={Plus} onClick={openCreate}>Add location</Button> : null}
+              />
+            </Card>
+          ) : (
+            <div style={GRID}>
+              {locs.map((loc) => (
+                <LocationCard
+                  key={loc.id} loc={loc} canManage={canManage} canTables={canTables} canTablesRead={canTablesRead}
+                  onEdit={() => openEdit(loc)} onDeactivate={() => { if (window.confirm(`Deactivate "${loc.label}"? It stays on the list as deactivated.`)) deactivate.mutate(loc.id); }}
+                />
+              ))}
+            </div>
+          );
 
+  const editing = modal && modal !== 'create';
   return (
-    <div className="p-6 space-y-6 max-w-6xl mx-auto ">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--text)]">Locations &amp; Branches</h1>
-          <p className="text-sm text-[var(--text-3)] mt-0.5">Manage where customers can find and pay you</p>
-        </div>
-        <Button onClick={openCreate}><Plus className="w-4 h-4" /> Add Location</Button>
-      </div>
+    <div style={PAGE_STYLE}>
+      <PageHead
+        title="Locations" lede="Your branches: where customers find you, when you are open, and the tables at each."
+        actions={canManage ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate}>Add location</Button> : null}
+      />
+      {body}
 
-      {locs.length === 0 ? (
-        <Empty icon={MapPin} title='No locations yet'
-               description='Add your first branch so customers can discover and visit you.'
-               action={<Button onClick={openCreate}><Plus className="w-4 h-4" /> Add Location</Button>} />
-      ) : (
-        <div className='grid grid-cols-1 lg:grid-cols-2 gap-4'>
-          {locs.map(loc => <LocationCard key={loc.id} loc={loc}
-            onEdit={() => openEdit(loc)}
-            onDelete={() => { if (confirm(`Deactivate "${loc.label}"?`)) deleteMut.mutate(loc.id); }}
-            expandedTables={expandedTables}
-            setExpandedTables={setExpandedTables}
-            newTableLabel={newTableLabel}
-            setNewTableLabel={setNewTableLabel}
-            createTableMut={createTableMut}
-          />)}
-        </div>
-      )}
-
-      {/* Create/Edit Dialog */}
-      <Dialog
-        open={modal !== null}
-        onClose={closeModal}
-        title={modal === 'create' ? 'Add Location' : 'Edit Location'}
-      >
-        <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
-          <Input label="Branch Name *" placeholder="e.g. Osu Branch" value={form.label} onChange={e => setForm(f=>({...f,label:e.target.value}))} />
-          <Input label="Address *" placeholder="Street address" value={form.address} onChange={e => setForm(f=>({...f,address:e.target.value}))} />
-          <div className='grid grid-cols-2 gap-3'>
-            <Input label="City" value={form.city} onChange={e => setForm(f=>({...f,city:e.target.value}))} />
-            <Input label="Region" value={form.region} onChange={e => setForm(f=>({...f,region:e.target.value}))} />
+      <Dialog open={modal !== null} onClose={() => setModal(null)} title={editing ? 'Edit location' : 'Add location'} width={520}>
+        <div style={{ display: 'grid', gap: 12, maxHeight: '68vh', overflowY: 'auto', paddingRight: 4 }}>
+          <Input label="Branch name" placeholder="Osu Branch" value={form.label} onChange={set('label')} maxLength={100} />
+          <Input label="Address" placeholder="Street address" value={form.address} onChange={set('address')} maxLength={255} />
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <Input label="City" value={form.city} onChange={set('city')} />
+            <Input label="Region" value={form.region} onChange={set('region')} />
           </div>
-          <Input label="Country (2-char ISO)" placeholder="GH" maxLength={2} value={form.country} onChange={e => setForm(f=>({...f,country:e.target.value}))} />
-          <div className='grid grid-cols-2 gap-3'>
-            <Input label='Latitude *' placeholder='5.6037' value={form.latitude} onChange={e => setForm(f=>({...f,latitude:e.target.value}))} />
-            <Input label='Longitude *' placeholder='-0.1870' value={form.longitude} onChange={e => setForm(f=>({...f,longitude:e.target.value}))} />
+          <Input label="Country" hint="Two letters, such as GH" maxLength={2} value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))} />
+          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <Input label="Latitude" placeholder="5.6037" value={form.latitude} onChange={set('latitude')} disabled={editing} />
+            <Input label="Longitude" placeholder="-0.1870" value={form.longitude} onChange={set('longitude')} disabled={editing} />
           </div>
-          <p className='text-xs text-[var(--text-3)] -mt-2'>Open Google Maps → right-click your location → copy coordinates</p>
-          <Input label="Phone (optional)" value={form.phoneNumber} onChange={e => setForm(f=>({...f,phoneNumber:e.target.value}))} />
-          {/* Operating Hours */}
-          <div className='space-y-2'>
-            <p className='text-xs font-semibold text-[var(--text-3)] uppercase tracking-wide'>Operating Hours</p>
-            {DAYS.map(d => (
-              <div key={d} className='flex items-center gap-3'>
-                <span className='text-xs text-[var(--text-3)] w-20'>{DAY_LABELS[d]}</span>
-                <input type="checkbox" checked={hours[d].closed} onChange={e => setHours(h=>({...h,[d]:{...h[d],closed:e.target.checked}}))} className="accent-[var(--accent)]" />
-                <span className='text-xs text-[var(--text-3)]'>Closed</span>
-                {!hours[d].closed && (<>
-                  <input type='time' value={hours[d].open}  onChange={e=>setHours(h=>({...h,[d]:{...h[d],open:e.target.value}}))}  className='bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--text)]' />
-                  <span className='text-xs text-[var(--text-3)]'>to</span>
-                  <input type='time' value={hours[d].close} onChange={e=>setHours(h=>({...h,[d]:{...h[d],close:e.target.value}}))} className='bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--text)]' />
-                </>)}
+          <p className="i-small" style={{ margin: '-4px 0 0' }}>
+            {editing ? 'The coordinates are fixed when a location is added; the server does not change them.' : 'In Google Maps, right-click the spot and copy the coordinates.'}
+          </p>
+          <Input label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} maxLength={20} />
+          <div style={{ display: 'grid', gap: 8 }}>
+            <span className="i-label">Opening hours</span>
+            {DAYS.map((d) => (
+              <div key={d} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minHeight: 40 }}>
+                <span style={{ width: 92, color: 'var(--text-2)' }}>{DAY_LABELS[d]}</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={hours[d].closed} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], closed: e.target.checked } }))} /> Closed
+                </label>
+                {!hours[d].closed && (
+                  <>
+                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], open: e.target.value } }))} />
+                    <span className="i-small">to</span>
+                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], close: e.target.value } }))} />
+                  </>
+                )}
               </div>
             ))}
           </div>
-          {/* Gallery */}
-          <div className='space-y-2'>
-            <p className='text-xs font-semibold text-[var(--text-3)] uppercase tracking-wide'>Gallery Photos (max 10)</p>
-            <div className='grid grid-cols-4 gap-2'>
-              {form.galleryUrls.map((url,i) => (
-                <div key={i} className='relative aspect-square rounded-xl overflow-hidden border border-[var(--line)]'>
-                  <img src={url} alt="" className="w-full h-full object-cover" />
-                  <button onClick={()=>setForm(f=>({...f,galleryUrls:f.galleryUrls.filter((_,j)=>j!==i)}))}
-                    className='absolute top-1 right-1 w-5 h-5 bg-[var(--stop)] rounded-full text-[var(--text)] text-[10px] font-bold flex items-center justify-center'>×</button>
+          <div style={{ display: 'grid', gap: 8 }}>
+            <span className="i-label">Photos (up to 10)</span>
+            <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))' }}>
+              {form.galleryUrls.map((url, i) => (
+                <div key={url + i} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r2)', overflow: 'hidden', border: '1px solid var(--line)', background: 'var(--surface-sunk)' }}>
+                  {safeImageUrl(url) && <img src={safeImageUrl(url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                  <Button type="button" size="sm" iconOnly icon={X} aria-label="Remove this photo" onClick={() => setForm((f) => ({ ...f, galleryUrls: f.galleryUrls.filter((_, j) => j !== i) }))}
+                    style={{ position: 'absolute', top: 4, right: 4 }} />
                 </div>
               ))}
               {form.galleryUrls.length < 10 && (
-                <label className='aspect-square rounded-xl border-2 border-dashed border-[var(--line)] flex flex-col items-center justify-center cursor-pointer:border-[var(--accent)]'>
-                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} className="hidden" />
-                  {uploading
-                    ? <div className='w-4 h-4 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin'/>
-                    : <><Image className='w-4 h-4 text-[var(--text-3)]' /><span className='text-[10px] text-[var(--text-3)] mt-1'>Add</span></>}
+                <label style={{ aspectRatio: '1', display: 'grid', placeContent: 'center', justifyItems: 'center', gap: 4, padding: 6, textAlign: 'center', borderRadius: 'var(--r2)', border: '1px dashed var(--line-firm)', cursor: uploading ? 'wait' : 'pointer', font: '500 13px/1.3 var(--font)', color: 'var(--text-2)' }}>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} style={{ display: 'none' }} />
+                  <ImagePlus size={18} strokeWidth={1.75} color="var(--text-3)" />
+                  {uploading ? 'Adding' : 'Add'}
                 </label>
               )}
             </div>
-            {!isCloudinaryConfigured() && (
-              <p className='text-xs text-[var(--text-3)]'>Image upload is not configured. Set VITE_CLOUDINARY_CLOUD_NAME and VITE_CLOUDINARY_UPLOAD_PRESET to enable uploads.</p>
-            )}
+            {!isCloudinaryConfigured() && <span className="i-small">Photo upload is not set up on this device.</span>}
           </div>
-          {/* isPrimary */}
-          <label className='flex items-center gap-3 cursor-pointer'>
-            <input type="checkbox" checked={form.isPrimary} onChange={e=>setForm(f=>({...f,isPrimary:e.target.checked}))} className="accent-[var(--accent)] w-4 h-4" />
-            <span className='text-sm text-[var(--text)]'>Set as primary location</span>
+          <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.isPrimary} onChange={(e) => setForm((f) => ({ ...f, isPrimary: e.target.checked }))} /> This is the primary location
           </label>
         </div>
-        <div className='flex gap-3 mt-4 pt-4 border-t border-[var(--line)]'>
-          <Button variant='secondary' onClick={closeModal} className='flex-1'>Cancel</Button>
-          <Button onClick={handleSubmit} className='flex-1'>
-            {modal === 'create' ? 'Add Location' : 'Save Changes'}
-          </Button>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
+          <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
+          <Button variant="primary" onClick={submit} busy={create.isPending || update.isPending}>{editing ? 'Save changes' : 'Add location'}</Button>
         </div>
       </Dialog>
     </div>
-  );
-}
-
-
-// ── Holiday / Exception Hours sub-component ──────────────────────────────────
-// Shows existing exceptions for a location, lets you add new ones, and delete.
-function HolidayHours({ locId }) {
-  const qc = useQueryClient();
-  const [showForm, setShowForm] = useState(false);
-  const [newExc, setNewExc] = useState({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' });
-
-  const { data, isLoading } = useQuery({
-    queryKey: ['hours-exceptions', locId],
-    queryFn: () => businessOS.getHoursExceptions(locId),
-  });
-  const exceptions = data?.exceptions || [];
-
-  const addMut = useMutation({
-    mutationFn: (data) => businessOS.addHoursException(locId, data),
-    onSuccess: () => {
-      toast.go('Exception added');
-      qc.invalidateQueries(['hours-exceptions', locId]);
-      setNewExc({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' });
-      setShowForm(false);
-    },
-    onError: (e) => toast.stop(e.message),
-  });
-
-  const delMut = useMutation({
-    mutationFn: (excId) => businessOS.deleteHoursException(locId, excId),
-    onSuccess: () => {
-      toast.go('Exception removed');
-      qc.invalidateQueries(['hours-exceptions', locId]);
-    },
-    onError: (e) => toast.stop(e.message),
-  });
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wide">
-          Holiday / Exception Hours
-        </span>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="text-xs text-[var(--accent)]:underline"
-        >
-          {showForm ? 'Cancel' : '+ Add Exception'}
-        </button>
-      </div>
-
-      {/* Existing exceptions */}
-      {isLoading ? (
-        <p className="text-xs text-[var(--text-3)]">Loading...</p>
-      ) : exceptions.length === 0 ? (
-        <p className="text-xs text-[var(--text-3)]">No holiday exceptions set.</p>
-      ) : (
-        <div className="space-y-1.5">
-          {exceptions.map(exc => (
-            <div key={exc.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--f-ink-900)] border border-[var(--line)] text-xs">
-              <CalendarDays className="w-3.5 h-3.5 text-[var(--accent)] flex-shrink-0" />
-              <span className="text-[var(--text)] font-medium">
-                {new Date(exc.date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}
-              </span>
-              {exc.isClosed ? (
-                <Tag tone="neutral" className="text-xs">Closed</Tag>
-              ) : (
-                <span className="text-[var(--text-3)]">{exc.openTime} – {exc.closeTime}</span>
-              )}
-              {exc.note && <span className="text-[var(--text-3)] truncate">· {exc.note}</span>}
-              <button
-                onClick={() => delMut.mutate(exc.id)}
-                className="ml-auto text-[var(--text-3)]:text-[var(--stop)] transition-colors"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Add exception form */}
-      {showForm && (
-        <div className="space-y-2 p-3 rounded-lg border border-[var(--line)] bg-[var(--surface)]">
-          <input
-            type="date"
-            value={newExc.date}
-            onChange={e => setNewExc({ ...newExc, date: e.target.value })}
-            className="w-full bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-3 py-2 text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
-          />
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 cursor-pointer text-xs text-[var(--text)]">
-              <input
-                type="checkbox"
-                checked={newExc.isClosed}
-                onChange={e => setNewExc({ ...newExc, isClosed: e.target.checked })}
-                className="accent-[var(--accent)]"
-              />
-              Closed all day
-            </label>
-            {!newExc.isClosed && (
-              <div className="flex items-center gap-2">
-                <input type="time" value={newExc.openTime}
-                  onChange={e => setNewExc({ ...newExc, openTime: e.target.value })}
-                  className="bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--text)]" />
-                <span className="text-xs text-[var(--text-3)]">to</span>
-                <input type="time" value={newExc.closeTime}
-                  onChange={e => setNewExc({ ...newExc, closeTime: e.target.value })}
-                  className="bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--text)]" />
-              </div>
-            )}
-          </div>
-          <input
-            type="text"
-            placeholder="Note (e.g. Christmas Eve — half day)"
-            value={newExc.note}
-            onChange={e => setNewExc({ ...newExc, note: e.target.value })}
-            className="w-full bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-3 py-2 text-xs text-[var(--text)] placeholder:text-[var(--text-3)] outline-none focus:border-[var(--accent)]"
-          />
-          <Button
-            size="sm"
-            onClick={() => {
-              if (!newExc.date) { toast.stop('Date is required'); return; }
-              addMut.mutate(newExc);
-            }}
-            className="w-full"
-          >
-            <Plus className="w-3.5 h-3.5" /> Save Exception
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-function LocationCard({ loc, onEdit, onDelete, expandedTables, setExpandedTables, newTableLabel, setNewTableLabel, createTableMut }) {
-  const qc = useQueryClient();
-  const expanded = !!expandedTables[loc.id];
-  const galleryCount = Array.isArray(loc.galleryUrls) ? loc.galleryUrls.length : 0;
-
-  const { data: tablesData } = useQuery({
-    queryKey: ['biz-location-tables', loc.id],
-    queryFn:  () => locApi.listTables(loc.id),
-    enabled:  expanded,
-    initialData: loc.tables ? { success: true, tables: loc.tables } : undefined,
-  });
-  const tables = tablesData?.tables || loc.tables || [];
-
-  const deleteTableMut = useMutation({
-    mutationFn: (tableId) => locApi.deleteTable(tableId),
-    onSuccess: () => {
-      toast.go('Table removed');
-      qc.invalidateQueries({ queryKey: ['biz-location-tables', loc.id] });
-      qc.invalidateQueries({ queryKey: ['biz-locations'] });
-    },
-    onError: (e) => toast.stop(e.message),
-  });
-
-  const toggle = () => setExpandedTables(s => ({ ...s, [loc.id]: !s[loc.id] }));
-
-  const submitTable = () => {
-    const label = (newTableLabel[loc.id] || '').trim();
-    if (!label) { toast.stop('Table label required.'); return; }
-    createTableMut.mutate({ locId: loc.id, label });
-  };
-
-  return (
-    <Card className={`flex flex-col gap-3 ${!loc.isActive ? 'opacity-60' : ''}`}>
-      {/* Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[var(--surface-sunk)] border border-[#00d97e30] flex items-center justify-center flex-shrink-0">
-            <MapPin className="w-5 h-5 text-[var(--accent)]" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-bold text-[var(--text)] truncate">{loc.label}</p>
-              {loc.isPrimary && <Tag tone="neutral">Primary</Tag>}
-            </div>
-            <p className="text-xs text-[var(--text-3)] mt-0.5 truncate">{loc.address}</p>
-            {(loc.city || loc.region) && (
-              <p className="text-xs text-[var(--text-3)] mt-0.5 truncate">{[loc.city, loc.region].filter(Boolean).join(', ')}</p>
-            )}
-          </div>
-        </div>
-        <Tag color={loc.isActive ? 'var(--accent)' : 'var(--text-3)'} bg={loc.isActive ? 'var(--surface-sunk)' : '#7b7b9a1a'}>
-          {loc.isActive ? 'Active' : 'Inactive'}
-        </Tag>
-      </div>
-
-      {/* Meta row */}
-      <div className="flex items-center gap-4 text-xs text-[var(--text-3)]">
-        <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {hoursSummary(loc.operatingHours)}</span>
-        <span className="flex items-center gap-1.5"><Image className="w-3.5 h-3.5" /> {galleryCount} photo{galleryCount === 1 ? '' : 's'}</span>
-        <span>{(loc.tables?.length || 0)} table{(loc.tables?.length || 0) === 1 ? '' : 's'}</span>
-      </div>
-
-      {/* Actions */}
-      <div className="flex gap-2 pt-1">
-        <Button variant="secondary" size="sm" onClick={onEdit} className="flex-1">
-          <Pencil className="w-3.5 h-3.5" /> Edit
-        </Button>
-        <Button variant="outline" size="sm" onClick={toggle} className="flex-1">
-          {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />} Tables
-        </Button>
-        <Button variant="danger" size="sm" onClick={onDelete}>
-          <Trash2 className="w-3.5 h-3.5" />
-        </Button>
-      </div>
-
-      {/* Tables sub-panel */}
-      {/* Holiday / Exception Hours */}
-      {expanded && (
-        <div className="mt-1 pt-3 border-t border-[var(--line)]">
-          <HolidayHours locId={loc.id} />
-        </div>
-      )}
-
-      {expanded && (
-        <div className="mt-1 pt-3 border-t border-[var(--line)] space-y-2">
-          {tables.length === 0 ? (
-            <p className="text-xs text-[var(--text-3)]">No tables yet. Add one below.</p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {tables.map(t => (
-                <span key={t.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--f-ink-900)] border border-[var(--line)] text-xs text-[var(--text)]">
-                  {t.label}
-                  <button
-                    onClick={() => { if (confirm(`Remove table "${t.label}"?`)) deleteTableMut.mutate(t.id); }}
-                    className="text-[var(--text-3)]:text-[var(--stop)] transition-colors"
-                  >×</button>
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder="Table label, e.g. T1"
-              value={newTableLabel[loc.id] || ''}
-              onChange={e => setNewTableLabel(s => ({ ...s, [loc.id]: e.target.value }))}
-              onKeyDown={e => { if (e.key === 'Enter') submitTable(); }}
-              className="flex-1 bg-[var(--f-ink-900)] border border-[var(--line)] rounded-lg px-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--text-3)] outline-none focus:border-[var(--accent)]"
-            />
-            <Button size="sm" onClick={submitTable}>
-              <Plus className="w-3.5 h-3.5" /> Add
-            </Button>
-          </div>
-        </div>
-      )}
-    </Card>
   );
 }

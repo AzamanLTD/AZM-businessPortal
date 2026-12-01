@@ -1,10 +1,11 @@
 // src/components/storefront/MagicLayout.jsx
 // One-click auto-layout generator — analyzes the business type and creates
 // an optimized storefront with the right widgets, order, defaults, and theme.
-import { Card } from '@/components/instrument';
-import { Sparkles, Wand2, Check, X } from 'lucide-react';
+import { Button, Dialog } from '@/components/instrument';
+import { Wand2, Check } from 'lucide-react';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
+import { toast } from '@/lib/toast';
 
 // ── Magic Layout Presets ──────────────────────────────────────────────
 // Each preset defines the optimal widget set, order, and theme for a business type.
@@ -12,7 +13,7 @@ import { getWidgetDefaults } from '@/lib/businessTypes';
 
 const MAGIC_PRESETS = {
   RESTAURANT: {
-    name: 'Restaurant Magic Layout',
+    name: 'Restaurant magic layout',
     themeKey: 'warm_sunset',
     tiles: [
       { widgetType: 'hero_header',     rowSpan: 3 },
@@ -36,7 +37,7 @@ const MAGIC_PRESETS = {
     ],
   },
   HOTEL: {
-    name: 'Hotel Magic Layout',
+    name: 'Hotel magic layout',
     themeKey: 'ocean_breeze',
     tiles: [
       { widgetType: 'hero_header',       rowSpan: 4 },
@@ -60,7 +61,7 @@ const MAGIC_PRESETS = {
     ],
   },
   TRANSIT: {
-    name: 'Transit Magic Layout',
+    name: 'Transit magic layout',
     themeKey: 'classic_light',
     tiles: [
       { widgetType: 'hero_header',     rowSpan: 3 },
@@ -84,7 +85,7 @@ const MAGIC_PRESETS = {
     ],
   },
   RETAIL: {
-    name: 'Retail Magic Layout',
+    name: 'Retail magic layout',
     themeKey: 'neon_pulse',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -110,7 +111,7 @@ const MAGIC_PRESETS = {
     ],
   },
   SERVICES: {
-    name: 'Services Magic Layout',
+    name: 'Services magic layout',
     themeKey: 'minimal_mono',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -134,7 +135,7 @@ const MAGIC_PRESETS = {
     ],
   },
   GENERAL: {
-    name: 'Smart Layout',
+    name: 'Smart layout',
     themeKey: 'classic_light',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -199,7 +200,7 @@ export function generateMagicLayout(businessType, widgets, themes) {
 // ── Magic Layout Button + Confirmation Modal ──────────────────────────
 
 export default function MagicLayout({ businessType, widgets, themes, draft, onApply, disabled }) {
-    const [showConfirm, setShowConfirm] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [generated, setGenerated] = useState(null);
 
   const handleClick = () => {
@@ -213,7 +214,7 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
     setShowConfirm(false);
     setGenerated(null);
     toast({
-      title: `✨ ${generated.presetName} applied`,
+      title: `${generated.presetName} applied`,
       description: `${generated.layoutJson.tiles.length} widgets added. Adjust as needed.`,
     });
   };
@@ -222,67 +223,41 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
 
   return (
     <>
-      <button
-        onClick={handleClick}
-        disabled={disabled}
-        className="w-full flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all disabled:opacity-50"
-        style={{
-          background: 'linear-gradient(135deg, var(--f-tint-color), var(--f-tint-color))',
-          color: '#fff',
-          boxShadow: '0 2px 12px rgba(108, 79, 209, 0.3)',
-        }}
-      >
-        <Wand2 className="w-4 h-4" />
-        <div className="flex-1 text-left">
-          <p>Magic Layout</p>
-          <p className="text-[10px] opacity-80 font-normal">Auto-generate your storefront in one click</p>
+      <div className="grid gap-3">
+        <div>
+          <p className="i-h3">Magic layout</p>
+          <p className="i-small" style={{ marginTop: 2 }}>Auto-generate your storefront in one click.</p>
         </div>
-        <Sparkles className="w-4 h-4 opacity-70" />
-      </button>
+        <Button size="sm" icon={Wand2} onClick={handleClick} disabled={disabled} className="w-full">
+          Generate a layout
+        </Button>
+      </div>
 
-      {/* Confirmation Modal */}
-      {showConfirm && generated && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}
-          onClick={() => setShowConfirm(false)}>
-          <GlassPanel className="max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                style={{ background: 'var(--f-surface-sunken)' }}>
-                <Sparkles className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold" style={{ color: 'var(--f-text)' }}>{generated.presetName}</h3>
-                <p className="text-xs" style={{ color: 'var(--f-text-3)' }}>
-                  {tileCount > 0 ? `This will replace your ${tileCount} existing widget${tileCount > 1 ? 's' : ''}` : 'Ready to generate'}
-                </p>
-              </div>
-            </div>
+      {/* Confirmation */}
+      <Dialog open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
+        {generated && (
+          <div className="grid gap-4">
+            <p className="i-muted" style={{ margin: 0 }}>
+              {tileCount > 0 ? `This will replace your ${tileCount} existing widget${tileCount > 1 ? 's' : ''}.` : 'Ready to generate.'}
+            </p>
 
             {/* Widget preview list */}
-            <div className="space-y-1.5 mb-4 max-h-48 overflow-y-auto">
+            <ul className="grid gap-2 max-h-48 overflow-y-auto" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
               {generated.tips.map((tip, i) => (
-                <div key={i} className="flex items-start gap-2 text-xs" style={{ color: 'var(--f-text-2)' }}>
-                  <Check className="w-3 h-3 flex-shrink-0 mt-0.5" style={{ color: 'var(--f-tint-color)' }} />
+                <li key={i} className="i-text flex items-start gap-2">
+                  <Check size={16} strokeWidth={1.75} className="flex-shrink-0" style={{ marginTop: 3, color: 'var(--text-3)' }} />
                   <span>{tip}</span>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
 
-            <div className="flex gap-2">
-              <button onClick={() => setShowConfirm(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium border transition-all"
-                style={{ color: 'var(--f-text)', borderColor: 'var(--f-line)', background: 'var(--f-surface)' }}>
-                Cancel
-              </button>
-              <button onClick={handleConfirm}
-                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all"
-                style={{ background: 'var(--f-tint-color)', color: '#fff' }}>
-                Apply Layout
-              </button>
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setShowConfirm(false)}>Cancel</Button>
+              <Button variant="primary" onClick={handleConfirm}>Apply layout</Button>
             </div>
-          </GlassPanel>
-        </div>
-      )}
+          </div>
+        )}
+      </Dialog>
     </>
   );
 }

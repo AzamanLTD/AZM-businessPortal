@@ -1,781 +1,450 @@
-import { useState, useEffect, useRef } from 'react';
+/**
+ * Kitchen: the tickets the floor has sent, in the order the kitchen should cook
+ * them. Start a ticket, mark it ready, serve it; bump one item or the whole
+ * ticket; give it to a chef; sell a dish out.
+ *
+ * Read as the server sends it (routes/businessOSRoutes.js, restaurant/kds*):
+ *   - the board is { board: { allOrders, byStation, totalActive, rushCount } }, ONE status
+ *     at a time (or the cooking tickets, NEW and PREPARING, when none is asked for);
+ *   - a ticket and its items only move forward: NEW, PREPARING, READY, SERVED;
+ *   - a chef is a CHEF or MANAGER, listed by GET /employees (employees.view);
+ *   - selling a dish out is POST /restaurant/toggle-86 { productId, is86ed } (restaurant.menu.manage).
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplaceApi';
-import { Card, Button, Tag, Skel, Empty, Spinner } from '@/components/instrument';
-import { toast } from '@/lib/toast';
-import { usePermission } from '@/hooks/usePermission';
-import { getSocket } from '@/lib/socket';
 import {
-  ChefHat,
-  Clock,
-  AlertTriangle,
-  CheckCircle2,
-  Volume2,
-  VolumeX,
-  Maximize2,
-  Minimize2,
-  RefreshCw,
-  TrendingUp,
-  ListOrdered,
-  Hourglass,
-  LayoutGrid,
-  Sparkles,
-  UserPlus,
-  Play,
-  RotateCcw,
-  Ban
+  ChefHat, Clock, AlertTriangle, Volume2, VolumeX, Maximize2, Minimize2, RefreshCw, Search, Ban, Flame,
 } from 'lucide-react';
+import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplaceApi';
+import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
+import { toast } from '@/lib/toast';
+import { getSocket } from '@/lib/socket';
+import { kitchenSummary, ticketsFrom } from '@/lib/kitchenBoard';
+import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 
-// Static configs
-const DEFAULT_STATIONS = ['GRILL', 'FRY', 'SAUTE', 'COLD', 'BAR', 'EXPEDITE'];
-const STATION_COLORS = {
-  GRILL: 'var(--stop)',
-  FRY: 'var(--hold)',
-  SAUTE: 'var(--info)',
-  COLD: 'var(--accent)',
-  BAR: 'var(--accent)',
-  EXPEDITE: 'var(--go)',
-  DESSERT: 'var(--accent)'
-};
+const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
+const STATUS_TONE = { NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
+const STATUS_WORD = { NEW: 'New', PREPARING: 'Cooking', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancelled' };
+/** The server's capitals (GRILL, PEANUT, NO PEPPER) as words; anything with lower case is left as it was written. */
+const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
+/** A station chip: a pill, the chosen one on the business's soft tint. Tall enough for a finger. */
+const chip = (on) => ({
+  display: 'inline-flex', alignItems: 'center', height: 'var(--h-md)', padding: '0 16px', flex: 'none',
+  borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 14px/1 var(--font)',
+  border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line-firm)'}`,
+  background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
+});
+/** What the next step on a ticket (or an item) is called for the person pressing it. */
+const TICKET_STEP = { NEW: 'Start cooking', PREPARING: 'Mark ready', READY: 'Serve' };
+const ITEM_STEP = { NEW: 'Start', PREPARING: 'Ready', READY: 'Served' };
+const nextOf = (status) => (FLOW.includes(status) && status !== 'SERVED' ? FLOW[FLOW.indexOf(status) + 1] : null);
 
-const ORDER_STATUS_COLORS = {
-  NEW: 'var(--info)',
-  PREPARING: 'var(--hold)',
-  READY: 'var(--go)',
-  SERVED: 'var(--text-3)',
-  CANCELLED: 'var(--stop)'
-};
+const stationsOf = (ticket) => [...new Set((ticket.items || []).map((i) => i.station || ticket.station || 'HOT'))];
 
-// KDS styles in instrument.css — no more dangerouslySetInnerHTML
-const PulseAlert = () => null;
-
-// Helper to play synthesized beep sounds or Web Audio alerts
+// A short tone for an alert; Web Audio is optional.
 const playAlertSound = (type = 'new-order') => {
   try {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
-    const ctx = new AudioContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    if (type === 'rush') {
-      // High pitch double beep
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    const beep = (freq, wave, length, gain = 0.1, delay = 0) => setTimeout(() => {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const amp = ctx.createGain();
+      osc.connect(amp);
+      amp.connect(ctx.destination);
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      amp.gain.setValueAtTime(gain, ctx.currentTime);
       osc.start();
-      osc.stop(ctx.currentTime + 0.15);
-      
-      setTimeout(() => {
-        const ctx2 = new AudioContext();
-        const osc2 = ctx2.createOscillator();
-        const gain2 = ctx2.createGain();
-        osc2.connect(gain2);
-        gain2.connect(ctx2.destination);
-        osc2.type = 'sawtooth';
-        osc2.frequency.setValueAtTime(880, ctx2.currentTime);
-        gain2.gain.setValueAtTime(0.15, ctx2.currentTime);
-        osc2.start();
-        osc2.stop(ctx2.currentTime + 0.15);
-      }, 200);
-    } else if (type === 'warning') {
-      // Alarm pulse
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(440, ctx.currentTime);
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.4);
-    } else {
-      // Gentle standard beep
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
-    }
+      osc.stop(ctx.currentTime + length);
+    }, delay);
+    if (type === 'rush') { beep(880, 'sawtooth', 0.15, 0.15); beep(880, 'sawtooth', 0.15, 0.15, 200); }
+    else if (type === 'warning') beep(440, 'triangle', 0.4);
+    else beep(587.33, 'sine', 0.25);
   } catch (err) {
-    console.warn('Could not play synthesized audio alert:', err);
+    console.warn('Could not play the alert sound:', err);
   }
 };
 
-// Ticket Timer Component
-function TicketTimer({ sentAt, prepTimeMinutes = 15, onThresholdReached }) {
-  const [seconds, setSeconds] = useState(0);
-
+/**
+ * How long a ticket has been in the kitchen. A ticket still being cooked (or
+ * waiting to be served) runs against its target when the server has one; a
+ * finished one shows how long it took.
+ */
+export function TicketTimer({ ticket, onThreshold }) {
+  const finished = ticket.status === 'SERVED' || ticket.status === 'CANCELLED';
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const calculate = () => {
-      const elapsedMs = Date.now() - new Date(sentAt).getTime();
-      setSeconds(Math.max(0, Math.floor(elapsedMs / 1000)));
-    };
-    calculate();
-    const interval = setInterval(calculate, 1000);
-    return () => clearInterval(interval);
-  }, [sentAt]);
+    if (finished) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [finished, ticket.sentAt]);
 
+  const end = ticket.status === 'SERVED' ? ticket.servedAt : ticket.status === 'CANCELLED' ? null : now;
+  const seconds = end ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : 0;
   const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  const progressRatio = mins / (prepTimeMinutes || 1);
+  const target = ticket.prepTimeMinutes || null;
+  const late = Boolean(end) && !finished && target != null && mins >= target;
+  const warning = Boolean(end) && !finished && !late && target != null && mins >= target * 0.75;
 
-  // Determine warning levels
-  const isOvertime = mins >= prepTimeMinutes;
-  const isWarning = !isOvertime && progressRatio >= 0.75; // 75% of prep time reached
-
-  // Emit event if threshold is crossed to trigger sounds
-  const lastState = useRef({ isWarning, isOvertime });
+  // Every hook runs on every render, before anything returns early: a ticket
+  // that becomes cancelled (no end time) must not change the hook order.
+  const last = useRef({ late, warning });
   useEffect(() => {
-    if (isOvertime && !lastState.current.isOvertime) {
-      onThresholdReached?.('overtime');
-    } else if (isWarning && !lastState.current.isWarning) {
-      onThresholdReached?.('warning');
-    }
-    lastState.current = { isWarning, isOvertime };
-  }, [isWarning, isOvertime, onThresholdReached]);
+    if (late && !last.current.late) onThreshold?.('overtime');
+    else if (warning && !last.current.warning) onThreshold?.('warning');
+    last.current = { late, warning };
+  }, [late, warning, onThreshold]);
 
-  let statusColor = 'var(--go)';
-  let pulseClass = '';
+  if (!end) return null;
 
-  if (isOvertime) {
-    statusColor = 'var(--stop)';
-    pulseClass = 'pulse-red';
-  } else if (isWarning) {
-    statusColor = 'var(--hold)';
-    pulseClass = 'pulse-amber';
-  }
-
+  const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished ? 'var(--text-3)' : 'var(--go)';
   return (
-    <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold font-mono ${pulseClass}`} style={{ color: statusColor, background: `${statusColor}15`, border: `1px solid ${statusColor}30` }}>
-      <Clock className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: isOvertime ? '3s' : '8s' }} />
-      <span>{mins}:{secs.toString().padStart(2, '0')}</span>
-      <span className="text-[10px] opacity-75 font-sans">/ {prepTimeMinutes}m</span>
-    </div>
+    <span
+      className="i-num"
+      title={finished ? 'Time from sent to served' : 'Time since it was sent'}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 15, fontWeight: 600, lineHeight: 1, color: colour }}
+    >
+      <Clock size={16} strokeWidth={1.75} />
+      {mins}:{String(seconds % 60).padStart(2, '0')}
+      {target != null && !finished && <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-3)' }}>/ {target}m</span>}
+    </span>
   );
 }
 
 export default function RestaurantKitchen() {
   const queryClient = useQueryClient();
-  const { hasPermission } = usePermission();
+  const view = useRight('restaurant.kitchen.view');
+  const manage = useRight('restaurant.kitchen.manage').can;
+  const chefList = useRight('employees.view');
+  const menuView = useRight('restaurant.menu.view');
+  const sellOut = useRight('restaurant.menu.manage').can;
 
-  // Component states
-  const [selectedStation, setSelectedStation] = useState('ALL');
-  const [customStations, setCustomStations] = useState(DEFAULT_STATIONS);
-  const [newStationName, setNewStationName] = useState('');
-  const [isKioskMode, setIsKioskMode] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [activeTab, setActiveTab] = useState('active'); // active, served, all
-  const [searchTerm, setSearchTerm] = useState('');
+  const [tab, setTab] = useState('active');   // active | served | all
+  const [station, setStation] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [kiosk, setKiosk] = useState(false);
+  const [sound, setSound] = useState(true);
 
-  const canView = hasPermission('restaurant.kitchen.view');
-  const canManage = hasPermission('restaurant.kitchen.manage');
-
-  // Query: Kitchen Orders
-  const { data: ordersResponse, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ['kitchenOrders', selectedStation, activeTab],
-    queryFn: async () => {
-      const statusParam = activeTab === 'active' ? undefined : (activeTab === 'served' ? 'SERVED' : 'ALL');
-      const params = {};
-      if (statusParam) params.status = statusParam;
-      if (selectedStation !== 'ALL') params.station = selectedStation;
-      return restaurantApi.kitchenOrders(params);
-    },
-    refetchInterval: 15000, // Auto-refresh every 15 seconds
-    enabled: canView
+  // The tickets being cooked: asked on every tab, because the figures above the board are about
+  // them whichever tab is open.
+  const cooking = useQuery({
+    queryKey: ['kitchenOrders', 'cooking'],
+    queryFn: () => restaurantApi.kitchenOrders({}),
+    refetchInterval: 15000,
+    enabled: view.ask,
   });
-
-  // Query: KDS stats
-  const { data: statsResponse, isLoading: statsLoading, refetch: refetchStats } = useQuery({
+  const history = useQuery({
+    queryKey: ['kitchenOrders', 'history', tab],
+    queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL' }),
+    refetchInterval: 15000,
+    enabled: view.ask && tab !== 'active',
+  });
+  const stats = useQuery({
     queryKey: ['kdsStats'],
     queryFn: () => restaurantApi.getKitchenStats(),
     refetchInterval: 15000,
-    enabled: canView
+    enabled: view.ask,
   });
-
-  // Query: Employees (to assign chefs)
-  const { data: employeesResponse } = useQuery({
-    queryKey: ['employees'],
+  // Who can be given a ticket: only for someone who may hand tickets out and read the staff list.
+  const staff = useQuery({
+    queryKey: ['employees', 'kitchen'],
     queryFn: () => employeeApi.getEmployees(),
-    enabled: canView
+    enabled: manage && chefList.can,
+  });
+  const soldOut = useQuery({
+    queryKey: ['kitchen-86ed'],
+    queryFn: () => restaurantApi.get86edItems(),
+    enabled: sellOut && menuView.can,
   });
 
-  const orders = ordersResponse?.data?.orders || [];
-  const stats = statsResponse?.data || { avgTicketTime: 0, queueCount: {}, longestWait: 0 };
-  const employees = employeesResponse?.employees || [];
-
-  // Mutations
-  const bumpMutation = useMutation({
-    mutationFn: (orderId) => restaurantApi.bumpKitchenOrder(orderId),
-    onSuccess: () => {
-      toast.go('Order bumped successfully');
-      queryClient.invalidateQueries(['kitchenOrders']);
-      queryClient.invalidateQueries(['kdsStats']);
-    },
-    onError: (err) => {
-      toast.stop(`Failed to bump order: ${err.message}`);
-    }
-  });
-
-  const itemStatusMutation = useMutation({
-    mutationFn: ({ orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status),
-    onSuccess: () => {
-      queryClient.invalidateQueries(['kitchenOrders']);
-      queryClient.invalidateQueries(['kdsStats']);
-    },
-    onError: (err) => {
-      toast.stop(`Failed to update item status: ${err.message}`);
-    }
-  });
-
-  const assignChefMutation = useMutation({
-    mutationFn: ({ orderId, chefId }) => restaurantApi.assignChef(orderId, chefId),
-    onSuccess: () => {
-      toast.go('Chef assigned');
-      queryClient.invalidateQueries(['kitchenOrders']);
-    },
-    onError: (err) => {
-      toast.stop(`Failed to assign chef: ${err.message}`);
-    }
-  });
-
-  const toggle86Mutation = useMutation({
-    mutationFn: (data) => restaurantApi.toggle86(data),
-    onSuccess: (res) => {
-      toast.go(res.message || '86 status toggled');
-    },
-    onError: (err) => {
-      toast.stop(`Failed to toggle 86 item: ${err.message}`);
-    }
-  });
-
-  // Sound triggers for overtime / alert events
-  const handleThresholdReached = (type) => {
-    if (!soundEnabled) return;
-    if (type === 'overtime') {
-      playAlertSound('rush');
-    } else {
-      playAlertSound('warning');
-    }
+  const chefs = useMemo(
+    () => (staff.data?.employees || []).filter((e) => e.status === 'ACTIVE' && (e.role === 'CHEF' || e.role === 'MANAGER')),
+    [staff.data],
+  );
+  const chefName = (id) => {
+    const found = (staff.data?.employees || []).find((e) => e.id === id);
+    return found ? (found.user?.username || found.title || 'Chef') : null;
   };
+  const soldOutIds = useMemo(() => new Set((soldOut.data?.items || []).map((p) => p.id)), [soldOut.data]);
 
-  // Socket.io integration for realtime updates
+  const board = tab === 'active' ? cooking : history;
+  const shown = ticketsFrom(board.data);
+  const sorted = useMemo(
+    () => (tab === 'active' ? shown : [...shown].sort((a, b) => (a.sentAt < b.sentAt ? 1 : -1))),
+    [shown, tab],
+  );
+  const stations = useMemo(() => [...new Set(sorted.flatMap(stationsOf))].sort(), [sorted]);
+  const term = search.trim().toLowerCase();
+  const visible = sorted.filter((order) => {
+    if (station !== 'ALL' && !stationsOf(order).includes(station)) return false;
+    if (!term) return true;
+    return String(order.ticketNumber).includes(term)
+      || (order.tableNumber || '').toLowerCase().includes(term)
+      || (order.serverName || '').toLowerCase().includes(term)
+      || (order.items || []).some((it) => (it.name || '').toLowerCase().includes(term));
+  });
+
+  const summary = kitchenSummary(stats.data, ticketsFrom(cooking.data));
+  const counts = stats.data?.stats;
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
+    queryClient.invalidateQueries({ queryKey: ['kdsStats'] });
+  };
+  const refused = (err, did) => toast.stop(err.statusCode === 403 ? `You do not have the right to ${did}. ${err.message}` : `Could not ${did}: ${err.message}`);
+
+  const bump = useMutation({
+    mutationFn: (id) => restaurantApi.bumpKitchenOrder(id),
+    onSuccess: () => { toast.go('Ticket moved on'); refresh(); },
+    onError: (err) => refused(err, 'move this ticket on'),
+  });
+  const itemStep = useMutation({
+    mutationFn: ({ orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status),
+    onSuccess: refresh,
+    onError: (err) => refused(err, 'change this item'),
+  });
+  const assign = useMutation({
+    mutationFn: ({ orderId, employeeId }) => restaurantApi.assignChef(orderId, employeeId),
+    onSuccess: () => { toast.go('Chef assigned'); refresh(); },
+    onError: (err) => refused(err, 'assign this chef'),
+  });
+  const sellOutMutation = useMutation({
+    mutationFn: ({ productId, is86ed }) => restaurantApi.toggle86({ productId, is86ed }),
+    onSuccess: (res, vars) => {
+      toast.go(vars.is86ed ? 'Dish sold out' : 'Dish back on the menu');
+      queryClient.invalidateQueries({ queryKey: ['kitchen-86ed'] });
+    },
+    onError: (err) => refused(err, 'change this dish'),
+  });
+
+  const onThreshold = (type) => { if (sound) playAlertSound(type === 'overtime' ? 'rush' : 'warning'); };
+
+  // New and changed tickets arrive over the socket.
   useEffect(() => {
     const socket = getSocket();
-    if (!socket) return;
-
-    const handleNewOrder = (newOrder) => {
-      // Check if it belongs to currently selected station
-      if (selectedStation === 'ALL' || newOrder.station === selectedStation) {
-        if (soundEnabled) {
-          playAlertSound(newOrder.isRush ? 'rush' : 'new-order');
-        }
-        toast('New Kitchen Order Received!', {
-          description: `Ticket #${newOrder.ticketNumber} for Table ${newOrder.tableNumber}`,
-          action: {
-            label: 'Refresh',
-            onClick: () => {
-              refetch();
-              refetchStats();
-            }
-          }
-        });
-        queryClient.invalidateQueries(['kitchenOrders']);
-        queryClient.invalidateQueries(['kdsStats']);
-      }
+    if (!socket) return undefined;
+    const onNew = (ticket) => {
+      if (sound) playAlertSound(ticket?.isRush ? 'rush' : 'new-order');
+      toast.neutral(`New ticket #${ticket?.ticketNumber ?? ''}${ticket?.tableNumber ? ` for ${ticket.tableNumber}` : ''}`);
+      refresh();
     };
+    socket.on('kds_new_order', onNew);
+    socket.on('kds_order_updated', refresh);
+    return () => { socket.off('kds_new_order', onNew); socket.off('kds_order_updated', refresh); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sound, queryClient]);
 
-    const handleUpdateOrder = () => {
-      queryClient.invalidateQueries(['kitchenOrders']);
-      queryClient.invalidateQueries(['kdsStats']);
-    };
+  useEffect(() => { if (station !== 'ALL' && !stations.includes(station)) setStation('ALL'); }, [stations, station]);
 
-    socket.on('kds_new_order', handleNewOrder);
-    socket.on('kds_order_updated', handleUpdateOrder);
-
-    return () => {
-      socket.off('kds_new_order', handleNewOrder);
-      socket.off('kds_order_updated', handleUpdateOrder);
-    };
-  }, [selectedStation, soundEnabled, queryClient, refetch, refetchStats]);
-
-  // Action Handlers
-  const handleAddStation = (e) => {
-    e.preventDefault();
-    if (!newStationName.trim()) return;
-    const cleanName = newStationName.trim().toUpperCase();
-    if (customStations.includes(cleanName)) {
-      toast.stop('Station already exists');
-      return;
-    }
-    setCustomStations([...customStations, cleanName]);
-    setNewStationName('');
-    toast.go(`Station ${cleanName} added!`);
-  };
-
-  const handleRemoveStation = (stationToRemove) => {
-    setCustomStations(customStations.filter(s => s !== stationToRemove));
-    if (selectedStation === stationToRemove) {
-      setSelectedStation('ALL');
-    }
-    toast.go(`Station ${stationToRemove} removed`);
-  };
-
-  const handleToggleItemStatus = (orderId, item) => {
-    if (!canManage) {
-      toast.stop('You do not have permission to manage the kitchen');
-      return;
-    }
-    // Toggle: NEW -> PREPARING -> READY -> SERVED
-    const statusCycle = ['NEW', 'PREPARING', 'READY', 'SERVED'];
-    const currentIndex = statusCycle.indexOf(item.status || 'NEW');
-    const nextIndex = (currentIndex + 1) % statusCycle.length;
-    const nextStatus = statusCycle[nextIndex];
-
-    itemStatusMutation.mutate({ orderId, itemId: item._id || item.id, status: nextStatus });
-  };
-
-  const handleToggle86 = (itemName) => {
-    toggle86Mutation.mutate({ name: itemName });
-  };
-
-  // Filter logic
-  const filteredOrders = orders.filter(order => {
-    const matchesSearch = 
-      order.ticketNumber?.toString().includes(searchTerm) ||
-      order.tableNumber?.toString().includes(searchTerm) ||
-      order.serverName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.items?.some(it => it.name.toLowerCase().includes(searchTerm.toLowerCase()));
-    
-    return matchesSearch;
-  });
-
-  if (!canView) {
+  if (view.denied) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center" style={{ color: 'var(--text)' }}>
-        <Ban className="w-16 h-16 text-[var(--stop)] mb-4" />
-        <h2 className="text-xl font-bold">Access Denied</h2>
-        <p className="text-sm text-[var(--text-3)] mt-1 max-w-sm">
-          You do not have the required permissions (`kitchen.view`) to access the Kitchen Display System.
-        </p>
+      <div data-testid="kitchen">
+        <PageHead title="Kitchen" lede="Tickets from the floor, in the order the kitchen should cook them." />
+        <Empty icon={Ban} title="You do not have access to the kitchen"
+          body="Seeing the kitchen board needs the right “restaurant.kitchen.view”. Ask the owner to give it to you." />
       </div>
     );
   }
 
+  const wrapper = kiosk
+    ? { position: 'fixed', inset: 0, zIndex: 60, overflow: 'auto', padding: 20, background: 'var(--bg)' }
+    : undefined;
+  const boardFailure = board.isError ? failureText(board.error, 'the kitchen board') : null;
+
   return (
-    <div className={`space-y-6 ${isKioskMode ? 'kds-kiosk p-4 bg-[var(--f-bg)] min-h-screen' : ''}`} style={{ color: 'var(--text)' }}>
-      <PulseAlert />
+    <div data-testid="kitchen" style={wrapper}>
+      <PageHead
+        title="Kitchen"
+        lede="Tickets from the floor, in the order the kitchen should cook them."
+        actions={(
+          <>
+            <Button variant="ghost" size="sm" iconOnly icon={sound ? Volume2 : VolumeX} aria-label={sound ? 'Mute alerts' : 'Unmute alerts'} title={sound ? 'Mute alerts' : 'Unmute alerts'} onClick={() => setSound(!sound)} />
+            <Button variant="ghost" size="sm" iconOnly icon={kiosk ? Minimize2 : Maximize2} aria-label={kiosk ? 'Leave full screen' : 'Full screen'} title={kiosk ? 'Leave full screen' : 'Full screen'} onClick={() => setKiosk(!kiosk)} />
+            <Button variant="default" size="sm" icon={RefreshCw} busy={board.isFetching} onClick={refresh}>Refresh</Button>
+          </>
+        )}
+      >
+        <Tabs
+          value={tab}
+          onValueChange={setTab}
+          label="Which tickets"
+          options={[
+            { value: 'active', label: 'Cooking', count: counts ? counts.newCount + counts.preparingCount : undefined },
+            { value: 'served', label: 'Served' },
+            { value: 'all', label: 'All tickets' },
+          ]}
+        />
+      </PageHead>
 
-      {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <ChefHat className="w-6 h-6 text-[var(--accent)]" />
-            <h1 className="text-2xl font-bold tracking-tight">Kitchen Display System (KDS)</h1>
-            {isFetching && <Spinner size="sm" />}
-          </div>
-          <p className="text-sm text-[var(--text-3)] mt-0.5">
-            Realtime operations hub, item-level bumping, and ticket pacing controls.
-          </p>
-        </div>
-
-        {/* SYSTEM CONTROLS */}
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            placeholder="Search tickets, tables, items..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="px-3 py-1.5 rounded-lg text-xs bg-[var(--surface)] border border-[var(--line)] focus:outline-none focus:border-[var(--accent)] text-[var(--text)] placeholder-[var(--text-3)]"
-          />
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            title={soundEnabled ? 'Mute Alerts' : 'Unmute Alerts'}
-          >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--accent)]" /> : <VolumeX className="w-4 h-4 text-[var(--text-3)]" />}
-          </Button>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setIsKioskMode(!isKioskMode)}
-            title="Toggle Kiosk Screen Mode"
-          >
-            {isKioskMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </Button>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              refetch();
-              refetchStats();
-              toast.go('Board refreshed manually');
-            }}
-          >
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-        </div>
+      <div className="i-stat-row" style={{ marginBottom: 16 }}>
+        <StatCard
+          label="Cooking now" icon={ChefHat}
+          value={counts ? counts.newCount + counts.preparingCount : null}
+          hint={counts ? `${counts.readyCount} ready to serve` : undefined}
+          loading={stats.isLoading || view.pending} failed={stats.isError}
+        />
+        <StatCard
+          label="Longest wait" icon={Clock}
+          value={summary.longestWait == null ? '—' : `${summary.longestWait} min`}
+          hint={summary.longestWait == null ? 'Nothing is waiting' : 'Oldest ticket still cooking'}
+          tone={summary.longestWait != null && summary.longestWait >= 20 ? 'hold' : 'neutral'}
+          loading={cooking.isLoading || view.pending} failed={cooking.isError}
+        />
+        <StatCard
+          label="Rush tickets" icon={Flame}
+          value={cooking.data?.board?.rushCount ?? 0}
+          tone={(cooking.data?.board?.rushCount ?? 0) > 0 ? 'stop' : 'neutral'}
+          hint="Among the tickets cooking"
+          loading={cooking.isLoading || view.pending} failed={cooking.isError}
+        />
+        <StatCard
+          label="Average prep time" icon={Clock}
+          value={summary.avgTicketTime == null ? '—' : `${summary.avgTicketTime} min`}
+          hint={summary.avgTicketTime == null ? 'No ticket has been finished yet' : 'From sent to ready, every ticket'}
+          loading={stats.isLoading || view.pending} failed={stats.isError}
+        />
       </div>
 
-      {/* STATS BAR */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
-          <div>
-            <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Average Ticket Pace</span>
-            <span className="text-xl font-bold block mt-1 font-mono text-[var(--accent)]">{stats.avgTicketTime || 0}m</span>
-          </div>
-          <TrendingUp className="w-8 h-8 text-[var(--accent)] opacity-30" />
-        </Card>
+      {Object.keys(summary.queueCount).length > 0 && !cooking.isError && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }} aria-label="Tickets cooking at each station">
+          <span className="i-caption" style={{ marginRight: 4 }}>At each station</span>
+          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{asWords(name)}: <span className="i-num">{count}</span></Tag>))}
+        </div>
+      )}
 
-        <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
-          <div>
-            <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Tickets in Queue</span>
-            <span className="text-xl font-bold block mt-1 font-mono text-[var(--hold)]">
-              {Object.values(stats.queueCount || {}).reduce((a, b) => a + b, 0)} Active
-            </span>
-          </div>
-          <ListOrdered className="w-8 h-8 text-[var(--hold)] opacity-30" />
-        </Card>
-
-        <Card className="flex items-center justify-between p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
-          <div>
-            <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block">Longest Wait Ticket</span>
-            <span className="text-xl font-bold block mt-1 font-mono text-[var(--stop)]">{stats.longestWait || 0}m</span>
-          </div>
-          <Hourglass className="w-8 h-8 text-[var(--stop)] opacity-30" />
-        </Card>
-
-        <Card className="p-4 bg-[var(--surface)] border border-[var(--line)] rounded-2xl">
-          <span className="text-xs font-semibold text-[var(--text-3)] uppercase tracking-wider block mb-2">Station Loadout</span>
-          <div className="flex flex-wrap gap-1.5 max-h-[48px] overflow-y-auto">
-            {Object.entries(stats.queueCount || {}).map(([st, count]) => (
-              <Tag key={st} color={STATION_COLORS[st] || 'var(--text-3)'} className="text-[10px] font-mono">
-                {st}: {count}
-              </Tag>
+      <div className="i-toolbar" style={{ alignItems: 'center', marginBottom: 16 }}>
+        <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
+          <Input icon={Search} placeholder="Ticket, table, server or dish" aria-label="Search tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        {stations.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Station">
+            {['ALL', ...stations].map((name) => (
+              <button key={name} type="button" style={chip(station === name)} aria-pressed={station === name} onClick={() => setStation(name)}>
+                {name === 'ALL' ? 'All stations' : asWords(name)}
+              </button>
             ))}
           </div>
-        </Card>
+        )}
       </div>
 
-      {/* FILTER & STATION CONFIG TABS */}
-      <div className="border-b border-[var(--line)] pb-4 flex flex-col gap-4">
-        {/* TABS SELECTOR */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex border border-[var(--line)] rounded-xl overflow-hidden p-1 bg-[var(--f-bg)]">
-            <button
-              onClick={() => setActiveTab('active')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'active' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-3)]:text-[var(--text)]'}`}
-            >
-              Active Kitchen Queue
-            </button>
-            <button
-              onClick={() => setActiveTab('served')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'served' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-3)]:text-[var(--text)]'}`}
-            >
-              Completed / Served Lane
-            </button>
-            <button
-              onClick={() => setActiveTab('all')}
-              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${activeTab === 'all' ? 'bg-[var(--accent)] text-black' : 'text-[var(--text-3)]:text-[var(--text)]'}`}
-            >
-              All Tickets (History)
-            </button>
-          </div>
-
-          {/* STATION CREATOR */}
-          <form onSubmit={handleAddStation} className="flex items-center gap-1.5">
-            <input
-              type="text"
-              placeholder="New station name..."
-              value={newStationName}
-              onChange={(e) => setNewStationName(e.target.value)}
-              className="px-3 py-1.5 rounded-lg text-xs bg-[var(--surface)] border border-[var(--line)] focus:outline-none focus:border-[var(--accent)] text-[var(--text)] uppercase"
-            />
-            <Button size="sm" type="submit" variant="outline" className="h-[32px] gap-1">
-              <Sparkles className="w-3 h-3 text-[var(--accent)]" /> Add Station
-            </Button>
-          </form>
+      {view.pending || board.isLoading ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
+          {[0, 1, 2, 3].map((i) => <Skel key={i} h={260} style={{ borderRadius: 'var(--r5)' }} />)}
         </div>
-
-        {/* STATION FILTER SELECTION BAR */}
-        <div className="flex flex-wrap gap-1.5 items-center">
-          <span className="text-xs font-semibold text-[var(--text-3)] mr-2 uppercase tracking-wider">Stations:</span>
-          <button
-            onClick={() => setSelectedStation('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${selectedStation === 'ALL' ? 'bg-[var(--accent)] text-black border-transparent' : 'border-[var(--line)] text-[var(--text-3)]:text-[var(--text)]'}`}
-          >
-            ALL STATIONS
-          </button>
-          {customStations.map(st => {
-            const hasActiveOrders = orders.some(o => o.station === st || o.items?.some(it => it.station === st));
-            return (
-              <div key={st} className="inline-flex items-center gap-0.5 border border-[var(--line)] rounded-xl overflow-hidden bg-[var(--surface)]">
-                <button
-                  onClick={() => setSelectedStation(st)}
-                  className={`px-3 py-1.5 text-xs font-bold transition-all`}
-                  style={selectedStation === st ? { background: STATION_COLORS[st] || 'var(--accent)', color: '#000' } : { color: STATION_COLORS[st] || 'var(--text)' }}
-                >
-                  {st} {hasActiveOrders && '•'}
-                </button>
-                <button
-                  onClick={() => handleRemoveStation(st)}
-                  className="px-1.5 py-1.5 text-[10px] text-[var(--text-3)]:text-[var(--stop)]:bg-[var(--line)] border-l border-[var(--line)]"
-                  title={`Remove ${st}`}
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ERROR LOADING LOADING STATE */}
-      {isLoading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[...Array(8)].map((_, idx) => (
-            <Skel key={idx} className="h-64 rounded-2xl" />
-          ))}
-        </div>
-      )}
-
-      {isError && (
-        <div className="flex flex-col items-center justify-center py-12 bg-[var(--surface)] border border-[var(--line)] rounded-2xl text-center">
-          <AlertTriangle className="w-12 h-12 text-[var(--stop)] mb-3" />
-          <p className="text-base font-bold">Failed to sync kitchen queue</p>
-          <p className="text-sm text-[var(--text-3)] mt-1 mb-4">{error?.message || 'Error occurred while fetching orders'}</p>
-          <Button onClick={refetch}>Retry Connection</Button>
-        </div>
-      )}
-
-      {/* TICKET DISPLAY GRID */}
-      {!isLoading && !isError && filteredOrders.length === 0 && (
+      ) : boardFailure ? (
+        <Failed testId="kitchen-failed" title={boardFailure.title} body={boardFailure.body} onRetry={() => board.refetch()} />
+      ) : visible.length === 0 ? (
         <Empty
           icon={ChefHat}
-          title="Kitchen board is clear"
-          description="Ready for service. Incoming dine-in and guest tickets will arrive in real-time."
+          title={sorted.length > 0 ? 'No ticket matches' : tab === 'active' ? 'The kitchen board is clear' : tab === 'served' ? 'Nothing has been served yet' : 'No tickets yet'}
+          body={sorted.length > 0 ? 'Try another word or station.' : tab === 'active' ? 'Tickets appear here the moment the floor sends them.' : 'Served and cancelled tickets stay here.'}
+          action={sorted.length > 0 ? <Button size="sm" onClick={() => { setSearch(''); setStation('ALL'); }}>Show every ticket</Button> : undefined}
         />
-      )}
-
-      {!isLoading && !isError && filteredOrders.length > 0 && (
-        <div className="kds-grid">
-          {filteredOrders.map(order => {
-            const hasAllergies = order.allergyAlerts && order.allergyAlerts.length > 0;
-            const isRush = order.isRush;
-
-            // Compute percentage-done for expo view visual progress
-            const totalItems = order.items?.length || 0;
-            const completedItems = order.items?.filter(it => ['READY', 'SERVED'].includes(it.status))?.length || 0;
-            const allItemsDone = totalItems > 0 && totalItems === completedItems;
-
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14, alignItems: 'start' }}>
+          {visible.map((order) => {
+            const open = order.status === 'NEW' || order.status === 'PREPARING' || order.status === 'READY';
+            const items = order.items || [];
+            const done = items.filter((i) => i.status === 'READY' || i.status === 'SERVED').length;
+            const step = TICKET_STEP[order.status];
+            const waitingOn = chefName(order.employeeId);
             return (
-              <Card
-                key={order._id || order.id}
-                className={`flex flex-col justify-between overflow-hidden relative border border-[var(--line)] rounded-2xl ${
-                  isRush ? 'kds-card-rush' : ''
-                }`}
-                style={{
-                  background: 'var(--surface)',
-                  minHeight: '280px'
-                }}
-              >
-                {/* RUSH BANNER OVERLAY */}
-                {isRush && (
-                  <div className="bg-[var(--stop)] text-black text-[10px] font-black tracking-widest text-center py-1 uppercase select-none">
-                    ⚠️ RUSH TICKET ⚠️
-                  </div>
-                )}
-
-                {/* TICKET HEADER */}
-                <div className="p-4 border-b border-[var(--line)] flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-black font-mono bg-[var(--line)] px-2 py-0.5 rounded-md text-[var(--text)]">
-                        #{order.ticketNumber || 'EXP'}
-                      </span>
-                      <span className="text-base font-bold">Table {order.tableNumber || 'BAR'}</span>
+              <Card key={order.id} data-testid={`ticket-${order.ticketNumber}`} style={{ overflow: 'hidden' }}>
+                <CardHead style={{ alignItems: 'flex-start', padding: '16px 20px' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="i-num" style={{ fontSize: 18, fontWeight: 600, lineHeight: 1.2, color: 'var(--text-2)' }}>#{order.ticketNumber}</span>
+                      <span style={{ font: '600 18px/1.2 var(--font)', letterSpacing: '-0.01em', color: 'var(--text)' }}>{order.tableNumber || 'Bar / counter'}</span>
+                      {order.isRush && <Tag tone="stop">Rush</Tag>}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1 mt-1">
-                      <span className="text-xs text-[var(--text-3)]">Server: {order.serverName || 'Guest'}</span>
-                      {order.station && (
-                        <Tag color={STATION_COLORS[order.station] || 'var(--text-3)'} className="text-[10px]">
-                          {order.station}
-                        </Tag>
-                      )}
+                    <div className="i-small" style={{ marginTop: 4, fontWeight: 400 }}>
+                      {order.serverName ? `Server: ${order.serverName}` : 'No server named'}
                     </div>
                   </div>
-
-                  {/* TIMERS */}
-                  <div className="flex flex-col items-end gap-1">
-                    <TicketTimer
-                      sentAt={order.sentAt || order.createdAt}
-                      prepTimeMinutes={order.prepTimeMinutes || 15}
-                      onThresholdReached={handleThresholdReached}
-                    />
-                    <Tag color={ORDER_STATUS_COLORS[order.status]} className="text-[9px] uppercase">
-                      {order.status}
-                    </Tag>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, flex: 'none' }}>
+                    <Tag tone={STATUS_TONE[order.status] || 'neutral'}>{STATUS_WORD[order.status] || order.status}</Tag>
+                    <TicketTimer ticket={order} onThreshold={onThreshold} />
                   </div>
-                </div>
+                </CardHead>
 
-                {/* ALLERGIES ALERTS */}
-                {hasAllergies && (
-                  <div className="bg-red-600 bg-opacity-20 border-y border-red-500/30 px-4 py-1.5 flex items-center gap-2 text-xs text-[var(--stop)] font-black uppercase tracking-wide animate-pulse">
-                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                    <span>ALLERGY ALERT: {order.allergyAlerts.join(', ')}</span>
+                {order.allergyAlerts?.length > 0 && (
+                  <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--stop-bg)', borderBottom: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '600 14px/1.35 var(--font)' }}>
+                    <AlertTriangle size={16} strokeWidth={1.75} style={{ flex: 'none' }} />
+                    Allergy: {order.allergyAlerts.map(asWords).join(', ')}
                   </div>
                 )}
-
-                {/* SPECIAL INSTRUCTIONS */}
                 {order.specialInstructions && (
-                  <div className="bg-[var(--f-bg)] px-4 py-1.5 border-b border-[var(--line)] text-xs font-semibold text-[var(--hold)] italic">
-                    💡 "{order.specialInstructions}"
+                  <div style={{ padding: '10px 20px', background: 'var(--surface-sunk)', borderBottom: '1px solid var(--line)', font: 'italic 400 14px/1.45 var(--font)', color: 'var(--text-2)' }}>
+                    “{order.specialInstructions}”
                   </div>
                 )}
 
-                {/* DISHES LIST */}
-                <div className="flex-1 p-4 space-y-3 divide-y divide-[var(--line)] max-h-[300px] overflow-y-auto">
-                  {order.items?.map((item, index) => {
-                    const isItemReady = ['READY', 'SERVED'].includes(item.status);
-                    const isItemPreparing = item.status === 'PREPARING';
-
+                <CardBody style={{ padding: 0 }}>
+                  {items.map((item) => {
+                    const itemNext = nextOf(item.status);
+                    const isOut = item.productId && soldOutIds.has(item.productId);
                     return (
-                      <div
-                        key={item._id || index}
-                        className={`pt-2 first:pt-0 group flex items-start justify-between gap-2 transition-all ${
-                          isItemReady ? 'opacity-40' : ''
-                        }`}
-                      >
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-base font-bold font-mono text-[var(--accent)]">
-                              {item.quantity}×
-                            </span>
-                            <span
-                              className={`text-sm font-bold ${
-                                isItemReady ? 'line-through text-[var(--text-3)]' : 'text-[var(--text)]'
-                              }`}
-                            >
-                              {item.name}
-                            </span>
-                            {item.station && (
-                              <span
-                                className="text-[9px] font-mono font-bold px-1 py-0.2 rounded"
-                                style={{
-                                  color: STATION_COLORS[item.station] || 'var(--text-3)',
-                                  background: `${STATION_COLORS[item.station]}15`
-                                }}
-                              >
-                                {item.station}
-                              </span>
-                            )}
+                      <div key={item.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '12px 20px', borderBottom: '1px solid var(--line)', opacity: item.status === 'SERVED' || item.status === 'CANCELLED' ? 0.6 : 1 }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                            <span className="i-num" style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.3, color: 'var(--text)', flex: 'none' }}>{item.quantity}×</span>
+                            <span style={{ font: '500 16px/1.3 var(--font)', color: 'var(--text)', textDecoration: item.status === 'SERVED' ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>{item.name}</span>
                           </div>
-
-                          {/* MODIFIERS */}
-                          {item.modifiers && item.modifiers.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1 pl-6">
-                              {item.modifiers.map((mod, modIdx) => (
-                                <span
-                                  key={modIdx}
-                                  className="text-[10px] font-semibold bg-[var(--f-bg)] border border-[var(--line)] px-1.5 py-0.5 rounded text-[var(--text-3)]"
-                                >
-                                  + {mod}
-                                </span>
-                              ))}
-                            </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                            {(item.station || order.station) && <Tag>{asWords(item.station || order.station)}</Tag>}
+                            {item.status !== order.status && <Tag tone={STATUS_TONE[item.status] || 'neutral'}>{STATUS_WORD[item.status] || item.status}</Tag>}
+                            {(item.modifiers || []).map((mod) => <Tag key={mod} tone="hold">{asWords(mod)}</Tag>)}
+                            {isOut && <Tag tone="stop">Sold out</Tag>}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', flex: 'none' }}>
+                          {manage && open && itemNext && (
+                            <Button size="sm" busy={itemStep.isPending && itemStep.variables?.itemId === item.id} onClick={() => itemStep.mutate({ orderId: order.id, itemId: item.id, status: itemNext })}>
+                              {ITEM_STEP[item.status]}
+                            </Button>
+                          )}
+                          {sellOut && item.productId && (
+                            <Button size="sm" variant="ghost" busy={sellOutMutation.isPending && sellOutMutation.variables?.productId === item.productId}
+                              title={isOut ? 'Put this dish back on the menu' : 'Sell this dish out'}
+                              onClick={() => sellOutMutation.mutate({ productId: item.productId, is86ed: !isOut })}>
+                              {isOut ? 'Back on' : '86'}
+                            </Button>
                           )}
                         </div>
-
-                        {/* ITEM BUMP CONTROLS */}
-                        {canManage && (
-                          <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-                            <button
-                              onClick={() => handleToggleItemStatus(order._id || order.id, item)}
-                              className={`p-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-all ${
-                                isItemReady
-                                  ? 'bg-[var(--go)] text-black border-transparent'
-                                  : isItemPreparing
-                                  ? 'bg-[var(--hold)] text-black border-transparent'
-                                  : 'bg-[var(--surface)] text-[var(--text-3)] border-[var(--line)]:border-[var(--accent)]'
-                              }`}
-                              title={`Change Status (Current: ${item.status || 'NEW'})`}
-                            >
-                              {isItemReady ? (
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              ) : isItemPreparing ? (
-                                <Play className="w-3.5 h-3.5 animate-pulse" />
-                              ) : (
-                                <Clock className="w-3.5 h-3.5" />
-                              )}
-                              <span className="text-[10px] font-mono">{item.status || 'NEW'}</span>
-                            </button>
-
-                            {/* 86 Toggle */}
-                            <button
-                              onClick={() => handleToggle86(item.name)}
-                              className="p-1 rounded bg-[var(--f-bg)]:bg-[var(--stop)]:text-black border border-[var(--line)] text-[var(--text-3)] text-[10px]"
-                              title="Toggle 86'ed (Out of Stock)"
-                            >
-                              86
-                            </button>
-                          </div>
-                        )}
                       </div>
                     );
                   })}
-                </div>
+                </CardBody>
 
-                {/* BOTTOM ACTION FOOTER */}
-                <div className="p-4 bg-[var(--f-bg)] border-t border-[var(--line)] flex items-center justify-between gap-2">
-                  {/* Chef Assignment Selector */}
-                  <div className="flex items-center gap-1">
-                    <select
-                      className="text-[10px] font-semibold bg-[var(--surface)] border border-[var(--line)] rounded-md py-1 px-1.5 outline-none max-w-[110px]"
-                      value={order.employeeId || ''}
-                      onChange={(e) => {
-                        if (!canManage) {
-                          toast.stop('Permission denied to assign chefs');
-                          return;
-                        }
-                        assignChefMutation.mutate({ orderId: order._id || order.id, chefId: e.target.value });
-                      }}
-                      disabled={!canManage}
-                    >
-                      <option value="">Assign Chef</option>
-                      {employees.map(emp => (
-                        <option key={emp._id || emp.id} value={emp._id || emp.id}>
-                          {emp.name || emp.firstName}
-                        </option>
-                      ))}
-                    </select>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '12px 20px', flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0 }}>
+                    {manage && chefs.length > 0 && (order.status === 'NEW' || order.status === 'PREPARING') ? (
+                      <Select
+                        aria-label={`Chef for ticket ${order.ticketNumber}`}
+                        value={order.employeeId || ''}
+                        style={{ maxWidth: 180 }}
+                        onChange={(e) => { if (e.target.value) assign.mutate({ orderId: order.id, employeeId: e.target.value }); }}
+                      >
+                        <option value="">Assign a chef</option>
+                        {chefs.map((chef) => <option key={chef.id} value={chef.id}>{chef.user?.username || chef.title || chef.id}</option>)}
+                      </Select>
+                    ) : order.employeeId ? (
+                      <Tag>Chef: {waitingOn || 'assigned'}</Tag>
+                    ) : null}
                   </div>
-
-                  {/* Entire Ticket Bumping Action */}
-                  {canManage && (
-                    <Button
-                      size="sm"
-                      variant={allItemsDone ? 'primary' : 'outline'}
-                      className={`gap-1.5 text-xs py-1.5 font-bold transition-all ${
-                        allItemsDone ? 'pulse-amber bg-[var(--go)] text-black' : ''
-                      }`}
-                      onClick={() => bumpMutation.mutate(order._id || order.id)}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {allItemsDone ? 'Expo Serve (Ready)' : 'Bump Ticket'}
+                  {manage && step && (
+                    <Button size="lg" busy={bump.isPending && bump.variables === order.id} onClick={() => bump.mutate(order.id)}>
+                      {step}
                     </Button>
                   )}
                 </div>
 
-                {/* Visual completion tracker bar */}
-                {totalItems > 0 && (
-                  <div className="w-full bg-[var(--line)] h-1.5 overflow-hidden">
-                    <div
-                      className="bg-[var(--go)] h-full transition-all duration-300"
-                      style={{ width: `${(completedItems / totalItems) * 100}%` }}
-                    />
+                {/* How many of the ticket's items are ready: a data fill, in the business's colour. */}
+                {items.length > 0 && open && (
+                  <div aria-hidden style={{ height: 4, background: 'var(--surface-sunk)' }}>
+                    <div style={{ width: `${(done / items.length) * 100}%`, height: '100%', background: 'var(--accent)', transition: 'width .25s ease' }} />
                   </div>
                 )}
               </Card>

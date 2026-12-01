@@ -1,31 +1,71 @@
 /**
- * TransitManifests.jsx — Live Manifests with Cargo Tab & IROPS Emergency
+ * Manifests: who is booked on a trip and who has boarded, and the parcels aboard.
+ *
+ * What the server does (read, not guessed):
+ *   - GET /api/business-os/transit/trips (transit.trips.view) is a bare array of the latest 100 trips
+ *   - GET .../transit/manifests/:tripId (transit.manifests.view) sends
+ *     { success, manifest: { trip, policy, boardingWindow, counts, passengers, seats } }; amounts are
+ *     USDC; `canBoardById` already says whether the window is open and ID checks are allowed
+ *   - POST .../transit/manifests/board (transit.manifests.manage) { bookingId, azamanId }: the server
+ *     refuses a wrong AZM-ID, a closed window and an already boarded passenger, in its own words
+ *   - parcels: GET .../transit/cargo?tripId= (transit.cargo.view) sends { success, parcels }
+ *   - emergency reassignment (transit.trips.manage) CANCELS the trip and moves its passengers
+ * The manifest and the parcels are asked for separately: a missing right on one does not hide the other.
+ * One trip's manifest or parcels are never shown under another (no previous answer is kept while the
+ * next trip loads), and a parcel is added to the trip its form was opened for, only while that trip's
+ * own parcels are on screen.
  */
-import { useState, useEffect } from 'react';
-import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
-import { Card, Button, Tag, Empty, Avatar, Sheet, Select } from '@/components/instrument';
-import { Progress } from '@/components/instrument';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ticket, Users, DollarSign, QrCode, MapPin, Package, AlertTriangle,
-  CheckCircle2, Clock, Plus, Truck, Scale, Phone, ArrowRight, RefreshCw,
+  AlertTriangle, ArrowRight, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
 } from 'lucide-react';
+import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
+import {
+  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
+} from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
+import { cargoTotals, bookingStatusLabel, manifestSummary, manifestTrips, passengerName, toNumber } from '@/lib/transitManifestModel';
+import { clock, humanize, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
 
-const CARGO_STATUS_META = {
-  PENDING:     { label: 'Pending',     color: 'var(--hold)',  dot: 'bg-amber-400' },
-  LOADED:      { label: 'Loaded',      color: 'var(--info)',   dot: 'bg-blue-400' },
-  IN_TRANSIT:  { label: 'In Transit',  color: 'var(--accent)', dot: 'bg-purple-400' },
-  DELIVERED:   { label: 'Delivered',   color: 'var(--accent)', dot: 'bg-purple-400' },
-  RETURNED:    { label: 'Returned',    color: 'var(--stop)',    dot: 'bg-red-400' },
-  LOST:        { label: 'Lost',        color: 'var(--stop)',    dot: 'bg-red-400' },
+// The app keeps the previous answer on screen while a new one loads; for one trip's
+// passengers and parcels that would put trip A's data under trip B's name.
+const NO_PLACEHOLDER = () => undefined;
+
+const PARCEL = {
+  PENDING: { label: 'Waiting', tone: 'neutral' },
+  LOADED: { label: 'Loaded', tone: 'cool' },
+  IN_TRANSIT: { label: 'On the road', tone: 'hold' },
+  DELIVERED: { label: 'Delivered', tone: 'go' },
+  RETURNED: { label: 'Returned', tone: 'neutral' },
+  LOST: { label: 'Lost', tone: 'stop' },
 };
-
-const CARGO_STATUS_FLOW = ['PENDING', 'LOADED', 'IN_TRANSIT', 'DELIVERED'];
+const FLOW = ['PENDING', 'LOADED', 'IN_TRANSIT', 'DELIVERED'];
+const PAYMENT = {
+  HELD: { label: 'Fare held', tone: 'hold' },
+  PAID_OUT: { label: 'Fare paid out', tone: 'go' },
+  UNPAID: { label: 'Not paid in the app', tone: 'neutral' },
+  REPORTED: { label: 'Fare reported', tone: 'stop' },
+  REFUNDED: { label: 'Refunded', tone: 'neutral' },
+};
+const BOOKING_TONE = { IN_PROGRESS: 'go', COMPLETED: 'neutral', NO_SHOW: 'stop' };
+const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceUsdc: '', fragile: false };
+// Two fields side by side, one above the other on a phone.
+const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
+const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
+// A trip to choose: its words may wrap on a narrow screen rather than run off it.
+const CHIP = { maxWidth: '100%', height: 'auto', minHeight: 'var(--h-sm)', padding: '6px 14px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.3 };
+// The trip chosen among the others: the business colour's tint behind it, its ink on the words.
+const CHOSEN = { ...CHIP, '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-line': 'var(--accent-ink)', '--btn-fg': 'var(--accent-ink)' };
+// A row that lets its end fall below its words on a narrow screen, and the end itself wrap there.
+const ROW = { flexWrap: 'wrap', rowGap: 8 };
+const END = { flex: '0 1 auto', minWidth: 0, flexWrap: 'wrap', rowGap: 6 };
 
 function useDepartureCountdown(departureAt) {
   const [label, setLabel] = useState('');
   useEffect(() => {
-    if (!departureAt) return;
+    if (!departureAt) { setLabel(''); return undefined; }
     const tick = () => {
       const diff = new Date(departureAt).getTime() - Date.now();
       if (diff <= 0) { setLabel('Departed'); return; }
@@ -42,354 +82,452 @@ function useDepartureCountdown(departureAt) {
 }
 
 export default function TransitManifests() {
-    const [trips, setTrips] = useState([]);
+  const qc = useQueryClient();
+  const { ready, can } = useRights();
+  const mayTrips = can('transit.trips.view');
+  const mayManifest = can('transit.manifests.view');
+  const mayBoard = can('transit.manifests.manage');
+  const mayCargo = can('transit.cargo.view');
+  const mayMoveCargo = can('transit.cargo.manage');
+  const mayReassign = can('transit.trips.manage');
+  const mayFleet = can('transit.fleet.view');
+
   const [selectedTrip, setSelectedTrip] = useState(null);
-  const [manifest, setManifest] = useState(null);
-  const [cargo, setCargo] = useState([]);
-  const [activeTab, setActiveTab] = useState('passengers');
-  const [showCargoDialog, setShowCargoModal] = useState(false);
-  const [showIrops, setShowIrops] = useState(false);
-  const [vehicles, setVehicles] = useState([]);
-  const [iropsVehicle, setIropsVehicle] = useState('');
-  const [iropsLoading, setIropsLoading] = useState(false);
-  const [cargoForm, setCargoForm] = useState({
-    senderName: '', senderPhone: '', receiverName: '', receiverPhone: '',
-    receiverAddress: '', description: '', weightKg: '', priceUsdc: '', fragile: false, notes: '',
+  const [tab, setTab] = useState('passengers');
+  const [boardTarget, setBoardTarget] = useState(null);
+  const [azamanId, setAzamanId] = useState('');
+  const [boardError, setBoardError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [parcelForm, setParcelForm] = useState(null);
+  const [parcelError, setParcelError] = useState('');
+  const [moving, setMoving] = useState(null);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [replacement, setReplacement] = useState('');
+  const [reassignError, setReassignError] = useState('');
+
+  const tripsQ = useQuery({
+    queryKey: ['transit-ops-trips'],
+    queryFn: async () => {
+      const answer = await transitOpsApi.trips();
+      const list = Array.isArray(answer) ? answer : answer?.trips;
+      if (!Array.isArray(list)) throw new Error('The server answered the trip list in a shape this page does not know.');
+      return list;
+    },
+    enabled: ready && mayTrips,
   });
+  const trips = manifestTrips(tripsQ.data || []);
+  const trip = trips.find((t) => t.id === selectedTrip) || null;
 
-  const loadTrips = async () => {
-    try {
-      const res = await transitOpsApi.routes();
-      setTrips(res.data?.trips || []);
-    } catch { toast.stop('Failed to load trips'); }
+  const manifestQ = useQuery({
+    queryKey: ['transit-manifest', selectedTrip],
+    queryFn: async () => {
+      const answer = await transitOpsApi.liveManifest(selectedTrip);
+      if (!answer || typeof answer.manifest !== 'object' || answer.manifest === null) throw new Error('The server answered the manifest in a shape this page does not know.');
+      return answer.manifest;
+    },
+    enabled: ready && Boolean(selectedTrip) && mayManifest,
+    placeholderData: NO_PLACEHOLDER,
+  });
+  const manifest = manifestQ.data || null;
+
+  const cargoQ = useQuery({
+    queryKey: ['transit-manifest-cargo', selectedTrip],
+    queryFn: async () => {
+      const answer = await cargoApi.list({ tripId: selectedTrip });
+      if (!answer || !Array.isArray(answer.parcels)) throw new Error('The server answered the parcels in a shape this page does not know.');
+      return answer.parcels;
+    },
+    enabled: ready && Boolean(selectedTrip) && mayCargo,
+    placeholderData: NO_PLACEHOLDER,
+  });
+  const parcels = cargoQ.data || [];
+  // The parcels on screen are this trip's own answer (not loading, not another trip's).
+  const parcelsShownForTrip = Boolean(selectedTrip) && cargoQ.isSuccess && !cargoQ.isPlaceholderData;
+
+  // Another trip: a form or a boarding opened for the one before is closed, never sent for this one.
+  useEffect(() => {
+    setParcelForm(null);
+    setParcelError('');
+    setBoardTarget(null);
+    setAzamanId('');
+    setBoardError('');
+  }, [selectedTrip]);
+
+  const fleetQ = useQuery({
+    queryKey: ['transit-fleet-for-manifest'],
+    queryFn: async () => {
+      const answer = await transitOpsApi.fleet();
+      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The server answered the fleet in a shape this page does not know.');
+      return answer.fleet;
+    },
+    enabled: ready && mayFleet && reassignOpen,
+  });
+  const replacements = (fleetQ.data || []).filter((v) => v.isActive && v.id !== trip?.vehicleId);
+
+  const refreshManifest = () => {
+    qc.invalidateQueries({ queryKey: ['transit-manifest', selectedTrip] });
+    qc.invalidateQueries({ queryKey: ['transit-manifest-cargo', selectedTrip] });
   };
 
-  const loadManifest = async (tripId) => {
-    setSelectedTrip(tripId);
+  const countdown = useDepartureCountdown(manifest?.trip?.departureAt || trip?.departureAt);
+  const summary = manifestSummary(manifest);
+  const { weightKg: totalWeight, revenueUsdc: cargoValue } = cargoTotals(parcels);
+
+  // ── actions ─────────────────────────────────────────────────────────────
+  const board = async () => {
+    if (!boardTarget || !azamanId.trim()) { setBoardError("Enter the passenger's AZM-ID."); return; }
+    setBusy(true);
+    setBoardError('');
     try {
-      const [manifestRes, cargoRes] = await Promise.all([
-        transitOpsApi.liveManifest(tripId),
-        cargoApi.list({ tripId }),
-      ]);
-      setManifest(manifestRes.data);
-      setCargo(cargoRes.data?.parcels || []);
-    } catch { toast.stop('Failed to load manifest'); }
+      await transitOpsApi.boardPassenger({ bookingId: boardTarget.id, azamanId: azamanId.trim() });
+      toast.go(`${passengerName(boardTarget)} boarded`);
+      setBoardTarget(null);
+      setAzamanId('');
+      refreshManifest();
+    } catch (e) {
+      // The server's own words: wrong AZM-ID, outside the boarding window, ID check turned off, already boarded.
+      setBoardError(serverSaid(e, 'This passenger could not be boarded.'));
+    }
+    setBusy(false);
   };
 
-  const loadVehicles = async () => {
-    try {
-      const res = await transitOpsApi.fleet();
-      setVehicles(res.data?.fleet || []);
-    } catch { /* silent */ }
-  };
-
-  useEffect(() => { loadTrips(); }, []);
-
-  const handleAddCargo = async () => {
-    if (!selectedTrip || !cargoForm.senderName || !cargoForm.receiverName || !cargoForm.description) {
-      toast.stop('Fill required fields');
+  const addParcel = async () => {
+    const f = parcelForm;
+    const weightKg = Number(f.weightKg);
+    const priceUsdc = Number(f.priceUsdc);
+    if (!f.senderName.trim() || !f.receiverName.trim() || !f.receiverPhone.trim() || !f.description.trim()) {
+      setParcelError('Fill in who sends it, who receives it (and their phone), and what it is.'); return;
+    }
+    if (!Number.isFinite(weightKg) || weightKg <= 0) { setParcelError('The weight is a number of kilograms above 0.'); return; }
+    if (!Number.isFinite(priceUsdc) || priceUsdc < 0) { setParcelError('The price is an amount in USDC.'); return; }
+    // The trip the form was opened for, and only while it is still the one on screen.
+    if (!f.tripId || f.tripId !== selectedTrip) {
+      setParcelError('This form was opened for another trip. Close it and add the parcel from the trip on screen.');
       return;
     }
+    const body = {
+      transitTripId: f.tripId, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(),
+      description: f.description.trim(), weightKg, priceUsdc, fragile: f.fragile,
+    };
+    if (f.senderPhone.trim()) body.senderPhone = f.senderPhone.trim();
+    setBusy(true);
+    setParcelError('');
     try {
-      await cargoApi.create({ ...cargoForm, transitTripId: selectedTrip });
-      toast.go('Cargo parcel added');
-      setShowCargoModal(false);
-      setCargoForm({ senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', receiverAddress: '', description: '', weightKg: '', priceUsdc: '', fragile: false, notes: '' });
-      loadManifest(selectedTrip);
-    } catch { toast.stop('Failed to add cargo'); }
+      await cargoApi.create(body);
+      toast.go('Parcel added');
+      setParcelForm(null);
+      refreshManifest();
+    } catch (e) {
+      setParcelError(serverSaid(e, 'The parcel could not be added.'));
+    }
+    setBusy(false);
   };
 
-  const advanceCargoStatus = async (parcelId, currentStatus) => {
-    const idx = CARGO_STATUS_FLOW.indexOf(currentStatus);
-    if (idx < 0 || idx >= CARGO_STATUS_FLOW.length - 1) return;
-    const next = CARGO_STATUS_FLOW[idx + 1];
+  const advance = async (p) => {
+    const next = FLOW[FLOW.indexOf(p.status) + 1];
+    setMoving(p.id);
     try {
-      await cargoApi.updateStatus(parcelId, next);
-      toast.go(`Parcel → ${CARGO_STATUS_META[next].label}`);
-      loadManifest(selectedTrip);
-    } catch { toast.stop('Failed to update status'); }
+      await cargoApi.updateStatus(p.id, next);
+      toast.go(`Parcel is now ${PARCEL[next].label.toLowerCase()}`);
+      refreshManifest();
+    } catch (e) {
+      toast.stop(serverSaid(e, 'The status could not be changed.'));
+    }
+    setMoving(null);
   };
 
-  const handleIropsReassign = async () => {
-    if (!iropsVehicle) { toast.stop('Select a replacement vehicle'); return; }
-    setIropsLoading(true);
+  const reassign = async () => {
+    setBusy(true);
+    setReassignError('');
     try {
-      const res = await cargoApi.reassign({ sourceTripId: selectedTrip, targetVehicleId: iropsVehicle });
-      toast.go(res.data?.message || 'Reassignment complete');
-      setShowIrops(false);
-      setIropsVehicle('');
-      loadTrips();
-      setSelectedTrip(null);
-      setManifest(null);
-    } catch { toast.stop('Reassignment failed'); }
-    setIropsLoading(false);
+      const answer = await cargoApi.reassign({ sourceTripId: selectedTrip, targetVehicleId: replacement });
+      toast.go(answer?.message || 'Trip reassigned');
+      setReassignOpen(false);
+      setReplacement('');
+      qc.invalidateQueries({ queryKey: ['transit-ops-trips'] });
+      setSelectedTrip(answer?.newTripId || null);
+    } catch (e) {
+      setReassignError(serverSaid(e, 'The trip could not be reassigned.'));
+    }
+    setBusy(false);
   };
 
-  const countdown = useDepartureCountdown(manifest?.departureAt || trips.find(t => t.id === selectedTrip)?.departureAt || trips.find(t => t.id === selectedTrip)?.departureTime);
+  // ── what is shown ───────────────────────────────────────────────────────
+  const chooser = () => {
+    if (!ready) return <Skel style={{ height: 40 }} />;
+    if (!mayTrips) return <NoRight what="the trips" right="transit.trips.view" />;
+    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
+    if (tripsQ.isLoading) return <Skel style={{ height: 40 }} />;
+    if (trips.length === 0) return <Card><Empty icon={Ticket} title="No trips from yesterday on" body="Trips are made under Trips; the manifest of each shows here." /></Card>;
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {trips.map((t) => {
+          const chosen = selectedTrip === t.id;
+          return (
+            <Button
+              key={t.id} size="sm" icon={MapPin} aria-pressed={chosen} style={chosen ? CHOSEN : CHIP}
+              onClick={() => { setSelectedTrip(t.id); setTab('passengers'); }}
+            >
+              {t.origin} to {t.destination}, {new Date(t.departureAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+            </Button>
+          );
+        })}
+      </div>
+    );
+  };
 
-  const totalWeight = cargo.reduce((s, p) => s + (p.weightKg || 0), 0);
-  const cargoRevenue = cargo.reduce((s, p) => s + (p.priceUsdc || 0), 0);
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--text)]">Live Manifests</h1>
-          <p className="text-sm text-[var(--text-3)] mt-0.5">Passenger boarding, cargo tracking, and emergency reassignment</p>
+  const passengersTab = () => {
+    if (!mayManifest) return <NoRight what="the manifest" right="transit.manifests.view" />;
+    if (manifestQ.isError) return <Card><LoadFailed query={manifestQ} subject="the manifest" /></Card>;
+    const loading = manifestQ.isLoading;
+    const passengers = manifest?.passengers || [];
+    return (
+      <div style={{ display: 'grid', gap: 16 }}>
+        <div className="i-stat-row">
+          <StatCard label="Passengers" icon={Users} value={`${summary.boarded}/${summary.booked}`} hint={`${summary.waiting} not yet boarded${summary.noShow > 0 ? `, ${summary.noShow} no-show` : ''}`} loading={loading} />
+          <StatCard label="Fares held" icon={DollarSign} value={usd(summary.heldUsdc)} hint="USDC paid in Azaman, released after the trip" loading={loading} />
+          <StatCard
+            label="Boarding" icon={QrCode} value={`${summary.progressPct}%`} loading={loading}
+            hint={manifest?.boardingWindow ? `Opens ${clock(manifest.boardingWindow.opensAt)}, closes ${clock(manifest.boardingWindow.closesAt)}` : undefined}
+          />
         </div>
-        {selectedTrip && (
-          <button
-            onClick={() => { setShowIrops(true); loadVehicles(); }}
-            className="bg-tint text-ink font-bold hover:bg-tint/90 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold"
-            style={{ background: 'var(--f-bad-bg)', color: 'var(--stop)', border: '1px solid var(--stop)' }}
-          >
-            <AlertTriangle className="w-4 h-4" />
-            Emergency
-          </button>
-        )}
-      </div>
-
-      {/* Trip selector */}
-      <div className="flex gap-3 flex-wrap">
-        {trips.length === 0 && (
-          <p className="text-sm text-[var(--text-3)]">No trips scheduled. Create trips in Transit Trips first.</p>
-        )}
-        {trips.map(trip => (
-          <button
-            key={trip.id}
-            onClick={() => loadManifest(trip.id)}
-            className={`px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all ${selectedTrip === trip.id ? 'bg-[var(--surface-sunk)] text-[var(--accent)] border-[var(--accent)]' : 'text-[var(--text-3)] border-[var(--line)]:bg-[var(--surface-sunk)]'}`}
-          >
-            <MapPin className="w-3.5 h-3.5 inline mr-1.5" />
-            {trip.origin} → {trip.destination}
-            <span className="ml-2 text-xs text-[var(--text-3)]">
-              {new Date(trip.departureAt || trip.departureTime).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}
+        <Card>
+          <CardHead style={{ flexWrap: 'wrap' }}>
+            <h3 className="i-h3">Passenger manifest</h3>
+            <span className="i-small">
+              {manifest?.policy?.allowIdCheck ? 'Board by QR scan in the app, or by ID check here.' : 'This business boards by QR scan only.'}
             </span>
-          </button>
-        ))}
-      </div>
-
-      {!manifest ? (
-        <Empty icon={Ticket} title="Select a trip" description="Choose a trip above to view its live manifest" />
-      ) : (
-        <>
-          {/* Countdown */}
-          {countdown && countdown !== 'Departed' && (
-            <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl" style={{ background: 'var(--surface-sunk)', border: '1px solid var(--accent)' }}>
-              <Clock className="w-4 h-4 text-[var(--accent)]" />
-              <span className="text-sm font-semibold text-[var(--accent)]">Departs in {countdown}</span>
-            </div>
-          )}
-
-          {/* Tabs */}
-          <div className="flex gap-2 border-b border-[var(--line)]">
-            <button
-              onClick={() => setActiveTab('passengers')}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'passengers' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
-            >
-              <Users className="w-4 h-4 inline mr-1.5" />
-              Passengers
-            </button>
-            <button
-              onClick={() => setActiveTab('cargo')}
-              className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'cargo' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text-3)]:text-[var(--text)]'}`}
-            >
-              <Package className="w-4 h-4 inline mr-1.5" />
-              Cargo ({cargo.length})
-            </button>
-          </div>
-
-          {/* Passenger tab */}
-          {activeTab === 'passengers' && (
-            <div className="grid grid-cols-3 gap-4">
-              <Card>
-                <div className="flex items-center gap-2 mb-2"><Users className="w-4 h-4 text-[var(--info)]" /><span className="text-xs text-[var(--text-3)] uppercase">Passengers</span></div>
-                <p className="text-3xl font-bold text-[var(--text)]">{manifest.boardedCount}/{manifest.totalBooked}</p>
-                <p className="text-xs text-[var(--text-3)] mt-1">{manifest.totalBooked - manifest.boardedCount} not yet boarded</p>
-              </Card>
-              <Card>
-                <div className="flex items-center gap-2 mb-2"><DollarSign className="w-4 h-4 text-[var(--accent)]" /><span className="text-xs text-[var(--text-3)] uppercase">Revenue (Escrow)</span></div>
-                <p className="text-3xl font-bold text-[var(--text)]">{manifest.totalRevenueUsdc?.toFixed(2)}</p>
-                <p className="text-xs text-[var(--text-3)] mt-1">USDC held in Smart Escrow</p>
-              </Card>
-              <Card>
-                <div className="flex items-center gap-2 mb-2"><QrCode className="w-4 h-4 text-[var(--accent)]" /><span className="text-xs text-[var(--text-3)] uppercase">Boarding</span></div>
-                <p className="text-3xl font-bold text-[var(--text)]">{manifest.boardingProgress}%</p>
-                <div className="mt-2"><Progress value={manifest.boardingProgress || 0} /></div>
-              </Card>
-
-              <Card className="col-span-3">
-                <h3 className="text-sm font-bold text-[var(--text)] mb-4">Passenger Manifest</h3>
-                <div className="space-y-1">
-                  {manifest.passengers?.map(p => (
-                    <div key={p.id} className="flex items-center gap-3 py-2 border-b border-[var(--line)] last:border-0">
-                      <Avatar name={p.user?.fullName || p.name} size="sm" />
-                      <div className="flex-1">
-                        <p className="text-sm font-semibold text-[var(--text)]">{p.user?.fullName || p.name}</p>
-                        <p className="text-xs text-[var(--text-3)]">Seat {p.seatNumber} - {p.ticketRef}</p>
-                      </div>
-                      <Tag color={p.boarded ? 'var(--accent)' : 'var(--text-3)'}>
-                        {p.boarded ? <><CheckCircle2 className="w-3 h-3 inline mr-1" />Boarded</> : 'Waiting'}
-                      </Tag>
-                    </div>
-                  ))}
-                  {(!manifest.passengers || manifest.passengers.length === 0) && (
-                    <p className="text-sm text-[var(--text-3)] py-4 text-center">No passengers booked yet</p>
-                  )}
-                </div>
-              </Card>
-            </div>
-          )}
-
-          {/* Cargo tab */}
-          {activeTab === 'cargo' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-4">
-                <Card>
-                  <div className="flex items-center gap-2 mb-2"><Package className="w-4 h-4 text-[var(--hold)]" /><span className="text-xs text-[var(--text-3)] uppercase">Parcels</span></div>
-                  <p className="text-3xl font-bold text-[var(--text)]">{cargo.length}</p>
-                </Card>
-                <Card>
-                  <div className="flex items-center gap-2 mb-2"><Scale className="w-4 h-4 text-[var(--info)]" /><span className="text-xs text-[var(--text-3)] uppercase">Total Weight</span></div>
-                  <p className="text-3xl font-bold text-[var(--text)]">{totalWeight.toFixed(1)}<span className="text-sm font-normal text-[var(--text-3)] ml-1">kg</span></p>
-                </Card>
-                <Card>
-                  <div className="flex items-center gap-2 mb-2"><DollarSign className="w-4 h-4 text-[var(--accent)]" /><span className="text-xs text-[var(--text-3)] uppercase">Cargo Revenue</span></div>
-                  <p className="text-3xl font-bold text-[var(--text)]">{cargoRevenue.toFixed(2)}</p>
-                </Card>
-              </div>
-
-              <div className="flex justify-end">
-                <Button onClick={() => setShowCargoModal(true)} className="bg-tint text-ink font-bold hover:bg-tint/90 flex items-center gap-2">
-                  <Plus className="w-4 h-4" />
-                  Add Cargo Parcel
-                </Button>
-              </div>
-
-              <Card>
-                {cargo.length === 0 ? (
-                  <Empty icon={Package} title="No cargo" description="Add cargo parcels for this trip" />
-                ) : (
-                  <div className="space-y-1">
-                    {cargo.map(parcel => {
-                      const meta = CARGO_STATUS_META[parcel.status] || CARGO_STATUS_META.PENDING;
-                      const canAdvance = CARGO_STATUS_FLOW.includes(parcel.status) && CARGO_STATUS_FLOW.indexOf(parcel.status) < CARGO_STATUS_FLOW.length - 1;
-                      return (
-                        <div key={parcel.id} className="flex items-center gap-3 py-3 border-b border-[var(--line)] last:border-0">
-                          <div className={`w-2 h-2 rounded-full ${meta.dot}`} />
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <p className="text-sm font-semibold text-[var(--text)]">{parcel.description}</p>
-                              {parcel.fragile && <Tag tone="neutral">Fragile</Tag>}
-                            </div>
-                            <p className="text-xs text-[var(--text-3)] mt-0.5">
-                              {parcel.weightKg}kg - {parcel.receiverName}
-                              {parcel.receiverPhone && <><Phone className="w-3 h-3 inline mx-1" />{parcel.receiverPhone}</>}
-                              {parcel.priceUsdc > 0 && <span className="ml-2 font-medium text-[var(--accent)]">${parcel.priceUsdc.toFixed(2)}</span>}
-                            </p>
+          </CardHead>
+          {loading ? <CardBody><Skel style={{ height: 160 }} /></CardBody> : passengers.length === 0 ? (
+            <Empty icon={Users} title="No passengers booked yet" body="Confirmed bookings for this trip show here, by seat." />
+          ) : (
+            <CardBody>
+              <div className="i-rows">
+                {passengers.map((p) => {
+                  const pay = PAYMENT[p.payment] || { label: p.payment ? humanize(p.payment) : 'Payment unknown', tone: 'neutral' };
+                  return (
+                    <div key={p.id} className="i-row" style={ROW}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 280px', minWidth: 0 }}>
+                        <Avatar name={passengerName(p)} src={p.passenger?.profilePictureUrl || undefined} size={36} />
+                        <div className="i-row__main">
+                          <div className="i-row__title">
+                            {passengerName(p)}
+                            {p.passenger?.idVerified && <Shield size={16} strokeWidth={1.75} aria-label="ID verified" style={{ display: 'inline-block', marginLeft: 6, color: 'var(--go)', verticalAlign: '-3px' }} />}
                           </div>
-                          <Tag color={meta.color}>{meta.label}</Tag>
-                          {canAdvance && (
-                            <button
-                              onClick={() => advanceCargoStatus(parcel.id, parcel.status)}
-                              className="p-1.5 rounded-lg:bg-[var(--surface-sunk)] text-[var(--accent)]"
-                              title="Advance status"
-                            >
-                              <ArrowRight className="w-4 h-4" />
-                            </button>
+                          <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
+                            Seat {(p.seats || []).map((s) => s.seatId).join(', ') || '—'} · <Code>{p.bookingRef}</Code>
+                            {p.passenger?.azamanId ? <> · <Code>{p.passenger.azamanId}</Code></> : ''}
+                            {p.passenger?.legalName ? ` · ID name: ${p.passenger.legalName}` : ''}
+                          </div>
+                          {p.boarding?.method === 'ID_CHECK' && !p.boarding.passengerConfirmedAt && (
+                            <div className="i-row__meta">Boarded by ID check; the passenger has not confirmed it yet.</div>
                           )}
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </Card>
-            </div>
+                      </div>
+                      <div className="i-row__end" style={END}>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.amountUsdc)}</span>
+                        <Tag tone={pay.tone}>{pay.label}</Tag>
+                        <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
+                        {p.canBoardById && mayBoard && (
+                          <Button size="sm" onClick={() => { setBoardTarget(p); setAzamanId(''); setBoardError(''); }}>Board by ID</Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardBody>
           )}
-        </>
-      )}
+        </Card>
+      </div>
+    );
+  };
 
-      {/* Add Cargo Modal */}
-      {showCargoModal && (
-        <Sheet open={showCargoModal} onClose={() => setShowCargoModal(false)} title="Add Cargo Parcel">
-          <div className="space-y-3 px-1">
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Sender Name *</label>
-              <input className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" value={cargoForm.senderName} onChange={e => setCargoForm({ ...cargoForm, senderName: e.target.value })} />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Sender Phone</label>
-              <input className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" value={cargoForm.senderPhone} onChange={e => setCargoForm({ ...cargoForm, senderPhone: e.target.value })} />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Receiver Name *</label>
-              <input className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" value={cargoForm.receiverName} onChange={e => setCargoForm({ ...cargoForm, receiverName: e.target.value })} />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Receiver Phone</label>
-              <input className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" value={cargoForm.receiverPhone} onChange={e => setCargoForm({ ...cargoForm, receiverPhone: e.target.value })} />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Description *</label>
-              <input className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" placeholder="e.g. Document envelope" value={cargoForm.description} onChange={e => setCargoForm({ ...cargoForm, description: e.target.value })} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Weight (kg)</label>
-                <input type="number" step="0.1" className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" value={cargoForm.weightKg} onChange={e => setCargoForm({ ...cargoForm, weightKg: e.target.value })} />
+  const cargoTab = () => {
+    if (!mayCargo) return <NoRight what="the parcels" right="transit.cargo.view" />;
+    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
+    const loading = cargoQ.isLoading;
+    return (
+      <div style={{ display: 'grid', gap: 16 }}>
+        <div className="i-stat-row">
+          <StatCard label="Parcels" icon={Package} value={parcels.length} loading={loading} />
+          <StatCard label="Total weight" icon={Scale} value={`${totalWeight.toFixed(1)} kg`} loading={loading} />
+          <StatCard label="Cargo value" icon={DollarSign} value={usd(cargoValue)} hint="USDC" loading={loading} />
+        </div>
+        <Card>
+          <CardHead>
+            <h3 className="i-h3">Parcels on this trip</h3>
+            {mayMoveCargo && (
+              <Button size="sm" variant="primary" icon={Plus} disabled={!parcelsShownForTrip}
+                onClick={() => { setParcelForm({ ...BLANK_PARCEL, tripId: selectedTrip }); setParcelError(''); }}>Add parcel</Button>
+            )}
+          </CardHead>
+          {loading ? <CardBody><Skel style={{ height: 120 }} /></CardBody> : parcels.length === 0 ? (
+            <Empty icon={Package} title="No cargo on this trip" body="Parcels added for this trip show here." />
+          ) : (
+            <CardBody>
+              <div className="i-rows">
+                {parcels.map((p) => {
+                  const meta = PARCEL[p.status] || { label: humanize(p.status), tone: 'neutral' };
+                  const canAdvance = FLOW.includes(p.status) && FLOW.indexOf(p.status) < FLOW.length - 1;
+                  return (
+                    <div key={p.id} className="i-row" style={ROW}>
+                      <div className="i-row__main" style={{ flex: '1 1 280px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                          <span className="i-row__title">{p.description}</span>
+                          {p.fragile && <Tag tone="hold">Fragile</Tag>}
+                        </div>
+                        <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
+                          {toNumber(p.weightKg)} kg to {p.receiverName}
+                          {p.receiverPhone && <><Phone size={14} strokeWidth={1.75} aria-hidden style={{ display: 'inline-block', margin: '0 4px 0 8px', verticalAlign: '-2px' }} />{p.receiverPhone}</>}
+                          {toNumber(p.priceUsdc) > 0 && <span className="i-num" style={{ marginLeft: 10, color: 'var(--text-2)', fontWeight: 500 }}>{usd(p.priceUsdc)} USDC</span>}
+                        </div>
+                      </div>
+                      <div className="i-row__end">
+                        <Tag tone={meta.tone}>{meta.label}</Tag>
+                        {mayMoveCargo && canAdvance && (
+                          <Button size="sm" variant="ghost" iconOnly icon={ArrowRight} busy={moving === p.id} aria-label={`Move to ${PARCEL[FLOW[FLOW.indexOf(p.status) + 1]].label.toLowerCase()}`} title="Next step" onClick={() => advance(p)} />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
+            </CardBody>
+          )}
+        </Card>
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      <PageHead
+        title="Manifests"
+        lede="Who is booked on each trip, who has boarded, and the parcels aboard."
+        actions={selectedTrip && mayReassign && trip && isOpenTrip(trip.status)
+          ? <Button variant="danger" icon={AlertTriangle} onClick={() => { setReassignOpen(true); setReassignError(''); setReplacement(''); }}>Emergency reassign</Button>
+          : null}
+      />
+
+      <section className="i-section">
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Trip</h2>
+            <p className="i-section__lede">Trips leaving from yesterday on, soonest first.</p>
+          </div>
+        </div>
+        {chooser()}
+      </section>
+
+      <section className="i-section" style={{ marginTop: 32 }}>
+        {!selectedTrip ? (
+          ready && mayTrips && !tripsQ.isError && !tripsQ.isLoading && trips.length > 0
+            ? <Card><Empty icon={Ticket} title="Choose a trip" body="Pick a trip above to see its live manifest." /></Card> : null
+        ) : (
+          <>
+            <div className="i-section__head">
               <div>
-                <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Price (USDC)</label>
-                <input type="number" step="0.01" className="w-full mt-1 px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--line)] text-sm text-[var(--text)]" value={cargoForm.priceUsdc} onChange={e => setCargoForm({ ...cargoForm, priceUsdc: e.target.value })} />
+                <h2 className="i-h2">{manifest?.trip?.routeName || trip?.routeName || 'Manifest'}</h2>
+                <p className="i-section__lede">
+                  {when(manifest?.trip?.departureAt || trip?.departureAt)}
+                  {countdown && countdown !== 'Departed' ? ` · leaves in ${countdown}` : countdown === 'Departed' ? ' · departure time has passed' : ''}
+                </p>
+              </div>
+              <Tabs
+                value={tab}
+                onValueChange={setTab}
+                label="Manifest"
+                options={[
+                  { value: 'passengers', label: 'Passengers' },
+                  { value: 'cargo', label: 'Cargo', count: parcels.length },
+                ]}
+              />
+            </div>
+            {tab === 'passengers' ? passengersTab() : cargoTab()}
+          </>
+        )}
+      </section>
+
+      {/* Board by ID check */}
+      <Dialog open={Boolean(boardTarget)} onClose={() => setBoardTarget(null)} title="Board by ID check" width={460}>
+        {boardTarget && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <Avatar name={passengerName(boardTarget)} src={boardTarget.passenger?.profilePictureUrl || undefined} size={52} />
+              <div style={{ minWidth: 0 }}>
+                <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{passengerName(boardTarget)}</div>
+                {boardTarget.passenger?.legalName && <div className="i-small">Name on ID: {boardTarget.passenger.legalName}</div>}
+                <div className="i-small">Seat {(boardTarget.seats || []).map((s) => s.seatId).join(', ')} · <Code>{boardTarget.bookingRef}</Code></div>
               </div>
             </div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={cargoForm.fragile} onChange={e => setCargoForm({ ...cargoForm, fragile: e.target.checked })} className="rounded" />
-              <span className="text-sm text-[var(--text)]">Fragile</span>
+            <p className="i-text" style={{ margin: 0 }}>
+              Check the photo and the passenger's ID against this booking, then enter the AZM-ID they show you. The passenger is told at once and can report a boarding that was not them.
+            </p>
+            {boardError && <FormProblem>{boardError}</FormProblem>}
+            <Input label="Passenger AZM-ID" placeholder="AZM-..." value={azamanId} onChange={(e) => setAzamanId(e.target.value)} />
+            <div style={FOOT}>
+              <Button variant="ghost" onClick={() => setBoardTarget(null)}>Cancel</Button>
+              <Button variant="primary" busy={busy} disabled={!azamanId.trim()} onClick={board}>Board passenger</Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* A parcel */}
+      <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)}
+        title={parcelForm && trip && parcelForm.tripId === trip.id ? `Add a parcel to ${trip.routeName || `${trip.origin} to ${trip.destination}`}` : 'Add a parcel'} width={480}>
+        {parcelForm && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            {parcelError && <FormProblem>{parcelError}</FormProblem>}
+            <div style={PAIR}>
+              <Input label="Sender" value={parcelForm.senderName} onChange={(e) => setParcelForm({ ...parcelForm, senderName: e.target.value })} />
+              <Input label="Sender phone (optional)" value={parcelForm.senderPhone} onChange={(e) => setParcelForm({ ...parcelForm, senderPhone: e.target.value })} />
+            </div>
+            <div style={PAIR}>
+              <Input label="Receiver" value={parcelForm.receiverName} onChange={(e) => setParcelForm({ ...parcelForm, receiverName: e.target.value })} />
+              <Input label="Receiver phone" value={parcelForm.receiverPhone} onChange={(e) => setParcelForm({ ...parcelForm, receiverPhone: e.target.value })} />
+            </div>
+            <Input label="What it is" placeholder="Document envelope" value={parcelForm.description} onChange={(e) => setParcelForm({ ...parcelForm, description: e.target.value })} />
+            <div style={PAIR}>
+              <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" value={parcelForm.weightKg} onChange={(e) => setParcelForm({ ...parcelForm, weightKg: e.target.value })} />
+              <Input label="Price (USDC)" type="number" min="0" step="0.01" inputMode="decimal" value={parcelForm.priceUsdc} onChange={(e) => setParcelForm({ ...parcelForm, priceUsdc: e.target.value })} />
+            </div>
+            <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)' }}>
+              <input type="checkbox" checked={parcelForm.fragile} onChange={(e) => setParcelForm({ ...parcelForm, fragile: e.target.checked })} /> Fragile
             </label>
-            <div className="flex gap-2 pt-2">
-              <Button variant="ghost" onClick={() => setShowCargoModal(false)} className="flex-1">Cancel</Button>
-              <Button onClick={handleAddCargo} className="bg-tint text-ink font-bold hover:bg-tint/90 flex-1">Add Parcel</Button>
+            <div style={FOOT}>
+              <Button variant="ghost" onClick={() => setParcelForm(null)}>Cancel</Button>
+              <Button variant="primary" busy={busy} onClick={addParcel}>Add parcel</Button>
             </div>
           </div>
-        </Sheet>
-      )}
+        )}
+      </Dialog>
 
-      {/* IROPS Emergency Modal */}
-      {showIrops && (
-        <Sheet open={showIrops} onClose={() => setShowIrops(false)} title="Emergency Reassignment">
-          <div className="space-y-4 px-1">
-            <div className="flex items-center gap-3 p-3 rounded-xl" style={{ background: 'var(--f-bad-bg)', border: '1px solid var(--stop)' }}>
-              <AlertTriangle className="w-5 h-5 text-[var(--stop)]" />
-              <div>
-                <p className="text-sm font-bold text-[var(--stop)]">Vehicle Breakdown</p>
-                <p className="text-xs text-[var(--text-3)]">All passengers and cargo will be transferred to a replacement vehicle.</p>
-              </div>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-3)] uppercase">Replacement Vehicle</label>
-              <Select className="w-full mt-1" value={iropsVehicle} onChange={e => setIropsVehicle(e.target.value)}>
-                <option value="">Select a vehicle...</option>
-                {vehicles.filter(v => v.isActive).map(v => (
-                  <option key={v.id} value={v.id}>{v.make} {v.model} - {v.licensePlate || 'No plate'}</option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex gap-2 pt-2">
-              <Button variant="ghost" onClick={() => setShowIrops(false)} className="flex-1">Cancel</Button>
-              <Button
-                onClick={handleIropsReassign}
-                disabled={iropsLoading || !iropsVehicle}
-                className="bg-tint text-ink font-bold hover:bg-tint/90 flex-1"
-                style={{ background: 'var(--stop)', color: 'white' }}
-              >
-                {iropsLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}
-                {iropsLoading ? 'Reassigning...' : 'Reassign Now'}
-              </Button>
-            </div>
+      {/* Emergency */}
+      <Dialog open={reassignOpen} onClose={() => setReassignOpen(false)} title="Emergency reassignment" width={460}>
+        <div style={{ display: 'grid', gap: 14 }}>
+          <Notice tone="stop" icon={AlertTriangle}>
+            This cancels this trip and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.
+          </Notice>
+          {reassignError && <FormProblem>{reassignError}</FormProblem>}
+          {!mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
+            : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
+              : fleetQ.isLoading ? <Skel style={{ height: 40 }} />
+                : (
+                  <Select
+                    label="Replacement vehicle"
+                    value={replacement}
+                    onChange={(e) => setReplacement(e.target.value)}
+                    options={[{ value: '', label: 'Select a vehicle...' }, ...replacements.map((v) => ({ value: v.id, label: `${vehicleName(v)} (${v.licensePlate || 'no plate'})` }))]}
+                  />
+                )}
+          <div style={FOOT}>
+            <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
+            <Button variant="danger" busy={busy} disabled={!replacement} onClick={reassign}>Move the trip now</Button>
           </div>
-        </Sheet>
-      )}
+        </div>
+      </Dialog>
     </div>
   );
 }

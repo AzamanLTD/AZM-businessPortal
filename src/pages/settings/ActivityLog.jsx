@@ -1,197 +1,132 @@
 // src/pages/settings/ActivityLog.jsx
-// =============================================================================
-// Settings → Activity Log
+// Settings, Activity log: what was done in the business, newest first, by whom.
 //
-// Reverse-chronological feed of business-scoped audit entries, filterable
-// by actor, action type, and date range. Shows plain-English descriptions.
-// =============================================================================
-
+// GET /api/business-os/audit-log (audit.view) answers { entries, pagination:
+// { page, limit, total, pages } }. An entry carries actorName (null for the
+// system), action, targetType, targetId and a metadata object that also holds
+// the business's own id and an internal tag, which are not shown. actorId must
+// be a number.
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, History } from 'lucide-react';
 import { businessOS } from '@/lib/api';
-import { useAuth } from '@/lib/AuthContext';
-import { usePermission } from '@/hooks/usePermission';
-import { Card, Button, Input, Tag, Select } from '@/components/instrument';
-import { History, Filter, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Card, CardBody, Button, Input, Tag, Empty, Skel } from '@/components/instrument';
+import { Problem, NoRight } from '@/components/growth/Problem';
+import { useMay } from '@/lib/growthShared';
 
 const ACTION_LABELS = {
-  BUSINESS_PAUSED: 'Paused business operations',
-  BUSINESS_UNPAUSED: 'Resumed business operations',
-  EMPLOYEE_TERMINATED: 'Terminated an employee',
-  EMPLOYEE_CREATED: 'Added a new employee',
-  EMPLOYEE_UPDATED: 'Updated an employee',
-  PERMISSION_CHANGED: 'Changed employee permissions',
-  SETTINGS_UPDATED: 'Updated business settings',
-  INVOICE_VOIDED: 'Voided an invoice',
-  INVOICE_SENT: 'Sent an invoice',
-  RESERVATION_CANCELLED: 'Cancelled a reservation',
-  RESERVATION_OVERRIDE: 'Overrode a reservation price',
-  PAYROLL_DISBURSED: 'Disbursed payroll',
-  PAYROLL_PROCESSED: 'Processed payroll',
-  PAYOUT_DESTINATION_CHANGED: 'Changed payout destination',
-  LOCATION_CREATED: 'Added a location',
-  LOCATION_UPDATED: 'Updated a location',
-  LOCATION_DEACTIVATED: 'Deactivated a location',
-  ORDER_REFUNDED: 'Issued a refund',
-  PROMOTION_PUBLISHED: 'Published a promotion',
-  AD_PUBLISHED: 'Published an ad',
-  REVIEW_RESPONDED: 'Responded to a review',
-  SHIFT_PUBLISHED: 'Published a shift schedule',
-  EWA_APPROVED: 'Approved EWA request',
-  KYB_SUBMITTED: 'Submitted KYB documents',
+  BUSINESS_PAUSED: 'Paused the business', BUSINESS_UNPAUSED: 'Resumed the business', EMPLOYEE_TERMINATED: 'Removed an employee',
+  EMPLOYEE_CREATED: 'Added an employee', EMPLOYEE_UPDATED: 'Updated an employee', EMPLOYEE_STATUS_CHANGED: 'Changed an employee\'s status',
+  EMPLOYEE_ROLE_CHANGED: 'Changed an employee\'s role', PERMISSION_CHANGED: 'Changed an employee\'s rights',
+  SETTINGS_UPDATED: 'Updated the business settings', INVOICE_VOIDED: 'Voided an invoice', INVOICE_SENT: 'Sent an invoice',
+  RESERVATION_CANCELLED: 'Cancelled a reservation', RESERVATION_OVERRIDE: 'Overrode a reservation price', PAYROLL_DISBURSED: 'Paid out payroll',
+  PAYROLL_PROCESSED: 'Processed payroll', PAYOUT_DESTINATION_CHANGED: 'Changed the payout destination', LOCATION_CREATED: 'Added a location',
+  LOCATION_UPDATED: 'Updated a location', LOCATION_DEACTIVATED: 'Deactivated a location', ORDER_REFUNDED: 'Refunded an order',
+  PROMOTION_PUBLISHED: 'Published a promotion', AD_PUBLISHED: 'Published an ad', REVIEW_RESPONDED: 'Replied to a review',
+  SHIFT_PUBLISHED: 'Published a shift schedule', EWA_APPROVED: 'Approved an early-pay request', KYB_SUBMITTED: 'Sent verification documents',
+  OVERBOOKING_ENABLED: 'Allowed overbooking', OVERBOOKING_DISABLED: 'Stopped allowing overbooking',
+};
+const HIDDEN = new Set(['_bizAudit', 'businessProfileId']);
+// An action the page has no words for, said as words rather than as its code.
+const sentence = (s) => { const t = String(s || '').replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+const FIELD = { flex: '1 1 160px', minWidth: 0 };
+// A server code (MANAGER, BUSINESS_PROFILE) said as words; anything else as it came.
+// Short capitals (GH, USDC) are codes a person reads as they are, so they stay.
+const words = (v) => {
+  const s = v == null ? '' : String(v);
+  return /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(s) && (s.includes('_') || s.length >= 5) ? sentence(s) : s;
 };
 
-function timeAgo(dateStr) {
-  const now = new Date();
-  const date = new Date(dateStr);
-  const diffMs = now - date;
-  const diffMin = Math.floor(diffMs / 60000);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHr / 24);
-
-  if (diffMin < 1) return 'just now';
-  if (diffMin < 60) return `${diffMin} min${diffMin !== 1 ? 's' : ''} ago`;
-  if (diffHr < 24) return `${diffHr} hr${diffHr !== 1 ? 's' : ''} ago`;
-  if (diffDay < 7) return `${diffDay} day${diffDay !== 1 ? 's' : ''} ago`;
-  return date.toLocaleDateString();
+function timeAgo(iso) {
+  const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hr ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export default function ActivityLog() {
-  const { bizProfile } = useAuth();
-  const { hasPermission } = usePermission();
-  const canView = hasPermission('audit.view');
-
+  const { ready, may } = useMay();
+  const canView = may('audit.view');
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ actorId: '', action: '', startDate: '', endDate: '' });
+  const change = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setPage(1); };
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['audit-log', page, filters],
-    queryFn: () => businessOS.getAuditLog({ page, limit: 25, ...filters }),
-    enabled: !!bizProfile && canView,
+  const query = {
+    page, limit: 25,
+    ...(filters.actorId ? { actorId: filters.actorId } : {}),
+    ...(filters.action ? { action: filters.action } : {}),
+    ...(filters.startDate ? { startDate: new Date(`${filters.startDate}T00:00:00`).toISOString() } : {}),
+    ...(filters.endDate ? { endDate: new Date(`${filters.endDate}T23:59:59`).toISOString() } : {}),
+  };
+  const q = useQuery({
+    queryKey: ['audit-log', page, filters], queryFn: () => businessOS.getAuditLog(query), enabled: ready && canView, placeholderData: keepPreviousData,
   });
+  const entries = q.data?.entries || [];
+  const pagination = q.data?.pagination || { page: 1, pages: 1, total: 0 };
 
-  const entries = data?.entries || [];
-  const pagination = data?.pagination || { page: 1, pages: 1, total: 0 };
-
-  if (!canView) {
-    return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <History className="w-10 h-10 text-[var(--f-text-3)] opacity-40 mb-3" />
-        <h3 className="font-semibold text-[var(--f-text)]">No Access</h3>
-        <p className="text-sm text-[var(--f-text-3)] mt-1">
-          You don't have permission to view the activity log.
-        </p>
-      </div>
-    );
-  }
+  if (ready && !canView) return <NoRight what="the activity log" right="audit.view" inline={false} testId="activity-no-right" />;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <History className="w-6 h-6 text-[var(--f-tint-color)]" />
-        <div>
-          <h2 className="text-lg font-bold text-[var(--f-text)]">Activity Log</h2>
-          <p className="text-sm text-[var(--f-text-3)]">
-            Every important action in your business, logged for accountability.
-          </p>
+    <div className="i-stack">
+      <div className="i-section__head">
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <History size={18} strokeWidth={1.75} color="var(--text-3)" />
+          <div><h2 className="i-h2">Activity log</h2><p className="i-section__lede">Every important action in the business, and who did it</p></div>
         </div>
       </div>
 
-      {/* Filters */}
-      <Card className="p-4">
-        <div className="flex items-center gap-2 mb-3 text-sm font-semibold text-[var(--f-text)]">
-          <Filter className="w-4 h-4" /> Filters
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <Input
-            label="Actor ID"
-            placeholder="Filter by user ID"
-            value={filters.actorId}
-            onChange={e => { setFilters({ ...filters, actorId: e.target.value }); setPage(1); }}
-          />
-          <Input
-            label="Action contains"
-            placeholder="e.g. EMPLOYEE"
-            value={filters.action}
-            onChange={e => { setFilters({ ...filters, action: e.target.value }); setPage(1); }}
-          />
-          <Input
-            type="date"
-            label="From"
-            value={filters.startDate}
-            onChange={e => { setFilters({ ...filters, startDate: e.target.value }); setPage(1); }}
-          />
-          <Input
-            type="date"
-            label="To"
-            value={filters.endDate}
-            onChange={e => { setFilters({ ...filters, endDate: e.target.value }); setPage(1); }}
-          />
-        </div>
-      </Card>
+      <div className="i-toolbar">
+        <div style={FIELD}><Input label="Person's number" type="number" min="1" placeholder="User number" value={filters.actorId} onChange={change('actorId')} /></div>
+        <div style={FIELD}><Input label="Action contains" placeholder="EMPLOYEE" value={filters.action} onChange={change('action')} /></div>
+        <div style={FIELD}><Input label="From" type="date" value={filters.startDate} onChange={change('startDate')} /></div>
+        <div style={FIELD}><Input label="To" type="date" value={filters.endDate} onChange={change('endDate')} /></div>
+      </div>
 
-      {/* Log entries */}
-      {isLoading ? (
-        <div className="flex items-center justify-center py-12 text-[var(--f-text-3)]">
-          <div className="w-6 h-6 border-2 border-[var(--f-line)] border-t-[var(--f-tint-color)] rounded-full animate-spin mr-3" />
-          Loading activity log...
-        </div>
-      ) : entries.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <History className="w-10 h-10 text-[var(--f-text-3)] opacity-40 mb-3" />
-          <h3 className="font-semibold text-[var(--f-text)]">No Activity Yet</h3>
-          <p className="text-sm text-[var(--f-text-3)] mt-1">
-            Actions like terminating employees, voiding invoices, or changing settings will appear here.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {entries.map((entry) => (
-            <Card key={entry.id} className="p-4">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-medium text-sm text-[var(--f-text)]">
-                  {entry.actorName || 'System'}
-                </span>
-                <Tag className="text-xs">
-                  {ACTION_LABELS[entry.action] || entry.action}
-                </Tag>
-                <span className="text-xs text-[var(--f-text-3)] ml-auto">
-                  {timeAgo(entry.createdAt)}
-                </span>
-              </div>
-              {entry.metadata && (
-                <div className="mt-2 text-xs text-[var(--f-text-3)]">
-                  {Object.entries(entry.metadata)
-                    .filter(([k]) => k !== '_bizAudit' && k !== 'businessProfileId')
-                    .slice(0, 4)
-                    .map(([k, v]) => (
-                      <span key={k} className="mr-3">
-                        <span className="opacity-60">{k}:</span> {String(v).slice(0, 60)}
-                      </span>
-                    ))}
-                </div>
-              )}
-              <div className="mt-1 text-xs text-[var(--f-text-3)] opacity-60">
-                {entry.targetType} → {entry.targetId?.slice(0, 8)}
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
+      {q.isLoading || !ready ? <Skel h={320} style={{ borderRadius: 'var(--r5)' }} />
+        : q.isError ? <Problem error={q.error} what="the activity log" right="audit.view" onRetry={() => q.refetch()} testId="activity-failed" />
+          : entries.length === 0 ? <Card><Empty icon={History} title="No activity found" body="Actions such as changing settings, removing an employee or voiding an invoice appear here." /></Card>
+            : (
+              <Card>
+                <CardBody>
+                  <div className="i-rows">
+                    {entries.map((entry) => {
+                      const meta = Object.entries(entry.metadata || {}).filter(([k]) => !HIDDEN.has(k)).slice(0, 4);
+                      return (
+                        <div className="i-row" key={entry.id} style={{ alignItems: 'flex-start' }}>
+                          <div className="i-row__main">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span className="i-row__title">{entry.actorName || 'System'}</span>
+                              <Tag>{ACTION_LABELS[entry.action] || sentence(entry.action)}</Tag>
+                            </div>
+                            {meta.length > 0 && (
+                              <div className="i-row__meta" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+                                {meta.map(([k, v]) => <span key={k}>{k}: <span style={{ color: 'var(--text-2)' }}>{words(v).slice(0, 60)}</span></span>)}
+                              </div>
+                            )}
+                            <div className="i-row__meta">
+                              {words(entry.targetType)}
+                              {entry.targetId ? <> · <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 13 }}>{String(entry.targetId).slice(0, 8)}</span></> : null}
+                            </div>
+                          </div>
+                          <div className="i-row__end"><span className="i-small">{timeAgo(entry.createdAt)}</span></div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardBody>
+              </Card>
+            )}
 
-      {/* Pagination */}
       {pagination.pages > 1 && (
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-[var(--f-text-3)]">
-            Page {pagination.page} of {pagination.pages} ({pagination.total} entries)
-          </span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1}>
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setPage(p => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages}>
-              <ChevronRight className="w-4 h-4" />
-            </Button>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span className="i-small">Page {pagination.page} of {pagination.pages} ({pagination.total} entries)</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Button size="sm" iconOnly icon={ChevronLeft} aria-label="Previous page" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} />
+            <Button size="sm" iconOnly icon={ChevronRight} aria-label="Next page" onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages} />
           </div>
         </div>
       )}

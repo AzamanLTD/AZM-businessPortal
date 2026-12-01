@@ -134,6 +134,9 @@ export const businessOS = {
   addHoursException: (locationId, data) => request(`/api/business-os/locations/${locationId}/hours-exceptions`, { method: 'POST', body: JSON.stringify(data) }),
   deleteHoursException: (locationId, exceptionId) => request(`/api/business-os/locations/${locationId}/hours-exceptions/${exceptionId}`, { method: 'DELETE' }),
   togglePause: (paused) => request('/api/business-os/pause', { method: 'PATCH', body: JSON.stringify({ paused }) }),
+  // The business's look in its portals (businessMeta.portalLook): settings.manage.
+  savePortalLook: (look) => request('/api/business-os/portal-look', { method: 'PUT', body: JSON.stringify({ look }) }),
+  clearPortalLook: () => request('/api/business-os/portal-look', { method: 'DELETE' }),
 };
 
 export const businessOSEmployees = {
@@ -143,4 +146,7 @@ export const businessOSEmployees = {
   update: (id, data) => request(`/api/business-os/employees/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id) => request(`/api/business-os/employees/${id}`, { method: 'DELETE' }),
   setPermissions: (id, permissions) => request(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: JSON.stringify({ permissions }) }),
+  // A role change reseeds the permission set, so it has its own authority
+  // (employees.permissions); the generic PATCH refuses `role`.
+  updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
 };

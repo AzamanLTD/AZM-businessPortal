@@ -16,7 +16,8 @@ export function Sheet({ open, onClose, side = 'right', width = 420, children, ti
             style={{
               position: 'fixed', top: 0, bottom: 0,
               [isRight ? 'right' : 'left']: 0,
-              width: Math.min(width, '92vw'),
+              // Math.min of a number and '92vw' is NaN: the sheet had no width.
+              width: `min(${Number(width) || 420}px, 92vw)`,
               background: 'var(--surface)',
               borderRight: isRight ? '1px solid var(--line-firm)' : 'none',
               borderLeft: !isRight ? '1px solid var(--line-firm)' : 'none',

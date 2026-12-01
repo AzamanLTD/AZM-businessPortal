@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -19,8 +19,22 @@ import { AuthContext } from '@/lib/AuthContext';
 const ADMIN_AUTH = { isAdminView: true, isAdmin: true, bizProfile: { id: 'biz-1', businessName: 'Scoped Biz', category: 'RESTAURANT' }, user: { id: 'admin-1', role: 'ADMIN' } };
 const OWNER_AUTH = { isAdminView: false, isAdmin: false, bizProfile: { id: 'biz-1', businessName: 'Test Biz', category: 'RESTAURANT' }, user: { id: 'owner-1' } };
 
+/**
+ * Waits until every query the page started has settled: a request wrongly
+ * wired to run would have been made (and answered) by then. This waits on
+ * the page's own work, not on the clock.
+ */
+async function settled() {
+  await waitFor(() => {
+    expect(lastClient.isFetching()).toBe(0);
+    expect(lastClient.isMutating()).toBe(0);
+  }, { timeout: 10_000 });
+}
+
+let lastClient = null;
 function renderWith(auth, ui, { route = '/' } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  lastClient = qc;
   return render(
     <QueryClientProvider client={qc}>
       <AuthContext.Provider value={auth}>
@@ -58,14 +72,19 @@ vi.mock('@/lib/marketplaceApi', () => ({
   transitApi: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
   transit: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
   cargoApi: {
-    list: vi.fn().mockResolvedValue({ data: { cargo: [] } }),
+    // GET /api/business-os/transit/cargo answers { success, parcels } (routes/businessOSRoutes.js)
+    list: vi.fn().mockResolvedValue({ success: true, parcels: [] }),
     create: vi.fn(), updateStatus: vi.fn(),
   },
   hotelOpsApi: {
     getRooms: vi.fn().mockResolvedValue({ rooms: [] }),
     // Front desk reads are admin-viewable; the legacy mutations are not.
-    getFrontDesk: vi.fn().mockResolvedValue({ data: { arrivalList: [{ id: 'res-1', customerName: 'Test Guest', amountUsdc: 120 }], inHouseList: [], departureList: [] } }),
-    getRoomRack: vi.fn().mockResolvedValue({ data: [] }),
+    // GET .../hotel/front-desk answers { overview }, .../room-rack { rack }.
+    getFrontDesk: vi.fn().mockResolvedValue({ success: true, overview: { arrivals: 1, departures: 0, inHouse: 1, availableRooms: 0,
+      arrivalList: [{ id: 'res-1', status: 'CONFIRMED', customer: { username: 'test.guest' }, room: null, startDatetime: '2026-12-01T00:00:00.000Z', endDatetime: '2026-12-03T00:00:00.000Z', amountUsdc: 120, depositUsdc: 0 }],
+      inHouseList: [{ id: 'res-2', status: 'CHECKED_IN', customer: { username: 'in.house' }, room: null, startDatetime: '2026-11-29T00:00:00.000Z', endDatetime: '2026-12-02T00:00:00.000Z', amountUsdc: 90, depositUsdc: 0 }],
+      departureList: [] } }),
+    getRoomRack: vi.fn().mockResolvedValue({ success: true, rack: [] }),
   },
   bookingOpsApi: {
     bookingDashboard: vi.fn().mockResolvedValue({ data: {} }),
@@ -82,6 +101,7 @@ vi.mock('@/lib/marketplaceApi', () => ({
     listPurchaseOrders: vi.fn().mockResolvedValue({ data: { orders: [] } }),
     listStockCounts: vi.fn().mockResolvedValue({ data: { counts: [] } }),
   },
+  checkIn: {},
   reservations: {
     checkIn: vi.fn().mockRejectedValue(OWNER_ONLY_ERR),
     checkOut: vi.fn().mockRejectedValue(OWNER_ONLY_ERR),
@@ -160,15 +180,9 @@ const PAGES = [
     refusals: ['products-owner-only'],
     notCalled: [['@/lib/api', (m) => m.products.list], ['@/lib/api', (m) => m.locations.list]],
   },
-  {
-    name: 'Marketing — ad campaigns',
-    importPage: () => import('@/pages/Marketing'),
-    route: '/marketing',
-    clickTab: /Ads Campaigns/i,
-    refusals: ['marketing-owner-only-ads'],
-    notCalled: [],
-    noFakeEmpty: /No active ad campaigns/i,
-  },
+  // Campaigns is not here: its ads are /api/ad-posts/active/:id (public) and its promotions,
+  // followers and broadcasts are Business OS routes the server answers for an admin looking in
+  // (src/test/growth-pages.test.jsx checks the page against them).
   {
     name: 'POS — product catalog for checkout',
     importPage: () => import('@/pages/POS'),
@@ -204,14 +218,9 @@ const PAGES = [
     refusals: ['transit-cargo-owner-only'],
     notCalled: [['@/lib/marketplaceApi', (m) => m.transit.list]],
   },
-  {
-    name: 'RestaurantInventory — product catalog for recipes',
-    importPage: () => import('@/pages/RestaurantInventory'),
-    route: '/restaurant-inventory',
-    clickTab: /Recipe Cost Matrices/i,
-    refusals: ['restaurant-inventory-owner-only'],
-    notCalled: [['@/lib/api', (m) => m.products.list]],
-  },
+  // RestaurantInventory is not here: its recipes come from /restaurant/recipes, a Business OS route the
+  // server answers for an admin looking in, and the page asks nothing of the owner-only product catalog
+  // (src/test/restaurant-pages.test.jsx checks that).
   {
     name: 'WebOrdering — the owner business profile',
     importPage: () => import('@/pages/marketing/WebOrdering'),
@@ -222,13 +231,33 @@ const PAGES = [
 ];
 
 describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () => {
+  // A page imported for the first time is transformed with everything under
+  // it; with the whole suite running beside this file, that alone passed the
+  // cases' time. Import every page every case below uses once, up front, with
+  // time to spare, so no case pays for a first import on its own clock.
+  beforeAll(async () => {
+    for (const page of PAGES) await page.importPage();
+    await import('@/pages/OrderDetail');
+    await import('@/pages/ExperienceStudio');
+    await import('@/pages/Finance');
+    await import('@/pages/HotelFrontDesk');
+    await import('@/pages/Orders');
+    await import('@/services/storefrontApi');
+    await import('@/lib/api');
+    await import('@/lib/marketplaceApi');
+  }, 240_000);
   beforeEach(() => { vi.clearAllMocks(); });
 
   it.each(PAGES.map(p => [p.name, p]))('%s: refusal rendered, owner-only request never issued', async (_n, page) => {
     const { default: Page } = await page.importPage();
     renderWith(ADMIN_AUTH, <Page />, { route: page.route });
     if (page.clickTab) {
-      const tab = await screen.findByRole('button', { name: page.clickTab });
+      // A page's own tab buttons, or the kit's tabs (role "tab").
+      const tab = await waitFor(() => {
+        const found = screen.queryByRole('tab', { name: page.clickTab }) || screen.queryByRole('button', { name: page.clickTab });
+        if (!found) throw new Error(`No tab named ${page.clickTab}`);
+        return found;
+      });
       fireEvent.click(tab);
     }
 
@@ -237,8 +266,8 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     for (const testid of page.refusals) {
       await waitFor(() => expect(screen.getByTestId(testid)).toBeTruthy(), { timeout: 3000 });
     }
-    // Give any wrongly-wired query a moment to (not) fire.
-    await new Promise(r => setTimeout(r, 120));
+    // Let every query the page started run: a wrongly wired one would have fired by then.
+    await settled();
     for (const testid of page.refusals) {
       expect(screen.getByTestId(testid).textContent).toMatch(/owner-only/i);
       expect(screen.getByTestId(testid).textContent).toMatch(/server refusal/i);
@@ -252,7 +281,9 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     if (page.noFakeEmpty) {
       expect(screen.queryByText(page.noFakeEmpty)).toBeNull();
     }
-  });
+  // The pages are imported in beforeAll; this budget is for rendering a whole
+  // page and letting its queries settle with the full suite running beside it.
+  }, 20_000);
 
   it('OrderDetail renders an explicit refusal instead of "Order Not Found" in admin view', async () => {
     const { default: OrderDetail } = await import('@/pages/OrderDetail');
@@ -273,7 +304,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     // The category resolves RESTAURANT → the live preview would fire for an
     // owner; for an admin it must NEVER be issued.
     const { products } = await import('@/lib/api');
-    await new Promise(r => setTimeout(r, 150));
+    await settled();
     expect(products.list).not.toHaveBeenCalled();
     expect(storefrontApi.getExperience).not.toHaveBeenCalled();
   });
@@ -290,7 +321,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
 
     // The owner-only payout-destinations request is NEVER issued (loading
     // settles immediately instead of firing the guarded fetch).
-    await new Promise(r => setTimeout(r, 150));
+    await settled();
     const payoutCalls = mockCoreRequest.mock.calls.filter(([url]) => String(url).includes('payout-destinations'));
     expect(payoutCalls).toEqual([]);
     const marketplaceCalls = mockRequest.mock.calls.filter(([url]) => String(url).includes('payout-destinations'));
@@ -300,42 +331,34 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     expect(screen.queryByText(/No payout destinations yet/i)).toBeNull();
   });
 
-  it('HotelFrontDesk: legacy check-in mutation refuses honestly and never reaches the owner-only API', async () => {
+  it('HotelFrontDesk: legacy check-in and check-out are off in admin view and never reach the owner-only API', async () => {
     const { default: HotelFrontDesk } = await import('@/pages/HotelFrontDesk');
     const { reservations: resApi } = await import('@/lib/marketplaceApi');
-    const { toast } = await import('@/lib/toast');
     renderWith(ADMIN_AUTH, <HotelFrontDesk />, { route: '/hotel-front-desk' });
 
-    // Every check-in control on the page must either be absent/disabled or
-    // refuse honestly. Firing a checkIn for any rendered control is the
-    // observable proof: the guard fires before the API is reached.
-    // The arrivals list loads async — wait for the first check-in control.
-    await screen.findByText('Check In', {}, { timeout: 3000 });
-    const buttons = screen.queryAllByRole('button');
-    for (const btn of buttons) {
-      if (/check[- ]?in/i.test(btn.textContent) && !btn.disabled) {
-        fireEvent.click(btn);
-        // If the click reached a confirm flow, confirm it too.
-        const confirm = screen.queryAllByRole('button').find(b => /confirm/i.test(b.textContent) && !b.disabled);
-        if (confirm) fireEvent.click(confirm);
-      }
-    }
-    await waitFor(() => {
-      expect(toast.stop).toHaveBeenCalledWith(expect.stringContaining('owner-only'));
-    }, { timeout: 3000 });
+    // The admin-readable day loads; the owner-only mutations are refused in
+    // words on the page, and every check-in and check-out control is off.
+    await screen.findByText('test.guest', {}, { timeout: 3000 });
+    expect(screen.getByTestId('admin-front-desk-note').textContent).toMatch(/owner and staff/i);
+    const controls = screen.queryAllByRole('button').filter((b) => /^check (in|out)$/i.test(b.textContent.trim()));
+    expect(controls.length).toBeGreaterThanOrEqual(2);
+    controls.forEach((b) => { expect(b.disabled).toBe(true); fireEvent.click(b); });
     expect(resApi.checkIn).not.toHaveBeenCalled();
     expect(resApi.checkOut).not.toHaveBeenCalled();
+    // No misleading empty state.
+    expect(screen.queryByText('No arrivals')).toBeNull();
   });
 
   it('contrast: the same surfaces behave normally in owner view (no refusal shown)', async () => {
     const { default: Orders } = await import('@/pages/Orders');
     const { orders } = await import('@/lib/api');
-    orders.listAll.mockResolvedValueOnce({ orders: [] });
-    orders.stats.mockResolvedValueOnce({ totalOrders: 0 });
+    // The shapes the server sends: listAll's { orders, total, truncated } and the stats route's { success, stats }.
+    orders.listAll.mockResolvedValueOnce({ orders: [], total: 0, truncated: false });
+    orders.stats.mockResolvedValueOnce({ success: true, stats: { totalOrders: 0, completedOrders: 0, pendingOrders: 0, disputedOrders: 0, cancelledOrders: 0, totalRevenue: 0, revenue: { GHS: '0.00', USDC: '0.00000000', counts: { GHS: 0, USDC: 0 } }, headline: null, revenueBasis: 'PER_CURRENCY' } });
     renderWith(OWNER_AUTH, <Orders />, { route: '/orders' });
     // Owner view: no refusal — the owner IS authorized to call the feed.
-    await new Promise(r => setTimeout(r, 150));
+    await waitFor(() => expect(orders.listAll).toHaveBeenCalled());
+    await settled();
     expect(screen.queryByTestId('orders-owner-only-kpis')).toBeNull();
-    expect(orders.listAll).toHaveBeenCalled();
   });
 });

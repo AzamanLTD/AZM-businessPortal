@@ -1,0 +1,166 @@
+// The till (POS) against the stand-in server (e2e/standin/counter.js), which
+// answers as the real routes do (checked against the server on 30 Nov).
+//
+// What the till used to do with the real server: show every item at
+// "GHS 0.00" (it read `product.price`, a field the server never sends; prices
+// are `priceUsdc` and, for cash, `priceGhs`), send `qty` where the server
+// reads `quantity`, and ask for the tax presets of people the server refuses
+// them to.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LazyMotion, domAnimation } from 'motion/react';
+
+import { AuthContext } from '@/lib/AuthContext';
+import { invalidatePermissionCache } from '@/lib/permissionCache';
+import { homeStandIn } from '../../e2e/standin/home';
+import { counterStandIn } from '../../e2e/standin/counter';
+import { serve } from '../../e2e/standin/serve';
+
+const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
+vi.mock('@/lib/toast', () => ({ toast }));
+
+const { default: POS, ReceiptModal } = await import('@/pages/POS');
+const { notRecordedKey } = await import('@/lib/posOutbox');
+const { receiptAmounts } = await import('@/lib/posCheckout');
+
+let sent = [];
+function mount(search = '') {
+  invalidatePermissionCache();
+  const q = new URLSearchParams(search);
+  const home = homeStandIn(q);
+  const counter = counterStandIn(q, home.who);
+  serve([...counter.routes, ...home.routes], { failing: home.failing });
+  const served = window.fetch;
+  sent = [];
+  window.fetch = (input, init = {}) => {
+    sent.push({ method: (init.method || 'GET').toUpperCase(), path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''), body: init.body ? JSON.parse(init.body) : null });
+    return served(input, init);
+  };
+  const auth = {
+    user: home.user, bizProfile: home.bizProfile, isAdmin: home.isAdmin, isAdminView: home.isAdmin, isOwner: home.isOwner,
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <AuthContext.Provider value={auth}>
+        <LazyMotion features={domAnimation}>
+          <MemoryRouter><POS /></MemoryRouter>
+        </LazyMotion>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+const item = (name) => screen.getAllByTestId('pos-item').find((b) => b.textContent.includes(name));
+
+beforeEach(() => { vi.clearAllMocks(); });
+afterEach(() => { cleanup(); });
+
+describe('the till', () => {
+  it('shows each item at its cedi price, and an item without one as having none, never GHS 0.00', async () => {
+    mount();
+    await waitFor(() => expect(item('Jollof rice with grilled chicken')).toBeTruthy());
+    expect(item('Jollof rice with grilled chicken').textContent).toContain('GH₵ 95.00');
+    expect(item('Red red with plantain').textContent).toContain('No cedi price');
+    expect(item('Red red with plantain').disabled).toBe(true);
+    expect(document.body.textContent).not.toMatch(/GHS 0\.00|GH₵ 0\.00/);
+  });
+
+  it('sends quantity, as the server reads it, and says what the server answered when it refuses the sale', async () => {
+    mount();
+    await waitFor(() => expect(item('Kelewele')).toBeTruthy());
+    fireEvent.click(item('Kelewele'));
+    fireEvent.click(item('Kelewele'));
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    // Cash is the only way the server takes a sale; AZM and split are not offered.
+    expect(screen.queryByRole('button', { name: /AZM Balance|Split/ })).toBeNull();
+    const cash = await screen.findByRole('spinbutton');
+    fireEvent.change(cash, { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm payment/ }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalled());
+    const order = sent.find((r) => r.method === 'POST' && r.path === '/api/business-os/pos/order');
+    expect(order.body.items).toEqual([{ productId: 'p4', quantity: 2 }]);
+    expect(toast.stop.mock.calls[0][0]).toMatch(/POS settlement is not available/);
+  });
+
+  it('does not ask for the tax presets of someone the server refuses them to', async () => {
+    mount('as=staff&rights=orders.manage,restaurant.menu.view');
+    await waitFor(() => expect(item('Kelewele')).toBeTruthy());
+    expect(sent.some((r) => r.path.startsWith('/api/business-os/tax-presets'))).toBe(false);
+  });
+
+  it('shows the cashier the queued sales the server refused for good, with their receipts void, and only their own', async () => {
+    localStorage.clear();
+    const sale = (id, person) => ({ id, type: 'CREATE_ORDER', payload: {}, ts: Date.now() - 60_000, status: 'NOT_RECORDED', refusals: 3,
+      lastReason: 'POS settlement is not available.', receipt: { items: [{ name: 'Kelewele', qty: 2, price: 25.5 }], total: 51, currency: 'GHS' }, person });
+    localStorage.setItem(notRecordedKey('biz-1', 20), JSON.stringify([sale('s-owner', 'owner')]));
+    localStorage.setItem(notRecordedKey('biz-1', 77), JSON.stringify([sale('s-staff', 'staff')]));
+    mount();
+    const banner = await screen.findByTestId('pos-not-recorded');
+    const rows = within(banner).getAllByTestId('pos-not-recorded-sale');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toMatch(/Receipt void/);
+    expect(rows[0].textContent).toMatch(/2× Kelewele/);
+    expect(rows[0].textContent).toContain('GH₵ 51.00');
+    expect(rows[0].textContent).toMatch(/POS settlement is not available/);
+    expect(screen.queryByText(/queued/)).toBeNull();
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Seen' }));
+    await waitFor(() => expect(screen.queryByTestId('pos-not-recorded')).toBeNull());
+    expect(JSON.parse(localStorage.getItem(notRecordedKey('biz-1', 77)))).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it('shows the sales queued before the update as not recorded, never sends them, and lets the cashier dismiss each', async () => {
+    localStorage.clear();
+    // The till's old queue, tied to no business or person: { type, payload, id, ts, status } as it was written.
+    const ts = Date.now() - 3 * 86_400_000;
+    localStorage.setItem('az_pos_outbox', JSON.stringify([
+      { id: 'old-1', type: 'CREATE_ORDER', ts, status: 'PENDING', payload: { items: [{ productId: 'p-unknown', qty: 2 }], paymentMethod: 'CASH', cashGiven: 50, idempotencyKey: 'k1', source: 'POS' } },
+      { id: 'old-2', type: 'CREATE_ORDER', ts, status: 'FAILED', retryCount: 2, payload: { items: [{ productId: 'p-gone', qty: 1 }], paymentMethod: 'SPLIT', cashGiven: 10, azmAmount: 5, idempotencyKey: 'k2', source: 'POS' } },
+    ]));
+    mount();
+    const banner = await screen.findByTestId('pos-not-recorded');
+    const old = within(banner).getAllByTestId('pos-not-recorded-legacy-sale');
+    expect(old).toHaveLength(2);
+    expect(within(banner).getByTestId('pos-not-recorded-legacy').textContent).toMatch(/before the last update were not recorded/);
+    expect(old[0].textContent).toMatch(/From before the update/);
+    expect(old[0].textContent).toMatch(/2× an item this till does not list/);
+    expect(old[0].textContent).toContain('cash handed over 50.00 (currency not stated)');
+    // Cash and AZM are shown apart, never added; no currency is claimed for them.
+    expect(old[1].textContent).toContain('cash handed over 10.00');
+    expect(old[1].textContent).toContain('AZM 5.00');
+    expect(old[1].textContent).not.toContain('15.00');
+    expect(banner.textContent).not.toMatch(/GH₵|\$/);
+    await new Promise((r) => setTimeout(r, 30));
+    // Online, with them on the device: nothing is sent for them.
+    expect(sent.filter((r) => r.method === 'POST' && r.path.includes('/pos/order'))).toEqual([]);
+    fireEvent.click(within(old[0]).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.getAllByTestId('pos-not-recorded-legacy-sale')).toHaveLength(1));
+    fireEvent.click(within(screen.getByTestId('pos-not-recorded-legacy-sale')).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByTestId('pos-not-recorded')).toBeNull());
+    expect(localStorage.getItem('az_pos_outbox')).toBeNull();
+    localStorage.clear();
+  });
+
+  it('a receipt prints a server total in the currency the server sent, never a USDC total as cedis', () => {
+    render(
+      <LazyMotion features={domAnimation}>
+        <ReceiptModal bizName="Chef Abby Kitchen" onClose={() => {}} order={{
+          items: [{ name: 'Kelewele', qty: 2, price: 25.5 }], paymentMethod: 'CASH', cashGiven: 0,
+          amounts: receiptAmounts({ computedGrand: '3.40', computedSubtotal: '3.40', computedTax: '0', change: '0', order: { currency: null, amountUsdc: 3.4 } }, { subtotal: 51, tax: 0, total: 51 }),
+        }} />
+      </LazyMotion>,
+    );
+    expect(screen.getByTestId('receipt-total').textContent).toBe('$3.40');
+    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/recorded this sale in USDC/);
+  });
+
+  it('says the menu is not open to someone without a menu right, not "No items found"', async () => {
+    mount('as=staff&rights=orders.manage');
+    expect(await screen.findByTestId('pos-products-failed')).toHaveTextContent(/The menu is not open to you/);
+    expect(screen.queryByText('No items found')).toBeNull();
+  });
+});

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
 import { createElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EWA unresolved-outcome idempotency lifecycle (PR #115 reviewer finding
@@ -32,73 +34,52 @@ const serverSuccess = { success: true, result: {
 }};
 
 vi.mock('@/hooks/usePermission', () => ({
-  usePermission: () => ({ hasPermission: () => true }),
+  usePermission: () => ({ hasPermission: () => true, status: 'resolved', isOwner: true }),
 }));
 
+// The real shapes of the server's answers (routes/businessOSRoutes.js).
 vi.mock('@/lib/marketplaceApi', () => ({
   payrollApi: {
-    summary: vi.fn(async () => ({ data: {} })),
-    list: vi.fn(async () => ({ data: { records: [] } })),
+    summary: vi.fn(async () => ({ success: true, summary: { period: '2026-11', totalEmployees: 0, totalGross: 0, totalNet: 0, totalEwa: 0, totalOvertime: 0, pending: 0, processed: 0, failed: 0 } })),
+    list: vi.fn(async () => ({ success: true, records: [] })),
   },
   ewaApi: {
-    summary: vi.fn(async () => ({ data: {} })),
-    eligibility: vi.fn(async (id) => ({
-      data: { eligible: true, maxWithdrawal: 100 }, eligible: true, maxWithdrawal: 100, employeeId: id,
-    })),
+    summary: vi.fn(async () => ({ success: true, summary: {
+      totalEmployees: 1, totalAccrued: 200, totalWithdrawn: 20, totalOutstanding: 180,
+      employees: [{ id: 'emp-1', username: 'ama.mensah', accrued: 200, withdrawn: 20, available: 40 }],
+    } })),
+    eligibility: vi.fn(async () => ({ success: true, eligibility: {
+      eligible: true, accruedWages: 200, alreadyWithdrawn: 20, maxWithdrawable: 60, remainingWithdrawable: 100, limitPercent: 30,
+    } })),
     history: vi.fn(async () => {
       apiState.historyCalls += 1;
       if (apiState.historyCalls > apiState.historyFailAfter) {
         throw Object.assign(new Error('history refresh failed'), { statusCode: 500 });
       }
-      return { data: { withdrawals: [] }, withdrawals: [] };
+      return { success: true, history: [] };
     }),
     withdraw: vi.fn((payload) => {
       apiState.withdrawCalls.push(payload);
       return apiState.withdrawImpl(payload, apiState.withdrawCalls.length);
     }),
   },
-  employeeApi: {
-    list: vi.fn(async () => ({ data: { employees: [
-      { id: 'emp-1', title: 'Cook', user: { fullName: 'Ama Mensah' } },
-    ] } })),
-  },
 }));
 
 vi.mock('@/lib/toast', () => ({
   toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() },
+  ToastHost: () => null,
 }));
 
-vi.mock('@/components/instrument', async () => {
+vi.mock('@/components/instrument', async (importOriginal) => {
+  const actual = await importOriginal();
   const React = await import('react');
-  const passthrough = (tag) => ({ children, ...props }) =>
-    React.createElement(tag, { ...props }, children);
   return {
-    Card: passthrough('div'),
-    Button: ({ children, onClick, disabled, loading, type }) =>
-      React.createElement('button', {
-        onClick, disabled: !!disabled || !!loading, type: type || 'button',
-      }, children),
-    Tag: passthrough('span'),
-    Input: ({ label, value, onChange, placeholder, type, inputMode, pattern, step }) =>
-      React.createElement('div', null,
-        label ? React.createElement('label', null, label) : null,
-        React.createElement('input', {
-          value, placeholder, type: type || 'text', inputMode, pattern, step,
-          onChange: (e) => onChange && onChange(e),
-          'data-testid': 'withdraw-amount-input',
-        })),
-    Select: passthrough('select'),
+    ...actual,
     Dialog: ({ open, onClose, title, children }) =>
       open ? React.createElement('div', { 'data-testid': 'dialog' },
         React.createElement('h3', null, title),
         React.createElement('button', { onClick: onClose }, 'dialog-close'),
         children) : null,
-    Empty: passthrough('div'),
-    Skel: passthrough('div'),
-    Avatar: passthrough('div'),
-    StatCard: passthrough('div'),
-    Tooltip: passthrough('div'),
-    Progress: passthrough('div'),
   };
 });
 
@@ -108,6 +89,14 @@ import {
   saveUnresolvedWithdrawIntent,
   loadUnresolvedWithdrawIntent,
 } from '@/lib/ewaWithdraw';
+
+// The page reads through react-query and its head needs a router, so every
+// render gets a fresh client and a router. The kit itself is the real one;
+// only the dialog is a plain element (no exit animation to wait for).
+const render = (ui) => rtlRender(createElement(
+  QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+  createElement(MemoryRouter, null, ui),
+));
 
 async function openWithdrawForm() {
   fireEvent.click(screen.getByText('EWA Management'));

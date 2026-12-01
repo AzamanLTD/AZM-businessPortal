@@ -1,0 +1,613 @@
+/* ============================================================================
+   THE FRAME — the portal as an application.
+
+     header       the business's mark, the sections of the category in use,
+                  search, alerts, light or dark, the account
+     side         the pages of the section in use (when it has more than one)
+     stack        the open pages side by side; the one in use is a sheet with
+                  a tab, the others fold to spines
+     bottom bar   the categories
+
+   Flat surfaces, hairlines, one ink colour for what is chosen. Shadows only
+   on what floats (menus, dialogs, the bottom bar). Motion only answers an
+   action, and moves only transform and opacity (the sheets' own slide and
+   the top bar's pill are the two measured exceptions).
+
+   One rule keeps the pages inside the sheets working: nothing that holds a
+   page may be transformed, filtered or contained while that page is in use.
+   Pages open their dialogs with `position: fixed`, and any of those would
+   turn the sheet into the dialog's frame.
+   ============================================================================ */
+
+.az-app {
+  --header-h: 64px;
+  --strip-h: 44px;
+  --tab-h: 36px;
+  --side-w: 232px;
+  --gutter: 16px;
+  --e-sheet: cubic-bezier(0.22, 1, 0.36, 1);
+  position: fixed; inset: 0;
+  display: grid; grid-template-rows: var(--header-h) minmax(0, 1fr) auto;
+  background: var(--desk); color: var(--text);
+  overflow: hidden;
+}
+
+.az-skip {
+  position: absolute; left: 12px; top: 8px; z-index: 100;
+  padding: 10px 16px; border-radius: var(--rp);
+  background: var(--text); color: var(--surface); font: 600 14px/1 var(--font); text-decoration: none;
+  transform: translateY(-160%);
+}
+.az-skip:focus-visible { transform: none; }
+
+/* ── The header ──────────────────────────────────────────────────────────── */
+.az-header {
+  position: relative; z-index: 40; min-width: 0;
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 var(--gutter);
+}
+.az-header__start { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+.az-header__end { flex: 1 1 0; min-width: max-content; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+.az-brand {
+  min-width: 0; max-width: 100%; height: 44px;
+  display: flex; align-items: center; gap: 10px; padding: 0 10px 0 4px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--text);
+  cursor: pointer; transition: background-color 150ms var(--ease);
+}
+.az-brand__mark {
+  width: 36px; height: 36px; flex: none; display: grid; place-items: center; overflow: hidden;
+  border-radius: 10px; background: var(--accent); color: var(--accent-text);
+  font: 600 13px/1 var(--font); letter-spacing: 0.01em;
+}
+.az-brand__mark img { width: 100%; height: 100%; object-fit: cover; }
+.az-brand__name { min-width: 0; font: 600 15px/1.2 var(--font); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-brand__chev { flex: none; color: var(--text-3); }
+
+/* ── Top: the sections of the category in use ────────────────────────────── */
+.az-topnav { flex: 0 1 auto; min-width: 0; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+.az-topnav::-webkit-scrollbar { display: none; }
+.az-topnav__track {
+  position: relative; display: inline-flex; gap: 2px; padding: 4px; vertical-align: top;
+  border-radius: var(--rp); border: 1px solid var(--line); background: var(--surface);
+}
+.az-topnav__pill {
+  position: absolute; top: 4px; bottom: 4px; left: 0; width: var(--w);
+  transform: translateX(var(--x)); border-radius: var(--rp); background: var(--text);
+}
+.az-topnav__pill[data-moved] { transition: transform 240ms var(--ease), width 240ms var(--ease); }
+.az-topnav__link {
+  position: relative; z-index: 1; flex: none;
+  display: inline-flex; align-items: center; height: 36px; padding: 0 16px;
+  border-radius: var(--rp); color: var(--text-2); text-decoration: none;
+  font: 500 14px/1 var(--font); white-space: nowrap;
+  transition: color 150ms var(--ease);
+}
+.az-topnav__link[data-on] { color: var(--surface); }
+.az-topnav__link.is-disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Header tools ────────────────────────────────────────────────────────── */
+.az-icon-btn {
+  position: relative; width: 40px; height: 40px; flex: none; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--text-2);
+  cursor: pointer; text-decoration: none;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.az-icon-btn--sm { width: 32px; height: 32px; border-color: transparent; background: transparent; }
+.az-icon-btn:active { transform: scale(0.96); }
+.az-icon-btn__count {
+  position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px;
+  display: grid; place-items: center; border-radius: var(--rp);
+  background: var(--stop); color: #fff; font: 600 12px/1 var(--font);
+  box-shadow: 0 0 0 2px var(--desk);
+}
+
+.az-search {
+  width: 220px; height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 14px;
+  border: 1px solid var(--line); border-radius: var(--rp); background: var(--surface); color: var(--text-3);
+  font: 500 14px/1 var(--font); cursor: pointer;
+  transition: border-color 150ms var(--ease), color 150ms var(--ease);
+}
+.az-search__words { flex: 1; min-width: 0; text-align: left; }
+.az-search__keys { display: flex; gap: 3px; flex: none; }
+
+.az-chip {
+  height: 32px; padding: 0 12px; flex: none; display: inline-flex; align-items: center; gap: 8px;
+  border-radius: var(--rp); border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  font: 500 13px/1 var(--font); text-decoration: none; white-space: nowrap;
+}
+.az-chip__dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+.az-account { position: relative; }
+.az-avatar {
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface-sunk); color: var(--text);
+  font: 600 13px/1 var(--font); cursor: pointer;
+  transition: border-color 150ms var(--ease);
+}
+.az-avatar--lg { width: 44px; height: 44px; font-size: 14px; cursor: default; }
+
+/* ── Menus: the account, the business card, open pages ──────────────────── */
+.az-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; min-width: 288px; padding: 6px;
+  border-radius: 16px; border: 1px solid var(--line); background: var(--surface-raise); box-shadow: var(--shadow-float);
+}
+.az-menu--start { left: 0; right: auto; }
+.az-menu--end { right: 0; }
+.az-menu--card { width: 320px; }
+.az-menu--views { min-width: 260px; }
+.az-menu__who { display: flex; align-items: center; gap: 12px; padding: 10px 10px 12px; }
+.az-menu__name { font: 600 15px/1.3 var(--font); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-menu__mail { margin-top: 2px; font: 400 13px/1.3 var(--font); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-menu__role {
+  margin-left: auto; flex: none; height: 24px; padding: 0 10px; display: inline-flex; align-items: center;
+  border-radius: var(--rp); background: var(--surface-sunk); color: var(--text-2); font: 500 13px/1 var(--font);
+}
+.az-menu__group { padding: 4px 0; }
+.az-menu__group + .az-menu__group { margin-top: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+.az-menu__label { margin: 0; padding: 6px 10px 8px; font: 500 13px/1.2 var(--font); color: var(--text-3); }
+.az-menu__row { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
+.az-menu__row[data-on] { background: var(--surface-sunk); }
+.az-menu__item {
+  flex: 1; min-width: 0; width: 100%; height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text);
+  font: 500 14px/1 var(--font); text-align: left; text-decoration: none; cursor: pointer;
+  transition: background-color 150ms var(--ease);
+}
+.az-menu__item svg { flex: none; color: var(--text-2); }
+
+/* A small either/or control. */
+.az-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; margin: 0 6px 6px; border-radius: var(--rp); background: var(--surface-sunk); }
+.az-seg button {
+  height: 32px; padding: 0 10px; border: 0; border-radius: var(--rp); background: transparent;
+  color: var(--text-2); font: 500 13px/1 var(--font); white-space: nowrap; cursor: pointer;
+  transition: color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.az-seg button[data-on] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+
+/* ── The business card behind the mark ───────────────────────────────────── */
+.az-biz { padding: 10px; display: flex; flex-direction: column; gap: 12px; }
+.az-biz__who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.az-biz__mark {
+  width: 44px; height: 44px; flex: none; display: grid; place-items: center; overflow: hidden;
+  border-radius: 12px; background: var(--accent); color: var(--accent-text); font: 600 14px/1 var(--font);
+}
+.az-biz__mark img { width: 100%; height: 100%; object-fit: cover; }
+.az-biz__name { font: 600 15px/1.25 var(--font); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-biz__meta { display: flex; gap: 8px; margin-top: 4px; font: 400 13px/1 var(--font); color: var(--text-3); }
+.az-biz__kyb { align-self: flex-start; height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: var(--rp); font: 500 13px/1 var(--font); text-decoration: none; }
+.az-biz__links { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 6px; }
+.az-biz__link {
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 10px;
+  border-radius: 10px; color: var(--text); text-decoration: none; font: 500 14px/1 var(--font);
+}
+.az-biz__link svg { color: var(--text-2); }
+
+.az-switch { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.az-switch .az-menu__label { padding: 2px 2px 4px; }
+.az-switch__button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  height: 40px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--line-firm); background: var(--surface); color: var(--text);
+  font: 500 14px/1 var(--font); cursor: pointer;
+}
+.az-switch__button > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-switch__button:disabled { opacity: 0.6; cursor: wait; }
+.az-switch__list { display: flex; flex-direction: column; gap: 4px; }
+.az-switch__rows { max-height: 240px; overflow-y: auto; }
+.az-switch__row {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text-2); font: 500 14px/1.2 var(--font); text-align: left; cursor: pointer;
+}
+.az-switch__row > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-switch__row small { flex: none; font-size: 12px; color: var(--text-3); }
+.az-switch__row[data-on] { background: var(--surface-sunk); color: var(--text); }
+.az-switch__none, .az-switch__note { margin: 0; padding: 4px 2px; font: 400 13px/1.4 var(--font); color: var(--text-3); }
+.az-switch__error {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--stop-edge);
+  background: var(--stop-bg); color: var(--stop); font: 500 13px/1.4 var(--font); text-align: left; cursor: pointer;
+}
+
+/* ── The body: the side and the stack ────────────────────────────────────── */
+.az-body { min-height: 0; display: flex; gap: 8px; padding: 0 var(--gutter); }
+.az-content { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.az-content:focus { outline: none; }
+
+/* ── Side: the pages of the section in use ───────────────────────────────── */
+.az-sidenav {
+  width: var(--side-w); flex: none; min-height: 0; overflow-y: auto;
+  /* 4px on the left too: a focused link's ring would otherwise be cut by the scroll edge. */
+  display: flex; flex-direction: column; padding: calc(var(--strip-h) - 4px) 4px 12px 4px;
+}
+.az-sidenav__title { margin: 0; padding: 4px 12px 10px; font: 500 13px/1.2 var(--font); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-sidenav__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.az-sidenav__link {
+  position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px;
+  border-radius: 10px; color: var(--text-2); text-decoration: none; font: 500 14px/1 var(--font);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.az-sidenav__link[data-on] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+/* The current page keeps the keyboard ring: its own shadow would otherwise replace it. */
+.az-sidenav__link[data-on]:focus-visible { box-shadow: var(--focus), inset 0 0 0 1px var(--line); }
+.az-sidenav__link.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.az-sidenav__icon { display: grid; flex: none; }
+.az-sidenav__label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-sidenav__count { margin-left: auto; font: 500 13px/1 var(--font); color: var(--text-3); }
+.az-sidenav__open { margin-left: auto; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--text-3); }
+.az-sidenav__collapse {
+  margin-top: auto; height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text-3);
+  font: 500 14px/1 var(--font); cursor: pointer; text-align: left;
+}
+.az-sidenav[data-collapsed] { width: 56px; }
+.az-sidenav[data-collapsed] .az-sidenav__title { visibility: hidden; }
+.az-sidenav[data-collapsed] .az-sidenav__label,
+.az-sidenav[data-collapsed] .az-sidenav__count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.az-sidenav[data-collapsed] .az-sidenav__open { position: absolute; right: 6px; top: 8px; }
+/* Inside the small-screen menu. */
+.az-sidenav--sheet { width: auto; padding: 0; overflow: visible; }
+.az-sidenav--sheet .az-sidenav__title { padding: 6px 10px 8px; }
+
+/* ── The stack ───────────────────────────────────────────────────────────── */
+.az-main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.az-stack { flex: 1; min-height: 0; display: flex; gap: var(--stack-gap); }
+
+.az-pane {
+  position: relative; flex: 0 0 var(--spine-w); min-width: 0;
+  transition: flex-grow 480ms var(--e-sheet), flex-basis 280ms var(--ease);
+}
+.az-pane[data-active='true'] { flex-grow: 1; }
+
+.az-pane__sheet {
+  position: absolute; inset: var(--strip-h) 0 0 0; overflow: hidden;
+  border-radius: 20px; border: 1px solid var(--line); background: var(--surface);
+  transition: background-color 200ms var(--ease), border-color 150ms var(--ease);
+}
+.az-pane[data-active='true'] .az-pane__sheet { background: var(--bg); border-top-left-radius: 0; }
+
+/* The page keeps its full width while its sheet opens and closes around it,
+   so nothing inside it moves or reflows: the sheet is a window sliding over. */
+.az-pane__body {
+  position: absolute; top: 0; bottom: 0; left: 0; width: var(--sheet-w);
+  display: flex; flex-direction: column;
+  transition: opacity 200ms var(--ease) 80ms;
+}
+.az-pane[data-active='false'] .az-pane__body {
+  opacity: 0; visibility: hidden;
+  transition: opacity 120ms var(--ease), visibility 0s linear 480ms;
+}
+.az-pane__scroll { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 32px; }
+/* A page arrives on its sheet once; opacity alone (a transform would frame
+   a page's own fixed dialogs). */
+.az-pane__scroll > * { animation: az-arrive 200ms var(--ease) backwards; }
+.az-stack[data-compact] .az-pane__scroll > * { animation: none; }
+@keyframes az-arrive { from { opacity: 0; } }
+.az-pane[data-overflow] { display: none; }
+.az-pane__body:focus { outline: none; }
+
+/* The tab standing up from the sheet in use. */
+.az-pane__tab {
+  position: absolute; left: 0; top: calc(var(--strip-h) - var(--tab-h));
+  height: calc(var(--tab-h) + 1px); max-width: min(380px, max(160px, calc(100% - 320px)));
+  display: flex; align-items: center; gap: 8px; padding: 0 6px 1px 14px;
+  border: 1px solid var(--line); border-bottom: 0; border-radius: 14px 14px 0 0;
+  background: var(--bg); z-index: 2;
+  opacity: 0; pointer-events: none;
+  transition: opacity 120ms var(--ease);
+}
+.az-pane[data-active='true'] .az-pane__tab {
+  opacity: 1; pointer-events: auto;
+  transition: opacity 150ms var(--ease) 200ms;
+}
+/* The curve where the tab meets the sheet. */
+.az-pane__tab::before {
+  content: ''; position: absolute; right: -14px; bottom: 0; width: 14px; height: 14px; pointer-events: none;
+  background: radial-gradient(circle at 100% 0, transparent 12.6px, var(--line) 13.1px, var(--line) 13.7px, var(--bg) 14.2px);
+}
+.az-pane__tab > * { position: relative; z-index: 1; }
+.az-pane__tab-icon { display: grid; flex: none; color: var(--text-2); }
+.az-pane__tab-title { min-width: 0; font: 600 14px/1 var(--font); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-pane__tab-crumb { flex: none; padding-left: 8px; border-left: 1px solid var(--line-firm); font: 500 13px/1 var(--font); color: var(--text-3); white-space: nowrap; }
+.az-pane__tab-close {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+/* The spine: a folded page. */
+.az-spine {
+  position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit;
+  display: flex; flex-direction: column;
+  opacity: 0; visibility: hidden;
+  transition: opacity 120ms var(--ease), visibility 0s linear 120ms;
+}
+.az-pane[data-active='false'] .az-spine {
+  opacity: 1; visibility: visible;
+  transition: opacity 200ms var(--ease) 180ms, visibility 0s;
+}
+.az-spine__open {
+  position: relative; z-index: 1; flex: 1; min-height: 0; width: 100%;
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 10px 0 48px; border: 0; background: transparent; color: var(--text-2);
+  font: inherit; cursor: pointer;
+}
+.az-spine__open:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-ink); border-radius: inherit; }
+.az-spine__icon {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+  border-radius: 10px; background: var(--surface-sunk); color: var(--text-2);
+}
+.az-spine__title {
+  flex: 1; min-height: 0; writing-mode: vertical-rl; text-align: start;
+  font: 500 13px/1 var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.az-spine__figure {
+  min-width: 28px; height: 24px; padding: 0 7px; flex: none; display: grid; place-items: center;
+  border-radius: var(--rp); background: var(--surface-sunk); color: var(--text);
+  font: 600 13px/1 var(--font); font-variant-numeric: tabular-nums;
+}
+.az-spine__figure[data-tone='hold'] { background: var(--hold-bg); color: var(--hold); }
+.az-spine__figure[data-tone='stop'] { background: var(--stop-bg); color: var(--stop); }
+.az-spine__figure[data-state='failed'],
+.az-spine__figure[data-state='refused'] { color: var(--text-3); }
+.az-spine__close {
+  position: absolute; z-index: 2; left: 50%; bottom: 10px; translate: -50% 0;
+  width: 32px; height: 32px; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-3);
+  cursor: pointer; opacity: 0; transition: opacity 150ms var(--ease), background-color 150ms var(--ease);
+}
+.az-spine:focus-within .az-spine__close { opacity: 1; }
+@media (hover: none) { .az-spine__close { opacity: 1; } }
+
+/* The card beside a spine the mouse rests on. */
+.az-peek {
+  position: absolute; z-index: 30; width: 260px; padding: 12px; pointer-events: none;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--surface-raise); box-shadow: var(--shadow-float);
+}
+.az-peek__head { display: flex; align-items: center; gap: 10px; }
+.az-peek__icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--surface-sunk); color: var(--text-2); }
+.az-peek__title { font: 600 14px/1.2 var(--font); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-peek__area { margin-top: 3px; font: 400 13px/1 var(--font); color: var(--text-3); }
+.az-peek__line { margin-top: 10px; font: 400 14px/1.45 var(--font); color: var(--text-2); }
+.az-peek__line[data-state='failed'],
+.az-peek__line[data-state='refused'] { color: var(--text-3); }
+.az-peek__hint { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 400 13px/1 var(--font); color: var(--text-3); }
+
+/* ── The strip above the sheets: open pages, and the section's pages ─────── */
+.az-strip {
+  position: absolute; top: 0; left: 0; right: 0; height: var(--strip-h); z-index: 20;
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 6px;
+  pointer-events: none;
+}
+.az-strip > * { pointer-events: auto; }
+.az-strip__gap { flex: 1; pointer-events: none; }
+.az-strip__menu { position: relative; display: none; }
+.az-main[data-compact] .az-strip__menu,
+.az-main[data-overflow] .az-strip__menu { display: block; }
+.az-strip__btn {
+  height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--rp); background: var(--surface); color: var(--text-2);
+  font: 500 13px/1 var(--font); cursor: pointer; white-space: nowrap;
+}
+.az-strip__btn > span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── The bottom bar ──────────────────────────────────────────────────────── */
+.az-bar { display: flex; justify-content: center; padding: 10px var(--gutter) 12px; }
+.az-bar__list {
+  list-style: none; margin: 0; display: flex; gap: 4px; padding: 6px;
+  border-radius: 20px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-float);
+}
+.az-bar__link {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  min-width: 84px; height: 52px; padding: 0 12px; border-radius: 14px;
+  color: var(--text-2); text-decoration: none; font: 500 13px/1 var(--font); white-space: nowrap;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.az-bar__link[data-on] { background: var(--text); color: var(--surface); }
+.az-bar__link.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.az-bar__icon { position: relative; display: grid; }
+.az-bar__dot { position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--stop); box-shadow: 0 0 0 2px var(--surface); }
+.az-bar__link[data-on] .az-bar__dot { box-shadow: 0 0 0 2px var(--text); }
+
+/* ── Hover, for a mouse only ─────────────────────────────────────────────── */
+@media (hover: hover) and (pointer: fine) {
+  .az-brand:hover { background: color-mix(in oklab, var(--text) 6%, transparent); }
+  .az-topnav__link:not([data-on]):not(.is-disabled):hover { color: var(--text); }
+  .az-icon-btn:hover { background: var(--surface-sunk); color: var(--text); }
+  .az-icon-btn--sm:hover { background: var(--surface-sunk); }
+  .az-search:hover { border-color: var(--line-firm); color: var(--text-2); }
+  .az-avatar:hover { border-color: var(--line-firm); }
+  .az-menu__item:hover, .az-biz__link:hover, .az-switch__row:hover { background: var(--surface-sunk); }
+  .az-seg button:not([data-on]):hover { color: var(--text); }
+  .az-sidenav__link:not([data-on]):not(.is-disabled):hover { background: color-mix(in oklab, var(--text) 5%, transparent); color: var(--text); }
+  .az-sidenav__collapse:hover { color: var(--text); background: color-mix(in oklab, var(--text) 5%, transparent); }
+  .az-bar__link:not([data-on]):not(.is-disabled):hover { background: var(--surface-sunk); color: var(--text); }
+  .az-pane[data-active='false'] .az-pane__sheet:hover { background: var(--surface-sunk); }
+  .az-pane[data-active='false'] .az-pane__sheet:hover .az-spine__title { color: var(--text); }
+  .az-spine:hover .az-spine__close { opacity: 1; }
+  .az-spine__close:hover, .az-pane__tab-close:hover { background: var(--surface-sunk); color: var(--text); }
+  .az-strip__btn:hover { border-color: var(--line-firm); color: var(--text); }
+}
+
+/* ── Jump: type a page's name and go ─────────────────────────────────────── */
+.az-scrim { position: fixed; inset: 0; z-index: 70; background: oklch(0.15 0.01 var(--n-h) / 0.4); }
+.az-jump-panel {
+  position: fixed; top: 13vh; left: 50%; translate: -50% 0; z-index: 81;
+  width: min(600px, 92vw); overflow: hidden;
+  border-radius: 20px; border: 1px solid var(--line); background: var(--surface-raise); box-shadow: var(--shadow-float);
+}
+.az-jump-panel__ask { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); color: var(--text-3); }
+.az-jump-panel [cmdk-input] { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 16px/1.2 var(--font); }
+.az-jump-panel [cmdk-input]::placeholder { color: var(--text-3); }
+.az-jump-panel [cmdk-list] { max-height: min(420px, 60vh); overflow-y: auto; padding: 6px 8px 10px; }
+.az-jump-panel [cmdk-group-heading] { padding: 12px 10px 6px; font: 500 13px/1 var(--font); color: var(--text-3); }
+.az-jump-panel [cmdk-item] {
+  display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 10px;
+  border-radius: 10px; color: var(--text-2); font: 500 14px/1 var(--font); cursor: pointer;
+}
+.az-jump-panel [cmdk-item][data-selected='true'] { background: var(--surface-sunk); color: var(--text); }
+.az-jump-panel [cmdk-item][data-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
+.az-jump-panel [cmdk-empty] { padding: 26px; text-align: center; color: var(--text-3); font-size: 14px; }
+.az-jump-panel__icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); }
+.az-jump-panel__note { margin-left: auto; font: 400 13px/1 var(--font); color: var(--text-3); }
+
+/* ── A dialog of the frame's own (keyboard shortcuts) ────────────────────── */
+.az-dialog {
+  position: fixed; top: 50%; left: 50%; translate: -50% -50%; z-index: 81;
+  width: min(520px, 92vw); max-height: 86vh; overflow: auto; padding: 20px 20px 12px;
+  border-radius: 20px; border: 1px solid var(--line); background: var(--surface-raise); box-shadow: var(--shadow-float);
+}
+.az-dialog:focus { outline: none; }
+.az-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.az-dialog__title { margin: 0; font: 600 20px/1.25 var(--font); letter-spacing: -0.015em; color: var(--text); }
+.az-dialog .az-icon-btn { border-color: transparent; }
+.az-keys { margin: 0; }
+.az-keys__row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.az-keys__row dt { font: 400 14px/1.4 var(--font); color: var(--text-2); }
+.az-keys__row dd { margin: 0; display: flex; gap: 4px; flex: none; }
+
+/* ── Narrower windows ────────────────────────────────────────────────────── */
+@media (max-width: 1279px) {
+  .az-search { width: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .az-search__words, .az-search__keys { display: none; }
+}
+/* Below 1024 the section's pages move into a menu above the sheets. */
+@media (min-width: 1024px) {
+  .az-strip__views { display: none !important; }
+}
+@media (max-width: 1023px) {
+  .az-sidenav { display: none; }
+  .az-strip__views { display: block; }
+  .az-chip { display: none; }
+}
+
+/* A phone: the header stacks its sections under it, the bar is the full
+   width of the screen, and one sheet is shown at a time. */
+@media (max-width: 699px) {
+  .az-app { --gutter: 12px; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .az-header { flex-wrap: wrap; row-gap: 4px; padding: 8px var(--gutter) 6px; }
+  .az-header__start { order: 1; }
+  .az-header__end { order: 2; flex: 0 0 auto; gap: 6px; }
+  .az-topnav { order: 3; flex: 1 0 100%; margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter); }
+  .az-theme-btn { display: none; }
+  .az-brand__chev { display: none; }
+  .az-body { padding: 0 8px; }
+  .az-bar { padding: 0; }
+  .az-bar__list {
+    width: 100%; justify-content: space-around; gap: 0;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    border-radius: 0; border-width: 1px 0 0; box-shadow: none;
+  }
+  .az-bar__list > li { flex: 1; min-width: 0; }
+  .az-bar__link { min-width: 0; width: 100%; padding: 0 4px; font-size: 12px; }
+  .az-bar__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .az-menu { position: fixed; top: 64px; left: 8px; right: 8px; min-width: 0; width: auto; }
+}
+
+.az-stack[data-compact] .az-pane[data-active='false'] { display: none; }
+.az-stack[data-compact] .az-pane__body { width: 100%; }
+.az-stack[data-compact] .az-pane__scroll { padding: 16px 14px 24px; }
+.az-stack[data-compact] .az-pane[data-active='true'] .az-pane__sheet { border-radius: 0 16px 16px 16px; }
+
+@media print {
+  .az-header, .az-bar, .az-sidenav, .az-strip, .az-pane__tab, .az-pane[data-active='false'] { display: none !important; }
+  .az-app { position: static; display: block; background: #fff; overflow: visible; }
+  .az-body { display: block; padding: 0; }
+  .az-pane__sheet, .az-pane__body { position: static; border: 0; width: auto; }
+  .az-pane__scroll { overflow: visible; padding: 0; }
+}
+
+/* ── Appearance: the business's colour and paper ─────────────────────────── */
+.az-look { display: grid; gap: 28px; max-width: 1040px; }
+.az-look__part { display: grid; gap: 12px; }
+.az-look__part > h2 { margin: 0; font: 600 16px/1.3 var(--font); color: var(--text); }
+.az-look__part > p { margin: -6px 0 2px; max-width: 65ch; font: 400 14px/1.5 var(--font); color: var(--text-3); }
+.az-look__cols { display: grid; gap: 28px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
+.az-look__note {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
+  font: 400 14px/1.5 var(--font); color: var(--text-2);
+}
+.az-look fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 28px; }
+.az-look fieldset:disabled { opacity: 0.55; }
+.az-look fieldset:disabled * { cursor: not-allowed; }
+
+.az-looks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.az-look-card {
+  position: relative; overflow: hidden; display: grid; gap: 10px; padding: 8px 8px 12px; text-align: left;
+  border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  cursor: pointer; font: inherit;
+  transition: border-color 150ms var(--ease);
+}
+.az-look-card[data-on] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.az-look-card__name { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px; font: 600 14px/1.2 var(--font); }
+.az-look-card__note { padding: 0 4px; font: 400 13px/1.35 var(--font); color: var(--text-3); }
+.az-look-card__tick { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--surface); }
+
+/* A small picture of the frame in a given look: header, a sheet with a card
+   and a button, the bottom bar. Its planes are worked out again here from
+   the look's own paper, so each card shows its own colours. */
+.az-mini {
+  --mini-desk: oklch(0.948 calc(0.004 * var(--n-c)) var(--n-h));
+  --mini-sheet: oklch(0.972 calc(0.003 * var(--n-c)) var(--n-h));
+  --mini-card: oklch(1 0 0);
+  --mini-line: oklch(0.9 calc(0.004 * var(--n-c)) var(--n-h));
+  --mini-ink: oklch(0.2 0.005 var(--n-h));
+  display: grid; grid-template-rows: 9px 1fr 10px; gap: 5px; padding: 7px; aspect-ratio: 16 / 10; overflow: hidden;
+  border-radius: 10px; background: var(--mini-desk);
+}
+.dark .az-mini {
+  --mini-desk: oklch(0.16 calc(0.004 * var(--n-c)) var(--n-h));
+  --mini-sheet: oklch(0.19 calc(0.004 * var(--n-c)) var(--n-h));
+  --mini-card: oklch(0.225 calc(0.005 * var(--n-c)) var(--n-h));
+  --mini-line: oklch(0.3 calc(0.006 * var(--n-c)) var(--n-h));
+  --mini-ink: oklch(0.95 0.003 var(--n-h));
+}
+.az-mini i, .az-mini b, .az-mini span { display: block; }
+.az-mini__head { display: flex; align-items: center; gap: 5px; }
+.az-mini__mark { width: 9px; height: 9px; border-radius: 3px; background: var(--accent); }
+.az-mini__nav { margin: 0 auto; width: 44%; height: 7px; border-radius: 4px; background: var(--mini-card); border: 1px solid var(--mini-line); position: relative; }
+.az-mini__nav::before { content: ''; position: absolute; left: 1px; top: 1px; bottom: 1px; width: 32%; border-radius: 3px; background: var(--mini-ink); }
+.az-mini__sheet { display: grid; align-content: start; gap: 4px; padding: 6px; border-radius: 6px; background: var(--mini-sheet); border: 1px solid var(--mini-line); }
+.az-mini__hero { height: 20px; border-radius: 4px; background: var(--mini-ink); }
+.az-mini__rows { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+.az-mini__rows span { height: 12px; border-radius: 3px; background: var(--mini-card); border: 1px solid var(--mini-line); }
+.az-mini__line { width: 40%; height: 3px; border-radius: 2px; background: var(--accent); }
+.az-mini__bar { justify-self: center; width: 50%; height: 10px; border-radius: 4px; background: var(--mini-card); border: 1px solid var(--mini-line); }
+
+/* A choice among a few. */
+.az-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.az-opt {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 10px;
+  border-radius: var(--rp); border: 1px solid var(--line-firm); background: var(--surface); color: var(--text-2);
+  font: 500 14px/1 var(--font); cursor: pointer;
+  transition: border-color 150ms var(--ease), color 150ms var(--ease);
+}
+.az-opt[data-on] { color: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.az-opt__chip { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1px solid var(--line-firm); }
+
+.az-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.az-swatch {
+  width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 3px solid var(--surface); cursor: pointer;
+  box-shadow: 0 0 0 1px var(--line-firm); transition: box-shadow 150ms var(--ease);
+}
+.az-swatch[data-on] { box-shadow: 0 0 0 2px var(--text); }
+/* On a dark ground a dark colour needs a lighter ring to be seen at all. */
+.dark .az-swatch:not([data-on]) { box-shadow: 0 0 0 1px oklch(1 0 0 / 0.32); }
+.az-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.az-own input[type='color'] { width: 40px; height: 40px; padding: 2px; border-radius: 10px; border: 1px solid var(--line-firm); background: var(--surface); cursor: pointer; }
+.az-own .i-input { width: 120px; font-family: var(--mono); text-transform: lowercase; }
+.az-proof { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.az-proof__link { font: 600 14px/1 var(--font); color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.az-proof__mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); }
+.az-proof__tint { height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: var(--rp); background: var(--accent-soft); color: var(--text); font: 500 13px/1 var(--font); }
+.az-proof__say { font: 400 13px/1.4 var(--font); color: var(--text-3); }
+
+@media (hover: hover) and (pointer: fine) {
+  .az-look-card:not([data-on]):hover { border-color: var(--line-firm); }
+  .az-opt:not([data-on]):hover { color: var(--text); border-color: var(--text-3); }
+}
+
+/* The jump field is the panel's own focus: no ring around it inside the panel. */
+.az-jump-panel [cmdk-input]:focus-visible { box-shadow: none; }

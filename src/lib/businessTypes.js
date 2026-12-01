@@ -9,7 +9,7 @@
 
 export const BUSINESS_TYPES = {
   TRANSIT: {
-    label: 'Transit & Transport',
+    label: 'Transit and transport',
     icon: 'Bus',
     color: '#4f8ef7',
     category: 'LOGISTICS',
@@ -49,7 +49,7 @@ export const BUSINESS_TYPES = {
     description: 'Manage appointments, bookings, and client check-ins',
   },
   GENERAL: {
-    label: 'General Business',
+    label: 'General business',
     icon: 'Store',
     color: '#7b7b9a',
     category: 'OTHER',

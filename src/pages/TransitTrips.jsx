@@ -1,882 +1,612 @@
+/**
+ * Trips: the departures of a transit business, their seats and fares, and the
+ * route templates they are made from.
+ *
+ * What the server does (read, not guessed):
+ *   - GET /api/marketplace/business/trips   { success, trips: [... vehicle, _count{bookings,seats}] }
+ *     for the owner or staff holding transit.trips.view / .manage; an admin looking in is refused
+ *   - POST/PATCH/DELETE on the same path: transit.trips.manage; a new trip is always SCHEDULED
+ *   - POST /api/business-os/transit/trips/:id/cancel cancels AT ONCE and refunds paid fares
+ *   - route templates (transit.trips.view / .manage): typicalDurationMins, defaultDepartureTimes;
+ *     a template without a vehicle cannot make trips
+ *   - a trip's seat map is its vehicle's (see components/transit/TripSeatMap.jsx)
+ */
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { transit as transitApi, transitOpsApi } from '@/lib/marketplaceApi';
-// Widget replaced by KpiCard/Card
-import { Card } from '@/components/instrument';
-import { DataTable } from '@/components/instrument';
-import { Button, Tag, Input, Select, Dialog, Empty, Skel } from '@/components/instrument';
-import { fmtUSDC, fmt, formatDateTime, cn } from '@/lib/utils';
-import { toast } from '@/lib/toast';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Bus, Plus, Pencil, Trash2, Clock, MapPin, Users, DollarSign,
-  Calendar, Route, Eye, Grid3x3, AlertCircle, CheckCircle2, XCircle, ChevronDown, ChevronUp, RefreshCw
+  AlertTriangle, ArrowDown, ArrowUp, Armchair, Bus, CalendarClock, Clock, Pencil, Plus, Repeat, Trash2, Users, XCircle,
 } from 'lucide-react';
+import { transit as transitApi, transitOpsApi } from '@/lib/marketplaceApi';
+import {
+  Button, Card, CardBody, Dialog, Empty, Input, PageHead, Progress, Select, Skel, StatCard, Tag,
+} from '@/components/instrument';
+import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import TripSeatMap from '@/components/transit/TripSeatMap';
+import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
+import {
+  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, usd, useRights, vehicleName, when,
+} from '@/lib/transitView';
+import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
 
-const TRIP_STATUS = {
-  SCHEDULED: { label: 'Scheduled', color: 'var(--info)' },
-  BOARDING: { label: 'Boarding', color: 'var(--hold)' },
-  DEPARTED: { label: 'Departed', color: 'var(--accent)' },
-  COMPLETED: { label: 'Completed', color: 'var(--accent)' },
-  CANCELLED: { label: 'Cancelled', color: 'var(--stop)' },
-  DELAYED: { label: 'Delayed', color: 'var(--stop)' }
+const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareUsdc: '', vehicleId: '', status: 'SCHEDULED' };
+const BLANK_TEMPLATE = { name: '', origin: '', destination: '', typicalFareUsdc: '', typicalDurationMins: '', departureTimes: '', vehicleId: '' };
+// Cancelling has its own step (it refunds); every other word is for the edit form.
+const EDIT_STATUSES = ['SCHEDULED', 'BOARDING', 'DELAYED', 'DEPARTED', 'COMPLETED'];
+// Two fields side by side, one above the other on a phone.
+const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
+const FORM = { display: 'grid', gap: 14 };
+const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
+
+const SORTS = {
+  route: (t) => String(t.routeName || '').toLowerCase(),
+  departure: (t) => new Date(t.departureAt).getTime(),
+  seats: (t) => toNum(t._count?.seats) || 0,
+  fare: (t) => toNum(t.fareUsdc) || 0,
+  status: (t) => tripStatus(t.status).label,
 };
 
-const BLANK_TRIP = {
-  routeName: '',
-  origin: '',
-  destination: '',
-  departureAt: '',
-  arrivalAt: '',
-  vehicleId: '',
-  fareUsdc: '',
-  status: 'SCHEDULED',
+const asList = (answer, key, what) => {
+  if (!answer || !Array.isArray(answer[key])) throw new Error(`The server answered ${what} in a shape this page does not know.`);
+  return answer[key];
 };
 
 export default function TransitTrips() {
   const qc = useQueryClient();
-  const [modal, setModal] = useState(null); // null | 'create' | { ...trip }
-  const [form, setForm] = useState(BLANK_TRIP);
-  const [formError, setFormError] = useState('');
-  const [seatEditorFor, setSeatEditorFor] = useState(null);
-
-  // Module 05: Route Templates & Cancellation Preview states
-  const [templatesExpanded, setTemplatesExpanded] = useState(false);
-  const [templateModalOpen, setTemplateModalOpen] = useState(false);
-  const [generateTripsOpen, setGenerateTripsOpen] = useState(false);
-  const [cancelPreviewOpen, setCancelPreviewOpen] = useState(false);
-  const [selectedTripToCancel, setSelectedTripToCancel] = useState(null);
-  const [cancellationPreviewData, setCancellationPreviewData] = useState(null);
-  
-  // Delay / ETA state
-  const [delayModalOpen, setDelayModalOpen] = useState(false);
-  const [selectedTripForDelay, setSelectedTripForDelay] = useState(null);
-  const [delayForm, setFormDelay] = useState({ delayMins: '', eta: '' });
-
-  // Route template form
-  const [templateForm, setTemplateForm] = useState({
-    name: '',
-    origin: '',
-    destination: '',
-    typicalFareUsdc: '',
-    durationMins: '',
-    departureTimes: '',
-    vehicleId: ''
-  });
-
-  // Trip Generation Form
-  const [genForm, setGenForm] = useState({
-    templateId: '',
-    startDate: '',
-    daysAhead: '7'
-  });
-
   const { isAdminView } = useAuth();
+  const { ready, can } = useRights();
+  const mayList = can(['transit.trips.view', 'transit.trips.manage']);
+  const mayManage = can('transit.trips.manage');
+  const mayEditTrips = mayManage && !isAdminView; // the trip routes find the business from the caller's own user
+  const mayFleet = can('transit.fleet.view');
+  const mayEditSeats = can('transit.fleet.manage') && !isAdminView;
 
-  // Fetch trips (legacy transit feed — owner-only on the server)
-  const { data: tripsData, isLoading } = useQuery({
+  const [sort, setSort] = useState({ key: 'departure', dir: 'asc' });
+  const [form, setForm] = useState(null);           // null | 'create' | the trip being edited
+  const [fields, setFields] = useState(BLANK_TRIP);
+  const [formError, setFormError] = useState('');
+  const [seatsFor, setSeatsFor] = useState(null);
+  const [cancelFor, setCancelFor] = useState(null);
+  const [deleteFor, setDeleteFor] = useState(null);
+  const [delayFor, setDelayFor] = useState(null);
+  const [eta, setEta] = useState('');
+  const [delayError, setDelayError] = useState('');
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templateForm, setTemplateForm] = useState(null); // null | fields
+  const [templateError, setTemplateError] = useState('');
+  const [deleteTemplate, setDeleteTemplate] = useState(null);
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [gen, setGen] = useState({ templateId: '', startDate: '', daysAhead: '7' });
+  const [genError, setGenError] = useState('');
+
+  const tripsQ = useQuery({
     queryKey: ['transit-trips'],
-    queryFn: () => transitApi.list(),
-    enabled: !isAdminView, // refused in admin view, never a fake empty trip list
+    queryFn: async () => asList(await transitApi.list(), 'trips', 'the trip list'),
+    enabled: ready && !isAdminView && mayList,
   });
-  const trips = tripsData?.trips || [];
+  const trips = tripsQ.data || [];
+  // The server sends 100 trips at most. A full list may not be all of them:
+  // its length is then "100+", and the open trips (and their seats) are asked
+  // for by status rather than counted from the 100 rows that came back.
+  const listCapped = trips.length >= TRIP_ANSWER_CAP;
+  const openQ = useQuery({
+    queryKey: ['transit-trips', 'open'],
+    queryFn: () => tripsByStatus(transitApi.list, OPEN_TRIP_STATUSES),
+    enabled: ready && !isAdminView && mayList && listCapped,
+  });
 
-  // Fetch Fleet
-  const { data: fleetData } = useQuery({
+  const fleetQ = useQuery({
     queryKey: ['fleet-vehicles'],
-    queryFn: () => transitOpsApi.fleet(),
+    queryFn: async () => asList(await transitOpsApi.fleet(), 'fleet', 'the fleet'),
+    enabled: ready && mayFleet && (form === 'create' || Boolean(templateForm)),
   });
-  const vehicles = fleetData?.fleet || [];
-  const vehicleOptions = vehicles.map(v => ({
-    value: v.id,
-    label: `${v.make || ''} ${v.model || ''}`.trim() || v.type,
-    sub: `${v.licensePlate || 'No plate'} · ${v.capacity} seats`,
-  }));
-
-  // Fetch Route Templates
-  const { data: templatesData, refetch: refetchTemplates } = useQuery({
-    queryKey: ['route-templates'],
-    queryFn: () => transitOpsApi.routeTemplates(),
-  });
-  const templates = templatesData?.templates || [];
-
-  const createMut = useMutation({
-    mutationFn: (d) => transitApi.create(d),
-    onSuccess: () => { toast.go('Trip created'); qc.invalidateQueries(['transit-trips']); closeModal(); },
-    onError: (e) => setFormError(e.message),
-  });
-
-  const updateMut = useMutation({
-    mutationFn: ({ id, data }) => transitApi.update(id, data),
-    onSuccess: () => { toast.go('Trip updated'); qc.invalidateQueries(['transit-trips']); closeModal(); },
-    onError: (e) => setFormError(e.message),
-  });
-
-  const deleteMut = useMutation({
-    mutationFn: (id) => transitApi.remove(id),
-    onSuccess: () => { toast.go('Trip deleted'); qc.invalidateQueries(['transit-trips']); },
-    onError: (e) => toast.stop(e.message),
-  });
-
-  const openCreate = () => { setForm(BLANK_TRIP); setFormError(''); setModal('create'); };
-  
-  const openEdit = (t) => {
-    setForm({
-      routeName: t.routeName || '',
-      origin: t.origin || '',
-      destination: t.destination || '',
-      departureAt: t.departureAt ? t.departureAt.slice(0, 16) : '',
-      arrivalAt: t.arrivalAt ? t.arrivalAt.slice(0, 16) : '',
-      vehicleId: t.vehicleId || t.vehicle?.id || '',
-      fareUsdc: String(t.fareUsdc || ''),
-      status: t.status || 'SCHEDULED',
-    });
-    setFormError('');
-    setModal(t);
-  };
-
-  const closeModal = () => { setModal(null); setFormError(''); };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!form.routeName || !form.origin || !form.destination || !form.departureAt || !form.fareUsdc) {
-      setFormError('Please fill in all required fields');
-      return;
-    }
-    if (modal === 'create' && !form.vehicleId) {
-      setFormError('Please select a vehicle');
-      return;
-    }
-    const payload = {
-      routeName: form.routeName,
-      origin: form.origin,
-      destination: form.destination,
-      departureAt: new Date(form.departureAt).toISOString(),
-      arrivalAt: form.arrivalAt ? new Date(form.arrivalAt).toISOString() : null,
-      fareUsdc: Number(form.fareUsdc),
-      status: form.status,
-    };
-    if (modal === 'create') {
-      createMut.mutate({ ...payload, vehicleId: form.vehicleId });
-    } else {
-      updateMut.mutate({ id: modal.id, data: payload });
-    }
-  };
-
-  // Route Templates Submissions
-  const handleCreateTemplate = async (e) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        ...templateForm,
-        typicalFareUsdc: Number(templateForm.typicalFareUsdc),
-        durationMins: Number(templateForm.durationMins)
-      };
-      await transitOpsApi.createRouteTemplate(payload);
-      toast.go('Route template created successfully');
-      setTemplateModalOpen(false);
-      setTemplateForm({ name: '', origin: '', destination: '', typicalFareUsdc: '', durationMins: '', departureTimes: '', vehicleId: '' });
-      refetchTemplates();
-    } catch (err) {
-      toast.stop('Failed to create route template');
-    }
-  };
-
-  const handleDeleteTemplate = async (id) => {
-    if (!confirm('Are you sure you want to delete this route template?')) return;
-    try {
-      await transitOpsApi.deleteRouteTemplate(id);
-      toast.go('Route template deleted');
-      refetchTemplates();
-    } catch (err) {
-      toast.stop('Failed to delete template');
-    }
-  };
-
-  const handleGenerateTrips = async (e) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        templateId: genForm.templateId,
-        startDate: new Date(genForm.startDate).toISOString(),
-        daysAhead: Number(genForm.daysAhead)
-      };
-      await transitOpsApi.generateTrips(payload);
-      toast.go('Trips generated successfully');
-      setGenerateTripsOpen(false);
-      qc.invalidateQueries(['transit-trips']);
-    } catch (err) {
-      toast.stop('Failed to generate trips');
-    }
-  };
-
-  // Trip Cancellation & Refund Preview
-  const handleRequestCancel = async (trip) => {
-    setSelectedTripToCancel(trip);
-    try {
-      // Direct call to simulate / get cancellations count or fetch affected bookings
-      // In real backend, cancelTrip returns { success, cancelledBookings: Array, bookings: Array }
-      const res = await transitOpsApi.cancelTrip(trip.id);
-      setCancellationPreviewData(res);
-      setCancelPreviewOpen(true);
-    } catch (err) {
-      toast.stop('Failed to pre-check trip cancellation');
-    }
-  };
-
-  const confirmTripCancellation = async () => {
-    if (!selectedTripToCancel) return;
-    try {
-      await transitOpsApi.cancelTrip(selectedTripToCancel.id);
-      toast.go('Trip cancelled and refunds processed');
-      setCancelPreviewOpen(false);
-      setSelectedTripToCancel(null);
-      qc.invalidateQueries(['transit-trips']);
-    } catch (err) {
-      toast.stop('Failed to complete trip cancellation');
-    }
-  };
-
-  // Delay Mark with New ETA
-  const openDelayModal = (trip) => {
-    setSelectedTripForDelay(trip);
-    setFormDelay({
-      delayMins: '30',
-      eta: trip.arrivalAt ? new Date(new Date(trip.arrivalAt).getTime() + 30 * 60000).toISOString().slice(0, 16) : ''
-    });
-    setDelayModalOpen(true);
-  };
-
-  const handleMarkDelayed = async (e) => {
-    e.preventDefault();
-    if (!selectedTripForDelay) return;
-    try {
-      const newArrival = delayForm.eta ? new Date(delayForm.eta).toISOString() : undefined;
-      await transitApi.update(selectedTripForDelay.id, {
-        status: 'DELAYED',
-        arrivalAt: newArrival,
-        routeName: `${selectedTripForDelay.routeName} (Delayed ${delayForm.delayMins}m)`
-      });
-      toast.go('Trip marked as DELAYED with updated ETA');
-      setDelayModalOpen(false);
-      qc.invalidateQueries(['transit-trips']);
-    } catch (err) {
-      toast.stop('Failed to update trip delay info');
-    }
-  };
-
-  // Stats
-  const totalTrips = trips.length;
-  const activeTrips = trips.filter(t => ['SCHEDULED', 'BOARDING', 'DELAYED'].includes(t.status)).length;
-  const totalBookings = trips.reduce((sum, t) => sum + (t._count?.seats || 0), 0);
-  const totalRevenue = trips.reduce((sum, t) => sum + (t._count?.seats || 0) * (Number(t.fareUsdc) || 0), 0);
-
-  const columns = [
-    {
-      key: 'route',
-      label: 'Route',
-      sortable: true,
-      sortValue: (r) => r.routeName,
-      render: (r) => (
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[var(--info)] border border-[#4f8ef730] flex items-center justify-center flex-shrink-0">
-            <Route className="w-3.5 h-3.5 text-[var(--info)]" />
-          </div>
-          <div className="min-w-0">
-            <p className="font-semibold text-[var(--text)] truncate">{r.routeName}</p>
-            <p className="text-[var(--text-3)] text-[10px] truncate">{r.origin} → {r.destination}</p>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: 'departure',
-      label: 'Departure & ETA',
-      sortable: true,
-      sortValue: (r) => new Date(r.departureAt).getTime(),
-      render: (r) => (
-        <div className="flex flex-col">
-          <span className="text-[var(--text)] font-medium">{formatDateTime(r.departureAt)}</span>
-          {r.arrivalAt && (
-            <span className="text-[var(--text-3)] text-[10px]">
-              ETA: {formatDateTime(r.arrivalAt)}
-            </span>
-          )}
-          <span className="text-[var(--text-3)] text-[10px]">{r.vehicle?.licensePlate || 'No plate'} · {r.vehicle?.type || '—'}</span>
-        </div>
-      ),
-    },
-    {
-      key: 'seats',
-      label: 'Seats',
-      sortable: true,
-      sortValue: (r) => r._count?.seats || 0,
-      render: (r) => {
-        const booked = r._count?.seats || 0;
-        const total = r.vehicle?.capacity || 0;
-        const pct = total > 0 ? (booked / total) * 100 : 0;
-        return (
-          <div className="flex flex-col gap-1">
-            <span className="text-[var(--text)] font-bold f-mono">{booked}/{total}</span>
-            <div className="w-20 h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
-              <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct > 80 ? 'var(--hold)' : 'var(--accent)' }} />
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      key: 'fare',
-      label: 'Fare',
-      sortable: true,
-      sortValue: (r) => Number(r.fareUsdc) || 0,
-      render: (r) => <span className="text-[var(--text)] font-bold f-mono">{fmtUSDC(r.fareUsdc)}</span>,
-    },
-    {
-      key: 'status',
-      label: 'Status',
-      sortable: true,
-      sortValue: (r) => r.status,
-      render: (r) => {
-        const meta = TRIP_STATUS[r.status] || TRIP_STATUS.SCHEDULED;
-        return <Tag color={meta.color}>{meta.label}</Tag>;
-      },
-    },
-    {
-      key: 'actions',
-      label: '',
-      render: (r) => (
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={(e) => { e.stopPropagation(); setSeatEditorFor(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--info)] transition-colors"
-            title="Edit seat map"
-          >
-            <Grid3x3 className="w-3.5 h-3.5" />
-          </button>
-          
-          <button
-            onClick={(e) => { e.stopPropagation(); openDelayModal(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--hold)] transition-colors"
-            title="Mark Delay / ETA"
-          >
-            <Clock className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={(e) => { e.stopPropagation(); openEdit(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--accent)] transition-colors"
-            title="Edit trip"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={(e) => { e.stopPropagation(); handleRequestCancel(r); }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--stop)] transition-colors"
-            title="Cancel Trip & Refunds"
-          >
-            <XCircle className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              if (confirm(`Delete trip "${r.routeName}"? This cannot be undone.`)) deleteMut.mutate(r.id);
-            }}
-            className="p-1.5 rounded-lg:bg-[var(--line)] text-[var(--text-3)]:text-[var(--stop)] transition-colors"
-            title="Delete trip"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      ),
-    },
+  const vehicles = fleetQ.data || [];
+  const vehicleOptions = [
+    { value: '', label: 'Select a vehicle...' },
+    ...vehicles.map((v) => ({
+      value: v.id,
+      label: `${vehicleName(v)} (${v.licensePlate || 'no plate'}, ${v.capacity} seats)${v.isActive ? '' : ', out of service'}`,
+    })),
   ];
 
-  return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto ">
-      {/* Header */}
-      <div className="flex items-start justify-between border-b border-[var(--line)] pb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text)] flex items-center gap-2">
-            <Bus className="w-5 h-5 text-[var(--info)]" />
-            Transit Trips Console
-          </h1>
-          <p className="text-sm text-[var(--text-3)] mt-1">Schedule and status-track commercial runs, templates, cancellations, and visual layouts.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={() => setTemplatesExpanded(!templatesExpanded)} variant="secondary" size="sm">
-            Route Templates {templatesExpanded ? <ChevronUp className="w-4 h-4 ml-1" /> : <ChevronDown className="w-4 h-4 ml-1" />}
-          </Button>
-          <Button onClick={openCreate} size="sm">
-            <Plus className="w-4 h-4 mr-1" /> New Trip
-          </Button>
-        </div>
-      </div>
+  const templatesQ = useQuery({
+    queryKey: ['route-templates'],
+    queryFn: async () => asList(await transitOpsApi.routeTemplates(), 'templates', 'the route templates'),
+    enabled: ready && mayList && (templatesOpen || generateOpen),
+  });
+  const templates = templatesQ.data || [];
 
-      {/* Collapsible Route Templates Section */}
-      {templatesExpanded && (
-        <Card className="border-[var(--accent)]/20 bg-[var(--surface-sunk)] space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
-            <div className="flex items-center gap-2">
-              <Route className="w-4 h-4 text-[var(--accent)]" />
-              <h2 className="text-sm font-bold text-[var(--text)]">Recurring Route Templates</h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="outline" className="text-xs" onClick={() => setGenerateTripsOpen(true)}>
-                <RefreshCw className="w-3.5 h-3.5 mr-1" /> Batch-Generate Trips
-              </Button>
-              <Button size="sm" onClick={() => setTemplateModalOpen(true)}>
-                <Plus className="w-3.5 h-3.5 mr-1" /> Create Template
-              </Button>
-            </div>
-          </div>
+  const refreshTrips = () => qc.invalidateQueries({ queryKey: ['transit-trips'] });
 
-          {templates.length === 0 ? (
-            <p className="text-xs text-[var(--text-3)] py-4 text-center">No route templates found. Create template patterns to batch schedule recurring schedules.</p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {templates.map(t => (
-                <div key={t.id} className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] relative group">
-                  <button onClick={() => handleDeleteTemplate(t.id)} className="absolute top-3.5 right-3.5 p-1 rounded:bg-[var(--f-bad-bg)] text-[var(--text-3)]:text-[var(--stop)] transition-colors">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                  <p className="font-bold text-xs text-[var(--text)]">{t.name}</p>
-                  <p className="text-[10px] text-[var(--text-3)] mt-0.5">{t.origin} → {t.destination}</p>
-                  <div className="mt-3 flex items-center justify-between text-[10px] font-mono text-[var(--text-3)]">
-                    <span>Est: {t.durationMins} mins</span>
-                    <span className="text-[var(--go)] font-bold">${t.typicalFareUsdc} USDC</span>
-                  </div>
-                  <div className="mt-2 text-[10px] text-[var(--text-3)]">
-                    <span className="font-bold block text-[8px] uppercase tracking-wider text-[var(--accent)]">Scheduled times:</span>
-                    <span className="font-mono">{t.departureTimes || '—'}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      )}
+  // ── trips ───────────────────────────────────────────────────────────────
+  const closeForm = () => { setForm(null); setFormError(''); };
+  const openCreate = () => { setFields(BLANK_TRIP); setFormError(''); setForm('create'); };
+  const openEdit = (t) => {
+    setFields({
+      routeName: t.routeName || '', origin: t.origin || '', destination: t.destination || '',
+      departureAt: toLocalInput(t.departureAt), arrivalAt: toLocalInput(t.arrivalAt),
+      fareUsdc: toNum(t.fareUsdc) == null ? '' : String(toNum(t.fareUsdc)), vehicleId: t.vehicleId || t.vehicle?.id || '', status: t.status || 'SCHEDULED',
+    });
+    setFormError('');
+    setForm(t);
+  };
 
-      {/* Summary cards — trip KPIs derive from the owner-only feed; in admin
-          view there is nothing honest to show, so refuse instead of zeroing. */}
-      {isAdminView ? (
-        <OwnerOnlyRefusal label="Trip KPIs and the legacy trip feed" testId="transit-kpis-owner-only" />
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatusCard icon={Bus} label="Total Trips" value={isLoading ? '…' : fmt(totalTrips, 0)} status="info" />
-        <StatusCard icon={Clock} label="Active (Scheduled + Delayed)" value={isLoading ? '…' : fmt(activeTrips, 0)} status={activeTrips > 0 ? 'warning' : 'neutral'} />
-        <StatusCard icon={Users} label="Assigned Seats" value={isLoading ? '…' : fmt(totalBookings, 0)} status="active" />
-        <StatusCard icon={DollarSign} label="Est. Revenue" value={isLoading ? '…' : fmtUSDC(totalRevenue)} status="success" />
-        </div>
-      )}
-
-      {/* Main Table */}
-      {isLoading ? (
-        <Skel className="h-96" />
-      ) : isAdminView ? (
-        <OwnerOnlyRefusal label="The legacy trip feed" testId="transit-trips-owner-only" />
-      ) : trips.length === 0 ? (
-        <Empty icon={Bus} title="No trips scheduled" description="Use Route Templates or create custom schedules to get started." />
-      ) : (
-        <Card className="p-0 overflow-hidden">
-          <DataTable columns={columns} data={trips} />
-        </Card>
-      )}
-
-      {/* Modal - Create/Edit Trip */}
-      <Dialog open={!!modal} onClose={closeModal} title={modal === 'create' ? 'Schedule New Run' : 'Edit Scheduled Run'}>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {formError && (
-            <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--f-bad-bg)] border border-[var(--stop)] text-xs text-[var(--stop)]">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{formError}</span>
-            </div>
-          )}
-
-          <Input
-            label="Route / Identifier *"
-            placeholder="Express Accra to Kumasi"
-            value={form.routeName}
-            onChange={(e) => setForm({ ...form, routeName: e.target.value })}
-          />
-
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Origin *"
-              placeholder="Accra Terminal"
-              value={form.origin}
-              onChange={(e) => setForm({ ...form, origin: e.target.value })}
-            />
-            <Input
-              label="Destination *"
-              placeholder="Kumasi Central"
-              value={form.destination}
-              onChange={(e) => setForm({ ...form, destination: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Departure *"
-              type="datetime-local"
-              value={form.departureAt}
-              onChange={(e) => setForm({ ...form, departureAt: e.target.value })}
-            />
-            <Input
-              label="Arrival ETA"
-              type="datetime-local"
-              value={form.arrivalAt}
-              onChange={(e) => setForm({ ...form, arrivalAt: e.target.value })}
-            />
-          </div>
-
-          <Input
-            label="Fare (USDC) *"
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="15.00"
-            value={form.fareUsdc}
-            onChange={(e) => setForm({ ...form, fareUsdc: e.target.value })}
-          />
-
-          {modal === 'create' ? (
-            vehicles.length > 0 ? (
-              <Select
-                label="Vehicle *"
-                value={form.vehicleId}
-                onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}
-                options={[{ value: '', label: 'Select a vehicle...' }, ...vehicleOptions.map(v => ({ value: v.value, label: `${v.label} — ${v.sub}` }))]}
-              />
-            ) : (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--hold)]/10 border border-[var(--hold)]">
-                <AlertCircle className="w-4 h-4 text-[var(--hold)] flex-shrink-0" />
-                <p className="text-xs text-[var(--hold)]">Add a vehicle in Fleet Management first — a trip needs one.</p>
-              </div>
-            )
-          ) : (
-            <div className="p-3 rounded-xl bg-[var(--line)]">
-              <p className="text-xs text-[var(--text-3)]">Vehicle (fixed after creation)</p>
-              <p className="text-sm text-[var(--text)] font-medium mt-0.5">
-                {modal?.vehicle ? `${modal.vehicle.make || ''} ${modal.vehicle.model || ''} — ${modal.vehicle.licensePlate || 'No plate'}`.trim() : '—'}
-              </p>
-            </div>
-          )}
-
-          <Select
-            label="Status"
-            value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}
-            options={Object.entries(TRIP_STATUS).map(([v, m]) => ({ value: v, label: m.label }))}
-          />
-
-          <div className="flex gap-3 pt-2">
-            <Button type="submit" className="flex-1">
-              {modal === 'create' ? 'Create Trip' : 'Save Changes'}
-            </Button>
-            <Button type="button" variant="secondary" onClick={closeModal}>Cancel</Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* Modal - Route Template Creation */}
-      <Dialog open={templateModalOpen} onClose={() => setTemplateModalOpen(false)} title="Create Route Pattern Template">
-        <form onSubmit={handleCreateTemplate} className="space-y-4">
-          <Input label="Template Name *" placeholder="Accra-Kumasi Daily" value={templateForm.name} onChange={e => setTemplateForm({ ...templateForm, name: e.target.value })} />
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Origin *" placeholder="Accra" value={templateForm.origin} onChange={e => setTemplateForm({ ...templateForm, origin: e.target.value })} />
-            <Input label="Destination *" placeholder="Kumasi" value={templateForm.destination} onChange={e => setTemplateForm({ ...templateForm, destination: e.target.value })} />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Fare (USDC) *" type="number" placeholder="25" value={templateForm.typicalFareUsdc} onChange={e => setTemplateForm({ ...templateForm, typicalFareUsdc: e.target.value })} />
-            <Input label="Duration (Mins) *" type="number" placeholder="240" value={templateForm.durationMins} onChange={e => setTemplateForm({ ...templateForm, durationMins: e.target.value })} />
-          </div>
-          <Input label="Departure Times (comma separated) *" placeholder="08:00, 14:00, 19:30" value={templateForm.departureTimes} onChange={e => setTemplateForm({ ...templateForm, departureTimes: e.target.value })} />
-          <Select label="Template Vehicle" value={templateForm.vehicleId} onChange={e => setTemplateForm({ ...templateForm, vehicleId: e.target.value })}
-            options={[{ value: '', label: 'Unassigned template vehicle' }, ...vehicleOptions.map(v => ({ value: v.value, label: v.label }))]} />
-          
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setTemplateModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Create Template</Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* Modal - Batch Generate Trips */}
-      <Dialog open={generateTripsOpen} onClose={() => setGenerateTripsOpen(false)} title="Batch-Generate Runs From Templates">
-        <form onSubmit={handleGenerateTrips} className="space-y-4">
-          <Select label="Select Route Pattern *" value={genForm.templateId} onChange={e => setGenForm({ ...genForm, templateId: e.target.value })}
-            options={[{ value: '', label: 'Select templates...' }, ...templates.map(t => ({ value: t.id, label: t.name }))]} />
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Start Date *" type="date" value={genForm.startDate} onChange={e => setGenForm({ ...genForm, startDate: e.target.value })} />
-            <Input label="Days Ahead *" type="number" value={genForm.daysAhead} onChange={e => setGenForm({ ...genForm, daysAhead: e.target.value })} />
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setGenerateTripsOpen(false)}>Cancel</Button>
-            <Button type="submit">Generate Schedules</Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* Modal - Cancellation Refund Preview & Confirmation */}
-      <Dialog open={cancelPreviewOpen} onClose={() => setCancelPreviewOpen(false)} title="Confirm Trip Cancellation & Refunds">
-        <div className="space-y-4 text-xs">
-          <div className="p-3 bg-[var(--f-bad-bg)] border border-red-500/30 rounded-xl text-[var(--stop)] flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Irreversible Action Warning</p>
-              <p className="mt-0.5">Cancelling trip "{selectedTripToCancel?.routeName}" will auto-void all seat bookings, generate passenger notifications, and process platform refund payouts.</p>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-xl border border-[var(--line)] bg-[var(--surface-sunk)] space-y-3">
-            <p className="font-semibold text-xs border-b border-[var(--line)] pb-2 uppercase tracking-wide">Cancellation Impact Breakdown</p>
-            <div className="flex justify-between">
-              <span>Affected Bookings Count</span>
-              <span className="font-bold text-[var(--text)]">{cancellationPreviewData?.cancelledBookings || cancellationPreviewData?.bookings?.length || 0}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Expected Cash Refund (USDC)</span>
-              <span className="font-bold text-[var(--stop)]">
-                {fmtUSDC((cancellationPreviewData?.bookings?.length || 0) * (Number(selectedTripToCancel?.fareUsdc) || 0))}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => { setCancelPreviewOpen(false); setSelectedTripToCancel(null); }}>Keep Trip Active</Button>
-            <Button variant="danger" className="bg-[var(--stop)] text-[var(--text)]:bg-red-700" onClick={confirmTripCancellation}>Confirm Cancellation</Button>
-          </div>
-        </div>
-      </Dialog>
-
-      {/* Modal - Mark Trip Delayed */}
-      <Dialog open={delayModalOpen} onClose={() => setDelayModalOpen(false)} title="Mark Trip as Delayed">
-        <form onSubmit={handleMarkDelayed} className="space-y-4 text-xs">
-          <p className="text-[var(--text-3)]">Input total minutes delayed. An updated arrival ETA estimate is pushed to booking alerts.</p>
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Delay (Minutes) *" type="number" value={delayForm.delayMins} onChange={e => setFormDelay({ ...delayForm, delayMins: e.target.value })} />
-            <Input label="New Estimated Arrival Time (ETA)" type="datetime-local" value={delayForm.eta} onChange={e => setFormDelay({ ...delayForm, eta: e.target.value })} />
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setDelayModalOpen(false)}>Cancel</Button>
-            <Button type="submit" className="bg-[var(--hold)] text-black">Update Route Delay</Button>
-          </div>
-        </form>
-      </Dialog>
-
-      {/* Seat Map Editor */}
-      {seatEditorFor && (
-        <SeatMapEditor trip={seatEditorFor} onClose={() => setSeatEditorFor(null)} />
-      )}
-    </div>
-  );
-}
-
-// ── Seat Map Editor ──────────────────────────────────────────────────────────
-const SEAT_TIERS = ['ECONOMY', 'STANDARD', 'VIP'];
-const TIER_COLORS = {
-  ECONOMY:  { bg: 'var(--surface-sunk))', border: 'var(--accent)', text: 'var(--accent)' },
-  STANDARD: { bg: 'var(--f-info-bg))', border: 'var(--info)', text: 'var(--info)' },
-  VIP:      { bg: 'var(--f-warn-bg))', border: 'var(--hold)', text: 'var(--hold)' },
-};
-
-function SeatMapEditor({ trip, onClose }) {
-  const qc = useQueryClient();
-  const [seats, setSeats] = useState([]);
-  const [tierFares, setTierFares] = useState({});
-  const [flatFareUsdc, setFlatFareUsdc] = useState(trip.fareUsdc ?? 0);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  // Load seat map
-  useQuery({
-    queryKey: ['seat-map', trip.id],
-    queryFn: async () => {
-      try {
-        const data = await transitApi.getSeatMap(trip.id);
-        const layout = data.seatMap?.layout;
-        const bookedIds = new Set((data.bookedSeats || []).map(b => b.seatId));
-        if (Array.isArray(layout) && layout.length) {
-          setSeats(layout.map(s => ({
-            ...s,
-            status: bookedIds.has(s.seatId) ? 'OCCUPIED' : (s.status === 'BLOCKED' ? 'BLOCKED' : 'AVAILABLE'),
-          })));
-        } else {
-          setSeats(generateDefaultSeats(trip));
-        }
-        setTierFares(data.tierFares || {});
-        if (data.fareUsdc != null) setFlatFareUsdc(data.fareUsdc);
-      } catch {
-        setSeats(generateDefaultSeats(trip));
-      }
-      setLoading(false);
-      return true;
-    },
+  const saveTrip = useMutation({
+    mutationFn: ({ trip, body }) => (trip === 'create' ? transitApi.create(body) : transitApi.update(trip.id, body)),
+    onSuccess: (_, { trip }) => { toast.go(trip === 'create' ? 'Trip created' : 'Trip updated'); refreshTrips(); closeForm(); },
+    onError: (e) => setFormError(serverSaid(e, 'The trip could not be saved.')),
   });
 
-  const cycleTier = (seatId) => {
-    setSeats(prev => prev.map(s => {
-      if (s.seatId !== seatId || s.status === 'OCCUPIED') return s;
-      if (s.status === 'BLOCKED') {
-        return { ...s, status: 'AVAILABLE', tier: 'ECONOMY' };
-      }
-      const cur = SEAT_TIERS.indexOf(s.tier || 'ECONOMY');
-      if (cur === SEAT_TIERS.length - 1) {
-        return { ...s, status: 'BLOCKED' };
-      }
-      return { ...s, status: 'AVAILABLE', tier: SEAT_TIERS[cur + 1] };
-    }));
-  };
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const rows = Math.max(...seats.map(s => s.row || 1), 1);
-      const cols = Math.max(...seats.map(s => s.col || 1), 1);
-      await transitApi.updateSeatMap(trip.id, { layout: seats, rows, cols, tierFares });
-      toast.go('Seat map saved');
-      qc.invalidateQueries(['transit-trips']);
-      qc.invalidateQueries(['seat-map', trip.id]);
-      onClose();
-    } catch (e) {
-      toast.stop(e.message);
+  const submitTrip = (e) => {
+    e.preventDefault();
+    const f = fields;
+    if (!f.routeName.trim() || !f.origin.trim() || !f.destination.trim() || !f.departureAt) { setFormError('Fill in the route, where it starts and ends, and when it leaves.'); return; }
+    const fare = Number(f.fareUsdc);
+    if (!Number.isFinite(fare) || fare <= 0) { setFormError('The fare must be more than 0 USDC.'); return; }
+    const departureAt = fromLocalInput(f.departureAt);
+    const arrivalAt = f.arrivalAt ? fromLocalInput(f.arrivalAt) : null;
+    if (!departureAt) { setFormError('That departure time is not a date.'); return; }
+    if (arrivalAt && new Date(arrivalAt) <= new Date(departureAt)) { setFormError('It should arrive after it leaves.'); return; }
+    if (form === 'create') {
+      if (!f.vehicleId) { setFormError('Choose the vehicle that runs this trip.'); return; }
+      // A new trip is always SCHEDULED: the server does not read a status on create.
+      saveTrip.mutate({ trip: 'create', body: { vehicleId: f.vehicleId, routeName: f.routeName.trim(), origin: f.origin.trim(), destination: f.destination.trim(), departureAt, arrivalAt, fareUsdc: fare } });
+      return;
     }
-    setSaving(false);
+    // On an edit, only what changed is sent: a departure sent unchanged is still checked against the clock.
+    const body = {};
+    if (f.routeName.trim() !== form.routeName) body.routeName = f.routeName.trim();
+    if (f.origin.trim() !== form.origin) body.origin = f.origin.trim();
+    if (f.destination.trim() !== form.destination) body.destination = f.destination.trim();
+    if (f.departureAt !== toLocalInput(form.departureAt)) body.departureAt = departureAt;
+    if (f.arrivalAt !== toLocalInput(form.arrivalAt)) body.arrivalAt = arrivalAt;
+    if (fare !== toNum(form.fareUsdc)) body.fareUsdc = fare;
+    if (f.status !== form.status) body.status = f.status;
+    if (Object.keys(body).length === 0) { closeForm(); return; }
+    saveTrip.mutate({ trip: form, body });
   };
 
-  if (loading) return <Dialog open onClose={onClose} title="Seat Map Editor"><Skel className="h-64" /></Dialog>;
+  const removeTrip = useMutation({
+    mutationFn: (id) => transitApi.remove(id),
+    onSuccess: () => { toast.go('Trip deleted'); setDeleteFor(null); refreshTrips(); },
+    onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be deleted.')); setDeleteFor(null); },
+  });
 
-  return (
-    <Dialog open onClose={onClose} title={`Seat Map — ${trip.routeName}`} className="max-w-2xl">
-      <div className="space-y-4">
-        {/* Legend */}
-        <div className="flex items-center gap-4 flex-wrap text-xs">
-          <div className="flex items-center gap-1.5">
-            <div className="w-5 h-5 rounded-lg bg-[var(--hold)] border border-[var(--hold)]" />
-            <span className="text-[var(--text-3)]">Occupied (locked)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <div className="w-5 h-5 rounded-lg bg-[var(--stop)] border border-[var(--stop)]" />
-            <span className="text-[var(--text-3)]">Blocked</span>
-          </div>
-          <span className="text-[var(--text-3)] ml-auto">Click a seat to cycle its tier · click legend below to block/unblock</span>
-        </div>
+  // Cancelling refunds every paid fare and cannot be taken back, so it is asked first and only then done.
+  const cancelTrip = useMutation({
+    mutationFn: (id) => transitOpsApi.cancelTrip(id),
+    onSuccess: (answer) => { toast.go(answer?.message || 'Trip cancelled'); setCancelFor(null); refreshTrips(); },
+    onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be cancelled.')); refreshTrips(); },
+  });
 
-        {/* Tier legend / fare inputs */}
-        <div className="rounded-lg border bg-card p-3 flex flex-wrap items-center gap-4">
-          {SEAT_TIERS.map(tier => (
-            <div key={tier} className="flex items-center gap-2">
-              <div className="w-5 h-5 rounded-lg" style={{ background: TIER_COLORS[tier].bg, border: `1px solid ${TIER_COLORS[tier].border}` }} />
-              <span className="text-xs font-medium text-foreground">{tier}</span>
-              <input
-                type="number" min="0" step="0.01"
-                placeholder={String(flatFareUsdc)}
-                value={tierFares[tier] ?? ''}
-                onChange={(e) => setTierFares(prev => ({ ...prev, [tier]: e.target.value === '' ? undefined : parseFloat(e.target.value) }))}
-                className="w-20 px-2 py-1 rounded border border-input text-xs"
-              />
-              <span className="text-[10px] text-muted-foreground">USDC</span>
-            </div>
-          ))}
-        </div>
+  const openDelay = (t) => {
+    setDelayFor(t);
+    setDelayError('');
+    const base = t.arrivalAt ? new Date(new Date(t.arrivalAt).getTime() + 30 * 60_000).toISOString() : '';
+    setEta(toLocalInput(base));
+  };
+  const delayTrip = useMutation({
+    mutationFn: ({ id, arrivalAt }) => transitApi.update(id, { status: 'DELAYED', arrivalAt }),
+    onSuccess: () => { toast.go('Trip marked delayed'); setDelayFor(null); refreshTrips(); },
+    onError: (e) => setDelayError(serverSaid(e, 'The delay could not be saved.')),
+  });
+  const submitDelay = (e) => {
+    e.preventDefault();
+    const arrivalAt = fromLocalInput(eta);
+    if (!arrivalAt) { setDelayError('Say when it is now expected to arrive.'); return; }
+    if (new Date(arrivalAt) <= new Date(delayFor.departureAt)) { setDelayError('It cannot arrive before it leaves.'); return; }
+    delayTrip.mutate({ id: delayFor.id, arrivalAt });
+  };
 
-        {/* Bus outline */}
-        <div className="rounded-2xl border-2 border-[var(--line)] p-4 mx-auto max-w-sm" style={{ background: 'var(--f-ink-900)' }}>
-          {/* Driver */}
-          <div className="flex justify-center mb-3">
-            <div className="w-10 h-6 rounded-lg bg-[var(--line)] flex items-center justify-center text-[10px] text-[var(--text-3)] font-bold">
-              DRIVER
-            </div>
-          </div>
-          {/* Seats grid */}
-          <div className="space-y-2">
-            {renderSeatGrid(seats, trip.seatLayout, setSeats, cycleTier)}
-          </div>
-        </div>
+  // ── templates ───────────────────────────────────────────────────────────
+  const saveTemplate = useMutation({
+    mutationFn: (body) => transitOpsApi.createRouteTemplate(body),
+    onSuccess: () => { toast.go('Route template created'); setTemplateForm(null); qc.invalidateQueries({ queryKey: ['route-templates'] }); },
+    onError: (e) => setTemplateError(serverSaid(e, 'The template could not be saved.')),
+  });
+  const submitTemplate = (e) => {
+    e.preventDefault();
+    const t = templateForm;
+    if (!t.name.trim() || !t.origin.trim() || !t.destination.trim()) { setTemplateError('Name the template and say where it starts and ends.'); return; }
+    const fare = Number(t.typicalFareUsdc);
+    if (!Number.isFinite(fare) || fare <= 0) { setTemplateError('The fare must be more than 0 USDC.'); return; }
+    const mins = t.typicalDurationMins === '' ? null : Number(t.typicalDurationMins);
+    if (mins != null && (!Number.isInteger(mins) || mins <= 0)) { setTemplateError('The journey time is a whole number of minutes.'); return; }
+    const times = t.departureTimes.split(',').map((x) => x.trim()).filter(Boolean);
+    if (times.length === 0 || times.some((x) => !/^\d{1,2}:\d{2}$/.test(x))) { setTemplateError('Departure times are written like 08:00, 14:00.'); return; }
+    if (!t.vehicleId) { setTemplateError('Choose the vehicle: trips cannot be made from a template without one.'); return; }
+    saveTemplate.mutate({
+      name: t.name.trim(), origin: t.origin.trim(), destination: t.destination.trim(), typicalFareUsdc: fare,
+      ...(mins != null ? { typicalDurationMins: mins } : {}), defaultDepartureTimes: times, vehicleId: t.vehicleId,
+    });
+  };
+  const dropTemplate = useMutation({
+    mutationFn: (id) => transitOpsApi.deleteRouteTemplate(id),
+    onSuccess: () => { toast.go('Route template deleted'); setDeleteTemplate(null); qc.invalidateQueries({ queryKey: ['route-templates'] }); },
+    onError: (e) => { toast.stop(serverSaid(e, 'The template could not be deleted.')); setDeleteTemplate(null); },
+  });
+  const generate = useMutation({
+    mutationFn: (body) => transitOpsApi.generateTrips(body),
+    onSuccess: (answer) => { toast.go(`${answer?.count ?? 0} trips made`); setGenerateOpen(false); refreshTrips(); },
+    onError: (e) => setGenError(serverSaid(e, 'The trips could not be made.')),
+  });
+  const submitGenerate = (e) => {
+    e.preventDefault();
+    const days = Number(gen.daysAhead);
+    if (!gen.templateId || !gen.startDate) { setGenError('Choose a template and the first day.'); return; }
+    if (!Number.isInteger(days) || days < 1 || days > 31) { setGenError('Days is a whole number from 1 to 31.'); return; }
+    generate.mutate({ templateId: gen.templateId, startDate: new Date(gen.startDate).toISOString(), daysAhead: days });
+  };
 
-        <div className="flex gap-3 pt-2">
-          <Button onClick={handleSave} className="flex-1">Save Seat Map</Button>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        </div>
+  // ── what is shown ───────────────────────────────────────────────────────
+  const sorted = [...trips].sort((a, b) => {
+    const x = SORTS[sort.key](a); const y = SORTS[sort.key](b);
+    return (x < y ? -1 : x > y ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1);
+  });
+  // Exact from the whole list when it is all of them; else from the by-status answer.
+  const openAnswer = listCapped ? openQ.data : null;
+  const openUnreadable = listCapped && openAnswer && !Array.isArray(openAnswer.trips);
+  const open = listCapped ? (openAnswer?.trips || []) : trips.filter((t) => isOpenTrip(t.status));
+  const openCapped = listCapped && Boolean(openAnswer?.capped);
+  // A sortable column head: the words stay the head's own, with the direction beside them.
+  const sortHead = (key, label, numeric) => {
+    const on = sort.key === key;
+    const Arrow = sort.dir === 'asc' ? ArrowUp : ArrowDown;
+    return (
+      <th data-numeric={numeric || undefined} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <Button
+          variant="ghost" size="xs"
+          style={{ font: 'inherit', color: on ? 'var(--text)' : 'inherit', padding: '0 6px', margin: numeric ? '0 -6px 0 0' : '0 0 0 -6px', gap: 4 }}
+          onClick={() => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))}
+        >
+          {label}{on && <Arrow size={14} strokeWidth={1.75} aria-hidden />}
+        </Button>
+      </th>
+    );
+  };
+  const listNotAvailable = tripsQ.error?.statusCode === 404;
+
+  const figures = () => {
+    if (isAdminView) return <OwnerOnlyRefusal label="Trip figures and the trip list" testId="transit-kpis-owner-only" />;
+    if (!ready) return null;
+    if (!mayList) return null;
+    const loading = tripsQ.isLoading;
+    const failed = tripsQ.isError;
+    const openLoading = loading || (listCapped && openQ.isLoading);
+    const openFailed = failed || (listCapped && (openQ.isError || openUnreadable));
+    const atLeast = openCapped ? 'At least ' : '';
+    return (
+      <div className="i-stat-row">
+        <StatCard label="Trips" icon={Bus} testId="trips-count" value={countText(trips.length, listCapped)}
+          hint={listCapped ? 'The server sends 100 at most; there are more' : 'On the list below'} loading={loading} failed={failed} />
+        <StatCard label="Open" icon={Clock} testId="trips-open" value={countText(open.length, openCapped)}
+          hint={openCapped ? 'Scheduled, boarding or delayed · at least: the server sent 100 of a status' : 'Scheduled, boarding or delayed'} loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats taken" icon={Users} testId="trips-seats-taken" value={`${atLeast}${sumOf(open, (t) => t._count?.seats)}`} hint="On open trips" loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats left" icon={Armchair} testId="trips-seats-left" value={`${atLeast}${sumOf(open, (t) => t.availableSeats)}`} hint="On open trips, as the server counts them" loading={openLoading} failed={openFailed} />
       </div>
-    </Dialog>
-  );
-}
+    );
+  };
 
-function generateDefaultSeats(trip) {
-  const totalSeats = trip.vehicle?.capacity || trip.totalSeats || 30;
-  const [left, right] = (trip.seatLayout || '2-2').split('-').map(Number);
-  const perRow = left + right;
-  const rows = Math.ceil(totalSeats / perRow);
-  const seats = [];
-  let num = 1;
-  for (let r = 1; r <= rows; r++) {
-    for (let c = 1; c <= perRow; c++) {
-      seats.push({
-        seatId: `${r}${String.fromCharCode(64 + c)}`,
-        row: r,
-        col: c,
-        type: c <= left ? 'WINDOW' : 'AISLE',
-        tier: 'ECONOMY',
-        status: 'AVAILABLE',
-      });
-      if (num++ >= totalSeats) break;
+  const table = () => {
+    if (isAdminView) return <OwnerOnlyRefusal label="The trip list" testId="transit-trips-owner-only" />;
+    if (!ready) return <Skel style={{ height: 240 }} />;
+    if (!mayList) return <NoRight what="trips" right="transit.trips.view" />;
+    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the trip list" unavailable /></Card>;
+    if (tripsQ.isLoading) return <Skel style={{ height: 240 }} />;
+    if (trips.length === 0) {
+      return (
+        <Card>
+          <Empty
+            icon={Bus}
+            title="No trips scheduled"
+            body="Make trips from a route template, or schedule one by hand."
+            action={mayEditTrips ? <Button variant="primary" icon={Plus} onClick={openCreate}>Add a trip</Button> : null}
+          />
+        </Card>
+      );
     }
-  }
-  return seats;
-}
+    return (
+      <Card>
+        {listCapped && (
+          <p data-testid="trips-list-capped" role="status" className="i-small" style={{ margin: 0, padding: '12px 20px', borderBottom: '1px solid var(--line)' }}>
+            The server sent its first 100 trips; there are more it did not send.
+          </p>
+        )}
+        <div className="i-table-wrap">
+          <table className="i-table" style={{ minWidth: 860 }}>
+            <thead>
+              <tr>
+                {sortHead('route', 'Route')}
+                {sortHead('departure', 'Departure')}
+                <th>Vehicle</th>
+                {sortHead('seats', 'Seats', true)}
+                {sortHead('fare', 'Fare', true)}
+                {sortHead('status', 'Status')}
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((t) => {
+                const taken = toNum(t._count?.seats) || 0;
+                const capacity = toNum(t.vehicle?.capacity);
+                const status = tripStatus(t.status);
+                const openTrip = isOpenTrip(t.status);
+                return (
+                  <tr key={t.id}>
+                    <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                      <div className="i-strong">{t.routeName}</div>
+                      <div className="i-small">{t.origin} to {t.destination}</div>
+                    </td>
+                    <td>
+                      <div style={{ color: 'var(--text)' }}>{when(t.departureAt)}</div>
+                      {t.arrivalAt && <div className="i-small">Arrives {when(t.arrivalAt)}</div>}
+                    </td>
+                    <td>
+                      <div style={{ color: 'var(--text)' }}>{vehicleName(t.vehicle)}</div>
+                      <div className="i-small">{t.vehicle?.licensePlate ? <Code>{t.vehicle.licensePlate}</Code> : 'No plate'}</div>
+                    </td>
+                    <td data-numeric style={{ minWidth: 104 }}>
+                      <div className="i-num" style={{ marginBottom: capacity ? 6 : 0 }}>{taken}{capacity ? ` / ${capacity}` : ''}</div>
+                      {capacity ? <Progress value={taken} max={capacity} /> : null}
+                    </td>
+                    <td data-numeric className="i-num">{usd(t.fareUsdc)}</td>
+                    <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
+                        <Button variant="ghost" size="sm" iconOnly icon={Armchair} aria-label={`Seats of ${t.routeName}`} title="Seats" onClick={() => setSeatsFor(t)} />
+                        {mayEditTrips && openTrip && <Button variant="ghost" size="sm" iconOnly icon={Clock} aria-label={`Mark ${t.routeName} delayed`} title="Mark delayed" onClick={() => openDelay(t)} />}
+                        {mayEditTrips && t.status !== 'CANCELLED' && <Button variant="ghost" size="sm" iconOnly icon={Pencil} aria-label={`Edit ${t.routeName}`} title="Edit" onClick={() => openEdit(t)} />}
+                        {mayManage && openTrip && <Button variant="ghost" size="sm" iconOnly icon={XCircle} aria-label={`Cancel ${t.routeName}`} title="Cancel trip" onClick={() => setCancelFor(t)} />}
+                        {mayEditTrips && <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Delete ${t.routeName}`} title={taken > 0 ? 'Has bookings: cancel it instead' : 'Delete'} disabled={taken > 0} onClick={() => setDeleteFor(t)} />}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    );
+  };
 
-function renderSeatGrid(seats, layout, setSeats, cycleTier) {
-  const [left, right] = (layout || '2-2').split('-').map(Number);
-  const perRow = left + right;
-  const rows = Math.ceil(seats.length / perRow);
-
-  const grid = [];
-  for (let r = 0; r < rows; r++) {
-    const rowSeats = seats.slice(r * perRow, (r + 1) * perRow);
-    grid.push(
-      <div key={r} className="flex items-center justify-center gap-1.5">
-        {rowSeats.slice(0, left).map((s, i) => (
-          <SeatButton key={`${r}-${i}`} seat={s} onClick={() => cycleTier(s.seatId)} />
-        ))}
-        <div className="w-3" /> {/* Aisle */}
-        {rowSeats.slice(left).map((s, i) => (
-          <SeatButton key={`${r}-${i + left}`} seat={s} onClick={() => cycleTier(s.seatId)} />
+  const templatesBody = () => {
+    if (!mayList) return <NoRight what="route templates" right="transit.trips.view" />;
+    if (templatesQ.isError) return <LoadFailed query={templatesQ} subject="the route templates" inline />;
+    if (templatesQ.isLoading) return <Skel style={{ height: 150 }} />;
+    if (templates.length === 0) return <Card><Empty icon={Repeat} title="No route templates" body="A template holds a route, a fare, a vehicle and its departure times, and makes a run of trips in one go." /></Card>;
+    return (
+      <div className="i-grid-3">
+        {templates.map((t) => (
+          <Card key={t.id}>
+            <CardBody style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{t.name}</div>
+                  <div className="i-small">{t.origin} to {t.destination}</div>
+                </div>
+                {mayManage && <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Delete template ${t.name}`} title="Delete template" onClick={() => setDeleteTemplate(t)} style={{ margin: '-6px -8px 0 0' }} />}
+              </div>
+              <div className="i-text" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span>{t.typicalDurationMins ? `About ${t.typicalDurationMins} min` : 'Journey time not set'}</span>
+                <span className="i-num" style={{ color: 'var(--text)' }}>{usd(t.typicalFareUsdc)} USDC</span>
+              </div>
+              <div className="i-small">
+                {Array.isArray(t.defaultDepartureTimes) && t.defaultDepartureTimes.length ? `Leaves at ${t.defaultDepartureTimes.join(', ')}` : 'Departure times not set (07:00 is used)'}
+              </div>
+              <div>
+                {t.vehicle
+                  ? <Tag tone="neutral">{vehicleName(t.vehicle)}{t.vehicle.licensePlate ? `, ${t.vehicle.licensePlate}` : ''}</Tag>
+                  : <Tag tone="hold">No vehicle: it cannot make trips</Tag>}
+              </div>
+            </CardBody>
+          </Card>
         ))}
       </div>
     );
-  }
-  return grid;
-}
-
-function SeatButton({ seat, onClick }) {
-  const isOccupied = seat.status === 'OCCUPIED';
-  const isBlocked = seat.status === 'BLOCKED';
-  const c = isOccupied
-    ? { bg: 'var(--hold)', border: 'var(--hold)', text: 'var(--hold)' }
-    : isBlocked
-    ? { bg: 'var(--stop)', border: 'var(--stop)', text: 'var(--stop)' }
-    : TIER_COLORS[seat.tier || 'ECONOMY'];
+  };
 
   return (
-    <button
-      disabled={isOccupied}
-      onClick={onClick}
-      className={cn(
-        "w-8 h-8 rounded-lg border flex flex-col items-center justify-center text-[10px] font-bold transition-all relative",
-        isOccupied && "cursor-not-allowed opacity-80"
+    <div>
+      <PageHead
+        title="Trips"
+        lede="Departures with their seats and fares, and the route templates they are made from."
+        actions={(
+          <>
+            <Button icon={Repeat} onClick={() => setTemplatesOpen((v) => !v)}>
+              {templatesOpen ? 'Hide route templates' : 'Show route templates'}
+            </Button>
+            {mayEditTrips && <Button variant="primary" icon={Plus} onClick={openCreate}>Add a trip</Button>}
+          </>
+        )}
+      />
+
+      {figures()}
+
+      {templatesOpen && (
+        <section className="i-section" style={{ marginTop: 32 }}>
+          <div className="i-section__head">
+            <div>
+              <h2 className="i-h2">Route templates</h2>
+              <p className="i-section__lede">A route, fare, vehicle and departure times, kept to make trips from.</p>
+            </div>
+            {mayManage && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <Button size="sm" icon={CalendarClock} onClick={() => { setGen({ templateId: '', startDate: '', daysAhead: '7' }); setGenError(''); setGenerateOpen(true); }}>Make trips from a template</Button>
+                <Button size="sm" icon={Plus} onClick={() => { setTemplateForm(BLANK_TEMPLATE); setTemplateError(''); }}>Add a template</Button>
+              </div>
+            )}
+          </div>
+          {templatesBody()}
+        </section>
       )}
-      style={{
-        background: c.bg,
-        borderColor: c.border,
-        color: isOccupied || isBlocked ? '#000000' : 'var(--text)'
-      }}
-    >
-      <span>{seat.seatId}</span>
-    </button>
+
+      <section className="i-section" style={{ marginTop: 32 }}>
+        <div className="i-section__head">
+          <div>
+            <h2 className="i-h2">Departures</h2>
+            <p className="i-section__lede">{listNotAvailable ? 'The server cannot send the list yet.' : 'Open a trip\'s seats, mark it late, change it, or cancel it.'}</p>
+          </div>
+        </div>
+        {table()}
+      </section>
+
+      {/* A trip: new, or an edit */}
+      <Dialog open={Boolean(form)} onClose={closeForm} title={form === 'create' ? 'Add a trip' : 'Edit trip'} width={520}>
+        <form onSubmit={submitTrip} style={FORM}>
+          {formError && <FormProblem>{formError}</FormProblem>}
+          <Input label="Route name" placeholder="Accra - Kumasi Express" value={fields.routeName} onChange={(e) => setFields({ ...fields, routeName: e.target.value })} />
+          <div style={PAIR}>
+            <Input label="From" placeholder="Accra Neoplan Station" value={fields.origin} onChange={(e) => setFields({ ...fields, origin: e.target.value })} />
+            <Input label="To" placeholder="Kumasi Asafo Terminal" value={fields.destination} onChange={(e) => setFields({ ...fields, destination: e.target.value })} />
+          </div>
+          <div style={PAIR}>
+            <Input label="Leaves" type="datetime-local" value={fields.departureAt} onChange={(e) => setFields({ ...fields, departureAt: e.target.value })} />
+            <Input label="Arrives (optional)" type="datetime-local" value={fields.arrivalAt} onChange={(e) => setFields({ ...fields, arrivalAt: e.target.value })} />
+          </div>
+          <Input label="Fare (USDC)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="15.00" value={fields.fareUsdc} onChange={(e) => setFields({ ...fields, fareUsdc: e.target.value })} />
+          {form === 'create' ? (
+            !mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
+              : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
+                : fleetQ.isLoading ? <Skel style={{ height: 40 }} />
+                  : vehicles.length === 0
+                    ? <Notice tone="hold" icon={AlertTriangle}>Add a vehicle under Fleet first: a trip needs one.</Notice>
+                    : <Select label="Vehicle" value={fields.vehicleId} onChange={(e) => setFields({ ...fields, vehicleId: e.target.value })} options={vehicleOptions} />
+          ) : (
+            <>
+              <div className="i-text">
+                Vehicle (fixed once the trip is made): <span className="i-strong">{vehicleName(form?.vehicle)}</span>{form?.vehicle?.licensePlate ? <>, <Code>{form.vehicle.licensePlate}</Code></> : ''}
+              </div>
+              <Select
+                label="Status"
+                value={fields.status}
+                onChange={(e) => setFields({ ...fields, status: e.target.value })}
+                options={[...new Set([...EDIT_STATUSES, form?.status].filter(Boolean))].map((s) => ({ value: s, label: tripStatus(s).label }))}
+              />
+            </>
+          )}
+          <div style={FOOT}>
+            <Button type="button" variant="ghost" onClick={closeForm}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={saveTrip.isPending}>{form === 'create' ? 'Create trip' : 'Save changes'}</Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Delay */}
+      <Dialog open={Boolean(delayFor)} onClose={() => setDelayFor(null)} title="Mark trip delayed" width={440}>
+        <form onSubmit={submitDelay} style={FORM}>
+          <p className="i-text" style={{ margin: 0 }}>
+            {delayFor?.routeName} leaves {when(delayFor?.departureAt)}. The trip shows as delayed with its new arrival time.
+          </p>
+          {delayError && <FormProblem>{delayError}</FormProblem>}
+          <Input label="Now expected to arrive" type="datetime-local" value={eta} onChange={(e) => setEta(e.target.value)} />
+          <div style={FOOT}>
+            <Button type="button" variant="ghost" onClick={() => setDelayFor(null)}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={delayTrip.isPending}>Mark delayed</Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Cancel: asked first, done on confirm */}
+      <ConfirmDialog
+        open={Boolean(cancelFor)}
+        title="Cancel this trip?"
+        confirmLabel="Cancel the trip and refund"
+        cancelLabel="Keep the trip"
+        danger
+        busy={cancelTrip.isPending}
+        onClose={() => setCancelFor(null)}
+        onConfirm={() => cancelTrip.mutate(cancelFor.id)}
+      >
+        <p style={{ margin: 0 }}>
+          <span className="i-strong">{cancelFor?.routeName}</span>, leaving {when(cancelFor?.departureAt)}, has {toNum(cancelFor?._count?.bookings) || 0} booking(s)
+          holding {toNum(cancelFor?._count?.seats) || 0} seat(s).
+        </p>
+        <p style={{ margin: 0 }}>Cancelling cancels every active booking and refunds the fares passengers have paid. It cannot be undone.</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteFor)}
+        title="Delete this trip?"
+        confirmLabel="Delete trip"
+        cancelLabel="Keep the trip"
+        danger
+        busy={removeTrip.isPending}
+        onClose={() => setDeleteFor(null)}
+        onConfirm={() => removeTrip.mutate(deleteFor.id)}
+      >
+        <p style={{ margin: 0 }}><span className="i-strong">{deleteFor?.routeName}</span> has no bookings, so it is removed entirely. This cannot be undone.</p>
+      </ConfirmDialog>
+
+      {/* Templates */}
+      <Dialog open={Boolean(templateForm)} onClose={() => setTemplateForm(null)} title="Add a route template" width={520}>
+        {templateForm && (
+          <form onSubmit={submitTemplate} style={FORM}>
+            {templateError && <FormProblem>{templateError}</FormProblem>}
+            <Input label="Template name" placeholder="Accra - Kumasi Daily" value={templateForm.name} onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })} />
+            <div style={PAIR}>
+              <Input label="From" placeholder="Accra" value={templateForm.origin} onChange={(e) => setTemplateForm({ ...templateForm, origin: e.target.value })} />
+              <Input label="To" placeholder="Kumasi" value={templateForm.destination} onChange={(e) => setTemplateForm({ ...templateForm, destination: e.target.value })} />
+            </div>
+            <div style={PAIR}>
+              <Input label="Fare (USDC)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="25" value={templateForm.typicalFareUsdc} onChange={(e) => setTemplateForm({ ...templateForm, typicalFareUsdc: e.target.value })} />
+              <Input label="Journey time (minutes)" type="number" min="1" placeholder="240" value={templateForm.typicalDurationMins} onChange={(e) => setTemplateForm({ ...templateForm, typicalDurationMins: e.target.value })} />
+            </div>
+            <Input label="Departure times" hint="Separated by commas" placeholder="08:00, 14:00, 19:30" value={templateForm.departureTimes} onChange={(e) => setTemplateForm({ ...templateForm, departureTimes: e.target.value })} />
+            {!mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
+              : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
+                : fleetQ.isLoading ? <Skel style={{ height: 40 }} />
+                  : <Select label="Vehicle" value={templateForm.vehicleId} onChange={(e) => setTemplateForm({ ...templateForm, vehicleId: e.target.value })} options={vehicleOptions} />}
+            <div style={FOOT}>
+              <Button type="button" variant="ghost" onClick={() => setTemplateForm(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={saveTemplate.isPending}>Create template</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTemplate)}
+        title="Delete this template?"
+        confirmLabel="Delete template"
+        cancelLabel="Keep it"
+        danger
+        busy={dropTemplate.isPending}
+        onClose={() => setDeleteTemplate(null)}
+        onConfirm={() => dropTemplate.mutate(deleteTemplate.id)}
+      >
+        <p style={{ margin: 0 }}><span className="i-strong">{deleteTemplate?.name}</span> is removed. Trips already made from it stay.</p>
+      </ConfirmDialog>
+
+      <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} title="Make trips from a template" width={460}>
+        <form onSubmit={submitGenerate} style={FORM}>
+          {genError && <FormProblem>{genError}</FormProblem>}
+          {templatesQ.isError ? <LoadFailed query={templatesQ} subject="the route templates" inline /> : (
+            <Select
+              label="Template"
+              value={gen.templateId}
+              onChange={(e) => setGen({ ...gen, templateId: e.target.value })}
+              options={[{ value: '', label: 'Select a template...' }, ...templates.filter((t) => t.vehicleId).map((t) => ({ value: t.id, label: t.name }))]}
+            />
+          )}
+          {templates.some((t) => !t.vehicleId) && (
+            <div className="i-small">
+              Templates without a vehicle are not listed: trips cannot be made from them.
+            </div>
+          )}
+          <div style={PAIR}>
+            <Input label="First day" type="date" value={gen.startDate} onChange={(e) => setGen({ ...gen, startDate: e.target.value })} />
+            <Input label="Days" type="number" min="1" max="31" value={gen.daysAhead} onChange={(e) => setGen({ ...gen, daysAhead: e.target.value })} />
+          </div>
+          <div style={FOOT}>
+            <Button type="button" variant="ghost" onClick={() => setGenerateOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" busy={generate.isPending}>Make trips</Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {seatsFor && <TripSeatMap trip={seatsFor} canEdit={mayEditSeats} onClose={() => setSeatsFor(null)} />}
+    </div>
   );
 }

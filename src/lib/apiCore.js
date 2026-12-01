@@ -58,6 +58,27 @@ export async function logoutBusinessSession() {
 
 import { invalidatePermissionCache } from './permissionCache';
 
+/** Whether a refusal names the right it wanted (middleware/requirePermission.js: requiredPermission, "Required: x"). */
+export function namesARight(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.requiredPermission != null && data.requiredPermission !== '') return true;
+  return typeof data.message === 'string' && /\bRequired:\s*[a-z_]+\.[a-z_.]+/i.test(data.message);
+}
+
+// A 401 that asks for a second factor is not an expired session: the backend
+// answers 401 for an action-bound step-up challenge (STEP_UP_REQUIRED), a
+// missing or wrong authenticator code or password, and from the step-up grant
+// route itself. Signing the person out there would lose their work (a payroll
+// run, a refund) for a typo. Those reach the caller as a typed error instead.
+const SECOND_FACTOR_CODES = new Set([
+  'STEP_UP_REQUIRED', '2FA_REQUIRED', 'PASSWORD_REQUIRED', 'TOTP_INVALID', 'TOTP_REPLAYED',
+]);
+export function asksSecondFactor(path, status, data) {
+  if (status !== 401) return false;
+  if (String(path || '').startsWith('/api/step-up/')) return true;
+  return Boolean(data && SECOND_FACTOR_CODES.has(data.code));
+}
+
 export async function request(path, options = {}) {
   const isLoginCall = path.startsWith('/api/auth/login');
   const isSessionCall = path.startsWith('/api/auth/business-session');
@@ -89,14 +110,32 @@ export async function request(path, options = {}) {
   }
 
   let res = await send(accessToken);
-  if (res.status === 401 && !isLoginCall && !isSessionCall && accessToken) {
-    try { await refreshSession(); res = await send(accessToken); }
+  let data = await res.json().catch(() => ({ message: res.statusText }));
+  const secondFactor = asksSecondFactor(path, res.status, data);
+  if (res.status === 401 && !isLoginCall && !isSessionCall && accessToken && !secondFactor) {
+    try {
+      await refreshSession();
+      res = await send(accessToken);
+      data = await res.json().catch(() => ({ message: res.statusText }));
+    }
     catch { clearAccessToken(); }
   }
 
-  const data = await res.json().catch(() => ({ message: res.statusText }));
   if (!res.ok) {
     const msg = data.message || data.error || 'Request failed';
+    if (asksSecondFactor(path, res.status, data)) {
+      const err = new Error(msg);
+      err.statusCode = 401;
+      if (data.code) err.code = data.code;
+      err.secondFactor = true;
+      // A step-up challenge carries what to earn a grant for; the caller
+      // echoes it to POST /api/step-up/grant, then retries with the grant in
+      // the x-step-up-grant header.
+      if (data.code === 'STEP_UP_REQUIRED') {
+        err.stepUp = { actionType: data.actionType, actionDigest: data.actionDigest, action: data.action };
+      }
+      throw err;
+    }
     if (res.status === 401 && !isLoginCall && !isSessionCall) {
       clearAccessToken();
       localStorage.removeItem('biz_user');
@@ -113,11 +152,13 @@ export async function request(path, options = {}) {
     // generic failures.
     err.statusCode = res.status;
     if (data.code) err.code = data.code;
-    // A 403 from the permission authority proves the cached permission view
-    // is stale (revoked role/permission, suspended employment). Invalidate
-    // the client cache so usePermission refetches the real server set —
-    // server-refusal-driven convergence, not speculative client policy.
-    if (res.status === 403) invalidatePermissionCache();
+    if (data.requiredPermission !== undefined) err.requiredPermission = data.requiredPermission;
+    // A 403 that names a right (requirePermission's refusal) proves the
+    // cached permission view is stale (revoked role/permission). Invalidate
+    // it so usePermission asks the server for the real set once. Other 403s
+    // (business not verified, owner-only, admin view) say nothing about the
+    // person's rights and do not cost a request.
+    if (res.status === 403 && namesARight(data)) invalidatePermissionCache();
     if (res.status === 402) {
       err.violations = data.violations; err.tier = data.tier; err.stakedBalance = data.stakedBalance;
     }

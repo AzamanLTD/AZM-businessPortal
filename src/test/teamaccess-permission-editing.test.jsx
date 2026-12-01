@@ -1,6 +1,6 @@
 // src/test/teamaccess-permission-editing.test.jsx
 // =============================================================================
-// TeamAccess permission-editing contract (Agent B Findings 3 & 4).
+// TeamAccess permission-editing contract (review findings 3 and 4).
 //
 // Finding 3 — employees.permissions now has a real editing flow against the
 // existing backend contract (POST /api/business-os/employees/:id/permissions):
@@ -37,6 +37,7 @@ vi.mock('@/lib/api', () => ({
     remove: (id) => requestMock(`/api/business-os/employees/${id}`, { method: 'DELETE' }),
     setPermissions: (id, permissions) =>
       requestMock(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: { permissions } }),
+    updateRole: (id, role) => requestMock(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: { role } }),
   },
   businessOS: {
     getPermissionTemplates: () => requestMock('/api/business-os/permission-templates'),
@@ -54,8 +55,9 @@ const queryClient = () => new QueryClient({
 });
 
 const TEMPLATES = {
-  templates: { EMPLOYEE: { label: 'Employee', permissions: [] }, MANAGER: { label: 'Manager', permissions: ['orders.manage'] } },
-  employeeTemplates: { EMPLOYEE: [], KITCHEN: ['restaurant.kitchen.view'] },
+  templates: { OWNER: { label: 'Owner', permissions: ['*'] }, MANAGER: { label: 'Manager', permissions: ['orders.manage'] } },
+  // The roles an employee row can carry (the EmployeeRole enum minus OWNER) and their starting rights.
+  employeeTemplates: { STAFF: [], CHEF: ['restaurant.kitchen.view'] },
   permissionKeys: {
     orders: [
       { key: 'orders.view', label: 'View orders', module: 'Orders' },
@@ -69,10 +71,11 @@ const TEMPLATES = {
   allKeys: ['orders.view', 'orders.manage', 'orders.refund', 'employees.view'],
 };
 
+// The rows as GET /api/business-os/employees sends them: no name or email of their own, a `user`.
 const EMPLOYEES = {
   employees: [
-    { id: 'emp-1', fullName: 'Ama Mensah', email: 'ama@biz.gh', role: 'EMPLOYEE', permissions: ['orders.view'] },
-    { id: 'emp-2', fullName: 'Kofi Boateng', email: 'kofi@biz.gh', role: 'MANAGER', permissions: ['orders.manage', 'orders.view'] },
+    { id: 'emp-1', userId: 1, status: 'ACTIVE', role: 'STAFF', permissions: ['orders.view'], user: { id: 1, username: 'ama.mensah', email: 'ama@biz.gh' } },
+    { id: 'emp-2', userId: 2, status: 'ACTIVE', role: 'MANAGER', permissions: ['orders.manage', 'orders.view'], user: { id: 2, username: 'kofi.boateng', email: 'kofi@biz.gh' } },
   ],
 };
 
@@ -83,7 +86,7 @@ const page = (perms) => async (url) => {
     return EMPLOYEES;
 };
 
-async function renderTeamAccess({ perms = ['employees.view', 'employees.permissions'], bizProfile = null, impl = null, waitName = 'Ama Mensah' } = {}) {
+async function renderTeamAccess({ perms = ['employees.view', 'employees.permissions'], bizProfile = null, impl = null, waitName = 'ama.mensah' } = {}) {
   requestMock.mockImplementation(impl || page(perms));
   const out = render(
     <QueryClientProvider client={queryClient()}>
@@ -103,10 +106,13 @@ beforeEach(() => {
   invalidatePermissionCache();
 });
 
+// ama.mensah holds orders.view. The server lets only someone holding every
+// right she holds change her rights or role (employeeService.js
+// assertMayManage), so the person editing holds orders.view too.
 describe('TeamAccess — permission editing flow (Finding 3)', () => {
   it('shows the edit control for an actor holding employees.permissions', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions'] });
-    expect(screen.getByLabelText(/Edit permissions for Ama Mensah/i)).toBeTruthy();
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'orders.view'] });
+    expect(screen.getByLabelText(/Edit permissions for ama.mensah/i)).toBeTruthy();
   });
 
   it('hides the edit control without employees.permissions', async () => {
@@ -115,8 +121,8 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
   });
 
   it('submits the full permissions array to the existing backend contract on save', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions'] });
-    fireEvent.click(screen.getByLabelText(/Edit permissions for Ama Mensah/i));
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'orders.view', 'orders.manage'] });
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
     // Toggle "Manage orders" on (draft starts from the employee's current set).
     fireEvent.click(screen.getByLabelText(/Manage orders/i));
     fireEvent.click(screen.getByText('Save permissions'));
@@ -129,8 +135,8 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
   });
 
   it('closes the editor only after the server confirms, with a success toast', async () => {
-    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions'] });
-    fireEvent.click(screen.getByLabelText(/Edit permissions for Ama Mensah/i));
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'orders.view'] });
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
     fireEvent.click(screen.getByText('Save permissions'));
     await waitFor(() => expect(toastGo).toHaveBeenCalledWith('Permissions updated'));
     await waitFor(() => expect(screen.queryByTestId('perms-editor-emp-1')).toBeNull());
@@ -138,15 +144,15 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
 
   it('keeps the editor open and honest on server refusal — no optimistic success', async () => {
     await renderTeamAccess({
-      perms: ['employees.view', 'employees.permissions'],
+      perms: ['employees.view', 'employees.permissions', 'orders.view'],
       impl: async (url) => {
-        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions'] } };
+        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions', 'orders.view'] } };
         if (String(url).includes('/permission-templates')) return TEMPLATES;
         if (String(url).includes('/employees/emp-1/permissions')) throw new Error('You cannot grant permissions above your own');
         return EMPLOYEES;
       },
     });
-    fireEvent.click(screen.getByLabelText(/Edit permissions for Ama Mensah/i));
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
     fireEvent.click(screen.getByText('Save permissions'));
     await waitFor(() => expect(toastStop).toHaveBeenCalled());
     // Editor stays open with the server's message; no success toast fired.
@@ -158,15 +164,15 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
   it('prevents duplicate submissions while a save is in flight', async () => {
     let resolveSave;
     await renderTeamAccess({
-      perms: ['employees.view', 'employees.permissions'],
+      perms: ['employees.view', 'employees.permissions', 'orders.view'],
       impl: async (url) => {
-        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions'] } };
+        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions', 'orders.view'] } };
         if (String(url).includes('/permission-templates')) return TEMPLATES;
         if (String(url).includes('/employees/emp-1/permissions')) return new Promise(r => { resolveSave = r; });
         return EMPLOYEES;
       },
     });
-    fireEvent.click(screen.getByLabelText(/Edit permissions for Ama Mensah/i));
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
     fireEvent.click(screen.getByText('Save permissions'));
     await waitFor(() => expect(screen.getByText('Saving…')).toBeTruthy());
     const saveBtn = screen.getByText('Saving…').closest('button');
@@ -184,11 +190,11 @@ describe('TeamAccess — permission editing flow (Finding 3)', () => {
       impl: async (url) => {
         if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.permissions'] } };
         if (String(url).includes('/permission-templates')) return TEMPLATES;
-        return { employees: [{ id: 'emp-0', fullName: 'Owner Person', email: 'own@biz.gh', role: 'OWNER', permissions: ['*'] }] };
+        return { employees: [{ id: 'emp-0', userId: 9, status: 'ACTIVE', role: 'OWNER', permissions: ['*'], user: { id: 9, username: 'owner.person', email: 'own@biz.gh' } }] };
       },
-      waitName: 'Owner Person',
+      waitName: 'owner.person',
     });
-    expect(screen.queryByLabelText(/Edit permissions for Owner Person/i)).toBeNull();
+    expect(screen.queryByLabelText(/Edit permissions for owner.person/i)).toBeNull();
   });
 });
 
@@ -199,7 +205,94 @@ describe('TeamAccess — employee without a BusinessProfile (Finding 4)', () => 
     const urls = requestMock.mock.calls.map(c => String(c[0]));
     expect(urls.some(u => u.includes('/api/business-os/employees'))).toBe(true);
     expect(urls.some(u => u.includes('/api/business-os/permission-templates'))).toBe(true);
-    expect(screen.getByText('Ama Mensah')).toBeTruthy();
-    expect(screen.getByText('Kofi Boateng')).toBeTruthy();
+    expect(screen.getByText('ama.mensah')).toBeTruthy();
+    expect(screen.getByText('kofi.boateng')).toBeTruthy();
+  });
+});
+
+describe('TeamAccess — adding people and changing roles (the backend contract)', () => {
+  it("adds a member by Azaman username or email, with an employee role and its default rights", async () => {
+    await renderTeamAccess({ perms: ['employees.view', 'employees.create', 'restaurant.kitchen.view'] });
+    fireEvent.click(screen.getByText('Add member'));
+    fireEvent.change(screen.getByPlaceholderText(/ama.owusu or ama@example.com/i), { target: { value: 'kwesi' } });
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'CHEF' } });
+    fireEvent.click(screen.getByText('Add to the team'));
+    await waitFor(() => {
+      expect(requestMock).toHaveBeenCalledWith('/api/business-os/employees', {
+        method: 'POST', body: { azmId: 'kwesi', role: 'CHEF', permissions: ['restaurant.kitchen.view'] },
+      });
+    });
+  });
+
+  it('a role change goes to the role route (the generic update refuses role)', async () => {
+    await renderTeamAccess({ perms: ['employees.view', 'employees.update', 'employees.permissions', 'restaurant.kitchen.view', 'orders.view'] });
+    fireEvent.change(screen.getByLabelText('Role of ama.mensah'), { target: { value: 'CHEF' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Change to Chef' }));
+    await waitFor(() => {
+      expect(requestMock).toHaveBeenCalledWith('/api/business-os/employees/emp-1/role', { method: 'PATCH', body: { role: 'CHEF' } });
+    });
+  });
+
+  it('a role change is asked first, naming the rights the person would lose; nothing is sent until yes', async () => {
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'restaurant.kitchen.view', 'orders.view'] });
+    fireEvent.change(screen.getByLabelText('Role of ama.mensah'), { target: { value: 'CHEF' } });
+    const confirm = await screen.findByTestId('role-change-confirm');
+    expect(confirm.textContent).toMatch(/Change ama.mensah from Staff to Chef/);
+    // ama.mensah holds orders.view, which the Chef role does not start with.
+    expect(screen.getByTestId('role-change-lost').textContent).toContain('View orders');
+    expect(requestMock.mock.calls.some((c) => String(c[0]).endsWith('/role'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Staff' }));
+    await waitFor(() => expect(screen.queryByTestId('role-change-confirm')).toBeNull());
+    expect(requestMock.mock.calls.some((c) => String(c[0]).endsWith('/role'))).toBe(false);
+  });
+
+  it('offers only the roles and rights the person changing them holds', async () => {
+    await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'employees.create', 'orders.view'] });
+    // Chef starts with restaurant.kitchen.view, which this manager does not hold.
+    const select = screen.getByLabelText('Role of ama.mensah');
+    expect([...select.querySelectorAll('option')].map((o) => o.value)).toEqual(['STAFF']);
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
+    expect(screen.getByLabelText(/View orders/i).disabled).toBe(false);
+    expect(screen.getByLabelText(/Manage orders/i).disabled).toBe(true);
+    expect(screen.getByLabelText(/Issue refunds/i).disabled).toBe(true);
+    fireEvent.click(screen.getByText('Add member'));
+    expect([...screen.getByLabelText('Role').querySelectorAll('option')].map((o) => o.value)).toEqual(['STAFF']);
+  });
+
+  it('refuses to add anyone while the roles are not known (a failed read never adds a person with no rights)', async () => {
+    await renderTeamAccess({
+      perms: ['employees.view', 'employees.create'],
+      impl: async (url) => {
+        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view', 'employees.create'] } };
+        if (String(url).includes('/permission-templates')) throw Object.assign(new Error('Internal error'), { statusCode: 500 });
+        return EMPLOYEES;
+      },
+    });
+    fireEvent.click(screen.getByText('Add member'));
+    expect(await screen.findByTestId('team-roles-failed')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/ama.owusu or ama@example.com/i), { target: { value: 'kwesi' } });
+    const addBtn = screen.getByText('Add to the team').closest('button');
+    expect(addBtn.disabled).toBe(true);
+    fireEvent.click(addBtn);
+    expect(requestMock.mock.calls.some((c) => c[0] === '/api/business-os/employees' && c[1]?.method === 'POST')).toBe(false);
+  });
+
+  it('a role change needs employees.permissions (the role route asks for it), not employees.update', async () => {
+    await renderTeamAccess({ perms: ['employees.view', 'employees.update'] });
+    expect(screen.queryByLabelText('Role of ama.mensah')).toBeNull();
+  });
+
+  it('names each person from their user, never blank, and keeps removed people apart', async () => {
+    await renderTeamAccess({
+      perms: ['employees.view'],
+      impl: async (url) => {
+        if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view'] } };
+        if (String(url).includes('/permission-templates')) return TEMPLATES;
+        return { employees: [...EMPLOYEES.employees, { id: 'emp-3', userId: 3, status: 'TERMINATED', role: 'WAITER', permissions: [], user: { id: 3, username: 'yaw.darko', email: 'yaw@biz.gh' } }] };
+      },
+    });
+    expect(screen.getByText('ama@biz.gh')).toBeTruthy();
+    expect(screen.getByText('Waiter')).toBeTruthy();
+    expect(screen.getAllByText('No longer on the team').length).toBe(2);
   });
 });

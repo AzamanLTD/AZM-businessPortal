@@ -1,140 +1,98 @@
 import { useQuery } from '@tanstack/react-query';
-import { business as businessApi, products as productsApi } from '@/lib/api';
-import { Dialog, Skel, Tag } from '@/components/instrument';
-import { fmtUSDC, fmt } from '@/lib/utils';
 import { BadgeCheck, Globe, Package, ShoppingBag, Star } from 'lucide-react';
+import { business as businessApi, products as productsApi } from '@/lib/api';
+import { Dialog, Skel, Tag, Failed } from '@/components/instrument';
+import { Problem } from '@/components/growth/Problem';
+import { usdc, ghs, count, num, statusOf } from '@/lib/growthShared';
+import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
+
+// 'FOOD_BEVERAGE' → 'Food beverage': a server word shown as words.
+const sentence = (value) => {
+  const text = String(value || '').replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 /**
- * Renders the business storefront roughly as a customer sees it in the Flutter
- * app: dark theme, logo (with initials fallback), verified badge, stats, and a
- * mini product grid. Data comes from the PUBLIC GET /api/business/:bizId plus
- * the owner's product list.
+ * The business as a customer sees it in the app: logo (or initial), verified
+ * badge, a few figures and the first products. Data comes from the PUBLIC
+ * GET /api/business/:bizId and from the business's own product list.
+ * Settings is the only page that opens it.
  */
 export default function PublicProfilePreview({ open, onClose, bizId }) {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['public-business', bizId],
-    queryFn: () => businessApi.getPublic(bizId),
-    enabled: open && !!bizId,
-    retry: false,
+  const profileQ = useQuery({
+    queryKey: ['public-business', bizId], queryFn: () => businessApi.getPublic(bizId), enabled: open && !!bizId, retry: false,
+  });
+  const productsQ = useQuery({
+    queryKey: ['products'], queryFn: () => productsApi.list(), enabled: open, retry: false,
   });
 
-  const { data: productData } = useQuery({
-    queryKey: ['products'],
-    queryFn: () => productsApi.list(),
-    enabled: open,
-  });
-
-  const biz = data?.business;
-  const products = (productData?.products || []).filter(p => p.isActive).slice(0, 6);
+  const biz = profileQ.data?.business;
+  const products = (productsQ.data?.products || []).filter((p) => p.isActive).slice(0, 6);
 
   return (
-    <Dialog open={open} onClose={onClose} title="Public Profile Preview" className="max-w-md">
-      {isLoading ? (
-        <div className="space-y-4">
-          <Skel className="h-24" />
-          <Skel className="h-16" />
-          <div className="grid grid-cols-3 gap-2">{[1, 2, 3].map(i => <Skel key={i} className="h-20" />)}</div>
-        </div>
-      ) : isError || !biz ? (
-        <div className="py-10 text-center text-sm text-[var(--f-text-3)]">
-          Could not load the public profile. Make sure your business is published.
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {/* Header */}
-          <div className="flex items-center gap-4">
-            <Logo url={biz.logoUrl} name={biz.businessName} />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-base font-bold text-[var(--f-text)] truncate">{biz.businessName}</h3>
-                {biz.isVerified && <TagCheck className="w-4 h-4 text-[var(--f-tint-color)] flex-shrink-0" />}
+    <Dialog open={open} onClose={onClose} title="How customers see you" width={460}>
+      {profileQ.isLoading ? (
+        <div style={{ display: 'grid', gap: 12 }}><Skel h={64} /><Skel h={40} /><Skel h={72} /></div>
+      ) : profileQ.isError ? (
+        statusOf(profileQ.error) === 404
+          ? <Failed inline testId="preview-not-public" title="Your business page is not public yet." />
+          : <Problem error={profileQ.error} what="your public page" onRetry={() => profileQ.refetch()} testId="preview-failed" />
+      ) : biz ? (
+        <div style={{ display: 'grid', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <span style={{ width: 56, height: 56, borderRadius: 'var(--r4)', overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', fontWeight: 600, fontSize: 20 }}>
+              {safeImageUrl(biz.logoUrl) ? <img src={safeImageUrl(biz.logoUrl)} alt={biz.businessName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (biz.businessName || 'B').charAt(0).toUpperCase()}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 15, color: 'var(--text)', marginBottom: 4 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{biz.businessName}</span>
+                {biz.isVerified && <BadgeCheck size={16} color="var(--accent-ink)" />}
               </div>
-              {biz.category && (
-                <Tag color="var(--f-tint-color)" bg="var(--f-surface-sunken)" className="mt-1">{biz.category.replace(/_/g, ' ')}</Tag>
-              )}
+              {biz.category && <Tag>{sentence(biz.category)}</Tag>}
             </div>
           </div>
-
-          {/* Description */}
-          {biz.description && <p className="text-sm text-[var(--f-text-3)] leading-relaxed">{biz.description}</p>}
-
-          {/* Website */}
-          {biz.website && (
-            <a
-              href={biz.website}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-xs text-[var(--f-info)] hover:underline"
-            >
-              <Globe className="w-3.5 h-3.5" /> {biz.website}
+          {biz.description && <p className="i-text" style={{ margin: 0 }}>{biz.description}</p>}
+          {safeUrl(biz.website) && (
+            <a href={safeUrl(biz.website)} target="_blank" rel="noopener noreferrer" className="i-link" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, justifySelf: 'start' }}>
+              <Globe size={16} strokeWidth={1.75} /> {biz.website}
             </a>
           )}
-
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-2">
-            <Stat icon={ShoppingBag} label="Orders"    value={fmt(biz.totalEscrows || 0, 0)} />
-            <Stat icon={Star}        label="Completed" value={fmt(biz.completedEscrows || 0, 0)} />
-            <Stat icon={Package}     label="Volume"    value={fmtUSDC(biz.totalVolume || 0)} />
-          </div>
-
-          {/* Product mini-grid */}
-          <div>
-            <p className="text-xs font-semibold text-[var(--f-text-3)] uppercase tracking-wider mb-2">Products</p>
-            {products.length === 0 ? (
-              <p className="text-xs text-[var(--f-text-3)]">No active products listed yet.</p>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {products.map(p => (
-                  <div key={p.id} className="rounded-xl overflow-hidden bg-[var(--f-ink-900)] border border-[var(--f-line)]">
-                    <div className="aspect-square">
-                      {Array.isArray(p.imageUrls) && p.imageUrls[0] ? (
-                        <img src={p.imageUrls[0]} alt={p.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <Package className="w-6 h-6 text-[var(--f-line)]" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-2">
-                      <p className="text-[11px] font-semibold text-[var(--f-text)] truncate">{p.name}</p>
-                      <p className="text-[11px] font-bold text-[var(--f-tint-color)] f-mono">{fmtUSDC(p.priceUsdc)}</p>
-                    </div>
-                  </div>
-                ))}
+          <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {[[ShoppingBag, 'Orders', count(biz.totalEscrows)], [Star, 'Completed', count(biz.completedEscrows)], [Package, 'Volume (USDC)', usdc(biz.totalVolume)]].map(([Icon, label, value]) => (
+              <div key={label} style={{ padding: 12, textAlign: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', display: 'grid', justifyItems: 'center', gap: 2 }}>
+                <Icon size={16} strokeWidth={1.75} color="var(--text-3)" />
+                <div className="i-num" style={{ fontWeight: 600, fontSize: 15, color: 'var(--text)' }}>{value}</div>
+                <div className="i-small">{label}</div>
               </div>
-            )}
+            ))}
+          </div>
+          <div>
+            <p className="i-caption" style={{ marginBottom: 8 }}>Products</p>
+            {productsQ.isLoading ? <Skel h={80} />
+              : productsQ.isError ? <Problem error={productsQ.error} what="your products" onRetry={() => productsQ.refetch()} />
+                : products.length === 0 ? <p className="i-small" style={{ margin: 0 }}>No active products are listed yet.</p>
+                  : (
+                    <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                      {products.map((p) => (
+                        <div key={p.id} style={{ borderRadius: 'var(--r2)', overflow: 'hidden', border: '1px solid var(--line)' }}>
+                          <div style={{ aspectRatio: '1', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
+                            {Array.isArray(p.imageUrls) && safeImageUrl(p.imageUrls[0])
+                              ? <img src={safeImageUrl(p.imageUrls[0])} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              : <Package size={20} strokeWidth={1.75} color="var(--text-3)" />}
+                          </div>
+                          <div style={{ padding: '8px 10px' }}>
+                            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                            <div className="i-num" style={{ fontSize: 13, color: 'var(--text-2)' }}>
+                              {p.priceGhs ? ghs(p.priceGhs) : num(p.priceUsdc) !== null ? usdc(p.priceUsdc) : ''}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
           </div>
         </div>
-      )}
-    </Dialog>
-  );
-}
-
-function Logo({ url, name }) {
-  const initials = (name || 'B').charAt(0).toUpperCase();
-  return (
-    <div className="w-14 h-14 rounded-2xl overflow-hidden flex-shrink-0 bg-[#00d97e1a] border border-[#00d97e30] flex items-center justify-center">
-      {url ? (
-        <img
-          src={url}
-          alt={name}
-          className="w-full h-full object-cover"
-          onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextSibling.style.display = 'flex'; }}
-        />
       ) : null}
-      <span className="w-full h-full items-center justify-center text-lg font-bold text-[var(--f-tint-color)]" style={{ display: url ? 'none' : 'flex' }}>
-        {initials}
-      </span>
-    </div>
-  );
-}
-
-function Stat({ icon: Icon, label, value }) {
-  return (
-    <div className="bg-[var(--f-ink-900)] rounded-xl p-3 text-center border border-[#1e1e2e]">
-      <Icon className="w-4 h-4 text-[var(--f-text-3)] mx-auto mb-1" />
-      <p className="text-sm font-bold text-[var(--f-text)] f-mono leading-tight">{value}</p>
-      <p className="text-[10px] text-[var(--f-text-3)] mt-0.5">{label}</p>
-    </div>
+    </Dialog>
   );
 }
