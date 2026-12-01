@@ -30,8 +30,8 @@ import {
   settableStatuses, usdc, useRights, weekdayLabel, weekendJobsFor,
 } from '@/lib/hotelModel';
 
-const SUB = { font: '400 var(--t-sm)/1.45 var(--font)', color: 'var(--text-3)' };
-const FACT = { font: '600 var(--t-xs, 11px)/1.3 var(--font)', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.04em' };
+/** A bed set-up is free text, often typed in capitals ("1 QUEEN"): it is shown as words ("1 queen"). */
+const bedWords = (text) => (text ? String(text).replace(/\b[A-Z][A-Z_]+\b/g, (word) => word.toLowerCase().replace(/_/g, ' ')) : null);
 
 const blankRoom = { roomNumber: '', floor: '', roomType: 'STANDARD', capacity: '2', bedConfig: '', basePrice: '', weekendPrice: '', amenities: [], notes: '' };
 const fromRoom = (room) => ({
@@ -89,9 +89,9 @@ export default function HotelRooms() {
 
   if (resolving) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div>
         <PageHead title="Rooms" lede="The hotel's rooms, their status and their rates." />
-        <Skel className="h-24" /><Skel className="h-72" />
+        <div className="i-stack"><Skel className="h-24" /><Skel className="h-72" /></div>
       </div>
     );
   }
@@ -101,14 +101,14 @@ export default function HotelRooms() {
   const failedFigures = roomsQuery.isError || !can.view;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="hotel-rooms">
+    <div data-testid="hotel-rooms">
       <PageHead
         title="Rooms"
         lede="The hotel's rooms, their status and their rates."
         actions={can.manage && (
           <>
-            <Button size="sm" icon={Layers} onClick={() => setBulk(true)}>Add a range</Button>
-            <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding(true)} data-testid="add-room">Add a room</Button>
+            <Button icon={Layers} onClick={() => setBulk(true)}>Add a range</Button>
+            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)} data-testid="add-room">Add a room</Button>
           </>
         )}
       >
@@ -116,88 +116,90 @@ export default function HotelRooms() {
           options={[{ value: 'rooms', label: 'Rooms' }, ...(can.rates ? [{ value: 'rates', label: 'Rate calendar' }] : [])]} />
       </PageHead>
 
-      {tab === 'rooms' && (
-        <>
-          {can.view && (
-          <div className="i-stat-row">
-            <StatCard label="Available" icon={CheckCircle2} tone="go" value={count('AVAILABLE')} loading={loading} failed={failedFigures} />
-            <StatCard label="Occupied" icon={BedDouble} value={count('OCCUPIED')} loading={loading} failed={failedFigures} />
-            <StatCard label="Needs cleaning" icon={AlertCircle} tone={count('DIRTY', 'CLEANING') > 0 ? 'hold' : undefined} value={count('DIRTY', 'CLEANING')} hint="dirty or being cleaned" loading={loading} failed={failedFigures} />
-            <StatCard label="Out of service" icon={Wrench} tone={count('MAINTENANCE') > 0 ? 'stop' : undefined} value={count('MAINTENANCE')} loading={loading} failed={failedFigures} />
-            <StatCard label="Reserved" icon={BedDouble} value={count('RESERVED')} loading={loading} failed={failedFigures} />
-          </div>
-          )}
+      <div className="i-stack">
+        {tab === 'rooms' && (
+          <>
+            {can.view && (
+            <div className="i-stat-row">
+              <StatCard label="Available" icon={CheckCircle2} tone="go" value={count('AVAILABLE')} loading={loading} failed={failedFigures} />
+              <StatCard label="Occupied" icon={BedDouble} value={count('OCCUPIED')} loading={loading} failed={failedFigures} />
+              <StatCard label="Needs cleaning" icon={AlertCircle} tone={count('DIRTY', 'CLEANING') > 0 ? 'hold' : undefined} value={count('DIRTY', 'CLEANING')} hint="dirty or being cleaned" loading={loading} failed={failedFigures} />
+              <StatCard label="Out of service" icon={Wrench} tone={count('MAINTENANCE') > 0 ? 'stop' : undefined} value={count('MAINTENANCE')} loading={loading} failed={failedFigures} />
+              <StatCard label="Reserved" icon={BedDouble} value={count('RESERVED')} loading={loading} failed={failedFigures} />
+            </div>
+            )}
 
-          {!can.view ? (
-            <Card><CardBody><Failed title="You do not have access to the rooms." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
-          ) : failure ? (
-            <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => roomsQuery.refetch()} /></CardBody></Card>
-          ) : loading ? (
-            <Skel className="h-72" />
-          ) : rooms.length === 0 ? (
-            <Card>
-              <Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms, one at a time or a whole range, and they appear here."
-                action={can.manage ? <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding(true)}>Add a room</Button> : null} />
-            </Card>
-          ) : (
-            <section className="i-section">
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ width: 170 }}>
-                  <Select label="Floor" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}
-                    options={[{ value: '', label: 'All floors' }, ...floors.map((f) => ({ value: String(f ?? 'none'), label: floorLabel(f) }))]} />
-                </div>
-                <div style={{ width: 170 }}>
-                  <Select label="Room type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
-                    options={[{ value: '', label: 'All types' }, ...types]} />
-                </div>
-                <div style={{ width: 170 }}>
-                  <Select label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-                    options={[{ value: '', label: 'All statuses' }, ...Object.entries(ROOM_STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
-                </div>
-              </div>
-              <Card flush>
-                {shown.length === 0 ? (
-                  <Empty icon={BedDouble} title="No rooms match" body="Change the floor, type or status above." />
-                ) : (
-                  <div style={{ overflowX: 'auto' }}>
-                    <table className="i-table" style={{ minWidth: 720 }}>
-                      <thead>
-                        <tr><th>Room</th><th>Floor</th><th>Type</th><th>Beds</th><th data-numeric>Rate per night</th><th>Status</th><th /></tr>
-                      </thead>
-                      <tbody>
-                        {shown.map((room) => {
-                          const status = roomStatus(room.status);
-                          return (
-                            <tr key={room.id} data-testid="room-row">
-                              <td><span style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>Room {room.roomNumber}</span></td>
-                              <td>{floorLabel(room.floor)}</td>
-                              <td>{roomTypeLabel(room.roomType)}</td>
-                              <td>{room.bedConfig || '—'} · sleeps {room.capacity}</td>
-                              <td data-numeric>
-                                {usdc(room.basePriceUsdc)}
-                                {room.weekendPriceUsdc != null && <span style={SUB}> · weekend {usdc(room.weekendPriceUsdc)}</span>}
-                              </td>
-                              <td><Tag tone={status.tone}>{status.label}</Tag></td>
-                              <td style={{ textAlign: 'right' }}><Button size="xs" onClick={() => setEditingId(room.id)}>{can.manage ? 'Manage' : 'View'}</Button></td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+            {!can.view ? (
+              <Card><CardBody><Failed title="You do not have access to the rooms." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
+            ) : failure ? (
+              <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => roomsQuery.refetch()} /></CardBody></Card>
+            ) : loading ? (
+              <Skel className="h-72" />
+            ) : rooms.length === 0 ? (
+              <Card>
+                <Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms, one at a time or a whole range, and they appear here."
+                  action={can.manage ? <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding(true)}>Add a room</Button> : null} />
               </Card>
-            </section>
-          )}
-        </>
-      )}
+            ) : (
+              <section className="i-section">
+                <div className="i-toolbar">
+                  <div style={{ width: 170 }}>
+                    <Select label="Floor" value={floorFilter} onChange={(e) => setFloorFilter(e.target.value)}
+                      options={[{ value: '', label: 'All floors' }, ...floors.map((f) => ({ value: String(f ?? 'none'), label: floorLabel(f) }))]} />
+                  </div>
+                  <div style={{ width: 170 }}>
+                    <Select label="Room type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
+                      options={[{ value: '', label: 'All types' }, ...types]} />
+                  </div>
+                  <div style={{ width: 170 }}>
+                    <Select label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+                      options={[{ value: '', label: 'All statuses' }, ...Object.entries(ROOM_STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
+                  </div>
+                </div>
+                <Card style={{ minWidth: 0 }}>
+                  {shown.length === 0 ? (
+                    <Empty icon={BedDouble} title="No rooms match" body="Change the floor, type or status above." />
+                  ) : (
+                    <div className="i-table-wrap">
+                      <table className="i-table" style={{ minWidth: 720 }}>
+                        <thead>
+                          <tr><th>Room</th><th>Floor</th><th>Type</th><th>Beds</th><th data-numeric>Rate per night</th><th>Status</th><th /></tr>
+                        </thead>
+                        <tbody>
+                          {shown.map((room) => {
+                            const status = roomStatus(room.status);
+                            return (
+                              <tr key={room.id} data-testid="room-row">
+                                <td><span className="i-strong">Room {room.roomNumber}</span></td>
+                                <td>{floorLabel(room.floor)}</td>
+                                <td>{roomTypeLabel(room.roomType)}</td>
+                                <td>{bedWords(room.bedConfig) || '—'} · sleeps {room.capacity}</td>
+                                <td data-numeric>
+                                  {usdc(room.basePriceUsdc)}
+                                  {room.weekendPriceUsdc != null && <span className="i-small"> · weekend {usdc(room.weekendPriceUsdc)}</span>}
+                                </td>
+                                <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                                <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => setEditingId(room.id)}>{can.manage ? 'Manage' : 'View'}</Button></td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              </section>
+            )}
+          </>
+        )}
 
-      {tab === 'rates' && (
-        <RateCalendar
-          query={calendarQuery} rooms={rooms} roomsReady={!!roomsQuery.data} onCell={(roomType, date, cell) => setRateCell({ roomType, date, cell })}
-          onWeekend={() => setWeekendOpen(true)}
-        />
-      )}
+        {tab === 'rates' && (
+          <RateCalendar
+            query={calendarQuery} rooms={rooms} roomsReady={!!roomsQuery.data} onCell={(roomType, date, cell) => setRateCell({ roomType, date, cell })}
+            onWeekend={() => setWeekendOpen(true)}
+          />
+        )}
+      </div>
 
       <AddRoomDialog open={adding} onClose={() => setAdding(false)} types={types} onDone={() => { setAdding(false); refresh(); }} />
       <BulkDialog open={bulk} onClose={() => setBulk(false)} types={types} onDone={() => { setBulk(false); refresh(); }} />
@@ -222,7 +224,7 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
           <h2 className="i-h2">Rate calendar</h2>
           <p className="i-section__lede">The price per night for the next 14 days. Click a night to set a custom rate for that room type.</p>
         </div>
-        {data && roomsReady && <Button size="sm" icon={TrendingUp} onClick={onWeekend} disabled={weekendJobsFor(data, rooms).length === 0}>Weekends +20%</Button>}
+        {data && roomsReady && <Button icon={TrendingUp} onClick={onWeekend} disabled={weekendJobsFor(data, rooms).length === 0}>Weekends +20%</Button>}
       </div>
       {failure ? (
         <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => query.refetch()} /></CardBody></Card>
@@ -231,9 +233,9 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
       ) : data.roomTypes.length === 0 ? (
         <Card><Empty icon={BedDouble} title="No rooms to price" body="Rates are set per room type. Add rooms first and their types appear here." /></Card>
       ) : (
-        <Card flush>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="i-table" style={{ minWidth: 900 }} data-testid="rate-calendar">
+        <Card style={{ minWidth: 0 }}>
+          <div className="i-table-wrap">
+            <table className="i-table" style={{ minWidth: 980 }} data-testid="rate-calendar">
               <thead>
                 <tr>
                   <th style={{ minWidth: 130 }}>Room type</th>
@@ -243,17 +245,18 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
               <tbody>
                 {data.roomTypes.map((type) => (
                   <tr key={type}>
-                    <td style={{ font: '620 var(--t-md)/1.3 var(--font)' }}>{roomTypeLabel(type)}</td>
+                    <td><span className="i-strong">{roomTypeLabel(type)}</span></td>
                     {data.calendar.map((d) => {
                       const cell = d.cells[type];
                       return (
                         <td key={d.date} data-numeric style={{ background: cell?.hasOverride ? 'var(--accent-soft)' : d.isWeekend ? 'var(--surface-sunk)' : undefined }}>
                           <button
                             type="button" onClick={() => onCell(type, d.date, cell)} title={cell?.overrideNote || undefined}
-                            style={{ background: 'none', border: 0, cursor: 'pointer', color: cell?.hasOverride ? 'var(--accent-ink)' : 'var(--text)', font: '600 var(--t-sm)/1.3 var(--font)', padding: '4px 2px' }}
+                            className="i-num"
+                            style={{ background: 'none', border: 0, cursor: 'pointer', color: cell?.hasOverride ? 'var(--accent-ink)' : 'var(--text)', font: '500 14px/1.3 var(--font)', padding: '4px 2px' }}
                           >
                             {cell ? usdc(cell.price) : '—'}
-                            {cell?.hasOverride && <div style={{ font: '600 9px/1.2 var(--font)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Custom</div>}
+                            {cell?.hasOverride && <div style={{ font: '500 13px/1.3 var(--font)' }}>Custom</div>}
                           </button>
                         </td>
                       );
@@ -288,7 +291,7 @@ function RateDialog({ cell, onClose, onChanged }) {
     <Dialog open={!!cell} onClose={onClose} title="Rate for one night" width={420}>
       {cell && (
         <form onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <p style={{ ...SUB, margin: 0 }}>{roomTypeLabel(cell.roomType)} · {weekdayLabel(cell.date)} ({cell.date})</p>
+          <p className="i-small">{roomTypeLabel(cell.roomType)} · {weekdayLabel(cell.date)} ({cell.date})</p>
           <Input label="Price per night ($)" type="number" step="0.01" min={0} value={price} onChange={(e) => setPrice(e.target.value)} autoFocus />
           <Input label="Note" placeholder="e.g. event weekend" value={note} onChange={(e) => setNote(e.target.value)} />
           <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
@@ -324,7 +327,7 @@ function WeekendDialog({ open, onClose, calendar, rooms, onChanged }) {
   return (
     <Dialog open={open} onClose={onClose} title="Weekends +20%" width={440}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p style={{ margin: 0, font: '400 var(--t-md)/1.5 var(--font)', color: 'var(--text-2)' }}>
+        <p className="i-text">
           This sets {jobs.length} weekend night{jobs.length === 1 ? '' : 's'} in the next 14 days to a rate 20% above each room type's base price.
           Nights that already have a custom rate are left as they are.
         </p>
@@ -343,7 +346,7 @@ function AmenityPicker({ value, onChange, disabled }) {
   const known = [...AMENITIES, ...value.filter((a) => !AMENITIES.includes(a))];
   return (
     <div>
-      <div style={{ ...FACT, marginBottom: 6 }}>Amenities</div>
+      <div className="i-caption" style={{ marginBottom: 8 }}>Amenities</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {known.map((a) => {
           const on = value.includes(a);
@@ -352,8 +355,9 @@ function AmenityPicker({ value, onChange, disabled }) {
               key={a} type="button" aria-pressed={on} disabled={disabled}
               onClick={() => onChange(on ? value.filter((x) => x !== a) : [...value, a])}
               style={{
-                padding: '4px 10px', borderRadius: 999, cursor: disabled ? 'default' : 'pointer', font: '500 var(--t-sm)/1.3 var(--font)',
-                border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line)'}`, background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
+                display: 'inline-flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 'var(--rp)', cursor: disabled ? 'default' : 'pointer',
+                font: '500 13px/1 var(--font)', transition: 'background-color var(--t-hover) var(--ease), border-color var(--t-hover) var(--ease)',
+                border: `1px solid ${on ? 'var(--accent-soft)' : 'var(--line)'}`, background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
               }}
             >{a}</button>
           );
@@ -388,7 +392,7 @@ function AddRoomDialog({ open, onClose, types, onDone }) {
         </div>
         <Input label="Base price per night ($)" type="number" step="0.01" min={0} placeholder="100.00" value={form.basePrice} onChange={set('basePrice')} />
         <AmenityPicker value={form.amenities} onChange={(amenities) => setForm((f) => ({ ...f, amenities }))} />
-        <p style={{ ...SUB, margin: 0 }}>Bed set-up, a weekend rate and notes can be added once the room exists, from Manage.</p>
+        <p className="i-small">Bed set-up, a weekend rate and notes can be added once the room exists, from Manage.</p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
           <Button type="submit" variant="primary" busy={create.isPending} disabled={!valid}>Add room</Button>
@@ -431,7 +435,7 @@ function BulkDialog({ open, onClose, types, onDone }) {
           <Input label="Base price per night ($)" type="number" step="0.01" min={0} placeholder="e.g. 100" value={form.basePrice} onChange={set('basePrice')} />
           <Input label="Sleeps" type="number" min={1} value={form.capacity} onChange={set('capacity')} />
         </div>
-        <p style={{ ...SUB, margin: 0 }}>Numbers that already exist are skipped. Up to 500 rooms at a time.</p>
+        <p className="i-small">Numbers that already exist are skipped. Up to 500 rooms at a time.</p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
           <Button type="submit" variant="primary" busy={create.isPending} disabled={!valid}>Add rooms</Button>
@@ -470,17 +474,17 @@ function RoomDialog({ room, canManage, types, onClose, onChanged, onBlock }) {
         <form onSubmit={(e) => { e.preventDefault(); if (canManage && valid) save.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <section style={{ display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={FACT}>Status</span><Tag tone={current.tone}>{current.label}</Tag>
+              <span className="i-caption">Status</span><Tag tone={current.tone}>{current.label}</Tag>
             </div>
             {canManage ? (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {settableStatuses(room).filter((s) => s !== room.status).map((s) => (
-                  <Button key={s} type="button" size="xs" disabled={status.isPending} onClick={() => status.mutate(s)}>{roomStatus(s).label}</Button>
+                  <Button key={s} type="button" size="sm" disabled={status.isPending} onClick={() => status.mutate(s)}>{roomStatus(s).label}</Button>
                 ))}
               </div>
             ) : null}
-            {canManage && room.status === 'OCCUPIED' && <p style={{ ...SUB, margin: 0 }}>A guest is in this room: check them out or move them from the front desk.</p>}
-            {canManage && room.status !== 'OCCUPIED' && <p style={{ ...SUB, margin: 0 }}>Occupied is set by check-in, a walk-in or a room move.</p>}
+            {canManage && room.status === 'OCCUPIED' && <p className="i-small">A guest is in this room: check them out or move them from the front desk.</p>}
+            {canManage && room.status !== 'OCCUPIED' && <p className="i-small">Occupied is set by check-in, a walk-in or a room move.</p>}
           </section>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -491,12 +495,12 @@ function RoomDialog({ room, canManage, types, onClose, onChanged, onBlock }) {
             <Input label="Base price per night ($)" type="number" step="0.01" min={0} value={form.basePrice} onChange={set('basePrice')} disabled={!canManage} />
             <Input label="Weekend price ($)" type="number" step="0.01" min={0} value={form.weekendPrice} onChange={set('weekendPrice')} disabled={!canManage} hint="Empty means the base price." />
           </div>
-          <Input label="Bed set-up" placeholder="e.g. 1 KING, 2 QUEEN" value={form.bedConfig} onChange={set('bedConfig')} disabled={!canManage} />
+          <Input label="Bed set-up" placeholder="e.g. 1 king, 2 queen" value={form.bedConfig} onChange={set('bedConfig')} disabled={!canManage} />
           <AmenityPicker value={form.amenities} onChange={(amenities) => setForm((f) => ({ ...f, amenities }))} disabled={!canManage} />
           <Textarea label="Notes" value={form.notes} onChange={set('notes')} disabled={!canManage} />
 
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            {canManage ? <Button type="button" variant="outline" icon={Wrench} onClick={onBlock}>Block dates</Button> : <span />}
+            {canManage ? <Button type="button" icon={Wrench} onClick={onBlock}>Block dates</Button> : <span />}
             <div style={{ display: 'flex', gap: 8 }}>
               <Button type="button" variant="ghost" onClick={onClose}>{canManage ? 'Cancel' : 'Close'}</Button>
               {canManage && <Button type="submit" variant="primary" busy={save.isPending} disabled={!valid}>Save changes</Button>}
@@ -521,7 +525,7 @@ function BlockDialog({ room, onClose }) {
   return (
     <Dialog open={!!room} onClose={close} title={room ? `Block room ${room.roomNumber}` : 'Block a room'} width={440}>
       <form onSubmit={(e) => { e.preventDefault(); if (valid) block.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p style={{ ...SUB, margin: 0 }}>Guests cannot book this room for these dates. The room's status does not change, and a block cannot be listed or lifted here yet.</p>
+        <p className="i-small">Guests cannot book this room for these dates. The room's status does not change, and a block cannot be listed or lifted here yet.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Input label="From" type="date" value={form.startDate} onChange={set('startDate')} />
           <Input label="To" type="date" value={form.endDate} onChange={set('endDate')} />

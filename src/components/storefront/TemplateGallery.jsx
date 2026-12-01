@@ -1,8 +1,8 @@
 // src/components/storefront/TemplateGallery.jsx
 // Pre-designed storefront layouts per business type — businesses browse,
 // preview, and apply with one click.
-import { Card } from '@/components/instrument';
-import { LayoutTemplate, Check, Sparkles, Star, ArrowRight } from 'lucide-react';
+import { Button, Tabs, Tag } from '@/components/instrument';
+import { LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
 import { toast } from '@/lib/toast';
@@ -13,7 +13,7 @@ import { toast } from '@/lib/toast';
 const TEMPLATES = [
   {
     id: 'tpl_restaurant_starter',
-    name: 'Restaurant Starter',
+    name: 'Restaurant starter',
     businessType: 'RESTAURANT',
     themeKey: 'classic_light',
     tier: 'FREE',
@@ -30,7 +30,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_restaurant_pro',
-    name: 'Restaurant Pro',
+    name: 'Restaurant pro',
     businessType: 'RESTAURANT',
     themeKey: 'warm_sunset',
     tier: 'NITRO_BRONZE',
@@ -50,7 +50,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_hotel_starter',
-    name: 'Hotel Starter',
+    name: 'Hotel starter',
     businessType: 'HOTEL',
     themeKey: 'classic_light',
     tier: 'FREE',
@@ -69,7 +69,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_hotel_premium',
-    name: 'Hotel Premium',
+    name: 'Hotel premium',
     businessType: 'HOTEL',
     themeKey: 'ocean_breeze',
     tier: 'NITRO_SILVER',
@@ -87,11 +87,11 @@ const TEMPLATES = [
       { widgetType: 'location_map',     rowSpan: 2 },
       { widgetType: 'contact_card',      rowSpan: 1 },
     ],
-    tags: ['Video Tour', 'Live Stats', 'Social', '11 widgets'],
+    tags: ['Video tour', 'Live stats', 'Social', '11 widgets'],
   },
   {
     id: 'tpl_transit_starter',
-    name: 'Transit Starter',
+    name: 'Transit starter',
     businessType: 'TRANSIT',
     themeKey: 'classic_light',
     tier: 'FREE',
@@ -109,7 +109,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_transit_pro',
-    name: 'Transit Pro',
+    name: 'Transit pro',
     businessType: 'TRANSIT',
     themeKey: 'classic_light',
     tier: 'NITRO_BRONZE',
@@ -126,11 +126,11 @@ const TEMPLATES = [
       { widgetType: 'social_feed',      rowSpan: 2 },
       { widgetType: 'contact_card',     rowSpan: 1 },
     ],
-    tags: ['Fleet Gallery', 'Promos', 'Social', '10 widgets'],
+    tags: ['Fleet gallery', 'Promos', 'Social', '10 widgets'],
   },
   {
     id: 'tpl_retail_starter',
-    name: 'Retail Starter',
+    name: 'Retail starter',
     businessType: 'RETAIL',
     themeKey: 'classic_light',
     tier: 'FREE',
@@ -149,7 +149,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_retail_pro',
-    name: 'Retail Showcase',
+    name: 'Retail showcase',
     businessType: 'RETAIL',
     themeKey: 'neon_pulse',
     tier: 'NITRO_BRONZE',
@@ -171,7 +171,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_services_starter',
-    name: 'Services Starter',
+    name: 'Services starter',
     businessType: 'SERVICES',
     themeKey: 'minimal_mono',
     tier: 'FREE',
@@ -190,7 +190,7 @@ const TEMPLATES = [
   },
   {
     id: 'tpl_services_pro',
-    name: 'Services Premium',
+    name: 'Services premium',
     businessType: 'SERVICES',
     themeKey: 'royal_gold',
     tier: 'NITRO_GOLD',
@@ -208,7 +208,7 @@ const TEMPLATES = [
       { widgetType: 'location_map',     rowSpan: 2 },
       { widgetType: 'contact_card',      rowSpan: 1 },
     ],
-    tags: ['Gradient Hero', 'Video', 'Custom HTML', '11 widgets'],
+    tags: ['Gradient hero', 'Video', 'Custom HTML', '11 widgets'],
   },
 ];
 
@@ -236,8 +236,15 @@ function generateTemplateLayout(template, widgets) {
   return { tiles };
 }
 
+// 'NITRO_BRONZE' → 'Bronze', 'FREE' → 'Free'
+const tierWord = (tier) => {
+  const text = String(tier || '').replace('NITRO_', '').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
 function TemplateCard({ template, themes, widgets, onApply, isLocked }) {
-    const theme = themes.find(t => t.key === template.themeKey);
+  const theme = themes.find(t => t.key === template.themeKey);
+  // The mini preview is drawn in the template's own theme colours.
   const accent = theme?.tokenSet?.accent || '#6C4FD1';
   const bg = theme?.tokenSet?.background || '#F7F5F2';
   const locked = isLocked(template);
@@ -247,17 +254,17 @@ function TemplateCard({ template, themes, widgets, onApply, isLocked }) {
     const themeId = theme?.id || null;
     onApply(layoutJson, themeId);
     toast({
-      title: `✨ ${template.name} applied`,
+      title: `${template.name} applied`,
       description: `${layoutJson.tiles.length} widgets added. Customize as needed.`,
     });
   };
 
   return (
-    <div className="rounded-xl overflow-hidden border transition-all"
-      style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface)' }}
+    <div className="overflow-hidden flex flex-col"
+      style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)', background: 'var(--surface)' }}
     >
       {/* Mini Preview */}
-      <div className="h-24 overflow-hidden relative" style={{ background: bg }}>
+      <div className="h-24 overflow-hidden relative" style={{ background: bg, borderBottom: '1px solid var(--line)' }}>
         <div className="absolute inset-0 flex flex-col gap-0.5 p-2">
           {template.tiles.slice(0, 6).map((t, i) => (
             <div key={i} className="rounded-sm"
@@ -272,53 +279,36 @@ function TemplateCard({ template, themes, widgets, onApply, isLocked }) {
         </div>
         {locked && (
           <div className="absolute inset-0 flex items-center justify-center"
-            style={{ background: 'rgba(0,0,0,0.4)' }}>
-            <span className="text-[10px] font-bold text-[var(--f-text)] px-2 py-1 rounded-full"
-              style={{ background: accent }}>
-              {template.tier.replace('NITRO_', '')} Required
-            </span>
+            style={{ background: 'color-mix(in oklab, var(--surface) 55%, transparent)' }}>
+            <Tag>{tierWord(template.tier)} required</Tag>
           </div>
         )}
       </div>
 
       {/* Template Info */}
-      <div className="p-3">
-        <div className="flex items-center justify-between mb-1">
-          <p className="text-sm font-bold" style={{ color: 'var(--f-text)' }}>{template.name}</p>
-          {template.tier === 'FREE' ? (
-            <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold"
-              style={{ background: 'rgba(31, 163, 122, 0.15)', color: '#1FA37A' }}>
-              FREE
-            </span>
-          ) : (
-            <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold"
-              style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-tint-color)' }}>
-              {template.tier.replace('NITRO_', '')}
-            </span>
-          )}
+      <div className="p-4 flex flex-col gap-2 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="i-h3">{template.name}</p>
+          <Tag>{tierWord(template.tier)}</Tag>
         </div>
-        <p className="text-[11px] mb-2" style={{ color: 'var(--f-text-3)' }}>{template.description}</p>
+        <p className="i-small" style={{ margin: 0 }}>{template.description}</p>
 
         {/* Tags */}
-        <div className="flex flex-wrap gap-1 mb-2.5">
+        <div className="flex flex-wrap gap-1.5">
           {template.tags.map(tag => (
-            <span key={tag} className="text-[9px] px-1.5 py-0.5 rounded-md font-medium"
-              style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-3)' }}>
+            <span key={tag} style={{
+              font: '400 13px/1.3 var(--font)', padding: '2px 8px', borderRadius: 'var(--rp)',
+              background: 'var(--surface-sunk)', color: 'var(--text-2)',
+            }}>
               {tag}
             </span>
           ))}
         </div>
 
         {/* Apply Button */}
-        <button onClick={handleApply} disabled={locked}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all disabled:opacity-50"
-          style={{
-            background: locked ? 'var(--f-surface-sunken)' : accent,
-            color: locked ? 'var(--f-text-3)' : '#fff',
-          }}>
-          {locked ? 'Upgrade Required' : 'Apply Template'}
-          {!locked && <ArrowRight className="w-3 h-3" />}
-        </button>
+        <Button size="sm" onClick={handleApply} disabled={locked} className="w-full mt-auto">
+          {locked ? 'Upgrade required' : 'Apply template'}
+        </Button>
       </div>
     </div>
   );
@@ -350,44 +340,48 @@ export default function TemplateGallery({ businessType, widgets, themes, eligibi
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }}
-      onClick={onClose}>
-      <Card className="max-w-2xl w-full max-h-[80vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+    <>
+      <div className="i-scrim" onClick={onClose} />
+      <div
+        role="dialog" aria-modal="true" aria-label="Template gallery"
+        className="fixed flex flex-col overflow-hidden"
+        style={{
+          top: '50%', left: '50%', translate: '-50% -50%', zIndex: 81,
+          width: 'min(720px, 92vw)', maxHeight: '84vh',
+          background: 'var(--surface-raise)', borderRadius: 20, border: '1px solid var(--line)',
+          boxShadow: 'var(--shadow-float)',
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: 'var(--f-line)' }}>
-          <div className="flex items-center gap-2">
-            <LayoutTemplate className="w-5 h-5" style={{ color: 'var(--f-tint-color)' }} />
-            <h2 className="text-base font-bold" style={{ color: 'var(--f-text)' }}>Template Gallery</h2>
-          </div>
-          <button onClick={onClose} className="text-sm" style={{ color: 'var(--f-text-3)' }}>Close</button>
+        <div className="i-dialog__head" style={{ paddingBottom: 16 }}>
+          <span>Template gallery</span>
+          <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Close" onClick={onClose} />
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex gap-1.5 px-4 py-2.5 border-b overflow-x-auto" style={{ borderColor: 'var(--f-line)' }}>
-          {allTypes.map(type => (
-            <button key={type} onClick={() => setFilter(type)}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all"
-              style={{
-                background: filter === type ? 'var(--f-tint-color)' : 'var(--f-surface-sunken)',
-                color: filter === type ? '#fff' : 'var(--f-text-3)',
-              }}>
-              {type === 'ALL' ? 'All Templates' : type.charAt(0) + type.slice(1).toLowerCase()}
-            </button>
-          ))}
+        <div className="px-5 pb-4 overflow-x-auto" style={{ borderBottom: '1px solid var(--line)' }}>
+          <Tabs
+            value={filter}
+            onValueChange={setFilter}
+            label="Business type"
+            options={allTypes.map(type => ({
+              value: type,
+              label: type === 'ALL' ? 'All templates' : type.charAt(0) + type.slice(1).toLowerCase(),
+            }))}
+          />
         </div>
 
         {/* Templates Grid */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-5">
           {filter === 'ALL' && businessType && (
-            <div className="mb-3 p-2.5 rounded-lg flex items-center gap-2"
-              style={{ background: 'var(--f-surface-sunken)' }}>
-              <Sparkles className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--f-tint-color)' }} />
-              <p className="text-xs" style={{ color: 'var(--f-text-2)' }}>
-                Showing templates for your business type first. Use Magic Layout for an instant optimized setup.
-              </p>
+            <div className="i-banner mb-4">
+              <LayoutTemplate size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+              <div className="i-banner__body">
+                Showing templates for your business type first. Use Magic layout for an instant optimized setup.
+              </div>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {sortedTemplates.map(template => (
               <TemplateCard
                 key={template.id}
@@ -400,7 +394,7 @@ export default function TemplateGallery({ businessType, widgets, themes, eligibi
             ))}
           </div>
         </div>
-      </Card>
-    </div>
+      </div>
+    </>
   );
 }

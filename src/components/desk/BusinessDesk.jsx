@@ -1,5 +1,5 @@
 /**
- * The desk, as the business portal fills it in: this portal's menu, who may
+ * The desk, as the business portal fills it in: this portal's map, who may
  * open what, the business's card behind its mark, and the notice shown while
  * the business is not yet verified.
  */
@@ -32,17 +32,17 @@ export function BusinessDesk({
   navProps, brandName = 'Azaman', brandShort = 'AZ', user, onLogout, scope, home, only, renderPage,
 }) {
   // With only some pages open to this desk (an admin before choosing a
-  // business), the menu lists exactly those.
+  // business), the map lists exactly those.
   const nav = useMemo(() => {
     if (!only) return resolveNav(navProps);
     return [{
-      id: 'today', label: 'Marketplace', icon: LayoutGrid,
-      groups: [{ label: 'Marketplace', items: only.map((to) => ({ to, label: 'Marketplace overview', icon: LayoutGrid })) }],
+      id: 'home', label: 'Marketplace', icon: LayoutGrid,
+      groups: [{ id: 'marketplace', label: 'Marketplace', icon: LayoutGrid, items: only.map((to) => ({ to, label: 'Marketplace overview', icon: LayoutGrid })) }],
     }];
   }, [navProps, only]);
 
   // An admin looking in sees every page the business has; the ones the server
-  // would refuse stay in the menu, switched off, with the reason.
+  // would refuse stay in the bars, switched off, with the reason.
   const refusal = useMemo(() => (navProps.isAdminView
     ? (to) => (adminRouteRenderable(adminContractFor(to)) ? null : adminRefusal(to))
     : undefined), [navProps.isAdminView]);
@@ -56,6 +56,7 @@ export function BusinessDesk({
 
   const profile = navProps.bizProfile;
   const kyb = profile && profile.kybStatus !== 'VERIFIED' ? KYB_STATUS_META[profile.kybStatus || 'UNVERIFIED'] : null;
+  const role = navProps.isAdminView || navProps.isAdmin ? 'Admin' : isOwner ? 'Owner' : 'Staff';
 
   return (
     <>
@@ -68,9 +69,13 @@ export function BusinessDesk({
         logo={profile?.logoUrl}
         card={<BusinessCard navProps={navProps} brandName={brandName} brandShort={brandShort} />}
         chip={kyb ? (
-          <NavLink to="/kyb" className="az-chip" style={{ color: kyb.color, background: kyb.bg }}>{kyb.label}</NavLink>
+          <NavLink to="/kyb" className="az-chip">
+            <span className="az-chip__dot" style={{ background: kyb.color }} aria-hidden />
+            {kyb.label}
+          </NavLink>
         ) : null}
         user={user}
+        role={role}
         onLogout={onLogout}
         alerts={navProps.counts?.notifications}
         scope={scope}

@@ -190,7 +190,7 @@ export function registerRetailTests() {
         expect(buttonsNamed(/^Edit /)).toHaveLength(0);
         openTab(/Suppliers/);
         await screen.findByTestId('retail-suppliers');
-        expect(buttonsNamed(/Add supplier|Edit |Delete /)).toHaveLength(0);
+        expect(buttonsNamed(/Add a supplier|Edit |Delete /)).toHaveLength(0);
         openTab(/Purchase orders/);
         await screen.findByTestId('retail-purchase-orders');
         expect(buttonsNamed(/Make purchase order|^Receive|^Cancel /)).toHaveLength(0);

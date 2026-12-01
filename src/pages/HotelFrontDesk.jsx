@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BedDouble, Calendar, LogIn, LogOut, Move, Plus, RefreshCw, Search } from 'lucide-react';
+import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, RefreshCw, Search } from 'lucide-react';
 
 import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
@@ -30,20 +30,23 @@ import {
   rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, usdc, useRights, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
 
-const ROW = { display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px', borderTop: '1px solid var(--line)' };
-const NAME = { font: '620 var(--t-md)/1.35 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' };
-const SUB = { font: '400 var(--t-sm)/1.45 var(--font)', color: 'var(--text-3)' };
+// A guest in one of the day's lists: who, where, when, then what can be done.
+const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 20px' };
 const TAGS = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' };
 const ACTIONS = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 
-const CELL_COLOUR = {
-  free: ['var(--go-bg)', 'var(--go)', 'var(--go-edge)'],
-  occupied: ['var(--cool-bg)', 'var(--cool)', 'var(--cool-edge)'],
-  reserved: ['var(--accent-soft)', 'var(--accent-ink)', 'var(--accent-edge)'],
-  dirty: ['var(--hold-bg)', 'var(--hold)', 'var(--hold-edge)'],
-  cleaning: ['var(--hold-bg)', 'var(--hold)', 'var(--hold-edge)'],
-  out: ['var(--stop-bg)', 'var(--stop)', 'var(--stop-edge)'],
+// The rack's cells take the colour of their state, flat, and always say it in words.
+const TONE_COLOUR = {
+  go: ['var(--go-bg)', 'var(--go)', 'var(--go-edge)'],
+  cool: ['var(--cool-bg)', 'var(--cool)', 'var(--cool-edge)'],
+  hold: ['var(--hold-bg)', 'var(--hold)', 'var(--hold-edge)'],
+  stop: ['var(--stop-bg)', 'var(--stop)', 'var(--stop-edge)'],
+  neutral: ['var(--surface-sunk)', 'var(--text-2)', 'var(--line)'],
 };
+const cellColour = (kind) => TONE_COLOUR[RACK_KINDS[kind]?.tone] || TONE_COLOUR.neutral;
+
+/** A code or an ID (AZM-ID, reference): the one place for the monospace face. */
+const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
 
 export default function HotelFrontDesk() {
   const queryClient = useQueryClient();
@@ -129,9 +132,9 @@ export default function HotelFrontDesk() {
 
   if (resolving) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div>
         <PageHead title="Front desk" lede="Arrivals, guests in the house, departures and the room rack." />
-        <Skel className="h-24" /><Skel className="h-72" />
+        <div className="i-stack"><Skel className="h-24" /><Skel className="h-72" /></div>
       </div>
     );
   }
@@ -145,67 +148,69 @@ export default function HotelFrontDesk() {
   const figures = overviewQuery.isError || overviewQuery.isLoading || !can.read ? null : overview;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="front-desk">
+    <div data-testid="front-desk">
       <PageHead
         title="Front desk"
         lede="Arrivals, guests in the house, departures and the room rack."
         actions={(
           <>
-            <Button size="sm" icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>
-            {can.walkIn && <Button variant="primary" size="sm" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Walk-in</Button>}
+            <Button icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>
+            {can.walkIn && <Button variant="primary" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Book a walk-in</Button>}
           </>
         )}
       >
         <Tabs value={tab} onValueChange={setTab} label="Front desk views" options={[{ value: 'today', label: 'Today' }, { value: 'rack', label: 'Room rack' }]} />
       </PageHead>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
-        <div style={{ width: 190 }}>
-          <Input label={tab === 'rack' ? 'Rack starts on' : 'Day'} type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
-        </div>
-        {!isToday && <Button variant="ghost" size="sm" onClick={() => setDate(todayUtc())}>Back to today</Button>}
-      </div>
-
-      {can.read && (
-      <div className="i-stat-row">
-        <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-        <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-        <StatCard label="Departures" icon={LogOut} value={figures?.departures} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-        <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-      </div>
-      )}
-
-      {tab === 'today' && (
-        <TodayLists
-          can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading} failure={overviewFailure}
-          noRight={!can.read} onRetry={() => overviewQuery.refetch()}
-          busy={checkInMutation.isPending || checkOutMutation.isPending}
-          onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
-        />
-      )}
-
-      {tab === 'rack' && (
-        <section className="i-section" aria-label="Room rack">
-          <div className="i-section__head">
-            <div>
-              <h2 className="i-h2">Room rack</h2>
-              <p className="i-section__lede">Seven days from the day chosen. A room shows what is booked or happening on each day; today also shows the room's own status.</p>
-            </div>
-            <div style={TAGS}>{Object.entries(RACK_KINDS).map(([k, v]) => <Tag key={k} tone={v.tone}>{v.label}</Tag>)}</div>
+      <div className="i-stack">
+        <div className="i-toolbar">
+          <div style={{ width: 190 }}>
+            <Input label={tab === 'rack' ? 'Rack starts on' : 'Day'} type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
           </div>
-          {!can.rooms ? (
-            <Card><CardBody><Failed title="You do not have access to the room rack." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
-          ) : rackFailure ? (
-            <Card><CardBody><Failed title={rackFailure.title} body={rackFailure.body} onRetry={rackFailure.refused ? undefined : () => racks.forEach((q) => q.isError && q.refetch())} /></CardBody></Card>
-          ) : rackLoading ? (
-            <Skel className="h-72" />
-          ) : rooms.length === 0 ? (
-            <Card><Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms on the Rooms page and they appear here." action={<Link to="/hotel-rooms" className="i-btn i-btn--sm">Go to Rooms</Link>} /></Card>
-          ) : (
-            <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday ? (room) => setWalkInFor(room.id) : null} />
-          )}
-        </section>
-      )}
+          {!isToday && <Button variant="ghost" onClick={() => setDate(todayUtc())}>Back to today</Button>}
+        </div>
+
+        {can.read && (
+        <div className="i-stat-row">
+          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Departures" icon={LogOut} value={figures?.departures} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+        </div>
+        )}
+
+        {tab === 'today' && (
+          <TodayLists
+            can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading} failure={overviewFailure}
+            noRight={!can.read} onRetry={() => overviewQuery.refetch()}
+            busy={checkInMutation.isPending || checkOutMutation.isPending}
+            onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
+          />
+        )}
+
+        {tab === 'rack' && (
+          <section className="i-section" aria-label="Room rack">
+            <div className="i-section__head">
+              <div>
+                <h2 className="i-h2">Room rack</h2>
+                <p className="i-section__lede">Seven days from the day chosen. A room shows what is booked or happening on each day; today also shows the room's own status.</p>
+              </div>
+              <div style={TAGS}>{Object.entries(RACK_KINDS).map(([k, v]) => <Tag key={k} tone={v.tone}>{v.label}</Tag>)}</div>
+            </div>
+            {!can.rooms ? (
+              <Card><CardBody><Failed title="You do not have access to the room rack." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
+            ) : rackFailure ? (
+              <Card><CardBody><Failed title={rackFailure.title} body={rackFailure.body} onRetry={rackFailure.refused ? undefined : () => racks.forEach((q) => q.isError && q.refetch())} /></CardBody></Card>
+            ) : rackLoading ? (
+              <Skel className="h-72" />
+            ) : rooms.length === 0 ? (
+              <Card><Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms on the Rooms page and they appear here." action={<Link to="/hotel-rooms" className="i-btn i-btn--sm">Go to Rooms</Link>} /></Card>
+            ) : (
+              <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday ? (room) => setWalkInFor(room.id) : null} />
+            )}
+          </section>
+        )}
+      </div>
 
       <WalkInDialog
         open={walkInFor !== null} presetRoomId={walkInFor || ''} onClose={() => setWalkInFor(null)}
@@ -234,11 +239,14 @@ function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onR
   return (
     <>
       {isAdminView && (
-        <p style={{ ...SUB, margin: 0 }} data-testid="admin-front-desk-note">
-          You are looking in as an admin. Checking guests in and out is for the owner and staff, so those buttons are off.
-        </p>
+        <div className="i-banner i-banner--cool" data-testid="admin-front-desk-note">
+          <Info size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            You are looking in as an admin. Checking guests in and out is for the owner and staff, so those buttons are off.
+          </div>
+        </div>
       )}
-      <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(min(310px, 100%), 1fr))', alignItems: 'start' }}>
+      <div className="i-grid-3">
         <GuestColumn title="Arrivals" icon={LogIn} count={stats?.arrivals} loading={loading} stays={stats?.arrivalList} empty={{ title: 'No arrivals', body: 'Nobody is expected on this day.' }}
           render={(stay) => <ArrivalRow key={stay.id} stay={stay} can={can} adminView={isAdminView} busy={busy} onCheckIn={onCheckIn} />} />
         <GuestColumn title="In the house" icon={BedDouble} count={stats?.inHouse} loading={loading} stays={stats?.inHouseList} empty={{ title: 'Nobody in the house', body: 'No guest is checked in right now.' }}
@@ -252,14 +260,16 @@ function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onR
 
 function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }) {
   return (
-    <Card flush>
-      <CardHead style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, font: '620 var(--t-md)/1.3 var(--font)' }}><Icon size={15} /> {title}</span>
-        {!loading && <Tag tone="neutral">{count ?? 0}</Tag>}
+    <Card>
+      <CardHead>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Icon size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /> {title}
+        </span>
+        {!loading && <span className="i-count">{count ?? 0}</span>}
       </CardHead>
-      {loading ? <div style={{ padding: 14 }}><Skel className="h-24" /></div>
+      {loading ? <div style={{ padding: 20 }}><Skel className="h-24" /></div>
         : (stays || []).length === 0 ? <Empty title={empty.title} body={empty.body} />
-          : <div style={{ maxHeight: 560, overflowY: 'auto' }}>{stays.map(render)}</div>}
+          : <div className="i-rows" style={{ maxHeight: 560, overflowY: 'auto' }}>{stays.map(render)}</div>}
     </Card>
   );
 }
@@ -267,7 +277,7 @@ function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }
 function StayMoney({ stay }) {
   const deposit = Number(stay.depositUsdc);
   return (
-    <span style={SUB}>
+    <span className="i-small i-num">
       Stay {usdc(stay.amountUsdc)}{deposit > 0 ? ` · deposit ${usdc(deposit)}` : ''}
     </span>
   );
@@ -277,25 +287,25 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
   const paid = isPaidInApp(stay);
   const pending = stay.status === 'PENDING';
   return (
-    <div style={ROW} data-testid="arrival-row">
-      <div>
-        <div style={NAME}>{guestOf(stay) || 'Guest'}</div>
-        <div style={SUB}>{roomLine(stay)}</div>
-        <div style={SUB}>{stayLine(stay)}</div>
+    <div className="i-row" style={ROW} data-testid="arrival-row">
+      <div className="i-row__main">
+        <div className="i-row__title">{guestOf(stay) || 'Guest'}</div>
+        <div className="i-row__meta">{roomLine(stay)}</div>
+        <div className="i-row__meta">{stayLine(stay)}</div>
       </div>
       <div style={TAGS}>
         {paid && <Tag tone="go">Paid in the app</Tag>}
         {pending && <Tag tone="hold">Awaiting confirmation</Tag>}
         <StayMoney stay={stay} />
       </div>
-      {stay.customerNotes && <div style={SUB}>“{stay.customerNotes}”</div>}
+      {stay.customerNotes && <div className="i-small">“{stay.customerNotes}”</div>}
       <div style={ACTIONS}>
         {pending ? (
-          <span style={SUB}>Confirm this booking on Reservations before check-in.</span>
+          <span className="i-small">Confirm this booking on Reservations before check-in.</span>
         ) : paid ? (
           <Link to="/checkin" className="i-btn i-btn--sm">Check in by QR or ID</Link>
         ) : (
-          <Button size="sm" variant="primary" icon={LogIn} disabled={!can.act || busy} onClick={() => onCheckIn(stay)}
+          <Button size="sm" icon={LogIn} disabled={!can.act || busy} onClick={() => onCheckIn(stay)}
             title={adminView ? 'Checking in is for the owner and staff.' : undefined}>
             Check in
           </Button>
@@ -308,11 +318,11 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
 function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
   const overdue = new Date(stay.endDatetime).getTime() < Date.parse(`${todayUtc()}T00:00:00Z`);
   return (
-    <div style={ROW} data-testid={due ? 'departure-row' : 'house-row'}>
-      <div>
-        <div style={NAME}>{guestOf(stay) || 'Guest'}</div>
-        <div style={SUB}>{roomLine(stay)}</div>
-        <div style={SUB}>{stayLine(stay)}{stay.checkedInAt ? ` · in since ${whenLabel(stay.checkedInAt)}` : ' · arrival time not recorded'}</div>
+    <div className="i-row" style={ROW} data-testid={due ? 'departure-row' : 'house-row'}>
+      <div className="i-row__main">
+        <div className="i-row__title">{guestOf(stay) || 'Guest'}</div>
+        <div className="i-row__meta">{roomLine(stay)}</div>
+        <div className="i-row__meta">{stayLine(stay)}{stay.checkedInAt ? ` · in since ${whenLabel(stay.checkedInAt)}` : ' · arrival time not recorded'}</div>
       </div>
       <div style={TAGS}>
         {isPaidInApp(stay) && <Tag tone="go">Paid in the app</Tag>}
@@ -320,7 +330,7 @@ function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
         <StayMoney stay={stay} />
       </div>
       <div style={ACTIONS}>
-        <Button size="sm" variant={due ? 'primary' : 'default'} icon={LogOut} disabled={!can.act} onClick={() => onCheckOut(stay)}
+        <Button size="sm" icon={LogOut} disabled={!can.act} onClick={() => onCheckOut(stay)}
           title={adminView ? 'Checking out is for the owner and staff.' : undefined}>
           Check out
         </Button>
@@ -336,12 +346,12 @@ function Rack({ racks, dates, guestNames, isToday, onBook }) {
   const rows = racks[0].data || [];
   const floors = [...new Set(rows.map((r) => r.floor ?? null))];
   return (
-    <Card flush>
-      <div style={{ overflowX: 'auto' }}>
-        <table className="i-table" style={{ minWidth: 760 }}>
+    <Card style={{ minWidth: 0 }}>
+      <div className="i-table-wrap">
+        <table className="i-table" style={{ minWidth: 900, tableLayout: 'fixed' }}>
           <thead>
             <tr>
-              <th style={{ minWidth: 170 }}>Room</th>
+              <th style={{ width: 150 }}>Room</th>
               {dates.map((d, i) => <th key={d} style={{ textAlign: 'center' }}>{weekdayLabel(d)}{i === 0 && isToday ? ' (today)' : ''}</th>)}
             </tr>
           </thead>
@@ -357,36 +367,43 @@ function Rack({ racks, dates, guestNames, isToday, onBook }) {
   );
 }
 
+// One line of a rack cell, cut short with an ellipsis (the cell's title holds the whole of it).
+const CELL_LINE = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+
 function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) {
   return (
     <>
-      <tr><td colSpan={dates.length + 1} style={{ background: 'var(--surface-sunk)', font: '640 var(--t-sm)/1.3 var(--font)', color: 'var(--text-2)' }}>{floorLabel(floor)}</td></tr>
+      <tr><td colSpan={dates.length + 1} className="i-caption" style={{ height: 36, background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>{floorLabel(floor)}</td></tr>
       {rooms.map((room) => (
         <tr key={room.id}>
           <td>
-            <div style={{ font: '620 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>Room {room.roomNumber}</div>
-            <div style={SUB}>{roomTypeLabel(room.roomType)}</div>
+            <div className="i-strong">Room {room.roomNumber}</div>
+            <div className="i-small">{roomTypeLabel(room.roomType)}</div>
           </td>
           {dates.map((d, i) => {
             const there = racks[i].data?.find((r) => r.id === room.id);
             if (racks[i].isError || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
             const cell = rackCell(there, Date.parse(`${d}T00:00:00Z`), { today: i === 0 && isToday });
-            const [bg, ink, edge] = CELL_COLOUR[cell.kind];
-            const who = cell.stay ? (guestNames[cell.stay.id] || cell.stay.reservationRef) : null;
+            const [bg, ink, edge] = cellColour(cell.kind);
+            const named = cell.stay ? guestNames[cell.stay.id] : null;
+            const who = cell.stay ? (named || cell.stay.reservationRef) : null;
             const bookable = onBook && i === 0 && cell.kind === 'free' && there.status === 'AVAILABLE';
             const label = RACK_KINDS[cell.kind].label;
             const title = [label, who, cell.stay ? stayLine(cell.stay) : null, cell.stay?.status === 'PENDING' ? 'awaiting confirmation' : null].filter(Boolean).join(' · ');
             return (
-              <td key={d} style={{ textAlign: 'center', padding: 4 }}>
+              <td key={d} style={{ padding: 4 }}>
                 <button
                   type="button" title={bookable ? `${title} · click to book a walk-in` : title} disabled={!bookable}
                   onClick={() => onBook(room)}
                   style={{
-                    width: '100%', minHeight: 30, borderRadius: 'var(--r2)', border: `1px solid ${edge}`, background: bg, color: ink,
-                    font: '600 var(--t-xs, 11px)/1.2 var(--font)', cursor: bookable ? 'pointer' : 'default', padding: '4px 6px',
+                    width: '100%', minHeight: 40, borderRadius: 'var(--r2)', border: `1px solid ${edge}`, background: bg, color: ink,
+                    font: '500 13px/1.3 var(--font)', cursor: bookable ? 'pointer' : 'default', padding: '4px 8px', textAlign: 'left',
                   }}
                 >
-                  {who && cell.kind !== 'free' ? who : label}
+                  <span style={CELL_LINE}>{label}</span>
+                  {who && cell.kind !== 'free' && (
+                    <span style={{ ...CELL_LINE, fontWeight: 400, color: 'var(--text-2)' }}>{named ? who : <span className="i-code">{who}</span>}</span>
+                  )}
                 </button>
               </td>
             );
@@ -405,9 +422,9 @@ const roomOptions = (rooms, none) => [
 ];
 
 function RoomsNote({ loading, unavailable, count }) {
-  if (loading) return <p style={SUB}>Loading the rooms…</p>;
-  if (unavailable) return <p style={{ ...SUB, color: 'var(--stop)' }}>The rooms could not be loaded, or you do not have the rooms right (View rooms). Without them a room cannot be chosen.</p>;
-  if (count === 0) return <p style={SUB}>No room is free right now: a room must have the status Available and no stay due today.</p>;
+  if (loading) return <p className="i-small">Loading the rooms…</p>;
+  if (unavailable) return <p className="i-small" style={{ color: 'var(--stop)' }}>The rooms could not be loaded, or you do not have the rooms right (View rooms). Without them a room cannot be chosen.</p>;
+  if (count === 0) return <p className="i-small">No room is free right now: a room must have the status Available and no stay due today.</p>;
   return null;
 }
 
@@ -445,15 +462,20 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   return (
     <Dialog open={open} onClose={close} title="Walk-in booking" width={480}>
       <form onSubmit={(e) => { e.preventDefault(); if (ready) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p style={{ ...SUB, margin: 0 }}>The guest is checked in now. They need an Azaman account.</p>
+        <p className="i-text">The guest is checked in now. They need an Azaman account.</p>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
           <div style={{ flex: 1 }}>
             <Input label="Guest's AZM-ID" placeholder="AZM-000000123" value={azamanId} onChange={(e) => { setAzamanId(e.target.value); setGuest(null); }} />
           </div>
           <Button type="button" icon={Search} disabled={!azamanId.trim() || find.isPending} onClick={() => find.mutate()}>Find guest</Button>
         </div>
-        {lookupError && <p role="alert" style={{ ...SUB, color: 'var(--stop)', margin: 0 }}>{lookupError}</p>}
-        {guest && <p style={{ margin: 0, font: '620 var(--t-sm)/1.4 var(--font)', color: 'var(--go)' }} data-testid="walk-in-guest">{guest.username} · {guest.azamanId}</p>}
+        {lookupError && <p role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{lookupError}</p>}
+        {guest && (
+          <p className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }} data-testid="walk-in-guest">
+            <CheckCircle2 size={16} strokeWidth={1.75} style={{ color: 'var(--go)', flex: 'none' }} />
+            <span><span className="i-strong">{guest.username}</span> · <Code>{guest.azamanId}</Code></span>
+          </p>
+        )}
         <Select label="Room" value={roomId} onChange={set('roomId')} options={roomOptions(rooms, 'Choose a room')} />
         <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -485,8 +507,8 @@ function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onMo
     <Dialog open={!!stay} onClose={close} title="Move to another room" width={440}>
       {stay && (
         <form onSubmit={(e) => { e.preventDefault(); if (newRoomId && reason.trim()) move.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ ...SUB, margin: 0 }}>
-            <strong style={{ color: 'var(--text)' }}>{guestOf(stay) || 'Guest'}</strong> is in {stay.room ? `room ${stay.room.roomNumber}` : 'no room yet'}. The room they leave is marked dirty.
+          <div className="i-text">
+            <strong className="i-strong">{guestOf(stay) || 'Guest'}</strong> is in {stay.room ? `room ${stay.room.roomNumber}` : 'no room yet'}. The room they leave is marked dirty.
           </div>
           <Select label="New room" value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} options={roomOptions(choices, 'Choose a room')} />
           <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={choices.length} />
@@ -507,17 +529,17 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
     <Dialog open={!!stay} onClose={onClose} title="Check out" width={440}>
       {stay && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <p style={{ margin: 0, font: '400 var(--t-md)/1.5 var(--font)', color: 'var(--text-2)' }}>
-            Check out <strong style={{ color: 'var(--text)' }}>{guestOf(stay) || 'the guest'}</strong> from {stay.room ? `room ${stay.room.roomNumber}` : 'their stay'}.
+          <p className="i-text">
+            Check out <strong className="i-strong">{guestOf(stay) || 'the guest'}</strong> from {stay.room ? `room ${stay.room.roomNumber}` : 'their stay'}.
           </p>
-          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 16px', font: '400 var(--t-sm)/1.4 var(--font)' }}>
-            <dt style={{ color: 'var(--text-3)' }}>Stay</dt><dd style={{ margin: 0 }}>{stayLine(stay)}</dd>
-            <dt style={{ color: 'var(--text-3)' }}>Stay price</dt><dd style={{ margin: 0 }}>{usdc(stay.amountUsdc)}</dd>
-            {deposit > 0 && (<><dt style={{ color: 'var(--text-3)' }}>Deposit</dt><dd style={{ margin: 0 }}>{usdc(deposit)}</dd></>)}
-            <dt style={{ color: 'var(--text-3)' }}>Payment</dt>
-            <dd style={{ margin: 0 }}>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
+          <dl className="i-kv">
+            <dt>Stay</dt><dd>{stayLine(stay)}</dd>
+            <dt>Stay price</dt><dd className="i-num">{usdc(stay.amountUsdc)}</dd>
+            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num">{usdc(deposit)}</dd></>)}
+            <dt>Payment</dt>
+            <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
           </dl>
-          <p style={{ ...SUB, margin: 0 }}>
+          <p className="i-small">
             Checking out closes the stay. It does not mark the room dirty or give housekeeping a task yet: set the room from Rooms.
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

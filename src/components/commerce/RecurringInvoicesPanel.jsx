@@ -13,10 +13,10 @@
  * lines), and the failure is said as one.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, RefreshCw, Repeat } from 'lucide-react';
+import { CalendarClock, Eye, RefreshCw, Repeat } from 'lucide-react';
 
 import { bookingOpsApi } from '@/lib/marketplaceApi';
-import { Button, Card, Empty, Failed, Skel, Tag } from '@/components/instrument';
+import { Button, Card, CardBody, Empty, Failed, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { formatDate } from '@/lib/utils';
 import { invoiceMoney, showMoney } from '@/lib/commerceMoney';
@@ -67,47 +67,54 @@ export default function RecurringInvoicesPanel({ canManage, onOpen }) {
       </div>
 
       {query.isLoading ? (
-        <div style={{ display: 'grid', gap: 10 }}><Skel h={64} /><Skel h={64} /></div>
+        <Card><div style={{ display: 'grid', gap: 12, padding: 20 }}><Skel h={56} /><Skel h={56} /></div></Card>
       ) : query.isError ? (
-        isRefused(query.error) ? (
-          <QueryFailed query={query} what="the repeating invoices" right="invoices.view" />
-        ) : (
-          <Failed
-            testId="recurring-not-available"
-            title="This is not available yet."
-            body="The server cannot list repeating invoices yet. An invoice that repeats is marked Repeats in the All tab, and can be stopped from its details."
-            onRetry={() => query.refetch()}
-          />
-        )
+        <Card>
+          {isRefused(query.error) ? (
+            <QueryFailed query={query} what="the repeating invoices" right="invoices.view" />
+          ) : (
+            <Failed
+              testId="recurring-not-available"
+              title="This is not available yet."
+              body="The server cannot list repeating invoices yet. An invoice that repeats is marked Repeats in the All tab, and can be stopped from its details."
+              onRetry={() => query.refetch()}
+            />
+          )}
+        </Card>
       ) : templates.length === 0 ? (
-        <Empty icon={Repeat} title="No repeating invoices" body="Open a sent or paid invoice and choose how often it should repeat." />
+        <Card><Empty icon={Repeat} title="No repeating invoices" body="Open a sent or paid invoice and choose how often it should repeat." /></Card>
       ) : (
-        <div style={{ display: 'grid', gap: 10 }}>
-          {templates.map((inv) => (
-            <Card key={inv.id} style={{ padding: '12px 14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                  <button type="button" onClick={() => onOpen?.(inv)} style={{ all: 'unset', cursor: 'pointer', font: '620 13.5px/1.3 var(--mono)', color: 'var(--text)' }}>{inv.invoiceRef}</button>
-                  <div style={{ font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)', overflowWrap: 'anywhere' }}>
-                    {inv.customer?.username || inv.customer?.email || 'A customer'}
+        <Card>
+          <CardBody>
+            <div className="i-rows">
+              {templates.map((inv) => (
+                <div key={inv.id} className="i-row" style={{ flexWrap: 'wrap' }}>
+                  <div className="i-row__main" style={{ flex: '1 1 200px' }}>
+                    <div className="i-row__title"><span className="i-code" style={{ color: 'var(--text-2)' }}>{inv.invoiceRef}</span></div>
+                    <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
+                      {inv.customer?.username || inv.customer?.email || 'A customer'}
+                    </div>
+                  </div>
+                  <div className="i-row__end" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <Tag tone="cool">{intervalWords(inv.recurringInterval)}</Tag>
+                    <div style={{ display: 'grid', gap: 2, textAlign: 'right' }}>
+                      <div className="i-num" style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{showMoney(invoiceMoney(inv, 'billTotal'))}</div>
+                      {inv.recurringNextDate && (
+                        <div className="i-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <CalendarClock size={16} strokeWidth={1.75} /> Next {formatDate(inv.recurringNextDate)}
+                        </div>
+                      )}
+                    </div>
+                    <Button size="sm" variant="ghost" icon={Eye} aria-label={`View ${inv.invoiceRef}`} onClick={() => onOpen?.(inv)}>View</Button>
+                    {canManage && (
+                      <Button size="sm" busy={disable.isPending && disable.variables?.id === inv.id} onClick={() => disable.mutate(inv)}>Stop repeating</Button>
+                    )}
                   </div>
                 </div>
-                <Tag tone="cool">{intervalWords(inv.recurringInterval)}</Tag>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ font: '640 13.5px/1.3 var(--mono)', color: 'var(--text)' }}>{showMoney(invoiceMoney(inv, 'billTotal'))}</div>
-                  {inv.recurringNextDate && (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>
-                      <CalendarClock size={12} /> Next {formatDate(inv.recurringNextDate)}
-                    </div>
-                  )}
-                </div>
-                {canManage && (
-                  <Button size="sm" busy={disable.isPending && disable.variables?.id === inv.id} onClick={() => disable.mutate(inv)}>Stop repeating</Button>
-                )}
-              </div>
-            </Card>
-          ))}
-        </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
       )}
     </section>
   );

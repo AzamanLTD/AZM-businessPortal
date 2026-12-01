@@ -27,6 +27,15 @@ const ACTION_LABELS = {
   OVERBOOKING_ENABLED: 'Allowed overbooking', OVERBOOKING_DISABLED: 'Stopped allowing overbooking',
 };
 const HIDDEN = new Set(['_bizAudit', 'businessProfileId']);
+// An action the page has no words for, said as words rather than as its code.
+const sentence = (s) => { const t = String(s || '').replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+const FIELD = { flex: '1 1 160px', minWidth: 0 };
+// A server code (MANAGER, BUSINESS_PROFILE) said as words; anything else as it came.
+// Short capitals (GH, USDC) are codes a person reads as they are, so they stay.
+const words = (v) => {
+  const s = v == null ? '' : String(v);
+  return /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(s) && (s.includes('_') || s.length >= 5) ? sentence(s) : s;
+};
 
 function timeAgo(iso) {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
@@ -62,59 +71,62 @@ export default function ActivityLog() {
   if (ready && !canView) return <NoRight what="the activity log" right="audit.view" inline={false} testId="activity-no-right" />;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="i-stack">
       <div className="i-section__head">
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <History size={18} color="var(--accent-ink)" />
+          <History size={18} strokeWidth={1.75} color="var(--text-3)" />
           <div><h2 className="i-h2">Activity log</h2><p className="i-section__lede">Every important action in the business, and who did it</p></div>
         </div>
       </div>
 
-      <Card>
-        <CardBody>
-          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-            <Input label="Person's number" type="number" min="1" placeholder="User number" value={filters.actorId} onChange={change('actorId')} />
-            <Input label="Action contains" placeholder="EMPLOYEE" value={filters.action} onChange={change('action')} />
-            <Input label="From" type="date" value={filters.startDate} onChange={change('startDate')} />
-            <Input label="To" type="date" value={filters.endDate} onChange={change('endDate')} />
-          </div>
-        </CardBody>
-      </Card>
+      <div className="i-toolbar">
+        <div style={FIELD}><Input label="Person's number" type="number" min="1" placeholder="User number" value={filters.actorId} onChange={change('actorId')} /></div>
+        <div style={FIELD}><Input label="Action contains" placeholder="EMPLOYEE" value={filters.action} onChange={change('action')} /></div>
+        <div style={FIELD}><Input label="From" type="date" value={filters.startDate} onChange={change('startDate')} /></div>
+        <div style={FIELD}><Input label="To" type="date" value={filters.endDate} onChange={change('endDate')} /></div>
+      </div>
 
-      {q.isLoading || !ready ? <Skel h={180} />
+      {q.isLoading || !ready ? <Skel h={320} style={{ borderRadius: 'var(--r5)' }} />
         : q.isError ? <Problem error={q.error} what="the activity log" right="audit.view" onRetry={() => q.refetch()} testId="activity-failed" />
-          : entries.length === 0 ? <Empty icon={History} title="No activity found" body="Actions such as changing settings, removing an employee or voiding an invoice appear here." />
+          : entries.length === 0 ? <Card><Empty icon={History} title="No activity found" body="Actions such as changing settings, removing an employee or voiding an invoice appear here." /></Card>
             : (
-              <div style={{ display: 'grid', gap: 8 }}>
-                {entries.map((entry) => {
-                  const meta = Object.entries(entry.metadata || {}).filter(([k]) => !HIDDEN.has(k)).slice(0, 4);
-                  return (
-                    <Card key={entry.id}>
-                      <CardBody>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 650, fontSize: 13 }}>{entry.actorName || 'System'}</span>
-                          <Tag>{ACTION_LABELS[entry.action] || entry.action}</Tag>
-                          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-3)' }}>{timeAgo(entry.createdAt)}</span>
-                        </div>
-                        {meta.length > 0 && (
-                          <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-3)', display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
-                            {meta.map(([k, v]) => <span key={k}>{k}: <span style={{ color: 'var(--text-2)' }}>{String(v).slice(0, 60)}</span></span>)}
+              <Card>
+                <CardBody>
+                  <div className="i-rows">
+                    {entries.map((entry) => {
+                      const meta = Object.entries(entry.metadata || {}).filter(([k]) => !HIDDEN.has(k)).slice(0, 4);
+                      return (
+                        <div className="i-row" key={entry.id} style={{ alignItems: 'flex-start' }}>
+                          <div className="i-row__main">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span className="i-row__title">{entry.actorName || 'System'}</span>
+                              <Tag>{ACTION_LABELS[entry.action] || sentence(entry.action)}</Tag>
+                            </div>
+                            {meta.length > 0 && (
+                              <div className="i-row__meta" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+                                {meta.map(([k, v]) => <span key={k}>{k}: <span style={{ color: 'var(--text-2)' }}>{words(v).slice(0, 60)}</span></span>)}
+                              </div>
+                            )}
+                            <div className="i-row__meta">
+                              {words(entry.targetType)}
+                              {entry.targetId ? <> · <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 13 }}>{String(entry.targetId).slice(0, 8)}</span></> : null}
+                            </div>
                           </div>
-                        )}
-                        <div style={{ marginTop: 4, fontSize: 11.5, color: 'var(--text-3)' }}>{entry.targetType}{entry.targetId ? ` · ${String(entry.targetId).slice(0, 8)}` : ''}</div>
-                      </CardBody>
-                    </Card>
-                  );
-                })}
-              </div>
+                          <div className="i-row__end"><span className="i-small">{timeAgo(entry.createdAt)}</span></div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardBody>
+              </Card>
             )}
 
       {pagination.pages > 1 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>Page {pagination.page} of {pagination.pages} ({pagination.total} entries)</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span className="i-small">Page {pagination.page} of {pagination.pages} ({pagination.total} entries)</span>
           <div style={{ display: 'flex', gap: 6 }}>
-            <Button size="sm" variant="outline" iconOnly icon={ChevronLeft} aria-label="Previous page" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} />
-            <Button size="sm" variant="outline" iconOnly icon={ChevronRight} aria-label="Next page" onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages} />
+            <Button size="sm" iconOnly icon={ChevronLeft} aria-label="Previous page" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} />
+            <Button size="sm" iconOnly icon={ChevronRight} aria-label="Next page" onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages} />
           </div>
         </div>
       )}

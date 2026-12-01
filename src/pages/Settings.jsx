@@ -11,7 +11,6 @@ import { useMutation } from '@tanstack/react-query';
 import { Bell, Building2, Code2, Eye, History, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from 'lucide-react';
 import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
-import { KYB_STATUS_META } from '@/lib/utils';
 import { Card, CardHead, CardBody, PageHead, Button, Input, Textarea, Select, Tag, Tabs } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import PublicProfilePreview from '@/components/PublicProfilePreview';
@@ -40,7 +39,27 @@ const CATEGORIES = [
   { value: 'FINANCIAL_SERVICES', label: 'Financial services' },
   { value: 'OTHER', label: 'Other' },
 ];
+
+/**
+ * The category choices, with the business's stored category among them even
+ * when it is not one of these: otherwise the field would show the first
+ * choice instead (the placeholder cannot be chosen), a category the business
+ * does not have. Saving unchanged keeps what is stored.
+ */
+function categoryOptions(current) {
+  const list = [{ value: '', label: 'Select a category' }, ...CATEGORIES];
+  if (current && !CATEGORIES.some((c) => c.value === current)) {
+    const words = current.charAt(0) + current.slice(1).toLowerCase().replace(/_/g, ' ');
+    list.splice(1, 0, { value: current, label: `${words} (as stored)` });
+  }
+  return list;
+}
 const KYB_TONE = { VERIFIED: 'go', PENDING: 'hold', REJECTED: 'stop', UNVERIFIED: 'neutral' };
+// The verification states in words, in sentence case.
+const KYB_LABEL = { VERIFIED: 'Verified', PENDING: 'Under review', REJECTED: 'Rejected', UNVERIFIED: 'Not started' };
+const sentence = (s) => { const t = String(s).replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+// A quiet well for an icon beside a card's words.
+const WELL = { width: 36, height: 36, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', color: 'var(--text-2)' };
 
 const formOf = (b) => ({
   businessName: b?.businessName || '', description: b?.description || '', website: b?.website || '', phoneNumber: b?.phoneNumber || '',
@@ -107,24 +126,26 @@ export function ProfileTab() {
   };
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' }}>
+    <div className="i-stack">
+      <div className="i-grid-2" style={{ alignItems: 'stretch' }}>
         <Card>
-          <CardHead><h2 className="i-h2">Logo</h2></CardHead>
+          <CardHead><h2 className="i-h3">Logo</h2></CardHead>
           <CardBody>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <span style={{ width: 64, height: 64, borderRadius: 18, overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--accent-soft)', color: 'var(--accent-ink)', fontWeight: 700, fontSize: 22 }}>
+              <span style={{ width: 56, height: 56, borderRadius: 'var(--r4)', overflow: 'hidden', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)', font: '600 20px/1 var(--font)' }}>
                 {safeImageUrl(form.logoUrl) ? <img src={safeImageUrl(form.logoUrl)} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.businessName || 'B').charAt(0)}
               </span>
-              <Input placeholder="Logo address" value={form.logoUrl} onChange={set('logoUrl')} disabled={!canManage} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Input placeholder="Logo address" value={form.logoUrl} onChange={set('logoUrl')} disabled={!canManage} />
+              </div>
             </div>
           </CardBody>
         </Card>
         <Card>
-          <CardHead><h2 className="i-h2">Cover photo</h2></CardHead>
+          <CardHead><h2 className="i-h3">Cover photo</h2></CardHead>
           <CardBody>
             <div style={{ display: 'grid', gap: 10 }}>
-              {safeImageUrl(form.coverPhotoUrl) && <img src={safeImageUrl(form.coverPhotoUrl)} alt="Cover" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 'var(--r3)' }} />}
+              {safeImageUrl(form.coverPhotoUrl) && <img src={safeImageUrl(form.coverPhotoUrl)} alt="Cover" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 'var(--r2)' }} />}
               <Input placeholder="Cover photo address" value={form.coverPhotoUrl} onChange={set('coverPhotoUrl')} disabled={!canManage} />
             </div>
           </CardBody>
@@ -132,18 +153,18 @@ export function ProfileTab() {
       </div>
 
       <Card>
-        <CardHead><h2 className="i-h2">Business information</h2></CardHead>
+        <CardHead><h2 className="i-h3">Business information</h2></CardHead>
         <CardBody>
-          <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))' }}>
+          <div className="i-grid-3">
             <Input label="Business name" value={form.businessName} onChange={set('businessName')} disabled={!canManage} maxLength={100} />
-            <Select label="Category" value={form.category} onChange={set('category')} disabled={!canManage} options={[{ value: '', label: 'Select a category' }, ...CATEGORIES]} />
+            <Select label="Category" value={form.category} onChange={set('category')} disabled={!canManage} options={categoryOptions(form.category)} />
             <Input label="Website" value={form.website} onChange={set('website')} disabled={!canManage} />
             <Input label="Phone" value={form.phoneNumber} onChange={set('phoneNumber')} disabled={!canManage} maxLength={20} />
             <Input label="Email" value={form.contactEmail} onChange={set('contactEmail')} disabled={!canManage} />
             <Input label="Address" value={form.address} onChange={set('address')} disabled={!canManage} maxLength={255} />
             <Input label="Country" hint="Two letters, such as GH" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase().slice(0, 2) }))} disabled={!canManage} maxLength={2} />
           </div>
-          <div style={{ marginTop: 14 }}>
+          <div style={{ marginTop: 16 }}>
             <Textarea label="Description" value={form.description} onChange={set('description')} disabled={!canManage} rows={3} maxLength={500} hint={`${form.description.length} of 500`} />
           </div>
         </CardBody>
@@ -152,27 +173,27 @@ export function ProfileTab() {
       <Card>
         <CardBody>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <Palette size={18} color="var(--accent-ink)" />
+            <span style={WELL}><Palette size={18} strokeWidth={1.75} /></span>
             <div style={{ flex: 1, minWidth: 180 }}>
-              <div style={{ fontWeight: 650, fontSize: 13.5 }}>Marketplace colour</div>
-              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Tints your card in the marketplace</div>
+              <div className="i-h3">Marketplace colour</div>
+              <div className="i-small">Tints your card in the marketplace</div>
             </div>
-            <input type="color" value={form.adAccentColor || '#6C5FC7'} onChange={set('adAccentColor')} disabled={!canManage} aria-label="Marketplace colour" style={{ width: 44, height: 36, border: 0, background: 'transparent' }} />
-            {form.adAccentColor && canManage && <Button size="xs" variant="ghost" onClick={() => setForm((f) => ({ ...f, adAccentColor: '' }))}>Use the default</Button>}
+            <input type="color" value={form.adAccentColor || '#6C5FC7'} onChange={set('adAccentColor')} disabled={!canManage} aria-label="Marketplace colour" style={{ width: 44, height: 36, border: 0, background: 'transparent', cursor: canManage ? 'pointer' : 'default' }} />
+            {form.adAccentColor && canManage && <Button size="sm" variant="ghost" onClick={() => setForm((f) => ({ ...f, adAccentColor: '' }))}>Use the default</Button>}
           </div>
         </CardBody>
       </Card>
 
       <Card>
         <CardBody>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <BadgeCheck size={18} color="var(--accent-ink)" />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Verification</div>
-              <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_STATUS_META[kyb]?.label || kyb}</Tag>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <span style={WELL}><BadgeCheck size={18} strokeWidth={1.75} /></span>
+            <div style={{ flex: 1, minWidth: 180, display: 'grid', gap: 4, justifyItems: 'start' }}>
+              <div className="i-h3">Verification</div>
+              <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>
             </div>
-            {bizProfile?.bizId && <Tag><span style={{ fontFamily: 'var(--mono)' }}>{bizProfile.bizId}</span></Tag>}
-            {bizProfile?.bizId && <Button size="sm" variant="ghost" onClick={copyBizId}>Copy business ID</Button>}
+            {bizProfile?.bizId && <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 14 }}>{bizProfile.bizId}</span>}
+            {bizProfile?.bizId && <Button size="sm" onClick={copyBizId}>Copy business ID</Button>}
           </div>
         </CardBody>
       </Card>
@@ -180,15 +201,15 @@ export function ProfileTab() {
       <BusinessMeta meta={bizProfile?.businessMeta} category={form.category || bizProfile?.category} />
 
       {bizProfile?.isPausedByOwner && (
-        <div className="i-failed i-failed--inline" role="status" data-testid="paused-note">
-          <TriangleAlert size={15} style={{ flex: 'none' }} />
-          <span>Your business is paused. Resume it in the Danger zone tab.</span>
+        <div className="i-banner i-banner--hold" role="status" data-testid="paused-note">
+          <TriangleAlert size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">Your business is paused. Resume it in the Danger zone tab.</div>
         </div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-        {!canManage && <span style={{ fontSize: 12, color: 'var(--text-3)', marginRight: 'auto' }}>{isAdminView ? 'Only the business can change its profile.' : 'Changing the profile needs the settings.manage right.'}</span>}
-        <Button variant="ghost" icon={Eye} onClick={() => setPreview(true)} disabled={!bizProfile?.bizId}>Preview</Button>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+        {!canManage && <span className="i-small" style={{ marginRight: 'auto' }}>{isAdminView ? 'Only the business can change its profile.' : 'Changing the profile needs the settings.manage right.'}</span>}
+        <Button icon={Eye} onClick={() => setPreview(true)} disabled={!bizProfile?.bizId}>Preview</Button>
         <Button variant="primary" icon={Save} onClick={() => save.mutate({ ...form })} disabled={!canManage || save.isPending} busy={save.isPending}>Save changes</Button>
       </div>
 

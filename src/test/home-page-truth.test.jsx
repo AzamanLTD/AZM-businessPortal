@@ -361,7 +361,7 @@ describe('the owner', () => {
     serve();
     open({ type: 'HOTEL' });
     const checkIns = await screen.findByTestId('home-check-ins');
-    await waitFor(() => expect(checkIns.textContent).toMatch(/Checked In\s*14/));
+    await waitFor(() => expect(checkIns.textContent).toMatch(/Checked in\s*14/));
     expect(checkIns.textContent).toContain('61 in 7 days');
   });
 
@@ -539,7 +539,7 @@ describe('today, by the kind of business', () => {
     expect(tripAsks.filter((p) => p.endsWith('?status=SCHEDULED'))).toHaveLength(1);
     expect(tripAsks.filter((p) => p.endsWith('?status=BOARDING'))).toHaveLength(1);
     expect(tripAsks).toHaveLength(2);
-    expect(screen.getByTestId('home-active-trips').textContent).toMatch(/Active Trips\s*2Scheduled \+ boarding/);
+    expect(screen.getByTestId('home-active-trips').textContent).toMatch(/Active trips\s*2Scheduled \+ boarding/);
   });
 
   it('a full answer from the server (100 trips) is "100+" and "at least", never an exact count', async () => {

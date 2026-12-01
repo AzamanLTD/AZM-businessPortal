@@ -73,7 +73,6 @@ import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { ThemeProvider } from '@/lib/theme';
 import ErrorBoundary, { SectionBoundary } from '@/components/ErrorBoundary';
 import { Layout } from '@/components/instrument';
-import { AppBackground } from '@/components/AppBackground';
 import { TypeGuardedRoute } from './components/TypeGuardedRoute';
 
 /** What a sheet shows while its page's code is still arriving. */
@@ -206,7 +205,7 @@ export function AppRoutes() {
 
   if (!authed) {
     return (
-      <Suspense fallback={<div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="animate-pulse text-sm" style={{ color: 'var(--text-3)' }}>Loading…</div></div>}>
+      <Suspense fallback={<div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="text-sm" role="status" style={{ color: 'var(--text-3)' }}>Loading…</div></div>}>
       <Routes>
         <Route path="/login" element={<GatedRoute route="/login" gate={gateFor("/login")}>{<Login />}</GatedRoute>} />
         <Route path="*" element={<GatedRoute route="*" gate={gateFor("*")}>{<Navigate to="/login" replace />}</GatedRoute>} />
@@ -217,7 +216,7 @@ export function AppRoutes() {
 
   if (!isAdmin && !bizProfile) {
     return (
-      <Suspense fallback={<div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="animate-pulse text-sm" style={{ color: 'var(--text-3)' }}>Loading…</div></div>}>
+      <Suspense fallback={<div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="text-sm" role="status" style={{ color: 'var(--text-3)' }}>Loading…</div></div>}>
       <Routes>
         <Route path="/onboarding" element={<GatedRoute route="/onboarding" gate={gateFor("/onboarding")}>{<Onboarding />}</GatedRoute>} />
         <Route path="*" element={<GatedRoute route="*" gate={gateFor("*")}>{<Navigate to="/onboarding" replace />}</GatedRoute>} />
@@ -266,7 +265,6 @@ export function AppRoutes() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppBackground />
       <AuthProvider>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>

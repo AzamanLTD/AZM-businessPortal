@@ -56,8 +56,10 @@ const PAY_PREFERENCES = { AZAMAN_BALANCE: 'Azaman balance', MOMO: 'Mobile money'
 const LEGACY = LEGACY_RIGHTS;
 const expand = expandRights;
 
-const muted = { font: '400 12.5px/1.45 var(--font)', color: 'var(--text-3)' };
-const label = { font: '600 11px/1.2 var(--font)', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)' };
+// One line that stops at the cell's edge.
+const clip = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const actions = { display: 'flex', justifyContent: 'flex-end', gap: 8 };
+const pair = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 12 };
 
 /**
  * Whether this row carries pay. The server sends pay (type, amounts, where it
@@ -244,16 +246,16 @@ export default function Employees() {
     const manageable = mayManage(person, actor);
     if (!manageable && !own) return [];
     const items = [];
-    if (may.update) items.push(<DropdownMenuItem key="edit" onClick={() => openEdit(person)}><Edit2 size={14} /> Edit</DropdownMenuItem>);
-    if (manageable && may.rights && templates.data) items.push(<DropdownMenuItem key="rights" onClick={() => openRights(person)}><KeyRound size={14} /> Rights</DropdownMenuItem>);
+    if (may.update) items.push(<DropdownMenuItem key="edit" onClick={() => openEdit(person)}><Edit2 size={16} strokeWidth={1.75} /> Edit</DropdownMenuItem>);
+    if (manageable && may.rights && templates.data) items.push(<DropdownMenuItem key="rights" onClick={() => openRights(person)}><KeyRound size={16} strokeWidth={1.75} /> Rights</DropdownMenuItem>);
     if (manageable && may.terminate && (person.status === 'ACTIVE' || person.status === 'ON_LEAVE')) {
-      items.push(<DropdownMenuItem key="suspend" onClick={() => setStatus.mutate({ person, to: 'SUSPENDED' })}><Ban size={14} /> Suspend</DropdownMenuItem>);
+      items.push(<DropdownMenuItem key="suspend" onClick={() => setStatus.mutate({ person, to: 'SUSPENDED' })}><Ban size={16} strokeWidth={1.75} /> Suspend</DropdownMenuItem>);
     }
     if (manageable && may.terminate && person.status === 'SUSPENDED') {
-      items.push(<DropdownMenuItem key="reactivate" onClick={() => setStatus.mutate({ person, to: 'ACTIVE' })}><CheckCircle2 size={14} /> Reactivate</DropdownMenuItem>);
+      items.push(<DropdownMenuItem key="reactivate" onClick={() => setStatus.mutate({ person, to: 'ACTIVE' })}><CheckCircle2 size={16} strokeWidth={1.75} /> Reactivate</DropdownMenuItem>);
     }
     if (manageable && may.terminate && person.status !== 'TERMINATED') {
-      items.push(<DropdownMenuItem key="end" danger onClick={() => setEnding(person)}><Trash2 size={14} /> End employment</DropdownMenuItem>);
+      items.push(<DropdownMenuItem key="end" danger onClick={() => setEnding(person)}><Trash2 size={16} strokeWidth={1.75} /> End employment</DropdownMenuItem>);
     }
     return items;
   };
@@ -277,112 +279,123 @@ export default function Employees() {
   }
 
   return (
-    <div data-testid="employees" style={{ display: 'grid', gap: 22 }}>
+    <div data-testid="employees">
       {head}
 
-      <div className="i-stat-row">
-        <StatCard label="People" icon={Users} loading={list.isLoading} failed={list.isError} value={employees.length} hint="Everyone on the list, past and present" />
-        <StatCard label="Active" icon={CheckCircle2} loading={list.isLoading} failed={list.isError} value={employees.filter((e) => e.status === 'ACTIVE').length} tone="go" />
-        <StatCard label="On leave or suspended" icon={Ban} loading={list.isLoading} failed={list.isError}
-          value={employees.filter((e) => e.status === 'ON_LEAVE' || e.status === 'SUSPENDED').length} />
-        <StatCard label="Average rating" icon={Star} loading={list.isLoading} failed={list.isError}
-          value={avgRating == null ? 'No reviews yet' : `${avgRating.toFixed(1)} / 5`} hint={rated.length ? `From ${rated.length} reviewed ${rated.length === 1 ? 'person' : 'people'}` : null} />
-      </div>
-
-      <section className="i-section">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
-          <div style={{ flex: '1 1 240px' }}><Input icon={Search} placeholder="Search by username, email or title" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search employees" /></div>
-          <div style={{ width: 180 }}><Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every role' }, ...ROLES]} aria-label="Role" /></div>
-          <div style={{ width: 180 }}><Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every status' }, ...STATUSES]} aria-label="Status" /></div>
+      <div className="i-stack i-stack--lg">
+        <div className="i-stat-row">
+          <StatCard label="People" icon={Users} loading={list.isLoading} failed={list.isError} value={employees.length} hint="Everyone on the list, past and present" />
+          <StatCard label="Active" icon={CheckCircle2} loading={list.isLoading} failed={list.isError} value={employees.filter((e) => e.status === 'ACTIVE').length} tone="go" />
+          <StatCard label="On leave or suspended" icon={Ban} loading={list.isLoading} failed={list.isError}
+            value={employees.filter((e) => e.status === 'ON_LEAVE' || e.status === 'SUSPENDED').length} />
+          <StatCard label="Average rating" icon={Star} loading={list.isLoading} failed={list.isError}
+            value={avgRating == null ? 'No reviews yet' : `${avgRating.toFixed(1)} / 5`} hint={rated.length ? `From ${rated.length} reviewed ${rated.length === 1 ? 'person' : 'people'}` : null} />
         </div>
 
-        {list.isLoading ? <Skel style={{ height: 260 }} />
-          : list.isError ? <Card><Failed {...failure(list.error, { what: 'the employee list', right: 'employees.view' })} onRetry={() => list.refetch()} /></Card>
-            : employees.length === 0 ? (
-              <Card><Empty icon={Users} title="No one works here yet" body="Add the people who work with you by their Azaman username or email."
-                action={may.create ? <Button size="sm" icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null} /></Card>
-            ) : shown.length === 0 ? (
-              <Card><Empty icon={Search} title="No one matches" body="Try another search, role or status." /></Card>
-            ) : (
-              <Card flush>
-                <table className="i-table" data-testid="employees-table">
-                  <thead>
-                    <tr><th>Person</th><th>Role</th><th>Status</th><th data-numeric>Pay (USDC)</th><th data-numeric>Rating</th><th data-numeric>Worked</th><th /></tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((e) => {
-                      const st = statusOf(e.status);
-                      const items = menuFor(e);
-                      return (
-                        <tr key={e.id} data-testid="employee-row" onClick={() => setViewing(e)} style={{ cursor: 'pointer' }}>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                              <Avatar name={personName(e.user)} size={30} />
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ color: 'var(--text)', fontWeight: 600, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{personName(e.user)}</div>
-                                <div style={{ ...muted, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.user?.email || ''}</div>
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <div style={{ color: 'var(--text)' }}>{roleLabel(e.role)}</div>
-                            <div style={{ ...muted, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[e.title, e.department].filter(Boolean).join(' · ') || 'No title'}</div>
-                          </td>
-                          <td><Tag tone={st.tone}>{st.label}</Tag></td>
-                          <td data-numeric>{payOf(e)}</td>
-                          <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
-                          <td data-numeric>{`${num(e.totalShifts) ?? 0} shifts · ${num(e.totalHours) ?? 0} h`}</td>
-                          <td style={{ textAlign: 'right' }} onClick={(ev) => ev.stopPropagation()}>
-                            {items.length > 0 && (
-                              <DropdownMenu trigger={<Button size="xs" variant="ghost" iconOnly icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
-                                {items}
-                              </DropdownMenu>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </Card>
-            )}
-        {templates.isError && may.rights && (
-          <Failed inline title="The list of rights could not be loaded just now, so rights cannot be changed here." onRetry={() => templates.refetch()} />
-        )}
-      </section>
+        {/* One column no wider than the page: a wide table scrolls inside its card. */}
+        <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
+          <div className="i-toolbar">
+            <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+              <Input label="Search" icon={Search} placeholder="Search by username, email or title" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search employees" />
+            </div>
+            <div style={{ flex: '0 1 200px', minWidth: 150 }}>
+              <Select label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every role' }, ...ROLES]} aria-label="Role" />
+            </div>
+            <div style={{ flex: '0 1 200px', minWidth: 150 }}>
+              <Select label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every status' }, ...STATUSES]} aria-label="Status" />
+            </div>
+          </div>
+
+          {list.isLoading ? <Skel style={{ height: 260 }} />
+            : list.isError ? <Card><Failed {...failure(list.error, { what: 'the employee list', right: 'employees.view' })} onRetry={() => list.refetch()} /></Card>
+              : employees.length === 0 ? (
+                <Card><Empty icon={Users} title="No one works here yet" body="Add the people who work with you by their Azaman username or email."
+                  action={may.create ? <Button icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null} /></Card>
+              ) : shown.length === 0 ? (
+                <Card><Empty icon={Search} title="No one matches" body="Try another search, role or status." /></Card>
+              ) : (
+                <Card>
+                  <div className="i-table-wrap">
+                    <table className="i-table" data-testid="employees-table">
+                      <thead>
+                        <tr><th>Person</th><th>Role</th><th>Status</th><th data-numeric>Pay (USDC)</th><th data-numeric>Rating</th><th data-numeric>Worked</th><th /></tr>
+                      </thead>
+                      <tbody>
+                        {shown.map((e) => {
+                          const st = statusOf(e.status);
+                          const items = menuFor(e);
+                          return (
+                            <tr key={e.id} data-testid="employee-row" onClick={() => setViewing(e)} style={{ cursor: 'pointer' }}>
+                              <td style={{ paddingBlock: 10 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                                  <Avatar name={personName(e.user)} size={32} />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ color: 'var(--text)', fontWeight: 500, maxWidth: 240, ...clip }}>{personName(e.user)}</div>
+                                    <div className="i-small" style={{ maxWidth: 240, ...clip }}>{e.user?.email || ''}</div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td style={{ paddingBlock: 10 }}>
+                                <div style={{ color: 'var(--text)' }}>{roleLabel(e.role)}</div>
+                                <div className="i-small" style={{ maxWidth: 220, ...clip }}>{[e.title, e.department].filter(Boolean).join(' · ') || 'No title'}</div>
+                              </td>
+                              <td><Tag tone={st.tone}>{st.label}</Tag></td>
+                              <td data-numeric>{payOf(e)}</td>
+                              <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{`${num(e.totalShifts) ?? 0} shifts · ${num(e.totalHours) ?? 0} h`}</td>
+                              <td style={{ textAlign: 'right', width: 1 }} onClick={(ev) => ev.stopPropagation()}>
+                                {items.length > 0 && (
+                                  <DropdownMenu trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
+                                    {items}
+                                  </DropdownMenu>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              )}
+          {templates.isError && may.rights && (
+            <Failed inline title="The list of rights could not be loaded just now, so rights cannot be changed here." onRetry={() => templates.refetch()} />
+          )}
+        </section>
+      </div>
 
       {/* ── One person ── */}
       <Dialog open={Boolean(viewing)} onClose={() => setViewing(null)} title={viewing ? personName(viewing.user) : ''} width={560}>
         {viewing && (
-          <div style={{ display: 'grid', gap: 16 }} data-testid="employee-details">
+          <div className="i-stack" style={{ gap: 20 }} data-testid="employee-details">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Tag tone={statusOf(viewing.status).tone}>{statusOf(viewing.status).label}</Tag>
               <Tag>{roleLabel(viewing.role)}</Tag>
               {viewing.department && <Tag>{viewing.department}</Tag>}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14 }}>
-              <div><div style={label}>Title</div><div style={{ color: 'var(--text)' }}>{viewing.title || '—'}</div></div>
-              <div><div style={label}>Email</div><div style={{ color: 'var(--text)', overflowWrap: 'anywhere' }}>{viewing.user?.email || '—'}</div></div>
-              <div><div style={label}>Pay</div><div style={{ color: 'var(--text)' }}>{payOf(viewing)}</div></div>
-              <div>
-                <div style={label}>Paid into</div>
-                <div style={{ color: 'var(--text)' }}>{PAY_PREFERENCES[viewing.paymentPreference] || viewing.paymentPreference}</div>
-                {viewing.paymentPreference && viewing.paymentPreference !== 'AZAMAN_BALANCE' && <div style={muted}>Payroll can only pay into an Azaman balance today.</div>}
-              </div>
-              <div><div style={label}>Joined</div><div style={{ color: 'var(--text)' }}>{dateOnly(viewing.hireDate)}</div></div>
-              <div><div style={label}>Rating</div><div style={{ color: 'var(--text)' }}>{num(viewing.ratingCount) > 0 ? `${num(viewing.rating).toFixed(1)} from ${viewing.ratingCount} review${viewing.ratingCount === 1 ? '' : 's'}` : 'No reviews yet'}</div></div>
-              <div><div style={label}>Worked</div><div style={{ color: 'var(--text)' }}>{num(viewing.totalShifts) ?? 0} shifts, {num(viewing.totalHours) ?? 0} hours</div></div>
-              <div><div style={label}>Late / no-show</div><div style={{ color: 'var(--text)' }}>{num(viewing.lateCount) ?? 0} late · {num(viewing.noShowCount) ?? 0} missed</div></div>
-              {viewing.terminationDate && <div><div style={label}>Left on</div><div style={{ color: 'var(--text)' }}>{dateOnly(viewing.terminationDate)}</div></div>}
-            </div>
-            {viewing.notes && <p style={muted}>{viewing.notes}</p>}
-            <div>
-              <div style={{ ...label, marginBottom: 6 }}>Rights</div>
+            <dl className="i-kv">
+              <dt>Title</dt><dd>{viewing.title || '—'}</dd>
+              <dt>Email</dt><dd>{viewing.user?.email || '—'}</dd>
+              <dt>Pay</dt><dd className="i-num">{payOf(viewing)}</dd>
+              <dt>Paid into</dt>
+              <dd>
+                {PAY_PREFERENCES[viewing.paymentPreference] || viewing.paymentPreference}
+                {viewing.paymentPreference && viewing.paymentPreference !== 'AZAMAN_BALANCE' && <div className="i-small">Payroll can only pay into an Azaman balance today.</div>}
+              </dd>
+              <dt>Joined</dt><dd>{dateOnly(viewing.hireDate)}</dd>
+              <dt>Rating</dt><dd className="i-num">{num(viewing.ratingCount) > 0 ? `${num(viewing.rating).toFixed(1)} from ${viewing.ratingCount} review${viewing.ratingCount === 1 ? '' : 's'}` : 'No reviews yet'}</dd>
+              <dt>Worked</dt><dd className="i-num">{num(viewing.totalShifts) ?? 0} shifts, {num(viewing.totalHours) ?? 0} hours</dd>
+              <dt>Late / no-show</dt><dd className="i-num">{num(viewing.lateCount) ?? 0} late · {num(viewing.noShowCount) ?? 0} missed</dd>
+              {viewing.terminationDate && <><dt>Left on</dt><dd>{dateOnly(viewing.terminationDate)}</dd></>}
+            </dl>
+            {viewing.notes && <p className="i-text">{viewing.notes}</p>}
+            <div style={{ display: 'grid', gap: 8 }}>
+              <p className="i-caption">Rights</p>
               {(viewing.permissions || []).length === 0
-                ? <p style={muted}>None. They can use their own worker screens only.</p>
+                ? <p className="i-muted">None. They can use their own worker screens only.</p>
                 : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{viewing.permissions.map((p) => <Tag key={p}>{catalog.find((k) => k.key === p)?.label || p}</Tag>)}</div>}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={actions}>
               <Button variant="ghost" onClick={() => setViewing(null)}>Close</Button>
               {may.update && <Button variant="primary" icon={Edit2} onClick={() => { const p = viewing; setViewing(null); openEdit(p); }}>Edit</Button>}
             </div>
@@ -392,20 +405,20 @@ export default function Employees() {
 
       {/* ── Add ── */}
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add an employee" width={520}>
-        <form onSubmit={submitAdd} style={{ display: 'grid', gap: 12 }}>
+        <form onSubmit={submitAdd} className="i-stack" style={{ gap: 14 }}>
           <Input label="Azaman username or email" placeholder="e.g. ama.owusu" value={addForm.azmId} onChange={(e) => setAddForm({ ...addForm, azmId: e.target.value })} />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div style={pair}>
             <Select label="Role" value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} options={assignableRoles} hint="Sets their starting rights" />
             <Input label="Job title" placeholder="e.g. Head chef" value={addForm.title} onChange={(e) => setAddForm({ ...addForm, title: e.target.value })} />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div style={pair}>
             <Input label="Department" placeholder="e.g. Kitchen" value={addForm.department} onChange={(e) => setAddForm({ ...addForm, department: e.target.value })} />
             {may.pay && <Select label="Pay" value={addForm.payrollType} onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })} options={PAY_TYPES} />}
           </div>
           {may.pay
             ? <Input label={addForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" placeholder="0.00" value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
-            : <p style={muted} data-testid="add-pay-no-right">Pay is set by someone with the payroll right (“payroll.process”).</p>}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            : <p className="i-small" data-testid="add-pay-no-right">Pay is set by someone with the payroll right (“payroll.process”).</p>}
+          <div style={actions}>
             <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
             <Button type="submit" variant="primary" busy={add.isPending}>Add employee</Button>
           </div>
@@ -415,8 +428,8 @@ export default function Employees() {
       {/* ── Edit ── */}
       <Dialog open={Boolean(editing)} onClose={() => setEditing(null)} title={editing ? `Edit ${personName(editing.user)}` : ''} width={520}>
         {editing && editForm && (
-          <form onSubmit={submitEdit} style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <form onSubmit={submitEdit} className="i-stack" style={{ gap: 14 }}>
+            <div style={pair}>
               {may.rights
                 ? <Select label="Role" value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
                     options={assignableRoles.some((r) => r.value === editing.role) ? assignableRoles : [{ value: editing.role, label: roleLabel(editing.role) }, ...assignableRoles]}
@@ -424,7 +437,7 @@ export default function Employees() {
                 : <Input label="Role" value={roleLabel(editing.role)} readOnly hint="Changing a role needs “employees.permissions”" />}
               <Input label="Job title" value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div style={pair}>
               <Input label="Department" value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} />
               {payKnown(editing) && (
                 <Select label="Paid into" value={editForm.paymentPreference} onChange={(e) => setEditForm({ ...editForm, paymentPreference: e.target.value })}
@@ -433,16 +446,16 @@ export default function Employees() {
               )}
             </div>
             {!payKnown(editing) ? (
-              <p style={muted}>Pay is shown to payroll staff only.</p>
+              <p className="i-small">Pay is shown to payroll staff only.</p>
             ) : may.pay && editing.userId !== user?.id ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={pair}>
                 <Select label="Pay" value={editForm.payrollType} onChange={(e) => setEditForm({ ...editForm, payrollType: e.target.value, pay: '' })} options={PAY_TYPES} />
                 <Input label={editForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
               </div>
             ) : (
-              <p style={muted}>Pay: {payOf(editing)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>
+              <p className="i-small">Pay: {payOf(editing)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>
             )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={actions}>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
               <Button type="submit" variant="primary" busy={save.isPending}>Save</Button>
             </div>
@@ -453,38 +466,45 @@ export default function Employees() {
       {/* ── Rights ── */}
       <Dialog open={Boolean(granting)} onClose={() => setGranting(null)} title={granting ? `Rights for ${personName(granting.user)}` : ''} width={620}>
         {granting && (
-          <div style={{ display: 'grid', gap: 14 }}>
-            {!unlimited && <p style={muted}>You can only give rights you hold yourself.</p>}
-            <div style={{ display: 'grid', gap: 14, maxHeight: '52vh', overflowY: 'auto', paddingRight: 4 }}>
+          <div className="i-stack">
+            {!unlimited && <p className="i-muted">You can only give rights you hold yourself.</p>}
+            <div style={{ display: 'grid', gap: 12, maxHeight: '52vh', overflowY: 'auto', paddingRight: 4 }}>
               {Object.entries(templates.data?.keys || {}).map(([group, keys]) => {
                 const mine = keys.filter((k) => delegable.has(k.key));
                 if (mine.length === 0) return null;
                 return (
                   <Card key={group}>
-                    <CardHead><div style={label}>{keys[0]?.module || group}</div></CardHead>
-                    <CardBody style={{ display: 'grid', gap: 8 }}>
-                      {mine.map((k) => (
-                        <label key={k.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
-                          <span><span style={{ color: 'var(--text)', font: '560 13px/1.3 var(--font)' }}>{k.label}</span> <span style={{ ...muted, fontFamily: 'var(--mono)' }}>{k.key}</span></span>
-                          <Switch checked={grantForm.includes(k.key)} onChange={(on) => setGrantForm((f) => (on ? [...new Set([...f, k.key])] : f.filter((x) => x !== k.key)))} />
-                        </label>
-                      ))}
+                    <CardHead>{keys[0]?.module || group}</CardHead>
+                    <CardBody style={{ paddingBlock: 8 }}>
+                      <div className="i-rows">
+                        {mine.map((k) => (
+                          <label key={k.key} className="i-row" style={{ cursor: 'pointer', minHeight: 52, paddingBlock: 10 }}>
+                            <span className="i-row__main">
+                              <span className="i-row__title">{k.label}</span>
+                              <span className="i-code" style={{ color: 'var(--text-2)' }}>{k.key}</span>
+                            </span>
+                            <span className="i-row__end">
+                              <Switch checked={grantForm.includes(k.key)} onChange={(on) => setGrantForm((f) => (on ? [...new Set([...f, k.key])] : f.filter((x) => x !== k.key)))} />
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                     </CardBody>
                   </Card>
                 );
               })}
             </div>
             {rightsState.locked.length > 0 && (
-              <div>
-                <div style={{ ...label, marginBottom: 6 }}>Given by the owner, beyond your own rights</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{rightsState.locked.map((p) => <Tag key={p}>{p}</Tag>)}</div>
-                <p style={{ ...muted, marginTop: 6 }}>They stay as they are when you save.</p>
+              <div style={{ display: 'grid', gap: 8 }}>
+                <p className="i-caption">Given by the owner, beyond your own rights</p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{rightsState.locked.map((p) => <Tag key={p}><span className="i-code">{p}</span></Tag>)}</div>
+                <p className="i-small">They stay as they are when you save.</p>
               </div>
             )}
             {rightsState.dropped.length > 0 && (
-              <p style={muted}>Old names that grant nothing ({rightsState.dropped.join(', ')}) are cleared when you save.</p>
+              <p className="i-small">Old names that grant nothing ({rightsState.dropped.join(', ')}) are cleared when you save.</p>
             )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={actions}>
               <Button variant="ghost" onClick={() => setGranting(null)}>Cancel</Button>
               <Button variant="primary" busy={grant.isPending} onClick={() => grant.mutate({ person: granting, keys: [...new Set([...grantForm, ...rightsState.locked])] })}>Save rights</Button>
             </div>
@@ -495,9 +515,9 @@ export default function Employees() {
       {/* ── End employment ── */}
       <Dialog open={Boolean(ending)} onClose={() => setEnding(null)} title="End this employment?">
         {ending && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            <p style={muted}>{personName(ending.user)} will be marked as having left and lose every right in the portal. Their record, shifts and pay history stay.</p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div className="i-stack">
+            <p className="i-text">{personName(ending.user)} will be marked as having left and lose every right in the portal. Their record, shifts and pay history stay.</p>
+            <div style={actions}>
               <Button variant="ghost" onClick={() => setEnding(null)}>Keep them</Button>
               <Button variant="danger" busy={terminate.isPending} onClick={() => terminate.mutate(ending)}>End employment</Button>
             </div>

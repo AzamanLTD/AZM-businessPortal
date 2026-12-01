@@ -17,7 +17,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CornerUpLeft, Edit3, SearchX, Truck } from 'lucide-react';
+import { ChevronLeft, CornerUpLeft, Edit3, SearchX, Truck } from 'lucide-react';
 
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
@@ -36,20 +36,20 @@ import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 
 const NOTES_PLACEHOLDER = 'Enter courier, tracking link, dispatch timestamps, etc.';
-const small = { font: '400 var(--t-xs)/1.45 var(--font)', color: 'var(--text-3)' };
-const body = { margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' };
 const when = (at) => (at ? `${formatDateTime(at)} (${relativeTime(at)})` : null);
 const yesNo = (v) => (v === true ? 'Yes' : v === false ? 'Not yet' : '—');
+// Codes and ids: the monospace face, in the second ink.
+const CODE = { color: 'var(--text-2)' };
 
 /** A list of facts: what it is, and what the server says. */
 function Facts({ rows }) {
   const shown = rows.filter(Boolean);
   return (
-    <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '8px 16px' }}>
+    <dl className="i-kv">
       {shown.map(([term, value]) => (
         <div key={term} style={{ display: 'contents' }}>
-          <dt style={{ ...small, paddingTop: 1 }}>{term}</dt>
-          <dd style={{ margin: 0, font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{value}</dd>
+          <dt>{term}</dt>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>
@@ -62,21 +62,21 @@ function Timeline({ order }) {
   return (
     <ol style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="order-timeline">
       {steps.map((s, i) => (
-        <li key={s.key} style={{ position: 'relative', display: 'grid', gridTemplateColumns: '18px 1fr', gap: 10, paddingBottom: i < steps.length - 1 ? 16 : 0 }}>
+        <li key={s.key} style={{ position: 'relative', display: 'grid', gridTemplateColumns: '16px 1fr', gap: 12, paddingBottom: i < steps.length - 1 ? 18 : 0 }}>
           {i < steps.length - 1 && (
-            <span aria-hidden style={{ position: 'absolute', left: 5, top: 16, bottom: 0, width: 2, borderRadius: 1, background: steps[i + 1].reached ? 'var(--accent-edge)' : 'var(--line)' }} />
+            <span aria-hidden style={{ position: 'absolute', left: 7, top: 18, bottom: 0, width: 2, borderRadius: 1, background: steps[i + 1].reached ? 'var(--accent)' : 'var(--line)' }} />
           )}
           <span
             aria-hidden
             style={{
-              width: 12, height: 12, marginTop: 3, borderRadius: '50%', boxSizing: 'border-box',
-              border: `2px solid ${s.reached ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
-              background: s.current ? 'var(--accent)' : s.reached ? 'var(--accent-soft)' : 'var(--surface)',
+              width: 16, height: 16, marginTop: 2, borderRadius: '50%', boxSizing: 'border-box',
+              border: `2px solid ${s.reached ? 'var(--accent)' : 'var(--line-firm)'}`,
+              background: s.current ? 'var(--accent)' : 'var(--surface)',
             }}
           />
           <div style={{ minWidth: 0 }}>
-            <div style={{ font: '600 var(--t-sm)/1.35 var(--font)', color: s.reached ? 'var(--text)' : 'var(--text-3)' }}>{s.label}</div>
-            <div style={small}>{s.reached ? (when(s.at) || 'Time not recorded') : 'Not yet'}</div>
+            <div style={{ font: '500 14px/1.4 var(--font)', color: s.reached ? 'var(--text)' : 'var(--text-3)' }}>{s.label}</div>
+            <div className="i-small">{s.reached ? (when(s.at) || 'Time not recorded') : 'Not yet'}</div>
           </div>
         </li>
       ))}
@@ -85,8 +85,9 @@ function Timeline({ order }) {
 }
 
 const backToOrders = (
-  <Link to="/orders" style={{ textDecoration: 'none' }}>
-    <Button variant="ghost" size="sm" icon={ArrowLeft}>All orders</Button>
+  <Link to="/orders" className="i-btn i-btn--ghost i-btn--sm" style={{ textDecoration: 'none' }}>
+    <ChevronLeft size={16} strokeWidth={1.75} />
+    All orders
   </Link>
 );
 
@@ -154,36 +155,41 @@ export default function OrderDetail() {
       {content}
     </div>
   );
+  const waiting = <Skel h={320} style={{ borderRadius: 'var(--r5)' }} />;
 
   // Admin view: the order route finds the business from the person asking, and refuses an admin.
   if (isAdminView) return shell(<OwnerOnlyRefusal label="This order record" testId="order-detail-owner-only" />);
-  if (!ready) return shell(<Skel h={320} />);
-  if (!mayRead) return shell(<QueryFailed error={{ statusCode: 403 }} what="this order" right={ORDER_READ} testId="order-no-right" />);
-  if (orderQ.isLoading) return shell(<Skel h={320} />);
+  if (!ready) return shell(waiting);
+  if (!mayRead) return shell(<Card><QueryFailed error={{ statusCode: 403 }} what="this order" right={ORDER_READ} testId="order-no-right" /></Card>);
+  if (orderQ.isLoading) return shell(waiting);
   if (orderQ.isError) {
     const code = orderQ.error?.statusCode;
     if (code === 404) {
       return shell(
-        <Empty
-          icon={SearchX}
-          title="Order not found"
-          body="There is no order at this address. It may have been typed wrongly."
-          action={backToOrders}
-        />,
+        <Card>
+          <Empty
+            icon={SearchX}
+            title="Order not found"
+            body="There is no order at this address. It may have been typed wrongly."
+            action={backToOrders}
+          />
+        </Card>,
       );
     }
     if (code === 403) {
       return shell(
-        <Failed
-          testId="order-refused"
-          title="You are not allowed to see this order."
-          body={`The server said: "${orderQ.error.message}" It belongs to another business, or your account no longer holds orders.view or orders.manage.`}
-        />,
+        <Card>
+          <Failed
+            testId="order-refused"
+            title="You are not allowed to see this order."
+            body={`The server said: "${orderQ.error.message}" It belongs to another business, or your account no longer holds orders.view or orders.manage.`}
+          />
+        </Card>,
       );
     }
-    return shell(<QueryFailed query={orderQ} what="this order" right={ORDER_READ} testId="order-failed" />);
+    return shell(<Card><QueryFailed query={orderQ} what="this order" right={ORDER_READ} testId="order-failed" /></Card>);
   }
-  if (!order) return shell(<Skel h={320} />);
+  if (!order) return shell(waiting);
 
   // ── The order ─────────────────────────────────────────────────────────────
   const status = statusOf(order.status);
@@ -228,27 +234,27 @@ export default function OrderDetail() {
               <span>The order</span>
               <Tag tone={status.tone}>{status.label}</Tag>
             </CardHead>
-            <CardBody style={{ display: 'grid', gap: 16 }}>
-              <div>
-                <div className="i-eyebrow">Total</div>
-                <div className="i-num" data-testid="order-total" style={{ font: '640 26px/1.15 var(--mono)', color: 'var(--text)', letterSpacing: '-0.03em' }}>
+            <CardBody style={{ display: 'grid', gap: 20 }}>
+              <div style={{ display: 'grid', gap: 4 }}>
+                <div className="i-caption">Total</div>
+                <div className="i-num" data-testid="order-total" style={{ font: '600 30px/1.15 var(--font)', color: 'var(--text)', letterSpacing: '-0.02em' }}>
                   {showMoney(money)}
                 </div>
-                <div style={small}>{money ? (money.currency === 'GHS' ? 'Charged in cedis' : 'Charged in USDC') : 'The order carries no amount'}</div>
+                <div className="i-small">{money ? (money.currency === 'GHS' ? 'Charged in cedis' : 'Charged in USDC') : 'The order carries no amount'}</div>
               </div>
               <Facts rows={[
                 ['Customer', (
                   <span>
                     {buyerOf(order) || '—'}
-                    {order.customer?.azamanId && <span style={{ ...small, marginLeft: 8 }} className="i-num">{order.customer.azamanId}</span>}
+                    {order.customer?.azamanId && <span className="i-code" style={{ ...CODE, marginLeft: 8, fontWeight: 400 }}>{order.customer.azamanId}</span>}
                   </span>
                 )],
                 ['Product', product || 'No product linked'],
                 order.title && order.title !== product && ['Ordered as', order.title],
                 order.description && ['Description', order.description],
                 ['Paid with', method || 'Not recorded'],
-                cash('cashReceived') && ['Cash received', cash('cashReceived')],
-                cash('cashChange') && ['Change given', cash('cashChange')],
+                cash('cashReceived') && ['Cash received', <span className="i-num">{cash('cashReceived')}</span>],
+                cash('cashChange') && ['Change given', <span className="i-num">{cash('cashChange')}</span>],
                 order.ticket && ['Ticket', order.ticket.name || order.ticket.id],
                 order.customerNotes && ['Customer\'s note', order.customerNotes],
               ]} />
@@ -256,25 +262,29 @@ export default function OrderDetail() {
           </Card>
 
           {lines.length > 0 && (
-            <Card data-testid="order-lines" flush>
-              <CardHead><span>What was ordered</span><span style={small}>{lines.length} line{lines.length === 1 ? '' : 's'}</span></CardHead>
-              <table className="i-table" aria-label="The order's lines">
-                <thead>
-                  <tr><th>Item</th><th data-numeric>Each</th><th data-numeric>Line</th></tr>
-                </thead>
-                <tbody>
-                  {lines.map((line) => (
-                    <tr key={line.id || `${line.productId}-${line.name}`} data-testid="order-line">
-                      <td>
-                        <div>{toNumber(line.quantity) ?? '—'}× {line.name || 'An item'}</div>
-                        {line.notes && <div style={small}>{line.notes}</div>}
-                      </td>
-                      <td data-numeric className="i-num">{lineMoney(line.unitPrice)}</td>
-                      <td data-numeric className="i-num">{lineMoney(line.lineTotal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <Card data-testid="order-lines">
+              <CardHead>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>What was ordered <span className="i-count">{lines.length}</span></span>
+              </CardHead>
+              <div className="i-table-wrap">
+                <table className="i-table" aria-label="The order's lines">
+                  <thead>
+                    <tr><th>Item</th><th data-numeric>Each</th><th data-numeric>Line</th></tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((line) => (
+                      <tr key={line.id || `${line.productId}-${line.name}`} data-testid="order-line">
+                        <td style={{ paddingTop: 10, paddingBottom: 10 }}>
+                          <div style={{ color: 'var(--text)' }}>{toNumber(line.quantity) ?? '—'}× {line.name || 'An item'}</div>
+                          {line.notes && <div className="i-small">{line.notes}</div>}
+                        </td>
+                        <td data-numeric className="i-num" style={{ whiteSpace: 'nowrap' }}>{lineMoney(line.unitPrice)}</td>
+                        <td data-numeric className="i-num" style={{ whiteSpace: 'nowrap' }}>{lineMoney(line.lineTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </Card>
           )}
 
@@ -288,19 +298,19 @@ export default function OrderDetail() {
               <span>Hand-over notes</span>
               {!notesEditable ? (
                 // Notes are written only by the PAID -> DELIVERED step; after it they are a record.
-                <span style={small}>
+                <span className="i-small" style={{ fontWeight: 400, textAlign: 'right' }}>
                   {order.status === 'PAID' ? 'Marking it delivered needs orders.manage.' : 'Notes are recorded when the order is marked delivered'}
                 </span>
               ) : !editing ? (
-                <Button variant="ghost" size="xs" icon={Edit3} onClick={() => setEditing(true)}>Edit</Button>
+                <Button variant="ghost" size="sm" icon={Edit3} onClick={() => setEditing(true)}>Edit</Button>
               ) : (
                 <span style={{ display: 'inline-flex', gap: 6 }}>
-                  <Button variant="ghost" size="xs" onClick={() => { setEditing(false); setNotes(order.deliveryNotes || ''); }}>Cancel</Button>
-                  <Button variant="primary" size="xs" disabled={pending} onClick={() => markDelivered.mutate(notes)}>Save & Mark Delivered</Button>
+                  <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setNotes(order.deliveryNotes || ''); }}>Cancel</Button>
+                  <Button size="sm" disabled={pending} onClick={() => markDelivered.mutate(notes)}>Save and mark delivered</Button>
                 </span>
               )}
             </CardHead>
-            <CardBody style={{ display: 'grid', gap: 10 }}>
+            <CardBody style={{ display: 'grid', gap: 12 }}>
               <Textarea
                 aria-label="Hand-over notes"
                 value={notes}
@@ -310,10 +320,10 @@ export default function OrderDetail() {
                 maxLength={500}
               />
               {notesEditable && (
-                <p style={small}>Notes cannot be saved on their own: saving them marks the order delivered and tells the customer.</p>
+                <p className="i-small" style={{ margin: 0 }}>Notes cannot be saved on their own: saving them marks the order delivered and tells the customer.</p>
               )}
               {releaseAt && (
-                <p style={body} data-testid="order-release">
+                <p className="i-text" style={{ margin: 0 }} data-testid="order-release">
                   Waiting for the customer to confirm. Unless they confirm or report a problem first, the payment is released to the store on {formatDateTime(releaseAt)}.
                 </p>
               )}
@@ -322,16 +332,16 @@ export default function OrderDetail() {
         </div>
 
         {/* The payment, and the record */}
-        <div style={{ flex: '1 1 280px', minWidth: 0, display: 'grid', gap: 16 }}>
+        <div style={{ flex: '1 1 300px', minWidth: 0, display: 'grid', gap: 16 }}>
           <Card data-testid="order-payment">
             <CardHead>
               <span>Payment</span>
               {held && <Tag tone={held.tone}>{held.label}</Tag>}
             </CardHead>
-            <CardBody style={{ display: 'grid', gap: 12 }}>
+            <CardBody style={{ display: 'grid', gap: 16 }}>
               {escrow ? (
                 <>
-                  <p style={body}>{held.says}</p>
+                  <p className="i-text" style={{ margin: 0 }}>{held.says}</p>
                   <Facts rows={[
                     ['Held in escrow', <span className="i-num">{fmtDollar(escrow.amountUsdc)} USDC</span>],
                     toNumber(escrow.feeUsdc) !== null && ['Azaman fee', <span className="i-num">{fmtDollar(escrow.feeUsdc)}</span>],
@@ -340,10 +350,10 @@ export default function OrderDetail() {
                     ['Store handed over', yesNo(escrow.payeeSatisfied)],
                     ['Customer confirmed', yesNo(escrow.payerSatisfied)],
                   ]} />
-                  {money?.currency === 'GHS' && <p style={small}>The order is priced in cedis; the escrow holds USDC.</p>}
+                  {money?.currency === 'GHS' && <p className="i-small" style={{ margin: 0 }}>The order is priced in cedis; the escrow holds USDC.</p>}
                 </>
               ) : (
-                <p style={body}>
+                <p className="i-text" style={{ margin: 0 }}>
                   {order.status === 'AWAITING_PAYMENT'
                     ? 'Not paid yet. No escrow is attached to this order.'
                     : order.paymentMethod === 'CASH'
@@ -352,7 +362,9 @@ export default function OrderDetail() {
                 </p>
               )}
               {mayRefund && canRefund(order) && (
-                <Button variant="danger" icon={CornerUpLeft} onClick={() => setRefundOpen(true)}>Refund</Button>
+                <div>
+                  <Button variant="danger" icon={CornerUpLeft} onClick={() => setRefundOpen(true)}>Refund</Button>
+                </div>
               )}
             </CardBody>
           </Card>
@@ -361,7 +373,7 @@ export default function OrderDetail() {
             <CardHead><span>Record</span></CardHead>
             <CardBody>
               <Facts rows={[
-                ['Order id', <span className="i-num" style={{ fontSize: 12 }}>{order.id}</span>],
+                ['Order id', <span className="i-code" style={{ ...CODE, fontWeight: 400 }}>{order.id}</span>],
                 ['Placed', formatDateTime(order.createdAt)],
                 ['Last changed', formatDateTime(order.updatedAt)],
               ]} />
@@ -371,8 +383,8 @@ export default function OrderDetail() {
       </div>
 
       <Dialog open={refundOpen} onClose={() => setRefundOpen(false)} title="Refund this order" width={480}>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <p style={body}>
+        <div style={{ display: 'grid', gap: 16 }}>
+          <p className="i-text" style={{ margin: 0 }}>
             A refund starts as a dispute on this order's escrow. The {escrow ? `${fmtDollar(escrow.amountUsdc)} USDC` : 'payment'} stays
             held while Azaman reviews it, and goes back to the customer only if Azaman rules for them.
           </p>
@@ -384,8 +396,8 @@ export default function OrderDetail() {
             hint="It is recorded with the dispute."
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button variant="ghost" size="sm" onClick={() => setRefundOpen(false)}>Keep the order</Button>
-            <Button variant="danger" size="sm" disabled={refund.isPending || !reason.trim()} onClick={() => refund.mutate(reason.trim())}>
+            <Button variant="ghost" onClick={() => setRefundOpen(false)}>Keep the order</Button>
+            <Button variant="danger" disabled={refund.isPending || !reason.trim()} onClick={() => refund.mutate(reason.trim())}>
               {refund.isPending ? 'Raising the dispute…' : 'Raise the dispute'}
             </Button>
           </div>

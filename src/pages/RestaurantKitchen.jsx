@@ -23,9 +23,17 @@ import { kitchenSummary, ticketsFrom } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 
 const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
-const STATUS_TONE = { NEW: 'neutral', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
+const STATUS_TONE = { NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
 const STATUS_WORD = { NEW: 'New', PREPARING: 'Cooking', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancelled' };
-const STATUS_EDGE = { NEW: 'var(--cool)', PREPARING: 'var(--hold)', READY: 'var(--go)', SERVED: 'var(--line-firm)', CANCELLED: 'var(--stop)' };
+/** The server's capitals (GRILL, PEANUT, NO PEPPER) as words; anything with lower case is left as it was written. */
+const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
+/** A station chip: a pill, the chosen one on the business's soft tint. Tall enough for a finger. */
+const chip = (on) => ({
+  display: 'inline-flex', alignItems: 'center', height: 'var(--h-md)', padding: '0 16px', flex: 'none',
+  borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 14px/1 var(--font)',
+  border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line-firm)'}`,
+  background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
+});
 /** What the next step on a ticket (or an item) is called for the person pressing it. */
 const TICKET_STEP = { NEW: 'Start cooking', PREPARING: 'Mark ready', READY: 'Serve' };
 const ITEM_STEP = { NEW: 'Start', PREPARING: 'Ready', READY: 'Served' };
@@ -96,11 +104,11 @@ export function TicketTimer({ ticket, onThreshold }) {
     <span
       className="i-num"
       title={finished ? 'Time from sent to served' : 'Time since it was sent'}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, font: '650 12.5px/1 var(--font-mono, var(--font))', color: colour }}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 15, fontWeight: 600, lineHeight: 1, color: colour }}
     >
-      <Clock size={13} />
+      <Clock size={16} strokeWidth={1.75} />
       {mins}:{String(seconds % 60).padStart(2, '0')}
-      {target != null && !finished && <span style={{ fontWeight: 500, opacity: 0.7 }}>/ {target}m</span>}
+      {target != null && !finished && <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-3)' }}>/ {target}m</span>}
     </span>
   );
 }
@@ -300,22 +308,22 @@ export default function RestaurantKitchen() {
       </div>
 
       {Object.keys(summary.queueCount).length > 0 && !cooking.isError && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 14 }} aria-label="Tickets cooking at each station">
-          <span style={{ font: '600 12px/1 var(--font)', color: 'var(--text-3)', marginRight: 4 }}>At each station</span>
-          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{name}: {count}</Tag>))}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }} aria-label="Tickets cooking at each station">
+          <span className="i-caption" style={{ marginRight: 4 }}>At each station</span>
+          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{asWords(name)}: <span className="i-num">{count}</span></Tag>))}
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 16 }}>
+      <div className="i-toolbar" style={{ alignItems: 'center', marginBottom: 16 }}>
         <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
           <Input icon={Search} placeholder="Ticket, table, server or dish" aria-label="Search tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {stations.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Station">
             {['ALL', ...stations].map((name) => (
-              <Button key={name} size="xs" variant={station === name ? 'primary' : 'default'} aria-pressed={station === name} onClick={() => setStation(name)}>
-                {name === 'ALL' ? 'All stations' : name}
-              </Button>
+              <button key={name} type="button" style={chip(station === name)} aria-pressed={station === name} onClick={() => setStation(name)}>
+                {name === 'ALL' ? 'All stations' : asWords(name)}
+              </button>
             ))}
           </div>
         )}
@@ -323,7 +331,7 @@ export default function RestaurantKitchen() {
 
       {view.pending || board.isLoading ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
-          {[0, 1, 2, 3].map((i) => <Skel key={i} h={230} />)}
+          {[0, 1, 2, 3].map((i) => <Skel key={i} h={260} style={{ borderRadius: 'var(--r5)' }} />)}
         </div>
       ) : boardFailure ? (
         <Failed testId="kitchen-failed" title={boardFailure.title} body={boardFailure.body} onRetry={() => board.refetch()} />
@@ -343,32 +351,32 @@ export default function RestaurantKitchen() {
             const step = TICKET_STEP[order.status];
             const waitingOn = chefName(order.employeeId);
             return (
-              <Card key={order.id} data-testid={`ticket-${order.ticketNumber}`} style={{ borderTop: `3px solid ${STATUS_EDGE[order.status] || 'var(--line)'}`, overflow: 'hidden' }}>
-                <CardHead style={{ alignItems: 'flex-start' }}>
+              <Card key={order.id} data-testid={`ticket-${order.ticketNumber}`} style={{ overflow: 'hidden' }}>
+                <CardHead style={{ alignItems: 'flex-start', padding: '16px 20px' }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span className="i-num" style={{ font: '700 15px/1 var(--font)', color: 'var(--text)' }}>#{order.ticketNumber}</span>
-                      <span style={{ font: '650 14px/1.2 var(--font)', color: 'var(--text)' }}>{order.tableNumber || 'Bar / counter'}</span>
+                      <span className="i-num" style={{ fontSize: 18, fontWeight: 600, lineHeight: 1.2, color: 'var(--text-2)' }}>#{order.ticketNumber}</span>
+                      <span style={{ font: '600 18px/1.2 var(--font)', letterSpacing: '-0.01em', color: 'var(--text)' }}>{order.tableNumber || 'Bar / counter'}</span>
                       {order.isRush && <Tag tone="stop">Rush</Tag>}
                     </div>
-                    <div style={{ marginTop: 4, font: '400 12px/1.3 var(--font)', color: 'var(--text-3)' }}>
+                    <div className="i-small" style={{ marginTop: 4, fontWeight: 400 }}>
                       {order.serverName ? `Server: ${order.serverName}` : 'No server named'}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, flex: 'none' }}>
                     <Tag tone={STATUS_TONE[order.status] || 'neutral'}>{STATUS_WORD[order.status] || order.status}</Tag>
                     <TicketTimer ticket={order} onThreshold={onThreshold} />
                   </div>
                 </CardHead>
 
                 {order.allergyAlerts?.length > 0 && (
-                  <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', background: 'var(--stop-bg)', borderBottom: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '650 12px/1.3 var(--font)' }}>
-                    <AlertTriangle size={14} style={{ flex: 'none' }} />
-                    Allergy: {order.allergyAlerts.join(', ')}
+                  <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--stop-bg)', borderBottom: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '600 14px/1.35 var(--font)' }}>
+                    <AlertTriangle size={16} strokeWidth={1.75} style={{ flex: 'none' }} />
+                    Allergy: {order.allergyAlerts.map(asWords).join(', ')}
                   </div>
                 )}
                 {order.specialInstructions && (
-                  <div style={{ padding: '8px 14px', background: 'var(--surface-sunk)', borderBottom: '1px solid var(--line)', font: 'italic 500 12.5px/1.4 var(--font)', color: 'var(--text-2)' }}>
+                  <div style={{ padding: '10px 20px', background: 'var(--surface-sunk)', borderBottom: '1px solid var(--line)', font: 'italic 400 14px/1.45 var(--font)', color: 'var(--text-2)' }}>
                     “{order.specialInstructions}”
                   </div>
                 )}
@@ -378,27 +386,27 @@ export default function RestaurantKitchen() {
                     const itemNext = nextOf(item.status);
                     const isOut = item.productId && soldOutIds.has(item.productId);
                     return (
-                      <div key={item.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, padding: '10px 14px', borderBottom: '1px solid var(--line)', opacity: item.status === 'SERVED' || item.status === 'CANCELLED' ? 0.6 : 1 }}>
+                      <div key={item.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '12px 20px', borderBottom: '1px solid var(--line)', opacity: item.status === 'SERVED' || item.status === 'CANCELLED' ? 0.6 : 1 }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-                            <span className="i-num" style={{ font: '700 14px/1.2 var(--font)', color: 'var(--accent-ink)' }}>{item.quantity}×</span>
-                            <span style={{ font: '600 13.5px/1.3 var(--font)', color: 'var(--text)', textDecoration: item.status === 'SERVED' ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>{item.name}</span>
+                            <span className="i-num" style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.3, color: 'var(--text)', flex: 'none' }}>{item.quantity}×</span>
+                            <span style={{ font: '500 16px/1.3 var(--font)', color: 'var(--text)', textDecoration: item.status === 'SERVED' ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>{item.name}</span>
                           </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
-                            {(item.station || order.station) && <Tag>{item.station || order.station}</Tag>}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                            {(item.station || order.station) && <Tag>{asWords(item.station || order.station)}</Tag>}
                             {item.status !== order.status && <Tag tone={STATUS_TONE[item.status] || 'neutral'}>{STATUS_WORD[item.status] || item.status}</Tag>}
-                            {(item.modifiers || []).map((mod) => <Tag key={mod} tone="hold">{mod}</Tag>)}
+                            {(item.modifiers || []).map((mod) => <Tag key={mod} tone="hold">{asWords(mod)}</Tag>)}
                             {isOut && <Tag tone="stop">Sold out</Tag>}
                           </div>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', flex: 'none' }}>
                           {manage && open && itemNext && (
-                            <Button size="xs" busy={itemStep.isPending && itemStep.variables?.itemId === item.id} onClick={() => itemStep.mutate({ orderId: order.id, itemId: item.id, status: itemNext })}>
+                            <Button size="sm" busy={itemStep.isPending && itemStep.variables?.itemId === item.id} onClick={() => itemStep.mutate({ orderId: order.id, itemId: item.id, status: itemNext })}>
                               {ITEM_STEP[item.status]}
                             </Button>
                           )}
                           {sellOut && item.productId && (
-                            <Button size="xs" variant="ghost" busy={sellOutMutation.isPending && sellOutMutation.variables?.productId === item.productId}
+                            <Button size="sm" variant="ghost" busy={sellOutMutation.isPending && sellOutMutation.variables?.productId === item.productId}
                               title={isOut ? 'Put this dish back on the menu' : 'Sell this dish out'}
                               onClick={() => sellOutMutation.mutate({ productId: item.productId, is86ed: !isOut })}>
                               {isOut ? 'Back on' : '86'}
@@ -410,13 +418,13 @@ export default function RestaurantKitchen() {
                   })}
                 </CardBody>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 14px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '12px 20px', flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 0 }}>
                     {manage && chefs.length > 0 && (order.status === 'NEW' || order.status === 'PREPARING') ? (
                       <Select
                         aria-label={`Chef for ticket ${order.ticketNumber}`}
                         value={order.employeeId || ''}
-                        style={{ maxWidth: 170 }}
+                        style={{ maxWidth: 180 }}
                         onChange={(e) => { if (e.target.value) assign.mutate({ orderId: order.id, employeeId: e.target.value }); }}
                       >
                         <option value="">Assign a chef</option>
@@ -427,15 +435,16 @@ export default function RestaurantKitchen() {
                     ) : null}
                   </div>
                   {manage && step && (
-                    <Button variant={order.status === 'READY' ? 'primary' : 'default'} size="sm" busy={bump.isPending && bump.variables === order.id} onClick={() => bump.mutate(order.id)}>
+                    <Button size="lg" busy={bump.isPending && bump.variables === order.id} onClick={() => bump.mutate(order.id)}>
                       {step}
                     </Button>
                   )}
                 </div>
 
+                {/* How many of the ticket's items are ready: a data fill, in the business's colour. */}
                 {items.length > 0 && open && (
-                  <div aria-hidden style={{ height: 3, background: 'var(--surface-sunk)' }}>
-                    <div style={{ width: `${(done / items.length) * 100}%`, height: '100%', background: 'var(--go)', transition: 'width .25s ease' }} />
+                  <div aria-hidden style={{ height: 4, background: 'var(--surface-sunk)' }}>
+                    <div style={{ width: `${(done / items.length) * 100}%`, height: '100%', background: 'var(--accent)', transition: 'width .25s ease' }} />
                   </div>
                 )}
               </Card>

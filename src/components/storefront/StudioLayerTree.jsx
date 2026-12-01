@@ -4,8 +4,8 @@ import { getStudioParentId } from '@/lib/storefrontStudioTree';
 
 const LABELS = {
   page: 'Page', section: 'Section', stack: 'Stack', row: 'Row', column: 'Column', grid: 'Grid', overlay: 'Overlay',
-  hero: 'Hero', 'product-grid': 'Product Grid', 'product-carousel': 'Product Carousel', 'product-card': 'Product Card',
-  'category-rail': 'Category Rail', button: 'Button', 'icon-button': 'Icon Button', text: 'Text', image: 'Image', video: 'Video',
+  hero: 'Hero', 'product-grid': 'Product grid', 'product-carousel': 'Product carousel', 'product-card': 'Product card',
+  'category-rail': 'Category rail', button: 'Button', 'icon-button': 'Icon button', text: 'Text', image: 'Image', video: 'Video',
   rating: 'Rating', reviews: 'Reviews', contact: 'Contact', location: 'Location', promo: 'Promotion', social: 'Social', spacer: 'Spacer', divider: 'Divider',
 };
 
@@ -57,11 +57,11 @@ export default function StudioLayerTree({ document, selection = [], onSelectionC
     const isAfter = dropTarget?.targetId === id && dropTarget.edge === 'after';
 
     return (
-      <div key={id} className="text-xs select-none">
-        {isBefore && <div className="h-0.5 rounded-full bg-[var(--f-tint-color)]" style={{ marginLeft: depth * 12 + 24, marginRight: 4 }} aria-hidden="true" />}
+      <div key={id} className="select-none" style={{ font: '400 13px/1.35 var(--font)' }}>
+        {isBefore && <div className="h-0.5 rounded-full bg-[var(--accent-ink)]" style={{ marginLeft: depth * 12 + 24, marginRight: 4 }} aria-hidden="true" />}
         <div
-          className="group flex items-center gap-1 rounded-lg px-1.5 py-1.5"
-          style={{ marginLeft: depth * 12, background: isSelected ? 'var(--f-surface-sunken)' : 'transparent', color: isSelected ? 'var(--f-text)' : 'var(--f-text-2)', opacity: visible ? 1 : 0.55 }}
+          className="group flex items-center gap-1 px-1.5 py-1.5"
+          style={{ marginLeft: depth * 12, borderRadius: 'var(--r2)', background: isSelected ? 'var(--accent-soft)' : 'transparent', color: isSelected ? 'var(--text)' : 'var(--text-2)', opacity: visible ? 1 : 0.55 }}
           onClick={(event) => select(event, id)}
           draggable={!locked}
           onDragStart={(event) => {
@@ -85,14 +85,14 @@ export default function StudioLayerTree({ document, selection = [], onSelectionC
         >
           <span className="w-4 shrink-0 flex items-center justify-center">
             {children.length > 0 ? (
-              <button type="button" onClick={(event) => { event.stopPropagation(); toggleOpen(id); }}>
+              <button type="button" aria-label={isOpen ? 'Collapse layer' : 'Expand layer'} onClick={(event) => { event.stopPropagation(); toggleOpen(id); }}>
                 {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
               </button>
             ) : null}
           </span>
           <GripVertical className="h-3 w-3 opacity-30 shrink-0" />
           <span className="min-w-0 flex-1 truncate font-medium">{nodeLabel(node)}</span>
-          <span className="opacity-50 shrink-0">{LABELS[node.type] || node.type}</span>
+          <span className="shrink-0" style={{ color: 'var(--text-3)' }}>{LABELS[node.type] || node.type}</span>
           <button type="button" title={visible ? 'Hide layer' : 'Show layer'} className="opacity-0 group-hover:opacity-100" onClick={(event) => { event.stopPropagation(); onToggleVisibility?.(id, !visible); }}>
             {visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
           </button>
@@ -100,7 +100,7 @@ export default function StudioLayerTree({ document, selection = [], onSelectionC
             {locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
           </button>
         </div>
-        {isAfter && <div className="h-0.5 rounded-full bg-[var(--f-tint-color)]" style={{ marginLeft: depth * 12 + 24, marginRight: 4 }} aria-hidden="true" />}
+        {isAfter && <div className="h-0.5 rounded-full bg-[var(--accent-ink)]" style={{ marginLeft: depth * 12 + 24, marginRight: 4 }} aria-hidden="true" />}
         {isOpen && children.map((childId) => renderNode(childId, depth + 1))}
       </div>
     );
@@ -110,7 +110,7 @@ export default function StudioLayerTree({ document, selection = [], onSelectionC
     <div className="space-y-1" aria-label="Storefront layers">
       {document?.pages?.map((page) => (
         <div key={page.id}>
-          <button type="button" className="w-full flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold" onClick={() => toggleOpen(page.id)} style={{ color: 'var(--f-text)' }}>
+          <button type="button" aria-expanded={open.has(page.id)} className="w-full flex items-center gap-1 px-2 py-2" onClick={() => toggleOpen(page.id)} style={{ color: 'var(--text)', font: '600 13px/1.3 var(--font)' }}>
             {open.has(page.id) ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             <span className="truncate">{page.name || page.id}</span>
           </button>

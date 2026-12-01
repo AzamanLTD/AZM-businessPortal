@@ -20,7 +20,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquare, RefreshCw, Search, Star, ThumbsDown } from 'lucide-react';
+import { Info, MessageSquare, RefreshCw, Search, Star, ThumbsDown } from 'lucide-react';
 
 import { reviews as reviewsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
@@ -189,8 +189,8 @@ export default function Reviews() {
           />
 
           {feedQuery.isPending ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              {[0, 1, 2].map((i) => <Card key={i}><CardBody><div style={{ display: 'grid', gap: 8 }}><Skel h={14} w="40%" /><Skel h={12} w="25%" /><Skel h={36} /></div></CardBody></Card>)}
+            <div style={{ display: 'grid', gap: 12 }}>
+              {[0, 1, 2].map((i) => <Card key={i}><CardBody><div style={{ display: 'grid', gap: 10 }}><Skel h={16} w="40%" /><Skel h={14} w="25%" /><Skel h={40} /></div></CardBody></Card>)}
             </div>
           ) : feedQuery.isError ? (
             <Card><QueryFailed query={feedQuery} what="the reviews" right={READ} testId="reviews-list-failed" /></Card>
@@ -212,11 +212,14 @@ export default function Reviews() {
           ) : (
             <>
               {partial && (
-                <Well style={{ padding: '9px 12px', font: '500 12.5px/1.45 var(--font)', color: 'var(--text-2)' }} data-testid="reviews-partial">
-                  {`Only the newest ${fmtCount(rows.length)} are loaded here. The figures above still count every review.`}
-                </Well>
+                <div className="i-banner" data-testid="reviews-partial">
+                  <Info size={16} strokeWidth={1.75} aria-hidden />
+                  <div className="i-banner__body">
+                    {`Only the newest ${fmtCount(rows.length)} are loaded here. The figures above still count every review.`}
+                  </div>
+                </div>
               )}
-              <div style={{ display: 'grid', gap: 10 }} data-testid="reviews-list">
+              <div style={{ display: 'grid', gap: 12 }} data-testid="reviews-list">
                 {rows.slice(0, shown).map((review) => (
                   <ReviewCard
                     key={review.id} review={review} canAnswer={canAnswer} reported={reported.has(review.id)}
@@ -225,11 +228,11 @@ export default function Reviews() {
                 ))}
               </div>
               {rows.length > shown && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }} data-testid="reviews-shown-count">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <span className="i-small" data-testid="reviews-shown-count">
                     {`Showing ${fmtCount(shown)} of ${fmtCount(rows.length)}`}
                   </span>
-                  <Button size="sm" variant="outline" onClick={() => setShown((n) => n + SHOW_STEP)}>Show more</Button>
+                  <Button size="sm" onClick={() => setShown((n) => n + SHOW_STEP)}>Show more reviews</Button>
                 </div>
               )}
             </>
@@ -261,49 +264,55 @@ function Distribution({ query, picked, onPick }) {
   const stats = query.data?.stats;
   let body;
   if (query.isPending) {
-    body = <div style={{ display: 'grid', gap: 10 }}>{STARS.map((n) => <Skel key={n} h={14} />)}</div>;
+    body = <div style={{ display: 'grid', gap: 14 }}>{STARS.map((n) => <Skel key={n} h={16} />)}</div>;
   } else if (query.isError) {
     body = <QueryFailed query={query} what="the rating totals" right={READ} inline testId="reviews-distribution-failed" />;
   } else if (!stats || stats.total === 0) {
-    body = <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-3)' }}>No ratings yet.</p>;
+    body = <p className="i-muted" style={{ margin: 0 }}>No ratings yet.</p>;
   } else {
+    const most = STARS.reduce((best, n) => (countOf(stats, n) > countOf(stats, best) ? n : best), STARS[0]);
     body = (
-      <div style={{ display: 'grid', gap: 4 }}>
-        {STARS.map((n) => {
-          const count = countOf(stats, n);
-          const on = picked === String(n);
-          return (
-            <button
-              key={n} type="button" onClick={() => onPick(on ? 'all' : String(n))} aria-pressed={on}
-              data-testid={`reviews-distribution-${n}`}
-              aria-label={`${n} star${n === 1 ? '' : 's'}: ${count} review${count === 1 ? '' : 's'}. ${on ? 'Show every rating' : 'Show only these'}`}
-              style={{
-                display: 'grid', gridTemplateColumns: '52px 1fr 64px', alignItems: 'center', gap: 10,
-                padding: '6px 8px', border: `1px solid ${on ? 'var(--accent-edge)' : 'transparent'}`, borderRadius: 'var(--r2)',
-                background: on ? 'var(--accent-soft)' : 'transparent', cursor: 'pointer', textAlign: 'left',
-                font: '500 12.5px/1.2 var(--font)', color: 'var(--text-2)',
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                {n}<Star size={12} aria-hidden style={{ color: 'var(--hold)', fill: 'var(--hold)' }} />
-              </span>
-              <span style={{ height: 8, borderRadius: 999, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
-                <span style={{ display: 'block', height: '100%', width: `${share(count, stats.total)}%`, background: 'var(--accent)', borderRadius: 999 }} />
-              </span>
-              <span className="i-num" style={{ textAlign: 'right', color: 'var(--text)' }}>
-                {fmtCount(count)} <span style={{ color: 'var(--text-3)' }}>{share(count, stats.total)}%</span>
-              </span>
-            </button>
-          );
-        })}
+      <div style={{ display: 'grid', gap: 12 }}>
+        <p className="i-small" style={{ margin: 0 }} data-testid="reviews-distribution-summary">
+          {`Most reviews give ${most} star${most === 1 ? '' : 's'}: ${fmtCount(countOf(stats, most))} of ${fmtCount(stats.total)}.`}
+        </p>
+        <div style={{ display: 'grid', gap: 2, margin: '0 -8px' }}>
+          {STARS.map((n) => {
+            const count = countOf(stats, n);
+            const on = picked === String(n);
+            return (
+              <button
+                key={n} type="button" onClick={() => onPick(on ? 'all' : String(n))} aria-pressed={on}
+                data-testid={`reviews-distribution-${n}`}
+                aria-label={`${n} star${n === 1 ? '' : 's'}: ${count} review${count === 1 ? '' : 's'}. ${on ? 'Show every rating' : 'Show only these'}`}
+                style={{
+                  display: 'grid', gridTemplateColumns: '44px 1fr 84px', alignItems: 'center', gap: 12,
+                  minHeight: 36, padding: '6px 8px', border: `1px solid ${on ? 'var(--accent-edge)' : 'transparent'}`, borderRadius: 'var(--r2)',
+                  background: on ? 'var(--accent-soft)' : 'transparent', cursor: 'pointer', textAlign: 'left',
+                  font: '500 14px/1.2 var(--font)', color: 'var(--text)', transition: 'background-color var(--t-hover) var(--ease), border-color var(--t-hover) var(--ease)',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  {n}<Star size={14} strokeWidth={1.75} aria-hidden style={{ color: 'var(--text-2)', fill: 'var(--text-2)' }} />
+                </span>
+                <span style={{ height: 8, borderRadius: 2, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
+                  <span style={{ display: 'block', height: '100%', width: `${share(count, stats.total)}%`, background: 'var(--accent)' }} />
+                </span>
+                <span className="i-num" style={{ textAlign: 'right', color: 'var(--text)' }}>
+                  {fmtCount(count)} <span style={{ font: '400 13px/1.2 var(--font)', color: 'var(--text-3)' }}>{share(count, stats.total)}%</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     );
   }
   return (
     <Card data-testid="reviews-distribution">
       <CardHead>
-        <span>How customers rate you</span>
-        {stats && query.isSuccess && <span style={{ font: '400 12px/1.3 var(--font)', color: 'var(--text-3)' }}>{`${fmtCount(stats.total)} in all`}</span>}
+        <h2 className="i-h3">How customers rate you</h2>
+        {stats && query.isSuccess && <span className="i-count" aria-label={`${fmtCount(stats.total)} reviews in all`}>{fmtCount(stats.total)}</span>}
       </CardHead>
       <CardBody>{body}</CardBody>
     </Card>
@@ -313,13 +322,13 @@ function Distribution({ query, picked, onPick }) {
 /** The review being answered, as a reminder above the form. */
 function Quoted({ review }) {
   return (
-    <Well style={{ padding: '10px 12px', display: 'grid', gap: 4 }}>
+    <Well style={{ padding: '12px 14px', display: 'grid', gap: 6 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ font: '620 13px/1.3 var(--font)', color: 'var(--text)' }}>{review.customerName || 'A customer'}</span>
-        <Stars rating={review.rating} size={12} />
-        {review.source && <span style={{ font: '400 12px/1.3 var(--font)', color: 'var(--text-3)' }}>{SOURCES[review.source] || review.source}</span>}
+        <span className="i-strong" style={{ fontSize: 14 }}>{review.customerName || 'A customer'}</span>
+        <Stars rating={review.rating} size={14} />
+        {review.source && <span className="i-small">{SOURCES[review.source] || review.source}</span>}
       </div>
-      <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: review.comment ? 'var(--text-2)' : 'var(--text-3)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
+      <p className={review.comment ? 'i-text' : 'i-muted'} style={{ margin: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
         {review.comment || 'They left a rating and no comment.'}
       </p>
     </Well>
@@ -387,7 +396,7 @@ function ReportForm({ review, onClose, onReported }) {
   return (
     <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
       <Quoted review={review} />
-      <p style={{ margin: 0, font: '400 12.5px/1.5 var(--font)', color: 'var(--text-2)' }} data-testid="review-report-terms">
+      <p className="i-text" style={{ margin: 0 }} data-testid="review-report-terms">
         Azaman&apos;s team is told about this review and your reason. The review stays up unless they take it down,
         and you are not told here what they decide. Nothing is kept on the review itself, so after you leave this page it
         no longer shows as reported.

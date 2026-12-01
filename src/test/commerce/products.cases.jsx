@@ -149,7 +149,7 @@ export function registerProductsTests() {
         await loaded();
         fireEvent.click(screen.getByTestId('add-product'));
         const editor = await screen.findByTestId('product-editor');
-        const link = await within(editor).findByRole('button', { name: 'Link Ingredient' });
+        const link = await within(editor).findByRole('button', { name: 'Link an ingredient' });
         await waitFor(() => expect(link.disabled).toBe(false));
         fireEvent.click(link);
         const select = await within(editor).findByLabelText('Ingredient 1 stock item');
@@ -171,7 +171,7 @@ export function registerProductsTests() {
         const scotchId = second.value;
 
         fireEvent.click(within(editor).getByRole('button', { name: 'Remove ingredient 2' }));
-        fireEvent.click(within(editor).getByRole('button', { name: 'Link Ingredient' }));
+        fireEvent.click(within(editor).getByRole('button', { name: 'Link an ingredient' }));
         const added = within(editor).getByLabelText('Ingredient 2 stock item');
         const tomatoes = optionNamed(added, 'Tomatoes');
         fireEvent.change(added, { target: { value: tomatoes.value } });
@@ -196,7 +196,7 @@ export function registerProductsTests() {
         const editor = await screen.findByTestId('product-editor');
         fireEvent.change(within(editor).getByLabelText('Name'), { target: { value: 'Fried yam and pepper' } });
         fireEvent.change(within(editor).getByLabelText('Price (USDC)'), { target: { value: '3.25' } });
-        const link = within(editor).getByRole('button', { name: 'Link Ingredient' });
+        const link = within(editor).getByRole('button', { name: 'Link an ingredient' });
         await waitFor(() => expect(link.disabled).toBe(false));
         fireEvent.click(link);
         const select = within(editor).getByLabelText('Ingredient 1 stock item');

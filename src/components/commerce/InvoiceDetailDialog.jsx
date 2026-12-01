@@ -30,13 +30,10 @@ import {
   INTERVALS, READ_RIGHTS, canEmail, canSend, canVoid, intervalWords, lineMoney, statusOf, taxMoney, whyFailed,
 } from './invoiceModel';
 
-const label = { margin: 0, font: '620 11px/1.3 var(--font)', letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-3)' };
-const text = { margin: 0, font: '400 13px/1.5 var(--font)', color: 'var(--text-2)' };
-
 function Panel({ title, children }) {
   return (
-    <div style={{ display: 'grid', gap: 8, alignContent: 'start', padding: '12px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
-      <h3 style={label}>{title}</h3>
+    <div style={{ display: 'grid', gap: 8, alignContent: 'start', padding: '14px 16px', borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
+      <h3 className="i-caption">{title}</h3>
       {children}
     </div>
   );
@@ -44,9 +41,9 @@ function Panel({ title, children }) {
 
 function SumRow({ name, value, strong, quiet }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: `${strong ? 640 : 480} 13px/1.4 var(--font)`, color: quiet ? 'var(--text-3)' : strong ? 'var(--text)' : 'var(--text-2)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: `${strong ? 600 : 400} 14px/1.4 var(--font)`, color: quiet ? 'var(--text-3)' : strong ? 'var(--text)' : 'var(--text-2)' }}>
       <span>{name}</span>
-      <span style={{ font: `${strong ? 660 : 520} 13px/1.4 var(--mono)`, color: quiet ? 'var(--text-3)' : 'var(--text)' }}>{value}</span>
+      <span className="i-num" style={{ fontWeight: strong ? 600 : 500, color: quiet ? 'var(--text-3)' : 'var(--text)' }}>{value}</span>
     </div>
   );
 }
@@ -77,8 +74,8 @@ function RepeatBlock({ invoice, canManage }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <Tag tone="cool">{intervalWords(invoice.recurringInterval)}</Tag>
           {invoice.recurringNextDate && (
-            <span style={{ ...text, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <CalendarClock size={13} /> Next copy {formatDate(invoice.recurringNextDate)}
+            <span className="i-text" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <CalendarClock size={16} strokeWidth={1.75} /> Next copy {formatDate(invoice.recurringNextDate)}
             </span>
           )}
           {canManage && (
@@ -92,14 +89,14 @@ function RepeatBlock({ invoice, canManage }) {
 
   // What the server cannot do yet is said, not offered.
   if (invoice.currency === 'GHS') {
-    return <Panel title="Repeat"><p style={text}>A cedi invoice cannot be set to repeat yet: the server makes the copy from the dollar amounts only, and a cedi invoice has none.</p></Panel>;
+    return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>A cedi invoice cannot be set to repeat yet: the server makes the copy from the dollar amounts only, and a cedi invoice has none.</p></Panel>;
   }
   if ((invoice.taxLines || []).length > 0) {
-    return <Panel title="Repeat"><p style={text}>An invoice with taxes cannot be set to repeat yet: the server cannot make the copy of its tax lines.</p></Panel>;
+    return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>An invoice with taxes cannot be set to repeat yet: the server cannot make the copy of its tax lines.</p></Panel>;
   }
   return (
     <Panel title="Repeat">
-      <p style={text}>Make a new draft of this invoice on a schedule. Copies are made when you choose Process due on the Recurring tab.</p>
+      <p className="i-text" style={{ margin: 0 }}>Make a new draft of this invoice on a schedule. Copies are made when you choose Process due on the Recurring tab.</p>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 170 }}>
           <Select label="How often" value={interval} onChange={(e) => setEvery(e.target.value)} options={INTERVALS} />
@@ -153,31 +150,31 @@ function Body({ target, onClose, rights, act, onPdf }) {
       <div style={{ display: 'grid', gap: 16, maxHeight: '62vh', overflowY: 'auto', paddingRight: 2 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <Tag tone={status.tone}>{status.label}</Tag>
-          <dl style={{ margin: 0, display: 'grid', gap: 2, textAlign: 'right', font: '400 12px/1.4 var(--font)', color: 'var(--text-3)' }}>
+          <dl style={{ margin: 0, display: 'grid', gap: 2, textAlign: 'right', font: '400 13px/1.45 var(--font)', color: 'var(--text-3)' }}>
             {dates.map(([name, when]) => (
               <div key={name}><dt style={{ display: 'inline' }}>{name} </dt><dd style={{ display: 'inline', margin: 0, color: 'var(--text-2)' }}>{formatDateTime(when)}</dd></div>
             ))}
           </dl>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 12 }}>
           <Panel title="Customer">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Avatar name={inv.customer?.username} src={inv.customer?.profilePictureUrl} size={34} />
-              <div style={{ font: '620 13.5px/1.3 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{inv.customer?.username || 'A customer'}</div>
+              <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{inv.customer?.username || 'A customer'}</div>
             </div>
           </Panel>
           {(inv.location || inv.table) && (
             <Panel title="Place">
-              {inv.location && <div style={{ font: '560 13px/1.35 var(--font)', color: 'var(--text)' }}>{inv.location.label}</div>}
-              {inv.location?.address && <div style={text}>{inv.location.address}</div>}
-              {inv.table && <div style={text}>{inv.table.label}</div>}
+              {inv.location && <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{inv.location.label}</div>}
+              {inv.location?.address && <div className="i-text">{inv.location.address}</div>}
+              {inv.table && <div className="i-text">{inv.table.label}</div>}
             </Panel>
           )}
         </div>
 
-        <Card flush glow={false}>
-          <div style={{ overflowX: 'auto' }}>
+        <Card>
+          <div className="i-table-wrap">
             <table className="i-table">
               <thead>
                 <tr><th>Item</th><th data-numeric>Qty</th><th data-numeric>Price</th><th data-numeric>Total</th></tr>
@@ -196,28 +193,28 @@ function Body({ target, onClose, rights, act, onPdf }) {
           </div>
         </Card>
 
-        <div style={{ display: 'grid', gap: 8, padding: '12px 14px', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', border: '1px solid var(--line)' }}>
+        <div style={{ display: 'grid', gap: 8, padding: '14px 16px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
           <SumRow name="Subtotal" value={showMoney(invoiceMoney(inv, 'subtotal'))} />
           {(inv.taxLines || []).map((tax) => (
             <SumRow key={tax.id} name={`${tax.name}${tax.type === 'PERCENTAGE' ? ` (${toNumber(tax.value) ?? ''}%)` : ''}`} value={showMoney(taxMoney(inv, tax))} />
           ))}
           {paid && tip && tip.amount > 0 && <SumRow name="Tip" value={showMoney(tip)} />}
           {paid && fee > 0 && <SumRow quiet name={`Platform fee${inv.customerCoveredFee ? ' (paid by the customer)' : ''}`} value={fmtDollar(fee)} />}
-          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+          <div style={{ borderTop: '1px solid var(--line-firm)', paddingTop: 8 }}>
             <SumRow strong name={paid ? 'Total paid' : 'Bill total'} value={showMoney(total)} />
           </div>
         </div>
 
-        {inv.businessNote && <Panel title="Your note"><p style={text}>{inv.businessNote}</p></Panel>}
-        {inv.customerNote && <Panel title="Customer's note"><p style={text}>{inv.customerNote}</p></Panel>}
+        {inv.businessNote && <Panel title="Your note"><p className="i-text" style={{ margin: 0 }}>{inv.businessNote}</p></Panel>}
+        {inv.customerNote && <Panel title="Customer's note"><p className="i-text" style={{ margin: 0 }}>{inv.customerNote}</p></Panel>}
         {inv.review && (
           <Panel title="Customer review">
             <div role="img" aria-label={`${inv.review.rating} out of 5`} style={{ display: 'flex', gap: 2 }}>
               {[1, 2, 3, 4, 5].map((n) => (
-                <Star key={n} size={15} fill={n <= inv.review.rating ? 'var(--hold)' : 'none'} style={{ color: n <= inv.review.rating ? 'var(--hold)' : 'var(--text-3)' }} />
+                <Star key={n} size={16} strokeWidth={1.75} fill={n <= inv.review.rating ? 'var(--text)' : 'none'} style={{ color: n <= inv.review.rating ? 'var(--text)' : 'var(--text-3)' }} />
               ))}
             </div>
-            {inv.review.comment && <p style={text}>{inv.review.comment}</p>}
+            {inv.review.comment && <p className="i-text" style={{ margin: 0 }}>{inv.review.comment}</p>}
           </Panel>
         )}
 
@@ -239,7 +236,7 @@ function Body({ target, onClose, rights, act, onPdf }) {
         <Button icon={Download} onClick={() => onPdf(inv)}>Download PDF</Button>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <Button variant="ghost" onClick={onClose}>Close</Button>
-          {!mode && rights.manage && canEmail(inv) && <Button icon={Mail} onClick={() => setMode('email')}>Email</Button>}
+          {!mode && rights.manage && canEmail(inv) && <Button icon={Mail} onClick={() => setMode('email')}>Email invoice</Button>}
           {!mode && rights.void && canVoid(inv) && <Button variant="danger" icon={Ban} onClick={() => setMode('void')}>Void invoice</Button>}
           {!mode && rights.manage && canSend(inv) && (
             <Button variant="primary" icon={Send} busy={working} onClick={() => run(() => act.send([inv]))}>Send invoice</Button>

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/instrument';
 import { STOREFRONT_ACTION_DEFINITIONS, STOREFRONT_ACTION_TYPES } from '@/lib/storefrontStudioActions';
 
 const TABS = ['content', 'style', 'layout', 'actions', 'responsive'];
 
 function Field({ label, children }) {
   return (
-    <label className="block space-y-1">
-      <span className="text-[11px] font-medium" style={{ color: 'var(--f-text-3)' }}>{label}</span>
+    <label className="i-field">
+      <span className="i-label">{label}</span>
       {children}
     </label>
   );
@@ -19,8 +20,7 @@ function TextInput({ value, onChange, placeholder = '' }) {
       value={value ?? ''}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border px-2.5 py-2 text-xs outline-none"
-      style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface)', color: 'var(--f-text)' }}
+      className="i-input"
     />
   );
 }
@@ -34,8 +34,7 @@ function NumberInput({ value, onChange, min, max, step = 1 }) {
       max={max}
       step={step}
       onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
-      className="w-full rounded-lg border px-2.5 py-2 text-xs outline-none"
-      style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface)', color: 'var(--f-text)' }}
+      className="i-input i-num"
     />
   );
 }
@@ -45,8 +44,8 @@ function SelectInput({ value, onChange, options }) {
     <select
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border px-2.5 py-2 text-xs outline-none"
-      style={{ borderColor: 'var(--f-line)', background: 'var(--f-surface)', color: 'var(--f-text)' }}
+      className="i-input"
+      style={{ cursor: 'pointer', appearance: 'auto' }}
     >
       {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
@@ -56,9 +55,9 @@ function SelectInput({ value, onChange, options }) {
 function Collapsible({ title, children, defaultOpen = true }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border-b last:border-b-0" style={{ borderColor: 'var(--f-line)' }}>
-      <button type="button" className="w-full flex items-center gap-1 px-3 py-2 text-xs font-semibold" onClick={() => setOpen((v) => !v)} style={{ color: 'var(--f-text)' }}>
-        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+    <div className="border-b last:border-b-0" style={{ borderColor: 'var(--line)' }}>
+      <button type="button" aria-expanded={open} className="w-full flex items-center gap-1.5 px-3 py-2.5" onClick={() => setOpen((v) => !v)} style={{ color: 'var(--text)', font: '600 14px/1.3 var(--font)' }}>
+        {open ? <ChevronDown size={16} strokeWidth={1.75} /> : <ChevronRight size={16} strokeWidth={1.75} />}
         {title}
       </button>
       {open && <div className="space-y-3 px-3 pb-3">{children}</div>}
@@ -73,7 +72,7 @@ export default function StudioInspector({ node, pages = [], nodeIds = [], active
   const actionEntries = useMemo(() => Object.entries(actions), [actions]);
 
   if (!node) {
-    return <div className="p-4 text-xs" style={{ color: 'var(--f-text-3)' }}>Select a layer to edit its properties.</div>;
+    return <div className="p-4 i-small">Select a layer to edit its properties.</div>;
   }
 
   const props = node.props || {};
@@ -85,13 +84,13 @@ export default function StudioInspector({ node, pages = [], nodeIds = [], active
 
   return (
     <div className="flex h-full min-h-0 flex-col" aria-label="Storefront inspector">
-      <div className="border-b px-3 py-3" style={{ borderColor: 'var(--f-line)' }}>
-        <div className="text-sm font-semibold truncate" style={{ color: 'var(--f-text)' }}>{props.label || props.title || node.type}</div>
-        <div className="text-[10px] mt-0.5" style={{ color: 'var(--f-text-3)' }}>{node.type} · {node.id}</div>
+      <div className="border-b px-3 py-3" style={{ borderColor: 'var(--line)' }}>
+        <div className="i-h3 truncate">{props.label || props.title || node.type}</div>
+        <div className="i-small truncate" style={{ marginTop: 2 }}>{node.type} · <span className="i-code" style={{ color: 'var(--text-2)' }}>{node.id}</span></div>
       </div>
-      <div className="grid grid-cols-5 border-b" style={{ borderColor: 'var(--f-line)' }}>
+      <div className="grid grid-cols-5 border-b" style={{ borderColor: 'var(--line)' }}>
         {TABS.map((item) => (
-          <button key={item} type="button" className="px-1 py-2 text-[10px] font-medium capitalize" onClick={() => onTabChange?.(item)} style={{ color: item === tab ? 'var(--f-tint-color)' : 'var(--f-text-3)', borderBottom: item === tab ? '2px solid var(--f-tint-color)' : '2px solid transparent' }}>{item}</button>
+          <button key={item} type="button" aria-pressed={item === tab} className="px-1 py-2.5" onClick={() => onTabChange?.(item)} style={{ font: '500 13px/1 var(--font)', color: item === tab ? 'var(--text)' : 'var(--text-3)', borderBottom: item === tab ? '2px solid var(--accent-ink)' : '2px solid transparent' }}>{item.charAt(0).toUpperCase() + item.slice(1)}</button>
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -150,10 +149,10 @@ export default function StudioInspector({ node, pages = [], nodeIds = [], active
 
         {tab === 'actions' && (
           <Collapsible title="Interactions">
-            {actionEntries.length === 0 && <p className="text-[11px]" style={{ color: 'var(--f-text-3)' }}>No customer action configured.</p>}
+            {actionEntries.length === 0 && <p className="i-small" style={{ margin: 0 }}>No customer action configured.</p>}
             {actionEntries.map(([trigger, action]) => (
-              <div key={trigger} className="space-y-2 rounded-lg border p-2" style={{ borderColor: 'var(--f-line)' }}>
-                <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--f-text-3)' }}>{trigger}</div>
+              <div key={trigger} className="space-y-2 border p-3" style={{ borderColor: 'var(--line)', borderRadius: 'var(--r2)' }}>
+                <div className="i-caption">{trigger.charAt(0).toUpperCase() + trigger.slice(1)}</div>
                 <Field label="Action"><SelectInput value={action.type} onChange={(value) => patch('actions', { [trigger]: { ...action, type: value } })} options={Object.values(STOREFRONT_ACTION_TYPES).map((value) => ({ value, label: value }))} /></Field>
                 {Object.keys(actionFields(action.type)).map((field) => (
                   <Field key={field} label={field}>
@@ -162,17 +161,17 @@ export default function StudioInspector({ node, pages = [], nodeIds = [], active
                 ))}
               </div>
             ))}
-            <button type="button" className="w-full rounded-lg px-3 py-2 text-xs font-semibold" style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-tint-color)' }} onClick={() => patch('actions', { tap: { type: STOREFRONT_ACTION_TYPES.OPEN_CART } })}>
-              Add tap action
-            </button>
+            <Button size="sm" className="w-full" onClick={() => patch('actions', { tap: { type: STOREFRONT_ACTION_TYPES.OPEN_CART } })}>
+              Add a tap action
+            </Button>
           </Collapsible>
         )}
 
         {tab === 'responsive' && (
           <Collapsible title="Breakpoint overrides">
             {['mobile', 'tablet', 'desktop'].map((breakpoint) => (
-              <div key={breakpoint} className="space-y-2 rounded-lg border p-2" style={{ borderColor: 'var(--f-line)' }}>
-                <div className="text-xs font-semibold capitalize" style={{ color: 'var(--f-text)' }}>{breakpoint}</div>
+              <div key={breakpoint} className="space-y-2 border p-3" style={{ borderColor: 'var(--line)', borderRadius: 'var(--r2)' }}>
+                <div className="i-strong" style={{ fontSize: 13 }}>{breakpoint.charAt(0).toUpperCase() + breakpoint.slice(1)}</div>
                 <Field label="Width"><NumberInput value={responsive[breakpoint]?.width} onChange={(value) => patch('responsive', { [breakpoint]: { ...(responsive[breakpoint] || {}), width: value } })} min={1} /></Field>
                 <Field label="Visibility"><SelectInput value={responsive[breakpoint]?.visibility ?? 'inherit'} onChange={(value) => patch('responsive', { [breakpoint]: { ...(responsive[breakpoint] || {}), visibility: value === 'inherit' ? undefined : value === 'show' } })} options={[{ value: 'inherit', label: 'Inherit' }, { value: 'show', label: 'Show' }, { value: 'hide', label: 'Hide' }]} /></Field>
               </div>

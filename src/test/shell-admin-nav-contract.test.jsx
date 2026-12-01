@@ -1,15 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
-// ── The desk: the frame every signed-in page lies in ────────────────────────
-// Mounts the REAL desk (rail, drawer, stack, tools) in ordinary business view
-// and in admin view, and holds the admin-view menu contract: a page the server
-// would refuse an admin stays in the menu, switched off, with the reason, in
-// every place the menu is drawn (the drawer and the phone menu), and pressing
-// it goes nowhere.
+// ── The frame every signed-in page lies in ──────────────────────────────────
+// Mounts the REAL frame (bottom bar, top bar, side bar, the stack, the
+// account menu) in ordinary business view and in admin view, and holds:
+//   - each bar holds one level: categories at the bottom, a category's
+//     sections along the top, a section's pages at the side;
+//   - every entry is a link, and the one in use says so (aria-current);
+//   - the admin-view contract: a page the server would refuse an admin stays
+//     in its bar, switched off, with the reason, and pressing it goes nowhere;
+//   - pages laid on the desk fold to spines and come back.
 
 const mockAuth = {
   adminBusinesses: [],
@@ -27,11 +30,11 @@ vi.mock('@/lib/command', () => ({ useCommandPalette: () => ({ open: vi.fn(), isO
 import { BusinessDesk } from '@/components/desk/BusinessDesk';
 import { ThemeProvider } from '@/lib/theme';
 
-function navProps({ isAdminView }) {
+function navProps({ isAdminView = false, businessType = 'GENERAL', rights = null } = {}) {
   return {
-    businessType: 'GENERAL',
-    hasPermission: () => true,
-    isOwner: !isAdminView,           // admin view: scoped business is someone else's
+    businessType,
+    hasPermission: (perm) => (rights ? [].concat(perm).some((p) => rights.includes(p)) : true),
+    isOwner: !isAdminView && !rights,   // admin view: the business is someone else's
     isAdmin: isAdminView,
     isAdminView,
     counts: {},
@@ -43,12 +46,12 @@ function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>;
 }
 
-function renderDesk(props) {
+function renderDesk(props, start = '/') {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <LazyMotion features={domAnimation}>
         <ThemeProvider>
-          <MemoryRouter initialEntries={['/']}>
+          <MemoryRouter initialEntries={[start]}>
             <BusinessDesk
               navProps={props}
               scope="test"
@@ -65,9 +68,12 @@ function renderDesk(props) {
   );
 }
 
-const area = (name) => screen.getByRole('button', { name });
-const drawer = () => document.querySelector('.az-drawer');
+const bottom = () => screen.getByTestId('bottom-bar');
+const top = () => screen.getByTestId('top-nav');
+const side = () => screen.queryByTestId('side-nav');
 const linkIn = (root, path) => root.querySelector(`a[href="${path}"]`);
+const where = () => screen.getByTestId('where').textContent;
+const press = (el) => act(() => { fireEvent.click(el); });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,108 +81,151 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
-describe('The desk renders without runtime exceptions', () => {
-  it('mounts in ordinary business view: the home sheet is on the desk and the menu is enabled', () => {
-    renderDesk(navProps({ isAdminView: false }));
-    expect(screen.getByTestId('page-slot')).toHaveTextContent('Page at /');
-    expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'true');
-
-    fireEvent.click(area('Today'));
-    const home = linkIn(drawer(), '/');
-    expect(home).toBeTruthy();
-    expect(home.className).not.toMatch(/is-disabled/);
-    expect(home.getAttribute('title')).toBe(null);
-    const notifications = linkIn(drawer(), '/notifications');
-    expect(notifications.className).not.toMatch(/is-disabled/);
+describe('Three bars, one level each', () => {
+  it('the bottom bar holds the categories; Settings is not one of them', () => {
+    renderDesk(navProps());
+    const names = within(bottom()).getAllByRole('link').map((a) => a.textContent);
+    expect(names).toEqual(['Home', 'Operations', 'Money', 'People', 'Growth']);
+    expect(within(bottom()).queryByText('Settings')).toBeNull();
+    // The category in use says so.
+    expect(within(bottom()).getByRole('link', { name: /Home/ })).toHaveAttribute('aria-current', 'true');
+    expect(within(bottom()).getByRole('link', { name: /Money/ })).not.toHaveAttribute('aria-current');
   });
 
-  it('mounts in admin business view without a runtime exception', () => {
-    renderDesk(navProps({ isAdminView: true }));
-    expect(screen.getByTestId('page-slot')).toBeTruthy();
-    fireEvent.click(area('Today'));
-    expect(linkIn(drawer(), '/')).toBeTruthy();
+  it('the top bar holds the sections of the category in use, the one on screen marked as the page', () => {
+    renderDesk(navProps());
+    expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'true');
+    expect(within(top()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Today', 'Messages', 'Notifications']);
+    expect(linkIn(top(), '/')).toHaveAttribute('aria-current', 'page');
+    expect(linkIn(top(), '/notifications').className).not.toMatch(/is-disabled/);
+    // Today is one page: no side bar.
+    expect(side()).toBeNull();
+  });
+
+  it('the side bar holds the pages of a section that has more than one', () => {
+    renderDesk(navProps(), '/storefront/analytics');
+    expect(within(top()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Storefront', 'Marketing', 'Reviews', 'Showcase', 'Analytics']);
+    expect(linkIn(top(), '/storefront')).toHaveAttribute('aria-current', 'true');
+    const nav = side();
+    expect(nav).toBeTruthy();
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Editor', 'Experience studio', 'Traffic']);
+    expect(linkIn(nav, '/storefront/analytics')).toHaveAttribute('aria-current', 'page');
+    expect(linkIn(nav, '/storefront')).not.toHaveAttribute('aria-current');
+  });
+
+  it('each kind of business has its own operations', () => {
+    const sections = (type) => {
+      const view = renderDesk(navProps({ businessType: type }), '/orders');
+      const out = within(top()).getAllByRole('link').map((a) => a.textContent);
+      view.unmount();
+      return out;
+    };
+    expect(sections('RESTAURANT')).toEqual(['Till', 'Orders', 'Floor', 'Kitchen', 'Stock']);
+    expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Dining', 'Orders', 'Products']);
+    expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders', 'Products']);
+    expect(sections('RETAIL')).toEqual(['Orders', 'Products']);
+  });
+
+  it('settings open from the account menu, with their own sections, and no category lit', () => {
+    renderDesk(navProps());
+    press(screen.getByRole('button', { name: 'Your account' }));
+    press(screen.getByRole('link', { name: /Business settings/ }));
+    expect(where()).toBe('/settings');
+    expect(within(top()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Business', 'Platform']);
+    expect(within(bottom()).getAllByRole('link').filter((a) => a.hasAttribute('aria-current'))).toHaveLength(0);
+    expect(linkIn(side(), '/settings')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('a category goes back to where it was left; the one in use goes to its first section', () => {
+    renderDesk(navProps(), '/finance/payouts');
+    expect(linkIn(bottom(), '/finance')).toBeTruthy(); // in Money: its first section
+    press(linkIn(bottom(), '/'));
+    expect(where()).toBe('/');
+    // Money remembers Payouts.
+    const money = within(bottom()).getByRole('link', { name: /Money/ });
+    expect(money).toHaveAttribute('href', '/finance/payouts');
+    press(money);
+    expect(where()).toBe('/finance/payouts');
+  });
+
+  it('a category with nothing this person may open is not in the bar', () => {
+    renderDesk(navProps({ rights: ['orders.view'] }));
+    const names = within(bottom()).getAllByRole('link').map((a) => a.textContent);
+    // Orders (Operations) and Disputes (Money) are open to an order right; People and Growth are not.
+    expect(names).toEqual(['Home', 'Operations', 'Money']);
+  });
+
+  it('with only one category there is no bottom bar at all', () => {
+    renderDesk(navProps({ rights: [] }));
+    expect(screen.queryByTestId('bottom-bar')).toBeNull();
+    expect(screen.getByTestId('pane-/')).toBeTruthy();
   });
 });
 
-describe('Admin-view menu contract, wherever the menu is drawn', () => {
-  it('drawer: owner-only pages are switched off with the reason, supported pages are not', () => {
+describe('Admin-view contract, in every bar', () => {
+  it('top bar: owner-only sections are switched off with the reason, supported ones are not', () => {
     renderDesk(navProps({ isAdminView: true }));
-    fireEvent.click(area('Today'));
-    // /messages is 'supported' → enabled.
-    const messages = linkIn(drawer(), '/messages');
+    const messages = linkIn(top(), '/messages');
     expect(messages.className).not.toMatch(/is-disabled/);
     expect(messages.getAttribute('title')).toBe(null);
-    // /notifications is owner-only → visible but disabled with explanation.
-    const notifications = linkIn(drawer(), '/notifications');
+    const notifications = top().querySelector('a[aria-disabled="true"]');
+    expect(notifications).toHaveTextContent('Notifications');
     expect(notifications.className).toMatch(/is-disabled/);
-    expect(notifications.getAttribute('aria-disabled')).toBe('true');
     expect(notifications.getAttribute('title')).toMatch(/only authorizes the business owner/);
   });
 
-  it('drawer: a switched-off page never navigates, and lays no sheet on the desk', () => {
+  it('top bar: a switched-off section never navigates, and lays no sheet on the desk', () => {
     renderDesk(navProps({ isAdminView: true }));
-    fireEvent.click(area('Today'));
-    fireEvent.click(linkIn(drawer(), '/notifications'));
-    expect(screen.getByTestId('where')).toHaveTextContent('/');
+    press(top().querySelector('a[aria-disabled="true"]'));
+    expect(where()).toBe('/');
     expect(screen.queryByTestId('pane-/notifications')).toBeNull();
-    // The drawer is still there to explain itself.
-    expect(drawer()).toBeTruthy();
   });
 
-  it('pinned menu: the same treatment when the menu stays open', () => {
-    window.localStorage.setItem('az-comfort', JSON.stringify({ menu: 'pinned' }));
-    renderDesk(navProps({ isAdminView: true }));
-    // Pinned, the menu is there without being asked for, showing the area in use.
-    expect(drawer()).toHaveAttribute('data-pinned');
-    const notifications = linkIn(drawer(), '/notifications');
-    expect(notifications.className).toMatch(/is-disabled/);
-    expect(notifications.getAttribute('title')).toMatch(/only authorizes the business owner/);
-    expect(linkIn(drawer(), '/messages').className).not.toMatch(/is-disabled/);
-    // Another area's pages replace it in place.
-    fireEvent.click(area('Money'));
-    expect(linkIn(drawer(), '/finance')).toBeTruthy();
+  it('side bar: a refused page stays listed, switched off, with the reason', () => {
+    renderDesk(navProps({ isAdminView: true }), '/settings/appearance');
+    const nav = side();
+    const profile = within(nav).getByText('Profile and brand').closest('a');
+    expect(profile).toHaveAttribute('aria-disabled', 'true');
+    expect(profile.getAttribute('title')).toMatch(/only authorizes the business owner/);
+    press(profile);
+    expect(where()).toBe('/settings/appearance');
+    expect(linkIn(nav, '/settings/appearance')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('phone menu: the same treatment as the drawer', () => {
+  it('a section that opens with a refused page opens at its first page the admin may see', () => {
     renderDesk(navProps({ isAdminView: true }));
-    fireEvent.click(screen.getByLabelText('Menu'));
-    const menu = document.querySelector('.az-phone-menu');
-    expect(menu).toBeTruthy();
-    const notifications = linkIn(menu, '/notifications');
-    expect(notifications.className).toMatch(/is-disabled/);
-    expect(notifications.getAttribute('title')).toMatch(/only authorizes the business owner/);
-    expect(linkIn(menu, '/messages').className).not.toMatch(/is-disabled/);
-    expect(within(menu).getByText('Alpha Ltd')).toBeTruthy();
+    press(screen.getByRole('button', { name: 'Your account' }));
+    // /settings is the owner's; the account menu offers the first settings page an admin may open.
+    expect(screen.getByRole('link', { name: /Business settings/ })).toHaveAttribute('href', '/settings/appearance');
   });
 });
 
 describe('Choosing a page lays it on the desk', () => {
   it('opens beside the home sheet, which folds to a spine and stays', () => {
-    renderDesk(navProps({ isAdminView: false }));
-    fireEvent.click(area('Today'));
-    fireEvent.click(linkIn(drawer(), '/messages'));
+    renderDesk(navProps());
+    press(linkIn(top(), '/messages'));
 
-    expect(screen.getByTestId('where')).toHaveTextContent('/messages');
+    expect(where()).toBe('/messages');
     expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'false');
     expect(screen.getByTestId('spine-/')).toBeTruthy();
     // Both pages are still drawn: the folded one keeps what was on it.
     expect(screen.getAllByTestId('page-slot')).toHaveLength(2);
+    expect(linkIn(top(), '/messages')).toHaveAttribute('aria-current', 'page');
 
     // Pressing the spine brings the home sheet back; the other folds.
-    fireEvent.click(screen.getByTestId('spine-/'));
-    expect(screen.getByTestId('where')).toHaveTextContent('/');
+    press(screen.getByTestId('spine-/'));
+    expect(where()).toBe('/');
     expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'true');
     expect(screen.getByTestId('pane-/messages')).toBeTruthy();
   });
 
   it('closing the sheet in use shows its neighbour; home has no close', () => {
-    renderDesk(navProps({ isAdminView: false }));
-    fireEvent.click(area('Today'));
-    fireEvent.click(linkIn(drawer(), '/messages'));
+    renderDesk(navProps());
+    press(linkIn(top(), '/messages'));
     const messages = screen.getByTestId('pane-/messages');
-    fireEvent.click(within(messages).getAllByLabelText('Close Messages')[0]);
+    press(within(messages).getAllByLabelText('Close Messages')[0]);
     expect(screen.queryByTestId('pane-/messages')).toBeNull();
-    expect(screen.getByTestId('where')).toHaveTextContent('/');
+    expect(where()).toBe('/');
     expect(within(screen.getByTestId('pane-/')).queryByLabelText('Close Home')).toBeNull();
   });
 });

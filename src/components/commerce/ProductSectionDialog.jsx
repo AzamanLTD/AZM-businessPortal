@@ -8,6 +8,7 @@
  */
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { AlertCircle } from 'lucide-react';
 
 import { Button, Dialog, Input, Select, Textarea } from '@/components/instrument';
 import { request } from '@/lib/api';
@@ -54,7 +55,7 @@ export default function ProductSectionDialog({ section, nextOrder, locations, on
 
   return (
     <Dialog open onClose={save.isPending ? undefined : onClose} title={editing ? 'Edit section' : 'Add a section'} width={480}>
-      <div style={{ display: 'grid', gap: 14 }} data-testid="section-dialog">
+      <div style={{ display: 'grid', gap: 16 }} data-testid="section-dialog">
         <Input label="Name" placeholder="Mains, Drinks, Breakfast" value={form.name} onChange={set('name')} maxLength={100} autoFocus />
         <Textarea label="About this section" hint="Optional. Guests see it above the section." value={form.description} onChange={set('description')} maxLength={300} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
@@ -62,7 +63,7 @@ export default function ProductSectionDialog({ section, nextOrder, locations, on
           <Input label="Served until" type="time" value={form.availableTo} onChange={set('availableTo')} />
         </div>
         {locations.length > 0 && (editing ? (
-          <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+          <div className="i-small">
             Branch: {branch ? branch.label : (form.locationId ? 'A branch not in your list' : 'All branches')}. A section's branch is set when it is added.
           </div>
         ) : (
@@ -78,8 +79,9 @@ export default function ProductSectionDialog({ section, nextOrder, locations, on
           </div>
         </div>
         {problem && (
-          <div role="alert" data-testid="section-error" style={{ padding: '10px 12px', borderRadius: 'var(--r3)', background: 'var(--stop-bg)', border: '1px solid var(--stop-edge)', color: 'var(--stop)', fontSize: 12.5 }}>
-            {problem}
+          <div role="alert" data-testid="section-error" className="i-banner i-banner--stop">
+            <AlertCircle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">{problem}</div>
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

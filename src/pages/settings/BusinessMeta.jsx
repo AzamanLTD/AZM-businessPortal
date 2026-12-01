@@ -5,6 +5,7 @@
 // keeps only the fields in services/businessService.js UPDATABLE_FIELDS, and
 // says success), so the page shows what is stored and says editing is not
 // available yet, instead of offering fields that would not be saved.
+import { Fragment } from 'react';
 import { Building, Utensils, Bus, ShoppingBag } from 'lucide-react';
 import { Card, CardHead, CardBody } from '@/components/instrument';
 
@@ -52,20 +53,20 @@ export default function BusinessMeta({ meta, category }) {
   return (
     <Card data-testid="business-meta">
       <CardHead>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={15} color="var(--accent-ink)" /><h2 className="i-h2">{config.label}</h2></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} strokeWidth={1.75} color="var(--text-3)" /><h2 className="i-h3">{config.label}</h2></div>
       </CardHead>
       <CardBody>
         {stored.length > 0 && (
-          <dl style={{ margin: '0 0 10px', display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+          <dl className="i-kv" style={{ marginBottom: 16 }}>
             {stored.map(([key, label]) => (
-              <div key={key}>
-                <dt style={{ fontSize: 12, color: 'var(--text-3)' }}>{label}</dt>
-                <dd style={{ margin: 0, fontWeight: 600, fontSize: 13 }}>{show(meta[key])}</dd>
-              </div>
+              <Fragment key={key}>
+                <dt>{label}</dt>
+                <dd>{show(meta[key])}</dd>
+              </Fragment>
             ))}
           </dl>
         )}
-        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-3)' }}>
+        <p className="i-small" style={{ margin: 0 }}>
           {stored.length === 0 ? 'No details are stored for this business. ' : ''}Editing these details is not available yet.
         </p>
       </CardBody>

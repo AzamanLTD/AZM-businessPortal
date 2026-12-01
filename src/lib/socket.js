@@ -8,7 +8,7 @@
  * JWT, so it is a no-op if it doesn't match.
  *
  * The connected socket is also published on `window.__azSocket` so the existing
- * <NotificationBell /> (which listens for the optional `biz_notification`
+ * a component that listens for the optional `biz_notification`
  * nudge) goes live the moment auth completes — no prop drilling required.
  */
 import { io } from 'socket.io-client';
@@ -34,7 +34,7 @@ export function connectSocket(token) {
   socket.on('disconnect', (reason) => console.log('[Socket] Disconnected:', reason));
   socket.on('connect_error', (err) => console.warn('[Socket] Error:', err.message));
 
-  // Publish for components that opportunistically listen (e.g. NotificationBell).
+  // Publish for components that opportunistically listen (none at present).
   if (typeof window !== 'undefined') window.__azSocket = socket;
 
   return socket;

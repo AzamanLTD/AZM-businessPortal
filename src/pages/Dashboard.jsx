@@ -21,15 +21,14 @@
  *   GET /api/business-os/finance/dashboard     finance.view (a scoped admin is answered); USDC only
  * Their shapes are read in components/home/homeFigures.js.
  */
-import { m } from 'motion/react';
 import { useMemo } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   ShoppingBag, TrendingUp, Clock, CheckCircle2, AlertTriangle,
-  ArrowRight, Package, FileCheck, Receipt, DollarSign, Bus,
-  Users, CalendarCheck, QrCode, Star, Utensils, Hotel,
+  ChevronRight, Package, FileCheck, Receipt, DollarSign, Bus,
+  Users, CalendarCheck, QrCode, Star, Utensils, Hotel, Lock, ShieldAlert,
 } from 'lucide-react';
 
 import { orders as ordersApi, request } from '@/lib/api';
@@ -41,8 +40,7 @@ import { getTypeConfig } from '@/lib/businessTypes';
 import { fmtCedi, fmtCount, fmtDollar, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
 import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/ordersModel';
 
-import { Card, CardHead, CardBody, Tag, Button, Skel, Empty, Failed, PageHead, StatCard } from '@/components/instrument';
-import { ContainerV, ItemV } from '@/lib/motion';
+import { Card, CardHead, CardBody, Tag, Skel, Empty, Failed, PageHead, StatCard } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
 import { refusalWords } from '@/lib/refusal';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
@@ -69,109 +67,103 @@ function AtRiskWidget() {
   });
   const items = Array.isArray(data?.items) ? data.items : null;
 
-  if (isLoading) return <Skel h={120} />;
-  const refusal = isError ? refusalWords(error, { right: 'analytics.view' }) : null;
-  if (refusal) return (
-    <Card>
-      <CardBody>
-        <div data-testid={refusal.kind === 'right' ? 'at-risk-refused' : `at-risk-${refusal.kind}`} role="status" style={{ padding: '4px 0' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
-            {refusal.kind === 'right' ? 'What needs attention is not open to you' : refusal.title}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
-            {refusal.body}
-            {refusal.to && <> <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link></>}
-          </div>
-        </div>
-      </CardBody>
+  // Every state is the same card, so the column beside the money card keeps
+  // its shape while the list loads, fails or comes back empty.
+  const shell = (children, end) => (
+    <Card style={{ flex: 1, minWidth: 0 }}>
+      <CardHead><span>Needs attention</span>{end}</CardHead>
+      {children}
     </Card>
+  );
+
+  if (isLoading) return shell(
+    <CardBody><div style={{ display: 'grid', gap: 12 }}><Skel h={44} /><Skel h={44} /><Skel h={44} /></div></CardBody>,
+  );
+  const refusal = isError ? refusalWords(error, { right: 'analytics.view' }) : null;
+  if (refusal) return shell(
+    <div data-testid={refusal.kind === 'right' ? 'at-risk-refused' : `at-risk-${refusal.kind}`} role="status">
+      <Empty icon={Lock}
+        title={refusal.kind === 'right' ? 'What needs attention is not open to you' : refusal.title}
+        body={refusal.body}
+        action={refusal.to && <Link to={refusal.to} className="i-link">Open verification</Link>} />
+    </div>,
   );
   // Not having an answer is not the same as having nothing to do: "All clear"
   // is said only when the server said so.
-  if (isError || !items) return (
-    <Card>
-      <CardBody>
-        <div data-testid="at-risk-failed" role="status" style={{ padding: '4px 0' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Could not check what needs attention</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>This list did not load just now. Refresh to try again.</div>
-        </div>
-      </CardBody>
-    </Card>
+  if (isError || !items) return shell(
+    <Failed testId="at-risk-failed" title="Could not check what needs attention"
+      body="This list did not load just now. Refresh to try again." />,
   );
-  if (!items.length) return (
-    <Card>
-      <CardBody>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
-          <div className="i-tag i-tag--go" style={{ flex: 'none' }}><i /></div>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>All clear</div>
-            <div style={{ fontSize: 12, color: 'var(--text-3)' }}>No urgent items need your attention.</div>
-          </div>
-        </div>
-      </CardBody>
-    </Card>
+  if (!items.length) return shell(
+    <Empty icon={CheckCircle2} title="All clear" body="No urgent items need your attention." />,
   );
 
   const urgent = items.filter(i => i.severity === 'urgent').length;
   const warnings = items.length - urgent;
 
-  return (
-    <Card>
-      <CardHead>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Needs attention</span>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {urgent > 0 && <Tag tone="stop">{urgent} urgent</Tag>}
-          {warnings > 0 && <Tag tone="hold">{warnings} warning{warnings > 1 ? 's' : ''}</Tag>}
-        </div>
-      </CardHead>
-      <CardBody>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {items.map((item, i) => {
-            const Icon = RISK_ICONS[item.type] || AlertTriangle;
-            // The alert's type decides the page; the server's own link is
-            // often an address this portal does not have. With nowhere to
-            // go, the row is information, not a link back to this page.
-            const to = alertPage(item);
-            const Row = to ? Link : 'div';
-            return (
-              <Row key={i} {...(to ? { to } : {})} data-testid={`at-risk-${item.type}`}
-                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 10px',
-                  borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', textDecoration: 'none' }}>
-                <div style={{
-                  width: 26, height: 26, borderRadius: 'var(--r2)',
-                  display: 'grid', placeItems: 'center', flex: 'none',
-                  background: item.severity === 'urgent' ? 'var(--stop-bg)' : 'var(--hold-bg)',
-                }}>
-                  <Icon size={13} strokeWidth={1.75}
-                    color={item.severity === 'urgent' ? 'var(--stop)' : 'var(--hold)'} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.subtitle}</div>
-                </div>
-                {to && <ArrowRight size={13} color="var(--text-3)" />}
-              </Row>
-            );
-          })}
-        </div>
-      </CardBody>
-    </Card>
+  return shell(
+    <CardBody>
+      <div className="i-rows">
+        {items.map((item, i) => {
+          const Icon = RISK_ICONS[item.type] || AlertTriangle;
+          const isUrgent = item.severity === 'urgent';
+          // The alert's type decides the page; the server's own link is
+          // often an address this portal does not have. With nowhere to
+          // go, the row is information, not a link back to this page.
+          const to = alertPage(item);
+          const Row = to ? Link : 'div';
+          return (
+            <Row key={i} {...(to ? { to } : {})} data-testid={`at-risk-${item.type}`} className="i-row"
+              style={{ justifyContent: 'flex-start', textDecoration: 'none', color: 'inherit' }}>
+              <span aria-hidden style={{
+                width: 32, height: 32, borderRadius: 'var(--r2)', flex: 'none',
+                display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)',
+              }}>
+                <Icon size={16} strokeWidth={1.75} />
+              </span>
+              <div className="i-row__main">
+                <div className="i-row__title">{item.title}</div>
+                {item.subtitle && <div className="i-row__meta">{item.subtitle}</div>}
+              </div>
+              <div className="i-row__end">
+                <Tag tone={isUrgent ? 'stop' : 'hold'}>{isUrgent ? 'Urgent' : 'Warning'}</Tag>
+                {to && <ChevronRight size={16} strokeWidth={1.75} color="var(--text-3)" aria-hidden />}
+              </div>
+            </Row>
+          );
+        })}
+      </div>
+    </CardBody>,
+    <div style={{ display: 'flex', gap: 6 }}>
+      {urgent > 0 && <Tag tone="stop">{urgent} urgent</Tag>}
+      {warnings > 0 && <Tag tone="hold">{warnings} warning{warnings > 1 ? 's' : ''}</Tag>}
+    </div>,
   );
 }
 
 // ── Saying what happened ────────────────────────────────────────────────────
 const slug = (text) => String(text || 'feed').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+// A label or a server value ("Under Review", "PENDING") in sentence case.
+const sentence = (text) => {
+  if (!text) return text;
+  const words = String(text).replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 // The order and trip feeds are found from the caller's own identity, so an
 // admin looking in is refused them. Showing zeros or "No orders yet" would be
 // fake empty success: say what actually happens.
 function OwnerOnlyNotice({ label }) {
   return (
-    <div data-testid={`admin-owner-only-${slug(label)}`}
-      style={{ padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid color-mix(in oklch, var(--hold) 35%, transparent)', background: 'color-mix(in oklch, var(--hold) 6%, transparent)', fontSize: 12, color: 'var(--text-2)' }}>
-      <strong style={{ color: 'var(--text)' }}>{label}:</strong> owner-only data feed. The server
-      finds it from the business's own people and refuses it in admin view — this is a
-      refusal, not an empty business.
+    <div data-testid={`admin-owner-only-${slug(label)}`} className="i-banner">
+      <ShieldAlert size={18} strokeWidth={1.75} color="var(--hold)" aria-hidden />
+      <div className="i-banner__body">
+        <div className="i-banner__title">{label}: owner-only data feed</div>
+        <div>
+          The server finds it from the business's own people and refuses it in admin view — this is a
+          refusal, not an empty business.
+        </div>
+      </div>
     </div>
   );
 }
@@ -181,10 +173,8 @@ function OwnerOnlyNotice({ label }) {
 // usually a false one.
 function FeedFailed({ what }) {
   return (
-    <div data-testid={`feed-failed-${slug(what)}`} role="status"
-      style={{ padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 12, color: 'var(--text-2)' }}>
-      <strong style={{ color: 'var(--text)' }}>{what}</strong> could not be loaded just now. Refresh to try again.
-    </div>
+    <Failed inline testId={`feed-failed-${slug(what)}`}
+      title={<><span className="i-strong">{what}</span> could not be loaded just now. Refresh to try again.</>} />
   );
 }
 
@@ -195,28 +185,35 @@ const REFUSED = { statusCode: 403 };
 // yet points to verification; a missing right is named.
 function FeedRefused({ what, right, error }) {
   const refusal = refusalWords(error ?? REFUSED, { right });
-  const box = { padding: '10px 14px', borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 12, color: 'var(--text-2)' };
   if (refusal.kind !== 'right') {
     return (
-      <div data-testid={`feed-${refusal.kind}-${slug(what)}`} role="status" style={box}>
-        <strong style={{ color: 'var(--text)' }}>{what}</strong> are not shown: {refusal.title.charAt(0).toLowerCase()}{refusal.title.slice(1)}{' '}
-        {refusal.body}
-        {refusal.to && <> <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link></>}
+      <div data-testid={`feed-${refusal.kind}-${slug(what)}`} role="status" className="i-banner">
+        <Lock size={18} strokeWidth={1.75} color="var(--text-3)" aria-hidden />
+        <div className="i-banner__body">
+          <div className="i-banner__title">{what} are not shown</div>
+          <div>
+            {refusal.title} {refusal.body}
+            {refusal.to && <> <Link to={refusal.to} className="i-link">Open verification</Link></>}
+          </div>
+        </div>
       </div>
     );
   }
   return (
-    <div data-testid={`feed-refused-${slug(what)}`} role="status" style={box}>
-      <strong style={{ color: 'var(--text)' }}>{what}</strong> are not open to you. They need the {rightsText(right)} right;
-      the owner can add it in Settings, under Team Access.
+    <div data-testid={`feed-refused-${slug(what)}`} role="status" className="i-banner">
+      <Lock size={18} strokeWidth={1.75} color="var(--text-3)" aria-hidden />
+      <div className="i-banner__body">
+        <div className="i-banner__title">{what} are not open to you</div>
+        <div>They need the {rightsText(right)} right; the owner can add it in Settings, under Team Access.</div>
+      </div>
     </div>
   );
 }
 
 /** A feed's whole section when it is not ready: refused or failed, else nothing. */
 function NotReady({ feed, what, right }) {
-  if (feed.state === 'refused') return <div style={{ marginBottom: 16 }}><FeedRefused what={what} right={right} error={feed.error} /></div>;
-  if (feed.state === 'failed') return <div style={{ marginBottom: 16 }}><FeedFailed what={what} /></div>;
+  if (feed.state === 'refused') return <FeedRefused what={what} right={right} error={feed.error} />;
+  if (feed.state === 'failed') return <FeedFailed what={what} />;
   return null;
 }
 
@@ -241,10 +238,6 @@ function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, 
     />
   );
 }
-
-const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: 12, marginBottom: 16 });
-const title = { fontSize: 13, fontWeight: 600, color: 'var(--text)' };
-const muted = { fontSize: 11, color: 'var(--text-3)' };
 
 // ── Main Dashboard ──────────────────────────────────────────────────────────
 export default function Dashboard() {
@@ -355,46 +348,38 @@ export default function Dashboard() {
       <PageHead title={bizProfile?.businessName || bizProfile?.business_name || 'Home'}
         lede={typeConfig.label}
         actions={(isAdminView || canSeeOrders) && (
-          <Link to="/orders">
-            <Button variant="ghost" size="sm" icon={ArrowRight}>View all orders</Button>
-          </Link>
+          <Link to="/orders" className="i-btn i-btn--sm">View all orders</Link>
         )}
       />
 
+      <div className="i-stack">
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (
-        <Link to="/kyb" style={{ display: 'block', marginBottom: 16, textDecoration: 'none' }}>
-          <Card>
-            <CardBody>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
-                <div style={{ width: 28, height: 28, borderRadius: 'var(--r2)', background: 'var(--hold-bg)', display: 'grid', placeItems: 'center', flex: 'none' }}>
-                  <FileCheck size={14} strokeWidth={1.75} color="var(--hold)" />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={title}>
-                    {bizProfile?.kybStatus === 'UNVERIFIED' && 'Complete your business verification'}
-                    {bizProfile?.kybStatus === 'PENDING' && 'Verification is under review'}
-                    {bizProfile?.kybStatus === 'REJECTED' && 'Verification rejected — resubmit'}
-                  </div>
-                  <div style={{ ...muted, marginTop: 2 }}>
-                    {bizProfile?.kybStatus === 'UNVERIFIED' && 'Upload documents to receive orders publicly.'}
-                    {bizProfile?.kybStatus === 'PENDING' && 'Usually takes 24–48 hours.'}
-                    {bizProfile?.kybStatus === 'REJECTED' && 'Review feedback and upload corrected documents.'}
-                  </div>
-                </div>
-                <Tag tone={bizProfile?.kybStatus === 'REJECTED' ? 'stop' : 'hold'}>
-                  {kybMeta?.label || bizProfile?.kybStatus}
-                </Tag>
-              </div>
-            </CardBody>
-          </Card>
+        <Link to="/kyb" className="i-banner" style={{ alignItems: 'center', textDecoration: 'none' }}>
+          <FileCheck size={18} strokeWidth={1.75} color="var(--hold)" aria-hidden style={{ marginTop: 0 }} />
+          <div className="i-banner__body">
+            <div className="i-banner__title">
+              {bizProfile?.kybStatus === 'UNVERIFIED' && 'Complete your business verification'}
+              {bizProfile?.kybStatus === 'PENDING' && 'Verification is under review'}
+              {bizProfile?.kybStatus === 'REJECTED' && 'Verification rejected — resubmit'}
+            </div>
+            <div className="i-small">
+              {bizProfile?.kybStatus === 'UNVERIFIED' && 'Upload documents to receive orders publicly.'}
+              {bizProfile?.kybStatus === 'PENDING' && 'Usually takes 24–48 hours.'}
+              {bizProfile?.kybStatus === 'REJECTED' && 'Review feedback and upload corrected documents.'}
+            </div>
+          </div>
+          <Tag tone={bizProfile?.kybStatus === 'REJECTED' ? 'stop' : 'hold'}>
+            {sentence(kybMeta?.label || bizProfile?.kybStatus)}
+          </Tag>
+          <ChevronRight size={16} strokeWidth={1.75} color="var(--text-3)" aria-hidden style={{ marginTop: 0 }} />
         </Link>
       )}
 
       {/* Money first, and beside it what needs someone today */}
       {/* Flex, not a grid with a spanning cell: once the two wrap (a phone),
           a span would leave the second card a gap narrower than the first. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 16, alignItems: 'stretch' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'stretch' }}>
         <div style={{ flex: '2 1 420px', minWidth: 0 }}>
           <MoneyHero
             view={canSeeMoney ? 'figures' : 'staff'}
@@ -409,7 +394,7 @@ export default function Dashboard() {
             nothingOpen={nothingOpen}
           />
         </div>
-        {canSeeAlerts && <div style={{ flex: '1 1 280px', minWidth: 0 }}><AtRiskWidget /></div>}
+        {canSeeAlerts && <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column' }}><AtRiskWidget /></div>}
       </div>
 
       {/* Today, by the kind of business. Not in admin view: several of its
@@ -417,36 +402,34 @@ export default function Dashboard() {
       {!isAdminView && <TodayStrip type={typeConfig.type} may={may} />}
 
       {/* Jump to */}
-      {!isAdminView && tiles.length > 0 && (
-        <div style={{ marginBottom: 16 }}><ActionTiles tiles={tiles} /></div>
-      )}
+      {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
 
       {/* Orders */}
-      {isAdminView && <div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Order KPIs" /></div>}
+      {isAdminView && <OwnerOnlyNotice label="Order KPIs" />}
       <NotReady feed={orders} what="Order figures" right={ORDER_READ} />
       {(orders.state === 'loading' || orders.state === 'ready') && (
-        <m.div data-tour="dashboard-kpis" data-testid="home-order-kpis" variants={ContainerV} initial="hidden" animate="visible" style={grid(140)}>
-          <m.div variants={ItemV}><KpiCard label="Total orders" value={fmtCount(stats?.totalOrders)} hint="All time" icon={ShoppingBag} state={orders.state} /></m.div>
+        <div data-tour="dashboard-kpis" data-testid="home-order-kpis" className="i-stat-row">
+          <KpiCard label="Total orders" value={fmtCount(stats?.totalOrders)} hint="All time" icon={ShoppingBag} state={orders.state} />
           {/* Revenue per currency, from completed orders: cedis and USDC are never added. */}
           {canSeeMoney && (revenue
             ? revenue.map((t) => (
-              <m.div key={t.key} variants={ItemV}><KpiCard label={t.label} value={t.value} hint={t.hint} icon={TrendingUp} testId={`home-revenue-${t.key}`} /></m.div>
+              <KpiCard key={t.key} label={t.label} value={t.value} hint={t.hint} icon={TrendingUp} testId={`home-revenue-${t.key}`} />
             ))
-            : <m.div variants={ItemV}><KpiCard label="Revenue" icon={TrendingUp} state={orders.state === 'loading' ? 'loading' : 'failed'} testId="home-revenue-failed" /></m.div>)}
-          <m.div variants={ItemV}><KpiCard label="Pending" value={fmtCount(stats?.pendingOrders)} hint="Awaiting payment, hand-over or the buyer" icon={Clock} state={orders.state} /></m.div>
-          <m.div variants={ItemV}><KpiCard label="Completed" value={fmtCount(stats?.completedOrders)} hint="All time" icon={CheckCircle2} state={orders.state} /></m.div>
-        </m.div>
+            : <KpiCard label="Revenue" icon={TrendingUp} state={orders.state === 'loading' ? 'loading' : 'failed'} testId="home-revenue-failed" />)}
+          <KpiCard label="Pending" value={fmtCount(stats?.pendingOrders)} hint="Awaiting payment, hand-over or the buyer" icon={Clock} state={orders.state} />
+          <KpiCard label="Completed" value={fmtCount(stats?.completedOrders)} hint="All time" icon={CheckCircle2} state={orders.state} />
+        </div>
       )}
 
       {/* Trips (transit) */}
-      {typeConfig.type === 'TRANSIT' && isAdminView && (<div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Trip KPIs" /></div>)}
+      {typeConfig.type === 'TRANSIT' && isAdminView && <OwnerOnlyNotice label="Trip KPIs" />}
       {typeConfig.type === 'TRANSIT' && <NotReady feed={trips} what="Trip figures" right={['transit.trips.view', 'transit.trips.manage']} />}
       {typeConfig.type === 'TRANSIT' && (trips.state === 'loading' || trips.state === 'ready') && (
-        <div data-testid="home-trip-kpis" style={grid(140)}>
+        <div data-testid="home-trip-kpis" className="i-stat-row">
           {/* Both from the scheduled and boarding trips, asked by status. A full
               answer from the server (100 trips) may not be all of them: the
               figure is then "at least" and says so, never shown as exact. */}
-          <KpiCard label="Active Trips" testId="home-active-trips"
+          <KpiCard label="Active trips" testId="home-active-trips"
             value={countText(tripList.length, tripsCapped)}
             hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
           <KpiCard label="Seats taken" testId="home-seats-taken"
@@ -460,11 +443,11 @@ export default function Dashboard() {
       {/* Reservations and check-ins */}
       {canSeeReservations && <NotReady feed={reservations} what="Reservation figures" right={RESERVATION_COUNTS} />}
       {canSeeReservations && (reservations.state === 'loading' || reservations.state === 'ready') && (
-        <div data-testid="home-reservation-kpis" style={grid(140)}>
+        <div data-testid="home-reservation-kpis" className="i-stat-row">
           <KpiCard label="Reservations" value={fmtCount(reservations.data?.total)} hint="All bookings" icon={CalendarCheck} state={reservations.state} />
           <KpiCard label="Pending" value={fmtCount(reservations.data?.pending)} hint="Awaiting confirmation" icon={Clock} state={reservations.state} />
           {canSeeCheckIns && (
-            <KpiCard label="Checked In" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}
+            <KpiCard label="Checked in" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}
               icon={QrCode} state={checkIns.state} right={RESERVATION_COUNTS} error={checkIns.error} testId="home-check-ins" />
           )}
           <KpiCard label="No-shows" value={fmtCount(reservations.data?.noShows)} hint="Did not come"
@@ -475,7 +458,7 @@ export default function Dashboard() {
       {/* Invoices */}
       <NotReady feed={invoices} what="Invoice figures" right="invoices.view" />
       {(invoices.state === 'loading' || invoices.state === 'ready') && (
-        <div data-testid="home-invoice-kpis" style={grid(160)}>
+        <div data-testid="home-invoice-kpis" className="i-stat-row">
           <KpiCard label="Invoices sent" value={fmtCount(invoices.data?.sent)} hint="Awaiting payment" icon={Receipt} state={invoices.state} />
           <KpiCard label="Invoices paid" value={fmtCount(invoices.data?.paid)} hint="Settled" icon={CheckCircle2} state={invoices.state} />
           {/* The server sums billTotalUsdc: a cedi invoice adds nothing to it, so it is USDC only and says so. */}
@@ -491,57 +474,57 @@ export default function Dashboard() {
       {canSeeMoney && orders.state === 'ready' && <RevenueByDay daily={daily} />}
 
       {/* Order funnel */}
-      {isAdminView && <div style={{ marginBottom: 16 }}><OwnerOnlyNotice label="Order funnel" /></div>}
+      {isAdminView && <OwnerOnlyNotice label="Order funnel" />}
       {canSeeOrders && (
-        <div style={{ marginBottom: 16 }}>
-          <Card data-testid="home-funnel">
-            <CardHead>
-              <span style={title}>Order funnel</span>
-              {funnel.state === 'ready' && funnel.data.shown > 0 && (
-                <span style={muted} data-testid="home-funnel-scope">
-                  {funnel.data.of !== null && funnel.data.of > funnel.data.shown
-                    ? `The latest ${fmtCount(funnel.data.shown)} of ${fmtCount(funnel.data.of)} orders`
-                    : `All ${fmtCount(funnel.data.shown)} orders`}
-                </span>
-              )}
-            </CardHead>
-            <CardBody>
-              {funnel.state === 'loading' ? <Skel h={120} />
-                : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={funnel.error} />
-                  : funnel.state === 'failed' ? <FeedFailed what="Order funnel" />
-                    : funnel.data.shown === 0 ? <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
-                      : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                          {funnel.data.stages.map((stage) => (
-                            <div key={stage.label}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                                <span style={{ color: 'var(--text-2)' }}>{stage.label}</span>
-                                <span className="i-num" style={{ color: 'var(--text)' }}>{fmtCount(stage.count)}</span>
-                              </div>
-                              <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
-                                <div style={{
-                                  height: '100%', borderRadius: 3,
-                                  width: `${(stage.count / funnelMax) * 100}%`,
-                                  background: 'var(--accent)',
-                                  transition: 'width 0.5s var(--e-io)',
-                                }} />
-                              </div>
+        <Card data-testid="home-funnel">
+          <CardHead>
+            <span>Order funnel</span>
+            {funnel.state === 'ready' && funnel.data.shown > 0 && (
+              <span className="i-small" data-testid="home-funnel-scope">
+                {funnel.data.of !== null && funnel.data.of > funnel.data.shown
+                  ? `The latest ${fmtCount(funnel.data.shown)} of ${fmtCount(funnel.data.of)} orders`
+                  : `All ${fmtCount(funnel.data.shown)} orders`}
+              </span>
+            )}
+          </CardHead>
+          <CardBody>
+            {funnel.state === 'loading' ? <Skel h={120} />
+              : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={funnel.error} />
+                : funnel.state === 'failed' ? <FeedFailed what="Order funnel" />
+                  : funnel.data.shown === 0 ? <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
+                    : (
+                      <div style={{ display: 'grid', gap: 14 }}>
+                        {funnel.data.stages.map((stage) => (
+                          <div key={stage.label}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                              <span className="i-text">{stage.label}</span>
+                              <span className="i-num i-strong" style={{ fontSize: 14 }}>{fmtCount(stage.count)}</span>
                             </div>
-                          ))}
-                        </div>
-                      )}
-            </CardBody>
-          </Card>
-        </div>
+                            <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
+                              <div style={{
+                                height: '100%', borderRadius: 3,
+                                width: `${(stage.count / funnelMax) * 100}%`,
+                                background: 'var(--accent)',
+                              }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+          </CardBody>
+        </Card>
       )}
 
       {/* Recent orders + rating */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
+      {(isAdminView || canSeeOrders || canSeeReviews) && (
+      <div className="i-grid-2" style={{ alignItems: 'stretch' }}>
         {(isAdminView || canSeeOrders) && (
         <Card data-testid="home-recent-orders">
           <CardHead>
-            <span style={title}>Recent orders</span>
-            <Link to="/orders"><Button variant="ghost" size="xs" icon={ArrowRight}>All</Button></Link>
+            <span>Recent orders</span>
+            <Link to="/orders" className="i-btn i-btn--ghost i-btn--sm" style={{ marginRight: -10 }}>
+              All orders <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+            </Link>
           </CardHead>
           <CardBody>
             {isAdminView ? <OwnerOnlyNotice label="Recent orders" />
@@ -551,7 +534,7 @@ export default function Dashboard() {
                     : recent.data.length === 0 ? (
                       <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
                     ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div className="i-rows">
                         {recent.data.map((o) => <RecentOrder key={o.id} order={o} />)}
                       </div>
                     )}
@@ -561,7 +544,7 @@ export default function Dashboard() {
 
         {canSeeReviews && (
         <Card data-testid="home-rating">
-          <CardHead><span style={title}>Customer rating</span></CardHead>
+          <CardHead><span>Customer rating</span></CardHead>
           <CardBody>
             {reviews.state === 'loading' ? <Skel h={56} />
               : reviews.state === 'refused' ? <FeedRefused what="Review figures" right={REVIEW_COUNTS} error={reviews.error} />
@@ -569,49 +552,47 @@ export default function Dashboard() {
                   : reviews.data.total === 0 ? (
                     <Empty title="No reviews yet" body="A customer's rating appears here once they leave one." />
                   ) : (<>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                      <span className="i-num i-num--metric">{reviews.data.average.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
-                      <div style={{ display: 'flex' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <span className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.1, letterSpacing: '-0.025em', color: 'var(--text)' }}>
+                        {reviews.data.average.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                      </span>
+                      <div style={{ display: 'flex', gap: 2 }}>
                         {[1, 2, 3, 4, 5].map(s => (
-                          <Star key={s} size={14}
+                          <Star key={s} size={16} strokeWidth={1.75}
                             fill={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'none'}
-                            color={s <= Math.round(reviews.data.average) ? 'var(--accent-ink)' : 'var(--line-firm)'} />
+                            color={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'var(--line-firm)'} />
                         ))}
                       </div>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 8 }}>{fmtCount(reviews.data.total)} review{reviews.data.total === 1 ? '' : 's'}</div>
+                    <div className="i-small" style={{ marginTop: 8 }}>{fmtCount(reviews.data.total)} review{reviews.data.total === 1 ? '' : 's'}</div>
                   </>)}
           </CardBody>
         </Card>
         )}
       </div>
+      )}
 
       {/* Team */}
-      {canSeeTeam && (<>
-        <div className="i-eyebrow" style={{ margin: '20px 0 8px' }}>Team</div>
-        <NotReady feed={team} what="Team figures" right="analytics.view" />
-        {(team.state === 'loading' || team.state === 'ready') && (
-          <m.div data-testid="home-team-kpis" variants={ContainerV} initial="hidden" animate="visible" style={grid(140)}>
-            <m.div variants={ItemV}>
+      {canSeeTeam && (
+        <section className="i-section" style={{ marginTop: 16 }}>
+          <div className="i-section__head"><h2 className="i-h2">Team</h2></div>
+          <NotReady feed={team} what="Team figures" right="analytics.view" />
+          {(team.state === 'loading' || team.state === 'ready') && (
+            <div data-testid="home-team-kpis" className="i-stat-row">
               <KpiCard label="Working here" value={fmtCount(team.data?.employees)} state={team.state}
                 hint="Active employees" icon={Users} />
-            </m.div>
-            <m.div variants={ItemV}>
               <KpiCard label="On duty now" value={fmtCount(team.data?.onDuty)} state={team.state}
                 hint={team.data?.onDuty > 0 ? 'Clocked in to a shift right now' : 'No one is clocked in right now'} icon={Clock} />
-            </m.div>
-            <m.div variants={ItemV}>
               <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
                 hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
                 deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
-            </m.div>
-            <m.div variants={ItemV}>
               <KpiCard label="Payroll paid this month (USDC)" value={fmtDollar(team.data?.paidThisMonth)} state={team.state}
                 hint="Net pay of payroll runs paid out this month" icon={DollarSign} />
-            </m.div>
-          </m.div>
-        )}
-      </>)}
+            </div>
+          )}
+        </section>
+      )}
+      </div>
     </div>
   );
 }
@@ -622,17 +603,22 @@ function RecentOrder({ order }) {
   const what = order.title || order.product?.name || 'Order';
   const who = buyerOf(order);
   return (
-    <Link to={`/orders/${order.id}`} data-testid={`recent-order-${order.id}`}
-      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-        padding: '8px 10px', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', textDecoration: 'none' }}>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{what}</div>
-        <div style={{ ...muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {[order.orderRef, who].filter(Boolean).join(' · ') || 'No reference'}
+    <Link to={`/orders/${order.id}`} data-testid={`recent-order-${order.id}`} className="i-row"
+      style={{ textDecoration: 'none', color: 'inherit' }}>
+      <div className="i-row__main">
+        <div className="i-row__title">{what}</div>
+        <div className="i-row__meta">
+          {order.orderRef || who ? (
+            <>
+              {order.orderRef && <span className="i-code" style={{ color: 'var(--text-2)' }}>{order.orderRef}</span>}
+              {order.orderRef && who ? ' · ' : null}
+              {who || null}
+            </>
+          ) : 'No reference'}
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flex: 'none' }}>
-        <span className="i-num" style={{ fontSize: 12, color: 'var(--text)' }} data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order))}</span>
+      <div className="i-row__end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+        <span className="i-num" style={{ fontSize: 14, fontWeight: 500, color: 'var(--text)' }} data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order))}</span>
         <Tag tone={status.tone}>{status.label}</Tag>
       </div>
     </Link>
@@ -640,18 +626,20 @@ function RecentOrder({ order }) {
 }
 
 // ── Revenue by day: one chart per currency ──────────────────────────────────
+// Each currency has its own chart, so both are drawn in the business's colour.
 const CURRENCY = {
-  GHS: { title: 'Revenue in cedis', show: fmtCedi, axis: (v) => `GH₵${compact(v)}`, stroke: 'var(--accent-ink)', fill: 'var(--accent)' },
-  USDC: { title: 'Revenue in USDC', show: fmtDollar, axis: (v) => `$${compact(v)}`, stroke: 'var(--cool)', fill: 'var(--cool)' },
+  GHS: { title: 'Revenue in cedis', show: fmtCedi, axis: (v) => `GH₵${compact(v)}` },
+  USDC: { title: 'Revenue in USDC', show: fmtDollar, axis: (v) => `$${compact(v)}` },
 };
 const compact = (v) => Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const TICK = { fill: 'var(--text-3)', fontSize: 13 };
 
 function RevenueByDay({ daily }) {
   return (
-    <Card data-tour="dashboard-revenue" data-testid="home-revenue-by-day" style={{ marginBottom: 16 }}>
+    <Card data-tour="dashboard-revenue" data-testid="home-revenue-by-day">
       <CardHead>
-        <span style={title}>Revenue · last 30 days</span>
-        <span style={muted}>Completed orders, by the day they were placed</span>
+        <span>Revenue · last 30 days</span>
+        <span className="i-small">Completed orders, by the day they were placed</span>
       </CardHead>
       <CardBody>
         {!daily ? (
@@ -659,30 +647,25 @@ function RevenueByDay({ daily }) {
         ) : daily.currencies.length === 0 ? (
           <Empty title="No completed orders in the last 30 days" body="Revenue appears here, in the currency each order was paid in, once orders are completed." />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div style={{ display: 'grid', gap: 24 }}>
             {daily.currencies.map((currency) => {
               const c = CURRENCY[currency];
               return (
                 <div key={currency} data-testid={`home-revenue-by-day-${currency}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
-                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{c.title}</span>
-                    <span className="i-num" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{c.show(daily.totals[currency])}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
+                    <span className="i-text">{c.title}</span>
+                    <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{c.show(daily.totals[currency])}</span>
                   </div>
                   <div style={{ height: 160 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       {/* No negative left margin: it pushed half the axis out of view. */}
                       <AreaChart data={daily.days} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
-                        <defs>
-                          <linearGradient id={`revGrad-${currency}`} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor={c.fill} stopOpacity={0.2} />
-                            <stop offset="100%" stopColor={c.fill} stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <XAxis dataKey="label" tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} axisLine={false} tickLine={false} width={52} tickFormatter={c.axis} />
+                        <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} minTickGap={16} />
+                        <YAxis tick={TICK} axisLine={false} tickLine={false} width={60} tickFormatter={c.axis} />
                         <Tooltip formatter={(value) => [c.show(value), c.title]}
-                          contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r3)', fontSize: 12 }} />
-                        <Area type="monotone" dataKey={currency} stroke={c.stroke} strokeWidth={2} fill={`url(#revGrad-${currency})`} />
+                          contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r2)', fontSize: 13 }} />
+                        <Area type="monotone" dataKey={currency} stroke="var(--accent)" strokeWidth={2}
+                          fill="var(--accent)" fillOpacity={0.12} isAnimationActive={false} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>

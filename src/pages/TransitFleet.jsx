@@ -20,7 +20,7 @@ import {
 import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 import VehicleSeatEditor from '@/components/transit/VehicleSeatEditor';
-import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
+import { Code, FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import {
   bookableCount, fromLocalInput, humanize, serverSaid, toNum, usd, useRights, vehicleName, when,
 } from '@/lib/transitView';
@@ -34,6 +34,10 @@ const MAINT_LABEL = Object.fromEntries(MAINT_TYPES.map((t) => [t.value, t.label]
 const VEHICLE_TYPES = [{ value: 'BUS', label: 'Bus' }, { value: 'VAN', label: 'Van' }, { value: 'CAR', label: 'Car' }, { value: 'TRUCK', label: 'Truck' }];
 const BLANK_VEHICLE = { make: '', model: '', year: '', licensePlate: '', type: 'BUS', capacity: '', color: '', driverName: '', driverPhone: '', imageUrl: '' };
 const BLANK_SERVICE = { vehicleId: '', type: 'SCHEDULED', description: '', scheduledDate: '', cost: '', serviceProvider: '' };
+// Two fields side by side, one above the other on a phone.
+const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
+const FORM = { display: 'grid', gap: 14 };
+const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
 
 const READINESS = {
   READY: { label: 'Ready', tone: 'go' },
@@ -56,6 +60,9 @@ function readinessOf(v, now) {
   if (pending.length > 0) return 'BOOKED';
   return 'READY';
 }
+
+/** A plate as a code, or the vehicle's name when it has none. */
+const plateOrName = (v) => (v.licensePlate ? <Code>{v.licensePlate}</Code> : vehicleName(v));
 
 export default function TransitFleet() {
   const qc = useQueryClient();
@@ -164,56 +171,64 @@ export default function TransitFleet() {
     setWorkingOn(null);
   };
 
+  const openVehicleForm = () => { setVehicleForm(BLANK_VEHICLE); setFormError(''); };
+
   // ── what is shown ───────────────────────────────────────────────────────
   const loading = !ready || fleetQ.isLoading;
   const failed = fleetQ.isError;
   const count = (key) => vehicles.filter((v) => readiness(v) === key).length;
 
   const board = () => {
-    if (!ready) return <Skel style={{ height: 220 }} />;
+    if (!ready) return <Skel style={{ height: 260 }} />;
     if (!mayView) return <NoRight what="the fleet" right="transit.fleet.view" />;
-    if (fleetQ.isError) return <LoadFailed query={fleetQ} subject="the fleet" />;
-    if (fleetQ.isLoading) return <Skel style={{ height: 220 }} />;
+    if (fleetQ.isError) return <Card><LoadFailed query={fleetQ} subject="the fleet" /></Card>;
+    if (fleetQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (vehicles.length === 0) {
       return (
-        <Empty
-          icon={Bus}
-          title="No vehicles yet"
-          body="Add the first vehicle. Trips, drivers and cargo all start from one."
-          action={mayManage ? <Button variant="primary" icon={Plus} onClick={() => { setVehicleForm(BLANK_VEHICLE); setFormError(''); }}>Add vehicle</Button> : null}
-        />
+        <Card>
+          <Empty
+            icon={Bus}
+            title="No vehicles yet"
+            body="Add the first vehicle. Trips, drivers and cargo all start from one."
+            action={mayManage ? <Button variant="primary" icon={Plus} onClick={openVehicleForm}>Add a vehicle</Button> : null}
+          />
+        </Card>
       );
     }
-    if (shown.length === 0) return <Empty icon={Bus} title="No vehicle matches these filters" body="Change a filter to see the rest." />;
+    if (shown.length === 0) return <Card><Empty icon={Bus} title="No vehicle matches these filters" body="Change a filter to see the rest." /></Card>;
     return (
-      <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
+      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
         {shown.map((v) => {
           const state = READINESS[readiness(v)];
           const next = pendingOf(v)[0];
           return (
             <Card key={v.id}>
-              <CardBody>
+              <CardBody style={{ display: 'grid', gap: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{vehicleName(v)}</div>
-                    <div style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--text-3)' }}>{v.licensePlate || 'No licence plate'}</div>
+                    <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{vehicleName(v)}</div>
+                    <div className="i-small">{v.licensePlate ? <Code>{v.licensePlate}</Code> : 'No licence plate'}</div>
                   </div>
                   <Tag tone={state.tone}>{state.label}</Tag>
                 </div>
                 {safeImageUrl(v.imageUrl) && (
                   <img
                     src={safeImageUrl(v.imageUrl)} alt={vehicleName(v)}
-                    style={{ width: '100%', height: 112, objectFit: 'cover', borderRadius: 'var(--r3)', margin: '12px 0 0', background: 'var(--surface-sunk)' }}
+                    style={{ display: 'block', width: '100%', height: 120, objectFit: 'cover', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}
                   />
                 )}
-                <dl style={{ margin: '12px 0 0', display: 'grid', gap: 6, font: '400 var(--t-sm)/1.4 var(--font)' }}>
-                  <Row label="Type">{humanize(v.type) || '—'}{v.year ? `, ${v.year}` : ''}{v.color ? `, ${v.color}` : ''}</Row>
-                  <Row label="Seats">{v.seatMap ? `${bookableCount(v.seatMap.layout)} on the grid (${toNum(v.capacity) || 0} listed)` : `${toNum(v.capacity) || 0}, no seat grid yet`}</Row>
-                  <Row label="Driver">{v.driverName || 'Unassigned'}{v.driverPhone ? `, ${v.driverPhone}` : ''}</Row>
-                  <Row label="Next service">{next ? `${when(next.scheduledDate)}` : 'None booked'}</Row>
+                <dl className="i-kv" style={{ gridTemplateColumns: 'minmax(96px, max-content) 1fr', gap: '8px 16px' }}>
+                  <dt>Type</dt>
+                  <dd>{humanize(v.type) || '—'}{v.year ? `, ${v.year}` : ''}{v.color ? `, ${v.color}` : ''}</dd>
+                  <dt>Seats</dt>
+                  <dd>{v.seatMap ? `${bookableCount(v.seatMap.layout)} on the grid (${toNum(v.capacity) || 0} listed)` : `${toNum(v.capacity) || 0}, no seat grid yet`}</dd>
+                  <dt>Driver</dt>
+                  <dd>{v.driverName || 'Unassigned'}{v.driverPhone ? `, ${v.driverPhone}` : ''}</dd>
+                  <dt>Next service</dt>
+                  <dd>{next ? `${when(next.scheduledDate)}` : 'None booked'}</dd>
                 </dl>
-                <div style={{ display: 'flex', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-                  <Button size="sm" variant="outline" icon={Grid3x3} onClick={() => setSeatsFor(v)}>Seat grid</Button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+                  <Button size="sm" icon={Grid3x3} onClick={() => setSeatsFor(v)}>{mayManage ? 'Edit the seat grid' : 'View the seat grid'}</Button>
                   {mayManage && (
                     <Button size="sm" variant="ghost" icon={Power} busy={workingOn === v.id} onClick={() => setInService(v, !v.isActive)}>
                       {v.isActive ? 'Take out of service' : 'Put back in service'}
@@ -228,6 +243,41 @@ export default function TransitFleet() {
     );
   };
 
+  const schedule = () => {
+    if (!ready || !mayView) return null;
+    if (fleetQ.isError) return <CardBody><LoadFailed query={fleetQ} subject="the service schedule" inline /></CardBody>;
+    if (fleetQ.isLoading) return <CardBody><Skel style={{ height: 96 }} /></CardBody>;
+    if (records.length === 0) return <CardBody><p className="i-muted" style={{ margin: 0 }}>No service is booked.</p></CardBody>;
+    return (
+      <CardBody>
+        <div className="i-rows">
+          {records.map((r) => (
+            <div key={r.id} className="i-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div className="i-row__main" style={{ gap: 4 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                  <span className="i-row__title">{plateOrName(r.vehicle)}</span>
+                  {r.status === 'IN_PROGRESS' && <Tag tone="hold">Under way</Tag>}
+                  {isOverdueRecord(r, now) && <Tag tone="stop">Overdue</Tag>}
+                  <Tag tone="neutral">{MAINT_LABEL[r.type] || humanize(r.type)}</Tag>
+                </div>
+                <div className="i-text" style={{ color: 'var(--text)' }}>{r.description}</div>
+                <div className="i-row__meta" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
+                  <span>{when(r.scheduledDate)}</span>
+                  {toNum(r.cost) > 0 && <span className="i-num">{usd(r.cost)} USDC</span>}
+                </div>
+              </div>
+              {mayMaintain && (
+                <div className="i-row__end">
+                  <Button size="sm" icon={CheckCircle2} busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </CardBody>
+    );
+  };
+
   return (
     <div>
       <PageHead
@@ -235,8 +285,8 @@ export default function TransitFleet() {
         lede="Your vehicles, their seat grids, and what is due for service."
         actions={(
           <>
-            {mayMaintain && <Button variant="outline" icon={Wrench} onClick={() => { setServiceForm(BLANK_SERVICE); setFormError(''); }} disabled={vehicles.length === 0}>Schedule service</Button>}
-            {mayManage && <Button variant="primary" icon={Plus} onClick={() => { setVehicleForm(BLANK_VEHICLE); setFormError(''); }}>Add vehicle</Button>}
+            {mayMaintain && <Button icon={Wrench} onClick={() => { setServiceForm(BLANK_SERVICE); setFormError(''); }} disabled={vehicles.length === 0}>Schedule a service</Button>}
+            {mayManage && <Button variant="primary" icon={Plus} onClick={openVehicleForm}>Add a vehicle</Button>}
           </>
         )}
       />
@@ -251,22 +301,28 @@ export default function TransitFleet() {
       )}
 
       {overdue.length > 0 && (
-        <section className="i-section" style={{ marginTop: 22 }} data-testid="fleet-overdue">
+        <section className="i-section" style={{ marginTop: 24 }} data-testid="fleet-overdue">
           <Card>
             <CardHead>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--stop)' }}>
-                <AlertTriangle size={15} /> Service overdue
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <AlertTriangle size={16} strokeWidth={1.75} style={{ color: 'var(--stop)' }} aria-hidden />
+                Service overdue
               </span>
+              <span className="i-count">{overdue.length}</span>
             </CardHead>
             <CardBody>
-              <div style={{ display: 'grid', gap: 8 }}>
+              <div className="i-rows">
                 {overdue.map((r) => (
-                  <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                    <div style={{ minWidth: 0, font: '400 var(--t-sm)/1.4 var(--font)' }}>
-                      <strong>{r.vehicle.licensePlate || vehicleName(r.vehicle)}</strong>
-                      <span style={{ color: 'var(--text-3)' }}>: {r.description}, due {when(r.scheduledDate)}</span>
+                  <div key={r.id} className="i-row">
+                    <div className="i-row__main">
+                      <div className="i-row__title">{plateOrName(r.vehicle)}</div>
+                      <div className="i-row__meta">{r.description}, due {when(r.scheduledDate)}</div>
                     </div>
-                    {mayMaintain && <Button size="xs" variant="outline" busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>}
+                    {mayMaintain && (
+                      <div className="i-row__end">
+                        <Button size="sm" busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -275,28 +331,32 @@ export default function TransitFleet() {
         </section>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 22, alignItems: 'flex-start', marginTop: 22 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start', marginTop: 32 }}>
         <section className="i-section" style={{ flex: '2 1 480px', minWidth: 0, marginTop: 0 }}>
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">Vehicles</h2>
               <p className="i-section__lede">{shown.length} of {vehicles.length} shown</p>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Select
-                value={filterType} onChange={(e) => setFilterType(e.target.value)} aria-label="Type"
-                options={[{ value: 'ALL', label: 'All types' }, ...types.map((t) => ({ value: t, label: humanize(t) }))]}
-              />
-              <Select
-                value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="State"
-                options={[{ value: 'ALL', label: 'Every state' }, ...Object.entries(READINESS).map(([value, m]) => ({ value, label: m.label }))]}
-              />
+            <div className="i-toolbar">
+              <div style={{ width: 150 }}>
+                <Select
+                  label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} aria-label="Type"
+                  options={[{ value: 'ALL', label: 'All types' }, ...types.map((t) => ({ value: t, label: humanize(t) }))]}
+                />
+              </div>
+              <div style={{ width: 150 }}>
+                <Select
+                  label="State" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="State"
+                  options={[{ value: 'ALL', label: 'Every state' }, ...Object.entries(READINESS).map(([value, m]) => ({ value, label: m.label }))]}
+                />
+              </div>
             </div>
           </div>
           {board()}
         </section>
 
-        <section className="i-section" style={{ flex: '1 1 280px', minWidth: 0, marginTop: 0 }}>
+        <section className="i-section" style={{ flex: '1 1 300px', minWidth: 0, marginTop: 0 }}>
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">Service schedule</h2>
@@ -304,33 +364,7 @@ export default function TransitFleet() {
             </div>
           </div>
           <Card>
-            <CardBody>
-              {!ready || !mayView ? null : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the service schedule" inline />
-                : fleetQ.isLoading ? <Skel style={{ height: 80 }} />
-                  : records.length === 0 ? <div style={{ font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-3)' }}>No service is booked.</div>
-                    : (
-                      <div style={{ display: 'grid', gap: 10 }}>
-                        {records.map((r) => (
-                          <div key={r.id} style={{ padding: 10, borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', display: 'grid', gap: 6 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, font: '600 var(--t-sm)/1.3 var(--font)' }}>
-                              <span>{r.vehicle.licensePlate || vehicleName(r.vehicle)}</span>
-                              <span style={{ display: 'inline-flex', gap: 4 }}>
-                                {r.status === 'IN_PROGRESS' && <Tag tone="hold">Under way</Tag>}
-                                {isOverdueRecord(r, now) && <Tag tone="stop">Overdue</Tag>}
-                                <Tag tone="neutral">{MAINT_LABEL[r.type] || humanize(r.type)}</Tag>
-                              </span>
-                            </div>
-                            <div style={{ font: '400 var(--t-sm)/1.4 var(--font)', color: 'var(--text)' }}>{r.description}</div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>
-                              <span>{when(r.scheduledDate)}</span>
-                              {toNum(r.cost) > 0 && <span className="i-num">{usd(r.cost)} USDC</span>}
-                            </div>
-                            {mayMaintain && <Button size="xs" variant="outline" icon={CheckCircle2} busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-            </CardBody>
+            {schedule()}
           </Card>
         </section>
       </div>
@@ -338,28 +372,28 @@ export default function TransitFleet() {
       {/* A new vehicle */}
       <Dialog open={Boolean(vehicleForm)} onClose={() => setVehicleForm(null)} title="Add a vehicle" width={520}>
         {vehicleForm && (
-          <form onSubmit={submitVehicle} style={{ display: 'grid', gap: 12 }}>
-            {formError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{formError}</div>}
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+          <form onSubmit={submitVehicle} style={FORM}>
+            {formError && <FormProblem>{formError}</FormProblem>}
+            <div style={PAIR}>
               <Input label="Make" placeholder="Toyota" maxLength={100} value={vehicleForm.make} onChange={(e) => setVehicleForm({ ...vehicleForm, make: e.target.value })} />
               <Input label="Model" placeholder="Coaster" maxLength={100} value={vehicleForm.model} onChange={(e) => setVehicleForm({ ...vehicleForm, model: e.target.value })} />
             </div>
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Year" type="number" placeholder="2024" value={vehicleForm.year} onChange={(e) => setVehicleForm({ ...vehicleForm, year: e.target.value })} />
               <Input label="Licence plate" placeholder="GR-1234-24" maxLength={20} value={vehicleForm.licensePlate} onChange={(e) => setVehicleForm({ ...vehicleForm, licensePlate: e.target.value })} />
             </div>
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Select label="Type" value={vehicleForm.type} onChange={(e) => setVehicleForm({ ...vehicleForm, type: e.target.value })} options={VEHICLE_TYPES} />
               <Input label="Seats" type="number" min="1" max="100" placeholder="30" value={vehicleForm.capacity} onChange={(e) => setVehicleForm({ ...vehicleForm, capacity: e.target.value })} />
             </div>
             <Input label="Colour (optional)" placeholder="White with a gold stripe" maxLength={50} value={vehicleForm.color} onChange={(e) => setVehicleForm({ ...vehicleForm, color: e.target.value })} />
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Driver (optional)" placeholder="Kwame Mensah" maxLength={100} value={vehicleForm.driverName} onChange={(e) => setVehicleForm({ ...vehicleForm, driverName: e.target.value })} />
               <Input label="Driver phone (optional)" placeholder="+233 24 123 4567" maxLength={20} value={vehicleForm.driverPhone} onChange={(e) => setVehicleForm({ ...vehicleForm, driverPhone: e.target.value })} />
             </div>
             <Input label="Photo address (optional)" placeholder="https://example.com/bus.jpg" value={vehicleForm.imageUrl} onChange={(e) => setVehicleForm({ ...vehicleForm, imageUrl: e.target.value })} />
-            <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>A new vehicle starts in service. It can be taken out of service from its card.</div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <p className="i-small" style={{ margin: 0 }}>A new vehicle starts in service. It can be taken out of service from its card.</p>
+            <div style={FOOT}>
               <Button type="button" variant="ghost" onClick={() => setVehicleForm(null)}>Cancel</Button>
               <Button type="submit" variant="primary" busy={busy}>Add vehicle</Button>
             </div>
@@ -368,24 +402,24 @@ export default function TransitFleet() {
       </Dialog>
 
       {/* Service */}
-      <Dialog open={Boolean(serviceForm)} onClose={() => setServiceForm(null)} title="Schedule service" width={480}>
+      <Dialog open={Boolean(serviceForm)} onClose={() => setServiceForm(null)} title="Schedule a service" width={480}>
         {serviceForm && (
-          <form onSubmit={submitService} style={{ display: 'grid', gap: 12 }}>
-            {formError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{formError}</div>}
+          <form onSubmit={submitService} style={FORM}>
+            {formError && <FormProblem>{formError}</FormProblem>}
             <Select
               label="Vehicle" value={serviceForm.vehicleId} onChange={(e) => setServiceForm({ ...serviceForm, vehicleId: e.target.value })}
               options={[{ value: '', label: 'Select a vehicle...' }, ...vehicles.map((v) => ({ value: v.id, label: `${vehicleName(v)} (${v.licensePlate || 'no plate'})` }))]}
             />
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Select label="Kind" value={serviceForm.type} onChange={(e) => setServiceForm({ ...serviceForm, type: e.target.value })} options={MAINT_TYPES} />
               <Input label="When" type="datetime-local" value={serviceForm.scheduledDate} onChange={(e) => setServiceForm({ ...serviceForm, scheduledDate: e.target.value })} />
             </div>
             <Input label="What is to be done" placeholder="Oil change, brake pads and filter check" maxLength={500} value={serviceForm.description} onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })} />
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Cost (USDC, optional)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="150" value={serviceForm.cost} onChange={(e) => setServiceForm({ ...serviceForm, cost: e.target.value })} />
               <Input label="Workshop (optional)" maxLength={200} value={serviceForm.serviceProvider} onChange={(e) => setServiceForm({ ...serviceForm, serviceProvider: e.target.value })} />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={FOOT}>
               <Button type="button" variant="ghost" onClick={() => setServiceForm(null)}>Cancel</Button>
               <Button type="submit" variant="primary" busy={busy}>Schedule</Button>
             </div>
@@ -394,15 +428,6 @@ export default function TransitFleet() {
       </Dialog>
 
       {seatsFor && <VehicleSeatEditor vehicle={seatsFor} canEdit={mayManage} onClose={() => setSeatsFor(null)} onSaved={refresh} />}
-    </div>
-  );
-}
-
-function Row({ label, children }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <dt style={{ color: 'var(--text-3)' }}>{label}</dt>
-      <dd style={{ margin: 0, color: 'var(--text)', textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>{children}</dd>
     </div>
   );
 }

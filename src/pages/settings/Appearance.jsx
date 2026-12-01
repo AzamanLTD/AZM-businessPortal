@@ -3,12 +3,11 @@
  *
  * Two things, kept apart:
  *
- *   The business's look   its colour, paper, rail, corners, backdrop and woven
- *                         band. Set by the owner, or by staff who may manage
- *                         settings. Every change shows at once, on the real
- *                         portal around this page.
- *   Your comfort          light or dark, how much moves, whether the menu
- *                         stays open. Anyone's own, on their own device.
+ *   The business's look   its colour and its paper. Set by the owner, or by
+ *                         staff who may manage settings. Every change shows at
+ *                         once, on the real portal around this page.
+ *   Your comfort          light or dark, how much moves, whether the side bar
+ *                         shows page names. Anyone's own, on their own device.
  *
  * A colour is never accepted blind: what is written on it is chosen for
  * contrast (src/lib/look/color.js), and this page shows the result.
@@ -26,9 +25,9 @@ import { usePermission } from '@/hooks/usePermission';
 import { useTheme } from '@/lib/theme';
 import { cleanHex } from '@/lib/look/color';
 import {
-  BACKDROPS, MODES, MOTIONS, PAPERS, PRESETS, RAILS, SHAPES, deriveLook, presetLook,
+  MODES, MOTIONS, PAPERS, PRESETS, deriveLook, presetLook,
 } from '@/lib/look/looks';
-import { Button } from '@/components/instrument';
+import { Button, PageHead } from '@/components/instrument';
 
 /** Colours that suit a business: each reads well as a button in light and dark. */
 const SWATCHES = [
@@ -39,21 +38,20 @@ const SWATCHES = [
 const PAPER_CHIP = {
   warm: 'oklch(0.951 0.012 75)', cool: 'oklch(0.951 0.012 250)', stone: 'oklch(0.951 0 0)', tinted: 'var(--accent-soft)',
 };
-const MENUS = { drawer: 'Slides out', pinned: 'Stays open' };
+const SIDENAV = { open: 'Shown', collapsed: 'Icons only' };
 
+/** A small picture of the frame in a look: header, a sheet, the bottom bar. */
 function Mini({ look, dark }) {
   const d = deriveLook(look, dark);
   return (
-    <span className="az-mini" data-shape={look.shape} style={{ ...d.vars, '--mini-rail': d.report.rail }}>
-      <i className="az-mini__rail"><b /></i>
-      <i className="az-mini__spine" />
+    <span className="az-mini" style={d.vars}>
+      <span className="az-mini__head"><i className="az-mini__mark" /><i className="az-mini__nav" /></span>
       <span className="az-mini__sheet">
-        <span className="az-mini__tab" />
         <span className="az-mini__hero" />
         <span className="az-mini__rows"><span /><span /><span /></span>
-        <span className="az-mini__btn" />
+        <span className="az-mini__line" />
       </span>
-      <i className="az-mini__spine" />
+      <i className="az-mini__bar" />
     </span>
   );
 }
@@ -101,12 +99,10 @@ export default function Appearance() {
 
   return (
     <div className="az-look" data-testid="appearance">
-      <header className="az-look__head">
-        <h1>Appearance</h1>
-        <p>
-          Make the portal {business}&rsquo;s own. Every change shows straight away, here and on every page.
-        </p>
-      </header>
+      <PageHead
+        title="Appearance"
+        lede={<>Make the portal {business}&rsquo;s own. Every change shows straight away, here and on every page.</>}
+      />
 
       {!maySet && (
         <div className="az-look__note" role="note" data-testid="look-locked">
@@ -122,7 +118,7 @@ export default function Appearance() {
       <fieldset disabled={!maySet}>
         <section className="az-look__part" aria-label="Ready-made looks">
           <h2>Start from a look</h2>
-          <p>Rest the mouse on one to try it on. Press to keep it.</p>
+          <p>Each is a colour and a paper. Rest the mouse on one to try it; press to keep it.</p>
           <div className="az-looks" onPointerLeave={() => tryLook(null)}>
             {PRESETS.map((preset) => {
               const on = look.preset === preset.id;
@@ -154,7 +150,7 @@ export default function Appearance() {
         <div className="az-look__cols">
           <section className="az-look__part" aria-label="Colour">
             <h2>Your colour</h2>
-            <p>Buttons, the tab of the open page, the marks on the rail. Use any colour: your logo&rsquo;s, your sign&rsquo;s.</p>
+            <p>Your mark, links, what is selected, the focus ring and your charts. Buttons stay ink, so an action looks the same everywhere. Use any colour: your logo&rsquo;s, your sign&rsquo;s.</p>
             <div className="az-swatches">
               {SWATCHES.map((hex) => (
                 <button
@@ -187,24 +183,19 @@ export default function Appearance() {
               )}
             </div>
             <div className="az-proof" data-testid="look-proof">
-              <span className="az-proof__button">A button</span>
+              <span className="az-proof__mark" aria-hidden />
               <span className="az-proof__link">A link</span>
               <span className="az-proof__tint">Selected</span>
             </div>
             <div className="az-proof__say">
               Writing on your colour is {report.text === '#ffffff' ? 'white' : 'black'}, chosen so it can be read
-              ({report.textRatio} to 1).
+              ({report.textRatio} to 1). Links in your colour are darkened or lightened as far as they must be to read.
               {report.adjusted && ` Your colour is shown a little ${dark ? 'lighter in dark mode' : 'deeper'} so it stays visible.`}
             </div>
           </section>
 
-          <div style={{ display: 'grid', gap: 22 }}>
+          <div style={{ display: 'grid', gap: 28 }}>
             <Choice label="Paper" options={PAPERS} value={look.paper} onPick={(paper) => setLook({ paper })} chip={(id) => ({ background: PAPER_CHIP[id] })} />
-            <Choice label="Rail" options={RAILS} value={look.rail} onPick={(rail) => setLook({ rail })} />
-            <Choice label="Corners" options={SHAPES} value={look.shape} onPick={(shape) => setLook({ shape })}
-              chip={(id) => ({ background: 'var(--surface-sunk)', borderRadius: { crisp: 2, soft: 6, round: 10 }[id] })} />
-            <Choice label="Backdrop" options={BACKDROPS} value={look.backdrop} onPick={(backdrop) => setLook({ backdrop })} />
-            <Choice label="Woven band" options={{ on: 'Shown', off: 'Hidden' }} value={look.weave ? 'on' : 'off'} onPick={(id) => setLook({ weave: id === 'on' })} />
           </div>
         </div>
 
@@ -254,13 +245,13 @@ export default function Appearance() {
         )}
       </div>
 
-      <section className="az-look__part" aria-label="Your comfort" style={{ borderTop: '1px solid var(--line)', paddingTop: 20 }}>
-        <h2 style={{ fontSize: 16 }}>Your comfort</h2>
+      <section className="az-look__part" aria-label="Your comfort" style={{ borderTop: '1px solid var(--line)', paddingTop: 24 }}>
+        <h2>Your comfort</h2>
         <p>These are yours, on this device. They change nothing for anyone else.</p>
         <div className="az-look__cols" style={{ marginTop: 6 }}>
           <Choice label="Light or dark" options={MODES} value={comfort.mode} onPick={(mode) => setComfort({ mode })} />
           <Choice label="Movement" options={MOTIONS} value={comfort.motion} onPick={(motion) => setComfort({ motion })} />
-          <Choice label="Menu" options={MENUS} value={comfort.menu} onPick={(menu) => setComfort({ menu })} />
+          <Choice label="Side bar" options={SIDENAV} value={comfort.sidenav} onPick={(sidenav) => setComfort({ sidenav })} />
         </div>
       </section>
     </div>

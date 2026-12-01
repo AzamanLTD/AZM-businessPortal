@@ -18,16 +18,16 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, ArrowRight, CheckCircle2, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
+  AlertTriangle, ArrowRight, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
 } from 'lucide-react';
 import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
 import {
-  Avatar, Button, Card, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
+  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { LoadFailed, NoRight } from '@/components/transit/TransitBits';
+import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import { cargoTotals, bookingStatusLabel, manifestSummary, manifestTrips, passengerName, toNumber } from '@/lib/transitManifestModel';
-import { clock, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
+import { clock, humanize, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
 
 // The app keeps the previous answer on screen while a new one loads; for one trip's
 // passengers and parcels that would put trip A's data under trip B's name.
@@ -51,6 +51,16 @@ const PAYMENT = {
 };
 const BOOKING_TONE = { IN_PROGRESS: 'go', COMPLETED: 'neutral', NO_SHOW: 'stop' };
 const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceUsdc: '', fragile: false };
+// Two fields side by side, one above the other on a phone.
+const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
+const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
+// A trip to choose: its words may wrap on a narrow screen rather than run off it.
+const CHIP = { maxWidth: '100%', height: 'auto', minHeight: 'var(--h-sm)', padding: '6px 14px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.3 };
+// The trip chosen among the others: the business colour's tint behind it, its ink on the words.
+const CHOSEN = { ...CHIP, '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-line': 'var(--accent-ink)', '--btn-fg': 'var(--accent-ink)' };
+// A row that lets its end fall below its words on a narrow screen, and the end itself wrap there.
+const ROW = { flexWrap: 'wrap', rowGap: 8 };
+const END = { flex: '0 1 auto', minWidth: 0, flexWrap: 'wrap', rowGap: 6 };
 
 function useDepartureCountdown(departureAt) {
   const [label, setLabel] = useState('');
@@ -244,28 +254,31 @@ export default function TransitManifests() {
 
   // ── what is shown ───────────────────────────────────────────────────────
   const chooser = () => {
-    if (!ready) return <Skel style={{ height: 44 }} />;
+    if (!ready) return <Skel style={{ height: 40 }} />;
     if (!mayTrips) return <NoRight what="the trips" right="transit.trips.view" />;
-    if (tripsQ.isError) return <LoadFailed query={tripsQ} subject="the trips" />;
-    if (tripsQ.isLoading) return <Skel style={{ height: 44 }} />;
-    if (trips.length === 0) return <Empty icon={Ticket} title="No trips from yesterday on" body="Trips are made under Trips; the manifest of each shows here." />;
+    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
+    if (tripsQ.isLoading) return <Skel style={{ height: 40 }} />;
+    if (trips.length === 0) return <Card><Empty icon={Ticket} title="No trips from yesterday on" body="Trips are made under Trips; the manifest of each shows here." /></Card>;
     return (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {trips.map((t) => (
-          <Button
-            key={t.id} size="sm" variant={selectedTrip === t.id ? 'primary' : 'outline'} icon={MapPin} aria-pressed={selectedTrip === t.id}
-            onClick={() => { setSelectedTrip(t.id); setTab('passengers'); }}
-          >
-            {t.origin} to {t.destination}, {new Date(t.departureAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
-          </Button>
-        ))}
+        {trips.map((t) => {
+          const chosen = selectedTrip === t.id;
+          return (
+            <Button
+              key={t.id} size="sm" icon={MapPin} aria-pressed={chosen} style={chosen ? CHOSEN : CHIP}
+              onClick={() => { setSelectedTrip(t.id); setTab('passengers'); }}
+            >
+              {t.origin} to {t.destination}, {new Date(t.departureAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+            </Button>
+          );
+        })}
       </div>
     );
   };
 
   const passengersTab = () => {
     if (!mayManifest) return <NoRight what="the manifest" right="transit.manifests.view" />;
-    if (manifestQ.isError) return <LoadFailed query={manifestQ} subject="the manifest" />;
+    if (manifestQ.isError) return <Card><LoadFailed query={manifestQ} subject="the manifest" /></Card>;
     const loading = manifestQ.isLoading;
     const passengers = manifest?.passengers || [];
     return (
@@ -278,49 +291,52 @@ export default function TransitManifests() {
             hint={manifest?.boardingWindow ? `Opens ${clock(manifest.boardingWindow.opensAt)}, closes ${clock(manifest.boardingWindow.closesAt)}` : undefined}
           />
         </div>
-        <Card flush>
-          <div style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid var(--line)' }}>
-            <h3 className="i-h2" style={{ margin: 0 }}>Passenger manifest</h3>
-            <span style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>
+        <Card>
+          <CardHead style={{ flexWrap: 'wrap' }}>
+            <h3 className="i-h3">Passenger manifest</h3>
+            <span className="i-small">
               {manifest?.policy?.allowIdCheck ? 'Board by QR scan in the app, or by ID check here.' : 'This business boards by QR scan only.'}
             </span>
-          </div>
-          {loading ? <div style={{ padding: 14 }}><Skel style={{ height: 120 }} /></div> : passengers.length === 0 ? (
+          </CardHead>
+          {loading ? <CardBody><Skel style={{ height: 160 }} /></CardBody> : passengers.length === 0 ? (
             <Empty icon={Users} title="No passengers booked yet" body="Confirmed bookings for this trip show here, by seat." />
           ) : (
-            <div>
-              {passengers.map((p) => {
-                const pay = PAYMENT[p.payment] || { label: p.payment || 'Payment unknown', tone: 'neutral' };
-                return (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
-                    <Avatar name={passengerName(p)} src={p.passenger?.profilePictureUrl || undefined} size={34} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ font: '620 var(--t-sm)/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
-                        {passengerName(p)}
-                        {p.passenger?.idVerified && <Shield size={12} aria-label="ID verified" style={{ marginLeft: 4, color: 'var(--accent-ink)', verticalAlign: '-1px' }} />}
+            <CardBody>
+              <div className="i-rows">
+                {passengers.map((p) => {
+                  const pay = PAYMENT[p.payment] || { label: p.payment ? humanize(p.payment) : 'Payment unknown', tone: 'neutral' };
+                  return (
+                    <div key={p.id} className="i-row" style={ROW}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 280px', minWidth: 0 }}>
+                        <Avatar name={passengerName(p)} src={p.passenger?.profilePictureUrl || undefined} size={36} />
+                        <div className="i-row__main">
+                          <div className="i-row__title">
+                            {passengerName(p)}
+                            {p.passenger?.idVerified && <Shield size={16} strokeWidth={1.75} aria-label="ID verified" style={{ display: 'inline-block', marginLeft: 6, color: 'var(--go)', verticalAlign: '-3px' }} />}
+                          </div>
+                          <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
+                            Seat {(p.seats || []).map((s) => s.seatId).join(', ') || '—'} · <Code>{p.bookingRef}</Code>
+                            {p.passenger?.azamanId ? <> · <Code>{p.passenger.azamanId}</Code></> : ''}
+                            {p.passenger?.legalName ? ` · ID name: ${p.passenger.legalName}` : ''}
+                          </div>
+                          {p.boarding?.method === 'ID_CHECK' && !p.boarding.passengerConfirmedAt && (
+                            <div className="i-row__meta">Boarded by ID check; the passenger has not confirmed it yet.</div>
+                          )}
+                        </div>
                       </div>
-                      <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)', overflowWrap: 'anywhere' }}>
-                        Seat {(p.seats || []).map((s) => s.seatId).join(', ') || '—'} · {p.bookingRef}
-                        {p.passenger?.azamanId ? ` · ${p.passenger.azamanId}` : ''}
-                        {p.passenger?.legalName ? ` · ID name: ${p.passenger.legalName}` : ''}
+                      <div className="i-row__end" style={END}>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.amountUsdc)}</span>
+                        <Tag tone={pay.tone}>{pay.label}</Tag>
+                        <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
+                        {p.canBoardById && mayBoard && (
+                          <Button size="sm" onClick={() => { setBoardTarget(p); setAzamanId(''); setBoardError(''); }}>Board by ID</Button>
+                        )}
                       </div>
-                      {p.boarding?.method === 'ID_CHECK' && !p.boarding.passengerConfirmedAt && (
-                        <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>Boarded by ID check; the passenger has not confirmed it yet.</div>
-                      )}
                     </div>
-                    <span className="i-num" style={{ font: '500 var(--t-sm)/1 var(--font)', color: 'var(--text-2)' }}>{usd(p.amountUsdc)}</span>
-                    <Tag tone={pay.tone}>{pay.label}</Tag>
-                    <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>
-                      {p.status === 'IN_PROGRESS' && <CheckCircle2 size={11} style={{ marginRight: 4, verticalAlign: '-1px' }} />}
-                      {bookingStatusLabel(p.status)}
-                    </Tag>
-                    {p.canBoardById && mayBoard && (
-                      <Button size="sm" variant="outline" onClick={() => { setBoardTarget(p); setAzamanId(''); setBoardError(''); }}>Board by ID</Button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </CardBody>
           )}
         </Card>
       </div>
@@ -329,7 +345,7 @@ export default function TransitManifests() {
 
   const cargoTab = () => {
     if (!mayCargo) return <NoRight what="the parcels" right="transit.cargo.view" />;
-    if (cargoQ.isError) return <LoadFailed query={cargoQ} subject="the parcels" />;
+    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
     const loading = cargoQ.isLoading;
     return (
       <div style={{ display: 'grid', gap: 16 }}>
@@ -338,39 +354,47 @@ export default function TransitManifests() {
           <StatCard label="Total weight" icon={Scale} value={`${totalWeight.toFixed(1)} kg`} loading={loading} />
           <StatCard label="Cargo value" icon={DollarSign} value={usd(cargoValue)} hint="USDC" loading={loading} />
         </div>
-        <Card flush>
-          <div style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--line)' }}>
-            <h3 className="i-h2" style={{ margin: 0 }}>Parcels on this trip</h3>
+        <Card>
+          <CardHead>
+            <h3 className="i-h3">Parcels on this trip</h3>
             {mayMoveCargo && (
               <Button size="sm" variant="primary" icon={Plus} disabled={!parcelsShownForTrip}
                 onClick={() => { setParcelForm({ ...BLANK_PARCEL, tripId: selectedTrip }); setParcelError(''); }}>Add parcel</Button>
             )}
-          </div>
-          {loading ? <div style={{ padding: 14 }}><Skel style={{ height: 100 }} /></div> : parcels.length === 0 ? (
+          </CardHead>
+          {loading ? <CardBody><Skel style={{ height: 120 }} /></CardBody> : parcels.length === 0 ? (
             <Empty icon={Package} title="No cargo on this trip" body="Parcels added for this trip show here." />
-          ) : parcels.map((p) => {
-            const meta = PARCEL[p.status] || { label: p.status, tone: 'neutral' };
-            const canAdvance = FLOW.includes(p.status) && FLOW.indexOf(p.status) < FLOW.length - 1;
-            return (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ font: '620 var(--t-sm)/1.3 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{p.description}</span>
-                    {p.fragile && <Tag tone="hold">Fragile</Tag>}
-                  </div>
-                  <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)', overflowWrap: 'anywhere' }}>
-                    {toNumber(p.weightKg)} kg to {p.receiverName}
-                    {p.receiverPhone && <><Phone size={11} style={{ margin: '0 4px', verticalAlign: '-1px' }} />{p.receiverPhone}</>}
-                    {toNumber(p.priceUsdc) > 0 && <span style={{ marginLeft: 8, color: 'var(--text-2)', fontWeight: 600 }}>{usd(p.priceUsdc)} USDC</span>}
-                  </div>
-                </div>
-                <Tag tone={meta.tone}>{meta.label}</Tag>
-                {mayMoveCargo && canAdvance && (
-                  <Button size="xs" variant="ghost" iconOnly icon={ArrowRight} busy={moving === p.id} aria-label={`Move to ${PARCEL[FLOW[FLOW.indexOf(p.status) + 1]].label.toLowerCase()}`} title="Next step" onClick={() => advance(p)} />
-                )}
+          ) : (
+            <CardBody>
+              <div className="i-rows">
+                {parcels.map((p) => {
+                  const meta = PARCEL[p.status] || { label: humanize(p.status), tone: 'neutral' };
+                  const canAdvance = FLOW.includes(p.status) && FLOW.indexOf(p.status) < FLOW.length - 1;
+                  return (
+                    <div key={p.id} className="i-row" style={ROW}>
+                      <div className="i-row__main" style={{ flex: '1 1 280px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                          <span className="i-row__title">{p.description}</span>
+                          {p.fragile && <Tag tone="hold">Fragile</Tag>}
+                        </div>
+                        <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
+                          {toNumber(p.weightKg)} kg to {p.receiverName}
+                          {p.receiverPhone && <><Phone size={14} strokeWidth={1.75} aria-hidden style={{ display: 'inline-block', margin: '0 4px 0 8px', verticalAlign: '-2px' }} />{p.receiverPhone}</>}
+                          {toNumber(p.priceUsdc) > 0 && <span className="i-num" style={{ marginLeft: 10, color: 'var(--text-2)', fontWeight: 500 }}>{usd(p.priceUsdc)} USDC</span>}
+                        </div>
+                      </div>
+                      <div className="i-row__end">
+                        <Tag tone={meta.tone}>{meta.label}</Tag>
+                        {mayMoveCargo && canAdvance && (
+                          <Button size="sm" variant="ghost" iconOnly icon={ArrowRight} busy={moving === p.id} aria-label={`Move to ${PARCEL[FLOW[FLOW.indexOf(p.status) + 1]].label.toLowerCase()}`} title="Next step" onClick={() => advance(p)} />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
+            </CardBody>
+          )}
         </Card>
       </div>
     );
@@ -382,7 +406,7 @@ export default function TransitManifests() {
         title="Manifests"
         lede="Who is booked on each trip, who has boarded, and the parcels aboard."
         actions={selectedTrip && mayReassign && trip && isOpenTrip(trip.status)
-          ? <Button variant="danger" icon={AlertTriangle} onClick={() => { setReassignOpen(true); setReassignError(''); setReplacement(''); }}>Emergency</Button>
+          ? <Button variant="danger" icon={AlertTriangle} onClick={() => { setReassignOpen(true); setReassignError(''); setReplacement(''); }}>Emergency reassign</Button>
           : null}
       />
 
@@ -396,10 +420,10 @@ export default function TransitManifests() {
         {chooser()}
       </section>
 
-      <section className="i-section" style={{ marginTop: 22 }}>
+      <section className="i-section" style={{ marginTop: 32 }}>
         {!selectedTrip ? (
           ready && mayTrips && !tripsQ.isError && !tripsQ.isLoading && trips.length > 0
-            ? <Empty icon={Ticket} title="Choose a trip" body="Pick a trip above to see its live manifest." /> : null
+            ? <Card><Empty icon={Ticket} title="Choose a trip" body="Pick a trip above to see its live manifest." /></Card> : null
         ) : (
           <>
             <div className="i-section__head">
@@ -431,18 +455,18 @@ export default function TransitManifests() {
           <div style={{ display: 'grid', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <Avatar name={passengerName(boardTarget)} src={boardTarget.passenger?.profilePictureUrl || undefined} size={52} />
-              <div>
-                <div style={{ font: '640 var(--t-md)/1.3 var(--font)', color: 'var(--text)' }}>{passengerName(boardTarget)}</div>
-                {boardTarget.passenger?.legalName && <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>Name on ID: {boardTarget.passenger.legalName}</div>}
-                <div style={{ font: '400 var(--t-xs)/1.4 var(--font)', color: 'var(--text-3)' }}>Seat {(boardTarget.seats || []).map((s) => s.seatId).join(', ')} · {boardTarget.bookingRef}</div>
+              <div style={{ minWidth: 0 }}>
+                <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{passengerName(boardTarget)}</div>
+                {boardTarget.passenger?.legalName && <div className="i-small">Name on ID: {boardTarget.passenger.legalName}</div>}
+                <div className="i-small">Seat {(boardTarget.seats || []).map((s) => s.seatId).join(', ')} · <Code>{boardTarget.bookingRef}</Code></div>
               </div>
             </div>
-            <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-2)' }}>
+            <p className="i-text" style={{ margin: 0 }}>
               Check the photo and the passenger's ID against this booking, then enter the AZM-ID they show you. The passenger is told at once and can report a boarding that was not them.
             </p>
-            {boardError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{boardError}</div>}
+            {boardError && <FormProblem>{boardError}</FormProblem>}
             <Input label="Passenger AZM-ID" placeholder="AZM-..." value={azamanId} onChange={(e) => setAzamanId(e.target.value)} />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={FOOT}>
               <Button variant="ghost" onClick={() => setBoardTarget(null)}>Cancel</Button>
               <Button variant="primary" busy={busy} disabled={!azamanId.trim()} onClick={board}>Board passenger</Button>
             </div>
@@ -454,25 +478,25 @@ export default function TransitManifests() {
       <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)}
         title={parcelForm && trip && parcelForm.tripId === trip.id ? `Add a parcel to ${trip.routeName || `${trip.origin} to ${trip.destination}`}` : 'Add a parcel'} width={480}>
         {parcelForm && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {parcelError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{parcelError}</div>}
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+          <div style={{ display: 'grid', gap: 14 }}>
+            {parcelError && <FormProblem>{parcelError}</FormProblem>}
+            <div style={PAIR}>
               <Input label="Sender" value={parcelForm.senderName} onChange={(e) => setParcelForm({ ...parcelForm, senderName: e.target.value })} />
               <Input label="Sender phone (optional)" value={parcelForm.senderPhone} onChange={(e) => setParcelForm({ ...parcelForm, senderPhone: e.target.value })} />
             </div>
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Receiver" value={parcelForm.receiverName} onChange={(e) => setParcelForm({ ...parcelForm, receiverName: e.target.value })} />
               <Input label="Receiver phone" value={parcelForm.receiverPhone} onChange={(e) => setParcelForm({ ...parcelForm, receiverPhone: e.target.value })} />
             </div>
             <Input label="What it is" placeholder="Document envelope" value={parcelForm.description} onChange={(e) => setParcelForm({ ...parcelForm, description: e.target.value })} />
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+            <div style={PAIR}>
               <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" value={parcelForm.weightKg} onChange={(e) => setParcelForm({ ...parcelForm, weightKg: e.target.value })} />
               <Input label="Price (USDC)" type="number" min="0" step="0.01" inputMode="decimal" value={parcelForm.priceUsdc} onChange={(e) => setParcelForm({ ...parcelForm, priceUsdc: e.target.value })} />
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--text)' }}>
+            <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)' }}>
               <input type="checkbox" checked={parcelForm.fragile} onChange={(e) => setParcelForm({ ...parcelForm, fragile: e.target.checked })} /> Fragile
             </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div style={FOOT}>
               <Button variant="ghost" onClick={() => setParcelForm(null)}>Cancel</Button>
               <Button variant="primary" busy={busy} onClick={addParcel}>Add parcel</Button>
             </div>
@@ -483,14 +507,13 @@ export default function TransitManifests() {
       {/* Emergency */}
       <Dialog open={reassignOpen} onClose={() => setReassignOpen(false)} title="Emergency reassignment" width={460}>
         <div style={{ display: 'grid', gap: 14 }}>
-          <div style={{ display: 'flex', gap: 10, padding: 12, borderRadius: 'var(--r3)', background: 'var(--stop-bg)', border: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '500 var(--t-sm)/1.45 var(--font)' }}>
-            <AlertTriangle size={16} style={{ flex: 'none', marginTop: 1 }} />
-            <span>This cancels this trip and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.</span>
-          </div>
-          {reassignError && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{reassignError}</div>}
+          <Notice tone="stop" icon={AlertTriangle}>
+            This cancels this trip and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.
+          </Notice>
+          {reassignError && <FormProblem>{reassignError}</FormProblem>}
           {!mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
             : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
-              : fleetQ.isLoading ? <Skel style={{ height: 36 }} />
+              : fleetQ.isLoading ? <Skel style={{ height: 40 }} />
                 : (
                   <Select
                     label="Replacement vehicle"
@@ -499,7 +522,7 @@ export default function TransitManifests() {
                     options={[{ value: '', label: 'Select a vehicle...' }, ...replacements.map((v) => ({ value: v.id, label: `${vehicleName(v)} (${v.licensePlate || 'no plate'})` }))]}
                   />
                 )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <div style={FOOT}>
             <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
             <Button variant="danger" busy={busy} disabled={!replacement} onClick={reassign}>Move the trip now</Button>
           </div>

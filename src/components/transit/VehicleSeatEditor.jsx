@@ -10,10 +10,13 @@ import { useState } from 'react';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Dialog, Input } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { SeatButton, SeatGrid } from '@/components/transit/TransitBits';
+import { FormProblem, SeatButton, SeatGrid, SeatLegend } from '@/components/transit/TransitBits';
 import { bookableCount, isSeatCell, makeGrid, serverSaid, toNum, vehicleName } from '@/lib/transitView';
 
 const NEXT_TYPE = { WINDOW: 'AISLE', AISLE: 'NONE', NONE: 'WINDOW' };
+const LEGEND = [
+  { caption: 'Each cell', items: [['WINDOW', 'Window seat'], ['AISLE', 'Aisle seat'], ['EMPTY', 'Space (a walkway or a door)']] },
+];
 
 export default function VehicleSeatEditor({ vehicle, canEdit, onClose, onSaved }) {
   const saved = vehicle.seatMap && Array.isArray(vehicle.seatMap.layout) ? vehicle.seatMap : null;
@@ -57,18 +60,19 @@ export default function VehicleSeatEditor({ vehicle, canEdit, onClose, onSaved }
 
   return (
     <Dialog open onClose={onClose} title={`Seat map: ${vehicleName(vehicle)}`} width={560}>
-      <div style={{ display: 'grid', gap: 14 }}>
-        <p style={{ margin: 0, font: '400 var(--t-sm)/1.5 var(--font)', color: 'var(--text-3)' }}>
+      <div style={{ display: 'grid', gap: 16 }}>
+        <p className="i-muted" style={{ margin: 0 }}>
           {canEdit
             ? 'Click a cell to change it: window seat, aisle seat, then space (a walkway or a door). Every trip this vehicle runs uses this grid.'
             : 'This is the seat grid every trip of this vehicle uses. Changing it needs the right to manage the fleet (transit.fleet.manage).'}
         </p>
         {canEdit && (
-          <div style={{ display: 'flex', gap: 12 }}>
-            <Input label="Rows" type="number" min="1" max="40" value={rows} onChange={(e) => resize(e.target.value, cols)} style={{ width: 90 }} />
-            <Input label="Columns" type="number" min="1" max="12" value={cols} onChange={(e) => resize(rows, e.target.value)} style={{ width: 90 }} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            <Input label="Rows" type="number" min="1" max="40" value={rows} onChange={(e) => resize(e.target.value, cols)} style={{ width: 96 }} />
+            <Input label="Columns" type="number" min="1" max="12" value={cols} onChange={(e) => resize(rows, e.target.value)} style={{ width: 96 }} />
           </div>
         )}
+        <SeatLegend groups={LEGEND} />
         <SeatGrid
           cells={cells}
           cols={cols}
@@ -84,11 +88,11 @@ export default function VehicleSeatEditor({ vehicle, canEdit, onClose, onSaved }
             </SeatButton>
           )}
         />
-        <div style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--text-2)' }}>
-          {seats} seats in this grid{capacity ? `; the vehicle is listed with ${capacity}` : ''}.
+        <div className="i-text">
+          <span className="i-num">{seats}</span> seats in this grid{capacity ? `; the vehicle is listed with ${capacity}` : ''}.
         </div>
-        {problem && <div role="alert" style={{ font: '500 var(--t-sm)/1.4 var(--font)', color: 'var(--stop)' }}>{problem}</div>}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        {problem && <FormProblem>{problem}</FormProblem>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <Button variant="ghost" onClick={onClose}>{canEdit ? 'Cancel' : 'Close'}</Button>
           {canEdit && <Button variant="primary" onClick={save} busy={saving}>Save seat map</Button>}
         </div>

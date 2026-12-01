@@ -12,7 +12,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 import { restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi, transit as transitApi } from '@/lib/marketplaceApi';
 import {
@@ -20,13 +20,11 @@ import {
 } from '@/lib/todayFeeds';
 import { refusalWords } from '@/lib/refusal';
 
-const card = {
-  display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, padding: 14, textDecoration: 'none',
-  borderRadius: 'var(--r4)', background: 'var(--surface)', border: '1px solid var(--line)',
-};
-const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
+// A plain card; as a link its border firms up under the mouse (kit.css a.i-card).
+const card = { display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, padding: 20 };
+const label = { font: '500 14px/1.35 var(--font)', color: 'var(--text-2)' };
 
-function Tile({ id, to, label, query, read, value, hint, tone, right }) {
+function Tile({ id, to, label: name, query, read, value, hint, tone, right }) {
   // A feed that failed after it loaded is shown as failed, not as its last answer.
   const data = query.data && !query.isError ? read(query.data) : null;
   // A refusal (403) is said as what it is (src/lib/refusal.js): the business
@@ -35,25 +33,25 @@ function Tile({ id, to, label, query, read, value, hint, tone, right }) {
   const unverified = refusal?.kind === 'unverified';
   const refused = Boolean(refusal) && !unverified;
   return (
-    <Link to={refusal?.to || to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
+    <Link to={refusal?.to || to} data-testid={`today-${id}`} className="i-card" style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={eyebrow}>{label}</span>
-        <ArrowUpRight size={14} color="var(--text-3)" />
+        <span style={label}>{name}</span>
+        <ChevronRight size={16} strokeWidth={1.75} color="var(--text-3)" aria-hidden />
       </div>
       {query.isLoading ? (
-        <div className="i-skel" style={{ height: 28, width: 64, marginTop: 2 }} />
+        <div className="i-skel" style={{ height: 33, width: 64 }} />
       ) : unverified ? (
-        <div data-testid={`today-${id}-unverified`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>{refusal.line}</div>
+        <div data-testid={`today-${id}-unverified`} role="status" className="i-muted">{refusal.line}</div>
       ) : refused ? (
-        <div data-testid={`today-${id}-refused`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>
+        <div data-testid={`today-${id}-refused`} role="status" className="i-muted">
           {refusal.line}
         </div>
       ) : query.isError || !data ? (
-        <div data-testid={`today-${id}-failed`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>Could not be loaded just now.</div>
+        <div data-testid={`today-${id}-failed`} role="status" className="i-muted">Could not be loaded just now.</div>
       ) : (
         <>
-          <div className="i-num" style={{ fontSize: 24, fontWeight: 650, letterSpacing: '-0.02em', color: tone?.(data) || 'var(--text)', lineHeight: 1.1 }}>{value(data)}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.35 }}>{hint(data)}</div>
+          <div className="i-num" style={{ fontSize: 30, fontWeight: 600, letterSpacing: '-0.025em', color: tone?.(data) || 'var(--text)', lineHeight: 1.1 }}>{value(data)}</div>
+          <div className="i-small">{hint(data)}</div>
         </>
       )}
     </Link>
@@ -80,46 +78,48 @@ function Departures({ query }) {
   const capped = Boolean(query.data?.capped);
   const refusal = query.isError ? refusalWords(query.error, { right: TRIPS_READ }) : null;
   return (
-    <section data-testid="today-departures" aria-label="Next departures" style={{ ...card, gridColumn: '1 / -1' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={eyebrow}>Next departures</span>
-        <Link to="/transit" style={{ fontSize: 12, color: 'var(--text-3)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>All trips <ArrowUpRight size={13} /></Link>
+    <section data-testid="today-departures" aria-label="Next departures" className="i-card" style={{ ...card, gap: 12, gridColumn: '1 / -1' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span style={label}>Next departures</span>
+        <Link to="/transit" className="i-small" style={{ color: 'var(--text-2)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+          All trips <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+        </Link>
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 64 }} />
       ) : refusal?.kind === 'unverified' ? (
-        <div data-testid="today-departures-unverified" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-          {refusal.title} The trips are shown once it is. <Link to={refusal.to} style={{ color: 'var(--accent-ink)' }}>Open verification</Link>
+        <div data-testid="today-departures-unverified" role="status" className="i-muted">
+          {refusal.title} The trips are shown once it is. <Link to={refusal.to} className="i-link">Open verification</Link>
         </div>
       ) : refusal ? (
-        <div data-testid="today-departures-refused" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{refusal.line}</div>
+        <div data-testid="today-departures-refused" role="status" className="i-muted">{refusal.line}</div>
       ) : query.isError || !trips ? (
-        <div data-testid="today-departures-failed" role="status" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>The trips could not be loaded just now.</div>
+        <div data-testid="today-departures-failed" role="status" className="i-muted">The trips could not be loaded just now.</div>
       ) : trips.length === 0 ? (
-        <div data-testid="today-departures-none" style={{ fontSize: 13, color: 'var(--text-3)' }}>
+        <div data-testid="today-departures-none" className="i-muted">
           {capped ? 'None to leave among the first 100 trips the server sent. Open all trips to see the rest.' : 'No trips are scheduled.'}
         </div>
       ) : (<>
         {capped && (
-          <div data-testid="today-departures-capped" role="status" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+          <div data-testid="today-departures-capped" role="status" className="i-small">
             From the first 100 trips the server sent; there are more it did not send.
           </div>
         )}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 14, marginTop: 4 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 20 }}>
           {trips.map((trip) => (
             <div key={trip.id} data-testid={`departure-${trip.id}`} style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{trip.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
+              <div className="i-h3" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{trip.title}</div>
+              <div className="i-small" style={{ marginTop: 2 }}>
                 {trip.boarding ? 'Boarding now' : trip.late ? `Was due ${time(trip.departsAt)}, not boarding yet` : `${day(trip.departsAt, now)} ${time(trip.departsAt)}`}
               </div>
               {/* A bar only when the vehicle's capacity is known. */}
               {trip.fill != null && (
                 <div role="img" aria-label={`${trip.taken} of ${trip.capacity} seats taken`}
-                  style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden', marginTop: 8 }}>
+                  style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden', marginTop: 10 }}>
                   <div style={{ height: '100%', width: `${Math.round(trip.fill * 100)}%`, borderRadius: 3, background: trip.fill >= 1 ? 'var(--go)' : 'var(--accent)' }} />
                 </div>
               )}
-              <div className="i-num" style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 6 }}>
+              <div className="i-num i-small" style={{ color: 'var(--text-2)', marginTop: 6 }}>
                 {trip.capacity ? `${trip.taken} of ${trip.capacity} seats taken${trip.fill >= 1 ? ' · full' : ''}` : `${trip.taken} seat${trip.taken === 1 ? '' : 's'} taken`}
               </div>
             </div>
@@ -166,7 +166,7 @@ export default function TodayStrip({ type, may }) {
 
   return (
     <section data-testid="home-today" aria-label="Today"
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 12, marginBottom: 16 }}>
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 12 }}>
       {can.kitchen && (
         <Tile id="kitchen" to="/restaurant-kitchen" label="In the kitchen" query={kitchen} read={kitchenToday} right="restaurant.kitchen.view"
           value={(d) => d.cooking}

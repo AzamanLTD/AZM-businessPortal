@@ -12,15 +12,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, Layers, ShoppingBag, Star, Users, TrendingUp } from 'lucide-react';
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { request } from '@/lib/apiCore';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Skel, Tabs, Tag } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';
 import { num, usdc, count, useMay, PAGE_STYLE } from '@/lib/growthShared';
 
-const COLOUR = {
-  FOOD_BEVERAGE: 'var(--hold)', HOSPITALITY: 'var(--cool)', REAL_ESTATE: 'var(--cool)', LOGISTICS: 'var(--go)', RETAIL: 'var(--accent)',
-};
+const TICK = { fontSize: 13, fill: 'var(--text-3)' };
 const METRICS = [
   { value: 'revenue', label: 'Volume', show: (v) => usdc(v, 0) },
   { value: 'orders', label: 'Orders, 30 days', show: (v) => count(v) },
@@ -34,7 +32,7 @@ export default function BusinessGroups() {
   const q = useQuery({ queryKey: ['group-stats'], queryFn: () => request('/api/business-os/group-stats'), enabled: ready, staleTime: 2 * 60_000 });
   const list = q.data?.businesses || [];
   const chosen = METRICS.find((m) => m.value === metric);
-  const data = list.map((b) => ({ name: (b.name || '').slice(0, 14), value: num(b[metric]) ?? 0, fill: COLOUR[b.type] || 'var(--text-3)' }));
+  const data = list.map((b) => ({ name: (b.name || '').slice(0, 14), value: num(b[metric]) ?? 0 }));
   const loading = q.isLoading || !ready;
   const rated = num(q.data?.avgRating) > 0;
 
@@ -53,7 +51,7 @@ export default function BusinessGroups() {
             <StatCard label="Average rating" icon={Star} loading={loading} value={rated ? num(q.data.avgRating).toFixed(1) : '—'} hint={rated ? 'Of the businesses that are rated' : 'No business is rated yet'} />
           </div>
 
-          {loading ? <Skel h={240} /> : list.length === 0 ? (
+          {loading ? <Skel h={320} style={{ borderRadius: 'var(--r5)' }} /> : list.length === 0 ? (
             <Card>
               <Empty
                 icon={Layers} title="You do not own a business yet"
@@ -61,43 +59,45 @@ export default function BusinessGroups() {
               />
             </Card>
           ) : (
-            <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))' }}>
+            <div className="i-grid-2">
               <Card>
-                <CardHead>
-                  <div><h2 className="i-h2">Side by side</h2><p className="i-section__lede">{list.length === 1 ? 'Add a second business to compare' : 'One bar for each business'}</p></div>
+                <CardHead style={{ flexWrap: 'wrap', rowGap: 10 }}>
+                  <div><h2 className="i-h3">Side by side</h2><p className="i-small" style={{ margin: '2px 0 0', fontWeight: 400 }}>{list.length === 1 ? 'Add a second business to compare' : 'One bar for each business'}</p></div>
                   <Tabs value={metric} onValueChange={setMetric} options={METRICS.map((m) => ({ value: m.value, label: m.label }))} label="Compare by" />
                 </CardHead>
                 <CardBody>
                   <ResponsiveContainer width="100%" height={230}>
                     <BarChart data={data} barCategoryGap="30%">
-                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--text-3)' }} />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--text-3)' }} tickFormatter={short} />
-                      <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => chosen.show(v)} contentStyle={{ background: 'var(--surface-raise)', border: '1px solid var(--line-firm)', borderRadius: 10, color: 'var(--text)' }} />
-                      <Bar dataKey="value" radius={[6, 6, 0, 0]}>{data.map((d) => <Cell key={d.name} fill={d.fill} />)}</Bar>
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={TICK} />
+                      <YAxis axisLine={false} tickLine={false} tick={TICK} tickFormatter={short} width={44} />
+                      <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => chosen.show(v)} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 8, color: 'var(--text)', fontSize: 13 }} />
+                      <Bar dataKey="value" fill="var(--accent)" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </CardBody>
               </Card>
 
-              <Card flush>
-                <CardHead><div><h2 className="i-h2">Your businesses</h2><p className="i-section__lede">{list.length} in the group</p></div></CardHead>
-                <div style={{ display: 'grid' }}>
-                  {list.map((b) => (
-                    <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: '1px solid var(--line)' }}>
-                      <span style={{ width: 34, height: 34, flex: 'none', borderRadius: 11, display: 'grid', placeItems: 'center', fontWeight: 700, background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>{(b.name || 'B').charAt(0)}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 650, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.location} · {num(b.rating) > 0 ? `${num(b.rating).toFixed(1)} stars` : 'not rated yet'}</div>
+              <Card>
+                <CardHead><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><h2 className="i-h3">Your businesses</h2><span className="i-count">{list.length}</span></div></CardHead>
+                <CardBody>
+                  <div className="i-rows">
+                    {list.map((b) => (
+                      <div key={b.id} className="i-row">
+                        <span style={{ width: 36, height: 36, flex: 'none', borderRadius: 'var(--r2)', display: 'grid', placeItems: 'center', font: '600 15px/1 var(--font)', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>{(b.name || 'B').charAt(0)}</span>
+                        <div className="i-row__main">
+                          <div className="i-row__title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}</div>
+                          <div className="i-row__meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.location} · {num(b.rating) > 0 ? `${num(b.rating).toFixed(1)} stars` : 'not rated yet'}</div>
+                        </div>
+                        <div className="i-row__end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                          <div className="i-num" style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>{chosen.show(b[metric])}</div>
+                          {metric === 'orders' && num(b.delta) !== 0 && num(b.delta) !== null && (
+                            <Tag tone={b.delta > 0 ? 'go' : 'stop'}>{b.delta > 0 ? <ArrowUpRight size={14} strokeWidth={1.75} /> : <ArrowDownRight size={14} strokeWidth={1.75} />}{Math.abs(b.delta)}%</Tag>
+                          )}
+                        </div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div className="i-num" style={{ fontWeight: 700, fontSize: 13 }}>{chosen.show(b[metric])}</div>
-                        {metric === 'orders' && num(b.delta) !== 0 && num(b.delta) !== null && (
-                          <Tag tone={b.delta > 0 ? 'go' : 'stop'}>{b.delta > 0 ? <ArrowUpRight size={11} /> : <ArrowDownRight size={11} />}{Math.abs(b.delta)}%</Tag>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </CardBody>
               </Card>
             </div>
           )}

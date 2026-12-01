@@ -73,7 +73,6 @@ vi.mock('@/components/ErrorBoundary', () => ({
   default: ({ children }) => children,
   SectionBoundary: ({ children }) => children,
 }));
-vi.mock('@/components/AppBackground', () => ({ AppBackground: () => null }));
 vi.mock('@/lib/toast', () => ({ ToastHost: () => null }));
 
 import { AppRoutes } from '@/App';

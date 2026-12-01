@@ -38,7 +38,7 @@ export const isWebAddress = (value) => /^https?:\/\/\S+$/i.test(String(value || 
 export function UploadButton({ onPick, busy, label = 'Upload a picture' }) {
   if (!isCloudinaryConfigured()) return null;
   return (
-    <label className="i-btn i-btn--sm" style={{ cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+    <label className="i-btn" style={{ cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.6 : 1 }}>
       <ImagePlus size={14} strokeWidth={2} />
       {busy ? 'Uploading' : label}
       <input
@@ -65,32 +65,30 @@ export default function ProductImages({ urls, onChange }) {
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <span className="i-label">Pictures</span>
-        <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+        <span className="i-small">
           {urls.length} of {MAX_IMAGES}. The first one is the cover.
         </span>
       </div>
       {urls.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 8 }}>
           {urls.map((url, i) => (
-            <div key={`${url}-${i}`} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r3)', overflow: 'hidden', background: 'var(--surface-sunk)', border: '1px solid var(--line)' }}>
+            <div key={`${url}-${i}`} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--r2)', overflow: 'hidden', background: 'var(--surface-sunk)', border: '1px solid var(--line)' }}>
               {safeImageUrl(url) && <img src={safeImageUrl(url)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
               {i === 0 && (
-                <span style={{ position: 'absolute', left: 4, bottom: 4, padding: '1px 6px', borderRadius: 'var(--r2)', background: 'var(--accent)', color: 'var(--accent-text)', font: '620 10px/1.5 var(--font)' }}>Cover</span>
+                <span style={{ position: 'absolute', left: 4, bottom: 4, padding: '3px 8px', borderRadius: 'var(--rp)', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--line)', font: '500 13px/1.2 var(--font)' }}>Cover</span>
               )}
-              <button
-                type="button" aria-label={`Remove picture ${i + 1}`} onClick={() => onChange(urls.filter((_, k) => k !== i))}
-                style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, display: 'grid', placeItems: 'center', borderRadius: '50%', border: 0, cursor: 'pointer', background: 'var(--surface)', color: 'var(--text)', boxShadow: 'var(--d1)' }}
-              >
-                <X size={12} />
-              </button>
+              <Button
+                type="button" size="xs" iconOnly icon={X} aria-label={`Remove picture ${i + 1}`} onClick={() => onChange(urls.filter((_, k) => k !== i))}
+                style={{ position: 'absolute', top: 4, right: 4 }}
+              />
             </div>
           ))}
         </div>
       )}
       {full ? (
-        <div style={{ fontSize: 12, color: 'var(--text-3)' }}>That is the most pictures one item can have. Remove one to add another.</div>
+        <div className="i-small">That is the most pictures one item can have. Remove one to add another.</div>
       ) : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
           <div style={{ flex: '1 1 220px', minWidth: 0 }}>
@@ -100,13 +98,13 @@ export default function ProductImages({ urls, onChange }) {
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }}
             />
           </div>
-          <Button size="sm" onClick={addLink} disabled={!link.trim()}>Add link</Button>
+          <Button onClick={addLink} disabled={!link.trim()}>Add link</Button>
           <UploadButton busy={busy} onPick={async (file) => { const url = await upload(file); if (url) add(url); }} />
         </div>
       )}
-      {problem && <div role="alert" style={{ fontSize: 12, color: 'var(--stop)' }}>{problem}</div>}
+      {problem && <div role="alert" className="i-small" style={{ color: 'var(--stop)', fontWeight: 500 }}>{problem}</div>}
       {!isCloudinaryConfigured() && !full && (
-        <div style={{ fontSize: 12, color: 'var(--text-3)' }}>Uploading pictures is not set up here, so pictures are added by web address.</div>
+        <div className="i-small">Uploading pictures is not set up here, so pictures are added by web address.</div>
       )}
     </div>
   );

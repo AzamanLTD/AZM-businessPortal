@@ -17,7 +17,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from 'lucide-react';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
-import { Avatar, Button, Card, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
+import { Avatar, Button, Card, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
 import { getSocket } from '@/lib/socket';
 import { toast } from '@/lib/toast';
 import { failureText, useRight } from '@/lib/restaurantModel';
@@ -128,19 +128,21 @@ export default function Messages() {
     <div data-testid="messages">
       <PageHead title="Messages" lede="Customer chats: read them and answer here." />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 300px) minmax(0, 1fr)', gap: 16, height: 'min(640px, calc(100vh - 230px))', minHeight: 420 }}>
-        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)', font: '650 14px/1 var(--font)' }}>Chats</div>
+      {/* The chats beside the open chat; on a phone the two stack. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, height: 'min(640px, calc(100vh - 230px))', minHeight: 420 }}>
+        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '1 1 300px' }}>
+          <CardHead>Chats</CardHead>
           <div style={{ flex: 1, overflowY: 'auto' }}>
             {right.pending || inbox.isLoading ? (
-              <div style={{ padding: 12, display: 'grid', gap: 10 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={52} />)}</div>
+              <div style={{ padding: 16, display: 'grid', gap: 10 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={52} />)}</div>
             ) : inboxFailure ? (
-              <div style={{ padding: 12 }}><Failed testId="inbox-failed" inline title={inboxFailure.title} onRetry={() => inbox.refetch()} /></div>
+              <div style={{ padding: 16 }}><Failed testId="inbox-failed" inline title={inboxFailure.title} onRetry={() => inbox.refetch()} /></div>
             ) : conversations.length === 0 ? (
               <Empty icon={MessageSquare} title="No chats yet" body="Chats customers start with the business appear here." />
             ) : conversations.map((conv) => {
               const on = conv.user?.id === selected?.id;
               return (
+                // A row of the list, not a button: the chosen one sits on the selection tint.
                 <button
                   key={conv.id}
                   type="button"
@@ -148,41 +150,42 @@ export default function Messages() {
                   aria-current={on || undefined}
                   onClick={() => setSelected(conv.user)}
                   style={{
-                    display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '10px 14px', cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: 12, width: '100%', textAlign: 'left', padding: '12px 16px', cursor: 'pointer',
                     border: 0, borderBottom: '1px solid var(--line)', background: on ? 'var(--accent-soft)' : 'transparent', color: 'var(--text)',
+                    font: 'inherit',
                   }}
                 >
                   <Avatar name={conv.user?.name} src={conv.user?.avatarUrl || undefined} size={36} />
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ font: '650 13px/1.3 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.user?.name || 'Customer'}</span>
-                      <span style={{ font: '400 11px/1.3 var(--font)', color: 'var(--text-3)', flex: 'none' }}>{timeOf(conv.lastMessageTime)}</span>
+                    <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                      <span style={{ font: '600 14px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.user?.name || 'Customer'}</span>
+                      <span className="i-small i-num" style={{ flex: 'none' }}>{timeOf(conv.lastMessageTime)}</span>
                     </span>
-                    <span style={{ display: 'block', font: '400 12px/1.4 var(--font)', color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span className="i-small" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {conv.lastMessagePreview || 'No messages yet'}
                     </span>
                   </span>
-                  {conv.unreadCount > 0 && <span className="i-num" style={{ flex: 'none', minWidth: 20, height: 20, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--accent)', color: 'var(--accent-text)', font: '700 11px/1 var(--font)' }}>{conv.unreadCount}</span>}
+                  {conv.unreadCount > 0 && <span className="i-count">{conv.unreadCount}</span>}
                 </button>
               );
             })}
           </div>
         </Card>
 
-        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '999 1 360px' }}>
           {!selected ? (
             <Empty icon={MessageSquare} title="Choose a chat" body="Pick a customer on the left to read the conversation and answer it." />
           ) : (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
+              <CardHead style={{ padding: '10px 12px 10px 16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                  <Avatar name={selected.name} src={selected.avatarUrl || undefined} size={34} />
-                  <span style={{ font: '650 14px/1.3 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected.name || 'Customer'}</span>
+                  <Avatar name={selected.name} src={selected.avatarUrl || undefined} size={32} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected.name || 'Customer'}</span>
                 </div>
-                <Button size="sm" variant="ghost" icon={SettingsIcon} onClick={() => setEditing(true)}>Quick replies</Button>
-              </div>
+                <Button size="sm" variant="ghost" icon={SettingsIcon} onClick={() => setEditing(true)}>Edit quick replies</Button>
+              </CardHead>
 
-              <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {thread.isLoading ? (
                   <Skel h={150} />
                 ) : threadFailure ? (
@@ -199,14 +202,14 @@ export default function Messages() {
                   const team = !mine && !customer;     // a colleague answering for the business
                   return (
                     <div key={m.id} style={{ display: 'flex', justifyContent: customer ? 'flex-start' : 'flex-end' }}>
+                      {/* The business's own words in ink, like the main button; the customer's on the sunk ground. */}
                       <div style={{
-                        maxWidth: '72%', padding: '8px 12px', borderRadius: 'var(--r3)', font: '400 13.5px/1.45 var(--font)', overflowWrap: 'anywhere',
-                        background: mine ? 'var(--accent)' : 'var(--surface-sunk)', color: mine ? 'var(--accent-text)' : 'var(--text)',
-                        border: mine ? 'none' : '1px solid var(--line)',
+                        maxWidth: '72%', padding: '10px 14px', borderRadius: 'var(--r4)', font: '400 14px/1.45 var(--font)', overflowWrap: 'anywhere',
+                        background: mine ? 'var(--text)' : 'var(--surface-sunk)', color: mine ? 'var(--surface)' : 'var(--text)',
                       }}>
-                        {team && <div style={{ font: '650 10.5px/1 var(--font)', color: 'var(--text-3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Team</div>}
+                        {team && <div className="i-caption" style={{ marginBottom: 4 }}>Team</div>}
                         <div>{m.text}</div>
-                        <div style={{ marginTop: 4, textAlign: 'right', font: '400 10.5px/1 var(--font)', opacity: 0.7 }}>{timeOf(m.createdAt)}</div>
+                        <div className="i-num" style={{ marginTop: 4, textAlign: 'right', fontSize: 13, lineHeight: 1.2, opacity: 0.7 }}>{timeOf(m.createdAt)}</div>
                       </div>
                     </div>
                   );
@@ -214,13 +217,13 @@ export default function Messages() {
                 <div ref={end} />
               </div>
 
-              <div style={{ padding: 12, borderTop: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+              <div style={{ padding: 16, borderTop: '1px solid var(--line)', display: 'grid', gap: 10 }}>
                 <div>
-                  <Button size="xs" variant="ghost" icon={Zap} onClick={() => setRepliesOpen(!repliesOpen)}>Quick reply</Button>
+                  <Button size="sm" variant="ghost" icon={Zap} onClick={() => setRepliesOpen(!repliesOpen)} style={{ marginLeft: -12 }}>Quick reply</Button>
                   {repliesOpen && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                       {replies.map((reply) => (
-                        <Button key={reply} size="xs" onClick={() => { setText(reply); setRepliesOpen(false); }}>{reply}</Button>
+                        <Button key={reply} size="sm" onClick={() => { setText(reply); setRepliesOpen(false); }}>{reply}</Button>
                       ))}
                     </div>
                   )}
@@ -238,17 +241,21 @@ export default function Messages() {
       </div>
 
       <Dialog open={editing} onClose={() => setEditing(false)} title="Quick replies">
-        <div style={{ display: 'grid', gap: 10 }}>
-          {replies.length === 0 && <p style={{ margin: 0, font: '400 13px/1.4 var(--font)', color: 'var(--text-3)' }}>No quick replies yet.</p>}
-          {replies.map((reply, i) => (
-            <div key={`${i}-${reply}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', border: '1px solid var(--line)', borderRadius: 'var(--r3)' }}>
-              <span style={{ font: '400 13px/1.4 var(--font)', overflowWrap: 'anywhere' }}>{reply}</span>
-              <Button size="xs" variant="ghost" iconOnly icon={Trash2} aria-label={`Delete “${reply}”`} onClick={() => setReplies(replies.filter((_, j) => j !== i))} />
+        <div style={{ display: 'grid', gap: 12 }}>
+          {replies.length === 0 && <p className="i-muted" style={{ margin: 0 }}>No quick replies yet.</p>}
+          {replies.length > 0 && (
+            <div className="i-rows" style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)', padding: '0 8px 0 14px' }}>
+              {replies.map((reply, i) => (
+                <div key={`${i}-${reply}`} className="i-row" style={{ minHeight: 48, padding: '6px 0' }}>
+                  <span className="i-row__title" style={{ fontWeight: 400 }}>{reply}</span>
+                  <Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Delete “${reply}”`} onClick={() => setReplies(replies.filter((_, j) => j !== i))} />
+                </div>
+              ))}
             </div>
-          ))}
+          )}
           <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (draftReply.trim()) { setReplies([...replies, draftReply.trim()]); setDraftReply(''); } }}>
             <div style={{ flex: 1 }}><Input aria-label="New quick reply" placeholder="Add a quick reply" value={draftReply} onChange={(e) => setDraftReply(e.target.value)} /></div>
-            <Button type="submit">Add</Button>
+            <Button type="submit">Add a reply</Button>
           </form>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}><Button variant="primary" onClick={() => setEditing(false)}>Done</Button></div>
         </div>

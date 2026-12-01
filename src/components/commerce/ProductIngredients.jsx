@@ -35,15 +35,15 @@ export default function ProductIngredients({ rows, onRows, stock, canLink, forPr
   const change = (key, patch) => onRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   return (
-    <Well style={{ display: 'grid', gap: 10 }} data-testid="ingredients">
+    <Well style={{ display: 'grid', gap: 12, padding: 16 }} data-testid="ingredients">
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="i-label">Ingredients</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>The stock one serving uses.</div>
+        <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+          <div className="i-h3">Ingredients</div>
+          <div className="i-small">The stock one serving uses.</div>
         </div>
         {canLink && (
-          <Button size="xs" variant="outline" icon={Link2} disabled={!rows || !inventory.data} onClick={() => onRows([...(rows || []), newRow()])}>
-            Link Ingredient
+          <Button size="sm" icon={Link2} disabled={!rows || !inventory.data} onClick={() => onRows([...(rows || []), newRow()])}>
+            Link an ingredient
           </Button>
         )}
       </div>
@@ -55,7 +55,7 @@ export default function ProductIngredients({ rows, onRows, stock, canLink, forPr
       ) : wait ? (
         <Skel h={34} />
       ) : (rows || []).length === 0 ? (
-        <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+        <div className="i-small">
           {items.length === 0
             ? 'No stock items yet. Add them on the Stock page first.'
             : 'No ingredients linked, so selling this item does not count against your stock.'}
@@ -83,14 +83,14 @@ export default function ProductIngredients({ rows, onRows, stock, canLink, forPr
                     value={row.quantityRequired} disabled={!canLink} onChange={(e) => change(row.key, { quantityRequired: e.target.value })}
                   />
                 </div>
-                <span style={{ flex: '0 0 44px', fontSize: 12, color: 'var(--text-3)' }}>{item?.unit || ''}</span>
+                <span className="i-small" style={{ flex: '0 0 44px' }}>{item?.unit || ''}</span>
                 {canLink && <Button iconOnly variant="ghost" size="sm" icon={Trash2} aria-label={`Remove ingredient ${i + 1}`} onClick={() => onRows(rows.filter((r) => r.key !== row.key))} />}
               </div>
             );
           })}
           {cost !== null && (
-            <div style={{ fontSize: 12.5, color: 'var(--text-2)' }}>
-              About <span className="i-num" style={{ color: 'var(--text)' }}>{fmtCedi(cost)}</span> of stock per serving, at your stock costs in cedis.
+            <div className="i-small" style={{ color: 'var(--text-2)' }}>
+              About <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{fmtCedi(cost)}</span> of stock per serving, at your stock costs in cedis.
             </div>
           )}
         </div>

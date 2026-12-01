@@ -10,14 +10,12 @@ import { useState } from 'react';
 import { Ban, Mail } from 'lucide-react';
 import { Button, Input } from '@/components/instrument';
 
-const noteStyle = { margin: 0, font: '400 13px/1.5 var(--font)', color: 'var(--text-2)' };
-
 /** `refs` are the invoice references about to be voided. */
 export function VoidConfirm({ refs = [], busy = false, onConfirm, onCancel }) {
   const many = refs.length > 1;
   return (
-    <div data-testid="void-confirm" style={{ display: 'grid', gap: 14 }}>
-      <p style={noteStyle}>
+    <div data-testid="void-confirm" style={{ display: 'grid', gap: 16 }}>
+      <p className="i-text" style={{ margin: 0 }}>
         {many
           ? `${refs.length} invoices will be voided. `
           : `${refs[0] || 'This invoice'} will be voided. `}
@@ -41,7 +39,7 @@ export function EmailForm({ busy = false, onSend, onCancel }) {
   return (
     <form
       data-testid="email-form"
-      style={{ display: 'grid', gap: 12 }}
+      style={{ display: 'grid', gap: 16 }}
       onSubmit={(e) => { e.preventDefault(); if (looksRight) onSend(typed || undefined); }}
     >
       <Input

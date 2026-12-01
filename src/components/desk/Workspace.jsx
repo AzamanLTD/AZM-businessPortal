@@ -23,7 +23,6 @@ import {
 } from './paneStack';
 import { PaneScope } from './PaneScope';
 import { useSpineFigures } from './spineFeeds';
-import { Weave } from './Weave';
 
 /** Must match --spine-w and --stack-gap, which are set from these. */
 export const SPINE = 52;
@@ -60,7 +59,6 @@ function Spine({ page, pane, figure, isHome, onOpen, onClose, onPeek }) {
   return (
     <div
       className="az-spine"
-      data-glow
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') onPeek(pane.key, e.currentTarget); }}
       onPointerLeave={() => onPeek(null)}
     >
@@ -71,8 +69,7 @@ function Spine({ page, pane, figure, isHome, onOpen, onClose, onPeek }) {
         aria-label={`Open ${page.label}${said}`}
         onClick={() => onOpen(pane.key)}
       >
-        <Weave seed={pane.key} className="az-spine__weave" />
-        <span className="az-spine__icon"><Icon size={15} strokeWidth={2} /></span>
+        <span className="az-spine__icon"><Icon size={16} strokeWidth={1.75} /></span>
         <span className="az-spine__title">{page.label}</span>
         {figure && (
           <span
@@ -92,7 +89,7 @@ function Spine({ page, pane, figure, isHome, onOpen, onClose, onPeek }) {
           aria-label={`Close ${page.label}`}
           onClick={() => onClose(pane.key)}
         >
-          <X size={12} strokeWidth={2.4} />
+          <X size={14} strokeWidth={1.75} />
         </button>
       )}
     </div>
@@ -143,9 +140,8 @@ function PaneView({
       data-testid={`pane-${pane.key}`}
       aria-label={page.label}
     >
-      <div className="az-pane__tab" data-glow aria-hidden={!active}>
-        <Weave seed={pane.key} className="az-pane__tab-weave" />
-        <span className="az-pane__tab-icon"><Icon size={14} strokeWidth={2} /></span>
+      <div className="az-pane__tab" aria-hidden={!active}>
+        <span className="az-pane__tab-icon"><Icon size={16} strokeWidth={1.75} /></span>
         <span className="az-pane__tab-title">{page.label}</span>
         {crumb && <span className="az-pane__tab-crumb">{crumb}</span>}
         {!isHome && (
@@ -156,7 +152,7 @@ function PaneView({
             tabIndex={active ? 0 : -1}
             onClick={() => onClose(pane.key)}
           >
-            <X size={13} strokeWidth={2.2} />
+            <X size={15} strokeWidth={1.75} />
           </button>
         )}
       </div>
@@ -206,7 +202,7 @@ function Peek({ peek, figure }) {
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className="az-peek__head">
-            <span className="az-peek__icon"><page.icon size={15} strokeWidth={2} /></span>
+            <span className="az-peek__icon"><page.icon size={16} strokeWidth={1.75} /></span>
             <div style={{ minWidth: 0 }}>
               <div className="az-peek__title">{page.label}</div>
               <div className="az-peek__area">{page.areaLabel}</div>
@@ -378,7 +374,7 @@ export function Workspace({ home = '/', only, scope = 'none', renderPage, may, t
       {/* An address with no page goes home. The stack stays drawn meanwhile, so
           it is measured from the first render and no sheet loses its state. */}
       {!page && <Navigate to={home} replace />}
-      {tools && <div className="az-tools">{tools}</div>}
+      {tools && <div className="az-strip">{tools}</div>}
       <div
         ref={stackEl}
         className="az-stack"

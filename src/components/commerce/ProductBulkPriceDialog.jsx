@@ -13,6 +13,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { AlertTriangle } from 'lucide-react';
 
 import { Button, Dialog, Input, Select } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';
@@ -66,8 +67,8 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
 
   return (
     <Dialog open onClose={run.isPending ? undefined : onClose} title="Change prices by a percentage" width={500}>
-      <div style={{ display: 'grid', gap: 14 }} data-testid="bulk-price-dialog">
-        <p style={{ margin: 0, font: '400 var(--t-sm)/1.55 var(--font)', color: 'var(--text-2)' }}>
+      <div style={{ display: 'grid', gap: 16 }} data-testid="bulk-price-dialog">
+        <p className="i-text" style={{ margin: 0 }}>
           Moves the USDC price of every item in a section. Enter 5 for 5% more, or -10 for 10% less. Cedi prices are set separately and are not changed here.
         </p>
         <Select
@@ -79,16 +80,17 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
           <QueryFailed query={catalogQuery} inline what="the whole catalogue (the section's items at every branch)" testId="bulk-price-catalog-failed" />
         )}
         {catalogQuery && !loaded && !catalogQuery.isError && (
-          <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>Reading the section's items at every branch…</div>
+          <div className="i-small">Reading the section's items at every branch…</div>
         )}
         {loaded && !complete && (
-          <div style={{ fontSize: 12.5, color: 'var(--hold)' }}>
-            Only part of the catalogue could be loaded, so items beyond it are not changed.
+          <div className="i-banner i-banner--hold">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Only part of the catalogue could be loaded, so items beyond it are not changed.</div>
           </div>
         )}
         {loaded && sectionId && !plan.error && (
-          <div data-testid="bulk-price-preview" style={{ padding: '10px 12px', borderRadius: 'var(--r3)', background: 'var(--surface-sunk)', display: 'grid', gap: 4, fontSize: 12.5, color: 'var(--text-2)' }}>
-            <strong style={{ color: 'var(--text)' }}>
+          <div data-testid="bulk-price-preview" className="i-well i-text" style={{ padding: '12px 14px', display: 'grid', gap: 6 }}>
+            <strong className="i-strong">
               {plan.rows.length} of {inSection} item{inSection === 1 ? '' : 's'} would change, at every branch
             </strong>
             {shown.map((r) => (
@@ -97,15 +99,15 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
                 <span className="i-num" style={{ flex: 'none' }}>{fmtDollar(r.from)} to {fmtDollar(r.to)}</span>
               </div>
             ))}
-            {plan.rows.length > shown.length && <span style={{ color: 'var(--text-3)' }}>and {plan.rows.length - shown.length} more</span>}
+            {plan.rows.length > shown.length && <span className="i-small">and {plan.rows.length - shown.length} more</span>}
             {notChanging.length > 0 && (
-              <div data-testid="bulk-price-unchanged" style={{ marginTop: 4, color: 'var(--text-3)' }}>
+              <div data-testid="bulk-price-unchanged" className="i-small" style={{ marginTop: 4 }}>
                 Not changed: {notChanging.map(({ product, why }) => `${product.name} (${why})`).join(', ')}.
               </div>
             )}
           </div>
         )}
-        {problem && <div role="alert" style={{ fontSize: 12.5, color: 'var(--stop)' }}>{problem}</div>}
+        {problem && <div role="alert" className="i-small" style={{ color: 'var(--stop)', fontWeight: 500 }}>{problem}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button variant="ghost" onClick={onClose} disabled={run.isPending}>Cancel</Button>
           <Button variant="primary" onClick={submit} busy={run.isPending} disabled={!loaded}>Change prices</Button>

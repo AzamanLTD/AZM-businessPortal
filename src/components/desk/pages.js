@@ -6,18 +6,17 @@
  * with: /orders/42 is the Orders page, and opening it does not open a second
  * sheet. Money is one page with several addresses (its tabs).
  */
-import { ClipboardList, LayoutGrid, Package } from 'lucide-react';
+import { LayoutGrid, Package } from 'lucide-react';
 import { DOMAINS } from '@/lib/nav';
 
-/** Pages the menu does not list but the portal has. */
+/** Pages the bars do not list but the portal has. */
 const UNLISTED = [
-  { to: '/products', label: 'Products', icon: Package, area: 'bookings' },
-  { to: '/transit-manifests', label: 'Manifests', icon: ClipboardList, area: 'today' },
-  { to: '/admin-marketplace', label: 'Marketplace', icon: LayoutGrid, area: 'today' },
+  { to: '/products', label: 'Products', icon: Package, area: 'operations' },
+  { to: '/admin-marketplace', label: 'Marketplace', icon: LayoutGrid, area: 'home' },
 ];
 
-/** What a sheet is called when the menu's word reads oddly on a tab. */
-const TAB_LABEL = { '/': 'Home', '/finance': 'Money', '/storefront': 'Storefront editor' };
+/** What a sheet is called when the bar's word reads oddly on a tab. */
+const TAB_LABEL = { '/': 'Home', '/finance': 'Money', '/storefront': 'Storefront editor', '/transit-fleet': 'Fleet' };
 
 const MONEY = '/finance';
 const isMoney = (path) => path === MONEY || path.startsWith(`${MONEY}/`);

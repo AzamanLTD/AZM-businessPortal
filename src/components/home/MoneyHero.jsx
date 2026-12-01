@@ -20,7 +20,7 @@
  * admin scoped to the business.
  */
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, TrendingUp, TrendingDown } from 'lucide-react';
+import { TrendingUp, TrendingDown } from 'lucide-react';
 
 import { fmtUSDC } from '@/lib/utils';
 import { toNumber } from '@/lib/commerceMoney';
@@ -62,21 +62,14 @@ const shell = {
   position: 'relative',
   overflow: 'hidden',
   borderRadius: 'var(--r5)',
-  padding: '22px 22px 18px',
+  padding: '24px',
   minHeight: 212,
   display: 'flex',
   flexDirection: 'column',
   justifyContent: 'space-between',
-  gap: 18,
-  // Ink, lit from two corners in the business's own colours.
-  background:
-    'radial-gradient(70% 120% at 100% 0%, color-mix(in oklch, var(--accent) 62%, transparent) 0%, transparent 62%),' +
-    'radial-gradient(60% 90% at 0% 100%, color-mix(in oklch, var(--accent-2) 26%, transparent) 0%, transparent 70%),' +
-    'linear-gradient(160deg, var(--ink) 0%, var(--ink-2) 100%)',
-  // the light that follows the mouse (components/desk/glow.js)
-  '--glow-r': '280px',
-  '--glow-a': '26%',
-  boxShadow: '0 1px 0 oklch(1 0 0 / 0.06) inset, 0 18px 40px -24px oklch(0 0 0 / 0.55)',
+  gap: 20,
+  // One flat ink card, the same in light and dark.
+  background: 'var(--ink)',
 };
 
 const dim = 'var(--ink-lo)';
@@ -84,28 +77,17 @@ const dim = 'var(--ink-lo)';
 function Stat({ label, value, hint, testId }) {
   return (
     <div data-testid={testId} style={{ minWidth: 0 }}>
-      <div style={{ fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: dim }}>{label}</div>
-      <div className="i-num" style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: 'var(--ink-hi)' }}>{value}</div>
-      {hint && <div style={{ fontSize: 11.5, color: dim, marginTop: 2 }}>{hint}</div>}
+      <div style={{ fontSize: 13, fontWeight: 500, color: dim }}>{label}</div>
+      <div className="i-num" style={{ fontSize: 20, fontWeight: 600, marginTop: 4, color: 'var(--ink-hi)' }}>{value}</div>
+      {hint && <div style={{ fontSize: 13, color: dim, marginTop: 2 }}>{hint}</div>}
     </div>
   );
 }
 
 function Action({ to, label, primary }) {
   return (
-    <Link
-      to={to}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: 6,
-        padding: '9px 14px', borderRadius: 'var(--rp)', textDecoration: 'none',
-        fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
-        color: primary ? 'var(--ink)' : 'var(--ink-hi)',
-        background: primary ? 'var(--ink-hi)' : 'var(--ink-wash)',
-        border: primary ? '1px solid transparent' : '1px solid var(--ink-line)',
-      }}
-    >
+    <Link to={to} className={primary ? 'i-ink__btn i-ink__btn--primary' : 'i-ink__btn'}>
       {label}
-      <ArrowUpRight size={14} strokeWidth={2} />
     </Link>
   );
 }
@@ -126,13 +108,13 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
   const ChangeIcon = change?.direction === 'down' ? TrendingDown : TrendingUp;
 
   return (
-    <section data-testid="money-hero" aria-label="Money" className="i-ink" style={shell} data-glow>
+    <section data-testid="money-hero" aria-label="Money" className="i-ink" style={shell}>
       <div>
         {view === 'figures' && (
           <>
-            <div style={{ fontSize: 12.5, color: dim }}>Earned in USDC in the last 30 days</div>
+            <div style={{ fontSize: 14, fontWeight: 500, color: dim }}>Earned in USDC in the last 30 days</div>
             {loading ? (
-              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 10, background: 'var(--ink-wash)' }} />
+              <div aria-busy="true" style={{ height: 44, width: 220, marginTop: 10, borderRadius: 'var(--r2)', background: 'var(--ink-wash)' }} />
             ) : failed ? (
               <div data-testid="money-hero-failed" style={{ marginTop: 10, fontSize: 14, lineHeight: 1.45, maxWidth: 420 }}>
                 The money figures could not be loaded just now. Your money is not affected. Open Money to try again.
@@ -140,18 +122,18 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
             ) : (
               <>
                 <div className="i-num" data-testid="money-hero-earned"
-                  style={{ fontSize: 'clamp(30px, 4.2vw, 44px)', fontWeight: 650, letterSpacing: '-0.03em', lineHeight: 1.05, marginTop: 8 }}>
+                  style={{ fontSize: 'clamp(34px, 4.2vw, 48px)', fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1.05, marginTop: 8 }}>
                   {fmtUSDC(money.earned)}
                 </div>
                 {change && (
                   <div data-testid="money-hero-change"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12.5,
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 14,
                       color: change.direction === 'down' ? 'var(--ink-down)' : change.direction === 'up' ? 'var(--ink-up)' : dim }}>
-                    {change.direction !== 'flat' && <ChangeIcon size={14} strokeWidth={2} />}
+                    {change.direction !== 'flat' && <ChangeIcon size={16} strokeWidth={1.75} aria-hidden />}
                     {change.label}
                   </div>
                 )}
-                <div data-testid="money-hero-cedis" style={{ fontSize: 12, color: dim, marginTop: 6 }}>
+                <div data-testid="money-hero-cedis" style={{ fontSize: 13, color: dim, marginTop: 6 }}>
                   Cedi takings are kept apart, in their own figures under Money.
                 </div>
               </>
@@ -160,11 +142,11 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
         )}
         {view === 'staff' && !nothingOpen && (
           <>
-            <div style={{ fontSize: 12.5, color: dim }}>{businessName || 'Your workplace'}</div>
-            <div data-testid="money-hero-staff" style={{ fontSize: 20, fontWeight: 650, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
+            <div style={{ fontSize: 14, color: dim }}>{businessName || 'Your workplace'}</div>
+            <div data-testid="money-hero-staff" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
               Here is your work for today.
             </div>
-            <div style={{ fontSize: 12.5, color: dim, marginTop: 8, maxWidth: 440 }}>
+            <div style={{ fontSize: 14, color: dim, marginTop: 8, maxWidth: 440 }}>
               The business's money figures are shown to people the owner has given the finance right.
             </div>
           </>
@@ -173,11 +155,11 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
             rather than promise "your work for today" above an empty page. */}
         {view === 'staff' && nothingOpen && (
           <>
-            <div style={{ fontSize: 12.5, color: dim }}>{businessName || 'Your workplace'}</div>
-            <div data-testid="money-hero-nothing-open" style={{ fontSize: 20, fontWeight: 650, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
+            <div style={{ fontSize: 14, color: dim }}>{businessName || 'Your workplace'}</div>
+            <div data-testid="money-hero-nothing-open" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 8, lineHeight: 1.25, maxWidth: 440 }}>
               Nothing has been opened to you here yet.
             </div>
-            <div style={{ fontSize: 12.5, color: dim, marginTop: 8, maxWidth: 440 }}>
+            <div style={{ fontSize: 14, color: dim, marginTop: 8, maxWidth: 440 }}>
               The owner chooses what each person on the team can see and do. Ask them to set yours in Settings, under Team Access.
             </div>
           </>

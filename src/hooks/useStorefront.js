@@ -41,6 +41,12 @@ export function useStorefront(businessId) {
   const [loading, setLoading]       = useState(true);
   const [saving, setSaving]         = useState(false);
   const [error, setError]           = useState(null);
+  // Which reads failed on the last load: { draft?, themes?, widgets?, eligibility?, published? }.
+  const [failures, setFailures]     = useState({});
+  // The draft did not load: nothing may be saved over it. GET /me/draft gets
+  // or creates the draft, so a failure there is never "no draft yet"; and a
+  // save without the draft's updatedAt skips the server's conflict check.
+  const draftFailed                 = useRef(false);
   const autoSaveTimer               = useRef(null);
 
   useEffect(() => {
@@ -53,18 +59,25 @@ export function useStorefront(businessId) {
     setLoading(true);
     setError(null);
     try {
+      // Each read that fails is remembered as failed, never as "nothing": a
+      // draft that did not load is not an empty storefront, and an empty
+      // palette is not "no widgets".
+      const failed = {};
+      const keep = (name, fallback) => (err) => { failed[name] = err?.message || 'Could not be loaded.'; return fallback; };
       const [draftData, themesData, widgetsData, eligibilityData] = await Promise.all([
-        storefrontApi.getDraft().catch(() => null),
-        storefrontApi.listThemes().catch(() => []),
-        storefrontApi.listWidgets().catch(() => []),
-        storefrontApi.checkEligibility().catch(() => null),
+        storefrontApi.getDraft().catch(keep('draft', null)),
+        storefrontApi.listThemes().catch(keep('themes', [])),
+        storefrontApi.listWidgets().catch(keep('widgets', [])),
+        storefrontApi.checkEligibility().catch(keep('eligibility', null)),
       ]);
       // getPublishedLayout uses the public endpoint — read from draft if available,
       // otherwise fetch separately using businessId
       let publishedData = null;
       if (businessId) {
-        publishedData = await storefrontApi.getPublishedLayout(businessId).catch(() => null);
+        publishedData = await storefrontApi.getPublishedLayout(businessId).catch(keep('published', null));
       }
+      draftFailed.current = !!failed.draft;
+      setFailures(failed);
       setDraft(draftData);
       setPublished(publishedData);
       setThemes(Array.isArray(themesData) ? themesData : themesData?.themes ?? []);
@@ -78,6 +91,11 @@ export function useStorefront(businessId) {
   };
 
   const saveDraft = useCallback(async (layoutJson, themeId) => {
+    if (draftFailed.current) {
+      const refused = new Error('Your storefront has not loaded, so nothing was saved over it. Load it again first.');
+      setError(refused.message);
+      throw refused;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -99,6 +117,11 @@ export function useStorefront(businessId) {
   }, [draft?.updatedAt, draft]);
 
   const publish = useCallback(async () => {
+    if (draftFailed.current) {
+      const refused = new Error('Your storefront has not loaded, so nothing was published. Load it again first.');
+      setError(refused.message);
+      throw refused;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -205,6 +228,11 @@ export function useStorefront(businessId) {
   }, [draft, scheduleAutoSave]);
 
   const applyTemplate = useCallback(async (templateId) => {
+    if (draftFailed.current) {
+      const refused = new Error('Your storefront has not loaded, so no template was applied over it. Load it again first.');
+      setError(refused.message);
+      throw refused;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -224,6 +252,11 @@ export function useStorefront(businessId) {
   }, [draft?.updatedAt]);
 
   const revertToVersion = useCallback(async (versionId) => {
+    if (draftFailed.current) {
+      const refused = new Error('Your storefront has not loaded, so no version was restored over it. Load it again first.');
+      setError(refused.message);
+      throw refused;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -252,7 +285,7 @@ export function useStorefront(businessId) {
   }, []);
 
   return {
-    draft, published, themes, widgets, eligibility, loading, saving, error,
+    draft, published, themes, widgets, eligibility, loading, saving, error, failures,
     loadAll, saveDraft, publish, changeTheme, recordEvent,
     addTile, updateTile, removeTile, reorderTiles, applyTemplate, revertToVersion, setError,
   };

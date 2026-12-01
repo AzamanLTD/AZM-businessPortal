@@ -9,7 +9,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Barcode, Pencil, Search } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Barcode, Pencil, Search } from 'lucide-react';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Skel, Tag } from '@/components/instrument';
@@ -87,7 +87,7 @@ function ProductForm({ product, onClose }) {
   };
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+    <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
         <Input label="SKU" value={form.sku} onChange={set('sku')} maxLength={50} placeholder="SB-250" />
         <Input label="Barcode" value={form.barcode} onChange={set('barcode')} maxLength={100} placeholder="EAN or UPC" />
@@ -103,7 +103,12 @@ function ProductForm({ product, onClose }) {
         />
         <Input label="Alert at or below" inputMode="numeric" value={form.lowStockThreshold} onChange={set('lowStockThreshold')} placeholder="5" />
       </div>
-      {problem && <div className="i-failed i-failed--inline" role="alert" data-testid="product-stock-error">{problem}</div>}
+      {problem && (
+        <div className="i-banner i-banner--stop" role="alert" data-testid="product-stock-error">
+          <AlertCircle size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">{problem}</div>
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
         <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         <Button type="submit" variant="primary" busy={save.isPending}>Save</Button>
@@ -129,23 +134,26 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
   if (adminView) {
     body = <OwnerOnlyRefusal label="The product catalog" testId="retail-owner-only-products" />;
   } else if (query.isPending) {
-    body = <div style={{ display: 'grid', gap: 10 }}><Skel h={14} /><Skel h={30} /><Skel h={30} /><Skel h={30} /></div>;
+    body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={30} /><Skel h={30} /><Skel h={30} /></div></Card>;
   } else if (query.isError) {
     body = <QueryFailed query={query} what="the products" right={['retail.view', 'retail.manage', 'restaurant.menu.view', 'restaurant.menu.manage']} inline />;
   } else if (products.length === 0) {
-    body = <Empty icon={Barcode} title="No products yet" body="Products you add to your menu or shop appear here, where you can give them barcodes and SKUs." />;
+    body = <Card><Empty icon={Barcode} title="No products yet" body="Products you add to your menu or shop appear here, where you can give them barcodes and SKUs." /></Card>;
   } else {
     body = (
       <>
         <Input icon={Search} value={search} onChange={(e) => { setSearch(e.target.value); setShown(PAGE); }} placeholder="Search by name, SKU or barcode" aria-label="Search products" />
         {query.data?.truncated && (
-          <div className="i-failed i-failed--inline" role="status">Only the first {products.length} products are loaded. Search can only find those.</div>
+          <div className="i-banner i-banner--hold" role="status">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Only the first {products.length} products are loaded. Search can only find those.</div>
+          </div>
         )}
         {matches.length === 0 ? (
-          <Empty icon={Search} title="No product matches" body="Try a different name, SKU or barcode." />
+          <Card><Empty icon={Search} title="No product matches" body="Try a different name, SKU or barcode." /></Card>
         ) : (
-          <Card flush>
-            <div style={{ overflowX: 'auto' }}>
+          <Card style={{ minWidth: 0 }}>
+            <div className="i-table-wrap">
               <table className="i-table" data-testid="retail-product-table">
                 <thead>
                   <tr>
@@ -157,19 +165,23 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                 <tbody>
                   {visible.map((p) => (
                     <tr key={p.id}>
-                      <td style={{ color: 'var(--text)', fontWeight: 560 }}>
-                        {p.name}{p.isActive === false && <> <Tag tone="neutral">Inactive</Tag></>}
+                      <td style={{ color: 'var(--text)', fontWeight: 500, paddingTop: 10, paddingBottom: 10 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
+                          {p.name}
+                          {isLow(p) && <Tag tone="hold">Low stock</Tag>}
+                          {p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
+                        </span>
                       </td>
-                      <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{p.sku || '—'}</td>
-                      <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{p.barcode || '—'}</td>
+                      <td>{p.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.sku}</span> : '—'}</td>
+                      <td>{p.barcode ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.barcode}</span> : '—'}</td>
                       <td data-numeric>{fmtDollar(p.costPrice)}</td>
-                      <td data-numeric style={isLow(p) ? { color: 'var(--hold)' } : undefined}>
+                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>
                         {p.stockQty === null || p.stockQty === undefined ? 'Not tracked' : fmtCount(p.stockQty)}
                       </td>
                       <td data-numeric>{p.stockQty === null || p.stockQty === undefined ? '—' : fmtCount(p.lowStockThreshold || 5)}</td>
                       {canEdit && (
                         <td data-numeric>
-                          <Button size="xs" variant="outline" icon={Pencil} onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}>Edit</Button>
+                          <Button size="sm" icon={Pencil} onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}>Edit</Button>
                         </td>
                       )}
                     </tr>
@@ -181,8 +193,8 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
         )}
         {matches.length > visible.length && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ font: '400 12.5px/1.4 var(--font)', color: 'var(--text-3)' }}>Showing {visible.length} of {matches.length}</span>
-            <Button size="sm" variant="outline" onClick={() => setShown((n) => n + PAGE)}>Show more</Button>
+            <span className="i-small">Showing {visible.length} of {matches.length}</span>
+            <Button size="sm" onClick={() => setShown((n) => n + PAGE)}>Show more</Button>
           </div>
         )}
       </>

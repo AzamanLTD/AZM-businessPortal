@@ -7,6 +7,9 @@ import ExperienceLivePreview from '@/components/ExperienceLivePreview';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import { Button, Card, Empty, Failed, PageHead, Skel } from '@/components/instrument';
+import { AlertCircle, Check, Sparkles } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const PRESET_META = {
   DINING_JOURNEY: { title: 'Dining journey', description: 'Customers browse like a menu, open dishes into a focused order view, and add choices into a living tray.' },
@@ -18,19 +21,51 @@ const PRESET_META = {
 
 const NAVIGATION_LABELS = { CONTEXTUAL: 'Contextual guidance', FLOOR_TRAVERSE: 'Traverse by floor', AISLE_TRAVERSE: 'Traverse by collection', JOURNEY_TIMELINE: 'Journey timeline' };
 const DETAIL_LABELS = { MORPH: 'Focused detail', DISH_DOSSIER: 'Dish dossier', PRODUCT_DOSSIER: 'Product dossier', ROOM_DOSSIER: 'Room dossier', SEAT_DOSSIER: 'Seat dossier', SERVICE_DOSSIER: 'Service dossier' };
+const LEDE = 'Design how customers move through your business. This is not a page builder: AZM owns the interaction grammar and accessibility; you control the character, context and transaction feel.';
+
 const COMMIT_LABELS = { MATERIAL: 'Material commit', PAPER_RIP: 'Paper rip into tray', LIFT_INTO_TRAY: 'Lift into tray / bag' };
 
 function Section({ title, description, children }) {
-  return <section className="rounded-2xl border p-5" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}><div className="mb-4"><h2 className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{title}</h2>{description && <p className="mt-1 text-xs leading-5" style={{ color: 'var(--text-3)' }}>{description}</p>}</div>{children}</section>;
+  return (
+    <section className="i-card" style={{ padding: 20 }}>
+      <div className="mb-4">
+        <h2 className="i-h3">{title}</h2>
+        {description && <p className="i-small" style={{ margin: '4px 0 0' }}>{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
 }
 
+// A choice among a few: drawn as a card that is pressed when chosen.
+const choiceClass = (active) => cn(
+  'text-left border transition-colors rounded-[var(--r4)]',
+  active ? 'border-[color:var(--accent-ink)] bg-[var(--accent-soft)]' : 'border-[color:var(--line)] bg-[var(--surface)] hover:border-[color:var(--line-firm)]',
+);
+
 function Toggle({ label, checked, onChange, disabled = false }) {
-  return <label className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`} style={{ borderColor: 'var(--line)' }}><span className="text-sm" style={{ color: 'var(--text)' }}>{label}</span><input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} /></label>;
+  return (
+    <label
+      className={`flex items-center justify-between gap-4 px-4 py-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}
+      style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)' }}
+    >
+      <span className="i-text" style={{ color: 'var(--text)' }}>{label}</span>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)}
+        style={{ width: 16, height: 16, flex: 'none', accentColor: 'var(--accent-ink)' }} />
+    </label>
+  );
 }
 
 function SelectPolicy({ label, value, options, labels, onChange }) {
   const safeValue = options.includes(value) ? value : options[0];
-  return <label className="block rounded-xl border px-4 py-3" style={{ borderColor: 'var(--line)' }}><span className="mb-2 block text-xs font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{label}</span><select value={safeValue} onChange={(event) => onChange(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none" style={{ borderColor: 'var(--line)', color: 'var(--text)' }}>{options.map((option) => <option key={option} value={option}>{labels[option] || option}</option>)}</select></label>;
+  return (
+    <label className="i-field px-4 py-3" style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)' }}>
+      <span className="i-label">{label}</span>
+      <select value={safeValue} onChange={(event) => onChange(event.target.value)} className="i-input" style={{ cursor: 'pointer', appearance: 'auto' }}>
+        {options.map((option) => <option key={option} value={option}>{labels[option] || option}</option>)}
+      </select>
+    </label>
+  );
 }
 
 export default function ExperienceStudio() {
@@ -121,10 +156,24 @@ export default function ExperienceStudio() {
     // Admin view: the experience contract is owner-only data. Refuse honestly
     // instead of rendering an indefinite loading / unavailable shell.
     if (isAdminView) {
-      return <div className="p-6"><OwnerOnlyRefusal label="The experience configuration and live content preview (product catalog and trip list)" testId="experience-owner-only" /></div>;
+      return <div><OwnerOnlyRefusal label="The experience configuration and live content preview (product catalog and trip list)" testId="experience-owner-only" /></div>;
     }
     const loading = experienceQuery.isPending || experienceQuery.isFetching;
-    return <div className="p-6"><div className="rounded-2xl border p-6" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}><p className="text-sm" style={{ color: loadError ? 'var(--danger)' : 'var(--text-3)' }}>{loadError || (loading ? 'Loading Experience Studio…' : 'Experience configuration is unavailable.')}</p></div></div>;
+    return (
+      <div>
+        <PageHead title="Experience studio" lede={LEDE} />
+        {loadError ? (
+          <Card><Failed title="Experience Studio could not be loaded just now." body={loadError} onRetry={() => experienceQuery.refetch()} /></Card>
+        ) : loading ? (
+          <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]" role="status" aria-label="Loading Experience Studio…">
+            <div className="i-stack--lg i-stack"><Skel h={200} /><Skel h={160} /><Skel h={160} /></div>
+            <Skel h={420} />
+          </div>
+        ) : (
+          <Card><Empty icon={Sparkles} title="Experience configuration is unavailable." /></Card>
+        )}
+      </div>
+    );
   }
 
   const preview = previewQuery.data || { products: [], rooms: [], trips: [] };
@@ -133,25 +182,36 @@ export default function ExperienceStudio() {
   const showPassengerContext = policy.context.passenger;
   const persistentTrayAvailable = policy.persistentTray;
 
-  return <div className="min-h-full p-6 lg:p-8"><div className="mx-auto max-w-6xl space-y-6">
-    <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between"><div><p className="text-[11px] font-semibold uppercase tracking-[0.22em]" style={{ color: 'var(--accent-ink)' }}>Experience Studio</p><h1 className="mt-2 text-2xl font-bold tracking-tight" style={{ color: 'var(--text)' }}>Design how customers move through your business</h1><p className="mt-2 max-w-2xl text-sm leading-6" style={{ color: 'var(--text-2)' }}>This is not a page builder. AZM owns the interaction grammar and accessibility; you control the character, context and transaction feel.</p></div><button type="button" onClick={save} disabled={saveMutation.isPending} className="rounded-xl px-5 py-3 text-sm font-semibold text-[var(--accent-text)] disabled:opacity-60" style={{ background: 'var(--accent)' }}>{saveMutation.isPending ? 'Saving…' : 'Save experience'}</button></header>
-    {(message || loadError) && <div className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: loadError ? 'var(--danger)' : 'var(--line)', color: loadError ? 'var(--danger)' : 'var(--text-2)', background: 'var(--surface)' }}>{loadError || message}</div>}
-    <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-      <div className="space-y-6">
-        <Section title="Journey preset" description="The preset determines the interaction language available to customers. Your business type constrains what can be selected."><div className="grid gap-3 sm:grid-cols-2">{policy.presets.map((preset) => { const meta = PRESET_META[preset]; const active = draft.preset === preset; return <button key={preset} type="button" onClick={() => setDraft((current) => ({ ...current, preset }))} className="text-left rounded-xl border p-4 transition" style={{ borderColor: active ? 'var(--accent)' : 'var(--line)', background: active ? 'color-mix(in srgb, var(--accent) 8%, var(--surface))' : 'var(--surface)' }}><div className="flex items-center justify-between gap-3"><span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{meta?.title || preset}</span>{active && <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent-ink)' }}>Active</span>}</div><p className="mt-2 text-xs leading-5" style={{ color: 'var(--text-3)' }}>{meta?.description || 'Category-native journey preset.'}</p></button>; })}</div></Section>
-        <Section title="Journey navigation" description="Choose how customers understand where they are without exposing an unrestricted navigation builder."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Navigation mode" value={draft.navigation.mode} options={safeNavigationModes} labels={NAVIGATION_LABELS} onChange={(value) => patch('navigation.mode', value)} /><Toggle label="Show progress / navigation context" checked={draft.navigation.showProgress} onChange={(value) => patch('navigation.showProgress', value)} /></div></Section>
-        <Section title="Customer context" description="Only context that has meaning for this business category is exposed."><div className="space-y-2"><Toggle label="Use contextual information when available" checked={draft.customerContext.enabled} onChange={(value) => patch('customerContext.enabled', value)} />{showTableContext && <Toggle label="Offer table number for dine-in customers" checked={draft.customerContext.tableNumber === true} onChange={(value) => patch('customerContext.tableNumber', value)} />}{showServiceContext && <Toggle label="Remember service mode (dine-in / takeaway)" checked={draft.customerContext.serviceMode === true} onChange={(value) => patch('customerContext.serviceMode', value)} />}{showPassengerContext && <Toggle label="Attach passenger context to the journey" checked={draft.customerContext.passenger === true} onChange={(value) => patch('customerContext.passenger', value)} />}</div></Section>
-        <Section title="Detail experience" description="Choose the presentation grammar and what a customer can inspect once they focus an item. The actual domain data remains authoritative."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Detail presentation" value={draft.detail.presentation} options={safeDetailPresentations} labels={DETAIL_LABELS} onChange={(value) => patch('detail.presentation', value)} /><Toggle label="Gallery" checked={draft.detail.showGallery} onChange={(value) => patch('detail.showGallery', value)} /><Toggle label="Specifications" checked={draft.detail.showSpecifications} onChange={(value) => patch('detail.showSpecifications', value)} /><Toggle label="Options / variants" checked={draft.detail.showOptions} onChange={(value) => patch('detail.showOptions', value)} /><Toggle label="Quantity" checked={draft.detail.showQuantity} onChange={(value) => patch('detail.showQuantity', value)} /></div></Section>
-        <Section title="Motion personality" description="Motion changes pacing, not meaning. Reduced-motion users always receive a safe non-motion equivalent."><div className="grid gap-3 sm:grid-cols-3">{(experienceQuery.data?.motionTempos || []).map((tempo) => <button key={tempo} type="button" onClick={() => patch('motion.tempo', tempo)} className="rounded-xl border px-4 py-3 text-sm font-semibold" style={{ borderColor: draft.motion.tempo === tempo ? 'var(--accent)' : 'var(--line)', color: 'var(--text)' }}>{tempo[0] + tempo.slice(1).toLowerCase()}</button>)}</div></Section>
-        <Section title="Commit behavior" description="Choose the final physical metaphor customers experience when they commit an item. The backend still owns the actual transaction."><div className="space-y-3"><div className="grid gap-3 sm:grid-cols-3">{allowedCommitStyles.map((style) => <button key={style} type="button" onClick={() => patch('commit.style', style)} className="rounded-xl border px-4 py-3 text-left" style={{ borderColor: draft.commit.style === style ? 'var(--accent)' : 'var(--line)', background: draft.commit.style === style ? 'color-mix(in srgb, var(--accent) 8%, var(--surface))' : 'var(--surface)' }}><span className="block text-sm font-semibold" style={{ color: 'var(--text)' }}>{COMMIT_LABELS[style] || style}</span><span className="mt-1 block text-[11px] leading-5" style={{ color: 'var(--text-3)' }}>{style === 'PAPER_RIP' ? 'Dining orders leave the menu and become part of the tray.' : style === 'LIFT_INTO_TRAY' ? 'Products visually move into the customer bag or tray.' : 'Use a restrained confirmation without a physical metaphor.'}</span></button>)}</div><Toggle label={persistentTrayAvailable ? 'Keep a persistent customer tray / bag' : 'Persistent tray / bag is not used for this business type'} checked={persistentTrayAvailable && draft.commit.persistentTray === true} disabled={!persistentTrayAvailable} onChange={(value) => { if (persistentTrayAvailable) patch('commit.persistentTray', value); }} /></div></Section>
+  return <div>
+    <PageHead
+      title="Experience studio"
+      lede={LEDE}
+      actions={<Button variant="primary" onClick={save} disabled={saveMutation.isPending}>{saveMutation.isPending ? 'Saving…' : 'Save experience'}</Button>}
+    />
+    <div className="grid gap-6">
+    {(message || loadError) && (
+      <div className={`i-banner ${loadError ? 'i-banner--stop' : 'i-banner--go'}`} role={loadError ? 'alert' : 'status'}>
+        {loadError ? <AlertCircle size={18} strokeWidth={1.75} /> : <Check size={18} strokeWidth={1.75} />}
+        <div className="i-banner__body">{loadError || message}</div>
       </div>
-      <div className="space-y-6">
+    )}
+    <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">
+      <div className="grid gap-6 min-w-0">
+        <Section title="Journey preset" description="The preset determines the interaction language available to customers. Your business type constrains what can be selected."><div className="grid gap-3 sm:grid-cols-2">{policy.presets.map((preset) => { const meta = PRESET_META[preset]; const active = draft.preset === preset; return <button key={preset} type="button" aria-pressed={active} onClick={() => setDraft((current) => ({ ...current, preset }))} className={cn(choiceClass(active), 'p-4')}><div className="flex items-center justify-between gap-3"><span className="i-strong" style={{ fontSize: 14 }}>{meta?.title || preset}</span>{active && <span className="inline-flex items-center gap-1" style={{ font: '500 13px/1 var(--font)', color: 'var(--accent-ink)' }}><Check size={16} strokeWidth={1.75} />Active</span>}</div><p className="i-small" style={{ margin: '8px 0 0' }}>{meta?.description || 'Category-native journey preset.'}</p></button>; })}</div></Section>
+        <Section title="Journey navigation" description="Choose how customers understand where they are without exposing an unrestricted navigation builder."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Navigation mode" value={draft.navigation.mode} options={safeNavigationModes} labels={NAVIGATION_LABELS} onChange={(value) => patch('navigation.mode', value)} /><Toggle label="Show progress / navigation context" checked={draft.navigation.showProgress} onChange={(value) => patch('navigation.showProgress', value)} /></div></Section>
+        <Section title="Customer context" description="Only context that has meaning for this business category is exposed."><div className="grid gap-2"><Toggle label="Use contextual information when available" checked={draft.customerContext.enabled} onChange={(value) => patch('customerContext.enabled', value)} />{showTableContext && <Toggle label="Offer table number for dine-in customers" checked={draft.customerContext.tableNumber === true} onChange={(value) => patch('customerContext.tableNumber', value)} />}{showServiceContext && <Toggle label="Remember service mode (dine-in / takeaway)" checked={draft.customerContext.serviceMode === true} onChange={(value) => patch('customerContext.serviceMode', value)} />}{showPassengerContext && <Toggle label="Attach passenger context to the journey" checked={draft.customerContext.passenger === true} onChange={(value) => patch('customerContext.passenger', value)} />}</div></Section>
+        <Section title="Detail experience" description="Choose the presentation grammar and what a customer can inspect once they focus an item. The actual domain data remains authoritative."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Detail presentation" value={draft.detail.presentation} options={safeDetailPresentations} labels={DETAIL_LABELS} onChange={(value) => patch('detail.presentation', value)} /><Toggle label="Gallery" checked={draft.detail.showGallery} onChange={(value) => patch('detail.showGallery', value)} /><Toggle label="Specifications" checked={draft.detail.showSpecifications} onChange={(value) => patch('detail.showSpecifications', value)} /><Toggle label="Options / variants" checked={draft.detail.showOptions} onChange={(value) => patch('detail.showOptions', value)} /><Toggle label="Quantity" checked={draft.detail.showQuantity} onChange={(value) => patch('detail.showQuantity', value)} /></div></Section>
+        <Section title="Motion personality" description="Motion changes pacing, not meaning. Reduced-motion users always receive a safe non-motion equivalent."><div className="grid gap-3 sm:grid-cols-3">{(experienceQuery.data?.motionTempos || []).map((tempo) => { const active = draft.motion.tempo === tempo; return <button key={tempo} type="button" aria-pressed={active} onClick={() => patch('motion.tempo', tempo)} className={cn(choiceClass(active), 'px-4 py-3')} style={{ font: '500 14px/1.3 var(--font)', color: 'var(--text)' }}>{tempo[0] + tempo.slice(1).toLowerCase()}</button>; })}</div></Section>
+        <Section title="Commit behavior" description="Choose the final physical metaphor customers experience when they commit an item. The backend still owns the actual transaction."><div className="grid gap-3"><div className="grid gap-3 sm:grid-cols-3">{allowedCommitStyles.map((style) => { const active = draft.commit.style === style; return <button key={style} type="button" aria-pressed={active} onClick={() => patch('commit.style', style)} className={cn(choiceClass(active), 'px-4 py-3')}><span className="block i-strong" style={{ fontSize: 14 }}>{COMMIT_LABELS[style] || style}</span><span className="block i-small" style={{ marginTop: 4 }}>{style === 'PAPER_RIP' ? 'Dining orders leave the menu and become part of the tray.' : style === 'LIFT_INTO_TRAY' ? 'Products visually move into the customer bag or tray.' : 'Use a restrained confirmation without a physical metaphor.'}</span></button>; })}</div><Toggle label={persistentTrayAvailable ? 'Keep a persistent customer tray / bag' : 'Persistent tray / bag is not used for this business type'} checked={persistentTrayAvailable && draft.commit.persistentTray === true} disabled={!persistentTrayAvailable} onChange={(value) => { if (persistentTrayAvailable) patch('commit.persistentTray', value); }} /></div></Section>
+      </div>
+      <div className="grid gap-6 min-w-0">
         <ExperienceLivePreview blueprint={draft} category={category} products={preview.products} rooms={preview.rooms} trips={preview.trips} />
         {isAdminView && <OwnerOnlyRefusal label="The live content preview (product catalog and trip list)" testId="experience-owner-only" />}
-        {previewQuery.isFetching && <p className="text-xs" style={{ color: 'var(--text-3)' }}>Refreshing the live preview from your current business content…</p>}
-        {previewQuery.error?.message && <div className="rounded-xl border px-4 py-3 text-xs" style={{ borderColor: 'var(--line)', color: 'var(--text-3)', background: 'var(--surface)' }}>Your live content could not be refreshed: {previewQuery.error.message}</div>}
-        <div className="rounded-2xl border p-5" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}><p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--accent-ink)' }}>Experience guardrails</p><p className="mt-2 text-sm leading-6" style={{ color: 'var(--text-2)' }}>AZM keeps the experience category-native. Your settings tune pacing, detail and context while the preview stays grounded in your actual storefront records.</p></div>
+        {previewQuery.isFetching && <p className="i-small" style={{ margin: 0 }}>Refreshing the live preview from your current business content…</p>}
+        {previewQuery.error?.message && <Failed inline title={`Your live content could not be refreshed: ${previewQuery.error.message}`} onRetry={() => previewQuery.refetch()} />}
+        <Card style={{ padding: 20 }}><h2 className="i-h3">Experience guardrails</h2><p className="i-text" style={{ margin: '8px 0 0' }}>AZM keeps the experience category-native. Your settings tune pacing, detail and context while the preview stays grounded in your actual storefront records.</p></Card>
       </div>
     </div>
-  </div></div>;
+    </div>
+  </div>;
 }

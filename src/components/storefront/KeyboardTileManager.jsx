@@ -100,19 +100,18 @@ export default function KeyboardTileManager({
   }, [handleKeyDown]);
 
   return (
-    <div ref={containerRef} className="outline-none focus:ring-2 focus:ring-2 rounded-xl">
+    <div ref={containerRef} className="outline-none focus:ring-2 focus:ring-[color:var(--accent-ink)] rounded-[var(--r4)]">
       {selectedTileId && (
-        <div className="mb-3 px-3 py-2 rounded-xl text-xs flex items-center gap-2 flex-wrap"
-          style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-text-2)' }}>
-          <kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-ink font-mono text-xs">Tab</kbd>
+        <div className="i-small mb-3 flex items-center gap-x-2 gap-y-1.5 flex-wrap">
+          <kbd className="i-kbd">Tab</kbd>
           <span>navigate</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-ink font-mono text-xs">↑↓</kbd>
+          <kbd className="i-kbd">↑↓</kbd>
           <span>move</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-ink font-mono text-xs">Shift+←→</kbd>
+          <kbd className="i-kbd">Shift+←→</kbd>
           <span>resize</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-ink font-mono text-xs">Del</kbd>
+          <kbd className="i-kbd">Del</kbd>
           <span>remove</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-ink font-mono text-xs">Esc</kbd>
+          <kbd className="i-kbd">Esc</kbd>
           <span>deselect</span>
         </div>
       )}

@@ -24,20 +24,19 @@ import { usePermission } from '@/hooks/usePermission';
 
 export function AccessRefused({ area, required }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center px-6">
-      <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4"
-        style={{ background: 'var(--f-line, var(--line, rgba(0,0,0,.06)))' }}>
-        <Lock className="w-7 h-7 opacity-50" />
-      </div>
-      <h2 className="text-lg font-bold" style={{ color: 'var(--f-text, inherit)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '72px 24px', textAlign: 'center' }}>
+      <span aria-hidden style={{ width: 48, height: 48, borderRadius: 'var(--r4)', display: 'grid', placeItems: 'center', marginBottom: 6, background: 'var(--surface-sunk)', color: 'var(--text-2)' }}>
+        <Lock size={20} strokeWidth={1.75} />
+      </span>
+      <h2 className="i-h2">
         No access to {area}
       </h2>
-      <p className="text-sm mt-2 max-w-md" style={{ color: 'var(--f-text-3, inherit)' }}>
-        Your account does not have the <strong>{Array.isArray(required) ? required.join(' or ') : required}</strong> permission the
+      <p className="i-muted" style={{ margin: 0, maxWidth: 448 }}>
+        Your account does not have the <strong className="i-strong">{Array.isArray(required) ? required.join(' or ') : required}</strong> permission the
         server requires for this area. Ask the business owner to grant it, or
         use the surfaces assigned to your role.
       </p>
-      <p className="text-xs mt-4 max-w-md opacity-70" style={{ color: 'var(--f-text-3, inherit)' }}>
+      <p className="i-small" style={{ margin: '8px 0 0', maxWidth: 448 }}>
         This mirrors the server's own access rules — access can only be granted
         by the business owner from Team Access settings.
       </p>

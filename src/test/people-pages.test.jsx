@@ -125,7 +125,7 @@ describe('Money', () => {
   it('P&L: lines in USDC and a separate table in cedis', async () => {
     mount(<Finance />, startServer(), '/finance/pnl');
     const table = await screen.findByTestId('pnl-table');
-    expect(within(table).getByText('SALES')).toBeTruthy();
+    expect(within(table).getByText('Sales')).toBeTruthy(); // the server's SALES category, in words
     expect(within(table).getAllByText(/^\$[\d,]+\.\d\d$/).length).toBeGreaterThan(2);
     const cedis = screen.getByTestId('pnl-cedis');
     expect(within(cedis).getAllByText(/^GH₵ /).length).toBeGreaterThan(0);
