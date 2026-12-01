@@ -40,13 +40,16 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, ghs, money, num, read, said, usdc, useRights } from '@/lib/peopleKit';
 
+// The parts of Money, each at its own address. The frame's top bar moves
+// between them (src/lib/nav.js); the page names the one it is showing.
 const TABS = [
-  { value: 'overview', label: 'Overview', to: '/finance' },
-  { value: 'pnl', label: 'P&L', to: '/finance/pnl' },
-  { value: 'expenses', label: 'Expenses', to: '/finance/expenses' },
-  { value: 'payouts', label: 'Payouts', to: '/finance/payouts' },
-  { value: 'disputes', label: 'Disputes', to: '/finance/disputes' },
+  { value: 'overview', label: 'Money', to: '/finance', lede: 'What came in, what went out, and where payouts go.' },
+  { value: 'pnl', label: 'Profit and loss', to: '/finance/pnl', lede: 'Income against costs for the period, in USDC, with cedis kept apart.' },
+  { value: 'expenses', label: 'Expenses', to: '/finance/expenses', lede: 'Every entry in the books, and what you record by hand.' },
+  { value: 'payouts', label: 'Payouts', to: '/finance/payouts', lede: 'Where the business is paid out, and when.' },
+  { value: 'disputes', label: 'Disputes', to: '/finance/disputes', lede: 'Orders a customer has disputed, and where each stands.' },
 ];
+const headOf = (tab) => TABS.find((t) => t.value === tab) || TABS[0];
 
 /** The tab an address names. */
 export function tabOf(pathname) {
@@ -111,9 +114,9 @@ const serverFault = (error) => error?.statusCode === 400;
 // ── The page ────────────────────────────────────────────────────────────────
 export default function Finance() {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const { can, unresolved } = useRights();
   const tab = tabOf(pathname);
+  const head = headOf(tab);
 
   if (unresolved) {
     return (
@@ -129,9 +132,7 @@ export default function Finance() {
     const disputesOnly = can(['orders.view', 'orders.manage']);
     return (
       <div data-testid="finance">
-        <PageHead title="Money" lede="What came in, what went out, and where payouts go.">
-          {disputesOnly && <Tabs options={TABS.filter((t) => t.value === 'disputes')} value={tab} onValueChange={() => navigate('/finance/disputes')} label="Money" />}
-        </PageHead>
+        <PageHead title={disputesOnly && tab === 'disputes' ? head.label : 'Money'} lede={disputesOnly && tab === 'disputes' ? head.lede : TABS[0].lede} />
         {disputesOnly && tab === 'disputes'
           ? <DisputesTab />
           : (
@@ -148,9 +149,7 @@ export default function Finance() {
 
   return (
     <div data-testid="finance">
-      <PageHead title="Money" lede="What came in, what went out, and where payouts go.">
-        <Tabs options={TABS} value={tab} onValueChange={(next) => navigate(TABS.find((t) => t.value === next).to)} label="Money" />
-      </PageHead>
+      <PageHead title={head.label} lede={head.lede} />
       {tab === 'overview' && <OverviewTab />}
       {tab === 'pnl' && <PnlTab />}
       {tab === 'expenses' && <ExpensesTab />}

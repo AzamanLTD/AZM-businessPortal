@@ -12,7 +12,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, ChevronRight } from 'lucide-react';
 
 import { restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi, transit as transitApi } from '@/lib/marketplaceApi';
 import {
@@ -21,10 +21,10 @@ import {
 import { refusalWords } from '@/lib/refusal';
 
 const card = {
-  display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, padding: 14, textDecoration: 'none',
-  borderRadius: 'var(--r4)', background: 'var(--surface)', border: '1px solid var(--line)',
+  display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, padding: 20, textDecoration: 'none',
+  borderRadius: 'var(--r5)', background: 'var(--surface)', border: '1px solid var(--line)',
 };
-const eyebrow = { fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-3)', fontWeight: 600 };
+const eyebrow = { fontSize: 14, color: 'var(--text-2)', fontWeight: 500 };
 
 function Tile({ id, to, label, query, read, value, hint, tone, right }) {
   // A feed that failed after it loaded is shown as failed, not as its last answer.
@@ -38,22 +38,22 @@ function Tile({ id, to, label, query, read, value, hint, tone, right }) {
     <Link to={refusal?.to || to} data-testid={`today-${id}`} className="i-home-tile" style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span style={eyebrow}>{label}</span>
-        <ArrowUpRight size={14} color="var(--text-3)" />
+        <ChevronRight size={16} strokeWidth={1.75} color="var(--text-3)" aria-hidden />
       </div>
       {query.isLoading ? (
         <div className="i-skel" style={{ height: 28, width: 64, marginTop: 2 }} />
       ) : unverified ? (
-        <div data-testid={`today-${id}-unverified`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>{refusal.line}</div>
+        <div data-testid={`today-${id}-unverified`} role="status" style={{ fontSize: 14, color: 'var(--text-3)', lineHeight: 1.45 }}>{refusal.line}</div>
       ) : refused ? (
-        <div data-testid={`today-${id}-refused`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>
+        <div data-testid={`today-${id}-refused`} role="status" style={{ fontSize: 14, color: 'var(--text-3)', lineHeight: 1.45 }}>
           {refusal.line}
         </div>
       ) : query.isError || !data ? (
-        <div data-testid={`today-${id}-failed`} role="status" style={{ fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.4 }}>Could not be loaded just now.</div>
+        <div data-testid={`today-${id}-failed`} role="status" style={{ fontSize: 14, color: 'var(--text-3)', lineHeight: 1.45 }}>Could not be loaded just now.</div>
       ) : (
         <>
-          <div className="i-num" style={{ fontSize: 24, fontWeight: 650, letterSpacing: '-0.02em', color: tone?.(data) || 'var(--text)', lineHeight: 1.1 }}>{value(data)}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-3)', lineHeight: 1.35 }}>{hint(data)}</div>
+          <div className="i-num" style={{ fontSize: 30, fontWeight: 600, letterSpacing: '-0.025em', color: tone?.(data) || 'var(--text)', lineHeight: 1.1 }}>{value(data)}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-3)', lineHeight: 1.45 }}>{hint(data)}</div>
         </>
       )}
     </Link>

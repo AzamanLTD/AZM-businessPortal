@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import { gateFor } from '@/lib/routeGates';
 import {
   Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
-  Package, CalendarPlus, UserPlus, Megaphone, Receipt, ArrowUpRight,
+  Package, CalendarPlus, UserPlus, Megaphone, Receipt, ChevronRight,
 } from 'lucide-react';
 
 /** Every tile the home page can offer. `perm` is any-of; `ownerOnly` needs the owner. */
@@ -82,39 +82,22 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
   return out;
 }
 
-/** Where each folder's cover light sits, so no two neighbours look alike. */
-const COVERS = [[22, 38], [70, 30], [36, 72], [60, 58], [16, 20], [82, 64]];
-
 /**
- * The tiles as folders lying on the desk (after the folder-tab card in the
- * owner's references): a cover in the business's colours, an ink folder over
- * it with the place's name on its tab.
+ * The tiles: plain cards, each a link with the place's icon, name and what
+ * is done there.
  */
 export default function ActionTiles({ tiles }) {
   if (!tiles?.length) return null;
   return (
-    <nav aria-label="Jump to" data-testid="home-tiles" className="i-folder-grid">
-      {tiles.map(({ to, label, desc, icon: Icon }, i) => {
-        const [fx, fy] = COVERS[i % COVERS.length];
-        return (
-          <Link key={to} to={to} data-testid={`home-tile-${to.split('?')[0].slice(1)}`}
-            className="i-folder" data-glow
-            style={/** @type {any} */ ({ '--fx': `${fx}%`, '--fy': `${fy}%` })}>
-            <span className="i-folder__cover" aria-hidden>
-              <span className="i-folder__icon"><Icon size={17} strokeWidth={1.9} /></span>
-            </span>
-            <span className="i-folder__body">
-              <span className="i-folder__tab" aria-hidden />
-              <span className="i-folder__title">{label}</span>
-              <span className="i-folder__desc">{desc}</span>
-              <span className="i-folder__foot">
-                <span className="i-folder__num" aria-hidden>{String(i + 1).padStart(2, '0')}</span>
-                <span className="i-folder__go">Open <ArrowUpRight size={14} /></span>
-              </span>
-            </span>
-          </Link>
-        );
-      })}
+    <nav aria-label="Jump to" data-testid="home-tiles" className="i-tile-grid">
+      {tiles.map(({ to, label, desc, icon: Icon }) => (
+        <Link key={to} to={to} data-testid={`home-tile-${to.split('?')[0].slice(1)}`} className="i-tile">
+          <span className="i-tile__icon" aria-hidden><Icon size={20} strokeWidth={1.75} /></span>
+          <span className="i-tile__title">{label}</span>
+          <span className="i-tile__desc">{desc}</span>
+          <ChevronRight className="i-tile__go" size={18} strokeWidth={1.75} aria-hidden />
+        </Link>
+      ))}
     </nav>
   );
 }

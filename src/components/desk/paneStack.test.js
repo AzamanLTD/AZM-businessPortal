@@ -37,7 +37,7 @@ describe('which page an address belongs to', () => {
     }
     expect(pageByKey('/finance').label).toBe('Money');
     expect(crumbFor(pageByKey('/finance'), '/finance')).toBe(null);
-    expect(crumbFor(pageByKey('/finance'), '/finance/pnl')).toBe('P&L');
+    expect(crumbFor(pageByKey('/finance'), '/finance/pnl')).toBe('Profit and loss');
     expect(crumbFor(pageByKey('/finance'), '/finance/payouts')).toBe('Payouts');
   });
 

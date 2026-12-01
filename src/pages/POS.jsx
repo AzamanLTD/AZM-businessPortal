@@ -465,7 +465,7 @@ export default function POS() {
           {loadingProducts ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
               {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="aspect-[3/4] rounded-2xl animate-pulse" style={{ background: 'var(--f-line)' }} />
+                <div key={i} className="aspect-[3/4] rounded-2xl" style={{ background: 'var(--f-line)' }} />
               ))}
             </div>
           ) : isAdminView ? (

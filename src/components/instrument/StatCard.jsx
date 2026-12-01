@@ -28,7 +28,7 @@ export function StatCard({
   const way = delta == null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
   const Arrow = way === 'up' ? ArrowUpRight : way === 'down' ? ArrowDownRight : Minus;
   return (
-    <div className="i-stat" data-glow data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
+    <div className="i-stat" data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={2} /></span>}

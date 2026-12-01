@@ -76,7 +76,6 @@ describe('a look, as tokens', () => {
         const where = `${preset.id} ${dark ? 'dark' : 'light'}`;
         expect(contrast(vars['--accent'], vars['--accent-text']), `${where}: text on the colour`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(vars['--accent-ink'], report.ground), `${where}: the colour as text`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(vars['--accent-on-rail'], report.rail), `${where}: the mark on the rail`).toBeGreaterThanOrEqual(3);
       }
     }
   });
@@ -84,12 +83,11 @@ describe('a look, as tokens', () => {
   it('whatever colour a business picks, the result is readable', () => {
     for (const accent of anyColours) {
       for (const dark of [false, true]) {
-        for (const rail of ['ink', 'tint', 'paper']) {
-          const look = normalizeLook({ accent, rail }, defaultLook());
+        for (const paper of ['warm', 'cool', 'stone', 'tinted']) {
+          const look = normalizeLook({ accent, paper }, defaultLook());
           const { vars, report } = deriveLook(look, dark);
           expect(contrast(vars['--accent'], vars['--accent-text']), `${accent} text`).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(vars['--accent-ink'], report.ground), `${accent} as text`).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(vars['--accent-on-rail'], report.rail), `${accent} on ${rail} rail`).toBeGreaterThanOrEqual(3);
+          expect(contrast(vars['--accent-ink'], report.ground), `${accent} as text on ${paper}`).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
@@ -127,10 +125,10 @@ describe('a look, as tokens', () => {
     expect(deriveLook({ ...blue, paper: 'warm' }, false).vars['--n-h']).toBe('75');
   });
 
-  it('carries the shape, backdrop, rail and band as attributes', () => {
-    const { attrs } = deriveLook(presetLook('hibiscus'), false);
-    expect(attrs).toEqual({ 'data-shape': 'round', 'data-backdrop': 'glow', 'data-rail': 'ink', 'data-weave': 'on' });
-    expect(deriveLook(presetLook('ink'), false).attrs['data-weave']).toBe('off');
+  it('draws nothing from the retired choices: a rail, corners, backdrop or band saved before change nothing', () => {
+    const old = normalizeLook({ accent: '#c8245c', paper: 'warm', rail: 'tint', shape: 'round', backdrop: 'glow', weave: true });
+    expect(deriveLook(old, false).attrs).toEqual({});
+    expect(deriveLook(old, false).vars).toEqual(deriveLook({ ...old, rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false }, false).vars);
   });
 });
 
@@ -154,15 +152,20 @@ describe('what was stored is never trusted', () => {
     expect(defaultLook().accent).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it('a look is a preset only while it is exactly that preset', () => {
+  it("a look is a preset only while it has that preset's colour and paper", () => {
     expect(matchesPreset(presetLook('kakum'))).toBe(true);
-    expect(matchesPreset({ ...presetLook('kakum'), shape: 'round' })).toBe(false);
+    expect(matchesPreset({ ...presetLook('kakum'), accent: '#123456' })).toBe(false);
+    expect(matchesPreset({ ...presetLook('kakum'), paper: 'cool' })).toBe(false);
     expect(matchesPreset({ ...presetLook('kakum'), preset: null })).toBe(false);
+    // A look saved before, with a retired choice in it, is still the preset it was.
+    expect(matchesPreset({ ...presetLook('kakum'), shape: 'round', backdrop: 'weave', weave: true })).toBe(true);
   });
 
-  it('comfort falls back to light, full movement, a drawer', () => {
-    expect(normalizeComfort(undefined)).toEqual({ mode: 'light', motion: 'full', menu: 'drawer' });
-    expect(normalizeComfort({ mode: 'auto', motion: 'calm', menu: 'pinned' })).toEqual({ mode: 'auto', motion: 'calm', menu: 'pinned' });
-    expect(normalizeComfort({ mode: 'sepia', motion: 3, menu: {} })).toEqual({ mode: 'light', motion: 'full', menu: 'drawer' });
+  it('comfort falls back to light, full movement, page names shown', () => {
+    expect(normalizeComfort(undefined)).toEqual({ mode: 'light', motion: 'full', sidenav: 'open' });
+    expect(normalizeComfort({ mode: 'auto', motion: 'calm', sidenav: 'collapsed' })).toEqual({ mode: 'auto', motion: 'calm', sidenav: 'collapsed' });
+    expect(normalizeComfort({ mode: 'sepia', motion: 3, sidenav: {} })).toEqual({ mode: 'light', motion: 'full', sidenav: 'open' });
+    // The old menu choice is dropped, not carried.
+    expect(normalizeComfort({ mode: 'dark', menu: 'pinned' })).toEqual({ mode: 'dark', motion: 'full', sidenav: 'open' });
   });
 });

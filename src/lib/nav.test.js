@@ -1,0 +1,128 @@
+import { describe, it, expect } from 'vitest';
+
+// The portal's map (src/lib/nav.js): categories, their sections, the sections'
+// pages, cut to what one person may see. Every bar, the jump palette and the
+// page registry read this one list.
+
+import { DOMAINS, barCategories, locate, resolveNav, sectionHref } from './nav';
+import { gateFor } from './routeGates';
+
+const KINDS = ['RESTAURANT', 'HOTEL', 'TRANSIT', 'RETAIL', 'SERVICES', 'GENERAL'];
+const owner = (businessType) => resolveNav({ businessType, hasPermission: () => false, isOwner: true });
+const staff = (businessType, rights) => resolveNav({
+  businessType, isOwner: false, hasPermission: (perm) => [].concat(perm).some((p) => rights.includes(p)),
+});
+const pages = (nav) => nav.flatMap((c) => c.groups.flatMap((s) => s.items.map((i) => i.to)));
+const sectionIds = (nav, category) => nav.find((c) => c.id === category)?.groups.map((s) => s.id) || [];
+
+describe('the map, for each kind of business', () => {
+  it('the bottom bar has five categories at most, and Settings is never one', () => {
+    for (const kind of KINDS) {
+      const bar = barCategories(owner(kind));
+      expect(bar.length).toBeLessThanOrEqual(5);
+      expect(bar.map((c) => c.id)).toEqual(['home', 'operations', 'money', 'people', 'growth']);
+    }
+  });
+
+  it('no page is listed twice for one business, so where a person is is never in doubt', () => {
+    for (const kind of KINDS) {
+      const all = pages(owner(kind));
+      expect(all.length, kind).toBe(new Set(all).size);
+    }
+  });
+
+  it("operations are the business's own", () => {
+    expect(sectionIds(owner('RESTAURANT'), 'operations')).toEqual(['till', 'orders', 'floor', 'kitchen', 'stock']);
+    expect(sectionIds(owner('HOTEL'), 'operations')).toEqual(['front-desk', 'stays', 'rooms', 'dining', 'orders', 'products']);
+    expect(sectionIds(owner('TRANSIT'), 'operations')).toEqual(['trips', 'fleet', 'cargo', 'orders', 'products']);
+    for (const kind of ['RETAIL', 'SERVICES', 'GENERAL']) {
+      expect(sectionIds(owner(kind), 'operations')).toEqual(['orders', 'products']);
+    }
+  });
+
+  it('a page shown only to some kinds of business is shown only to them, in every bar', () => {
+    expect(pages(owner('RETAIL'))).not.toContain('/guests');            // its route admits hotels and restaurants
+    expect(pages(owner('RESTAURANT'))).toContain('/guests');
+    expect(pages(owner('HOTEL'))).toContain('/settings/stays');
+    expect(pages(owner('RESTAURANT'))).not.toContain('/settings/stays');
+    expect(pages(owner('HOTEL'))).not.toContain('/pos');
+    expect(pages(owner('TRANSIT'))).toContain('/transit-manifests');
+    expect(pages(owner('RESTAURANT'))).not.toContain('/transit');
+  });
+
+  it('the icon of Operations is the kind of business', () => {
+    const icon = (kind) => owner(kind).find((c) => c.id === 'operations').icon;
+    expect(icon('HOTEL')).not.toBe(icon('RETAIL'));
+    expect(icon('RESTAURANT')).not.toBe(icon('TRANSIT'));
+  });
+});
+
+describe('who sees what', () => {
+  it('the owner sees every page the business has', () => {
+    const nav = owner('RESTAURANT');
+    expect(pages(nav)).toContain('/notifications');
+    expect(pages(nav)).toContain('/kyb');
+  });
+
+  it('staff see what their rights open, and a category with nothing open is not shown', () => {
+    const nav = staff('RESTAURANT', ['orders.view', 'restaurant.kitchen.view']);
+    expect(barCategories(nav).map((c) => c.id)).toEqual(['home', 'operations', 'money']);
+    expect(sectionIds(nav, 'operations')).toEqual(['orders', 'kitchen']);
+    expect(sectionIds(nav, 'money')).toEqual(['disputes']);
+    expect(pages(nav)).not.toContain('/notifications'); // the owner's alone
+    expect(pages(nav)).not.toContain('/kyb');
+  });
+
+  it('staff with no rights at all have Today and the settings anyone may open', () => {
+    const nav = staff('HOTEL', []);
+    expect(barCategories(nav).map((c) => c.id)).toEqual(['home']);
+    expect(pages(nav)).toEqual(['/', '/settings', '/settings/appearance', '/groups']);
+  });
+
+  it('an admin looking in is shown every page of the business, to be switched off where refused', () => {
+    const nav = resolveNav({ businessType: 'HOTEL', hasPermission: () => false, isOwner: false, isAdminView: true });
+    expect(pages(nav)).toEqual(pages(owner('HOTEL')));
+  });
+
+  it('a section opens at its first page the person may open', () => {
+    const settings = owner('GENERAL').find((c) => c.id === 'settings').groups[0];
+    expect(sectionHref(settings)).toBe('/settings');
+    expect(sectionHref(settings, (to) => (to === '/settings' ? 'refused' : null))).toBe('/settings/appearance');
+    expect(sectionHref(settings, () => 'refused')).toBe(null);
+  });
+});
+
+describe('where an address is on the map', () => {
+  const nav = owner('RESTAURANT');
+  const at = (path) => {
+    const here = locate(nav, path);
+    return here && [here.category.id, here.section.id, here.item.to];
+  };
+
+  it('the longest page address it starts with', () => {
+    expect(at('/')).toEqual(['home', 'today', '/']);
+    expect(at('/finance')).toEqual(['money', 'overview', '/finance']);
+    expect(at('/finance/pnl')).toEqual(['money', 'pnl', '/finance/pnl']);
+    expect(at('/orders/ord-42')).toEqual(['operations', 'orders', '/orders']);
+    expect(at('/storefront/analytics')).toEqual(['growth', 'storefront', '/storefront/analytics']);
+    expect(at('/settings/appearance')).toEqual(['settings', 'business', '/settings/appearance']);
+    expect(at('/dine-in?table=4')).toEqual(['operations', 'floor', '/dine-in']);
+  });
+
+  it('nothing for an address on no bar', () => {
+    expect(at('/products')).toBe(null);
+    expect(at('/nowhere')).toBe(null);
+  });
+});
+
+describe('the map and the routes agree', () => {
+  it('a page the map gates is gated the same way at its address', () => {
+    const listed = DOMAINS.flatMap((c) => c.groups.flatMap((s) => s.items));
+    for (const item of listed.filter((i) => i.perm || i.ownerOnly)) {
+      const gate = gateFor(item.to);
+      expect(gate, item.to).not.toBeNull();
+      if (item.perm) expect(gate.permission, item.to).toEqual(item.perm);
+      if (item.ownerOnly) expect(gate.ownerOnly, item.to).toBe(true);
+    }
+  });
+});

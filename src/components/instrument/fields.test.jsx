@@ -76,7 +76,7 @@ describe('the styles behind them', () => {
     const layer = css.slice(css.indexOf('@layer components'));
     expect(layer).toContain('.i-input:where(');
     expect(layer).toMatch(/border: 1px solid var\(--line-firm\)/);
-    expect(layer).toMatch(/padding: 0 10px/);
+    expect(layer).toMatch(/padding: 0 12px/);
     expect(layer).toContain('.i-label');
   });
 

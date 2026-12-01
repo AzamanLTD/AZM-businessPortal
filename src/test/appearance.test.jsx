@@ -65,7 +65,7 @@ describe('the business’s look', () => {
     mount();
     fireEvent.click(screen.getByTestId('look-atlantic'));
     expect(token('--accent')).toBe('#1f5fd0');
-    expect(root.getAttribute('data-rail')).toBe('tint');
+    expect(token('--n-h')).toBe('250'); // its cool paper
     expect(status()).toHaveTextContent(/Saving for everyone at Kente Bites/);
 
     await waitFor(() => expect(api.savePortalLook).toHaveBeenCalledTimes(1), { timeout: 2000 });
@@ -81,10 +81,10 @@ describe('the business’s look', () => {
   it('quick changes are one save, of the last of them', async () => {
     mount();
     fireEvent.click(screen.getByTestId('look-atlantic'));
-    fireEvent.click(screen.getByRole('button', { name: 'Round' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Grain' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Warm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stone' }));
     await waitFor(() => expect(api.savePortalLook).toHaveBeenCalledTimes(1), { timeout: 2000 });
-    expect(api.savePortalLook.mock.calls[0][0]).toMatchObject({ accent: '#1f5fd0', shape: 'round', backdrop: 'grain', preset: null });
+    expect(api.savePortalLook.mock.calls[0][0]).toMatchObject({ accent: '#1f5fd0', paper: 'stone', preset: null });
   });
 
   it('a colour of the business’s own leaves the preset, and what is written on it can be read', async () => {
@@ -124,14 +124,18 @@ describe('the business’s look', () => {
     expect(status()).not.toHaveAttribute('data-state', 'failed');
   });
 
-  it('corners, backdrop and the band change the document', () => {
+  it('the paper changes the document; nothing else is offered', () => {
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Round' }));
-    expect(root.getAttribute('data-shape')).toBe('round');
-    fireEvent.click(screen.getByRole('button', { name: 'Grain' }));
-    expect(root.getAttribute('data-backdrop')).toBe('grain');
-    fireEvent.click(screen.getByRole('button', { name: 'Hidden' }));
-    expect(root.getAttribute('data-weave')).toBe('off');
+    fireEvent.click(screen.getByRole('button', { name: 'Cool' }));
+    expect(token('--n-h')).toBe('250');
+    fireEvent.click(screen.getByRole('button', { name: 'Stone' }));
+    expect(token('--n-c')).toBe('0');
+    // The rail, corners, backdrop and woven band were taken out of the portal.
+    for (const gone of ['Rail', 'Corners', 'Backdrop', 'Woven band']) {
+      expect(screen.queryByRole('group', { name: gone })).toBeNull();
+    }
+    expect(root.hasAttribute('data-backdrop')).toBe(false);
+    expect(root.hasAttribute('data-weave')).toBe(false);
   });
 
   it('going back to the starting look asks the server to forget the business’s look', async () => {
@@ -197,11 +201,11 @@ describe('who may change it', () => {
 });
 
 describe('your comfort', () => {
-  it('movement and the menu are remembered on this device', () => {
+  it('movement and the side bar are remembered on this device', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Calm' }));
     expect(root.getAttribute('data-motion')).toBe('calm');
-    fireEvent.click(screen.getByRole('button', { name: 'Stays open' }));
-    expect(JSON.parse(window.localStorage.getItem('az-comfort'))).toMatchObject({ motion: 'calm', menu: 'pinned' });
+    fireEvent.click(screen.getByRole('button', { name: 'Icons only' }));
+    expect(JSON.parse(window.localStorage.getItem('az-comfort'))).toMatchObject({ motion: 'calm', sidenav: 'collapsed' });
   });
 });

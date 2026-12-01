@@ -31,7 +31,7 @@ function BusinessSwitch() {
 
   return (
     <div className="az-switch">
-      <p className="az-drawer__eyebrow">Viewing as</p>
+      <p className="az-menu__label">Viewing as</p>
       <button
         type="button"
         className="az-switch__button"
@@ -90,6 +90,9 @@ function BusinessSwitch() {
   );
 }
 
+/** RESTAURANT → Restaurant. */
+const kindWord = (type) => (type ? type.charAt(0) + type.slice(1).toLowerCase() : 'General');
+
 export function BusinessCard({ navProps, brandName, brandShort }) {
   const profile = navProps.bizProfile;
   const kyb = KYB_STATUS_META[profile?.kybStatus || 'UNVERIFIED'];
@@ -101,8 +104,8 @@ export function BusinessCard({ navProps, brandName, brandShort }) {
           <div style={{ minWidth: 0 }}>
             <div className="az-biz__name">{profile.businessName || brandName}</div>
             <div className="az-biz__meta">
-              <span>{navProps.businessType || 'General'}</span>
-              {profile.bizId && <span className="i-num">{profile.bizId}</span>}
+              <span>{kindWord(navProps.businessType)}</span>
+              {profile.bizId && <span className="i-code">{profile.bizId}</span>}
             </div>
           </div>
         </div>

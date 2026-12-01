@@ -3,10 +3,12 @@
  *
  * Two things are kept apart:
  *
- *   the look      belongs to the business: its colour, the paper tone, the
- *                 rail, the corner shape, the backdrop, the woven band.
+ *   the look      belongs to the business: its colour and the paper tone.
+ *                 (A look saved before also names a rail, a corner shape, a
+ *                 backdrop and a woven band; they are kept as they were, so
+ *                 nothing saved is lost, and no longer change what is drawn.)
  *   the comfort   belongs to the person at this screen: light or dark, how
- *                 much moves, whether the menu stays open.
+ *                 much moves, whether the side bar shows page names.
  *
  * `deriveLook` turns a look into the CSS variables the stylesheet reads. It is
  * the only place a business's colour becomes tokens, and it never lets a
@@ -27,21 +29,21 @@ export const PAPERS = {
 export const RAILS = { ink: 'Ink', tint: 'Tinted', paper: 'Paper' };
 export const SHAPES = { crisp: 'Crisp', soft: 'Soft', round: 'Round' };
 export const BACKDROPS = { plain: 'Plain', glow: 'Glow', weave: 'Weave', grain: 'Grain' };
-export const MODES = { light: 'Light', dark: 'Dark', auto: 'Match device' };
+export const MODES = { light: 'Light', dark: 'Dark', auto: 'Device' };
 export const MOTIONS = { full: 'Full', calm: 'Calm' };
 
 /** Ready-made looks. A business starts from one and changes what it likes. */
 export const PRESETS = [
-  { id: 'harmattan', name: 'Harmattan', note: 'Burnt orange on warm paper', accent: '#d9622b', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'glow', weave: true },
-  { id: 'atlantic', name: 'Atlantic', note: 'Deep blue, cool and calm', accent: '#1f5fd0', paper: 'cool', rail: 'tint', shape: 'soft', backdrop: 'glow', weave: true },
-  { id: 'kakum', name: 'Kakum', note: 'Forest green', accent: '#1e8a5b', paper: 'warm', rail: 'tint', shape: 'soft', backdrop: 'weave', weave: true },
-  { id: 'hibiscus', name: 'Hibiscus', note: 'Sobolo red, rounded', accent: '#c8245c', paper: 'warm', rail: 'ink', shape: 'round', backdrop: 'glow', weave: true },
-  { id: 'gold-coast', name: 'Gold Coast', note: 'Gold on ink', accent: '#e0a100', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'weave', weave: true },
-  { id: 'indigo', name: 'Indigo', note: 'Dyed-cloth blue-violet', accent: '#4b3fd6', paper: 'cool', rail: 'tint', shape: 'round', backdrop: 'glow', weave: true },
-  { id: 'lagoon', name: 'Lagoon', note: 'Teal, light rail', accent: '#0f9b8e', paper: 'cool', rail: 'paper', shape: 'soft', backdrop: 'glow', weave: true },
-  { id: 'cocoa', name: 'Cocoa', note: 'Roasted brown, tinted paper', accent: '#8a4b2a', paper: 'tinted', rail: 'tint', shape: 'crisp', backdrop: 'grain', weave: true },
-  { id: 'azaman', name: 'Azaman', note: 'The house violet', accent: '#6c4fd1', paper: 'cool', rail: 'ink', shape: 'soft', backdrop: 'glow', weave: true },
-  { id: 'ink', name: 'Ink', note: 'Black and white, nothing else', accent: '#1a1815', paper: 'stone', rail: 'ink', shape: 'crisp', backdrop: 'plain', weave: false },
+  { id: 'harmattan', name: 'Harmattan', note: 'Burnt orange, warm paper', accent: '#d9622b', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'atlantic', name: 'Atlantic', note: 'Deep blue, cool paper', accent: '#1f5fd0', paper: 'cool', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'kakum', name: 'Kakum', note: 'Forest green, warm paper', accent: '#1e8a5b', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'hibiscus', name: 'Hibiscus', note: 'Sobolo red, warm paper', accent: '#c8245c', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'gold-coast', name: 'Gold Coast', note: 'Gold, warm paper', accent: '#e0a100', paper: 'warm', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'indigo', name: 'Indigo', note: 'Blue-violet, cool paper', accent: '#4b3fd6', paper: 'cool', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'lagoon', name: 'Lagoon', note: 'Teal, cool paper', accent: '#0f9b8e', paper: 'cool', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'cocoa', name: 'Cocoa', note: 'Roasted brown, tinted paper', accent: '#8a4b2a', paper: 'tinted', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'azaman', name: 'Azaman', note: 'The house violet, cool paper', accent: '#6c4fd1', paper: 'cool', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
+  { id: 'ink', name: 'Ink', note: 'Black and white, stone paper', accent: '#1a1815', paper: 'stone', rail: 'ink', shape: 'soft', backdrop: 'plain', weave: false },
 ];
 
 /**
@@ -73,7 +75,7 @@ export function defaultLook(kind) {
   return presetLook(LOOK_FOR_TYPE[kind] || HOUSE_LOOK) || presetLook('ink');
 }
 
-export const DEFAULT_COMFORT = { mode: 'light', motion: 'full', menu: 'drawer' };
+export const DEFAULT_COMFORT = { mode: 'light', motion: 'full', sidenav: 'open' };
 
 const oneOf = (value, table, fallback) => (Object.prototype.hasOwnProperty.call(table, value) ? value : fallback);
 
@@ -102,14 +104,14 @@ export function normalizeComfort(raw) {
   return {
     mode: oneOf(r.mode, MODES, DEFAULT_COMFORT.mode),
     motion: oneOf(r.motion, MOTIONS, DEFAULT_COMFORT.motion),
-    menu: r.menu === 'pinned' ? 'pinned' : 'drawer',
+    sidenav: r.sidenav === 'collapsed' ? 'collapsed' : 'open',
   };
 }
 
-/** True when a look is exactly one of the ready-made ones. */
+/** True when a look is one of the ready-made ones: its colour and its paper. */
 export function matchesPreset(look) {
   const p = presetLook(look.preset);
-  return !!p && ['accent', 'paper', 'rail', 'shape', 'backdrop', 'weave'].every((k) => p[k] === look[k]);
+  return !!p && ['accent', 'paper'].every((k) => p[k] === look[k]);
 }
 
 const GREY = 0.03; // below this chroma a colour reads as grey
@@ -148,14 +150,6 @@ export function deriveLook(look, dark) {
   const shown = hexToOklch(fill);
   const on = textOn(fill);
 
-  // The rail has its own ground (see [data-rail] in the stylesheet); the bead
-  // and the lit icon on it must be seen against that, whatever the colour.
-  const railGround = oklchToHex(
-    look.rail === 'paper' ? (dark ? { l: 0.186, c: 0.006 * paperTint, h: paperHue } : { l: 1, c: 0, h: 0 })
-      : look.rail === 'tint' ? { l: dark ? 0.185 : 0.235, c: (grey ? 0 : Math.min(brand.c, 0.2)) * (dark ? 0.36 : 0.45), h: grey ? paperHue : brand.h }
-        : { l: dark ? 0.152 : 0.165, c: 0.007 * paperTint, h: paperHue },
-  );
-
   const tone = (l, c) => oklchToHex({ l, c: grey ? 0 : Math.min(brand.c, c), h: brand.h });
   const soft = dark ? tone(0.27, 0.06) : tone(0.955, 0.04);
   const beside = (turn) => (grey
@@ -169,7 +163,6 @@ export function deriveLook(look, dark) {
       // The colour as text or an icon on a surface: readable, same hue.
       // Readable on the surfaces and on its own tint (a selected row).
       '--accent-ink': withContrast(withContrast(fill, worst, 4.5), soft, 4.5),
-      '--accent-on-rail': withContrast(fill, railGround, 3.2),
       '--accent-soft': soft,
       '--accent-edge': dark ? tone(0.42, 0.09) : tone(0.86, 0.08),
       '--accent-2': beside(42),
@@ -179,15 +172,10 @@ export function deriveLook(look, dark) {
       '--n-h': String(Math.round(paperHue)),
       '--n-c': String(paperTint),
     },
-    attrs: {
-      'data-shape': look.shape,
-      'data-backdrop': look.backdrop,
-      'data-rail': look.rail,
-      'data-weave': look.weave ? 'on' : 'off',
-    },
+    // Nothing but colour and paper changes what is drawn.
+    attrs: {},
     report: {
       fill,
-      rail: railGround,
       // The surface the colour was judged against, as text.
       ground: worst,
       // The colour was moved so it stays visible in this mode.

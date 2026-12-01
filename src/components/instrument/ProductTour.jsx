@@ -15,15 +15,14 @@ const tourSteps = {
     {
       target: '[data-tour="dashboard-kpis"]',
       content: 'Your key business metrics at a glance — orders, revenue, and fulfillment update in real time.',
-      disableBeacon: true,
     },
     {
       target: '[data-tour="dashboard-revenue"]',
       content: 'Track revenue trends over the last 30 days.',
     },
     {
-      target: '[data-tour="rail-nav"]',
-      content: 'The rail is your global navigation — switch between orders, bookings, workforce, finance, and marketing tools.',
+      target: '[data-tour="main-nav"]',
+      content: 'The bar at the bottom holds the main parts of the business: Home, Operations, Money, People and Growth. The bar at the top moves between the sections of each.',
     },
     {
       target: '[data-tour="notification-bell"]',
@@ -34,7 +33,6 @@ const tourSteps = {
     {
       target: '[data-tour="orders-header"]',
       content: 'Refresh data or switch between the Kanban board and a sortable table here.',
-      disableBeacon: true,
     },
     {
       target: '[data-tour="orders-kanban"]',
@@ -45,7 +43,6 @@ const tourSteps = {
     {
       target: '[data-tour="employees-grid"]',
       content: 'Your team — virtualized for smooth scrolling at any size. Click a card for shifts, payroll, and permissions.',
-      disableBeacon: true,
     },
     {
       target: '[data-tour="employees-add"]',
@@ -65,7 +62,9 @@ export function ProductTour({ tourName, run, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, tourName]);
 
-  const handleCallback = useCallback((data) => {
+  // react-joyride 3 reports through onEvent (its v2 `callback` is gone): a
+  // tour finished or skipped is remembered, so it does not come back.
+  const handleEvent = useCallback((data) => {
     const { status } = data;
     if (status === STATUS.FINISHED || status === STATUS.SKIPPED) {
       markTourComplete(tourName);
@@ -86,25 +85,32 @@ export function ProductTour({ tourName, run, onClose }) {
       steps={steps}
       run={run}
       continuous
-      callback={handleCallback}
-      showSkipButton
-      showProgress
+      onEvent={handleEvent}
       locale={{ back: 'Back', close: 'Close', last: 'Finish', next: 'Next', skip: 'Skip' }}
+      options={{
+        // Each step opens as its card: no pulsing beacon waits to be found.
+        skipBeacon: true,
+        showProgress: true,
+        buttons: ['back', 'skip', 'primary'],
+        primaryColor: 'var(--text, #111113)',
+        backgroundColor: 'var(--surface-raise, #ffffff)',
+        arrowColor: 'var(--surface-raise, #ffffff)',
+        textColor: 'var(--text, #111113)',
+        overlayColor: 'oklch(0.15 0.01 75 / 0.4)',
+        zIndex: 9999,
+      }}
       styles={{
-        options: {
-          primaryColor: 'var(--accent, #6366f1)',
-          zIndex: 9999,
-        },
         tooltip: {
-          borderRadius: '12px',
-          background: 'var(--surface, #1e1e2e)',
-          color: 'var(--text, #e0e0e0)',
-          border: '1px solid var(--line, #333)',
+          borderRadius: 16,
+          border: '1px solid var(--line, #e4e3df)',
+          boxShadow: 'var(--shadow-float)',
+          fontSize: 14,
+          lineHeight: 1.5,
         },
         tooltipContainer: { textAlign: 'left' },
-        buttonNext: { borderRadius: '8px' },
-        buttonBack: { borderRadius: '8px' },
-        buttonSkip: { borderRadius: '8px' },
+        buttonPrimary: { borderRadius: 999, background: 'var(--text)', color: 'var(--surface)', fontWeight: 600, fontSize: 14, padding: '10px 18px' },
+        buttonBack: { borderRadius: 999, color: 'var(--text-2)', fontWeight: 600, fontSize: 14 },
+        buttonSkip: { borderRadius: 999, color: 'var(--text-3)', fontSize: 14 },
       }}
     />
   );

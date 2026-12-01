@@ -55,10 +55,6 @@ vi.mock('@/components/ErrorBoundary', () => ({
   default: ({ children }) => children,
   SectionBoundary: ({ children }) => children,
 }));
-vi.mock('@/components/AppBackground', () => ({
-  AppBackground: () => null,
-}));
-
 // Import AppRoutes AFTER mocks are registered.
 import { AppRoutes } from "@/App";
 

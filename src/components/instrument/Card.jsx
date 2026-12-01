@@ -1,12 +1,16 @@
 import clsx from 'clsx';
 
 /**
- * A card. It answers the mouse with a soft light in the look's colour, drawn
- * beneath its content (pass `glow={false}` for one that should stay still).
+ * A card: white, a hairline, no shadow. It does not answer the mouse unless
+ * it is itself a link or a button (then its border firms up).
+ *
+ * `glow` is accepted and ignored, so pages written for the old card still
+ * render; it no longer does anything.
  */
-export function Card({ raised, flush, glow = true, className, children, ...props }) {
+// eslint-disable-next-line no-unused-vars
+export function Card({ raised, flush, glow, className, children, ...props }) {
   return (
-    <div className={clsx('i-card', raised && 'i-card--raised', flush && 'i-card--flush', className)} data-glow={glow || undefined} {...props}>
+    <div className={clsx('i-card', raised && 'i-card--raised', flush && 'i-card--flush', className)} {...props}>
       {children}
     </div>
   );

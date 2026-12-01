@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { Eye, EyeOff, AlertCircle, LogIn } from 'lucide-react';
 import { Button, Input } from '@/components/instrument';
-import { ParticleField } from "@/components/ParticleField";
 import { spring } from '@/lib/motion';
 
 export default function Login() {
@@ -35,16 +34,10 @@ export default function Login() {
   return (
     <div className="min-h-screen flex" style={{ background: 'var(--f-bg)' }}>
 
-      {/* Left panel — branding with particle field */}
+      {/* Left panel: the brand */}
       <div className="hidden lg:flex flex-col justify-between w-[420px] flex-shrink-0 p-10 border-r relative overflow-hidden"
         style={{ borderColor: 'var(--line)', background: 'var(--surface-sunk)' }}>
 
-        {/* Particle field */}
-        <ParticleField color="#6C4FD1" count={400} />
-
-        {/* Vignette */}
-        <div className="absolute inset-0 pointer-events-none"
-          style={{ background: 'radial-gradient(ellipse at center, transparent 0%, var(--surface-sunk) 85%)' }} />
 
         <div className="relative z-10">
           {/* Logo */}
@@ -55,9 +48,9 @@ export default function Login() {
             className="flex items-center gap-3 mb-12"
           >
             <img src="/azaman-logo.png" alt="Azaman" className="w-10 h-10 rounded-xl object-contain"
-              style={{ filter: 'drop-shadow(0 0 8px rgba(108, 79, 209, 0.4))' }} />
+ />
             <div>
-              <p className="text-base font-bold tracking-tight" style={{ color: 'var(--text)' }}>AZAMAN</p>
+              <p className="text-base font-bold tracking-tight" style={{ color: 'var(--text)' }}>Azaman</p>
               <p className="text-xs font-medium" style={{ color: 'var(--accent-ink)' }}>Business Portal</p>
             </div>
           </m.div>
@@ -120,7 +113,7 @@ export default function Login() {
           <div className="flex items-center gap-3 mb-8 lg:hidden">
             <img src="/azaman-logo.png" alt="Azaman" className="w-9 h-9 rounded-xl object-contain" />
             <div>
-              <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>AZAMAN</p>
+              <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>Azaman</p>
               <p className="text-xs" style={{ color: 'var(--accent-ink)' }}>Business Portal</p>
             </div>
           </div>
