@@ -1,14 +1,15 @@
 import { m, AnimatePresence } from 'motion/react';
 import { V } from '@/lib/motion';
 
-export function Dialog({ open, onClose, children, title, width = 440 }) {
+/** `label` names a dialog that draws its own heading instead of a `title`. */
+export function Dialog({ open, onClose, children, title, label, width = 440 }) {
   return (
     <AnimatePresence>
       {open && (
         <>
           <m.div {...V.scrim} onClick={onClose} className="i-scrim" />
           <m.div {...V.dialog}
-            role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
+            role="dialog" aria-modal="true" aria-label={label || (typeof title === 'string' ? title : undefined)}
             style={{
               position: 'fixed', top: '50%', left: '50%',
               translate: '-50% -50%', zIndex: 81,

@@ -80,7 +80,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
   const total = (n) => moneyText(n, currency);
   return (
     // A receipt stays until the cashier is done with it: a tap beside it does not close it.
-    <Dialog open onClose={() => {}} width={400}>
+    <Dialog open onClose={() => {}} width={400} label="Receipt">
       <div style={{ display: 'grid', gap: 16 }}>
         <div style={{ textAlign: 'center', paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
           <div className="i-h2">{bizName || 'AZM POS'}</div>

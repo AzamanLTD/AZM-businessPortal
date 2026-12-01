@@ -92,7 +92,7 @@ function Account({ user, role, onLogout, settingsTo, appearanceTo }) {
   const close = () => setOpen(false);
   return (
     <div ref={ref} className="az-account">
-      <button type="button" className="az-avatar" aria-label="Your account" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="az-avatar" aria-label="Your account" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {initials}
       </button>
       <AnimatePresence>

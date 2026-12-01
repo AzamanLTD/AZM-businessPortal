@@ -228,6 +228,11 @@ export function useStorefront(businessId) {
   }, [draft, scheduleAutoSave]);
 
   const applyTemplate = useCallback(async (templateId) => {
+    if (draftFailed.current) {
+      const refused = new Error('Your storefront has not loaded, so no template was applied over it. Load it again first.');
+      setError(refused.message);
+      throw refused;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -247,6 +252,11 @@ export function useStorefront(businessId) {
   }, [draft?.updatedAt]);
 
   const revertToVersion = useCallback(async (versionId) => {
+    if (draftFailed.current) {
+      const refused = new Error('Your storefront has not loaded, so no version was restored over it. Load it again first.');
+      setError(refused.message);
+      throw refused;
+    }
     setSaving(true);
     setError(null);
     try {

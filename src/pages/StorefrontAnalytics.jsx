@@ -135,6 +135,10 @@ export default function StorefrontAnalytics() {
   // The lines in words, from the same figures the charts draw.
   const seriesViews = series.reduce((s, d) => s + (num(d.views) ?? 0), 0);
   const seriesTaps = series.reduce((s, d) => s + (num(d.clicks) ?? 0), 0);
+  // A day without a figure is not a day with none: the totals then say "at least".
+  const gapDays = series.filter((d) => num(d.views) === null || num(d.clicks) === null).length;
+  const atLeast = gapDays > 0 ? 'At least ' : '';
+  const gapNote = gapDays > 0 ? ` ${gapDays} ${gapDays === 1 ? 'day has' : 'days have'} no figure.` : '';
   const busiest = series.reduce((b, d) => (b === null || d.views > b.views ? d : b), null);
   const topWidget = widgets.reduce((b, w) => (b === null || w.views > b.views ? w : b), null);
   const ctaTotal = ctas.reduce((s, c) => s + c.value, 0);
@@ -178,8 +182,8 @@ export default function StorefrontAnalytics() {
                 <CardBody>
                   <Summary keys={[{ name: 'Views', colour: 'var(--accent)' }, { name: 'Taps', colour: SECOND }]}>
                     {busiest
-                      ? `${count(seriesViews)} views and ${count(seriesTaps)} taps of any kind. The busiest day was ${busiest.date}, with ${count(busiest.views)} views.`
-                      : `${count(seriesViews)} views and ${count(seriesTaps)} taps of any kind.`}
+                      ? `${atLeast}${count(seriesViews)} views and ${count(seriesTaps)} taps of any kind.${gapNote} The busiest day was ${busiest.date}, with ${count(busiest.views)} views.`
+                      : `${atLeast}${count(seriesViews)} views and ${count(seriesTaps)} taps of any kind.${gapNote}`}
                   </Summary>
                   <ResponsiveContainer width="100%" height={260}>
                     <AreaChart data={series} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>

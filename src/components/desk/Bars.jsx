@@ -11,7 +11,7 @@
  * bar, switched off, with the reason.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 import { sectionHref } from '@/lib/nav';
@@ -146,6 +146,8 @@ export function TopNav({ category, sectionId, pathname, refusal }) {
 export function SideNav({
   section, currentTo, refusal, openKeys, collapsed = false, onCollapse, onChosen, inSheet = false,
 }) {
+  // On a sub-page (/orders/42) the bar's page is where you are, not the page itself.
+  const { pathname } = useLocation();
   if (!section) return null;
   return (
     <nav
@@ -164,7 +166,7 @@ export function SideNav({
               <BarLink
                 to={item.to}
                 refusedBecause={refusal ? refusal(item.to) : null}
-                current={on ? 'page' : undefined}
+                current={currentness(on, pathname === item.to)}
                 className="az-sidenav__link"
                 data-on={on || undefined}
                 title={collapsed ? item.label : undefined}

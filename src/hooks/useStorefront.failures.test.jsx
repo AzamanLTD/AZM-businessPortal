@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({
   getDraft: vi.fn(), listThemes: vi.fn(), listWidgets: vi.fn(), checkEligibility: vi.fn(),
   getPublishedLayout: vi.fn(), saveDraft: vi.fn(), publish: vi.fn(),
+  applyTemplate: vi.fn(), revertToVersion: vi.fn(),
 }));
 vi.mock('@/services/storefrontApi', () => ({ storefrontApi: api }));
 
@@ -46,9 +47,13 @@ describe('a storefront read that fails', () => {
     await act(async () => {
       await expect(result.current.saveDraft({ schemaVersion: 1, tiles: [] }, 't1')).rejects.toThrow(/has not loaded/);
       await expect(result.current.publish()).rejects.toThrow(/has not loaded/);
+      await expect(result.current.applyTemplate('tpl-1')).rejects.toThrow(/has not loaded/);
+      await expect(result.current.revertToVersion('v-1')).rejects.toThrow(/has not loaded/);
     });
     expect(api.saveDraft).not.toHaveBeenCalled();
     expect(api.publish).not.toHaveBeenCalled();
+    expect(api.applyTemplate).not.toHaveBeenCalled();
+    expect(api.revertToVersion).not.toHaveBeenCalled();
   });
 
   it('once the draft loads on a retry, saving works again', async () => {
