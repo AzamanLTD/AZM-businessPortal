@@ -84,6 +84,38 @@ a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration:
 .i-stat__failed { font: 400 14px/1.45 var(--font); color: var(--text-3); padding: 6px 0 2px; }
 .i-stat-row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 
+/* The small figure: the same tile at reading size, for pages that show many
+   figures at once (the home page). Label and hint a step down, the figure at
+   20px, the icon without its well. */
+.i-stat--sm { gap: 4px; padding: 12px 14px; border-radius: var(--r4); }
+.i-stat--sm .i-stat__top { align-items: center; gap: 8px; }
+.i-stat--sm .i-stat__label { font: 500 12px/1.35 var(--font); color: var(--text-3); }
+.i-stat--sm .i-stat__icon { width: auto; height: auto; margin: 0; background: none; color: var(--text-3); }
+.i-stat--sm .i-stat__icon svg { width: 14px; height: 14px; }
+.i-stat--sm .i-stat__value { font-size: 20px; letter-spacing: -0.02em; line-height: 1.2; }
+.i-stat--sm .i-stat__hint { font: 400 12px/1.4 var(--font); }
+.i-stat--sm .i-stat__failed { font-size: 13px; padding: 2px 0 0; }
+.i-stat--sm .i-skel { height: 22px !important; }
+/* A strip: small figures side by side in one outlined band, a hairline
+   between each. */
+.i-stat-strip {
+  display: grid; gap: 0; min-width: 0; overflow: hidden;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  border: 1px solid var(--line); border-radius: var(--r4); background: var(--surface);
+}
+/* Each figure draws the hairline on its right and below, reaching 1px past
+   its cell: inside the strip that is the line between two figures, on the
+   outer edge it is clipped away under the strip's own border. The figures
+   are see-through, so no line is painted over, and a short last row leaves
+   plain ground, not a grey block. */
+.i-stat-strip > .i-stat {
+  border: 0; border-radius: 0; background-color: transparent; margin: 0 -1px -1px 0;
+  box-shadow: inset -1px 0 0 var(--line), inset 0 -1px 0 var(--line);
+}
+a.i-stat { text-decoration: none; color: inherit; transition: background-color var(--t-hover) var(--ease); }
+@media (hover: hover) and (pointer: fine) { a.i-stat:hover { background-color: var(--surface-sunk); } }
+a.i-stat:focus-visible { outline: 2px solid var(--focus, var(--text)); outline-offset: -2px; }
+
 /* ── Tiles: a place to go, as a plain card ───────────────────────────────── */
 .i-tile-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
 .i-tile {
@@ -189,6 +221,7 @@ a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration:
   color: var(--ink-hi); font: 600 14px/1 var(--font); text-decoration: none; white-space: nowrap;
   transition: background-color var(--t-hover) var(--ease), transform var(--t-release) var(--ease);
 }
+.i-ink__btn--sm { height: 32px; padding: 0 14px; font-size: 13px; }
 .i-ink__btn--primary { background: var(--ink-hi); border-color: var(--ink-hi); color: var(--ink); }
 .i-ink__btn:active { transform: scale(0.98); }
 .i-ink__btn:focus-visible { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--ink-hi); }

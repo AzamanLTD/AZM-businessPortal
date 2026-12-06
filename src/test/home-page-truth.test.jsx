@@ -17,7 +17,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 import { AuthContext } from '@/lib/AuthContext';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import Dashboard from '@/pages/Dashboard';
-import { teamFigures } from '@/components/home/homeFigures';
+import { takenToday, teamFigures } from '@/components/home/homeFigures';
 
 const OWNER_ID = 20;
 const ADMIN_ID = 1;
@@ -292,6 +292,37 @@ describe('the owner', () => {
     expect(teamFigures({ success: true, stats: { activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '0.00' } })).toBeNull();
     expect(teamFigures({ success: true, stats: { totalEmployees: 3, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' } }))
       .toEqual({ employees: 3, onDuty: 0, timeOffWaiting: 0, paidThisMonth: 0 });
+  });
+
+  it('is shown the money in today from the server’s own day, each currency apart, and "None yet" only for a real nothing', async () => {
+    serve();
+    open();
+    // The fixture's last day (today, UTC) has no completed sale in either currency.
+    const cell = await screen.findByTestId('home-money-today');
+    await waitFor(() => expect(cell.textContent).toMatch(/Money in today\s*None yet/));
+    expect(cell.textContent).toContain('No order completed today');
+    // The orders waiting are the server's pendingOrders.
+    await waitFor(() => expect(screen.getByTestId('home-orders-waiting').textContent).toMatch(/Orders waiting\s*6/));
+
+    const now = new Date();
+    const key = now.toISOString().slice(0, 10);
+    const row = (ghs, usdc) => ({ date: key, label: 'x', revenue: 0, byCurrency: { GHS: ghs, USDC: usdc } });
+    expect(takenToday({ revenueByDay: [row('95.50', '12.50000000')] }, now)).toEqual({ GHS: 95.5, USDC: 12.5 });
+    // A series without today (or unreadable) is no figure, never 0.
+    expect(takenToday({ revenueByDay: [{ ...row('1.00', null), date: '2020-01-01' }] }, now)).toBeNull();
+    expect(takenToday({ revenueByDay: [row('not money', null)] }, now)).toBeNull();
+    expect(takenToday({}, now)).toBeNull();
+  });
+
+  it('is told of disputed orders at the top of what needs attention, sent to the disputed orders', async () => {
+    serve();
+    open();
+    const disputed = await screen.findByTestId('attention-DISPUTED_ORDERS');
+    expect(disputed.textContent).toContain('1 order disputed');
+    expect(disputed.textContent).toContain('Urgent');
+    expect(disputed).toHaveAttribute('href', '/orders?status=DISPUTED');
+    // The server's own list follows it, in the same card.
+    await waitFor(() => expect(within(screen.getByTestId('home-attention')).getByTestId('at-risk-KITCHEN_AGING')).toBeInTheDocument());
   });
 
   it('is not told "All clear" when the alerts did not load', async () => {

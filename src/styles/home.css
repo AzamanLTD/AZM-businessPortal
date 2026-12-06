@@ -1,0 +1,123 @@
+/* ============================================================================
+   THE HOME PAGE — compact, on the 4/8 grid.
+
+   One column of work (money, today, recent orders, the figures, the trend)
+   and a narrow rail beside it (what needs attention, the rating, the team).
+   Below 980px the two fold into one column, in the order a manager reads
+   them: money, what needs attention, today, orders, the rest.
+
+   The kit's rules hold: nothing raised at rest, buttons never in the accent,
+   status is a colour and a word.
+   ============================================================================ */
+
+.h-home { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.h-home .i-page-head { margin: 0; gap: 12px 24px; }
+.h-home .i-page-head__title { font-size: 24px; }
+.h-home .i-page-head__lede { margin-top: 4px; font-size: 14px; }
+.h-home .i-tag { height: 22px; padding: 0 8px 0 7px; font-size: 12px; gap: 5px; }
+.h-home .i-tag > i { width: 5px; height: 5px; }
+
+/* The two columns. */
+.h-cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 344px; align-items: start; }
+@media (max-width: 1199px) { .h-cols { grid-template-columns: minmax(0, 1fr) 300px; } }
+.h-main, .h-rail { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 979px) {
+  /* The columns step aside and their pieces are laid out by their `order`. */
+  .h-cols { display: flex; flex-direction: column; align-items: stretch; }
+  .h-main, .h-rail { display: contents; }
+}
+
+/* A section's small heading: a caption and, at the end, where to go. */
+.h-cap {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 8px; font: 600 13px/1.3 var(--font); color: var(--text);
+}
+.h-cap a { font: 500 12px/1 var(--font); color: var(--text-2); text-decoration: none; display: inline-flex; align-items: center; gap: 2px; }
+@media (hover: hover) and (pointer: fine) { .h-cap a:hover { color: var(--text); } }
+
+/* Cards on this page: a tighter head and body. (:root matches the kit's own
+   rule, so this wins whichever sheet loads first.) */
+:root .h-home .i-card__head { min-height: 44px; padding: 10px 16px; font-size: 14px; }
+:root .h-home .i-card__body { padding: 12px 16px; }
+
+/* ── Quick actions: small chips with an icon, never in the accent ──────── */
+/* Positioned, so each chip's screen-reader words stay inside the row
+   instead of widening the page on a phone. */
+.h-quick { position: relative; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.h-quick__item {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px;
+  border: 1px solid var(--line); border-radius: var(--rp); background: var(--surface);
+  font: 500 13px/1 var(--font); color: var(--text); text-decoration: none; white-space: nowrap;
+  transition: border-color var(--t-hover) var(--ease), background-color var(--t-hover) var(--ease);
+}
+.h-quick__item svg { color: var(--text-2); flex: none; }
+@media (hover: hover) and (pointer: fine) { .h-quick__item:hover { border-color: var(--line-firm); background: var(--surface-sunk); } }
+.h-quick__item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (max-width: 699px) {
+  .h-quick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .h-quick::-webkit-scrollbar { display: none; }
+}
+
+/* ── Figures in groups: one card, a strip per group ───────────────────── */
+.h-groups { display: grid; gap: 12px; }
+.h-group__name { margin: 0 0 6px; font: 500 12px/1.3 var(--font); color: var(--text-3); }
+
+/* ── What needs attention: a notification list ────────────────────────── */
+.h-alerts { display: grid; }
+.h-alert {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 16px;
+  border-top: 1px solid var(--line); color: inherit; text-decoration: none;
+  transition: background-color var(--t-hover) var(--ease);
+}
+.h-alert:first-child { border-top: 0; }
+a.h-alert:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { a.h-alert:hover { background: var(--surface-sunk); } }
+.h-alert__icon {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center;
+  border-radius: var(--r2); background: var(--surface-sunk); color: var(--text-2);
+}
+.h-alert__main { min-width: 0; flex: 1; display: grid; gap: 1px; }
+.h-alert__title { font: 500 13px/1.35 var(--font); color: var(--text); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.h-alert__meta { font: 400 12px/1.35 var(--font); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-alert__end { flex: none; display: flex; align-items: center; gap: 4px; }
+.h-more {
+  width: 100%; height: 36px; border: 0; border-top: 1px solid var(--line); background: none; cursor: pointer;
+  font: 500 12px/1 var(--font); color: var(--text-2); border-radius: 0 0 var(--r5) var(--r5);
+}
+@media (hover: hover) and (pointer: fine) { .h-more:hover { color: var(--text); background: var(--surface-sunk); } }
+.h-more:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+
+/* ── Recent orders: a compact table, each row a link ──────────────────── */
+.h-table { display: grid; min-width: 0; }
+.h-tr {
+  display: grid; align-items: center; gap: 2px 12px; min-width: 0; padding: 8px 16px;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 140px 104px;
+  grid-template-areas: 'what who status amount';
+  border-top: 1px solid var(--line); color: inherit; text-decoration: none;
+  transition: background-color var(--t-hover) var(--ease);
+}
+.h-tr--head { padding-top: 6px; padding-bottom: 6px; border-top: 0; border-bottom: 1px solid var(--line); background: var(--surface-sunk);
+  font: 500 12px/1.3 var(--font); color: var(--text-3); }
+.h-tr--head + .h-tr { border-top: 0; }
+a.h-tr:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { a.h-tr:hover { background: var(--surface-sunk); } }
+.h-tr__what { grid-area: what; min-width: 0; }
+.h-tr__who { grid-area: who; min-width: 0; font: 400 13px/1.35 var(--font); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-tr__status { grid-area: status; }
+.h-tr__amount { grid-area: amount; text-align: right; font: 500 13px/1.35 var(--font); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.h-tr__who-inline { display: none; }
+.h-tr__title { font: 500 13px/1.35 var(--font); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-tr__ref { font: 400 12px/1.35 var(--font-mono, monospace); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 639px) {
+  .h-tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'what amount' 'what status'; }
+  .h-tr__who { display: none; }
+  .h-tr__who-inline { display: inline; }
+  .h-tr__status { justify-self: end; }
+  .h-tr--head { display: none; }
+  .h-tr--head + .h-tr { border-top: 0; }
+}
+
+/* ── Small pieces ──────────────────────────────────────────────────────── */
+.h-pair { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
+.h-bar { height: 4px; border-radius: 2px; background: var(--surface-sunk); overflow: hidden; }
+.h-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
