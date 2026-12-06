@@ -12,7 +12,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Ban, Clock, Move, Plus, Trash2, Users, X, Grid3x3, Receipt } from 'lucide-react';
+import { Ban, Clock, Move, Plus, Trash2, Users, X, Grid3x3, Receipt, Ruler } from 'lucide-react';
 import { restaurantOpsApi as restaurantApi } from '@/lib/marketplaceApi';
 import { locations as locApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
@@ -25,7 +25,8 @@ import {
   asNumber, counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
 } from '@/lib/restaurantModel';
 import {
-  BLOCKER_TEXT, FLOOR_3D_ENABLED, floor3dBlocker, readFloorView, saveFloorView,
+  BLOCKER_TEXT, FLOOR_3D_ENABLED, floor3dBlocker, readFloorView, recordedSize, saveFloorView, SIZE_LABEL, tableDimensions,
+  TABLE_SIZES, tileSize,
 } from '@/components/floor3d/floor3dSupport';
 
 // The 3D floor is a separate chunk: nobody downloads three.js unless they open it.
@@ -60,7 +61,7 @@ export default function RestaurantTables() {
   const [selectedId, setSelectedId] = useState(null);
   const [layoutMode, setLayoutMode] = useState(false);
   const [drag, setDrag] = useState(null);                 // { id, dx, dy, x, y } while a tile is carried
-  const [config, setConfig] = useState(null);             // { table, shape, seats } in the table dialog
+  const [config, setConfig] = useState(null);             // { table, shape, size, seats } in the table dialog
   const [newLabel, setNewLabel] = useState('');
   const [toDelete, setToDelete] = useState(null);
   const [partyOpen, setPartyOpen] = useState(false);
@@ -134,39 +135,42 @@ export default function RestaurantTables() {
   });
 
   const layoutOf = (table, index) => {
-    const meta = table.metadata || {};
-    const spot = defaultSpot(index);
-    return {
-      x: drag?.id === table.id ? drag.x : (asNumber(meta.positionX) ?? spot.positionX),
-      y: drag?.id === table.id ? drag.y : (asNumber(meta.positionY) ?? spot.positionY),
-      shape: meta.shape === 'round' ? 'round' : 'rectangle',
-      seats: asNumber(meta.seats),
-    };
+    const spot = savedLayoutOf(table, index);
+    return drag?.id === table.id ? { ...spot, x: drag.x, y: drag.y } : spot;
   };
   // The scene's copy: the saved layout only (no drag in 3D), stable between renders.
   const savedLayoutOf = useCallback((table, index) => {
     const meta = table.metadata || {};
     const spot = defaultSpot(index);
+    const shape = meta.shape === 'round' ? 'round' : 'rectangle';
+    const size = recordedSize(meta.size);
+    const seats = asNumber(meta.seats);
+    // The tile is the table and its chairs: it follows the size, and a long table grows with its seats.
+    const { w, h } = tileSize(tableDimensions(shape, size, seats));
     return {
       x: asNumber(meta.positionX) ?? spot.positionX,
       y: asNumber(meta.positionY) ?? spot.positionY,
-      shape: meta.shape === 'round' ? 'round' : 'rectangle',
-      seats: asNumber(meta.seats),
+      shape, size, seats, w, h,
     };
   }, []);
+  const openConfig = (table, spot) => setConfig({ table, shape: spot.shape, size: spot.size || 'medium', seats: spot.seats ? String(spot.seats) : '' });
+  const editFromScene = (id) => {
+    const index = tables.findIndex((t) => t.id === id);
+    if (index >= 0 && manage) openConfig(tables[index], savedLayoutOf(tables[index], index));
+  };
   const metadataFor = (table, change) => ({ rotation: 0, ...(table.metadata || {}), ...change });
 
   const startDrag = (event, table, index) => {
     if (!layoutMode || !manage) return;
     const box = event.currentTarget.getBoundingClientRect();
     const spot = layoutOf(table, index);
-    setDrag({ id: table.id, dx: event.clientX - box.left, dy: event.clientY - box.top, x: spot.x, y: spot.y, moved: false });
+    setDrag({ id: table.id, dx: event.clientX - box.left, dy: event.clientY - box.top, x: spot.x, y: spot.y, w: spot.w, h: spot.h, moved: false });
   };
   const moveDrag = (event) => {
     if (!drag || !canvas.current) return;
     const box = canvas.current.getBoundingClientRect();
-    const x = Math.round(Math.max(0, Math.min(event.clientX - box.left - drag.dx, box.width - TILE)) / 10) * 10;
-    const y = Math.round(Math.max(0, Math.min(event.clientY - box.top - drag.dy, box.height - TILE)) / 10) * 10;
+    const x = Math.round(Math.max(0, Math.min(event.clientX - box.left - drag.dx, box.width - (drag.w ?? TILE))) / 10) * 10;
+    const y = Math.round(Math.max(0, Math.min(event.clientY - box.top - drag.dy, box.height - (drag.h ?? TILE))) / 10) * 10;
     setDrag({ ...drag, x, y, moved: true });
   };
   const endDrag = () => {
@@ -197,6 +201,7 @@ export default function RestaurantTables() {
   const tab = selected?.currentTab ? (selected.dineInTabs || []).find((t) => t.id === selected.currentTab.id) || null : null;
   const total = tab ? tabTotal(tab) : null;
   const state = selected ? tableState(selected) : null;
+  const showing3d = FLOOR_3D_ENABLED && view === '3d' && !blocker && !layoutMode && !loading && !tableFailure && tables.length > 0;
 
   return (
     <div data-testid="floor-plan">
@@ -236,7 +241,7 @@ export default function RestaurantTables() {
               <CardHead>
                 <div style={{ display: 'grid', gap: 2 }}>
                   <div>Tables</div>
-                  <div className="i-small">{layoutMode ? 'Drag a table to move it. Select one to change its shape and seats.' : 'Select a table to see its tab.'}</div>
+                  <div className="i-small">{layoutMode ? 'Drag a table to move it. Select one to change its shape, size and seats.' : 'Select a table to see its tab.'}</div>
                 </div>
                 {FLOOR_3D_ENABLED && !layoutMode && (
                   <div role="group" aria-label="Floor view" style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
@@ -261,7 +266,7 @@ export default function RestaurantTables() {
                   <Failed inline title={tableFailure.title} onRetry={() => tablesQ.refetch()} />
                 ) : tables.length === 0 ? (
                   <Empty icon={Grid3x3} title="No tables on this branch yet" body={manage ? 'Add the first one under “Add or remove tables”.' : 'The owner has not added any tables.'} />
-                ) : FLOOR_3D_ENABLED && view === '3d' && !blocker && !layoutMode ? (
+                ) : showing3d ? (
                   <Suspense fallback={<Skel h={460} />}>
                     <FloorScene
                       tables={tables}
@@ -270,6 +275,7 @@ export default function RestaurantTables() {
                       stateOf={tableState}
                       selectedId={selectedId}
                       onSelect={setSelectedId}
+                      onEdit={manage ? editFromScene : undefined}
                     />
                   </Suspense>
                 ) : (
@@ -296,13 +302,13 @@ export default function RestaurantTables() {
                           onMouseDown={(e) => startDrag(e, table, index)}
                           onClick={() => {
                             if (justMoved.current) { justMoved.current = false; return; }
-                            if (layoutMode && manage) setConfig({ table, shape: spot.shape, seats: spot.seats ? String(spot.seats) : '' });
+                            if (layoutMode && manage) openConfig(table, spot);
                             setSelectedId(table.id);
                           }}
                           // A table is a plain tile: its status is the dot and the word on it, never its fill.
                           style={{
-                            position: 'absolute', left: spot.x, top: spot.y, width: TILE, height: TILE, display: 'flex', flexDirection: 'column',
-                            alignItems: 'center', justifyContent: 'center', gap: 5, padding: 8, cursor: layoutMode ? 'grab' : 'pointer', userSelect: 'none',
+                            position: 'absolute', left: spot.x, top: spot.y, width: spot.w, height: spot.h, display: 'flex', flexDirection: 'column',
+                            alignItems: 'center', justifyContent: 'center', gap: spot.h < 100 ? 3 : 5, padding: spot.h < 100 ? 6 : 8, cursor: layoutMode ? 'grab' : 'pointer', userSelect: 'none',
                             borderRadius: spot.shape === 'round' ? '50%' : 'var(--r4)', font: 'inherit',
                             border: `1px solid ${on ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
                             outline: on ? '1px solid var(--accent-ink)' : 'none', outlineOffset: -2,
@@ -310,7 +316,7 @@ export default function RestaurantTables() {
                             color: 'var(--text)', zIndex: drag?.id === table.id ? 5 : 1,
                           }}
                         >
-                          <span style={{ font: '600 14px/1.2 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
+                          <span style={{ font: '600 14px/1.2 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: spot.h < 100 ? 1 : 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', font: '500 13px/1.1 var(--font)', color: TONE_INK[st.tone] || 'var(--text-2)', textAlign: 'center' }}>
                             <i aria-hidden style={{ width: 6, height: 6, flex: 'none', borderRadius: '50%', background: 'currentColor' }} />{st.label}
                           </span>
@@ -333,6 +339,11 @@ export default function RestaurantTables() {
                     <p className="i-muted" style={{ margin: 0 }}>Select a table on the plan to see its tab and change its status.</p>
                   ) : (
                     <div style={{ display: 'grid', gap: 16 }}>
+                      {manage && showing3d && (
+                        <div>
+                          <Button size="sm" icon={Ruler} data-testid="table-config-open" onClick={() => editFromScene(selected.id)}>Shape, size and seats</Button>
+                        </div>
+                      )}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <Tag tone={state.tone}>{state.label}</Tag>
                         {selected.currentTab && <span className="i-small">{selected.currentTab.customerName} · opened <span className="i-num">{when(selected.currentTab.openedAt)} ({minutesBetween(selected.currentTab.openedAt)} min)</span></span>}
@@ -476,22 +487,35 @@ export default function RestaurantTables() {
         </>
       )}
 
-      <Dialog open={Boolean(config)} onClose={() => setConfig(null)} title={config ? `${config.table.label}: shape and seats` : ''}>
+      <Dialog open={Boolean(config)} onClose={() => setConfig(null)} title={config ? `${config.table.label}: shape, size and seats` : ''}>
         {config && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div className="i-field">
               <span className="i-label">Shape</span>
               <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="Shape">
-                <button type="button" style={{ ...chip(config.shape === 'rectangle'), height: 'var(--h-md)', padding: '0 18px', fontSize: 14 }} onClick={() => setConfig({ ...config, shape: 'rectangle' })}>Square</button>
+                <button type="button" style={{ ...chip(config.shape === 'rectangle'), height: 'var(--h-md)', padding: '0 18px', fontSize: 14 }} onClick={() => setConfig({ ...config, shape: 'rectangle' })}>Square or long</button>
                 <button type="button" style={{ ...chip(config.shape === 'round'), height: 'var(--h-md)', padding: '0 18px', fontSize: 14 }} onClick={() => setConfig({ ...config, shape: 'round' })}>Round</button>
               </div>
             </div>
+            <div className="i-field">
+              <span className="i-label">Size</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="group" aria-label="Size">
+                {TABLE_SIZES.map((s) => (
+                  <button key={s} type="button" aria-pressed={config.size === s} style={{ ...chip(config.size === s), height: 'var(--h-md)', padding: '0 18px', fontSize: 14 }} onClick={() => setConfig({ ...config, size: s })}>{SIZE_LABEL[s]}</button>
+                ))}
+              </div>
+            </div>
             <Input label="Seats" type="number" min="1" max="30" value={config.seats} onChange={(e) => setConfig({ ...config, seats: e.target.value })} />
+            <p className="i-small" style={{ margin: 0 }}>
+              {config.shape === 'round'
+                ? 'A round table widens if its seats would not fit around it.'
+                : 'A long table grows in length with its seats, so every chair fits.'}
+            </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button variant="ghost" onClick={() => setConfig(null)}>Cancel</Button>
               <Button variant="primary" onClick={() => {
                 const seats = parseInt(config.seats, 10);
-                saveLayout.mutate({ id: config.table.id, metadata: metadataFor(config.table, { shape: config.shape, seats: Number.isFinite(seats) && seats > 0 ? seats : null }) });
+                saveLayout.mutate({ id: config.table.id, metadata: metadataFor(config.table, { shape: config.shape, size: config.size, seats: Number.isFinite(seats) && seats > 0 ? seats : null }) });
                 setConfig(null);
               }}>Save</Button>
             </div>

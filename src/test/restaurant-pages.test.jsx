@@ -317,6 +317,35 @@ describe('Floor plan', () => {
     expect(touched('/api/business/locations')).toBe(false);
   });
 
+  it('saves a table’s size with its shape and seats, and the tile follows it', async () => {
+    mount(RestaurantTables);
+    const before = (await screen.findByTestId('table-t1')).style.width;
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange tables' }));
+    fireEvent.click(screen.getByTestId('table-t1'));
+    const size = await screen.findByRole('group', { name: 'Size' });
+    // No size recorded yet: the dialog offers the middle size the table is drawn at.
+    expect(within(size).getByRole('button', { name: 'Medium' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(size).getByRole('button', { name: 'Large' }));
+    expect(screen.getByLabelText('Seats').value).toBe('4');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/tables/t1/metadata')).toBe(true));
+    expect(bodyOf('PATCH', '/tables/t1/metadata')).toEqual({
+      metadata: { positionX: 160, positionY: 20, shape: 'round', size: 'large', seats: 4, rotation: 0 },
+    });
+    await waitFor(() => expect(parseInt(screen.getByTestId('table-t1').style.width, 10)).toBeGreaterThan(parseInt(before, 10)));
+  });
+
+  it('keeps unknown seats unknown when the size changes', async () => {
+    mount(RestaurantTables);
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange tables' }));
+    fireEvent.click(await screen.findByTestId('table-t3'));
+    expect(screen.getByLabelText('Seats').value).toBe('');
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Size' })).getByRole('button', { name: 'Small' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/tables/t3/metadata')).toBe(true));
+    expect(bodyOf('PATCH', '/tables/t3/metadata').metadata).toMatchObject({ shape: 'rectangle', size: 'small', seats: null });
+  });
+
   it('does not ask for what a waiter without the dine-in right could not read', async () => {
     mount(RestaurantTables, { as: 'staff', rights: 'restaurant.tables.manage' });
     await screen.findByTestId('table-t6');
