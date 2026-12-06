@@ -172,3 +172,22 @@ export function feedOf(query, read, enabled = true) {
 
 /** A right or a list of rights, as words: "a or b or c". */
 export { rightsText };
+
+/**
+ * Money in today: the completed orders' revenue for today, per currency, from
+ * the last day of `revenueByDay` (services/businessOrderService.js
+ * _getRevenueByDay). The server's days are UTC days, which in Ghana (GMT all
+ * year) are the local day. A sale counts on the day it completed.
+ *
+ * Returns { GHS, USDC } (0 is a real nothing: no completed sale in that
+ * currency today), or null when the series is unreadable or has no row for
+ * today (an answer from yesterday's cache, or a server that stopped sending
+ * the day): the page then shows no figure, never 0.
+ */
+export function takenToday(stats, now = new Date()) {
+  const daily = revenueByDay(stats);
+  if (!daily) return null;
+  const key = new Date(now).toISOString().slice(0, 10);
+  const today = daily.days.find((d) => d.date === key);
+  return today ? { GHS: today.GHS, USDC: today.USDC } : null;
+}

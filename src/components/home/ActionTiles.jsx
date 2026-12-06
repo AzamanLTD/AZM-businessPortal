@@ -1,5 +1,5 @@
 /**
- * "Jump to": the handful of places this person goes most, as large tiles.
+ * "Jump to": the handful of places this person goes most, as small chips.
  *
  * Which tiles appear depends on the kind of business (a restaurant gets the
  * floor and the kitchen, a hotel the front desk) and on what this person is
@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import { gateFor } from '@/lib/routeGates';
 import {
   Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
-  Package, CalendarPlus, UserPlus, Megaphone, Receipt, ChevronRight,
+  Package, CalendarPlus, UserPlus, Megaphone, Receipt,
 } from 'lucide-react';
 
 /** Every tile the home page can offer. `perm` is any-of; `ownerOnly` needs the owner. */
@@ -83,19 +83,19 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
 }
 
 /**
- * The tiles: plain cards, each a link with the place's icon, name and what
- * is done there.
+ * The tiles, drawn as a row of small chips: the place's icon and name. What
+ * is done there is the chip's tooltip and is read out to a screen reader, so
+ * the row stays one line on a laptop and scrolls sideways on a phone.
  */
 export default function ActionTiles({ tiles }) {
   if (!tiles?.length) return null;
   return (
-    <nav aria-label="Jump to" data-testid="home-tiles" className="i-tile-grid">
+    <nav aria-label="Jump to" data-testid="home-tiles" className="h-quick">
       {tiles.map(({ to, label, desc, icon: Icon }) => (
-        <Link key={to} to={to} data-testid={`home-tile-${to.split('?')[0].slice(1)}`} className="i-tile">
-          <span className="i-tile__icon" aria-hidden><Icon size={20} strokeWidth={1.75} /></span>
-          <span className="i-tile__title">{label}</span>
-          <span className="i-tile__desc">{desc}</span>
-          <ChevronRight className="i-tile__go" size={16} strokeWidth={1.75} aria-hidden />
+        <Link key={to} to={to} data-testid={`home-tile-${to.split('?')[0].slice(1)}`} className="h-quick__item" title={desc}>
+          <Icon size={14} strokeWidth={1.75} aria-hidden />
+          <span>{label}</span>
+          <span className="sr-only">{desc}</span>
         </Link>
       ))}
     </nav>

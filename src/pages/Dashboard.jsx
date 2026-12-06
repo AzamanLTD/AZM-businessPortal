@@ -20,16 +20,24 @@
  *   GET /api/business-os/dashboard/employee-stats, /dashboard/at-risk   analytics.view
  *   GET /api/business-os/finance/dashboard     finance.view (a scoped admin is answered); USDC only
  * Their shapes are read in components/home/homeFigures.js.
+ *
+ * The layout (styles/home.css), for someone new to the business to read at a
+ * glance: quick actions under the name; then the money card, "Today" (money in
+ * today, orders waiting, and the live figures for the kind of business),
+ * recent orders as a compact table, the running totals in one card, and the
+ * trend; beside them a rail with what needs attention, the rating and the
+ * team. On a phone it is one column, the attention list second.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   ShoppingBag, TrendingUp, Clock, CheckCircle2, AlertTriangle,
   ChevronRight, Package, FileCheck, Receipt, DollarSign, Bus,
-  Users, CalendarCheck, QrCode, Star, Utensils, Hotel, Lock, ShieldAlert,
+  Users, CalendarCheck, QrCode, Star, Utensils, Hotel, Lock, ShieldAlert, Wallet,
 } from 'lucide-react';
+import '@/styles/home.css';
 
 import { orders as ordersApi, request } from '@/lib/api';
 import { transit as transitApi, financeApi } from '@/lib/marketplaceApi';
@@ -49,95 +57,109 @@ import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
 import {
   REVIEW_COUNTS, RESERVATION_COUNTS, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
-  reservationFigures, revenueByDay, reviewFigures, rightsText, teamFigures,
+  reservationFigures, revenueByDay, reviewFigures, rightsText, takenToday, teamFigures,
 } from '@/components/home/homeFigures';
 
-// ── At-Risk Widget ───────────────────────────────────────────────────────────
+// ── What needs attention: one list ──────────────────────────────────────────
 const RISK_ICONS = {
   HOUSEKEEPING_OVERDUE: Hotel, KITCHEN_AGING: Utensils, VEHICLE_MAINTENANCE: Bus,
   SHIFT_SWAP_PENDING: Users, TIME_OFF_PENDING: CalendarCheck, NEGATIVE_REVIEW: Star,
-  RESERVATION_PENDING: CalendarCheck, LOW_STOCK: Package,
+  RESERVATION_PENDING: CalendarCheck, LOW_STOCK: Package, DISPUTED_ORDERS: ShieldAlert,
 };
+/** Rows shown before "Show more": enough for a glance, never a wall. */
+const ATTENTION_SHOWN = 5;
 
-function AtRiskWidget() {
+function AttentionRow({ item, testId, to }) {
+  const Icon = RISK_ICONS[item.type] || AlertTriangle;
+  const isUrgent = item.severity === 'urgent';
+  const Row = to ? Link : 'div';
+  return (
+    <Row {...(to ? { to } : {})} data-testid={testId} className="h-alert">
+      <span aria-hidden className="h-alert__icon"><Icon size={14} strokeWidth={1.75} /></span>
+      <div className="h-alert__main">
+        <div className="h-alert__title" title={item.title}>{item.title}</div>
+        {item.subtitle && <div className="h-alert__meta" title={item.subtitle}>{item.subtitle}</div>}
+      </div>
+      <div className="h-alert__end">
+        <Tag tone={isUrgent ? 'stop' : 'hold'}>{isUrgent ? 'Urgent' : 'Warning'}</Tag>
+        {to && <ChevronRight size={14} strokeWidth={1.75} color="var(--text-3)" aria-hidden />}
+      </div>
+    </Row>
+  );
+}
+
+/**
+ * The server's own list (GET /dashboard/at-risk, analytics.view) and, before
+ * it, what this page already knows needs someone: disputed orders, from the
+ * order figures. `ask` is whether the server's list may be asked for.
+ */
+function AttentionList({ ask, extra = [] }) {
+  const [open, setOpen] = useState(false);
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['at-risk'],
     queryFn: () => request('/api/business-os/dashboard/at-risk'),
     refetchInterval: 60_000,
+    enabled: ask,
   });
-  const items = Array.isArray(data?.items) ? data.items : null;
+  if (!ask && extra.length === 0) return null;
+  const items = ask ? (Array.isArray(data?.items) ? data.items : null) : [];
+  const refusal = ask && isError ? refusalWords(error, { right: 'analytics.view' }) : null;
+  const all = [...extra, ...(items || [])];
+  const urgent = all.filter(i => i.severity === 'urgent').length;
+  const warnings = all.length - urgent;
+  const shown = open ? all : all.slice(0, ATTENTION_SHOWN);
+  const hidden = all.length - shown.length;
 
-  // Every state is the same card, so the column beside the money card keeps
-  // its shape while the list loads, fails or comes back empty.
-  const shell = (children, end) => (
-    <Card style={{ flex: 1, minWidth: 0 }}>
-      <CardHead><span>Needs attention</span>{end}</CardHead>
-      {children}
+  return (
+    <Card data-testid="home-attention">
+      <CardHead>
+        <span>Needs attention</span>
+        {all.length > 0 && (
+          <div style={{ display: 'flex', gap: 4 }}>
+            {urgent > 0 && <Tag tone="stop">{urgent} urgent</Tag>}
+            {warnings > 0 && <Tag tone="hold">{warnings} warning{warnings > 1 ? 's' : ''}</Tag>}
+          </div>
+        )}
+      </CardHead>
+      {shown.length > 0 && (
+        <div className="h-alerts">
+          {shown.map((item, i) => (item.own
+            ? <AttentionRow key={item.type} item={item} to={item.to} testId={`attention-${item.type}`} />
+            // The alert's type decides the page; the server's own link is
+            // often an address this portal does not have. With nowhere to
+            // go, the row is information, not a link back to this page.
+            : <AttentionRow key={`${item.type}-${i}`} item={item} to={alertPage(item)} testId={`at-risk-${item.type}`} />))}
+        </div>
+      )}
+      {hidden > 0 && (
+        <button type="button" className="h-more" aria-expanded="false" onClick={() => setOpen(true)} data-testid="attention-more">
+          Show {hidden} more
+        </button>
+      )}
+      {open && all.length > ATTENTION_SHOWN && (
+        <button type="button" className="h-more" aria-expanded="true" onClick={() => setOpen(false)}>Show fewer</button>
+      )}
+      {ask && isLoading && (
+        <CardBody><div style={{ display: 'grid', gap: 8 }}><Skel h={32} /><Skel h={32} /><Skel h={32} /></div></CardBody>
+      )}
+      {refusal && (
+        <div data-testid={refusal.kind === 'right' ? 'at-risk-refused' : `at-risk-${refusal.kind}`} role="status">
+          <Empty icon={Lock}
+            title={refusal.kind === 'right' ? 'What needs attention is not open to you' : refusal.title}
+            body={refusal.body}
+            action={refusal.to && <Link to={refusal.to} className="i-link">Open verification</Link>} />
+        </div>
+      )}
+      {/* Not having an answer is not the same as having nothing to do: "All
+          clear" is said only when the server said so. */}
+      {ask && !isLoading && !refusal && (isError || !items) && (
+        <Failed testId="at-risk-failed" title="Could not check what needs attention"
+          body="This list did not load just now. Refresh to try again." />
+      )}
+      {ask && items && items.length === 0 && extra.length === 0 && (
+        <Empty icon={CheckCircle2} title="All clear" body="No urgent items need your attention." />
+      )}
     </Card>
-  );
-
-  if (isLoading) return shell(
-    <CardBody><div style={{ display: 'grid', gap: 12 }}><Skel h={44} /><Skel h={44} /><Skel h={44} /></div></CardBody>,
-  );
-  const refusal = isError ? refusalWords(error, { right: 'analytics.view' }) : null;
-  if (refusal) return shell(
-    <div data-testid={refusal.kind === 'right' ? 'at-risk-refused' : `at-risk-${refusal.kind}`} role="status">
-      <Empty icon={Lock}
-        title={refusal.kind === 'right' ? 'What needs attention is not open to you' : refusal.title}
-        body={refusal.body}
-        action={refusal.to && <Link to={refusal.to} className="i-link">Open verification</Link>} />
-    </div>,
-  );
-  // Not having an answer is not the same as having nothing to do: "All clear"
-  // is said only when the server said so.
-  if (isError || !items) return shell(
-    <Failed testId="at-risk-failed" title="Could not check what needs attention"
-      body="This list did not load just now. Refresh to try again." />,
-  );
-  if (!items.length) return shell(
-    <Empty icon={CheckCircle2} title="All clear" body="No urgent items need your attention." />,
-  );
-
-  const urgent = items.filter(i => i.severity === 'urgent').length;
-  const warnings = items.length - urgent;
-
-  return shell(
-    <CardBody>
-      <div className="i-rows">
-        {items.map((item, i) => {
-          const Icon = RISK_ICONS[item.type] || AlertTriangle;
-          const isUrgent = item.severity === 'urgent';
-          // The alert's type decides the page; the server's own link is
-          // often an address this portal does not have. With nowhere to
-          // go, the row is information, not a link back to this page.
-          const to = alertPage(item);
-          const Row = to ? Link : 'div';
-          return (
-            <Row key={i} {...(to ? { to } : {})} data-testid={`at-risk-${item.type}`} className="i-row"
-              style={{ justifyContent: 'flex-start', textDecoration: 'none', color: 'inherit' }}>
-              <span aria-hidden style={{
-                width: 32, height: 32, borderRadius: 'var(--r2)', flex: 'none',
-                display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)',
-              }}>
-                <Icon size={16} strokeWidth={1.75} />
-              </span>
-              <div className="i-row__main">
-                <div className="i-row__title">{item.title}</div>
-                {item.subtitle && <div className="i-row__meta">{item.subtitle}</div>}
-              </div>
-              <div className="i-row__end">
-                <Tag tone={isUrgent ? 'stop' : 'hold'}>{isUrgent ? 'Urgent' : 'Warning'}</Tag>
-                {to && <ChevronRight size={16} strokeWidth={1.75} color="var(--text-3)" aria-hidden />}
-              </div>
-            </Row>
-          );
-        })}
-      </div>
-    </CardBody>,
-    <div style={{ display: 'flex', gap: 6 }}>
-      {urgent > 0 && <Tag tone="stop">{urgent} urgent</Tag>}
-      {warnings > 0 && <Tag tone="hold">{warnings} warning{warnings > 1 ? 's' : ''}</Tag>}
-    </div>,
   );
 }
 
@@ -217,16 +239,17 @@ function NotReady({ feed, what, right }) {
   return null;
 }
 
-// The home page's stat tiles, drawn as the kit's tile. A figure marked 'down'
+// The home page's figures, drawn as the kit's small tile. A figure marked 'down'
 // is one to look at. `state` is the feed's: a refused figure says why (the
 // business not verified, or the right it needs) and shows no number; a failed
 // one says so.
 function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, error, testId }) {
   if (state === 'refused') {
-    return <StatCard label={label} value="—" hint={refusalWords(error ?? REFUSED, { right }).line} icon={icon} testId={testId} />;
+    return <StatCard size="sm" label={label} value="—" hint={refusalWords(error ?? REFUSED, { right }).line} icon={icon} testId={testId} />;
   }
   return (
     <StatCard
+      size="sm"
       label={label}
       value={value}
       hint={hint}
@@ -343,19 +366,48 @@ export default function Dashboard() {
   const tripList = trips.data || [];
   const funnelMax = Math.max(funnel.data?.stages[0]?.count || 0, 1);
 
+  // ── Money in today, and the orders waiting (the first figures of "Today") ─
+  const today = useMemo(() => (stats ? takenToday(stats) : null), [stats]);
+  const todayLead = [
+    canSeeMoney && canSeeOrders && (
+      <KpiCard key="money-today" testId="home-money-today" label="Money in today" icon={Wallet}
+        state={orders.state === 'ready' && !today ? 'ready' : orders.state}
+        {...todayFigure(today)} />
+    ),
+    canSeeOrders && (
+      <KpiCard key="orders-waiting" testId="home-orders-waiting" label="Orders waiting" icon={Clock}
+        value={fmtCount(stats?.pendingOrders)} hint="Awaiting payment, hand-over or the buyer"
+        deltaTone={stats?.pendingOrders > 0 ? 'down' : undefined} state={orders.state} />
+    ),
+  ].filter(Boolean);
+
+  // ── What needs someone, that this page already knows ────────────────────
+  const disputed = orders.state === 'ready' ? toNumber(stats.disputedOrders) : null;
+  const attentionExtra = disputed > 0 ? [{
+    own: true, type: 'DISPUTED_ORDERS', severity: 'urgent', to: '/orders?status=DISPUTED',
+    title: `${fmtCount(disputed)} order${disputed === 1 ? '' : 's'} disputed`,
+    subtitle: 'A customer opened a dispute on the payment',
+  }] : [];
+
+  const showTrips = typeConfig.type === 'TRANSIT';
+  const showTotals = isAdminView || canSeeOrders || canSeeInvoices || canSeeReservations || canSeeTrips;
+  const ready = (feed) => feed.state === 'loading' || feed.state === 'ready';
+
   return (
-    <div>
+    <div className="h-home">
       <PageHead title={bizProfile?.businessName || bizProfile?.business_name || 'Home'}
         lede={typeConfig.label}
         actions={(isAdminView || canSeeOrders) && (
           <Link to="/orders" className="i-btn i-btn--sm">View all orders</Link>
         )}
-      />
+      >
+        {/* Jump to: quick actions, as small chips */}
+        {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
+      </PageHead>
 
-      <div className="i-stack">
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (
-        <Link to="/kyb" className="i-banner" style={{ alignItems: 'center', textDecoration: 'none' }}>
+        <Link to="/kyb" className="i-banner" style={{ alignItems: 'center', textDecoration: 'none', padding: '10px 16px' }}>
           <FileCheck size={18} strokeWidth={1.75} color="var(--hold)" aria-hidden style={{ marginTop: 0 }} />
           <div className="i-banner__body">
             <div className="i-banner__title">
@@ -376,251 +428,286 @@ export default function Dashboard() {
         </Link>
       )}
 
-      {/* Money first, and beside it what needs someone today */}
-      {/* Flex, not a grid with a spanning cell: once the two wrap (a phone),
-          a span would leave the second card a gap narrower than the first. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'stretch' }}>
-        <div style={{ flex: '2 1 420px', minWidth: 0 }}>
-          <MoneyHero
-            view={canSeeMoney ? 'figures' : 'staff'}
-            loading={moneyLoading}
-            failed={moneyFailed}
-            money={money}
-            // Unknown until the invoice count has really arrived: null draws
-            // no figure, where 0 would claim every invoice is paid.
-            unpaidInvoices={invoices.state === 'ready' ? invoices.data.sent : null}
-            actions={isAdminView ? [] : heroActions}
-            businessName={bizProfile?.businessName || bizProfile?.business_name}
-            nothingOpen={nothingOpen}
-          />
-        </div>
-        {canSeeAlerts && <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column' }}><AtRiskWidget /></div>}
-      </div>
+      {/* Two columns: the work, and a rail of what needs someone. Below
+          980px they fold into one, in the `order` given to each piece. */}
+      <div className="h-cols">
+        <div className="h-main">
+          <div style={{ order: 1, minWidth: 0 }}>
+            <MoneyHero
+              view={canSeeMoney ? 'figures' : 'staff'}
+              loading={moneyLoading}
+              failed={moneyFailed}
+              money={money}
+              // Unknown until the invoice count has really arrived: null draws
+              // no figure, where 0 would claim every invoice is paid.
+              unpaidInvoices={invoices.state === 'ready' ? invoices.data.sent : null}
+              actions={isAdminView ? [] : heroActions}
+              businessName={bizProfile?.businessName || bizProfile?.business_name}
+              nothingOpen={nothingOpen}
+            />
+          </div>
 
-      {/* Today, by the kind of business. Not in admin view: several of its
-          feeds are found from the business's own people. */}
-      {!isAdminView && <TodayStrip type={typeConfig.type} may={may} />}
-
-      {/* Jump to */}
-      {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
-
-      {/* Orders */}
-      {isAdminView && <OwnerOnlyNotice label="Order KPIs" />}
-      <NotReady feed={orders} what="Order figures" right={ORDER_READ} />
-      {(orders.state === 'loading' || orders.state === 'ready') && (
-        <div data-tour="dashboard-kpis" data-testid="home-order-kpis" className="i-stat-row">
-          <KpiCard label="Total orders" value={fmtCount(stats?.totalOrders)} hint="All time" icon={ShoppingBag} state={orders.state} />
-          {/* Revenue per currency, from completed orders: cedis and USDC are never added. */}
-          {canSeeMoney && (revenue
-            ? revenue.map((t) => (
-              <KpiCard key={t.key} label={t.label} value={t.value} hint={t.hint} icon={TrendingUp} testId={`home-revenue-${t.key}`} />
-            ))
-            : <KpiCard label="Revenue" icon={TrendingUp} state={orders.state === 'loading' ? 'loading' : 'failed'} testId="home-revenue-failed" />)}
-          <KpiCard label="Pending" value={fmtCount(stats?.pendingOrders)} hint="Awaiting payment, hand-over or the buyer" icon={Clock} state={orders.state} />
-          <KpiCard label="Completed" value={fmtCount(stats?.completedOrders)} hint="All time" icon={CheckCircle2} state={orders.state} />
-        </div>
-      )}
-
-      {/* Trips (transit) */}
-      {typeConfig.type === 'TRANSIT' && isAdminView && <OwnerOnlyNotice label="Trip KPIs" />}
-      {typeConfig.type === 'TRANSIT' && <NotReady feed={trips} what="Trip figures" right={['transit.trips.view', 'transit.trips.manage']} />}
-      {typeConfig.type === 'TRANSIT' && (trips.state === 'loading' || trips.state === 'ready') && (
-        <div data-testid="home-trip-kpis" className="i-stat-row">
-          {/* Both from the scheduled and boarding trips, asked by status. A full
-              answer from the server (100 trips) may not be all of them: the
-              figure is then "at least" and says so, never shown as exact. */}
-          <KpiCard label="Active trips" testId="home-active-trips"
-            value={countText(tripList.length, tripsCapped)}
-            hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
-          <KpiCard label="Seats taken" testId="home-seats-taken"
-            value={`${tripsCapped ? 'At least ' : ''}${fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))}`}
-            hint="On scheduled and boarding trips" icon={Users} state={trips.state} />
-          {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts).
-              No check-in card either: the check-in count is of reservations, not of passengers. */}
-        </div>
-      )}
-
-      {/* Reservations and check-ins */}
-      {canSeeReservations && <NotReady feed={reservations} what="Reservation figures" right={RESERVATION_COUNTS} />}
-      {canSeeReservations && (reservations.state === 'loading' || reservations.state === 'ready') && (
-        <div data-testid="home-reservation-kpis" className="i-stat-row">
-          <KpiCard label="Reservations" value={fmtCount(reservations.data?.total)} hint="All bookings" icon={CalendarCheck} state={reservations.state} />
-          <KpiCard label="Pending" value={fmtCount(reservations.data?.pending)} hint="Awaiting confirmation" icon={Clock} state={reservations.state} />
-          {canSeeCheckIns && (
-            <KpiCard label="Checked in" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}
-              icon={QrCode} state={checkIns.state} right={RESERVATION_COUNTS} error={checkIns.error} testId="home-check-ins" />
-          )}
-          <KpiCard label="No-shows" value={fmtCount(reservations.data?.noShows)} hint="Did not come"
-            deltaTone={reservations.data?.noShows > 0 ? 'down' : undefined} icon={AlertTriangle} state={reservations.state} />
-        </div>
-      )}
-
-      {/* Invoices */}
-      <NotReady feed={invoices} what="Invoice figures" right="invoices.view" />
-      {(invoices.state === 'loading' || invoices.state === 'ready') && (
-        <div data-testid="home-invoice-kpis" className="i-stat-row">
-          <KpiCard label="Invoices sent" value={fmtCount(invoices.data?.sent)} hint="Awaiting payment" icon={Receipt} state={invoices.state} />
-          <KpiCard label="Invoices paid" value={fmtCount(invoices.data?.paid)} hint="Settled" icon={CheckCircle2} state={invoices.state} />
-          {/* The server sums billTotalUsdc: a cedi invoice adds nothing to it, so it is USDC only and says so. */}
-          {canSeeMoney && (
-            <KpiCard label="Paid invoices in USDC" value={fmtDollar(invoices.data?.paidUsdc)} hint="Cedi invoices are not in this figure"
-              icon={DollarSign} testId="home-invoice-usdc"
-              state={invoices.state === 'ready' && invoices.data.paidUsdc === null ? 'failed' : invoices.state} />
-          )}
-        </div>
-      )}
-
-      {/* Revenue by day, one chart per currency */}
-      {canSeeMoney && orders.state === 'ready' && <RevenueByDay daily={daily} />}
-
-      {/* Order funnel */}
-      {isAdminView && <OwnerOnlyNotice label="Order funnel" />}
-      {canSeeOrders && (
-        <Card data-testid="home-funnel">
-          <CardHead>
-            <span>Order funnel</span>
-            {funnel.state === 'ready' && funnel.data.shown > 0 && (
-              <span className="i-small" data-testid="home-funnel-scope">
-                {funnel.data.of !== null && funnel.data.of > funnel.data.shown
-                  ? `The latest ${fmtCount(funnel.data.shown)} of ${fmtCount(funnel.data.of)} orders`
-                  : `All ${fmtCount(funnel.data.shown)} orders`}
-              </span>
-            )}
-          </CardHead>
-          <CardBody>
-            {funnel.state === 'loading' ? <Skel h={120} />
-              : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={funnel.error} />
-                : funnel.state === 'failed' ? <FeedFailed what="Order funnel" />
-                  : funnel.data.shown === 0 ? <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
-                    : (
-                      <div style={{ display: 'grid', gap: 14 }}>
-                        {funnel.data.stages.map((stage) => (
-                          <div key={stage.label}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
-                              <span className="i-text">{stage.label}</span>
-                              <span className="i-num i-strong" style={{ fontSize: 14 }}>{fmtCount(stage.count)}</span>
-                            </div>
-                            <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
-                              <div style={{
-                                height: '100%', borderRadius: 3,
-                                width: `${(stage.count / funnelMax) * 100}%`,
-                                background: 'var(--accent)',
-                              }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-          </CardBody>
-        </Card>
-      )}
-
-      {/* Recent orders + rating */}
-      {(isAdminView || canSeeOrders || canSeeReviews) && (
-      <div className="i-grid-2" style={{ alignItems: 'stretch' }}>
-        {(isAdminView || canSeeOrders) && (
-        <Card data-testid="home-recent-orders">
-          <CardHead>
-            <span>Recent orders</span>
-            <Link to="/orders" className="i-btn i-btn--ghost i-btn--sm" style={{ marginRight: -10 }}>
-              All orders <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
-            </Link>
-          </CardHead>
-          <CardBody>
-            {isAdminView ? <OwnerOnlyNotice label="Recent orders" />
-              : recent.state === 'loading' ? <Skel h={120} />
-                : recent.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={recent.error} />
-                  : recent.state === 'failed' ? <FeedFailed what="Recent orders" />
-                    : recent.data.length === 0 ? (
-                      <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
-                    ) : (
-                      <div className="i-rows">
-                        {recent.data.map((o) => <RecentOrder key={o.id} order={o} />)}
-                      </div>
-                    )}
-          </CardBody>
-        </Card>
-        )}
-
-        {canSeeReviews && (
-        <Card data-testid="home-rating">
-          <CardHead><span>Customer rating</span></CardHead>
-          <CardBody>
-            {reviews.state === 'loading' ? <Skel h={56} />
-              : reviews.state === 'refused' ? <FeedRefused what="Review figures" right={REVIEW_COUNTS} error={reviews.error} />
-                : reviews.state === 'failed' ? <FeedFailed what="Review figures" />
-                  : reviews.data.total === 0 ? (
-                    <Empty title="No reviews yet" body="A customer's rating appears here once they leave one." />
-                  ) : (<>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <span className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.1, letterSpacing: '-0.025em', color: 'var(--text)' }}>
-                        {reviews.data.average.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-                      </span>
-                      <div style={{ display: 'flex', gap: 2 }}>
-                        {[1, 2, 3, 4, 5].map(s => (
-                          <Star key={s} size={16} strokeWidth={1.75}
-                            fill={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'none'}
-                            color={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'var(--line-firm)'} />
-                        ))}
-                      </div>
-                    </div>
-                    <div className="i-small" style={{ marginTop: 8 }}>{fmtCount(reviews.data.total)} review{reviews.data.total === 1 ? '' : 's'}</div>
-                  </>)}
-          </CardBody>
-        </Card>
-        )}
-      </div>
-      )}
-
-      {/* Team */}
-      {canSeeTeam && (
-        <section className="i-section" style={{ marginTop: 16 }}>
-          <div className="i-section__head"><h2 className="i-h2">Team</h2></div>
-          <NotReady feed={team} what="Team figures" right="analytics.view" />
-          {(team.state === 'loading' || team.state === 'ready') && (
-            <div data-testid="home-team-kpis" className="i-stat-row">
-              <KpiCard label="Working here" value={fmtCount(team.data?.employees)} state={team.state}
-                hint="Active employees" icon={Users} />
-              <KpiCard label="On duty now" value={fmtCount(team.data?.onDuty)} state={team.state}
-                hint={team.data?.onDuty > 0 ? 'Clocked in to a shift right now' : 'No one is clocked in right now'} icon={Clock} />
-              <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
-                hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
-                deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
-              <KpiCard label="Payroll paid this month (USDC)" value={fmtDollar(team.data?.paidThisMonth)} state={team.state}
-                hint="Net pay of payroll runs paid out this month" icon={DollarSign} />
+          {/* Today, by the kind of business, led by the money in today and the
+              orders waiting. Not in admin view: several of its feeds are found
+              from the business's own people. */}
+          {!isAdminView && (
+            <div style={{ order: 3, minWidth: 0 }}>
+              <TodayStrip type={typeConfig.type} may={may} lead={todayLead} />
             </div>
           )}
-        </section>
-      )}
+
+          {/* Recent orders: a compact table */}
+          {(isAdminView || canSeeOrders) && (
+            <Card data-testid="home-recent-orders" style={{ order: 4 }}>
+              <CardHead>
+                <span>Recent orders</span>
+                <Link to="/orders" className="i-btn i-btn--ghost i-btn--xs" style={{ marginRight: -8 }}>
+                  All orders <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+                </Link>
+              </CardHead>
+              {isAdminView ? <CardBody><OwnerOnlyNotice label="Recent orders" /></CardBody>
+                : recent.state === 'loading' ? <CardBody><Skel h={120} /></CardBody>
+                  : recent.state === 'refused' ? <CardBody><FeedRefused what="Orders" right={ORDER_READ} error={recent.error} /></CardBody>
+                    : recent.state === 'failed' ? <CardBody><FeedFailed what="Recent orders" /></CardBody>
+                      : recent.data.length === 0 ? (
+                        <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
+                      ) : (
+                        <div className="h-table" role="list" aria-label="Recent orders">
+                          <div className="h-tr h-tr--head" aria-hidden>
+                            <span>Order</span><span>Customer</span><span>Status</span><span style={{ textAlign: 'right' }}>Amount</span>
+                          </div>
+                          {recent.data.map((o) => <RecentOrder key={o.id} order={o} />)}
+                        </div>
+                      )}
+            </Card>
+          )}
+
+          {/* Running totals, one strip per kind */}
+          {showTotals && (
+            <Card data-testid="home-totals" style={{ order: 5 }}>
+              <CardHead>
+                <span>Totals</span>
+                <span className="i-small" style={{ fontSize: 12 }}>As the server counts them</span>
+              </CardHead>
+              <CardBody>
+                <div className="h-groups">
+                  {/* Orders */}
+                  {isAdminView && <OwnerOnlyNotice label="Order KPIs" />}
+                  <NotReady feed={orders} what="Order figures" right={ORDER_READ} />
+                  {ready(orders) && (
+                    <div>
+                      <h3 className="h-group__name">Orders</h3>
+                      <div data-tour="dashboard-kpis" data-testid="home-order-kpis" className="i-stat-strip">
+                        <KpiCard label="Total orders" value={fmtCount(stats?.totalOrders)} hint="All time" icon={ShoppingBag} state={orders.state} />
+                        {/* Revenue per currency, from completed orders: cedis and USDC are never added. */}
+                        {canSeeMoney && (revenue
+                          ? revenue.map((t) => (
+                            <KpiCard key={t.key} label={t.label} value={t.value} hint={t.hint} icon={TrendingUp} testId={`home-revenue-${t.key}`} />
+                          ))
+                          : <KpiCard label="Revenue" icon={TrendingUp} state={orders.state === 'loading' ? 'loading' : 'failed'} testId="home-revenue-failed" />)}
+                        <KpiCard label="Completed" value={fmtCount(stats?.completedOrders)} hint="All time" icon={CheckCircle2} state={orders.state} />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Trips (transit) */}
+                  {showTrips && isAdminView && <OwnerOnlyNotice label="Trip KPIs" />}
+                  {showTrips && <NotReady feed={trips} what="Trip figures" right={['transit.trips.view', 'transit.trips.manage']} />}
+                  {showTrips && ready(trips) && (
+                    <div>
+                      <h3 className="h-group__name">Trips</h3>
+                      <div data-testid="home-trip-kpis" className="i-stat-strip">
+                        {/* Both from the scheduled and boarding trips, asked by status. A full
+                            answer from the server (100 trips) may not be all of them: the
+                            figure is then "at least" and says so, never shown as exact. */}
+                        <KpiCard label="Active trips" testId="home-active-trips"
+                          value={countText(tripList.length, tripsCapped)}
+                          hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
+                        <KpiCard label="Seats taken" testId="home-seats-taken"
+                          value={`${tripsCapped ? 'At least ' : ''}${fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))}`}
+                          hint="On scheduled and boarding trips" icon={Users} state={trips.state} />
+                        {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts).
+                            No check-in card either: the check-in count is of reservations, not of passengers. */}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Reservations and check-ins */}
+                  {canSeeReservations && <NotReady feed={reservations} what="Reservation figures" right={RESERVATION_COUNTS} />}
+                  {canSeeReservations && ready(reservations) && (
+                    <div>
+                      <h3 className="h-group__name">Reservations</h3>
+                      <div data-testid="home-reservation-kpis" className="i-stat-strip">
+                        <KpiCard label="Reservations" value={fmtCount(reservations.data?.total)} hint="All bookings" icon={CalendarCheck} state={reservations.state} />
+                        <KpiCard label="Pending" value={fmtCount(reservations.data?.pending)} hint="Awaiting confirmation" icon={Clock} state={reservations.state} />
+                        {canSeeCheckIns && (
+                          <KpiCard label="Checked in" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}
+                            icon={QrCode} state={checkIns.state} right={RESERVATION_COUNTS} error={checkIns.error} testId="home-check-ins" />
+                        )}
+                        <KpiCard label="No-shows" value={fmtCount(reservations.data?.noShows)} hint="Did not come"
+                          deltaTone={reservations.data?.noShows > 0 ? 'down' : undefined} icon={AlertTriangle} state={reservations.state} />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Invoices */}
+                  <NotReady feed={invoices} what="Invoice figures" right="invoices.view" />
+                  {ready(invoices) && (
+                    <div>
+                      <h3 className="h-group__name">Invoices</h3>
+                      <div data-testid="home-invoice-kpis" className="i-stat-strip">
+                        <KpiCard label="Invoices sent" value={fmtCount(invoices.data?.sent)} hint="Awaiting payment" icon={Receipt} state={invoices.state} />
+                        <KpiCard label="Invoices paid" value={fmtCount(invoices.data?.paid)} hint="Settled" icon={CheckCircle2} state={invoices.state} />
+                        {/* The server sums billTotalUsdc: a cedi invoice adds nothing to it, so it is USDC only and says so. */}
+                        {canSeeMoney && (
+                          <KpiCard label="Paid invoices in USDC" value={fmtDollar(invoices.data?.paidUsdc)} hint="Cedi invoices are not in this figure"
+                            icon={DollarSign} testId="home-invoice-usdc"
+                            state={invoices.state === 'ready' && invoices.data.paidUsdc === null ? 'failed' : invoices.state} />
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </CardBody>
+            </Card>
+          )}
+
+          {/* The trend: revenue by day beside the order funnel */}
+          {((canSeeMoney && orders.state === 'ready') || canSeeOrders || isAdminView) && (
+            <div className="h-pair" style={{ order: 8 }}>
+              {canSeeMoney && orders.state === 'ready' && <RevenueByDay daily={daily} />}
+
+              {isAdminView && <OwnerOnlyNotice label="Order funnel" />}
+              {canSeeOrders && (
+                <Card data-testid="home-funnel">
+                  <CardHead>
+                    <span>Order funnel</span>
+                    {funnel.state === 'ready' && funnel.data.shown > 0 && (
+                      <span className="i-small" style={{ fontSize: 12 }} data-testid="home-funnel-scope">
+                        {funnel.data.of !== null && funnel.data.of > funnel.data.shown
+                          ? `The latest ${fmtCount(funnel.data.shown)} of ${fmtCount(funnel.data.of)} orders`
+                          : `All ${fmtCount(funnel.data.shown)} orders`}
+                      </span>
+                    )}
+                  </CardHead>
+                  <CardBody>
+                    {funnel.state === 'loading' ? <Skel h={96} />
+                      : funnel.state === 'refused' ? <FeedRefused what="Orders" right={ORDER_READ} error={funnel.error} />
+                        : funnel.state === 'failed' ? <FeedFailed what="Order funnel" />
+                          : funnel.data.shown === 0 ? <Empty title="No orders yet" body="Orders will appear here once customers start buying." />
+                            : (
+                              <div style={{ display: 'grid', gap: 12 }}>
+                                {funnel.data.stages.map((stage) => (
+                                  <div key={stage.label}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                                      <span className="i-text" style={{ fontSize: 13 }}>{stage.label}</span>
+                                      <span className="i-num i-strong" style={{ fontSize: 13 }}>{fmtCount(stage.count)}</span>
+                                    </div>
+                                    <div className="h-bar"><i style={{ width: `${(stage.count / funnelMax) * 100}%` }} /></div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                  </CardBody>
+                </Card>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="h-rail">
+          {/* What needs someone: the server's list and the disputes */}
+          <div style={{ order: 2, minWidth: 0 }}>
+            <AttentionList ask={canSeeAlerts} extra={attentionExtra} />
+          </div>
+
+          {canSeeReviews && (
+            <Card data-testid="home-rating" style={{ order: 6 }}>
+              <CardHead><span>Customer rating</span></CardHead>
+              <CardBody>
+                {reviews.state === 'loading' ? <Skel h={32} />
+                  : reviews.state === 'refused' ? <FeedRefused what="Review figures" right={REVIEW_COUNTS} error={reviews.error} />
+                    : reviews.state === 'failed' ? <FeedFailed what="Review figures" />
+                      : reviews.data.total === 0 ? (
+                        <Empty title="No reviews yet" body="A customer's rating appears here once they leave one." />
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <span className="i-num" style={{ fontSize: 24, fontWeight: 600, lineHeight: 1.1, letterSpacing: '-0.02em', color: 'var(--text)' }}>
+                            {reviews.data.average.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                          </span>
+                          <div style={{ display: 'flex', gap: 2 }} role="img" aria-label={`${reviews.data.average.toFixed(1)} out of 5 stars`}>
+                            {[1, 2, 3, 4, 5].map(s => (
+                              <Star key={s} size={14} strokeWidth={1.75} aria-hidden
+                                fill={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'none'}
+                                color={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'var(--line-firm)'} />
+                            ))}
+                          </div>
+                          <span className="i-small" style={{ fontSize: 12, marginLeft: 'auto' }}>{fmtCount(reviews.data.total)} review{reviews.data.total === 1 ? '' : 's'}</span>
+                        </div>
+                      )}
+              </CardBody>
+            </Card>
+          )}
+
+          {/* Team */}
+          {canSeeTeam && (
+            <section className="i-section" aria-label="Team" style={{ order: 7, gap: 0 }}>
+              <h2 className="h-cap">Team</h2>
+              <NotReady feed={team} what="Team figures" right="analytics.view" />
+              {ready(team) && (
+                <div data-testid="home-team-kpis" className="i-stat-strip" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+                  <KpiCard label="Working here" value={fmtCount(team.data?.employees)} state={team.state}
+                    hint="Active employees" icon={Users} />
+                  <KpiCard label="On duty now" value={fmtCount(team.data?.onDuty)} state={team.state}
+                    hint={team.data?.onDuty > 0 ? 'Clocked in to a shift right now' : 'No one is clocked in right now'} icon={Clock} />
+                  <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
+                    hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
+                    deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
+                  <KpiCard label="Payroll paid this month (USDC)" value={fmtDollar(team.data?.paidThisMonth)} state={team.state}
+                    hint="Net pay of payroll runs paid out this month" icon={DollarSign} />
+                </div>
+              )}
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-// ── One recent order: what the server sends for it ──────────────────────────
+/**
+ * "Money in today" as a figure: each currency the business took today, never
+ * added. A day with no completed sale is a real nothing and says so; a day
+ * the server did not send is no figure at all.
+ */
+function todayFigure(today) {
+  if (!today) return { value: '—', hint: "Today's takings were not in the server's answer" };
+  const parts = [today.GHS > 0 && fmtCedi(today.GHS), today.USDC > 0 && fmtDollar(today.USDC)].filter(Boolean);
+  if (parts.length === 0) return { value: 'None yet', hint: 'No order completed today' };
+  return {
+    value: parts[0],
+    hint: parts.length > 1 ? `and ${parts[1]} · completed orders, never added` : 'From orders completed today',
+  };
+}
+
+// ── One recent order: what the server sends for it, as a table row ─────────
 function RecentOrder({ order }) {
   const status = statusOf(order.status);
   const what = order.title || order.product?.name || 'Order';
   const who = buyerOf(order);
   return (
-    <Link to={`/orders/${order.id}`} data-testid={`recent-order-${order.id}`} className="i-row"
-      style={{ textDecoration: 'none', color: 'inherit' }}>
-      <div className="i-row__main">
-        <div className="i-row__title">{what}</div>
-        <div className="i-row__meta">
-          {order.orderRef || who ? (
-            <>
-              {order.orderRef && <span className="i-code" style={{ color: 'var(--text-2)' }}>{order.orderRef}</span>}
-              {order.orderRef && who ? ' · ' : null}
-              {who || null}
-            </>
-          ) : 'No reference'}
+    <Link to={`/orders/${order.id}`} data-testid={`recent-order-${order.id}`} className="h-tr" role="listitem">
+      <div className="h-tr__what">
+        <div className="h-tr__title" title={what}>{what}</div>
+        <div className="h-tr__ref">
+          {order.orderRef || (!who && 'No reference')}
+          {/* The customer has its own column; on a phone it folds in here. */}
+          {who && <span className="h-tr__who-inline" aria-hidden>{order.orderRef ? ' · ' : ''}{who}</span>}
         </div>
       </div>
-      <div className="i-row__end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-        <span className="i-num" style={{ fontSize: 14, fontWeight: 500, color: 'var(--text)' }} data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order))}</span>
-        <Tag tone={status.tone}>{status.label}</Tag>
-      </div>
+      <div className="h-tr__who">{who || '—'}</div>
+      <div className="h-tr__status"><Tag tone={status.tone}>{status.label}</Tag></div>
+      <span className="h-tr__amount" data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order))}</span>
     </Link>
   );
 }
@@ -632,14 +719,15 @@ const CURRENCY = {
   USDC: { title: 'Revenue in USDC', show: fmtDollar, axis: (v) => `$${compact(v)}` },
 };
 const compact = (v) => Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-const TICK = { fill: 'var(--text-3)', fontSize: 13 };
+const TICK = { fill: 'var(--text-3)', fontSize: 11 };
 
 function RevenueByDay({ daily }) {
   return (
     <Card data-tour="dashboard-revenue" data-testid="home-revenue-by-day">
       <CardHead>
         <span>Revenue · last 30 days</span>
-        <span className="i-small">Completed orders, by the day they were placed</span>
+        {/* services/businessOrderService.js _getRevenueByDay: a sale counts on the day it completed. */}
+        <span className="i-small" style={{ fontSize: 12 }}>Completed orders, by the day they completed</span>
       </CardHead>
       <CardBody>
         {!daily ? (
@@ -647,21 +735,21 @@ function RevenueByDay({ daily }) {
         ) : daily.currencies.length === 0 ? (
           <Empty title="No completed orders in the last 30 days" body="Revenue appears here, in the currency each order was paid in, once orders are completed." />
         ) : (
-          <div style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'grid', gap: 16 }}>
             {daily.currencies.map((currency) => {
               const c = CURRENCY[currency];
               return (
                 <div key={currency} data-testid={`home-revenue-by-day-${currency}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-                    <span className="i-text">{c.title}</span>
-                    <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{c.show(daily.totals[currency])}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+                    <span className="i-text" style={{ fontSize: 13 }}>{c.title}</span>
+                    <span className="i-num" style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{c.show(daily.totals[currency])}</span>
                   </div>
-                  <div style={{ height: 160 }}>
+                  <div style={{ height: 112 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       {/* No negative left margin: it pushed half the axis out of view. */}
                       <AreaChart data={daily.days} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
                         <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} minTickGap={16} />
-                        <YAxis tick={TICK} axisLine={false} tickLine={false} width={60} tickFormatter={c.axis} />
+                        <YAxis tick={TICK} axisLine={false} tickLine={false} width={52} tickFormatter={c.axis} />
                         <Tooltip formatter={(value) => [c.show(value), c.title]}
                           contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r2)', fontSize: 13 }} />
                         <Area type="monotone" dataKey={currency} stroke="var(--accent)" strokeWidth={2}

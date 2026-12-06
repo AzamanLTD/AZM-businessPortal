@@ -21,14 +21,15 @@ const TONES = new Set(['go', 'hold', 'stop']);
  * @param {boolean} [props.loading]
  * @param {boolean} [props.failed]
  * @param {string} [props.testId]
+ * @param {'sm'} [props.size]   the small figure, for a page of many (kit.css .i-stat--sm)
  */
 export function StatCard({
-  label, value, delta, deltaLabel, tone = 'neutral', icon: Icon, hint, loading, failed, testId,
+  label, value, delta, deltaLabel, tone = 'neutral', icon: Icon, hint, loading, failed, testId, size,
 }) {
   const way = delta == null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
   const Arrow = way === 'up' ? ArrowUpRight : way === 'down' ? ArrowDownRight : Minus;
   return (
-    <div className="i-stat" data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
+    <div className={size === 'sm' ? 'i-stat i-stat--sm' : 'i-stat'} data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={1.75} /></span>}
