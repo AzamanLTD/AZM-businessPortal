@@ -9,7 +9,7 @@
  *   - opening a tab, adding to it and taking payment are the counter's (/dine-in), not this page's;
  *   - the layout (PATCH …/tables/:id/metadata) and the waiting list (…/restaurant/waitlist) are saved on the server.
  */
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Ban, Clock, Move, Plus, Trash2, Users, X, Grid3x3, Receipt } from 'lucide-react';
@@ -24,6 +24,12 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
   asNumber, counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
 } from '@/lib/restaurantModel';
+import {
+  BLOCKER_TEXT, FLOOR_3D_ENABLED, floor3dBlocker, readFloorView, saveFloorView,
+} from '@/components/floor3d/floor3dSupport';
+
+// The 3D floor is a separate chunk: nobody downloads three.js unless they open it.
+const FloorScene = lazy(() => import('@/components/floor3d/FloorScene'));
 
 const TILE = 100;
 const defaultSpot = (index) => ({ positionX: 40 + (index % 4) * 140, positionY: 30 + Math.floor(index / 4) * 130 });
@@ -41,9 +47,14 @@ const chip = (on) => ({
 export default function RestaurantTables() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { isAdminView } = useAuth();
+  const { isAdminView, user } = useAuth();
   const right = useRight('restaurant.tables.manage');
   const manage = right.can;
+
+  // 2D is the floor plan; 3D is an opt-in view of the same tables.
+  const blocker = useMemo(() => (FLOOR_3D_ENABLED ? floor3dBlocker() : 'off'), []);
+  const [view, setViewState] = useState(() => (FLOOR_3D_ENABLED ? readFloorView(user?.id) : '2d'));
+  const setView = (next) => { setViewState(next); saveFloorView(user?.id, next); };
 
   const [locationId, setLocationId] = useState('');
   const [selectedId, setSelectedId] = useState(null);
@@ -132,6 +143,17 @@ export default function RestaurantTables() {
       seats: asNumber(meta.seats),
     };
   };
+  // The scene's copy: the saved layout only (no drag in 3D), stable between renders.
+  const savedLayoutOf = useCallback((table, index) => {
+    const meta = table.metadata || {};
+    const spot = defaultSpot(index);
+    return {
+      x: asNumber(meta.positionX) ?? spot.positionX,
+      y: asNumber(meta.positionY) ?? spot.positionY,
+      shape: meta.shape === 'round' ? 'round' : 'rectangle',
+      seats: asNumber(meta.seats),
+    };
+  }, []);
   const metadataFor = (table, change) => ({ rotation: 0, ...(table.metadata || {}), ...change });
 
   const startDrag = (event, table, index) => {
@@ -216,6 +238,21 @@ export default function RestaurantTables() {
                   <div>Tables</div>
                   <div className="i-small">{layoutMode ? 'Drag a table to move it. Select one to change its shape and seats.' : 'Select a table to see its tab.'}</div>
                 </div>
+                {FLOOR_3D_ENABLED && !layoutMode && (
+                  <div role="group" aria-label="Floor view" style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                    <button type="button" style={chip(view === '2d')} aria-pressed={view === '2d'} onClick={() => setView('2d')}>2D</button>
+                    <button
+                      type="button"
+                      style={{ ...chip(view === '3d' && !blocker), opacity: blocker ? 0.55 : 1, cursor: blocker ? 'not-allowed' : 'pointer' }}
+                      aria-pressed={view === '3d' && !blocker}
+                      disabled={Boolean(blocker)}
+                      title={blocker ? BLOCKER_TEXT[blocker] : 'See the floor in 3D'}
+                      onClick={() => setView('3d')}
+                    >
+                      3D
+                    </button>
+                  </div>
+                )}
               </CardHead>
               <CardBody>
                 {loading ? (
@@ -224,6 +261,17 @@ export default function RestaurantTables() {
                   <Failed inline title={tableFailure.title} onRetry={() => tablesQ.refetch()} />
                 ) : tables.length === 0 ? (
                   <Empty icon={Grid3x3} title="No tables on this branch yet" body={manage ? 'Add the first one under “Add or remove tables”.' : 'The owner has not added any tables.'} />
+                ) : FLOOR_3D_ENABLED && view === '3d' && !blocker && !layoutMode ? (
+                  <Suspense fallback={<Skel h={460} />}>
+                    <FloorScene
+                      tables={tables}
+                      layoutOf={savedLayoutOf}
+                      tile={TILE}
+                      stateOf={tableState}
+                      selectedId={selectedId}
+                      onSelect={setSelectedId}
+                    />
+                  </Suspense>
                 ) : (
                   <div
                     ref={canvas}
