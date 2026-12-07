@@ -1,6 +1,7 @@
 /**
- * One invoice in full: who it is for, its lines, taxes and totals in the
- * currency it was made in, and what can still be done to it.
+ * One invoice in full: who it is for, its lines, taxes and totals in cedis
+ * (a cedi invoice as it is; an invoice billed in the app at the server rate,
+ * marked ≈), and what can still be done to it.
  *
  * `GET /api/business/invoices/:id` answers { success, invoice } with the lines,
  * taxes, review, customer { id, username, profilePictureUrl } (no AZM ID),
@@ -23,7 +24,8 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { Avatar, Button, Card, Dialog, Failed, Select, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { formatDate, formatDateTime } from '@/lib/utils';
-import { fmtDollar, invoiceMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { fmtUsdcAsCedi, invoiceMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { RateNote, useCediRate } from '@/lib/CediRate';
 import QueryFailed from './QueryFailed';
 import { EmailForm, VoidConfirm } from './InvoiceActions';
 import {
@@ -89,7 +91,7 @@ function RepeatBlock({ invoice, canManage }) {
 
   // What the server cannot do yet is said, not offered.
   if (invoice.currency === 'GHS') {
-    return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>A cedi invoice cannot be set to repeat yet: the server makes the copy from the dollar amounts only, and a cedi invoice has none.</p></Panel>;
+    return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>A cedi invoice cannot be set to repeat yet: the server cannot copy its cedi amounts.</p></Panel>;
   }
   if ((invoice.taxLines || []).length > 0) {
     return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>An invoice with taxes cannot be set to repeat yet: the server cannot make the copy of its tax lines.</p></Panel>;
@@ -111,6 +113,7 @@ function RepeatBlock({ invoice, canManage }) {
 function Body({ target, onClose, rights, act, onPdf }) {
   const [mode, setMode] = useState(null); // null | 'email' | 'void'
   const [working, setWorking] = useState(false);
+  const { rate } = useCediRate();
   const query = useQuery({
     queryKey: ['biz-invoice', target.id],
     queryFn: () => invoicesApi.get(target.id),
@@ -184,8 +187,8 @@ function Body({ target, onClose, rights, act, onPdf }) {
                   <tr key={line.id}>
                     <td style={{ color: 'var(--text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{line.description}</td>
                     <td data-numeric>{line.quantity}</td>
-                    <td data-numeric>{showMoney(lineMoney(inv, line, 'unitPrice'))}</td>
-                    <td data-numeric>{showMoney(lineMoney(inv, line, 'lineTotal'))}</td>
+                    <td data-numeric>{showMoney(lineMoney(inv, line, 'unitPrice'), rate)}</td>
+                    <td data-numeric>{showMoney(lineMoney(inv, line, 'lineTotal'), rate)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -194,15 +197,18 @@ function Body({ target, onClose, rights, act, onPdf }) {
         </Card>
 
         <div style={{ display: 'grid', gap: 8, padding: '14px 16px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
-          <SumRow name="Subtotal" value={showMoney(invoiceMoney(inv, 'subtotal'))} />
+          <SumRow name="Subtotal" value={showMoney(invoiceMoney(inv, 'subtotal'), rate)} />
           {(inv.taxLines || []).map((tax) => (
-            <SumRow key={tax.id} name={`${tax.name}${tax.type === 'PERCENTAGE' ? ` (${toNumber(tax.value) ?? ''}%)` : ''}`} value={showMoney(taxMoney(inv, tax))} />
+            <SumRow key={tax.id} name={`${tax.name}${tax.type === 'PERCENTAGE' ? ` (${toNumber(tax.value) ?? ''}%)` : ''}`} value={showMoney(taxMoney(inv, tax), rate)} />
           ))}
-          {paid && tip && tip.amount > 0 && <SumRow name="Tip" value={showMoney(tip)} />}
-          {paid && fee > 0 && <SumRow quiet name={`Platform fee${inv.customerCoveredFee ? ' (paid by the customer)' : ''}`} value={fmtDollar(fee)} />}
+          {paid && tip && tip.amount > 0 && <SumRow name="Tip" value={showMoney(tip, rate)} />}
+          {paid && fee > 0 && <SumRow quiet name={`Platform fee${inv.customerCoveredFee ? ' (paid by the customer)' : ''}`} value={fmtUsdcAsCedi(fee, rate)} />}
           <div style={{ borderTop: '1px solid var(--line-firm)', paddingTop: 8 }}>
-            <SumRow strong name={paid ? 'Total paid' : 'Bill total'} value={showMoney(total)} />
+            <SumRow strong name={paid ? 'Total paid' : 'Bill total'} value={showMoney(total, rate)} />
           </div>
+          {inv.currency !== 'GHS' && (rate === null
+            ? <RateNote />
+            : <div className="i-small">Billed in the app: approximate values in cedis at the current rate.</div>)}
         </div>
 
         {inv.businessNote && <Panel title="Your note"><p className="i-text" style={{ margin: 0 }}>{inv.businessNote}</p></Panel>}

@@ -18,12 +18,14 @@ import { AlertTriangle } from 'lucide-react';
 import { Button, Dialog, Input, Select } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';
 import { describeBulkPriceOutcome } from '@/lib/mutationOutcome';
-import { fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { fmtUsdcAsCedi, toNumber } from '@/lib/commerceMoney';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import { bulkPlan, sortedSections } from '@/lib/productsModel';
 import { toast } from '@/lib/toast';
+import { useCediRate } from '@/lib/CediRate';
 
 export default function ProductBulkPriceDialog({ sections, products: given, complete, catalogQuery = null, initialSectionId = '', onClose, onDone }) {
+  const { rate } = useCediRate();
   const [sectionId, setSectionId] = useState(initialSectionId);
   const [percent, setPercent] = useState('');
   const [problem, setProblem] = useState('');
@@ -96,7 +98,7 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
             {shown.map((r) => (
               <div key={r.product.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.product.name}</span>
-                <span className="i-num" style={{ flex: 'none' }}>{fmtDollar(r.from)} to {fmtDollar(r.to)}</span>
+                <span className="i-num" style={{ flex: 'none' }}>{fmtUsdcAsCedi(r.from, rate)} to {fmtUsdcAsCedi(r.to, rate)}</span>
               </div>
             ))}
             {plan.rows.length > shown.length && <span className="i-small">and {plan.rows.length - shown.length} more</span>}

@@ -61,7 +61,7 @@ export function registerInvoicesTests() {
 
         const usdc = await rowOf('ama.owusu');
         expect(refIn(usdc)).toBeTruthy();
-        expect(within(usdc).getByText('$132.00')).toBeTruthy();
+        expect(within(usdc).getByText('≈ GH₵ 1,320.00')).toBeTruthy(); // billed in the app, shown in cedis
         expect(within(usdc).getByText('Paid')).toBeTruthy();
         // The list carries no AZM ID: none is printed, and no empty "()" either.
         expect(usdc.textContent).not.toMatch(/\(\s*\)/);
@@ -130,14 +130,15 @@ export function registerInvoicesTests() {
         expect((await rows()).length).toBe(16);
       });
 
-      it('labels the revenue as USDC only, from the server figure', async () => {
+      it('shows paid invoices in cedis: the cedi total as it is plus the USDC total converted', async () => {
         mountPage(Invoices, { route: '/invoices' });
         await waitFor(() => expect(screen.getByTestId('invoice-stat-revenue').getAttribute('data-state')).toBe('ready'));
         const tile = screen.getByTestId('invoice-stat-revenue');
-        expect(tile.textContent).toContain('USDC revenue');
-        // The sum of billTotalUsdc over the seven paid USDC invoices this list shows (the cedi one adds 0):
-        // home.js counts the figures from the same rows (e2e/standin/invoiceRows.js).
-        expect(tile.textContent).toContain('$400.56');
+        expect(tile.textContent).toContain('Paid invoices');
+        // billTotalUsdc over the seven paid USDC invoices (400.56 at 10) plus the paid cedi ones'
+        // billTotalGhs: the server's two figures (e2e/standin/invoiceRows.js), added in cedis.
+        expect(tile.textContent).toMatch(/≈ GH₵ 4,\d{3}\.\d\d/);
+        expect(tile.textContent).not.toMatch(/\$|USDC/);
       });
 
       it('says repeating invoices are not available yet, not "No recurring invoices"', async () => {

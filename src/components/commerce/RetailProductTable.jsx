@@ -15,9 +15,10 @@ import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
-import { fmtCount, fmtDollar } from '@/lib/commerceMoney';
+import { fmtCount, fmtUsdcAsCedi } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import { amountNumber, asList, plainMessage, wholeNumber } from './retailModel';
+import { useCediRate } from '@/lib/CediRate';
 
 const PAGE = 50;
 
@@ -118,6 +119,7 @@ function ProductForm({ product, onClose }) {
 }
 
 export default function RetailProductTable({ query, adminView, canEdit }) {
+  const { rate } = useCediRate();
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [editing, setEditing] = useState(null);
@@ -158,7 +160,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                 <thead>
                   <tr>
                     <th>Product</th><th>SKU</th><th>Barcode</th>
-                    <th data-numeric>Cost (USDC)</th><th data-numeric>On hand</th><th data-numeric>Alert at</th>
+                    <th data-numeric>Cost</th><th data-numeric>On hand</th><th data-numeric>Alert at</th>
                     {canEdit && <th data-numeric><span className="sr-only">Actions</span></th>}
                   </tr>
                 </thead>
@@ -174,7 +176,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                       </td>
                       <td>{p.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.sku}</span> : '—'}</td>
                       <td>{p.barcode ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.barcode}</span> : '—'}</td>
-                      <td data-numeric>{fmtDollar(p.costPrice)}</td>
+                      <td data-numeric>{fmtUsdcAsCedi(p.costPrice, rate)}</td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>
                         {p.stockQty === null || p.stockQty === undefined ? 'Not tracked' : fmtCount(p.stockQty)}
                       </td>

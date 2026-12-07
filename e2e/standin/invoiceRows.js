@@ -113,14 +113,19 @@ export function invoiceBook({ empty = false, bizId = 'biz-1', locationId = 'loc-
 }
 
 /**
- * GET /api/business-os/invoices/stats (routes/businessOSRoutes.js:2684-2708):
- * counts by status, and the sum of billTotalUsdc over PAID invoices as the
- * Decimal's own string (no trailing zeros; '0' when there are none). A cedi
- * invoice's billTotalUsdc is 0, so the sum is USDC only.
+ * GET /api/business-os/invoices/stats (routes/businessOSRoutes.js):
+ * counts by status, the sum of billTotalUsdc over PAID invoices as the
+ * Decimal's own string (no trailing zeros; '0' when there are none), and
+ * totalRevenueGhs: the sum of billTotalGhs over PAID cedi invoices at 2dp
+ * ('0.00' when there are none). The two are never added by the server.
  */
 export function invoiceStats(invoices) {
   const rows = invoices.map((v) => v.row);
   const n = (status) => rows.filter((r) => r.status === status).length;
   const paid = rows.filter((r) => r.status === 'PAID').reduce((s, r) => s + Number(r.billTotalUsdc || 0), 0);
-  return { draft: n('DRAFT'), sent: n('SENT'), paid: n('PAID'), voided: n('VOIDED'), totalRevenueUsdc: String(r8(paid)) };
+  const paidGhs = rows.filter((r) => r.status === 'PAID' && r.currency === 'GHS').reduce((s, r) => s + Number(r.billTotalGhs || 0), 0);
+  return {
+    draft: n('DRAFT'), sent: n('SENT'), paid: n('PAID'), voided: n('VOIDED'),
+    totalRevenueUsdc: String(r8(paid)), totalRevenueGhs: paidGhs.toFixed(2),
+  };
 }

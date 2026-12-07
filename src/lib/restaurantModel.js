@@ -9,6 +9,7 @@
  * numbers; a value the server builds itself as text (a cedi price) arrives as
  * an exact string. Both are read here.
  */
+import { fromUsdc } from './cedi';
 import { usePermission } from '@/hooks/usePermission';
 import { businessRefusal } from './refusal';
 
@@ -27,14 +28,18 @@ export function cedi(value) {
   return n == null ? '—' : `GH₵ ${grouped(n)}`;
 }
 
-/** '$12.50' (USDC). Nothing sent is a dash, never a zero. */
-export function usd(value) {
+/**
+ * A figure the server keeps in dollars, shown in cedis at `rate` (cedis per
+ * dollar): '≈ GH₵ 156.25'. Nothing sent, or no rate, is a dash: never a zero
+ * and never a dollar amount.
+ */
+export function usd(value, rate = null) {
   const n = asNumber(value);
-  return n == null ? '—' : `$${grouped(n)}`;
+  return n == null ? '—' : fromUsdc(n, rate);
 }
 
-/** An amount in the currency it was sent in ('GHS' or 'USDC'). */
-export const moneyIn = (value, currency) => (currency === 'GHS' ? cedi(value) : usd(value));
+/** An amount in cedis: real when it is cedis ('GHS'), converted at `rate` (≈) otherwise. */
+export const moneyIn = (value, currency, rate = null) => (currency === 'GHS' ? cedi(value) : usd(value, rate));
 
 /**
  * What a table tab is worth, in the tab's own currency. A cedi tab keeps its

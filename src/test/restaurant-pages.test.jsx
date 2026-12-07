@@ -26,6 +26,7 @@ import RestaurantInventory from '@/pages/RestaurantInventory';
 import Guests from '@/pages/Guests';
 import Messages from '@/pages/Messages';
 import Notifications from '@/pages/Notifications';
+import { CediRateProvider } from '@/lib/CediRate';
 
 let sent = [];
 /** "<status> <VERB> <path>" lines the stand-in recorded. */
@@ -74,7 +75,7 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', e
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
           <MemoryRouter initialEntries={[route]}>
-            <Routes><Route path="*" element={<Page />} /></Routes>
+            <CediRateProvider rate={10}><Routes><Route path="*" element={<Page />} /></Routes></CediRateProvider>
           </MemoryRouter>
         </LazyMotion>
       </AuthContext.Provider>
@@ -92,12 +93,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); });
 
 describe('what the pages share', () => {
-  it('writes money in the currency it came in, from a number or an exact string', () => {
+  it('writes money in cedis only, from a number or an exact string', () => {
     expect(cedi(1250)).toBe('GH₵ 1,250.00');
     expect(cedi('25.50')).toBe('GH₵ 25.50');
-    expect(usd(12.5)).toBe('$12.50');
+    expect(usd(12.5, 10)).toBe('≈ GH₵ 125.00');
+    expect(usd(12.5)).toBe('—'); // no rate: a dash, never dollars
     expect(moneyIn('95.00', 'GHS')).toBe('GH₵ 95.00');
-    expect(moneyIn(6.5, 'USDC')).toBe('$6.50');
+    expect(moneyIn(6.5, 'USDC', 10)).toBe('≈ GH₵ 65.00');
   });
 
   it('says nothing was sent with a dash, never a zero', () => {
@@ -249,13 +251,13 @@ describe('Floor plan', () => {
     expect(screen.getByText('Osu branch')).toBeTruthy();
   });
 
-  it('shows a cedi tab in cedis and a dollar tab in dollars, from the tab already on the table', async () => {
+  it('shows a cedi tab in cedis and a USDC tab as its cedi value, from the tab already on the table', async () => {
     mount(RestaurantTables);
     fireEvent.click(await screen.findByTestId('table-t6'));
     expect(await screen.findByText(/Jollof rice with grilled chicken/)).toBeTruthy();
     expect(screen.getByText('GH₵ 251.50')).toBeTruthy();
     fireEvent.click(screen.getByTestId('table-t4'));
-    expect(await screen.findByText('$12.00')).toBeTruthy();
+    expect(await screen.findByText('≈ GH₵ 120.00')).toBeTruthy();
     expect(touched('/api/dine-in/tabs/')).toBe(false);
   });
 
@@ -366,12 +368,13 @@ describe('Stock', () => {
     expect(tile('Stock value').textContent).toMatch(/GH₵/);
   });
 
-  it('shows a dish\'s price in dollars beside its cost in cedis, and works out no margin', async () => {
+  it('shows a dish\'s price in cedis beside its cost in cedis, and works out no margin', async () => {
     mount(RestaurantInventory);
     await screen.findByTestId('stock-inv-1');
     fireEvent.click(screen.getByRole('tab', { name: 'Recipes' }));
     const dish = await screen.findByTestId('dish-p1');
-    expect(dish.textContent).toMatch(/\$6\.50/);
+    expect(dish.textContent).toMatch(/≈ GH₵ 65\.00/); // no cedi price set: its USDC price, converted
+    expect(dish.textContent).not.toMatch(/\$|USDC/);
     expect(dish.textContent).toMatch(/GH₵ 23\.5[89]/);
     expect(screen.queryByText(/%/)).toBeNull();
     fireEvent.click(dish);

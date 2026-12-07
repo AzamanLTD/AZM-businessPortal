@@ -5,7 +5,8 @@
  * the ones they work for or look in on) and answers { totalRevenue, totalOrders,
  * totalEmployees, avgRating, businesses: [{ id, name, type, revenue, orders,
  * employees, rating, delta, location }] }. `type` is the business category;
- * `revenue` is the business's lifetime volume (a stored total, in USDC);
+ * `revenue` is the business's lifetime volume (a stored total, in USDC,
+ * shown in cedis at the current rate and marked ≈: src/lib/cedi.js);
  * `orders` is the last 30 days; `delta` is the change in orders on the 30 days
  * before; `rating` 0 means not rated yet.
  */
@@ -16,11 +17,13 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recha
 import { request } from '@/lib/apiCore';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Skel, Tabs, Tag } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';
-import { num, usdc, count, useMay, PAGE_STYLE } from '@/lib/growthShared';
+import { num, count, useMay, PAGE_STYLE } from '@/lib/growthShared';
+import { RateNote, useCedi } from '@/lib/CediRate';
 
 const TICK = { fontSize: 13, fill: 'var(--text-3)' };
 const METRICS = [
-  { value: 'revenue', label: 'Volume', show: (v) => usdc(v, 0) },
+  // Volume is kept in USDC: converted to cedis (`money`), the chart drawn from the cedi values.
+  { value: 'revenue', label: 'Volume', money: true },
   { value: 'orders', label: 'Orders, 30 days', show: (v) => count(v) },
   { value: 'employees', label: 'Staff', show: (v) => count(v) },
 ];
@@ -28,11 +31,16 @@ const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n /
 
 export default function BusinessGroups() {
   const { ready } = useMay();
+  const c = useCedi();
   const [metric, setMetric] = useState('revenue');
   const q = useQuery({ queryKey: ['group-stats'], queryFn: () => request('/api/business-os/group-stats'), enabled: ready, staleTime: 2 * 60_000 });
   const list = q.data?.businesses || [];
-  const chosen = METRICS.find((m) => m.value === metric);
-  const data = list.map((b) => ({ name: (b.name || '').slice(0, 14), value: num(b[metric]) ?? 0 }));
+  const found = METRICS.find((m) => m.value === metric);
+  // A money metric shows each figure in cedis; its bars are the cedi values (none without a rate).
+  const chosen = found.money ? { ...found, show: (v) => c.usdc(v) } : found;
+  const toValue = (v) => (found.money ? (num(v) ?? 0) * (c.rate ?? 0) : (num(v) ?? 0));
+  const data = list.map((b) => ({ name: (b.name || '').slice(0, 14), value: toValue(b[metric]) }));
+  const noRateForChart = found.money && c.rate === null;
   const loading = q.isLoading || !ready;
   const rated = num(q.data?.avgRating) > 0;
 
@@ -45,7 +53,7 @@ export default function BusinessGroups() {
       ) : (
         <>
           <div className="i-stat-row">
-            <StatCard label="Volume" icon={TrendingUp} loading={loading} value={usdc(q.data?.totalRevenue, 0)} hint="Lifetime, USDC" />
+            <StatCard label="Volume" icon={TrendingUp} loading={loading} value={c.usdc(q.data?.totalRevenue)} hint="Lifetime, in cedis" />
             <StatCard label="Orders, 30 days" icon={ShoppingBag} loading={loading} value={count(q.data?.totalOrders)} />
             <StatCard label="Staff" icon={Users} loading={loading} value={count(q.data?.totalEmployees)} />
             <StatCard label="Average rating" icon={Star} loading={loading} value={rated ? num(q.data.avgRating).toFixed(1) : '—'} hint={rated ? 'Of the businesses that are rated' : 'No business is rated yet'} />
@@ -66,14 +74,16 @@ export default function BusinessGroups() {
                   <Tabs value={metric} onValueChange={setMetric} options={METRICS.map((m) => ({ value: m.value, label: m.label }))} label="Compare by" />
                 </CardHead>
                 <CardBody>
+                  {noRateForChart ? <RateNote /> : (
                   <ResponsiveContainer width="100%" height={230}>
                     <BarChart data={data} barCategoryGap="30%">
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={TICK} />
                       <YAxis axisLine={false} tickLine={false} tick={TICK} tickFormatter={short} width={44} />
-                      <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => chosen.show(v)} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 8, color: 'var(--text)', fontSize: 13 }} />
+                      <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => (found.money ? `≈ ${c.ghs(v)}` : chosen.show(v))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 8, color: 'var(--text)', fontSize: 13 }} />
                       <Bar dataKey="value" fill="var(--accent)" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
+                  )}
                 </CardBody>
               </Card>
 

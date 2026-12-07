@@ -62,21 +62,21 @@ export function registerRetailTests() {
         expect(within(screen.getByTestId('retail-stat-suppliers')).getByText('5')).toBeTruthy();
       });
 
-      it('shows a purchase order with its number, supplier and total in USDC', async () => {
+      it('shows a purchase order with its number, supplier and total in cedis', async () => {
         mountPage(RetailInventory, RETAIL);
         openTab(/Purchase orders/);
         const table = await screen.findByTestId('retail-purchase-orders');
         const row = within(table).getByRole('button', { name: 'PO-00001' }).closest('tr');
         expect(within(row).getByText("Tamale Shea Women's Cooperative")).toBeTruthy();
-        expect(within(row).getByText('$252.00')).toBeTruthy();
+        expect(within(row).getByText('≈ GH₵ 2,520.00')).toBeTruthy();
         expect(within(row).getByText('Waiting for delivery')).toBeTruthy();
         // its lines, with unit costs and line totals in USDC
         fireEvent.click(within(row).getByRole('button', { name: 'PO-00001' }));
         const dialog = await screen.findByText('Purchase order PO-00001');
         const sheet = dialog.parentElement;
-        expect(within(sheet).getByText('$4.20')).toBeTruthy();
-        expect(within(sheet).getByText('$168.00')).toBeTruthy();
-        expect(within(sheet).getAllByText('$252.00').length).toBeGreaterThan(0);
+        expect(within(sheet).getByText('≈ GH₵ 42.00')).toBeTruthy();
+        expect(within(sheet).getByText('≈ GH₵ 1,680.00')).toBeTruthy();
+        expect(within(sheet).getAllByText('≈ GH₵ 2,520.00').length).toBeGreaterThan(0);
       });
 
       it('names the products of a stock count, never an id tail', async () => {

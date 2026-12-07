@@ -54,6 +54,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 import Analytics from '@/pages/Analytics';
+import { CediRateProvider } from '@/lib/CediRate';
 
 const PREDICTIVE = {
   success: true, forecast: [{ date: 'Mon, Oct 12', forecast: 4, dow: 'Mon' }],
@@ -65,7 +66,7 @@ const TOTALS = { data: { totalOrders: 37, uniqueCustomers: 12, repeatRate: 30, a
 function renderAnalytics() {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter><Analytics /></MemoryRouter>
+      <CediRateProvider rate={12.5}><MemoryRouter><Analytics /></MemoryRouter></CediRateProvider>
     </QueryClientProvider>,
   );
 }
@@ -143,10 +144,12 @@ describe('Analytics: the owner', () => {
     expect(calls('/analytics/customer')).toHaveLength(0);
     expect(screen.queryByTestId('analytics-limited-notice')).toBeNull();
     expect(screen.getByText('Waakye special')).toBeTruthy();
-    expect(within(tile('Revenue, 30 days')).getByText('$30.00')).toBeTruthy();
+    // 3 orders of 10 kept in USDC, at 12.5: ≈ GH₵ 375.00, never the dollar figure.
+    expect(within(tile('Revenue, 30 days')).getByText('≈ GH₵ 375.00')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
   });
 
-  it('adds up cedi orders in cedis, apart from dollars', async () => {
+  it('adds the cedi orders as they are to the converted rest, and marks the total ≈', async () => {
     requestMock.mockImplementation(async (url) => {
       if (String(url).includes('/analytics/predictive')) return PREDICTIVE;
       return {
@@ -158,7 +161,10 @@ describe('Analytics: the owner', () => {
       };
     });
     renderAnalytics();
-    await waitFor(() => expect(within(tile('Revenue in cedis, 30 days')).getByText('GH₵ 120.50')).toBeTruthy());
-    expect(within(tile('Revenue, 30 days')).getByText('$8.00')).toBeTruthy();
+    // GH₵ 120.50 + 8 at 12.5 = ≈ GH₵ 220.50; there is no separate dollar or cedi tile.
+    await waitFor(() => expect(within(tile('Revenue, 30 days')).getByText('≈ GH₵ 220.50')).toBeTruthy());
+    expect(screen.queryByText('Revenue in cedis, 30 days')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Currency' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
   });
 });

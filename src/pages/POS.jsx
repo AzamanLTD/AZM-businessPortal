@@ -28,7 +28,7 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import {
   checkoutIntentFingerprint, resolveIntentKey, estimateTax, taxRowLabel, receiptAmounts, isUnknownOutcome,
 } from '@/lib/posCheckout';
-import { fmtCedi, fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { fmtCedi, fmtUsdcAsCedi, toNumber } from '@/lib/commerceMoney';
 import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
 import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
@@ -37,6 +37,7 @@ import ItemTile, { productPhoto } from '@/components/counter/ItemTile';
 import CategoryRail, { categoryWords } from '@/components/counter/CategoryRail';
 import { useRoom } from '@/components/counter/useRoom';
 import '@/styles/counter.css';
+import { useCediRate } from '@/lib/CediRate';
 import {
   ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search, ScanBarcode,
   WifiOff, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock,
@@ -51,12 +52,16 @@ const cediPrice = (product) => toNumber(product?.priceGhs);
 const TAX_READ = ['invoices.view', 'invoices.manage', 'settings.manage'];
 /** The most of one item a sale may hold (posOrderService: an integer quantity, 1 to 50). */
 const MOST = 50;
-/** An amount in the currency it is in; one the server did not label is not called cedis or dollars. */
-const moneyText = (n, currency) => {
+/**
+ * An amount in cedis: a cedi sale as it is; one the server recorded in USDC
+ * as its cedi value at `rate`, marked "≈"; one the server did not label is
+ * not called cedis.
+ */
+const moneyText = (n, currency, rate = null) => {
   const v = toNumber(n);
   if (v === null) return '—';
   if (currency === 'GHS') return fmtCedi(v);
-  if (currency === 'USDC') return fmtDollar(v);
+  if (currency === 'USDC') return fmtUsdcAsCedi(v, rate);
   return `${v.toFixed(2)} (currency not stated)`;
 };
 const when = (ms) => new Date(ms).toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
@@ -118,11 +123,12 @@ function useOnlineStatus() {
 }
 
 export function ReceiptModal({ order, bizName, onClose }) {
+  const { rate } = useCediRate();
   const now = new Date().toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
   // The server's figures are in the server's currency. Its own lines are shown
   // when it sent them; otherwise the till's cedi prices, said to be the till's.
   const currency = order.amounts?.currency ?? null;
-  const total = (n) => moneyText(n, currency);
+  const total = (n) => moneyText(n, currency, rate);
   const serverLines = order.amounts?.authoritative && Array.isArray(order.lines) && order.lines.length > 0 ? order.lines : null;
   return (
     // A receipt stays until the cashier is done with it: a tap beside it does not close it.
@@ -161,7 +167,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
           {currency !== 'GHS' && order.amounts?.authoritative && (
             <div data-testid="receipt-currency-note" className="i-small">
               {currency === 'USDC'
-                ? 'The server recorded this sale in USDC. The lines above are the till’s cedi prices.'
+                ? 'This sale was recorded at its value in cedis at the current rate. The lines above are the till’s cedi prices.'
                 : 'The server did not say which currency it recorded this sale in.'}
             </div>
           )}
@@ -269,6 +275,7 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
 }
 
 export default function POS() {
+  const { rate } = useCediRate();
   const { bizProfile, user } = useAuth();
   const { hasPermission } = usePermission();
   const qc = useQueryClient();
@@ -574,7 +581,7 @@ export default function POS() {
                   <span className="i-strong">Receipt void</span>
                   {' · '}{when(sale.ts)}
                   {sale.receipt?.items?.length ? ` · ${sale.receipt.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}` : ''}
-                  {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS')} (the till's estimate)` : ''}
+                  {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS', rate)} (the till's estimate)` : ''}
                   {sale.lastReason && <div className="i-small">The server said: {sale.lastReason}</div>}
                 </div>
                 <Button size="sm" style={{ flex: 'none' }} onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</Button>

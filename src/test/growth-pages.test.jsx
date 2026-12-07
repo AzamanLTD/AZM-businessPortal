@@ -14,6 +14,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
+import { CediRateProvider } from '@/lib/CediRate';
 import { AuthContext } from '@/lib/AuthContext';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { setAccessToken } from '@/lib/apiCore';
@@ -71,7 +72,9 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, extra = '', pr
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={value}>
         <LazyMotion features={domAnimation}>
-          <MemoryRouter><Routes><Route path="*" element={<Page {...props} />} /></Routes></MemoryRouter>
+          <CediRateProvider rate={12.5}>
+            <MemoryRouter><Routes><Route path="*" element={<Page {...props} />} /></Routes></MemoryRouter>
+          </CediRateProvider>
         </LazyMotion>
       </AuthContext.Provider>
     </QueryClientProvider>
@@ -105,18 +108,19 @@ describe('what the pages share', () => {
 });
 
 describe('Analytics', () => {
-  it('shows the order figures in dollars and the quiet customers from the server, without a crash', async () => {
+  it('shows the order figures in cedis and the quiet customers from the server, without a crash', async () => {
     mount(Analytics);
     await waitFor(() => expect(screen.getAllByTestId('churn-row').length).toBe(4));
     expect(screen.getAllByText(/High risk/).length).toBe(3);
-    expect(within(tile('Revenue, 30 days')).getByText(/^\$[\d,]+\.\d\d$/)).toBeTruthy();
+    expect(within(tile('Revenue, 30 days')).getByText(/^(≈ )?GH₵ [\d,]+\.\d\d$/)).toBeTruthy();
+    expect(tile('Revenue, 30 days').textContent).not.toMatch(/USDC|\$/);
     expect(screen.getByText('Running low')).toBeTruthy();
     expect(screen.getByText('Goat meat')).toBeTruthy();
   });
-  it('a failed order feed is a failure, never $0.00', async () => {
+  it('a failed order feed is a failure, never 0', async () => {
     mount(Analytics, { fail: 'orders' });
     await waitFor(() => expect(within(tile('Revenue, 30 days')).getByText('Could not be loaded just now.')).toBeTruthy());
-    expect(screen.queryByText('$0.00')).toBeNull();
+    expect(screen.queryByText('GH₵ 0.00')).toBeNull();
   });
   it('staff without an orders right are not asked for the order history; the figures come from the server totals', async () => {
     mount(Analytics, { as: 'staff', rights: 'analytics.view' });
@@ -129,12 +133,12 @@ describe('Analytics', () => {
     mount(Analytics, { as: 'staff', rights: 'analytics.view' });
     await waitFor(() => expect(screen.getByTestId('analytics-revenue').getAttribute('data-state')).toBe('ready'));
     expect(within(screen.getByTestId('analytics-revenue')).getByText('Not available')).toBeTruthy();
-    expect(within(screen.getByTestId('analytics-revenue')).queryByText(/^\$/)).toBeNull();
+    expect(within(screen.getByTestId('analytics-revenue')).queryByText(/^\$|GH₵/)).toBeNull();
   });
   it('against a server that counts paid orders per currency, staff without an orders right see its revenue', async () => {
     mount(Analytics, { as: 'staff', rights: 'analytics.view', extra: 'fixed=analytics-paid' });
     await waitFor(() => expect(screen.getByTestId('analytics-revenue').getAttribute('data-state')).toBe('ready'));
-    expect(within(screen.getByTestId('analytics-revenue')).getByText(/^\$[\d,]+\.\d\d$/)).toBeTruthy();
+    expect(within(screen.getByTestId('analytics-revenue')).getByText(/^≈ GH₵ [\d,]+\.\d\d$/)).toBeTruthy();
     expect(within(screen.getByTestId('analytics-revenue')).queryByText('Not available')).toBeNull();
     expect(within(tile('Orders, 30 days')).getByText('Paid, delivered or completed')).toBeTruthy();
     // Paid totals are never described as counting every status, or cancelled and refunded orders.
@@ -366,10 +370,12 @@ describe('Locations', () => {
 });
 
 describe('Business groups', () => {
-  it('shows the owner\'s businesses and their volume in dollars', async () => {
+  it('shows the owner\'s businesses and their volume in cedis, converted and marked ≈', async () => {
     mount(BusinessGroups);
     await waitFor(() => expect(screen.getByText("Abby's Guest House")).toBeTruthy());
-    expect(within(tile('Volume')).getByText('$68,781')).toBeTruthy();
+    // 68,780.50 kept in USDC, at 12.5
+    expect(within(tile('Volume')).getByText('≈ GH₵ 859,756.25')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
   });
   it('a failure is a failure, and staff are told the figures are for businesses they own', async () => {
     mount(BusinessGroups, { fail: 'groups' });

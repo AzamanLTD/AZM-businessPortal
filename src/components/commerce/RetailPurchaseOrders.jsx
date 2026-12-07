@@ -15,8 +15,9 @@ import { AlertCircle, CheckCircle2, FileText, Plus, X } from 'lucide-react';
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { fmtCount, fmtDollar } from '@/lib/commerceMoney';
+import { fmtCount, fmtUsdcAsCedi } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
+import { useCediRate } from '@/lib/CediRate';
 import {
   amountNumber, asList, dateText, plainMessage, PO_OPEN, PO_STATUS, statusOf, wholeNumber,
 } from './retailModel';
@@ -41,6 +42,7 @@ function StatusTag({ status }) {
 
 // ── Make an order ────────────────────────────────────────────────────────────
 function OrderForm({ suppliers, products, productsNote, onClose }) {
+  const { rate } = useCediRate();
   const queryClient = useQueryClient();
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
@@ -79,7 +81,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
   });
   const lineMoney = (line) => {
     const c = checked.find((x) => x.l === line);
-    return c?.ok ? fmtDollar(c.quantity * c.unitCost) : '—';
+    return c?.ok ? fmtUsdcAsCedi(c.quantity * c.unitCost, rate) : '—';
   };
   const total = checked.reduce((sum, c) => (c.ok ? sum + c.quantity * c.unitCost : sum), 0);
   const ready = supplierId && checked.length > 0 && checked.every((c) => c.ok);
@@ -140,7 +142,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
           );
         })}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, font: '600 14px/1.4 var(--font)', color: 'var(--text)' }}>
-          Total <span className="i-num">{fmtDollar(total)}</span>
+          Total <span className="i-num">{fmtUsdcAsCedi(total, rate)}</span>
         </div>
       </div>
 
@@ -156,6 +158,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
 
 // ── Look at one order; receive or cancel it ──────────────────────────────────
 function OrderDetail({ order, start, canManage, onClose }) {
+  const { rate } = useCediRate();
   const queryClient = useQueryClient();
   const [step, setStep] = useState(start); // null | 'receive' | 'cancel'
   const [problem, setProblem] = useState(null);
@@ -196,15 +199,15 @@ function OrderDetail({ order, start, canManage, onClose }) {
                   <td style={{ color: 'var(--text)', paddingTop: 10, paddingBottom: 10 }}>{l.productName}{!l.productId && <div className="i-small">Not tied to a product</div>}</td>
                   <td>{l.sku ? <span className="i-code" style={CODE}>{l.sku}</span> : '—'}</td>
                   <td data-numeric>{fmtCount(l.quantity)}</td>
-                  <td data-numeric>{fmtDollar(l.unitCost)}</td>
-                  <td data-numeric>{fmtDollar(l.lineTotal)}</td>
+                  <td data-numeric>{fmtUsdcAsCedi(l.unitCost, rate)}</td>
+                  <td data-numeric>{fmtUsdcAsCedi(l.lineTotal, rate)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
                 <td colSpan={4} style={{ textAlign: 'right', padding: '12px 12px 12px 20px', borderTop: '1px solid var(--line)', color: 'var(--text-3)' }}>Total</td>
-                <td className="i-num" style={{ textAlign: 'right', padding: '12px 20px 12px 12px', borderTop: '1px solid var(--line)', fontWeight: 600, color: 'var(--text)' }}>{fmtDollar(order.totalCost)}</td>
+                <td className="i-num" style={{ textAlign: 'right', padding: '12px 20px 12px 12px', borderTop: '1px solid var(--line)', fontWeight: 600, color: 'var(--text)' }}>{fmtUsdcAsCedi(order.totalCost, rate)}</td>
               </tr>
             </tfoot>
           </table>
@@ -265,6 +268,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
 }
 
 export default function RetailPurchaseOrders({ query, suppliers, catalogue, adminView, canManage }) {
+  const { rate } = useCediRate();
   const [making, setMaking] = useState(false);
   const [look, setLook] = useState(null); // { id, start }
   const orders = useMemo(() => asList(query.data?.purchaseOrders), [query.data]);
@@ -297,7 +301,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
           <table className="i-table" data-testid="retail-purchase-orders">
             <thead>
               <tr>
-                <th>Order</th><th>Supplier</th><th data-numeric>Lines</th><th data-numeric>Total (USDC)</th><th>Ordered</th><th>Status</th>
+                <th>Order</th><th>Supplier</th><th data-numeric>Lines</th><th data-numeric>Total</th><th>Ordered</th><th>Status</th>
                 {canManage && <th data-numeric><span className="sr-only">Actions</span></th>}
               </tr>
             </thead>
@@ -307,7 +311,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
                   <td style={{ paddingLeft: 8 }}><Button size="sm" variant="ghost" onClick={() => setLook({ id: po.id, start: null })}><span className="i-code" style={CODE}>{po.poNumber}</span></Button></td>
                   <td style={{ color: 'var(--text)' }}>{po.supplier?.name || '—'}</td>
                   <td data-numeric>{fmtCount(asList(po.items).length)}</td>
-                  <td data-numeric>{fmtDollar(po.totalCost)}</td>
+                  <td data-numeric>{fmtUsdcAsCedi(po.totalCost, rate)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{dateText(po.createdAt)}</td>
                   <td><StatusTag status={po.status} /></td>
                   {canManage && (

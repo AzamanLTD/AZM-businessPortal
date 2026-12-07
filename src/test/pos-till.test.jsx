@@ -19,6 +19,7 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home';
 import { counterStandIn } from '../../e2e/standin/counter';
 import { serve } from '../../e2e/standin/serve';
+import { CediRateProvider } from '@/lib/CediRate';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast }));
@@ -146,17 +147,19 @@ describe('the till', () => {
     localStorage.clear();
   });
 
-  it('a receipt prints a server total in the currency the server sent, never a USDC total as cedis', () => {
+  it('a receipt prints a server total recorded in USDC as its cedi value, marked ≈, never as dollars', () => {
     render(
       <LazyMotion features={domAnimation}>
-        <ReceiptModal bizName="Chef Abby Kitchen" onClose={() => {}} order={{
+        <CediRateProvider rate={15}><ReceiptModal bizName="Chef Abby Kitchen" onClose={() => {}} order={{
           items: [{ name: 'Kelewele', qty: 2, price: 25.5 }], paymentMethod: 'CASH', cashGiven: 0,
           amounts: receiptAmounts({ computedGrand: '3.40', computedSubtotal: '3.40', computedTax: '0', change: '0', order: { currency: null, amountUsdc: 3.4 } }, { subtotal: 51, tax: 0, total: 51 }),
-        }} />
+        }} /></CediRateProvider>
       </LazyMotion>,
     );
-    expect(screen.getByTestId('receipt-total').textContent).toBe('$3.40');
-    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/recorded this sale in USDC/);
+    // Recorded in USDC by the server: its cedi value at the rate (15), marked ≈, never dollars.
+    expect(screen.getByTestId('receipt-total').textContent).toBe('≈ GH₵ 51.00');
+    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/value in cedis at the current rate/);
+    expect(screen.getByTestId('receipt-currency-note').textContent).not.toMatch(/USDC|\$/);
   });
 
   it('offers no item the server would refuse: out of stock, sold at one branch, sold out, no cedi price', async () => {

@@ -3,7 +3,8 @@ import { BadgeCheck, Globe, Package, ShoppingBag, Star } from 'lucide-react';
 import { business as businessApi, products as productsApi } from '@/lib/api';
 import { Dialog, Skel, Tag, Failed } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';
-import { usdc, ghs, count, num, statusOf } from '@/lib/growthShared';
+import { count, num, statusOf } from '@/lib/growthShared';
+import { useCedi } from '@/lib/CediRate';
 import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
 // 'FOOD_BEVERAGE' → 'Food beverage': a server word shown as words.
@@ -19,6 +20,7 @@ const sentence = (value) => {
  * Settings is the only page that opens it.
  */
 export default function PublicProfilePreview({ open, onClose, bizId }) {
+  const c = useCedi();
   const profileQ = useQuery({
     queryKey: ['public-business', bizId], queryFn: () => businessApi.getPublic(bizId), enabled: open && !!bizId, retry: false,
   });
@@ -58,7 +60,7 @@ export default function PublicProfilePreview({ open, onClose, bizId }) {
             </a>
           )}
           <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            {[[ShoppingBag, 'Orders', count(biz.totalEscrows)], [Star, 'Completed', count(biz.completedEscrows)], [Package, 'Volume (USDC)', usdc(biz.totalVolume)]].map(([Icon, label, value]) => (
+            {[[ShoppingBag, 'Orders', count(biz.totalEscrows)], [Star, 'Completed', count(biz.completedEscrows)], [Package, 'Volume', c.usdc(biz.totalVolume)]].map(([Icon, label, value]) => (
               <div key={label} style={{ padding: 12, textAlign: 'center', borderRadius: 'var(--r2)', background: 'var(--surface-sunk)', display: 'grid', justifyItems: 'center', gap: 2 }}>
                 <Icon size={16} strokeWidth={1.75} color="var(--text-3)" />
                 <div className="i-num" style={{ fontWeight: 600, fontSize: 15, color: 'var(--text)' }}>{value}</div>
@@ -83,7 +85,7 @@ export default function PublicProfilePreview({ open, onClose, bizId }) {
                           <div style={{ padding: '8px 10px' }}>
                             <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                             <div className="i-num" style={{ fontSize: 13, color: 'var(--text-2)' }}>
-                              {p.priceGhs ? ghs(p.priceGhs) : num(p.priceUsdc) !== null ? usdc(p.priceUsdc) : ''}
+                              {p.priceGhs ? c.ghs(p.priceGhs) : num(p.priceUsdc) !== null ? c.usdc(p.priceUsdc) : ''}
                             </div>
                           </div>
                         </div>

@@ -37,7 +37,7 @@ import { toast } from '@/lib/toast';
 import { describeNoShowOutcome } from '@/lib/mutationOutcome';
 import { locations } from '@/lib/api';
 import { reservations, bookingOpsApi } from '@/lib/marketplaceApi';
-import { fmtCount, fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { fmtCount, fmtUsdcAsCedi, toNumber } from '@/lib/commerceMoney';
 import { formatDateTime } from '@/lib/utils';
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
@@ -46,6 +46,7 @@ import {
 } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import { useCediRate } from '@/lib/CediRate';
 
 // The server's keys (reservationController.js, businessRoutes.js, businessOSRoutes.js).
 const READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
@@ -660,13 +661,14 @@ function Summary({ r }) {
   );
 }
 
-/** What the booking says about a no-show penalty (a fraction, and/or a flat USDC amount) and what that means. */
+/** What the booking says about a no-show penalty (a fraction, and/or a flat amount kept in USDC, shown in cedis) and what that means. */
 function NoShowTerms({ r }) {
+  const { rate } = useCediRate();
   const pct = toNumber(r.noShowPenaltyPct);
   const flat = toNumber(r.noShowPenaltyUsdc);
   const terms = [];
-  if (pct > 0) terms.push(`${percentOf(pct)} of the price (${fmtDollar(r.amountUsdc)})`);
-  if (flat > 0) terms.push(fmtDollar(flat));
+  if (pct > 0) terms.push(`${percentOf(pct)} of the price (${fmtUsdcAsCedi(r.amountUsdc, rate)})`);
+  if (flat > 0) terms.push(fmtUsdcAsCedi(flat, rate));
   return (
     <div className="i-text" style={{ display: 'grid', gap: 8 }} data-testid="reservation-noshow-terms">
       <div>
@@ -685,6 +687,7 @@ function NoShowTerms({ r }) {
 function ReservationTable({
   rows, can, busyId, branchName, branchesReady, onConfirm, onCheckIn, onCheckOut, onNoShow, onCancel, onMove, onAnswer,
 }) {
+  const { rate } = useCediRate();
   const now = Date.now();
   return (
     <Card style={{ minWidth: 0 }}>
@@ -749,7 +752,7 @@ function ReservationTable({
                     {!r.locationId ? 'No branch recorded' : branchesReady ? (branchName(r.locationId) || 'Branch no longer listed') : '—'}
                   </td>
                   <td data-numeric style={{ paddingTop: 12 }}>
-                    <div>{fmtDollar(r.amountUsdc)}</div>
+                    <div>{fmtUsdcAsCedi(r.amountUsdc, rate)}</div>
                     {paid && live && <div className="i-small">Paid in Azaman</div>}
                   </td>
                   <td style={{ paddingTop: 12 }}><Tag tone={meta.tone}>{meta.label}</Tag></td>

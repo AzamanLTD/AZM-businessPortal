@@ -50,7 +50,7 @@ export function registerProductsTests() {
 
     // ── (a) it loads, and shows what the server sent ─────────────────────────
     describe('shows what the server sent', () => {
-      it('loads without crashing: sections from { sections }, items with USDC and cedi prices side by side', async () => {
+      it('loads without crashing: sections from { sections }, items with their cedi price', async () => {
         mountPage(Products, { route: '/products' });
         await loaded();
         // Sections came as an object ({ success, sections }); the old page mapped it as an array and crashed here.
@@ -61,11 +61,12 @@ export function registerProductsTests() {
 
         const jollof = card('p1');
         expect(within(jollof).getByText('Jollof rice with grilled chicken')).toBeTruthy();
-        expect(within(jollof).getByTestId('product-p1-usdc').textContent).toBe('$6.50');
         expect(within(jollof).getByTestId('product-p1-ghs').textContent).toBe('GH₵ 95.00');
-        // A product with no confirmed cedi price says so; it is not given a converted one.
-        expect(within(card('p5')).getByText('No cedi price')).toBeTruthy();
+        expect(jollof.textContent).not.toMatch(/\$|USDC/);
+        // A product with no cedi price says so, and shows its USDC price converted, marked ≈.
+        expect(within(card('p5')).getByText('No cedi price set')).toBeTruthy();
         expect(within(card('p5')).queryByTestId('product-p5-ghs')).toBeNull();
+        expect(within(card('p5')).getByTestId('product-p5-converted').textContent).toMatch(/^≈ GH₵ [\d,]+\.\d\d$/);
 
         await waitFor(() => expect(figure('products').getAttribute('data-state')).toBe('ready'));
         // Every product the business has, as the server lists them: the menu (p1..p11, p11 off the

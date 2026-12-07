@@ -20,10 +20,12 @@ import { Button, Card, CardBody, Empty, Failed, Skel, Tag } from '@/components/i
 import { toast } from '@/lib/toast';
 import { formatDate } from '@/lib/utils';
 import { invoiceMoney, showMoney } from '@/lib/commerceMoney';
+import { useCediRate } from '@/lib/CediRate';
 import QueryFailed, { isRefused } from './QueryFailed';
 import { intervalWords, whyFailed } from './invoiceModel';
 
 export default function RecurringInvoicesPanel({ canManage, onOpen }) {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ['recurring-invoices'], queryFn: () => bookingOpsApi.listRecurring(), retry: false });
   const templates = query.data?.invoices || [];
@@ -98,7 +100,7 @@ export default function RecurringInvoicesPanel({ canManage, onOpen }) {
                   <div className="i-row__end" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     <Tag tone="cool">{intervalWords(inv.recurringInterval)}</Tag>
                     <div style={{ display: 'grid', gap: 2, textAlign: 'right' }}>
-                      <div className="i-num" style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{showMoney(invoiceMoney(inv, 'billTotal'))}</div>
+                      <div className="i-num" style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{showMoney(invoiceMoney(inv, 'billTotal'), rate)}</div>
                       {inv.recurringNextDate && (
                         <div className="i-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <CalendarClock size={16} strokeWidth={1.75} /> Next {formatDate(inv.recurringNextDate)}

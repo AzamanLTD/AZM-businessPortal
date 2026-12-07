@@ -18,24 +18,33 @@ const invoice = (over = {}) => ({
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('the invoice PDF', () => {
-  it('prints the amounts it has in the invoice\'s currency', () => {
+  it('prints an in-app invoice in cedis at the rate, marked approximate, never in dollars', () => {
     const { html } = printWindow();
-    expect(generateInvoicePDF(invoice())).toBe(true);
-    expect(html()).toContain('$12.60');
-    expect(html()).toContain('$6.00');
+    expect(generateInvoicePDF(invoice(), {}, { rate: 10 })).toBe(true);
+    expect(html()).toContain('≈ GH₵ 126.00');
+    expect(html()).toContain('≈ GH₵ 60.00');
+    expect(html()).not.toMatch(/\$\d|USDC|crypto/);
+  });
+
+  it('prints a cedi invoice exactly', () => {
+    const { html } = printWindow();
+    generateInvoicePDF(invoice({ currency: 'GHS', billTotalGhs: '150.00', subtotalGhs: '150.00', lineItems: [{ description: 'Jollof', quantity: 1, unitPriceGhs: '150.00', lineTotalGhs: '150.00' }] }));
+    expect(html()).toContain('GH₵ 150.00');
+    expect(html()).not.toContain('≈');
   });
 
   it('prints a missing amount as not available, never as 0', () => {
     const { html } = printWindow();
-    generateInvoicePDF(invoice({ lineItems: [{ description: 'Jollof', quantity: 2, unitPrice: null, lineTotal: undefined }], subtotalUsdc: null }));
+    generateInvoicePDF(invoice({ lineItems: [{ description: 'Jollof', quantity: 2, unitPrice: null, lineTotal: undefined }], subtotalUsdc: null }), {}, { rate: 10 });
     expect(html()).toContain(NOT_AVAILABLE);
-    expect(html()).not.toContain('$0.00');
+    expect(html()).not.toContain('GH₵ 0.00');
   });
 
   it('makes no PDF for an invoice without a total', () => {
     const { open } = printWindow();
-    expect(() => generateInvoicePDF(invoice({ billTotalUsdc: null }))).toThrow(/no USDC total/);
-    expect(() => generateInvoicePDF(invoice({ currency: 'GHS', billTotalGhs: undefined }))).toThrow(/no cedi total/);
+    expect(() => generateInvoicePDF(invoice({ billTotalUsdc: null }), {}, { rate: 10 })).toThrow(/no total/);
+    expect(() => generateInvoicePDF(invoice())).toThrow(/Rate unavailable/);
+    expect(() => generateInvoicePDF(invoice({ currency: 'GHS', billTotalGhs: undefined }))).toThrow(/no total/);
     expect(open).not.toHaveBeenCalled();
   });
 });

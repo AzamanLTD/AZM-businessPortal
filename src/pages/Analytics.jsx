@@ -7,14 +7,15 @@
  *   • the order history (GET /api/business/orders) needs orders.view or
  *     orders.manage and belongs to the business, so it is not read in admin
  *     view. Revenue, the busiest days, comparisons and top products are worked
- *     out from it. Money is shown per currency: the order carries amountUsdc
- *     or, for a cedi order, amountGhs.
+ *     out from it. Money is shown in cedis: a cedi order (amountGhs) as it is,
+ *     an order the server keeps in USDC (amountUsdc) at the current rate, and
+ *     a total with any converted part marked "≈" (src/lib/cedi.js).
  *   • the insights (GET /api/business-os/analytics/predictive and .../customer)
  *     need analytics.view. Someone with that right but no order right reads the
  *     figures from the server's own 30-day totals.
  * A request that failed is said to have failed; it is never drawn as a zero.
  */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -23,13 +24,15 @@ import { Info, Package, ShoppingBag, TrendingUp, Users, BarChart2, PackageOpen }
 import { useAuth } from '@/lib/AuthContext';
 import { orders as ordersApi, analytics as analyticsApi } from '@/lib/api';
 import {
-  Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tag, Segmented,
+  Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tag,
 } from '@/components/instrument';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import {
-  num, usdc, ghs, count, useMay, initials, daysSince, isRefusal, PAGE_STYLE,
+  num, count, useMay, initials, daysSince, isRefusal, PAGE_STYLE,
 } from '@/lib/growthShared';
+import { RATE_UNAVAILABLE, cediFigure } from '@/lib/cedi';
+import { RateNote, useCedi } from '@/lib/CediRate';
 
 const DAY = 86_400_000;
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -47,6 +50,7 @@ const sumOf = (list) => ({
   ghs: list.reduce((s, o) => s + ghsOf(o), 0),
 });
 const change = (curr, prev) => (curr != null && prev != null && prev > 0 ? ((curr - prev) / prev) * 100 : null);
+const partsOf = (rows) => ({ usdc: rows.reduce((s, d) => s + d.usdc, 0), ghs: rows.reduce((s, d) => s + d.ghs, 0) });
 
 const DAY_NAMES = { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
 // Charts: the figures in the business colour, the grid faint, the axis words quiet.
@@ -137,9 +141,8 @@ export function workOut(data) {
 
   return {
     list, days, usdc30, ghs30, orders30,
-    hasGhs: completed.some((o) => ghsOf(o) > 0),
-    deltaUsdc: change(late.reduce((s, d) => s + d.usdc, 0), early.reduce((s, d) => s + d.usdc, 0)),
-    deltaGhs: change(late.reduce((s, d) => s + d.ghs, 0), early.reduce((s, d) => s + d.ghs, 0)),
+    // The last 15 days and the 15 before, each as its cedi and USDC parts (the page converts).
+    late: partsOf(late), early: partsOf(early),
     compare, dow: DOW.map((day, i) => ({ day, orders: byDow[i] })), top, names,
   };
 }
@@ -147,7 +150,7 @@ export function workOut(data) {
 export default function Analytics() {
   const { isAdminView } = useAuth() || {};
   const { ready, may } = useMay();
-  const [currency, setCurrency] = useState('USDC');
+  const c = useCedi();
 
   const mayInsights = may('analytics.view');
   // The order history is the business's own: needs an orders right, and is not read in admin view.
@@ -193,23 +196,28 @@ export default function Analytics() {
     );
   }
 
-  const showCedis = Boolean(feed?.hasGhs);
   // A server that sends revenueUsdc answers its totals for paid, delivered and
   // completed orders, per currency (an older one counted every order).
   const paidTotals = Boolean(totals) && totals.revenueUsdc !== undefined;
   const ordersShown = mayOrders ? (feed?.orders30 ?? null) : num(totals?.totalOrders);
-  const chartCurrency = showCedis ? currency : 'USDC';
-  const chartKey = chartCurrency === 'GHS' ? 'ghs' : 'usdc';
-  const money = chartCurrency === 'GHS' ? ghs : usdc;
+  const revenue30 = feed ? c.figure({ ghs: feed.ghs30, usdc: feed.usdc30 }) : null;
+  const revenueDelta = feed ? change(c.figure(feed.late).amount, c.figure(feed.early).amount) : null;
+  // The days in cedis; null when a day needs converting and there is no rate.
+  const chartDays = (() => {
+    if (!feed) return null;
+    const out = feed.days.map((d) => ({ ...d, figure: cediFigure({ ghs: d.ghs, usdc: d.usdc }, c.rate) }));
+    return out.some((d) => d.figure.unavailable) ? null : out.map((d) => ({ ...d, value: d.figure.amount || 0 }));
+  })();
+  const mark = revenue30?.approx ? '≈ ' : '';
+  const money = (v) => `${mark}${c.ghs(v)}`;
 
   // The line in words over each chart, from the same figures the chart draws.
   const revenueWords = (() => {
     if (!feed) return null;
-    const kind = chartCurrency === 'GHS' ? 'cedis' : 'USDC';
-    const sum = chartKey === 'ghs' ? feed.ghs30 : feed.usdc30;
-    if (!(sum > 0)) return `No completed orders were paid in ${kind} in the last 30 days.`;
-    const best = feed.days.reduce((a, d) => (d[chartKey] > a[chartKey] ? d : a), feed.days[0]);
-    return `${money(sum)} from completed orders paid in ${kind}. The best day was ${best.date}, with ${money(best[chartKey])}.`;
+    if (!(feed.ghs30 > 0) && !(feed.usdc30 > 0)) return 'No orders were completed in the last 30 days.';
+    if (!chartDays) return `${RATE_UNAVAILABLE}: the revenue is shown in cedis once the rate is back.`;
+    const best = chartDays.reduce((a, d) => (d.value > a.value ? d : a), chartDays[0]);
+    return `${c.show(revenue30)} from completed orders. The best day was ${best.date}, with ${c.show(best.figure)}.`;
   })();
   const dowWords = (() => {
     if (!feed) return null;
@@ -256,26 +264,16 @@ export default function Analytics() {
               so no revenue is worked out from it. */}
           <StatCard
             label="Revenue, 30 days" icon={TrendingUp} loading={loading} failed={failed} testId="analytics-revenue"
-            value={mayOrders ? usdc(feed?.usdc30) : paidTotals ? usdc(totals.revenueUsdc) : 'Not available'}
+            value={mayOrders
+              ? (revenue30 ? c.show(revenue30) : null)
+              : paidTotals ? c.of({ ghs: totals.revenueGhs ?? null, usdc: totals.revenueUsdc }) : 'Not available'}
             hint={mayOrders
-              ? 'Completed orders paid in USDC'
+              ? `Completed orders${revenue30?.unavailable ? ` · ${RATE_UNAVAILABLE}` : ''}`
               : paidTotals
-                ? 'Paid, delivered or completed orders paid in USDC'
+                ? 'Paid, delivered or completed orders'
                 : 'Needs the orders.view right: the server’s totals count cancelled and refunded orders too'}
-            delta={mayOrders ? feed?.deltaUsdc : null} deltaLabel=" vs the 15 days before"
+            delta={mayOrders ? revenueDelta : null} deltaLabel=" vs the 15 days before"
           />
-          {showCedis && (
-            <StatCard
-              label="Revenue in cedis, 30 days" icon={TrendingUp} loading={loading} failed={failed}
-              value={ghs(feed.ghs30)} hint="Completed orders paid in cedis" delta={feed.deltaGhs} deltaLabel=" vs the 15 days before"
-            />
-          )}
-          {!mayOrders && paidTotals && (num(totals.ordersGhs) ?? 0) > 0 && (
-            <StatCard
-              label="Revenue in cedis, 30 days" icon={TrendingUp} loading={loading} failed={failed}
-              value={ghs(totals.revenueGhs)} hint="Paid, delivered or completed orders paid in cedis"
-            />
-          )}
           <StatCard
             label="Orders, 30 days" icon={ShoppingBag} loading={loading} failed={failed}
             value={count(ordersShown)}
@@ -294,10 +292,7 @@ export default function Analytics() {
 
         <Card>
           <CardHead style={{ flexWrap: 'wrap', rowGap: 10 }}>
-            <CardTitle title="Revenue, last 30 days" lede={`Completed orders only${showCedis ? '; one currency at a time' : ''}`} />
-            {showCedis && (
-              <div style={{ flex: 'none' }}><Segmented value={currency} onValueChange={setCurrency} options={[{ value: 'USDC', label: 'USDC' }, { value: 'GHS', label: 'GH₵' }]} label="Currency" /></div>
-            )}
+            <CardTitle title="Revenue, last 30 days" lede={`Completed orders only, in cedis${mark ? '. ≈: part converted at the current rate' : ''}`} />
           </CardHead>
           <CardBody>
             {!mayOrders ? (
@@ -307,15 +302,17 @@ export default function Analytics() {
                 : (
                   <>
                     <Summary>{revenueWords}</Summary>
+                    {chartDays ? (
                     <ResponsiveContainer width="100%" height={200}>
-                      <AreaChart data={feed.days} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
+                      <AreaChart data={chartDays} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
                         <CartesianGrid stroke="var(--line)" vertical={false} />
                         <XAxis dataKey="date" tick={AXIS} tickLine={false} axisLine={false} interval={6} />
                         <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} />
                         <Tooltip content={<ChartTip money={money} />} cursor={{ stroke: 'var(--line-firm)' }} />
-                        <Area type="monotone" dataKey={chartKey} stroke="var(--accent)" strokeWidth={2} fill="none" dot={false} activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)' }} name="Revenue" />
+                        <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2} fill="none" dot={false} activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)' }} name="Revenue" />
                       </AreaChart>
                     </ResponsiveContainer>
+                    ) : <RateNote />}
                   </>
                 )}
           </CardBody>
@@ -407,15 +404,18 @@ export default function Analytics() {
             : ordersQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
               : ordersQ.isError ? <CardBody><Problem error={ordersQ.error} what="the order history" right={['orders.view', 'orders.manage']} onRetry={() => ordersQ.refetch()} /></CardBody>
                 : (() => {
-                  const c = feed.compare;
+                  const cmp = feed.compare;
+                  // Revenue in cedis (≈ when a part is converted); the average is it over every
+                  // order. No orders is no average (a dash), not 0.
+                  const revenueOf = (s) => c.figure({ ghs: s.ghs, usdc: s.usdc });
+                  const averageOf = (s) => {
+                    const f = revenueOf(s);
+                    return s.n > 0 && f.amount !== null ? { ...f, amount: f.amount / s.n } : { ...f, amount: null };
+                  };
                   const rows = [
                     { label: 'Orders', f: (s) => s.n, show: (v) => count(v) },
-                    { label: 'Revenue, USDC', f: (s) => s.usdc, show: usdc },
-                    ...(feed.hasGhs ? [{ label: 'Revenue, cedis', f: (s) => s.ghs, show: ghs }] : []),
-                    // Each currency's average over that currency's orders only: never a dollar
-                    // sum divided by cedi orders too. No orders is no average (a dash), not $0.
-                    { label: 'Average order, USDC', f: (s) => (s.usdcN > 0 ? s.usdc / s.usdcN : null), show: usdc },
-                    ...(feed.hasGhs ? [{ label: 'Average order, cedis', f: (s) => (s.ghsN > 0 ? s.ghs / s.ghsN : null), show: ghs }] : []),
+                    { label: 'Revenue', f: (s) => revenueOf(s).amount, show: (v, s) => c.show(revenueOf(s)) },
+                    { label: 'Average order', f: (s) => averageOf(s).amount, show: (v, s) => c.show(averageOf(s)) },
                   ];
                   const arrow = (a, b) => {
                     const d = change(a, b);
@@ -431,12 +431,12 @@ export default function Analytics() {
                           {rows.map((r) => (
                             <tr key={r.label}>
                               <td style={{ fontWeight: 500, color: 'var(--text)' }}>{r.label}</td>
-                              <td data-numeric>{r.show(r.f(c.thisWeek))}</td>
-                              <td data-numeric>{r.show(r.f(c.lastWeek))}</td>
-                              <td data-numeric>{arrow(r.f(c.thisWeek), r.f(c.lastWeek))}</td>
-                              <td data-numeric>{r.show(r.f(c.thisMonth))}</td>
-                              <td data-numeric>{r.show(r.f(c.lastMonth))}</td>
-                              <td data-numeric>{arrow(r.f(c.thisMonth), r.f(c.lastMonth))}</td>
+                              <td data-numeric>{r.show(r.f(cmp.thisWeek), cmp.thisWeek)}</td>
+                              <td data-numeric>{r.show(r.f(cmp.lastWeek), cmp.lastWeek)}</td>
+                              <td data-numeric>{arrow(r.f(cmp.thisWeek), r.f(cmp.lastWeek))}</td>
+                              <td data-numeric>{r.show(r.f(cmp.thisMonth), cmp.thisMonth)}</td>
+                              <td data-numeric>{r.show(r.f(cmp.lastMonth), cmp.lastMonth)}</td>
+                              <td data-numeric>{arrow(r.f(cmp.thisMonth), r.f(cmp.lastMonth))}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -463,7 +463,7 @@ export default function Analytics() {
                                 <div className="i-row__title">{t.name}</div>
                                 <div className="i-row__meta">
                                   {t.count} order{t.count === 1 ? '' : 's'}
-                                  {t.usdc > 0 ? ` · ${usdc(t.usdc)}` : ''}{t.ghs > 0 ? ` · ${ghs(t.ghs)}` : ''}
+                                  {t.usdc > 0 || t.ghs > 0 ? ` · ${c.of({ ghs: t.ghs, usdc: t.usdc })}` : ''}
                                 </div>
                               </div>
                             </div>

@@ -26,7 +26,9 @@ import { AlertTriangle, ChevronLeft, CornerUpLeft, Edit3, RefreshCw, SearchX, Tr
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { formatDateTime, relativeTime } from '@/lib/utils';
-import { fmtDollar, moneyIn, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { fmtCedi, fmtUsdcAsCedi, moneyIn, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { useCediRate } from '@/lib/CediRate';
+import { RATE_UNAVAILABLE } from '@/lib/cedi';
 import {
   ORDER_READ, ORDER_REFUND, ORDER_WORK, buyerOf, canHandOver, canRefund, escrowOf, freshnessOf, orderRefreshInterval,
   paidOutAt, paymentMethodOf, statusOf, timelineOf, useOrderRights,
@@ -125,6 +127,7 @@ const backToOrders = (
 
 export default function OrderDetail() {
   const { id } = useParams();
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { isAdminView } = useAuth();
   const { ready, can } = useOrderRights();
@@ -242,12 +245,20 @@ export default function OrderDetail() {
   const notesEditable = mayManage && order.status === 'PAID';
   const releaseAt = paidOutAt(order);
   const pending = markDelivered.isPending;
-  const cash = (field) => (toNumber(order[field]) === null ? null : showMoney(moneyIn(money?.currency || 'USDC', order[field])));
+  const cash = (field) => (toNumber(order[field]) === null ? null : showMoney(moneyIn(money?.currency || 'USDC', order[field]), rate));
   // The order's lines (services/businessOrderService.js ORDER_INCLUDE `items`), in the
   // order's own currency. A single-product order has none and is shown by its product.
   const lines = Array.isArray(order.items) ? order.items : [];
   const lineCurrency = money?.currency || (order.currency === 'GHS' ? 'GHS' : 'USDC');
-  const lineMoney = (value) => showMoney(moneyIn(lineCurrency, value));
+  const lineMoney = (value) => showMoney(moneyIn(lineCurrency, value), rate);
+  // What escrow holds, in cedis: a cedi order's own amount, else the escrow's
+  // dollar figure converted at the server rate (≈). The fee is converted too.
+  const heldText = escrow
+    ? (money?.currency === 'GHS' ? fmtCedi(money.amount) : fmtUsdcAsCedi(escrow.amountUsdc, rate))
+    : null;
+  const feeText = escrow && toNumber(escrow.feeUsdc) !== null ? fmtUsdcAsCedi(escrow.feeUsdc, rate) : null;
+  const totalText = showMoney(money, rate);
+  const needsRate = rate === null && money && money.currency !== 'GHS';
   const fresh = freshnessOf(orderQ);
 
   return (
@@ -281,9 +292,14 @@ export default function OrderDetail() {
               <div style={{ display: 'grid', gap: 4 }}>
                 <div className="i-caption">Total</div>
                 <div className="i-num" data-testid="order-total" style={{ font: '600 30px/1.15 var(--font)', color: 'var(--text)', letterSpacing: '-0.02em' }}>
-                  {showMoney(money)}
+                  {totalText}
                 </div>
-                <div className="i-small">{money ? (money.currency === 'GHS' ? 'Charged in cedis' : 'Charged in USDC') : 'The order carries no amount'}</div>
+                <div className="i-small">
+                  {!money ? 'The order carries no amount'
+                    : money.currency === 'GHS' ? 'Charged in cedis'
+                      : needsRate ? `${RATE_UNAVAILABLE}: the value in cedis is shown once the rate is back.`
+                        : 'Approximate value in cedis, at the current rate.'}
+                </div>
               </div>
               <Facts rows={[
                 ['Customer', (
@@ -386,14 +402,13 @@ export default function OrderDetail() {
                 <>
                   <p className="i-text" style={{ margin: 0 }}>{held.says}</p>
                   <Facts rows={[
-                    ['Held in escrow', <span className="i-num">{fmtDollar(escrow.amountUsdc)} USDC</span>],
-                    toNumber(escrow.feeUsdc) !== null && ['Azaman fee', <span className="i-num">{fmtDollar(escrow.feeUsdc)}</span>],
+                    ['Held in escrow', <span className="i-num">{heldText}</span>],
+                    feeText && ['Azaman fee', <span className="i-num">{feeText}</span>],
                     ['Paid', when(escrow.fundedAt) || 'Not yet'],
                     escrow.settledAt && ['Paid out', when(escrow.settledAt)],
                     ['Store handed over', yesNo(escrow.payeeSatisfied)],
                     ['Customer confirmed', yesNo(escrow.payerSatisfied)],
                   ]} />
-                  {money?.currency === 'GHS' && <p className="i-small" style={{ margin: 0 }}>The order is priced in cedis; the escrow holds USDC.</p>}
                 </>
               ) : (
                 <p className="i-text" style={{ margin: 0 }}>
@@ -428,7 +443,7 @@ export default function OrderDetail() {
       <Dialog open={refundOpen} onClose={() => setRefundOpen(false)} title="Refund this order" width={480}>
         <div style={{ display: 'grid', gap: 16 }}>
           <p className="i-text" style={{ margin: 0 }}>
-            A refund starts as a dispute on this order's escrow. The {escrow ? `${fmtDollar(escrow.amountUsdc)} USDC` : 'payment'} stays
+            A refund starts as a dispute on this order's escrow. The {escrow && heldText !== '—' ? `payment of ${heldText}` : 'payment'} stays
             held while Azaman reviews it, and goes back to the customer only if Azaman rules for them.
           </p>
           <Textarea

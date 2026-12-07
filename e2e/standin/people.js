@@ -534,12 +534,22 @@ export function peopleStandIn(q, who) {
       else { byType[e.type] = (byType[e.type] || 0) - e.amount; expenseBy[key] = (expenseBy[key] || 0) - e.amount; }
     }
     const rounded = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r8(v)]));
-    const ghs = (isIncome) => rows.filter((e) => e.currency === 'GHS' && e.amountGhs != null && (isIncome ? e.type === 'INCOME' : e.type !== 'INCOME')).reduce((a, e) => a + e.amountGhs, 0);
+    // Cedi rows: income is the signed sum, spending the negated signed net (an expense row is negative), as for USDC.
+    const ghsRows = rows.filter((e) => e.currency === 'GHS' && e.amountGhs != null);
+    const ghs = (isIncome) => (isIncome ? 1 : -1) * ghsRows.filter((e) => (isIncome ? e.type === 'INCOME' : e.type !== 'INCOME')).reduce((a, e) => a + e.amountGhs, 0);
+    const ghsBy = (isIncome) => {
+      const out = {};
+      for (const e of ghsRows.filter((x) => (isIncome ? x.type === 'INCOME' : x.type !== 'INCOME'))) out[e.category || 'Uncategorized'] = (out[e.category || 'Uncategorized'] || 0) + (isIncome ? 1 : -1) * e.amountGhs;
+      return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.toFixed(2)]));
+    };
     return {
       totalIncome: income, totalExpenses: expenses, netProfit: r8(income - expenses), margin: income > 0 ? ((income - expenses) / income) * 100 : 0,
       byType: rounded(byType), byCategory: { ...rounded(incomeBy), ...rounded(expenseBy) }, incomeByCategory: rounded(incomeBy), expenseByCategory: rounded(expenseBy),
       entryCount: rows.length,
-      nativeGhs: { currency: 'GHS', totalIncome: ghs(true).toFixed(2), totalExpenses: ghs(false).toFixed(2), netProfit: (ghs(true) - ghs(false)).toFixed(2) },
+      nativeGhs: {
+        currency: 'GHS', totalIncome: ghs(true).toFixed(2), totalExpenses: ghs(false).toFixed(2), netProfit: (ghs(true) - ghs(false)).toFixed(2),
+        incomeByCategory: ghsBy(true), expenseByCategory: ghsBy(false),
+      },
     };
   };
   const linesOf = (cats) => Object.entries(cats || {}).map(([category, amount]) => ({ category, label: category, amount: Number(amount) }));
@@ -560,10 +570,27 @@ export function peopleStandIn(q, who) {
       daily[key] = daily[key] || { date: key, inflow: 0, outflow: 0, net: 0 };
       if (amount >= 0) daily[key].inflow += amount; else daily[key].outflow += Math.abs(amount);
       daily[key].net += amount;
-      return { id: e.id, date: e.createdAt, type: e.type, category: e.category, description: e.description, amount: r8(amount), runningBalance: r8(running) };
+      return {
+        id: e.id, date: e.createdAt, type: e.type, category: e.category, description: e.description, amount: r8(amount), runningBalance: r8(running),
+        currency: e.currency ?? null, amountGhs: e.amountGhs == null ? null : e.amountGhs.toFixed(2),
+      };
     });
     const usdc = rows.filter((e) => e.amount != null);
+    const cedi = rows.filter((e) => e.currency === 'GHS' && e.amountGhs != null);
+    const cediDaily = {};
+    for (const e of cedi) {
+      const key = e.createdAt.split('T')[0];
+      cediDaily[key] = cediDaily[key] || { date: key, inflow: 0, outflow: 0, net: 0 };
+      if (e.amountGhs >= 0) cediDaily[key].inflow += e.amountGhs; else cediDaily[key].outflow += Math.abs(e.amountGhs);
+      cediDaily[key].net += e.amountGhs;
+    }
+    const cediIn = cedi.filter((e) => e.amountGhs > 0).reduce((a, e) => a + e.amountGhs, 0);
+    const cediOut = Math.abs(cedi.filter((e) => e.amountGhs < 0).reduce((a, e) => a + e.amountGhs, 0));
     return {
+      nativeGhs: {
+        currency: 'GHS', totalInflow: cediIn.toFixed(2), totalOutflow: cediOut.toFixed(2), netFlow: (cediIn - cediOut).toFixed(2),
+        dailyFlow: Object.values(cediDaily).map((d) => ({ date: d.date, inflow: d.inflow.toFixed(2), outflow: d.outflow.toFixed(2), net: d.net.toFixed(2) })),
+      },
       entries: flow, dailyFlow: Object.values(daily).map((d) => ({ date: d.date, inflow: r8(d.inflow), outflow: r8(d.outflow), net: r8(d.net) })),
       totalInflow: r8(usdc.filter((e) => e.amount > 0).reduce((a, e) => a + e.amount, 0)), totalOutflow: r8(Math.abs(usdc.filter((e) => e.amount < 0).reduce((a, e) => a + e.amount, 0))),
       netFlow: r8(running), startingBalance: 0, endingBalance: r8(running),
@@ -575,7 +602,13 @@ export function peopleStandIn(q, who) {
     for (const e of rows) { if (e.amount == null) continue; const k = e.category || 'Uncategorized'; by[k] = by[k] || { category: k, sum: 0, count: 0 }; by[k].sum -= e.amount; by[k].count += 1; }
     const list = Object.values(by).map(({ category, sum, count }) => ({ category, amount: r8(sum), count })).sort((a, b) => b.amount - a.amount);
     const total = list.reduce((s, e) => s + e.amount, 0);
-    return { totalExpenses: total, categories: list.map((e) => ({ ...e, percentage: total > 0 ? (e.amount / total) * 100 : 0 })) };
+    const cediBy = {};
+    for (const e of rows) { if (e.currency !== 'GHS' || e.amountGhs == null) continue; const k = e.category || 'Uncategorized'; cediBy[k] = cediBy[k] || { category: k, sum: 0, count: 0 }; cediBy[k].sum -= e.amountGhs; cediBy[k].count += 1; }
+    const cediList = Object.values(cediBy).sort((a, b) => b.sum - a.sum);
+    return {
+      totalExpenses: total, categories: list.map((e) => ({ ...e, percentage: total > 0 ? (e.amount / total) * 100 : 0 })),
+      nativeGhs: { currency: 'GHS', totalExpenses: cediList.reduce((s, e) => s + e.sum, 0).toFixed(2), categories: cediList.map((e) => ({ category: e.category, amount: e.sum.toFixed(2), count: e.count })) },
+    };
   };
 
   // ── Recurring expense templates ───────────────────────────────────────────
@@ -717,6 +750,18 @@ export function peopleStandIn(q, who) {
       if (!LEDGER_TYPES.includes(kind)) return invalid(`Invalid ledger entry type '${kind}'.`);
       if (!category || !String(category).trim()) return invalid('Category required.');
       if (!description || !String(description).trim()) return invalid('Description required.');
+      // A cedi entry (currency 'GHS'): amountGhs at <= 2 places, amount NULL (ck_businessledgerentry_currency_shape).
+      if (body.currency === 'GHS') {
+        const g = String(body.amountGhs ?? '').trim();
+        if (!/^\d+(\.\d{1,2})?$/.test(g) || Number(g) === 0) return invalid('A cedi amount must be a positive amount with at most 2 decimals.');
+        const entry = {
+          id: uid(6, 500 + ledger.length), businessProfileId: bizId, type: kind, category: String(category).trim().slice(0, 100), description: String(description).trim().slice(0, 500),
+          currency: 'GHS', amount: null, amountGhs: kind === 'INCOME' ? Number(g) : -Number(g), sourceType: sourceType || 'MANUAL', sourceId: sourceId || null, metadata: metadata || {}, reversalOfId: null,
+          createdAt: entryDate ? new Date(entryDate).toISOString() : new Date().toISOString(),
+        };
+        ledger.push(entry);
+        return created({ success: true, entry });
+      }
       const n = typeof amount === 'string' ? (/^\d+(\.\d{1,8})?$/.test(amount.trim()) ? Number(amount) : NaN) : amount;
       if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || (!Number.isSafeInteger(n) && !/^\d+(\.\d{1,8})?$/.test(String(n)))) return invalid('Ledger amount must be a non-negative exact decimal (<= 8 decimals, no exponent).');
       if (n === 0) return invalid('Ledger amount cannot be zero.');

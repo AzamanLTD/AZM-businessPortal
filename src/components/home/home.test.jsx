@@ -7,10 +7,12 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
 import MoneyHero, { earnedChange, readMoney } from './MoneyHero';
+import { CediRateProvider } from '@/lib/CediRate';
 import ActionTiles, { HOME_TILES, tilesFor } from './ActionTiles';
 
-const show = (props) => render(
+const show = (props, rate = 10) => render(
   <MemoryRouter>
+    <CediRateProvider rate={rate}>
     <MoneyHero
       view="figures"
       loading={false}
@@ -21,6 +23,7 @@ const show = (props) => render(
       businessName="Chef Abby"
       {...props}
     />
+    </CediRateProvider>
   </MemoryRouter>,
 );
 
@@ -39,27 +42,50 @@ describe('earned against the 30 days before', () => {
 describe('reading the figures', () => {
   it('takes them bare or wrapped', () => {
     expect(readMoney({ data: { revenue: 50, revenuePrevious: 40 } }, { data: { totalHeld: '12.5', escrowCount: 3 } }))
-      .toEqual({ earned: 50, earnedBefore: 40, held: 12.5, heldOrders: 3 });
+      .toEqual({ earned: 50, earnedBefore: 40, earnedGhs: null, earnedGhsBefore: null, held: 12.5, heldOrders: 3 });
     expect(readMoney({ revenue: 7 }, { totalHeld: 0, escrowCount: 0 }))
-      .toEqual({ earned: 7, earnedBefore: 0, held: 0, heldOrders: 0 });
+      .toEqual({ earned: 7, earnedBefore: 0, earnedGhs: null, earnedGhsBefore: null, held: 0, heldOrders: 0 });
+  });
+
+  it('reads the cedi entries apart, and the card adds them to the converted rest', () => {
+    const money = readMoney({ data: { revenue: 10, revenuePrevious: 0, nativeGhs: { revenue: { current: '250.00', previous: '0.00' } } } }, null);
+    expect(money).toMatchObject({ earned: 10, earnedGhs: 250, earnedGhsBefore: 0 });
+    show({ money: { ...money, held: null } });
+    // GH₵ 250.00 + 10 at 10 = ≈ GH₵ 350.00
+    expect(screen.getByTestId('money-hero-earned').textContent).toBe('≈ GH₵ 350.00');
+  });
+
+  it('only cedi entries: exact, no ≈ and no note', () => {
+    show({ money: { earned: 0, earnedBefore: 0, earnedGhs: 480, earnedGhsBefore: 0, held: null, heldOrders: 0 } }, null);
+    expect(screen.getByTestId('money-hero-earned').textContent).toBe('GH₵ 480.00');
+    expect(screen.queryByTestId('money-hero-cedis')).toBeNull();
+  });
+
+  it('with no rate, a figure that needs converting is a dash with "Rate unavailable", never 0 and never USDC', () => {
+    show({}, null);
+    expect(screen.getByTestId('money-hero-earned').textContent).toBe('—');
+    expect(screen.getByTestId('money-hero-cedis').textContent).toMatch(/Rate unavailable/);
+    expect(screen.getByTestId('money-hero-held').textContent).toContain('—');
+    expect(screen.getByTestId('money-hero').textContent).not.toMatch(/USDC|\$|GH₵ 0\.00/);
   });
 
   it('held money that was never answered is unknown, not zero', () => {
-    expect(readMoney({ revenue: 7 }, null)).toEqual({ earned: 7, earnedBefore: 0, held: null, heldOrders: 0 });
-    expect(readMoney(undefined, undefined)).toEqual({ earned: 0, earnedBefore: 0, held: null, heldOrders: 0 });
+    expect(readMoney({ revenue: 7 }, null)).toEqual({ earned: 7, earnedBefore: 0, earnedGhs: null, earnedGhsBefore: null, held: null, heldOrders: 0 });
+    expect(readMoney(undefined, undefined)).toEqual({ earned: 0, earnedBefore: 0, earnedGhs: null, earnedGhsBefore: null, held: null, heldOrders: 0 });
   });
 });
 
 describe('the money card', () => {
   it('shows someone with the finance right the figures and their actions', () => {
     show();
-    // The ledger's dashboard counts USDC only: the figure says so, and the cedis are pointed to.
-    expect(screen.getByText('Earned in USDC in the last 30 days')).toBeInTheDocument();
-    expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5');
-    expect(screen.getByTestId('money-hero-cedis').textContent).toMatch(/Cedi takings are kept apart/);
+    // The older USDC entries converted at the rate (10): ≈, and never the dollar figure.
+    expect(screen.getByText('Earned in the last 30 days')).toBeInTheDocument();
+    expect(screen.getByTestId('money-hero-earned').textContent).toBe('≈ GH₵ 124,505.00');
+    expect(screen.getByTestId('money-hero-cedis').textContent).toMatch(/converted to cedis at the current rate/);
     expect(screen.getByTestId('money-hero-change').textContent).toContain('+25% on the 30 days before');
     const held = screen.getByTestId('money-hero-held');
-    expect(held.textContent).toContain('320');
+    expect(held.textContent).toContain('≈ GH₵ 3,200.00');
+    expect(screen.getByTestId('money-hero').textContent).not.toMatch(/USDC|\$/);
     expect(held.textContent).toContain('4 orders. Released as each is completed.');
     expect(screen.getByTestId('money-hero-invoices').textContent).toContain('2');
     expect(screen.getByRole('link', { name: /Take a payment/ })).toHaveAttribute('href', '/pos');
@@ -101,7 +127,7 @@ describe('the money card', () => {
     show({ view: 'staff', actions: [{ to: '/orders', label: 'Orders' }] });
     expect(screen.getByTestId('money-hero-staff')).toBeInTheDocument();
     expect(screen.getByText('Chef Abby')).toBeInTheDocument();
-    expect(screen.queryByText('Earned in USDC in the last 30 days')).toBeNull();
+    expect(screen.queryByText('Earned in the last 30 days')).toBeNull();
     expect(screen.queryByTestId('money-hero-earned')).toBeNull();
     expect(screen.queryByTestId('money-hero-held')).toBeNull();
     expect(within(screen.getByTestId('money-hero')).getByRole('link', { name: /Orders/ })).toBeInTheDocument();

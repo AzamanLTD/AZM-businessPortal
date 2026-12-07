@@ -6,9 +6,10 @@
  *     page at most; it narrows by status, customerId, productId, dateFrom and dateTo. The owner, or
  *     staff holding orders.view or orders.manage, may read it; an admin looking in is refused.
  *   - GET /api/business/orders/stats  { success, stats }: counts of every order, and revenue kept
- *     PER CURRENCY (`revenue`, never added together); `totalRevenue` is USDC only and is not used.
- *   - an order is in one of seven statuses (BusinessOrderStatus), and carries `amountUsdc` (null for a
- *     cedi order) or `amountGhs`, with `currency` saying which.
+ *     PER CURRENCY (`revenue`); `totalRevenue` (dollars only) is not used. The page shows one cedi
+ *     figure: cedi orders as they are, dollar orders converted at the server rate and marked ≈.
+ *   - an order is in one of seven statuses (BusinessOrderStatus), and carries `amountGhs` (a cedi
+ *     order) or a dollar amount, with `currency` saying which. Every amount is shown in cedis.
  *   - POST /api/business-os/orders/bulk-status (orders.manage) moves only orders with NO escrow, from
  *     the right status, and answers { updated, skipped } (or 409 when none moved).
  * Search is over the orders loaded here: the server has no search.
@@ -25,6 +26,7 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { describeBulkStatusOutcome } from '@/lib/mutationOutcome';
 import { relativeTime, formatDateTime } from '@/lib/utils';
 import { fmtCount, orderMoney, showMoney } from '@/lib/commerceMoney';
+import { useCediRate } from '@/lib/CediRate';
 import {
   ORDER_READ, ORDER_STATUSES, ORDER_WORK, canMoveInBulk, dayBounds, isStatus, matches, readStats, revenueTiles, statusOf, useOrderRights,
 } from '@/lib/ordersModel';
@@ -49,6 +51,7 @@ const TICK = { accentColor: 'var(--accent-ink)', width: 16, height: 16, margin: 
 
 /** One order on the board. */
 function OrderCard({ order, selectable, selected, onToggle, onOpen }) {
+  const { rate } = useCediRate();
   return (
     <Card
       data-press
@@ -77,7 +80,7 @@ function OrderCard({ order, selectable, selected, onToggle, onOpen }) {
       <div style={NAME}>{buyerName(order)}</div>
       <div className="i-small" style={{ overflowWrap: 'anywhere' }}>{whatOf(order)}</div>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>
-        <span className="i-num" style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>{showMoney(orderMoney(order))}</span>
+        <span className="i-num" style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>{showMoney(orderMoney(order), rate)}</span>
         <span className="i-small" title={formatDateTime(order.createdAt)}>{placed(order)}</span>
       </div>
     </Card>
@@ -85,6 +88,7 @@ function OrderCard({ order, selectable, selected, onToggle, onOpen }) {
 }
 
 export default function Orders() {
+  const { rate } = useCediRate();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -166,7 +170,7 @@ export default function Orders() {
   const statsLoading = !ready || statsQ.isLoading;
   const statsFailed = statsQ.isError || (statsQ.isSuccess && !stats);
   const figure = (key) => (stats ? fmtCount(stats[key]) : '—');
-  const tiles = stats ? revenueTiles(stats) : null;
+  const tiles = stats ? revenueTiles(stats, rate) : null;
   const revenueFailed = statsFailed || (statsQ.isSuccess && stats && !tiles);
 
   const figures = () => (
@@ -296,7 +300,7 @@ export default function Orders() {
                     {order.customer?.azamanId && <div className="i-small"><span className="i-code" style={{ color: 'var(--text-2)' }}>{order.customer.azamanId}</span></div>}
                   </td>
                   <td>{whatOf(order)}</td>
-                  <td data-numeric style={{ whiteSpace: 'nowrap' }}>{showMoney(orderMoney(order))}</td>
+                  <td data-numeric style={{ whiteSpace: 'nowrap' }}>{showMoney(orderMoney(order), rate)}</td>
                   <td><Tag tone={status.tone}>{status.label}</Tag></td>
                   <td style={{ whiteSpace: 'nowrap' }}><span className="i-small" title={formatDateTime(order.createdAt)}>{placed(order)}</span></td>
                 </tr>

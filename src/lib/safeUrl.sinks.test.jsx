@@ -78,6 +78,7 @@ describe('the invoice PDF logo', () => {
     generateInvoicePDF(
       { id: 'inv-1', invoiceRef: 'INV-1', status: 'SENT', subtotalUsdc: 1, billTotalUsdc: 1, lineItems: [], customer: { username: 'ama' } },
       { businessName: 'Chef Abby', logoUrl },
+      { rate: 12.5 },
     );
     return written.join('');
   };

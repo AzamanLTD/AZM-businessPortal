@@ -7,6 +7,7 @@ import { Ban, Clock, CloudOff, Receipt } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { refusalWords } from '@/lib/refusal';
 
+import { useCediRate } from '@/lib/CediRate';
 import { money, minutesOpen, tabCurrency, tabState, tabSubtotal, tabTitle, toMinor } from '@/lib/counterModel';
 
 const STATE = {
@@ -17,13 +18,14 @@ const STATE = {
 };
 
 /** What the card shows as the tab's amount: the server's total once it has one, else the lines so far. */
-function amountOf(tab) {
+function amountOf(tab, rate) {
   const currency = tabCurrency(tab);
   const total = currency === 'GHS' ? toMinor(tab.grandTotalGhs, 'GHS') : toMinor(tab.grandTotalUsdc, 'USDC');
-  return money(total && total > 0n ? total : tabSubtotal(tab), currency);
+  return money(total && total > 0n ? total : tabSubtotal(tab), currency, rate);
 }
 
 export default function OrderLine({ tabs, selectedId, onSelect, loading, failed, error, now, tableLabels }) {
+  const { rate } = useCediRate();
   if (loading) {
     return <div className="pos-line">{[0, 1, 2].map((i) => <Skel key={i} h={92} style={{ flex: '0 0 216px', borderRadius: 'var(--r5)' }} />)}</div>;
   }
@@ -75,7 +77,7 @@ export default function OrderLine({ tabs, selectedId, onSelect, loading, failed,
             aria-pressed={selected} onClick={() => onSelect(tab.id)} className="pos-tab">
             <span className="pos-tab__top">
               <span className="pos-tab__name">{named.title}</span>
-              <span className="pos-tab__amount i-num">{amountOf(tab)}</span>
+              <span className="pos-tab__amount i-num">{amountOf(tab, rate)}</span>
             </span>
             <span className="pos-tab__meta">
               <span>{named.who} · <span className="i-num">{count}</span> item{count === 1 ? '' : 's'}</span>

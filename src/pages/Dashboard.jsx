@@ -5,10 +5,12 @@
  * one is shown in one of four ways: loading, refused (the server said 403;
  * the right it needs is named), failed (any other error, or an answer this
  * page cannot read), or the server's own number. A figure that did not
- * arrive is never drawn as 0, $0 or "none".
+ * arrive is never drawn as 0 or "none".
  *
- * Money is shown in the currency the server sent it in, and two currencies
- * are never added together.
+ * Money is shown in cedis only (src/lib/cedi.js): cedi figures as they are,
+ * figures the server still keeps in USDC at the current rate, marked "≈",
+ * and a total with any converted part "≈" too. With no rate a figure that
+ * needs converting is a dash, never 0.
  *
  * The routes, as they are on backend main:
  *   GET /api/business/orders/stats, /orders   the owner or staff with orders.view / orders.manage
@@ -18,7 +20,7 @@
  *       scoped to the business; anyone else 403
  *   GET /api/business-os/invoices/stats        invoices.view (a scoped admin is answered)
  *   GET /api/business-os/dashboard/employee-stats, /dashboard/at-risk   analytics.view
- *   GET /api/business-os/finance/dashboard     finance.view (a scoped admin is answered); USDC only
+ *   GET /api/business-os/finance/dashboard     finance.view (a scoped admin is answered); USDC, with the cedi rows in `nativeGhs`
  * Their shapes are read in components/home/homeFigures.js.
  *
  * The layout (styles/home.css), for someone new to the business to read at a
@@ -45,7 +47,9 @@ import { askUpcomingTrips, countText } from '@/lib/todayFeeds';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
-import { fmtCedi, fmtCount, fmtDollar, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { fmtCount, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
+import { RATE_UNAVAILABLE, cediFigure, fmtGhs, showCedi } from '@/lib/cedi';
+import { useCedi } from '@/lib/CediRate';
 import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/ordersModel';
 
 import { Card, CardHead, CardBody, Tag, Skel, Empty, Failed, PageHead, StatCard } from '@/components/instrument';
@@ -325,7 +329,7 @@ export default function Dashboard() {
     enabled: canSeeMoney, refetchInterval: 60_000, retry: false,
   });
   const money = useMemo(() => readMoney(moneyData, escrowData), [moneyData, escrowData]);
-  // An answer with no revenue figure in it is a failure to read, not "$0 earned".
+  // An answer with no revenue figure in it is a failure to read, not "0 earned".
   const moneyFailed = moneyError || (moneyData !== undefined && toNumber((moneyData?.data ?? moneyData)?.revenue) === null);
 
   // ── The feeds, each loading / refused / failed / ready ──────────────────
@@ -341,7 +345,8 @@ export default function Dashboard() {
   const tripsCapped = Boolean(tripsQ.data?.capped);
 
   const stats = orders.data;
-  const revenue = useMemo(() => (stats ? revenueTiles(stats) : null), [stats]);
+  const c = useCedi();
+  const revenue = useMemo(() => (stats ? revenueTiles(stats, c.rate) : null), [stats, c.rate]);
   const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
   const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
@@ -372,7 +377,7 @@ export default function Dashboard() {
     canSeeMoney && canSeeOrders && (
       <KpiCard key="money-today" testId="home-money-today" label="Money in today" icon={Wallet}
         state={orders.state === 'ready' && !today ? 'ready' : orders.state}
-        {...todayFigure(today)} />
+        {...todayFigure(today, c.rate)} />
     ),
     canSeeOrders && (
       <KpiCard key="orders-waiting" testId="home-orders-waiting" label="Orders waiting" icon={Clock}
@@ -499,7 +504,7 @@ export default function Dashboard() {
                       <h3 className="h-group__name">Orders</h3>
                       <div data-tour="dashboard-kpis" data-testid="home-order-kpis" className="i-stat-strip">
                         <KpiCard label="Total orders" value={fmtCount(stats?.totalOrders)} hint="All time" icon={ShoppingBag} state={orders.state} />
-                        {/* Revenue per currency, from completed orders: cedis and USDC are never added. */}
+                        {/* Revenue from completed orders, in cedis (≈ when a part is converted). */}
                         {canSeeMoney && (revenue
                           ? revenue.map((t) => (
                             <KpiCard key={t.key} label={t.label} value={t.value} hint={t.hint} icon={TrendingUp} testId={`home-revenue-${t.key}`} />
@@ -558,10 +563,11 @@ export default function Dashboard() {
                       <div data-testid="home-invoice-kpis" className="i-stat-strip">
                         <KpiCard label="Invoices sent" value={fmtCount(invoices.data?.sent)} hint="Awaiting payment" icon={Receipt} state={invoices.state} />
                         <KpiCard label="Invoices paid" value={fmtCount(invoices.data?.paid)} hint="Settled" icon={CheckCircle2} state={invoices.state} />
-                        {/* The server sums billTotalUsdc: a cedi invoice adds nothing to it, so it is USDC only and says so. */}
+                        {/* Paid invoices in cedis: the cedi invoices' own total (when the server sends it) plus the rest converted. */}
                         {canSeeMoney && (
-                          <KpiCard label="Paid invoices in USDC" value={fmtDollar(invoices.data?.paidUsdc)} hint="Cedi invoices are not in this figure"
-                            icon={DollarSign} testId="home-invoice-usdc"
+                          <KpiCard label="Paid invoices" value={c.of({ ghs: invoices.data?.paidGhs ?? null, usdc: invoices.data?.paidUsdc })}
+                            hint={invoices.data?.paidGhs == null ? 'Invoices paid so far' : 'Invoices paid so far, cedi invoices included'}
+                            icon={DollarSign} testId="home-invoice-paid"
                             state={invoices.state === 'ready' && invoices.data.paidUsdc === null ? 'failed' : invoices.state} />
                         )}
                       </div>
@@ -663,7 +669,7 @@ export default function Dashboard() {
                   <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
                     hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
                     deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
-                  <KpiCard label="Payroll paid this month (USDC)" value={fmtDollar(team.data?.paidThisMonth)} state={team.state}
+                  <KpiCard label="Payroll paid this month" value={c.usdc(team.data?.paidThisMonth)} state={team.state}
                     hint="Net pay of payroll runs paid out this month" icon={DollarSign} />
                 </div>
               )}
@@ -676,22 +682,23 @@ export default function Dashboard() {
 }
 
 /**
- * "Money in today" as a figure: each currency the business took today, never
- * added. A day with no completed sale is a real nothing and says so; a day
- * the server did not send is no figure at all.
+ * "Money in today" as a cedi figure: cedi sales as they are, the rest
+ * converted at the rate (≈). A day with no completed sale is a real nothing
+ * and says so; a day the server did not send is no figure at all.
  */
-function todayFigure(today) {
+export function todayFigure(today, rate) {
   if (!today) return { value: '—', hint: "Today's takings were not in the server's answer" };
-  const parts = [today.GHS > 0 && fmtCedi(today.GHS), today.USDC > 0 && fmtDollar(today.USDC)].filter(Boolean);
-  if (parts.length === 0) return { value: 'None yet', hint: 'No order completed today' };
+  if (!(today.GHS > 0) && !(today.USDC > 0)) return { value: 'None yet', hint: 'No order completed today' };
+  const f = cediFigure({ ghs: today.GHS, usdc: today.USDC }, rate);
   return {
-    value: parts[0],
-    hint: parts.length > 1 ? `and ${parts[1]} · completed orders, never added` : 'From orders completed today',
+    value: showCedi(f),
+    hint: f.unavailable ? RATE_UNAVAILABLE : 'From orders completed today',
   };
 }
 
 // ── One recent order: what the server sends for it, as a table row ─────────
 function RecentOrder({ order }) {
+  const { rate } = useCedi();
   const status = statusOf(order.status);
   const what = order.title || order.product?.name || 'Order';
   const who = buyerOf(order);
@@ -707,21 +714,39 @@ function RecentOrder({ order }) {
       </div>
       <div className="h-tr__who">{who || '—'}</div>
       <div className="h-tr__status"><Tag tone={status.tone}>{status.label}</Tag></div>
-      <span className="h-tr__amount" data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order))}</span>
+      <span className="h-tr__amount" data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order), rate)}</span>
     </Link>
   );
 }
 
-// ── Revenue by day: one chart per currency ──────────────────────────────────
-// Each currency has its own chart, so both are drawn in the business's colour.
-const CURRENCY = {
-  GHS: { title: 'Revenue in cedis', show: fmtCedi, axis: (v) => `GH₵${compact(v)}` },
-  USDC: { title: 'Revenue in USDC', show: fmtDollar, axis: (v) => `$${compact(v)}` },
-};
+// ── Revenue by day, in cedis ────────────────────────────────────────────────
+/**
+ * The days in cedis: each day's cedi sales plus its other sales at the rate.
+ * Returns { days: [{ date, label, value }], total: figure } or null when a
+ * day needs converting and there is no rate.
+ */
+export function cediByDay(daily, rate) {
+  if (!daily) return null;
+  let approx = false;
+  let total = 0;
+  const days = [];
+  for (const d of daily.days) {
+    const f = cediFigure({ ghs: d.GHS, usdc: d.USDC }, rate);
+    if (f.unavailable) return null;
+    approx = approx || f.approx;
+    total += f.amount || 0;
+    days.push({ date: d.date, label: d.label, value: f.amount || 0 });
+  }
+  return { days, total: { amount: total, approx, unavailable: false } };
+}
+
 const compact = (v) => Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const TICK = { fill: 'var(--text-3)', fontSize: 11 };
 
 function RevenueByDay({ daily }) {
+  const { rate } = useCedi();
+  const series = cediByDay(daily, rate);
+  const mark = series?.total.approx ? '≈ ' : '';
   return (
     <Card data-tour="dashboard-revenue" data-testid="home-revenue-by-day">
       <CardHead>
@@ -733,33 +758,28 @@ function RevenueByDay({ daily }) {
         {!daily ? (
           <Failed inline title="The revenue by day could not be read just now." testId="home-revenue-by-day-failed" />
         ) : daily.currencies.length === 0 ? (
-          <Empty title="No completed orders in the last 30 days" body="Revenue appears here, in the currency each order was paid in, once orders are completed." />
+          <Empty title="No completed orders in the last 30 days" body="Revenue appears here, in cedis, once orders are completed." />
+        ) : !series ? (
+          <p className="i-muted" data-testid="home-revenue-by-day-no-rate" style={{ margin: 0 }}>{RATE_UNAVAILABLE}: the revenue by day is shown in cedis once the rate is back.</p>
         ) : (
-          <div style={{ display: 'grid', gap: 16 }}>
-            {daily.currencies.map((currency) => {
-              const c = CURRENCY[currency];
-              return (
-                <div key={currency} data-testid={`home-revenue-by-day-${currency}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
-                    <span className="i-text" style={{ fontSize: 13 }}>{c.title}</span>
-                    <span className="i-num" style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{c.show(daily.totals[currency])}</span>
-                  </div>
-                  <div style={{ height: 112 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      {/* No negative left margin: it pushed half the axis out of view. */}
-                      <AreaChart data={daily.days} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
-                        <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} minTickGap={16} />
-                        <YAxis tick={TICK} axisLine={false} tickLine={false} width={52} tickFormatter={c.axis} />
-                        <Tooltip formatter={(value) => [c.show(value), c.title]}
-                          contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r2)', fontSize: 13 }} />
-                        <Area type="monotone" dataKey={currency} stroke="var(--accent)" strokeWidth={2}
-                          fill="var(--accent)" fillOpacity={0.12} isAnimationActive={false} />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              );
-            })}
+          <div data-testid="home-revenue-by-day-GHS">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+              <span className="i-text" style={{ fontSize: 13 }}>Revenue in cedis{mark ? ' (≈: part converted at the current rate)' : ''}</span>
+              <span className="i-num" style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{showCedi(series.total)}</span>
+            </div>
+            <div style={{ height: 112 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                {/* No negative left margin: it pushed half the axis out of view. */}
+                <AreaChart data={series.days} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+                  <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} minTickGap={16} />
+                  <YAxis tick={TICK} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => `GH₵${compact(v)}`} />
+                  <Tooltip formatter={(value) => [`${mark}${fmtGhs(value)}`, 'Revenue']}
+                    contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r2)', fontSize: 13 }} />
+                  <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2}
+                    fill="var(--accent)" fillOpacity={0.12} isAnimationActive={false} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         )}
       </CardBody>

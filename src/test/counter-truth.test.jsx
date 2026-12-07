@@ -18,6 +18,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 import { AuthContext } from '@/lib/AuthContext';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import Counter from '@/pages/DineInV2';
+import { CediRateProvider } from '@/lib/CediRate';
 
 const OWNER_ID = 20;
 const BUSINESS = { id: 'biz-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen', business_type: 'RESTAURANT', kybStatus: 'VERIFIED' };
@@ -164,7 +165,7 @@ function open({ as = 'owner' } = {}) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
-          <MemoryRouter><Counter /></MemoryRouter>
+          <MemoryRouter><CediRateProvider rate={10}><Counter /></CediRateProvider></MemoryRouter>
         </LazyMotion>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -363,7 +364,8 @@ describe('a tab paid in the app', () => {
     fireEvent.click(await screen.findByTestId('send-bill'));
     await waitFor(() => expect(posts('/finalize')).toHaveLength(1));
     expect(await screen.findByTestId('tab-awaiting-app')).toBeInTheDocument();
-    expect(screen.getByTestId('tab-bill').textContent).toBe('$12.30');
+    // A tab kept in USDC is billed to the owner in cedis at the rate (10).
+    expect(screen.getByTestId('tab-bill').textContent).toBe('≈ GH₵ 123.00');
     expect(screen.queryByTestId('send-bill')).toBeNull();
   });
 });
@@ -391,15 +393,16 @@ describe('opening a tab', () => {
     expect(panel.textContent).toContain('Cash, in cedis');
   });
 
-  it('opens a USDC tab when the guest will pay in the app', async () => {
+  it('offers no USDC tab: every tab the owner opens is in cedis', async () => {
     serve();
     open();
     fireEvent.click(await screen.findByTestId('open-tab'));
     fireEvent.change(await screen.findByLabelText("Guest's AZM-ID"), { target: { value: 'AZM-KWESI' } });
-    fireEvent.click(screen.getByTestId('pay-USDC'));
+    expect(screen.queryByTestId('pay-USDC')).toBeNull();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/USDC|\$/);
     fireEvent.click(screen.getByTestId('open-tab-submit'));
     await waitFor(() => expect(posts('/api/dine-in/tabs').some((p) => p.body?.customerAzamanId === 'AZM-KWESI')).toBe(true));
-    expect(posts('/api/dine-in/tabs').find((p) => p.body?.customerAzamanId === 'AZM-KWESI').body).not.toHaveProperty('currency');
+    expect(posts('/api/dine-in/tabs').find((p) => p.body?.customerAzamanId === 'AZM-KWESI').body).toMatchObject({ currency: 'GHS' });
   });
 });
 
