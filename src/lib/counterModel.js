@@ -235,3 +235,77 @@ export function byBillRequest(tabs) {
     .sort((a, b) => new Date(a.billRequestedAt) - new Date(b.billRequestedAt));
   return [...asked, ...tabs.filter((t) => !t.billRequestedAt)];
 }
+
+// ── Shared bills ────────────────────────────────────────────────────────────
+// Friends at one table share one tab: the person who scanned first is the
+// host (tab.customer), later scanners are guests (tab.guests). Once the bill
+// is sent to their app it can be split, and each part is paid in the app,
+// sometimes by a friend in someone's name. GET /api/dine-in/tabs and
+// /tabs/:id carry it as tab.guests, tab.sharedBill (money as cedi strings)
+// and tab.sharedBillsEnabled (AZM-backend feat/shared-bills).
+
+const at = (person) => (person?.username ? `@${person.username}` : 'A guest');
+
+const SPLIT_WORDS = { WHOLE: 'One bill', EVEN: 'Split evenly', BY_ITEM: 'Split by item', CUSTOM: 'Custom amounts' };
+
+/** Guests still at the table (not removed, not left). */
+export function tableGuests(tab) {
+  return (Array.isArray(tab?.guests) ? tab.guests : []).filter((g) => g && g.status === 'ACTIVE');
+}
+
+/** Who put a line on the tab, when more than one person is at the table. */
+export function orderedBy(tab, item) {
+  const guests = tableGuests(tab);
+  if (!guests.length || item?.addedBy == null) return null;
+  const id = Number(item.addedBy);
+  if (tab?.customerId != null && Number(tab.customerId) === id) return at(tab.customer);
+  const guest = (tab.guests || []).find((g) => Number(g.id) === id);
+  return guest ? at(guest) : null;
+}
+
+/**
+ * The table's shared bill, ready to show: each part with its state, and each
+ * payment said the way the guest would ("Paid by @kofi for @ama").
+ */
+export function sharedBillOf(tab) {
+  const bill = tab?.sharedBill;
+  if (!bill || typeof bill !== 'object') return null;
+  const shares = (bill.shares || []).map((s) => ({
+    id: s.id,
+    who: at(s.person),
+    amount: toMinor(s.amountGhs, 'GHS'),
+    paid: s.status === 'PAID',
+    line: s.status !== 'PAID'
+      ? 'To pay'
+      : s.paidByFriend
+        ? `Paid by ${at(s.paidBy)} for ${at(s.person)}`
+        : 'Paid',
+  }));
+  const payments = (bill.payments || []).map((p) => ({
+    id: p.id,
+    receiptRef: p.receiptRef || null,
+    amount: toMinor(p.amountGhs, 'GHS'),
+    fee: toMinor(p.feeGhs, 'GHS'),
+    business: toMinor(p.businessReceivesGhs, 'GHS'),
+    line: p.onBehalf ? `Paid by ${at(p.paidBy)} for ${at(p.paidFor)}` : `Paid by ${at(p.paidBy)}`,
+  }));
+  return {
+    split: SPLIT_WORDS[bill.splitMode] || 'One bill',
+    total: toMinor(bill.totalGhs, 'GHS'),
+    paid: toMinor(bill.paidGhs, 'GHS'),
+    remaining: toMinor(bill.remainingGhs, 'GHS'),
+    settled: bill.status === 'PAID',
+    shares,
+    payments,
+  };
+}
+
+/**
+ * A cedi table tab of an Azaman guest can have its bill sent to their app
+ * (to split and pay there) while shared bills are switched on. A walk-in has
+ * no app; it is closed with cash.
+ */
+export function canSendCediBill(tab) {
+  return !!tab && tab.sharedBillsEnabled === true && tab.status === 'OPEN'
+    && tabCurrency(tab) === 'GHS' && !isWalkIn(tab) && tab.customerId != null;
+}
