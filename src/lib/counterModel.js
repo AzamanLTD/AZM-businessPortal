@@ -134,6 +134,34 @@ export function tableName(tab, labels) {
 }
 
 /**
+ * Who the tab is for: '@username' for a guest with the Azaman app, or the
+ * walk-in's own label (a name, or the table's) for a guest without it
+ * (DineInTab.guestLabel, customer null). 'Guest' when neither was sent.
+ */
+export function guestName(tab) {
+  if (tab?.customer?.username) return `@${tab.customer.username}`;
+  if (tab?.guestLabel) return String(tab.guestLabel);
+  return 'Guest';
+}
+
+/**
+ * What a tab is called at the counter: its table, or for a walk-in with no
+ * table the name it was opened with. The second line says who it is for,
+ * unless that is the title already.
+ */
+export function tabTitle(tab, labels) {
+  const table = tableName(tab, labels);
+  if (table === 'No table' && isWalkIn(tab)) return { title: String(tab.guestLabel), who: 'Walk-in' };
+  const who = guestName(tab);
+  return { title: table, who: who === table ? (isWalkIn(tab) ? 'Walk-in' : who) : who };
+}
+
+/** A walk-in tab: no Azaman account, paid in cash at the till. */
+export function isWalkIn(tab) {
+  return !!tab && tab.customerId == null && !tab.customer && !!tab.guestLabel;
+}
+
+/**
  * Where a tab stands for the person at the counter:
  *   ASKED      the guest asked for the bill in the app
  *   BILL_SENT  the bill was sent to the guest's app and waits for them to pay

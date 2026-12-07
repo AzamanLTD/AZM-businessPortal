@@ -1,33 +1,17 @@
 /**
- * The menu, as cards with a quantity stepper: tap + to put an item on this
- * round. Prices are in the selected tab's currency, taken from the product
- * as the server sent it. An item that cannot go on this tab (sold out, or no
- * confirmed cedi price on a cedi tab) is shown, greyed, with the reason.
+ * The menu: a category rail and a grid of items to tap. A tap on an item puts
+ * one on this round. Prices are in the selected tab's currency, taken from
+ * the product as the server sent it. An item that cannot go on this tab (sold
+ * out, or no confirmed cedi price on a cedi tab) is shown, dimmed, with the
+ * reason.
  */
 import { useMemo, useState } from 'react';
-import { Ban, Minus, Plus, Search, UtensilsCrossed, X } from 'lucide-react';
+import { Ban, Search, UtensilsCrossed, X } from 'lucide-react';
 
 import { Button, Skel, Empty, Failed } from '@/components/instrument';
 import { money, priceFor, sellable } from '@/lib/counterModel';
-import { safeImageUrl } from '@/lib/safeUrl';
-
-/** A category as the server names it ('FOOD_BEVERAGE') in words. */
-const titled = (s) => {
-  const words = String(s || 'Other').toLowerCase().replace(/_/g, ' ');
-  if (words === 'food beverage') return 'Food and beverage';
-  return words.replace(/^\w/, (c) => c.toUpperCase());
-};
-
-/** A stepper button: as tall as a finger, a hairline circle. */
-const step = { width: 'var(--h-lg)', height: 'var(--h-lg)', padding: 0 };
-
-/** A filter chip: a pill, the chosen one on the business's soft tint. */
-const chip = (active) => ({
-  display: 'inline-flex', alignItems: 'center', gap: 6, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
-  borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 14px/1 var(--font)',
-  border: `1px solid ${active ? 'var(--accent-edge)' : 'var(--line-firm)'}`,
-  background: active ? 'var(--accent-soft)' : 'var(--surface)', color: active ? 'var(--accent-ink)' : 'var(--text-2)',
-});
+import CategoryRail, { categoryWords } from './CategoryRail';
+import ItemTile from './ItemTile';
 
 /**
  * @param {object} props
@@ -37,7 +21,7 @@ const chip = (active) => ({
  * @param {(product: object, quantity: number) => void} props.onQuantity
  * @param {string|null} props.locked        why nothing can be added right now, or null
  */
-export default function MenuGrid({ products, loading, failed, refused, refusedWhy = null, currency, quantities, onQuantity, locked }) {
+export default function MenuGrid({ products, loading, failed, refused, refusedWhy = null, currency, quantities, onQuantity, locked, room = 'mid' }) {
   // How many items there are is known only once the menu has arrived: a
   // refused or failed menu has no count, not 0.
   const counted = !loading && !failed && !refused;
@@ -56,113 +40,89 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
       && (!q || p.name?.toLowerCase().includes(q)));
   }, [products, category, query]);
 
-  const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(250px, 100%), 1fr))', gap: 12 };
-  const countIn = (active) => ({ color: active ? 'var(--accent-ink)' : 'var(--text-3)' });
+  let content;
+  if (loading) {
+    content = <div className="pos-grid">{Array.from({ length: 8 }).map((_, i) => <Skel key={i} h={196} style={{ borderRadius: 'var(--r5)' }} />)}</div>;
+  } else if (refused) {
+    content = (
+      <div data-testid="menu-refused" role="status" className="i-banner">
+        <Ban size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+        <div className="i-banner__body">
+          {refusedWhy || (
+            <><strong className="i-strong">You have not been given the menu.</strong> Adding items needs the right to see the menu. Ask the owner to add it in Settings, under Team Access.</>
+          )}
+        </div>
+      </div>
+    );
+  } else if (failed) {
+    content = <Failed inline testId="menu-failed" title={<><strong className="i-strong">The menu could not be loaded.</strong> Refresh to try again.</>} />;
+  } else if (visible.length === 0) {
+    content = (
+      <div className="i-card">
+        <Empty icon={UtensilsCrossed} title={products.length ? 'Nothing matches' : 'No items on the menu yet'}
+          body={products.length ? 'Try another word or category.' : 'Add items in Products, with a cedi price for cash sales.'} />
+      </div>
+    );
+  } else {
+    content = (
+      <div className="pos-grid">
+        {visible.map((product) => {
+          const quantity = quantities[product.id] || 0;
+          const can = sellable(product, currency);
+          const price = priceFor(product, currency);
+          return (
+            <ItemTile key={product.id} product={product} testId={`menu-item-${product.id}`}
+              category={categoryWords(product.category)}
+              // A sold-out item still says what it costs; one with no price says nothing for one.
+              price={can.ok || (product.isAvailable === false && price != null) ? money(price, currency) : ''}
+              quantity={quantity} why={can.ok ? null : can.why} locked={!!locked}
+              onAdd={() => onQuantity(product, quantity + 1)} onLess={() => onQuantity(product, quantity - 1)} />
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Beside the ticket the search is a button at the end of the categories
+  // that opens into the field; with room for a rail it is always open.
+  const [searching, setSearching] = useState(false);
+  const wide = room === 'wide';
+  const closeSearch = () => { setQuery(''); setSearching(false); };
+  const find = (
+    <label className="pos-menu__find">
+      <Search size={16} strokeWidth={1.75} style={{ position: 'absolute', left: 12, top: '50%', translate: '0 -50%', color: 'var(--text-3)', pointerEvents: 'none' }} />
+      <input className="i-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an item"
+        aria-label="Find an item" autoFocus={!wide && searching}
+        onKeyDown={(e) => { if (e.key === 'Escape' && !wide) closeSearch(); }}
+        style={{ paddingLeft: 36, paddingRight: query || !wide ? 44 : undefined, height: 'var(--h-lg)' }} />
+      {(query || !wide) && (
+        <Button variant="ghost" size="sm" iconOnly icon={X} aria-label={wide ? 'Clear search' : 'Close the search'}
+          onClick={wide ? () => setQuery('') : closeSearch}
+          style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
+      )}
+    </label>
+  );
+  const rail = <CategoryRail categories={counted ? categories : []} total={counted ? products.length : null} value={category} onChange={setCategory} />;
 
   return (
-    <section aria-label="Menu" data-testid="counter-menu" style={{ minWidth: 0, display: 'grid', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <h2 className="i-h2" style={{ flex: 'none' }}>Menu</h2>
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', flex: '1 1 200px', minWidth: 0, paddingBottom: 2 }}>
-          <button type="button" style={chip(category === 'ALL')} aria-pressed={category === 'ALL'} onClick={() => setCategory('ALL')}>
-            All {counted && <span className="i-num" style={countIn(category === 'ALL')}>{products.length}</span>}
-          </button>
-          {categories.map(([key, count]) => (
-            <button key={key} type="button" style={chip(category === key)} aria-pressed={category === key} onClick={() => setCategory(key)}>
-              {titled(key)} <span className="i-num" style={countIn(category === key)}>{count}</span>
-            </button>
-          ))}
-        </div>
-        <label style={{ position: 'relative', flex: '0 1 240px', minWidth: 160 }}>
-          <Search size={16} strokeWidth={1.75} style={{ position: 'absolute', left: 12, top: '50%', translate: '0 -50%', color: 'var(--text-3)', pointerEvents: 'none' }} />
-          <input className="i-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an item"
-            aria-label="Find an item" style={{ paddingLeft: 36, paddingRight: query ? 44 : undefined, height: 'var(--h-lg)' }} />
-          {query && (
-            <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear search" onClick={() => setQuery('')}
-              style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
+    <section aria-label="Menu" data-testid="counter-menu" className="pos-menu">
+      <h2 className="sr-only">Menu</h2>
+      {/* With room, the search and the categories are a rail down the side;
+          without, a row above the items. */}
+      {wide ? <div className="pos-menu__rail">{find}{rail}</div> : (
+        <div className="pos-menu__bar">
+          {searching || query ? find : (
+            <>
+              {rail}
+              <Button iconOnly size="lg" icon={Search} aria-label="Find an item" onClick={() => setSearching(true)} style={{ flex: 'none', borderRadius: 'var(--rp)' }} />
+            </>
           )}
-        </label>
+        </div>
+      )}
+      <div className="pos-menu__main">
+        {locked && counted && <div data-testid="menu-locked" className="pos-menu__locked i-small">{locked}</div>}
+        <div className="pos-menu__scroll">{content}</div>
       </div>
-
-      {locked && !loading && !failed && !refused && (
-        <div data-testid="menu-locked" className="i-small">{locked}</div>
-      )}
-
-      {loading ? (
-        <div style={grid}>
-          {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={112} style={{ borderRadius: 'var(--r4)' }} />)}
-        </div>
-      ) : refused ? (
-        <div data-testid="menu-refused" role="status" className="i-banner">
-          <Ban size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
-          <div className="i-banner__body">
-            {refusedWhy || (
-              <><strong className="i-strong">You have not been given the menu.</strong> Adding items needs the right to see the menu. Ask the owner to add it in Settings, under Team Access.</>
-            )}
-          </div>
-        </div>
-      ) : failed ? (
-        <Failed inline testId="menu-failed" title={<><strong className="i-strong">The menu could not be loaded.</strong> Refresh to try again.</>} />
-      ) : visible.length === 0 ? (
-        <div className="i-card">
-          <Empty icon={UtensilsCrossed} title={products.length ? 'Nothing matches' : 'No items on the menu yet'}
-            body={products.length ? 'Try another word or category.' : 'Add items in Products, with a cedi price for cash sales.'} />
-        </div>
-      ) : (
-        <div style={grid}>
-          {visible.map((product) => {
-            const quantity = quantities[product.id] || 0;
-            const can = sellable(product, currency);
-            const enabled = can.ok && !locked;
-            const photo = Array.isArray(product.imageUrls) ? product.imageUrls[0] : null;
-            return (
-              <article key={product.id} data-testid={`menu-item-${product.id}`}
-                style={{
-                  display: 'flex', gap: 12, padding: 12, borderRadius: 'var(--r4)', background: 'var(--surface)', minWidth: 0,
-                  border: `1px solid ${quantity > 0 ? 'var(--accent-ink)' : 'var(--line)'}`,
-                  outline: quantity > 0 ? '1px solid var(--accent-ink)' : 'none', outlineOffset: -2,
-                  opacity: can.ok ? 1 : 0.62,
-                }}>
-                <div style={{ width: 64, height: 64, borderRadius: 'var(--r2)', overflow: 'hidden', flex: 'none', background: 'var(--surface-sunk)', display: 'grid', placeItems: 'center' }}>
-                  {safeImageUrl(photo)
-                    ? <img src={safeImageUrl(photo)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : <UtensilsCrossed size={20} strokeWidth={1.75} color="var(--text-3)" />}
-                </div>
-                {/* The name has the full width; the price sits on the bottom row beside the stepper. */}
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="i-small">{titled(product.category)}</div>
-                    <div style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{product.name}</div>
-                  </div>
-                  {can.ok ? (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4, flexWrap: 'wrap' }}>
-                      <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', marginRight: 'auto', whiteSpace: 'nowrap' }}>
-                        {money(priceFor(product, currency), currency)}
-                      </span>
-                      {quantity > 0 && (
-                        <>
-                          <Button iconOnly icon={Minus} aria-label={`One fewer ${product.name}`} style={step} disabled={!enabled}
-                            onClick={() => onQuantity(product, quantity - 1)} />
-                          <span className="i-num" aria-label={`${quantity} on this round`} style={{ minWidth: 24, textAlign: 'center', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{quantity}</span>
-                        </>
-                      )}
-                      <Button iconOnly icon={Plus} aria-label={`Add ${product.name}`} style={step} disabled={!enabled || quantity >= 50}
-                        onClick={() => onQuantity(product, quantity + 1)} />
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                      <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-3)' }}>
-                        {product.isAvailable === false && priceFor(product, currency) != null ? money(priceFor(product, currency), currency) : ''}
-                      </span>
-                      <span data-testid={`menu-item-${product.id}-why`} style={{ font: '500 13px/1.3 var(--font)', color: 'var(--text-3)' }}>{can.why}</span>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
     </section>
   );
 }

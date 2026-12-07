@@ -88,7 +88,7 @@ export function counterStandIn(q, who = null) {
     openedAt: new Date().toISOString(), closedAt: null, currency: null,
     subtotalGhs: null, taxTotalGhs: null, tipGhs: null, grandTotalGhs: null,
     subtotalUsdc: 0, taxTotalUsdc: 0, tipUsdc: 0, grandTotalUsdc: 0,
-    invoiceId: null, paymentMethod: null, cashReceived: null, items: [], billRequestedAt: null, ...over,
+    invoiceId: null, paymentMethod: null, cashReceived: null, items: [], billRequestedAt: null, guestLabel: null, ...over,
   });
   const tabs = [];
   if (!q.has('empty')) {
@@ -123,8 +123,20 @@ export function counterStandIn(q, who = null) {
       const tab = tabs.find((t) => t.id === m[1]);
       return tab ? ok({ success: true, tab: detailed(tab) }) : bad('Tab not found.');
     })],
-    // services/marketplace/dineInService.js openTab
+    // services/marketplace/dineInService.js openTab. walkIn: true opens a tab with no customer, in cedis,
+    // labelled with guestLabel or its table's label (WALK_IN_* refusals as the service words them).
     ['POST', /^\/api\/dine-in\/tabs$/, 'open', dineIn((m, body) => {
+      if (body.walkIn === true) {
+        if (body.customerAzamanId) return bad('A walk-in tab has no customer. Send walkIn or customerAzamanId, not both.', 400, 'WALK_IN_WITH_CUSTOMER');
+        if (body.currency && String(body.currency).toUpperCase() === 'USDC') return bad('A walk-in tab is paid in cash, in cedis. Open it in GHS.', 400, 'WALK_IN_GHS_ONLY');
+        if (body.tableId && !body.locationId) return bad('tableId requires locationId.');
+        const table = tables.find((t) => t.id === body.tableId) || null;
+        const label = String(body.guestLabel || '').trim().slice(0, 100) || (table?.label ?? '');
+        if (!label) return bad('A walk-in tab needs a guest name, or a table that has a label.', 400, 'WALK_IN_LABEL_REQUIRED');
+        const tab = newTab({ customerId: null, guestLabel: label, locationId: body.locationId || null, tableId: body.tableId || null, currency: 'GHS' });
+        tabs.unshift(tab);
+        return ok(tab, 201);
+      }
       const customer = people.find((p) => p.azamanId === body.customerAzamanId);
       if (!body.customerAzamanId) return bad('azamanId is required.');
       if (!customer) return bad(`No customer found with AZM-ID: ${body.customerAzamanId}`);

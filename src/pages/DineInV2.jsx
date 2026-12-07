@@ -9,8 +9,9 @@
  *   - a round can be sent to the kitchen as a ticket;
  *   - a cedi tab is closed here with cash; a USDC tab's bill is sent to the
  *     guest's app and closes when they pay it.
- * A guest without the app, and a sale with no tab, are not possible yet and
- * the screen says so rather than pretend.
+ *   - a guest without the app gets a walk-in tab: named, or by its table,
+ *     in cedis, and closed here with cash.
+ * A sale with no tab is the till's (Point of sale), not the counter's.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,7 +21,7 @@ import { marketplaceApi, restaurantOpsApi, bookingOpsApi } from '../lib/marketpl
 import { products as productsApi, locations as locationsApi } from '../lib/api';
 import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
-import { Button, Empty, PageHead } from '@/components/instrument';
+import { Empty, PageHead } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { refusalMessage } from '@/lib/refusal';
 import {
@@ -30,6 +31,8 @@ import OrderLine from '@/components/counter/OrderLine';
 import MenuGrid from '@/components/counter/MenuGrid';
 import TabPanel from '@/components/counter/TabPanel';
 import { CashCloseDialog, OpenTabDialog } from '@/components/counter/CounterDialogs';
+import { useRoom } from '@/components/counter/useRoom';
+import '@/styles/counter.css';
 
 // Kept as this page's exports: other code and tests import them from here.
 export { openTabsFrom, byBillRequest };
@@ -72,6 +75,8 @@ export default function DineInV2() {
   const [isCashOpen, setIsCashOpen] = useState(false);
   const [cashClosed, setCashClosed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // How much room the counter has on its sheet decides how it is laid out.
+  const [frame, room] = useRoom();
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -178,9 +183,12 @@ export default function DineInV2() {
 
   // ── Changes ──────────────────────────────────────────────────────────────
   const openTabMutation = useMutation({
-    mutationFn: ({ customerAzamanId, locationId, tableId, currency: tabCcy }) =>
-      marketplaceApi.openDineInTab(bizProfile?.id, customerAzamanId, {
-        locationId: locationId || undefined, tableId: tableId || undefined, currency: tabCcy === 'GHS' ? 'GHS' : undefined,
+    mutationFn: ({ customerAzamanId, locationId, tableId, currency: tabCcy, walkIn, guestLabel }) =>
+      marketplaceApi.openDineInTab(bizProfile?.id, walkIn ? undefined : customerAzamanId, {
+        locationId: locationId || undefined, tableId: tableId || undefined,
+        // A walk-in tab is a cedi tab: the server refuses any other.
+        currency: walkIn || tabCcy === 'GHS' ? 'GHS' : undefined,
+        walkIn: !!walkIn, guestLabel: walkIn ? guestLabel || undefined : undefined,
       }),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['openTabs'] });
@@ -260,48 +268,44 @@ export default function DineInV2() {
       : null;
 
   return (
-    <div data-testid="counter" style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
-      {/* The panel's own action is the one main action of the view, so this one is a plain button. */}
-      <PageHead
-        title="Counter"
-        lede="Table tabs: take the order, send it to the kitchen, take payment."
-        actions={<Button icon={Plus} onClick={() => { setOpenTabError(null); setIsNewTabOpen(true); }} data-testid="open-tab">Open a tab</Button>}
-      />
-
-      <section aria-label="Order line">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-          <h2 className="i-h2">Order line</h2>
-          {!tabsQuery.isLoading && !tabsQuery.isError && <span className="i-count">{tabs.length} open</span>}
-        </div>
+    <div ref={frame} data-testid="counter" className="pos" data-size={room}>
+      <h1 className="sr-only">Counter</h1>
+      {/* The line: opening a tab, then every open tab. The ticket's own action
+          is the one main action of the view, so opening a tab is a plain tile. */}
+      <section aria-label="Order line" className="pos-row">
+        <button type="button" className="pos-new" data-testid="open-tab" onClick={() => { setOpenTabError(null); setIsNewTabOpen(true); }}>
+          <span className="pos-new__icon" aria-hidden><Plus size={18} strokeWidth={2} /></span>
+          <span className="pos-new__words">Open a tab</span>
+          <span className="pos-new__count">
+            {tabsQuery.isLoading ? 'Loading tabs…' : tabsQuery.isError ? 'Tabs not known' : `${tabs.length} open`}
+          </span>
+        </button>
         <OrderLine tabs={tabs} selectedId={selectedTabId} onSelect={pick} loading={tabsQuery.isLoading} failed={tabsQuery.isError} error={tabsQuery.error} now={now} tableLabels={tableLabels} />
       </section>
 
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <div style={{ flex: '3 1 480px', minWidth: 0 }}>
-          <MenuGrid products={products} loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuRefused} refused={menuRefused}
-            // GET /api/business/products finds the business by who is asking
-            // (the owner or their staff): an admin looking in is refused it.
-            refusedWhy={isAdminView ? (
-              <><strong className="i-strong">The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
-            ) : null}
-            currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} />
-        </div>
-        <div style={{ flex: '1 1 340px', minWidth: 0, position: 'sticky', top: 16 }}>
-          <TabPanel
-            tab={selectedTabId ? tab : null}
-            loading={!!selectedTabId && tabQuery.isLoading}
-            failed={!!selectedTabId && tabQuery.isError}
-            round={round} note={note} onNote={setNote}
-            onQuantity={setQuantity} onClearRound={() => { setRound([]); setNote(''); }}
-            taxPreset={taxPreset} can={can}
-            busy={{ adding: addRoundMutation.isPending, billing: sendBillMutation.isPending }}
-            onAdd={(how) => addRoundMutation.mutate(how)}
-            onCash={() => { setCashClosed(false); setIsCashOpen(true); }}
-            onSendBill={() => sendBillMutation.mutate()}
-            onNew={() => { setOpenTabError(null); setIsNewTabOpen(true); }}
-            tableLabels={tableLabels}
-          />
-        </div>
+      <div className="pos-body">
+        <MenuGrid products={products} loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuRefused} refused={menuRefused}
+          // GET /api/business/products finds the business by who is asking
+          // (the owner or their staff): an admin looking in is refused it.
+          refusedWhy={isAdminView ? (
+            <><strong className="i-strong">The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
+          ) : null}
+          currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} room={room} />
+        <TabPanel
+          room={room}
+          tab={selectedTabId ? tab : null}
+          loading={!!selectedTabId && tabQuery.isLoading}
+          failed={!!selectedTabId && tabQuery.isError}
+          round={round} note={note} onNote={setNote}
+          onQuantity={setQuantity} onClearRound={() => { setRound([]); setNote(''); }}
+          taxPreset={taxPreset} can={can}
+          busy={{ adding: addRoundMutation.isPending, billing: sendBillMutation.isPending }}
+          onAdd={(how) => addRoundMutation.mutate(how)}
+          onCash={() => { setCashClosed(false); setIsCashOpen(true); }}
+          onSendBill={() => sendBillMutation.mutate()}
+          onNew={() => { setOpenTabError(null); setIsNewTabOpen(true); }}
+          tableLabels={tableLabels}
+        />
       </div>
 
       <OpenTabDialog
