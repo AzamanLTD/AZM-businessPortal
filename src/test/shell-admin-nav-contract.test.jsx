@@ -123,7 +123,7 @@ describe('Three bars, one level each', () => {
     expect(sections('RESTAURANT')).toEqual(['Till', 'Orders', 'Floor', 'Kitchen', 'Stock']);
     expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Dining', 'Orders', 'Products']);
     expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders', 'Products']);
-    expect(sections('RETAIL')).toEqual(['Orders', 'Products']);
+    expect(sections('RETAIL')).toEqual(['Till', 'Orders', 'Products']);
   });
 
   it('settings open from the account menu, with their own sections, and no category lit', () => {
