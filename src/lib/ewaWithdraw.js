@@ -19,6 +19,7 @@
  *    value with an exact-decimal constructor (max 8 dp), so the portal sends
  *    the operator's input as a plain decimal STRING — never a JS float.
  */
+import { fromUsdc } from './cedi';
 
 /** The operator's input, as an exact decimal string, or null if unusable.
  * Accepts only plain decimal notation ("25", "25.5", "25.5050") so the wire
@@ -64,10 +65,13 @@ export function resolveWithdrawIntentKey(intent, input) {
   return intent.fingerprint === withdrawIntentFingerprint(input) ? intent.key : null;
 }
 
-/** Exact decimal string for display — no rounding, no invented precision. */
-function money(value) {
+/**
+ * A server amount (kept in USDC) for the owner to read: its cedi value at
+ * the current rate, marked "≈", or a dash without a rate (src/lib/cedi.js).
+ */
+function money(value, rate) {
   if (value == null || value === '') return '—';
-  return String(value);
+  return fromUsdc(value, rate);
 }
 
 /**
@@ -76,18 +80,18 @@ function money(value) {
  * committed withdrawal from a replayed one, and refuses to invent an outcome
  * when the envelope carries no result.
  */
-export function describeWithdrawResult(res) {
+export function describeWithdrawResult(res, rate = null) {
   const result = res && typeof res === 'object' ? res.result : null;
   if (!result || typeof result !== 'object') {
     return 'Server acknowledged the withdrawal but returned no outcome — check the EWA history before acting on it.';
   }
-  const gross = money(result.grossAmount);
-  const fee = money(result.fee);
-  const net = money(result.netToEmployee);
+  const gross = money(result.grossAmount, rate);
+  const fee = money(result.fee, rate);
+  const net = money(result.netToEmployee, rate);
   if (result.replayed) {
-    return `Retry confirmed — the original withdrawal was replayed, no new funds moved. Gross ${gross}, fee ${fee}, net to employee ${net} USDC.`;
+    return `Retry confirmed — the original withdrawal was replayed, no new funds moved. Gross ${gross}, fee ${fee}, net to employee ${net}.`;
   }
-  return `Withdrawal processed per the server. Gross ${gross}, fee ${fee}, net to employee ${net} USDC.`;
+  return `Withdrawal processed per the server. Gross ${gross}, fee ${fee}, net to employee ${net}.`;
 }
 
 /* ── Authoritative-resolution contract for EWA withdrawals ─────────────────

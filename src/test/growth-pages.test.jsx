@@ -18,7 +18,9 @@ import { CediRateProvider } from '@/lib/CediRate';
 import { AuthContext } from '@/lib/AuthContext';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { setAccessToken } from '@/lib/apiCore';
-import { ghs, usdc, num, plainError } from '@/lib/growthShared';
+import * as shared from '@/lib/growthShared';
+
+const { ghs, num, plainError } = shared;
 import { homeStandIn } from '../../e2e/standin/home';
 import { growthStandIn } from '../../e2e/standin/growth';
 import { serve } from '../../e2e/standin/serve';
@@ -95,10 +97,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); });
 
 describe('what the pages share', () => {
-  it('writes money in the currency it came in, a missing figure as a dash', () => {
-    expect(usdc(12.5)).toBe('$12.50');
+  it('writes money in cedis only, a missing figure as a dash', () => {
     expect(ghs('1250')).toBe('GH₵ 1,250.00');
-    expect(usdc(null)).toBe('—');
+    expect(ghs(null)).toBe('—');
+    expect(shared.usdc).toBeUndefined(); // no dollar formatter left to reach for
     expect(num('')).toBeNull();
   });
   it('never shows a database engine message to a person', () => {
@@ -175,7 +177,8 @@ describe('Campaigns', () => {
     await waitFor(() => expect(screen.getByTestId('promotions-table')).toBeTruthy());
     expect(screen.getByText('WEEKEND15')).toBeTruthy();
     expect(screen.getByText('15% off')).toBeTruthy();
-    expect(screen.getByText('$5.00 off')).toBeTruthy();
+    // A flat discount is kept in USDC; it is shown in cedis at the rate (12.5).
+    expect(screen.getByText('≈ GH₵ 62.50 off')).toBeTruthy();
     expect(within(tile('Followers')).getByText('214')).toBeTruthy();
   });
   it('a failed promotions feed is a failure, not "no promotions"', async () => {

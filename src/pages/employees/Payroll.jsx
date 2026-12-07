@@ -19,7 +19,8 @@ import {
   Avatar, Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { dateOnly, dateTime, failure, num, personName, said, useRights, usdc } from '@/lib/peopleKit';
+import { dateOnly, dateTime, failure, num, personName, said, useRights, usdc as usdcAt } from '@/lib/peopleKit';
+import { useCediRate } from '@/lib/CediRate';
 import {
   normalizeAmountInput,
   exceedsCapHint,
@@ -67,6 +68,9 @@ function StatusTag({ status }) {
 
 export default function Payroll() {
   const queryClient = useQueryClient();
+  // Pay is kept in USDC by the server; it is shown in cedis at the current rate.
+  const { rate } = useCediRate();
+  const usdc = (v) => usdcAt(v, rate);
   const { can, unresolved } = useRights();
   const canView = can('payroll.view');
   const canProcess = can('payroll.process');
@@ -377,7 +381,7 @@ export default function Payroll() {
     // identity.
     clearUnresolvedWithdrawIntent(selectedEmployee.id);
     setWithdrawIntent(null);
-    toast.go(describeWithdrawResult(res));
+    toast.go(describeWithdrawResult(res, rate));
     setWithdrawAmount('');
     setProcessingWithdrawal(false);
 
@@ -434,7 +438,7 @@ export default function Payroll() {
     <div>
       <PageHead
         title="Payroll"
-        lede="What each person is owed for the month, and early wage access. All amounts are in USDC."
+        lede="What each person is owed for the month, and early wage access. Amounts are in cedis at the current rate."
         actions={tab === 'payroll' && (
           <>
             <div style={{ width: 200 }}>
@@ -819,6 +823,8 @@ function Row({ label, value, strong }) {
 }
 
 function Breakdown({ record, onClose }) {
+  const { rate } = useCediRate();
+  const usdc = (v) => usdcAt(v, rate);
   const name = personName(record.employee?.user);
   const bonus = num(record.bonusAmount) || 0;
   const tips = num(record.tipsAmount) || 0;

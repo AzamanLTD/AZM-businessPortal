@@ -88,9 +88,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 // ── The reading rules, with no screen ────────────────────────────────────────
 describe('money and answers, read as the server sends them', () => {
-  it('shows each currency as itself and never adds them', () => {
-    expect(usdc(1234.5)).toBe('$1,234.50');
-    expect(usdc('-12')).toBe('-$12.00');
+  it('shows cedis as they are and a USDC figure as its cedi value, never dollars', () => {
+    expect(usdc(1234.5, 10)).toBe('≈ GH₵ 12,345.00');
+    expect(usdc('-12', 10)).toBe('≈ -GH₵ 120.00');
+    expect(usdc(1234.5)).toBe('—'); // no rate: a dash
     expect(ghs('1250.00')).toBe('GH₵ 1,250.00');
     expect(ghs(95)).not.toContain('$');
   });
@@ -215,11 +216,11 @@ describe('Money', () => {
 
 // ── Employees ────────────────────────────────────────────────────────────────
 describe('Employees', () => {
-  it('lists the people by username, with their pay in USDC', async () => {
+  it('lists the people by username, with their pay in cedis', async () => {
     mount(<Employees />, startServer());
     const table = await screen.findByTestId('employees-table');
     expect(within(table).getByText('ama.owusu')).toBeTruthy();
-    expect(within(table).getByText('$850.00 a month')).toBeTruthy();
+    expect(within(table).getByText('≈ GH₵ 10,625.00 a month')).toBeTruthy();
     expect(within(table).getAllByTestId('employee-row')).toHaveLength(14);
   });
 
@@ -335,12 +336,12 @@ describe('Scheduling', () => {
 
 // ── Payroll ──────────────────────────────────────────────────────────────────
 describe('Payroll', () => {
-  it('shows this month’s records by name, in dollars', async () => {
+  it('shows this month’s records by name, in cedis', async () => {
     mount(<Payroll />, startServer(), '/payroll');
     const register = await screen.findByTestId('payroll-register');
     expect(within(register).getByText('ama.owusu')).toBeTruthy();
-    expect(within(register).getAllByText(/^\$[\d,]+\.\d\d$/).length).toBeGreaterThan(5);
-    expect(within(register).queryByText(/GH₵/)).toBeNull();
+    expect(within(register).getAllByText(/^≈ -?GH₵ [\d,]+\.\d\d$/).length).toBeGreaterThan(5);
+    expect(register.textContent).not.toMatch(/\$|USDC/);
   });
 
   it('failed records are a failure, not "No payroll runs" and not $0', async () => {

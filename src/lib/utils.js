@@ -11,10 +11,6 @@ export function fmt(amount, decimals = 2) {
   return n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-export function fmtUSDC(amount) {
-  return `$${fmt(amount, 2)}`;
-}
-
 export function fmtCompact(amount) {
   const n = Number(amount);
   if (isNaN(n)) return '—';

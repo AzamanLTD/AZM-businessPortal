@@ -31,8 +31,10 @@ import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import {
-  num, usdc, count, useMay, plainError, isRefusal, formatDateOnly, onColour, PAGE_STYLE,
+  num, count, useMay, plainError, isRefusal, formatDateOnly, onColour, PAGE_STYLE,
 } from '@/lib/growthShared';
+import { fromUsdc } from '@/lib/cedi';
+import { useCediRate } from '@/lib/CediRate';
 
 const PROMO_READ = ['marketing.view', 'marketing.promotions.manage'];
 const PROMO_WRITE = ['marketing.publish', 'marketing.promotions.manage'];
@@ -74,16 +76,19 @@ function CardTitle({ title, lede }) {
     </div>
   );
 }
-const offerOf = (p) => {
+// A flat discount and a minimum spend are kept in USDC by the server
+// (BusinessPromotion has no cedi columns yet); they are shown in cedis at
+// the current rate.
+const offerOf = (p, rate) => {
   if (p.discountType === 'PERCENT') return `${num(p.discountValue)}% off`;
-  if (p.discountType === 'FLAT') return `${usdc(p.discountValue)} off`;
+  if (p.discountType === 'FLAT') return `${fromUsdc(p.discountValue, rate)} off`;
   if (p.discountType === 'BUY_X_GET_Y') return `Buy ${p.buyQuantity}, get ${p.getQuantity} free`;
   return String(p.discountType);
 };
-const scopeOf = (p) => {
+const scopeOf = (p, rate) => {
   if (p.scope === 'ORDER') return 'The whole order';
   if (p.scope === 'FIRST_TIME') return 'First orders';
-  if (p.scope === 'MIN_SPEND') return `Orders over ${usdc(p.minSpendUsdc)}`;
+  if (p.scope === 'MIN_SPEND') return `Orders over ${fromUsdc(p.minSpendUsdc, rate)}`;
   if (p.scope === 'PRODUCT') return 'Chosen products';
   return String(p.scope);
 };
@@ -97,6 +102,7 @@ const stateOf = (p) => {
 };
 
 export default function Marketing() {
+  const { rate } = useCediRate();
   const { bizProfile, isOwner } = useAuth() || {};
   const { ready, may } = useMay();
   // DELETE /api/ad-posts/:id removes an ad only for the business's owner
@@ -303,8 +309,8 @@ export default function Marketing() {
                                 <div className="i-strong">{p.code || 'No code'}</div>
                                 <div className="i-small" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.name}>{p.name}</div>
                               </td>
-                              <td style={{ whiteSpace: 'nowrap' }}>{offerOf(p)}</td>
-                              <td style={{ minWidth: 120 }}>{scopeOf(p)}</td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{offerOf(p, rate)}</td>
+                              <td style={{ minWidth: 120 }}>{scopeOf(p, rate)}</td>
                               <td style={{ minWidth: 130 }}>{formatDateOnly(p.startDate)} to {formatDateOnly(p.endDate)}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{count(p.usageCount)} of {p.usageLimit == null ? 'no limit' : count(p.usageLimit)}</td>
                               <td><Tag tone={tone}>{label}</Tag></td>

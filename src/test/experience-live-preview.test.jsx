@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import ExperienceLivePreview from '@/components/ExperienceLivePreview';
+import { CediRateProvider } from '@/lib/CediRate';
 
 const blueprint = {
   preset: 'DINING_JOURNEY',
@@ -36,7 +37,7 @@ describe('ExperienceLivePreview', () => {
   });
 
   it('walks the real item through detail and commit while honoring configured controls', () => {
-    render(<ExperienceLivePreview blueprint={blueprint} category="RESTAURANT" products={products} />);
+    render(<CediRateProvider rate={12.5}><ExperienceLivePreview blueprint={blueprint} category="RESTAURANT" products={products} /></CediRateProvider>);
 
     fireEvent.click(screen.getByRole('button', { name: /Jollof \+ grilled fish/i }));
     expect(screen.getByText('Preparation')).toBeInTheDocument();
@@ -47,7 +48,7 @@ describe('ExperienceLivePreview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pepper/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }));
 
-    expect(screen.getByText('$34.00')).toBeInTheDocument();
+    expect(screen.getByText('≈ GH₵ 425.00')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Preview Tear into tray/i }));
     expect(screen.getByRole('button', { name: /^Tear into tray$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Tear into tray$/i }));

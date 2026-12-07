@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BedDouble, BusFront, Check, ChevronRight, CircleDot, Layers3, MapPin, Package, RotateCcw, ShoppingBag, Sparkles, Utensils, X } from 'lucide-react';
 
 const SCENES = {
-  DINING_JOURNEY: { eyebrow: 'Dining journey', title: 'Browse the menu like a place, not a list', browseLabel: 'Turn the menu', detailLabel: 'Dish dossier', commitLabel: 'Add to tray', item: 'Peppered chicken', price: '$14', icon: Utensils },
-  SHOP_FLOOR: { eyebrow: 'Shop floor', title: 'Move through collections and pull products forward', browseLabel: 'Walk the shelf', detailLabel: 'Product dossier', commitLabel: 'Lift into bag', item: 'Everyday carry set', price: '$48', icon: ShoppingBag },
-  BUILDING_WALK: { eyebrow: 'Building walk', title: 'Move through a property before choosing a room', browseLabel: 'Traverse floors', detailLabel: 'Room dossier', commitLabel: 'Reserve room', item: 'Executive corner room', price: '$124/night', icon: BedDouble },
-  TRAVEL_JOURNEY: { eyebrow: 'Travel journey', title: 'Understand the trip before choosing your seat', browseLabel: 'Follow the journey', detailLabel: 'Seat dossier', commitLabel: 'Choose seat', item: 'Window seat A12', price: '$18', icon: BusFront },
-  SERVICE_JOURNEY: { eyebrow: 'Service journey', title: 'A calm path from discovery to a clear next step', browseLabel: 'Discover service', detailLabel: 'Service dossier', commitLabel: 'Continue', item: 'Consultation session', price: '$65', icon: Sparkles },
+  DINING_JOURNEY: { eyebrow: 'Dining journey', title: 'Browse the menu like a place, not a list', browseLabel: 'Turn the menu', detailLabel: 'Dish dossier', commitLabel: 'Add to tray', item: 'Peppered chicken', price: 'GH₵ 180', icon: Utensils },
+  SHOP_FLOOR: { eyebrow: 'Shop floor', title: 'Move through collections and pull products forward', browseLabel: 'Walk the shelf', detailLabel: 'Product dossier', commitLabel: 'Lift into bag', item: 'Everyday carry set', price: 'GH₵ 620', icon: ShoppingBag },
+  BUILDING_WALK: { eyebrow: 'Building walk', title: 'Move through a property before choosing a room', browseLabel: 'Traverse floors', detailLabel: 'Room dossier', commitLabel: 'Reserve room', item: 'Executive corner room', price: 'GH₵ 1,600/night', icon: BedDouble },
+  TRAVEL_JOURNEY: { eyebrow: 'Travel journey', title: 'Understand the trip before choosing your seat', browseLabel: 'Follow the journey', detailLabel: 'Seat dossier', commitLabel: 'Choose seat', item: 'Window seat A12', price: 'GH₵ 230', icon: BusFront },
+  SERVICE_JOURNEY: { eyebrow: 'Service journey', title: 'A calm path from discovery to a clear next step', browseLabel: 'Discover service', detailLabel: 'Service dossier', commitLabel: 'Continue', item: 'Consultation session', price: 'GH₵ 850', icon: Sparkles },
 };
 
 const CATEGORY_PRESETS = { FOOD_BEVERAGE: 'DINING_JOURNEY', RESTAURANT: 'DINING_JOURNEY', RETAIL: 'SHOP_FLOOR', HOSPITALITY: 'BUILDING_WALK', HOTEL: 'BUILDING_WALK', LOGISTICS: 'TRAVEL_JOURNEY', TRANSIT: 'TRAVEL_JOURNEY' };

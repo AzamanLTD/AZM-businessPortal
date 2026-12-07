@@ -11,7 +11,8 @@
 
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
-import { fmtUSDC, formatDateTime } from '@/lib/utils';
+import { formatDateTime } from '@/lib/utils';
+import { fromUsdc } from '@/lib/cedi';
 
 // ── numbers and money ───────────────────────────────────────────────────────
 
@@ -22,10 +23,13 @@ export function toNum(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** USDC as the fields are named (`fareUsdc`, `priceUsdc`, `cost`): "$12.50". */
-export function usd(v) {
-  const n = toNum(v);
-  return n == null ? '—' : fmtUSDC(n);
+/**
+ * A transit figure the server keeps in USDC (`fareUsdc`, `priceUsdc`, `cost`),
+ * shown in cedis at `rate`: "≈ GH₵ 156.25", or a dash without a rate
+ * (src/lib/cedi.js). A store owner never sees the USDC number.
+ */
+export function usd(v, rate) {
+  return fromUsdc(toNum(v), rate);
 }
 
 /** A sum of the numbers that are there. */

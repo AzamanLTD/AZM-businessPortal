@@ -40,7 +40,7 @@ export function detectPatterns(allDisputes, currentDispute) {
 
   const amount = Number(currentDispute.amount) || 0;
   if (amount >= 5000) {
-    patterns.push({ type: 'high_value', level: 'warning', label: 'High-value dispute ($5K+)' });
+    patterns.push({ type: 'high_value', level: 'warning', label: 'High-value dispute' });
   }
 
   return patterns;

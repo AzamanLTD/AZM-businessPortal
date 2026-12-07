@@ -16,7 +16,7 @@ import { Button, Dialog, Empty, Input, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { FormProblem, LoadFailed, SeatButton, SeatGrid, SeatLegend, SpaceCell } from '@/components/transit/TransitBits';
 import {
-  SEAT_TIERS, isBlockedCell, isSeatCell, makeGrid, serverSaid, toNum, usd, vehicleName,
+  SEAT_TIERS, isBlockedCell, isSeatCell, makeGrid, serverSaid, toNum, vehicleName,
 } from '@/lib/transitView';
 
 // The tiers as a person reads them (VIP stays VIP).
@@ -125,7 +125,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
               key={tier}
               label={`${TIER_LABEL[tier] || tier} fare (USDC)`}
               type="number" min="0" step="0.01" inputMode="decimal"
-              placeholder={usd(data?.fareUsdc)}
+              placeholder={toNum(data?.fareUsdc) == null ? '' : String(toNum(data?.fareUsdc))}
               value={typedFares[tier] ?? ''}
               disabled={!canEdit}
               onChange={(e) => setFares({ ...typedFares, [tier]: e.target.value })}

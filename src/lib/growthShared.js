@@ -14,12 +14,6 @@ export const num = (v) => {
 
 const group = (n, places = 2) => n.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
 
-/** USDC as the server sent it: $12.50. A missing figure is a dash, never a zero. */
-export const usdc = (v, places = 2) => {
-  const n = num(v);
-  return n === null ? '—' : `$${group(n, places)}`;
-};
-
 /** Cedis as the server sent it: GH₵ 1,250.00. */
 export const ghs = (v, places = 2) => {
   const n = num(v);

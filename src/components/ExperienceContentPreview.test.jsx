@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import ExperienceContentPreview from './ExperienceContentPreview';
+import { CediRateProvider } from '@/lib/CediRate';
 
 describe('ExperienceContentPreview', () => {
   it('ranks active restaurant products by real order history', () => {
@@ -37,18 +38,19 @@ describe('ExperienceContentPreview', () => {
     expect(screen.getByText('1 available')).toBeInTheDocument();
   });
 
-  it('chooses the next scheduled transit journey from real trips', () => {
+  it('chooses the next scheduled transit journey from real trips, its fare in cedis', () => {
     render(
-      <ExperienceContentPreview
+      <CediRateProvider rate={12.5}><ExperienceContentPreview
         category="TRANSIT"
         trips={[
           { id: 'late', origin: 'Accra', destination: 'Kumasi', routeName: 'Late', departureAt: '2026-09-04T12:00:00Z', fareUsdc: 30, status: 'SCHEDULED', vehicleType: 'Coach', availableSeats: 12 },
           { id: 'early', origin: 'Tema', destination: 'Cape Coast', routeName: 'Early', departureAt: '2026-09-04T08:00:00Z', fareUsdc: 20, status: 'SCHEDULED', vehicleType: 'Minibus', availableSeats: 4 },
         ]}
-      />,
+      /></CediRateProvider>,
     );
     expect(screen.getByText('Tema → Cape Coast')).toBeInTheDocument();
     expect(screen.getByText('Early')).toBeInTheDocument();
-    expect(screen.getByText('$20.00')).toBeInTheDocument();
+    expect(screen.getByText('≈ GH₵ 250.00')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\$|USDC/);
   });
 });

@@ -27,8 +27,9 @@ import {
 } from '@/components/instrument';
 import {
   RACK_KINDS, RESERVATION_WORK, addDays, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
-  rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, usdc, useRights, weekdayLabel, whenLabel,
+  rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, useRights, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
+import { Cedi } from '@/lib/CediRate';
 
 // A guest in one of the day's lists: who, where, when, then what can be done.
 const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 20px' };
@@ -278,7 +279,7 @@ function StayMoney({ stay }) {
   const deposit = Number(stay.depositUsdc);
   return (
     <span className="i-small i-num">
-      Stay {usdc(stay.amountUsdc)}{deposit > 0 ? ` · deposit ${usdc(deposit)}` : ''}
+      Stay <Cedi usdc={stay.amountUsdc} />{deposit > 0 && <> · deposit <Cedi usdc={deposit} /></>}
     </span>
   );
 }
@@ -534,8 +535,8 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
           </p>
           <dl className="i-kv">
             <dt>Stay</dt><dd>{stayLine(stay)}</dd>
-            <dt>Stay price</dt><dd className="i-num">{usdc(stay.amountUsdc)}</dd>
-            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num">{usdc(deposit)}</dd></>)}
+            <dt>Stay price</dt><dd className="i-num"><Cedi usdc={stay.amountUsdc} /></dd>
+            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num"><Cedi usdc={deposit} /></dd></>)}
             <dt>Payment</dt>
             <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
           </dl>

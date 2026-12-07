@@ -73,13 +73,14 @@ vi.mock('@/components/instrument', async (importOriginal) => {
 
 import { toast } from '@/lib/toast';
 import Payroll from '@/pages/employees/Payroll';
+import { CediRateProvider } from '@/lib/CediRate';
 
 // The page reads through react-query and its head needs a router, so every
 // render gets a fresh client and a router. The kit itself is the real one;
 // only the dialog is a plain element (no exit animation to wait for).
 const render = (ui) => rtlRender(createElement(
   QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-  createElement(MemoryRouter, null, ui),
+  createElement(MemoryRouter, null, createElement(CediRateProvider, { rate: 10 }, ui)),
 ));
 
 const serverSuccess = { success: true, result: {
@@ -184,9 +185,11 @@ describe('Payroll EWA withdrawal — honest reporting from the server response',
     await submitAmount('25.50');
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
     const text = toast.go.mock.calls[0][0];
-    expect(text).toContain('25.5');        // server gross
-    expect(text).toContain('0.255');      // server fee
-    expect(text).toContain('25.245');     // server net
+    // The server's figures, in cedis at the rate (10): never the typed amount, never USDC.
+    expect(text).toContain('Gross ≈ GH₵ 255.00');   // server gross 25.5
+    expect(text).toContain('fee ≈ GH₵ 2.55');       // server fee 0.255
+    expect(text).toContain('net to employee ≈ GH₵ 252.45'); // server net 25.245
+    expect(text).not.toMatch(/USDC|\$/);
     expect(text).not.toContain('Successfully processed withdrawal of $25.5');
   });
 
