@@ -140,7 +140,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/restaurant-inventory" element={<GatedRoute route="/restaurant-inventory" gate={gateFor("/restaurant-inventory")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantInventory />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/retail-inventory" element={<GatedRoute route="/retail-inventory" gate={gateFor("/retail-inventory")}>{<RetailInventory />}</GatedRoute>} />
         <Route path="/analytics" element={<GatedRoute route="/analytics" gate={gateFor("/analytics")}>{<Analytics />}</GatedRoute>} />
-        <Route path="/pos" element={<GatedRoute route="/pos" gate={gateFor("/pos")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<POS />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/pos" element={<GatedRoute route="/pos" gate={gateFor("/pos")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL', 'RETAIL']}>{<POS />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/settings/developer" element={<GatedRoute route="/settings/developer" gate={gateFor("/settings/developer")}>{<Developer />}</GatedRoute>} />
         <Route path="/groups" element={<GatedRoute route="/groups" gate={gateFor("/groups")}>{<BusinessGroups />}</GatedRoute>} />
         <Route path="/settings/messaging" element={<GatedRoute route="/settings/messaging" gate={gateFor("/settings/messaging")}>{<MessagingChannels />}</GatedRoute>} />

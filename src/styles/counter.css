@@ -77,6 +77,10 @@
 .pos-menu__bar { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pos-menu__bar > .pos-cats { flex: 1 1 auto; }
 .pos-menu__find { position: relative; flex: 1 1 auto; min-width: 0; }
+/* The till's own bar: the find field (a scanner types into it) and the connection state. */
+.pos-tillbar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pos-tillbar__find { display: block; max-width: 560px; }
+.pos-tillbar__state { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
 .pos-menu__rail { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
 .pos-menu__rail .pos-menu__find { flex: none; }
 .pos-menu__main { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; min-width: 0; }
@@ -151,6 +155,9 @@ button.pos-item__hit:active:not(:disabled) { transform: scale(0.97); transition-
 .pos-item__price { font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; }
 .pos-item[data-off] .pos-item__price { color: var(--text-3); }
 .pos-item__why { font: 500 12px/1.3 var(--font); color: var(--text-3); text-align: right; }
+/* Stock the server counts: a plain count, in the hold colour once it is at or under the low mark. */
+.pos-item__stock { font: 400 12px/1.3 var(--font); color: var(--text-3); }
+.pos-item__stock[data-low] { color: var(--hold); font-weight: 500; }
 .pos-item__plus {
   flex: none; width: 32px; height: 32px; border-radius: var(--rp); display: grid; place-items: center;
   border: 1px solid var(--line-firm); color: var(--text); background: var(--surface);

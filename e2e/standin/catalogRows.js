@@ -79,6 +79,8 @@ export function buildProductRows({ empty = false, bizId = 'biz-1', bizName = 'Ch
  */
 export const CEDI_PRICES = {
   p1: '95.00', p2: '70.00', p3: '120.00', p4: '25.50', p6: '105.00', p7: '18.00', p8: '22.00', p9: '8.00', p10: '15.00',
+  // retail stock: r8 has none
+  r1: '135.00', r2: '52.00', r3: '360.00', r4: '112.00', r5: '60.00', r6: '240.00', r7: '180.00',
 };
 export const withCediPrice = (row) => ({ ...row, priceGhs: CEDI_PRICES[row.id] ?? null });
 

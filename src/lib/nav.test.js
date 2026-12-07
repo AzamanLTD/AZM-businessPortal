@@ -35,7 +35,9 @@ describe('the map, for each kind of business', () => {
     expect(sectionIds(owner('RESTAURANT'), 'operations')).toEqual(['till', 'orders', 'floor', 'kitchen', 'stock']);
     expect(sectionIds(owner('HOTEL'), 'operations')).toEqual(['front-desk', 'stays', 'rooms', 'dining', 'orders', 'products']);
     expect(sectionIds(owner('TRANSIT'), 'operations')).toEqual(['trips', 'fleet', 'cargo', 'orders', 'products']);
-    for (const kind of ['RETAIL', 'SERVICES', 'GENERAL']) {
+    // A shop rings up its stock at the till, as a restaurant does its takeaway.
+    expect(sectionIds(owner('RETAIL'), 'operations')).toEqual(['till', 'orders', 'products']);
+    for (const kind of ['SERVICES', 'GENERAL']) {
       expect(sectionIds(owner(kind), 'operations')).toEqual(['orders', 'products']);
     }
   });

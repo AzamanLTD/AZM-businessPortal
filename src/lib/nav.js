@@ -72,7 +72,7 @@ export const DOMAINS = [
       ] },
       { id: 'dining', label: 'Dining', icon: ChefHat, vertical: ['HOTEL'], items: [tabs, stock] },
 
-      { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT'], items: [
+      { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT', 'RETAIL'], items: [
         { to: '/pos', label: 'Point of sale', icon: Store, perm: 'orders.manage' },
       ] },
 
