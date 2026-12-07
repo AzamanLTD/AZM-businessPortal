@@ -2,16 +2,16 @@
  * The order line: every tab being served, as a row of cards across the top
  * of the counter. A table that asked for the bill comes first.
  */
-import { Tag, Skel, Empty } from '@/components/instrument';
+import { Tag, Skel } from '@/components/instrument';
 import { Ban, Clock, CloudOff, Receipt } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { refusalWords } from '@/lib/refusal';
 
-import { money, minutesOpen, tabCurrency, tabState, tabSubtotal, tableName, toMinor } from '@/lib/counterModel';
+import { money, minutesOpen, tabCurrency, tabState, tabSubtotal, tabTitle, toMinor } from '@/lib/counterModel';
 
 const STATE = {
   ASKED: { tone: 'hold', label: 'Asked for the bill' },
-  BILL_SENT: { tone: 'neutral', label: 'Bill sent to their app' },
+  BILL_SENT: { tone: 'neutral', label: 'Bill sent' },
   OPEN: { tone: 'go', label: 'Being served' },
   DONE: { tone: 'neutral', label: 'Closed' },
 };
@@ -25,7 +25,7 @@ function amountOf(tab) {
 
 export default function OrderLine({ tabs, selectedId, onSelect, loading, failed, error, now, tableLabels }) {
   if (loading) {
-    return <div style={{ display: 'flex', gap: 12 }}>{[0, 1, 2].map((i) => <Skel key={i} h={124} style={{ flex: '0 0 240px', borderRadius: 'var(--r4)' }} />)}</div>;
+    return <div className="pos-line">{[0, 1, 2].map((i) => <Skel key={i} h={92} style={{ flex: '0 0 216px', borderRadius: 'var(--r5)' }} />)}</div>;
   }
   // A refusal says why (src/lib/refusal.js): the tabs are refused to a
   // business that is not verified yet (dineInRoutes: kybGate), or to someone
@@ -54,42 +54,37 @@ export default function OrderLine({ tabs, selectedId, onSelect, loading, failed,
   }
   if (!tabs.length) {
     return (
-      <div data-testid="order-line-empty" className="i-card">
-        <Empty icon={Receipt} title="No tabs are open" body="Open one for a guest to start taking their order." />
+      <div data-testid="order-line-empty" role="status" className="i-banner">
+        <Receipt size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
+        <div className="i-banner__body">
+          <span className="i-banner__title">No tabs are open.</span> Open one for a guest to start taking their order.
+        </div>
       </div>
     );
   }
   return (
-    <div data-testid="order-line" role="list" aria-label="Open tabs"
-      style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 4, scrollSnapType: 'x proximity' }}>
+    <div data-testid="order-line" role="list" aria-label="Open tabs" className="pos-line">
       {tabs.map((tab) => {
         const state = STATE[tabState(tab)];
         const selected = tab.id === selectedId;
         const mins = minutesOpen(tab, now);
         const count = (tab.items || []).reduce((n, i) => n + (i.quantity || 0), 0);
+        const named = tabTitle(tab, tableLabels);
         return (
           <button key={tab.id} type="button" role="listitem" data-testid={`tab-card-${tab.id}`}
-            aria-pressed={selected} onClick={() => onSelect(tab.id)}
-            className="i-card i-counter-tab"
-            style={{
-              flex: '0 0 240px', scrollSnapAlign: 'start', textAlign: 'left', font: 'inherit', color: 'var(--text)',
-              padding: 16, borderRadius: 'var(--r4)', display: 'flex', flexDirection: 'column', gap: 10,
-              ...(selected ? { borderColor: 'var(--accent-ink)', outline: '1px solid var(--accent-ink)', outlineOffset: -2, background: 'var(--accent-soft)' } : null),
-            }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-              <span style={{ font: '600 15px/1.3 var(--font)', color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tableName(tab, tableLabels)}</span>
-              <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', flex: 'none' }}>{amountOf(tab)}</span>
-            </div>
-            <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {tab.customer?.username ? `@${tab.customer.username}` : 'Guest'} · <span className="i-num">{count}</span> item{count === 1 ? '' : 's'}
-              </span>
-              {mins != null && <span className="i-num" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={14} strokeWidth={1.75} />{mins} min</span>}
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            aria-pressed={selected} onClick={() => onSelect(tab.id)} className="pos-tab">
+            <span className="pos-tab__top">
+              <span className="pos-tab__name">{named.title}</span>
+              <span className="pos-tab__amount i-num">{amountOf(tab)}</span>
+            </span>
+            <span className="pos-tab__meta">
+              <span>{named.who} · <span className="i-num">{count}</span> item{count === 1 ? '' : 's'}</span>
+              {mins != null && <span className="pos-tab__time i-num"><Clock size={12} strokeWidth={1.75} />{mins} min</span>}
+            </span>
+            <span className="pos-tab__tags">
               <Tag tone={state.tone}>{state.label}</Tag>
-              <Tag tone="neutral">{tabCurrency(tab) === 'GHS' ? 'Cash' : 'Pays in app'}</Tag>
-            </div>
+              <span className="pos-tab__pay">{tabCurrency(tab) === 'GHS' ? 'Cash' : 'Pays in app'}</span>
+            </span>
           </button>
         );
       })}

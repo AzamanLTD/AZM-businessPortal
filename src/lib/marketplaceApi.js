@@ -118,10 +118,17 @@ export const marketplaceApi = {
   // `currency: 'GHS'` opens a cedi tab: priced from each item's confirmed cedi
   // price and closed at the counter with cash. Left out, the tab is in USDC
   // and the guest pays it in the app. A tab cannot change currency later.
-  openDineInTab: (businessProfileId, customerAzamanId, { locationId, tableId, currency } = {}) =>
+  // `walkIn: true` opens a tab for a guest without the app (no AZM-ID): it is
+  // a cedi tab closed with cash, named by `guestLabel` or by its table's label
+  // (services/marketplace/dineInService.js openTab; refused with
+  // WALK_IN_LABEL_REQUIRED when it has neither).
+  openDineInTab: (businessProfileId, customerAzamanId, { locationId, tableId, currency, walkIn, guestLabel } = {}) =>
     request('/api/dine-in/tabs', {
       method: 'POST',
-      body: JSON.stringify({ businessProfileId, customerAzamanId, locationId, tableId, ...(currency ? { currency } : {}) }),
+      body: JSON.stringify({
+        businessProfileId, customerAzamanId, locationId, tableId, ...(currency ? { currency } : {}),
+        ...(walkIn ? { walkIn: true, ...(guestLabel ? { guestLabel } : {}) } : {}),
+      }),
     }),
 
   // For an item on the menu the server takes the price from the product (the

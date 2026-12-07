@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  byBillRequest, changeDue, estimateTax, guestsFrom, kitchenTicket, minorToString, minutesOpen, money,
-  openTabsFrom, priceFor, roundSubtotal, sellable, tabCurrency, tabFrom, tabState, tabSubtotal, tableName, toMinor,
+  byBillRequest, changeDue, estimateTax, guestName, guestsFrom, isWalkIn, kitchenTicket, minorToString, minutesOpen, money,
+  openTabsFrom, priceFor, roundSubtotal, sellable, tabCurrency, tabFrom, tabState, tabSubtotal, tabTitle, tableName, toMinor,
 } from './counterModel';
 
 describe('a tab is in one currency', () => {
@@ -211,5 +211,27 @@ describe('reading the server\'s answers', () => {
       { id: 'c', billRequestedAt: '2026-11-28T20:02:00Z' },
     ];
     expect(byBillRequest(tabs).map((t) => t.id)).toEqual(['c', 'b', 'a']);
+  });
+});
+
+describe('who a tab is for', () => {
+  const app = { customerId: 301, customer: { username: 'ama' }, tableId: 't4', guestLabel: null };
+  const walkInAtTable = { customerId: null, customer: null, tableId: 't4', guestLabel: 'Table 4' };
+  const walkInNamed = { customerId: null, customer: null, tableId: null, guestLabel: 'Esi at the bar' };
+  const labels = { t4: 'Table 4' };
+
+  it('an app guest by their username; a walk-in by the label the server gave the tab', () => {
+    expect(guestName(app)).toBe('@ama');
+    expect(guestName(walkInNamed)).toBe('Esi at the bar');
+    expect(guestName({})).toBe('Guest');
+    expect(isWalkIn(walkInNamed)).toBe(true);
+    expect(isWalkIn(app)).toBe(false);
+  });
+
+  it('a tab is called by its table, and a walk-in with no table by its name', () => {
+    expect(tabTitle(app, labels)).toEqual({ title: 'Table 4', who: '@ama' });
+    // The server labels a walk-in with no name by its table: the second line says walk-in, not the table again.
+    expect(tabTitle(walkInAtTable, labels)).toEqual({ title: 'Table 4', who: 'Walk-in' });
+    expect(tabTitle(walkInNamed, labels)).toEqual({ title: 'Esi at the bar', who: 'Walk-in' });
   });
 });

@@ -2,7 +2,7 @@
  * The counter's two dialogs: opening a tab, and taking cash to close one.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Banknote, CheckCircle2, Smartphone } from 'lucide-react';
+import { AlertCircle, Banknote, CheckCircle2, Smartphone, UserRound } from 'lucide-react';
 
 import { Button, Dialog, Select } from '@/components/instrument';
 import { changeDue, money, minorToString, toMinor } from '@/lib/counterModel';
@@ -12,24 +12,32 @@ const figure = { color: 'var(--text)', flex: 'none', whiteSpace: 'nowrap' };
 
 /**
  * Open a tab. The server opens a tab for a person with an Azaman account,
- * named by their AZM-ID, and holds one open tab per guest per business. How
- * the tab will be paid is chosen now, because it decides the price list.
+ * named by their AZM-ID, and holds one open tab per guest per business; or a
+ * walk-in tab for a guest without the app, named by a name or by its table.
+ * How an app guest's tab will be paid is chosen now, because it decides the
+ * price list. A walk-in tab is always cash, in cedis.
  */
 export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, locations, locationsRefused, tables, tablesLoading, onLocation }) {
+  const [who, setWho] = useState('APP');
   const [azamanId, setAzamanId] = useState('');
+  const [guestLabel, setGuestLabel] = useState('');
   const [locationId, setLocationId] = useState('');
   const [tableId, setTableId] = useState('');
   const [currency, setCurrency] = useState('GHS');
 
   useEffect(() => {
-    if (open) { setAzamanId(''); setLocationId(''); setTableId(''); setCurrency('GHS'); }
+    if (open) { setWho('APP'); setAzamanId(''); setGuestLabel(''); setLocationId(''); setTableId(''); setCurrency('GHS'); }
   }, [open]);
 
   const id = azamanId.trim();
-  const choice = (value, Icon, title, body) => {
-    const active = currency === value;
+  const label = guestLabel.trim();
+  const walkIn = who === 'WALK_IN';
+  // The server names a walk-in tab by the name given, else by its table's label.
+  const ready = walkIn ? !!(label || tableId) : !!id;
+  const choice = (group, value, current, set, Icon, title, body) => {
+    const active = current === value;
     return (
-      <button type="button" role="radio" aria-checked={active} data-testid={`pay-${value}`} onClick={() => setCurrency(value)}
+      <button type="button" role="radio" aria-checked={active} data-testid={`${group}-${value}`} onClick={() => set(value)}
         style={{
           flex: '1 1 180px', textAlign: 'left', padding: 14, borderRadius: 'var(--r4)', cursor: 'pointer', font: 'inherit',
           border: `1px solid ${active ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
@@ -44,37 +52,59 @@ export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, 
     );
   };
 
+  const submit = (e) => {
+    e.preventDefault();
+    if (!ready) return;
+    if (walkIn) onOpen({ walkIn: true, guestLabel: label, locationId, tableId, currency: 'GHS' });
+    else onOpen({ customerAzamanId: id, locationId, tableId, currency });
+  };
+
   return (
-    <Dialog open={open} onClose={onClose} title="Open a tab" width={520}>
-      <form onSubmit={(e) => { e.preventDefault(); if (id) onOpen({ customerAzamanId: id, locationId, tableId, currency }); }}
-        style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <Dialog open={open} onClose={onClose} title="Open a tab" width={540}>
+      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div className="i-field">
-          <label className="i-label" htmlFor="tab-guest">Guest's AZM-ID</label>
-          <input id="tab-guest" className="i-input" value={azamanId} onChange={(e) => setAzamanId(e.target.value)}
-            placeholder="As shown in their Azaman app" autoComplete="off" style={{ height: 'var(--h-lg)' }} />
-          {pastGuests.length > 0 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }} aria-label="Guests who have been here before">
-              {pastGuests.slice(0, 8).map((g) => (
-                <button key={g.id} type="button" data-testid={`past-guest-${g.id}`} onClick={() => setAzamanId(g.azamanId || '')}
-                  style={{ height: 'var(--h-sm)', padding: '0 12px', borderRadius: 'var(--rp)', border: '1px solid var(--line-firm)', background: 'var(--surface)', font: '500 13px/1 var(--font)', cursor: 'pointer', color: 'var(--text-2)' }}>
-                  @{g.username}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="i-small">
-            A tab is opened for someone with the Azaman app. A guest without the app cannot have a tab yet.
+          <span className="i-label">Who is it for?</span>
+          <div role="radiogroup" aria-label="Who is it for?" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {choice('who', 'APP', who, setWho, Smartphone, 'A guest with the app', 'Found by the AZM-ID in their Azaman app.')}
+            {choice('who', 'WALK_IN', who, setWho, UserRound, 'A walk-in guest', 'No app needed. Paid in cash, in cedis.')}
           </div>
         </div>
 
-        <div className="i-field">
-          <span className="i-label">How will they pay?</span>
-          <div role="radiogroup" aria-label="How will they pay?" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {choice('GHS', Banknote, 'Cash, in cedis', 'Priced from your cedi prices. You close it here when they pay cash.')}
-            {choice('USDC', Smartphone, 'In the Azaman app', 'Priced in USDC. You send the bill and they pay it in the app.')}
+        {walkIn ? (
+          <div className="i-field">
+            <label className="i-label" htmlFor="tab-walk-in">Guest's name</label>
+            <input id="tab-walk-in" className="i-input" value={guestLabel} onChange={(e) => setGuestLabel(e.target.value)} maxLength={100}
+              placeholder="A name to call out, or leave it for the table's" autoComplete="off" style={{ height: 'var(--h-lg)' }} />
+            <div className="i-small">Give a name, or pick a table below: the tab is called by one of them.</div>
           </div>
-          <div className="i-small">This cannot be changed once the tab is open.</div>
-        </div>
+        ) : (
+          <>
+            <div className="i-field">
+              <label className="i-label" htmlFor="tab-guest">Guest's AZM-ID</label>
+              <input id="tab-guest" className="i-input" value={azamanId} onChange={(e) => setAzamanId(e.target.value)}
+                placeholder="As shown in their Azaman app" autoComplete="off" style={{ height: 'var(--h-lg)' }} />
+              {pastGuests.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }} aria-label="Guests who have been here before">
+                  {pastGuests.slice(0, 8).map((g) => (
+                    <button key={g.id} type="button" data-testid={`past-guest-${g.id}`} onClick={() => setAzamanId(g.azamanId || '')}
+                      style={{ height: 'var(--h-sm)', padding: '0 12px', borderRadius: 'var(--rp)', border: '1px solid var(--line-firm)', background: 'var(--surface)', font: '500 13px/1 var(--font)', cursor: 'pointer', color: 'var(--text-2)' }}>
+                      @{g.username}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="i-field">
+              <span className="i-label">How will they pay?</span>
+              <div role="radiogroup" aria-label="How will they pay?" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {choice('pay', 'GHS', currency, setCurrency, Banknote, 'Cash, in cedis', 'Priced from your cedi prices. You close it here when they pay cash.')}
+                {choice('pay', 'USDC', currency, setCurrency, Smartphone, 'In the Azaman app', 'Priced in USDC. You send the bill and they pay it in the app.')}
+              </div>
+              <div className="i-small">This cannot be changed once the tab is open.</div>
+            </div>
+          </>
+        )}
 
         {!locationsRefused && locations.length > 0 && (
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -109,7 +139,7 @@ export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, 
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="ghost" size="lg" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" size="lg" busy={busy} disabled={!id} data-testid="open-tab-submit">Open the tab</Button>
+          <Button type="submit" variant="primary" size="lg" busy={busy} disabled={!ready} data-testid="open-tab-submit">Open the tab</Button>
         </div>
       </form>
     </Dialog>

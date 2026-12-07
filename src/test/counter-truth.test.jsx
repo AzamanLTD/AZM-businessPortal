@@ -74,6 +74,16 @@ function serve({ rights = null, failing = [], refuseItem = null, dropCashOnce = 
     })],
     // POST /api/dine-in/tabs — the raw tab; a customer by exact AZM-ID; one open tab each
     ['POST', /^\/api\/dine-in\/tabs$/, dineIn((m, body) => {
+      // walkIn: a tab with no customer, in cedis, named by guestLabel or its table (dineInService.openTab)
+      if (body.walkIn === true) {
+        if (body.customerAzamanId) return no('A walk-in tab has no customer. Send walkIn or customerAzamanId, not both.', 400, 'WALK_IN_WITH_CUSTOMER');
+        if (body.currency !== 'GHS') return no('A walk-in tab is paid in cash, in cedis. Open it in GHS.', 400, 'WALK_IN_GHS_ONLY');
+        const label = String(body.guestLabel || '').trim() || TABLES.find((t) => t.id === body.tableId)?.label;
+        if (!label) return no('A walk-in tab needs a guest name, or a table that has a label.', 400, 'WALK_IN_LABEL_REQUIRED');
+        const tab = tabRow({ customerId: null, guestLabel: label, locationId: body.locationId || null, tableId: body.tableId || null, currency: 'GHS', openedAt: new Date().toISOString() });
+        tabs.unshift(tab);
+        return json(201, tab);
+      }
       const customer = PEOPLE.find((p) => p.azamanId === body.customerAzamanId);
       if (!customer) return no(`No customer found with AZM-ID: ${body.customerAzamanId}`);
       if (tabs.some((t) => t.customerId === customer.id && t.status === 'OPEN')) return no('Customer already has an open tab at this business.');
@@ -390,6 +400,51 @@ describe('opening a tab', () => {
     fireEvent.click(screen.getByTestId('open-tab-submit'));
     await waitFor(() => expect(posts('/api/dine-in/tabs').some((p) => p.body?.customerAzamanId === 'AZM-KWESI')).toBe(true));
     expect(posts('/api/dine-in/tabs').find((p) => p.body?.customerAzamanId === 'AZM-KWESI').body).not.toHaveProperty('currency');
+  });
+});
+
+describe('a walk-in guest', () => {
+  it('opens a cedi tab with no AZM-ID, by the name given, and the line and ticket call it by that name', async () => {
+    serve();
+    open();
+    fireEvent.click(await screen.findByTestId('open-tab'));
+    fireEvent.click(await screen.findByTestId('who-WALK_IN'));
+    // No AZM-ID is asked for, and nothing can be opened without a name or a table.
+    expect(screen.queryByLabelText("Guest's AZM-ID")).toBeNull();
+    expect(screen.queryByTestId('pay-USDC')).toBeNull();
+    expect(screen.getByTestId('open-tab-submit')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Guest's name"), { target: { value: 'Esi at the bar' } });
+    fireEvent.click(screen.getByTestId('open-tab-submit'));
+
+    await waitFor(() => expect(posts('/api/dine-in/tabs').filter((p) => p.path === '/api/dine-in/tabs')).toHaveLength(1));
+    const sent = posts('/api/dine-in/tabs')[0].body;
+    expect(sent).toMatchObject({ walkIn: true, guestLabel: 'Esi at the bar', currency: 'GHS' });
+    expect(sent).not.toHaveProperty('customerAzamanId');
+
+    const panel = await screen.findByTestId('tab-panel');
+    await waitFor(() => expect(panel.textContent).toContain('Esi at the bar'));
+    expect(panel.textContent).toContain('Walk-in, cash in cedis');
+    // In the line after the table that asked for the bill.
+    await waitFor(() => expect(screen.getAllByRole('listitem').map((c) => c.textContent).some((t) => t.includes('Esi at the bar') && t.includes('Walk-in · 0 items'))).toBe(true));
+  });
+
+  it('with no name, is named by the table picked, and sends no label', async () => {
+    serve();
+    open();
+    fireEvent.click(await screen.findByTestId('open-tab'));
+    fireEvent.click(await screen.findByTestId('who-WALK_IN'));
+    fireEvent.change(await screen.findByLabelText('Branch'), { target: { value: 'loc-1' } });
+    await waitFor(() => expect(screen.getByLabelText('Table')).toBeEnabled());
+    await waitFor(() => expect(within(screen.getByLabelText('Table')).getAllByRole('option').length).toBeGreaterThan(1));
+    fireEvent.change(screen.getByLabelText('Table'), { target: { value: 't4' } });
+    fireEvent.click(screen.getByTestId('open-tab-submit'));
+
+    await waitFor(() => expect(posts('/api/dine-in/tabs').filter((p) => p.path === '/api/dine-in/tabs')).toHaveLength(1));
+    const sent = posts('/api/dine-in/tabs')[0].body;
+    expect(sent).toMatchObject({ walkIn: true, locationId: 'loc-1', tableId: 't4', currency: 'GHS' });
+    expect(sent).not.toHaveProperty('guestLabel');
+    const panel = await screen.findByTestId('tab-panel');
+    await waitFor(() => expect(panel.querySelector('h2').textContent).toBe('Table 4'));
   });
 });
 
