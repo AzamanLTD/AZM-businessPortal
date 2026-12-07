@@ -21,12 +21,12 @@ import { gateFor } from '@/lib/routeGates';
 import { adminContractFor } from '@/lib/adminContract';
 import { DOMAINS } from '@/lib/nav';
 import {
-  checkIds, checkRegister, checkRotate, displayUuid, normaliseShort, normaliseUuid, readBeacons, readPresentNow,
-  sinceText, lastSeenText, PRESENT_NOW_REFRESH_MS,
+  beaconErrorText, beaconsAt, checkIds, checkRegister, checkRotate, displayUuid, normaliseShort, normaliseUuid, readBeacons,
+  readPresentNow, sinceText, lastSeenText, PRESENT_NOW_REFRESH_MS,
 } from '@/lib/presence';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { growthStandIn } from '../../e2e/standin/growth.js';
-import { presenceStandIn, PRESENCE_LOCATIONS, PLATFORM_IBEACON_UUID } from '../../e2e/standin/presence.js';
+import { presenceStandIn, PRESENCE_LOCATIONS, PLATFORM_EDDYSTONE_NAMESPACE, PLATFORM_IBEACON_UUID } from '../../e2e/standin/presence.js';
 import { serve } from '../../e2e/standin/serve.js';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
@@ -37,12 +37,18 @@ const { default: PresentNowPanel } = await import('@/components/presence/Present
 
 let sent;
 
-/** The stand-in for one person: `as=staff&rights=a,b`, `as=admin`, `presence=on`, `fail=presence`. */
-function startServer(search = '') {
+/**
+ * The stand-in for one person: `as=staff&rights=a,b`, `as=admin`, `presence=on`, `fail=presence`.
+ * `olderServer` drops `locations` from GET /beacons, as a server from before it sent them.
+ */
+function startServer(search = '', { olderServer = false } = {}) {
   const q = new URLSearchParams(search);
   const home = homeStandIn(q);
   const presence = presenceStandIn(q, home.who);
-  serve([...presence.routes, ...home.routes, ...growthStandIn(q, home.who).routes], { failing: home.failing });
+  const routes = presence.routes.map((r) => (olderServer && r.verb === 'GET' && String(r.pattern).includes('beacons')
+    ? { ...r, answer: (...args) => { const a = r.answer(...args); if (a.body) delete a.body.locations; return a; } }
+    : r));
+  serve([...routes, ...home.routes, ...growthStandIn(q, home.who).routes], { failing: home.failing });
   const inner = window.fetch;
   sent = [];
   const spy = vi.fn(async (input, init = {}) => {
@@ -106,14 +112,29 @@ describe('beacon IDs are checked as the server checks them', () => {
     expect(Object.keys(bad.errors).sort()).toEqual(['eddystoneInstance', 'eddystoneNamespace']);
   });
 
-  it('"Generate IDs for me" sends no IDs at all, and only for an iBeacon', () => {
+  it('"Generate IDs for me" sends no IDs at all, for either frame type', () => {
     const generated = checkRegister({ locationId: 'l1', label: 'Door', frameType: 'IBEACON', generate: true, ibeaconUuid: 'junk' });
     expect(generated.ok).toBe(true);
     expect(generated.body).toEqual({ locationId: 'l1', label: 'Door', frameType: 'IBEACON', zone: null, floor: null, generate: true });
-    const eddystone = checkRegister({ locationId: 'l1', label: 'Door', frameType: 'EDDYSTONE_UID', generate: true });
-    expect(eddystone.ok).toBe(false);
-    expect(eddystone.body.generate).toBeUndefined();
+    const eddystone = checkRegister({ locationId: 'l1', label: 'Door', frameType: 'EDDYSTONE_UID', generate: true, eddystoneNamespace: 'x' });
+    expect(eddystone.ok).toBe(true);
+    expect(eddystone.body).toEqual({ locationId: 'l1', label: 'Door', frameType: 'EDDYSTONE_UID', zone: null, floor: null, generate: true });
     expect(checkRegister({ locationId: 'l1', label: '  ', frameType: 'IBEACON', generate: true }).errors.label).toBeTruthy();
+    expect(checkRegister({ locationId: 'l1', label: 'Door', frameType: 'ALTBEACON', generate: true }).ok).toBe(false);
+  });
+
+  it('a UUID may carry braces and spaces, as the server allows', () => {
+    expect(normaliseUuid('{A2A7F3E4 5C1B 4E8D 9B6A 0C3D2E1F4A5B}')).toBe(PLATFORM_IBEACON_UUID);
+  });
+
+  it('says each of the server\'s refusals in plain words', () => {
+    expect(beaconErrorText({ code: 'PRESENCE_DISABLED' }, 'x')).toMatch(/not switched on for Azaman yet/);
+    expect(beaconErrorText({ code: 'BEACON_KEY_TAKEN' }, 'x')).toMatch(/already uses these IDs/);
+    expect(beaconErrorText({ code: 'BEACON_RETIRED' }, 'x')).toMatch(/already retired/);
+    expect(beaconErrorText({ code: 'BEACON_NOT_FOUND' }, 'x')).toMatch(/no longer on the list/);
+    expect(beaconErrorText({ code: 'LOCATION_NOT_FOUND' }, 'x')).toMatch(/location was not found/);
+    expect(beaconErrorText({ code: 'VALIDATION', message: 'The zone can be at most 60 characters.' }, 'x')).toBe('The zone can be at most 60 characters.');
+    expect(beaconErrorText({ message: 'Request failed' }, 'fallback')).toBe('fallback');
   });
 
   it('a rotation with no IDs asks the server for new ones; explicit IDs are checked first', () => {
@@ -128,9 +149,13 @@ describe('beacon IDs are checked as the server checks them', () => {
     expect(() => readPresentNow({ success: true, enabled: true, customers: [] })).toThrow();
     expect(readBeacons({ success: true, enabled: false, beacons: [] }).enabled).toBe(false);
     expect(readPresentNow({ success: true, enabled: false }).enabled).toBe(false);
-    const split = readBeacons({ success: true, enabled: true, beacons: [{ id: 'a' }, { id: 'b', retiredAt: '2026-12-01T00:00:00Z' }] });
+    const read = readBeacons({ success: true, enabled: true, beacons: [{ id: 'a', locationId: 'l1' }, { id: 'b', locationId: 'l1', retiredAt: '2026-12-01T00:00:00Z' }, { id: 'c', locationId: 'l2' }] });
+    expect(read.locations).toBeNull(); // an older server: the page asks for the locations elsewhere
+    const split = beaconsAt(read.beacons, 'l1');
     expect(split.active.map((b) => b.id)).toEqual(['a']);
     expect(split.retired.map((b) => b.id)).toEqual(['b']);
+    const off = readBeacons({ success: true, enabled: false, platformIbeaconUuid: PLATFORM_IBEACON_UUID, locations: [], beacons: [] });
+    expect(off).toMatchObject({ enabled: false, locations: [], beacons: [] });
   });
 
   it('says when a beacon was last heard, or that it never was', () => {
@@ -173,13 +198,16 @@ describe('beacons page', () => {
     mount(<Beacons />, startServer('presence=on'));
     const rows = await screen.findAllByTestId('beacon-row');
     expect(rows).toHaveLength(3);
-    expect(asked('GET', new RegExp(`presence/beacons\\?locationId=${PRESENCE_LOCATIONS[0].id}`))).toHaveLength(1);
+    // One request: the business's beacons and its locations together.
+    expect(asked('GET', /presence\/beacons$/)).toHaveLength(1);
+    expect(asked('GET', /^\/api\/business\/locations/)).toHaveLength(0);
+    expect(asked('GET', /present-now/)).toHaveLength(0);
     const door = rows.find((r) => within(r).queryByText('Front door'));
-    expect(within(door).getByText('F7826DA6-4FA2-4E98-8024-BC5B71E0893E').className).toContain('i-code');
+    expect(within(door).getByText(displayUuid(PLATFORM_IBEACON_UUID)).className).toContain('i-code');
     expect(within(door).getByText('101')).toBeTruthy();
     expect(within(door).getByText(/Seen 3 min ago/)).toBeTruthy();
     const terrace = rows.find((r) => within(r).queryByText('Rooftop terrace'));
-    expect(within(terrace).getByText('edd1ebeac04e5defa017')).toBeTruthy();
+    expect(within(terrace).getByText(PLATFORM_EDDYSTONE_NAMESPACE)).toBeTruthy();
     expect(within(terrace).getByText('Never seen')).toBeTruthy();
     expect(within(terrace).getByText('Paused')).toBeTruthy();
     const retired = screen.getByTestId('beacons-retired');
@@ -263,17 +291,35 @@ describe('beacons page', () => {
     expect(screen.queryByText(/No beacons here yet/)).toBeNull();
   });
 
-  it('staff with the beacons right and no location right choose from the locations present-now lists', async () => {
-    mount(<Beacons />, startServer('presence=on&as=staff&rights=presence.view,presence.beacons.manage'));
+  it('staff with the beacons right alone choose from the locations the beacons list sends', async () => {
+    mount(<Beacons />, startServer('presence=on&as=staff&rights=presence.beacons.manage'));
     expect(await screen.findAllByTestId('beacon-row')).toHaveLength(3);
+    const picker = screen.getByLabelText('Location');
+    expect(within(picker).getAllByRole('option')).toHaveLength(PRESENCE_LOCATIONS.length);
+    expect(within(picker).getByRole('option', { name: /Tamale pop-up \(closed\) \(deactivated\)/ })).toBeTruthy();
+    fireEvent.change(picker, { target: { value: PRESENCE_LOCATIONS[1].id } });
+    await waitFor(() => expect(screen.getAllByTestId('beacon-row')).toHaveLength(1));
+    expect(screen.getByText('Adum counter')).toBeTruthy();
     expect(asked('GET', /^\/api\/business\/locations/)).toHaveLength(0);
-    expect(asked('GET', /presence\/present-now$/)).toHaveLength(1);
   });
 
-  it('staff with the beacons right alone are told why no location can be chosen', async () => {
-    mount(<Beacons />, startServer('presence=on&as=staff&rights=presence.beacons.manage'));
+  it('with an older server that sends no locations, the owner\'s come from the locations list', async () => {
+    mount(<Beacons />, startServer('presence=on', { olderServer: true }));
+    expect(await screen.findAllByTestId('beacon-row')).toHaveLength(3);
+    expect(asked('GET', /^\/api\/business\/locations$/)).toHaveLength(1);
+  });
+
+  it('with an older server, staff with presence.view take the locations from present-now', async () => {
+    mount(<Beacons />, startServer('presence=on&as=staff&rights=presence.view,presence.beacons.manage', { olderServer: true }));
+    expect(await screen.findAllByTestId('beacon-row')).toHaveLength(3);
+    expect(asked('GET', /presence\/present-now$/)).toHaveLength(1);
+    expect(asked('GET', /^\/api\/business\/locations/)).toHaveLength(0);
+  });
+
+  it('with an older server, staff with the beacons right alone are told why no location can be chosen', async () => {
+    mount(<Beacons />, startServer('presence=on&as=staff&rights=presence.beacons.manage', { olderServer: true }));
     expect(await screen.findByText('Your account cannot list the locations')).toBeTruthy();
-    expect(asked('GET', /presence\/beacons/)).toHaveLength(0);
+    expect(screen.queryAllByTestId('beacon-row')).toHaveLength(0);
   });
 
   it('an admin looking in sees the beacons; a look-only admin role is refused a change in the server\'s words', async () => {
@@ -304,11 +350,12 @@ describe('here now panel', () => {
     expect(asked('GET', /present-now/)).toHaveLength(0);
   });
 
-  it('while Presence is switched off it says so, with no counts and no "nobody here"', async () => {
-    mount(<PresentNowPanel />, startServer());
-    expect(await screen.findByTestId('present-now-off')).toBeTruthy();
-    expect(screen.queryByTestId('present-now-counts')).toBeNull();
-    expect(screen.queryByText(/No customer has shared/)).toBeNull();
+  it('while Presence is switched off it draws nothing at all: no card, no counts, no "nobody here"', async () => {
+    const { container } = mount(<PresentNowPanel />, startServer());
+    await waitFor(() => expect(asked('GET', /present-now/)).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(container.textContent).toBe('');
+    expect(screen.queryByTestId('present-now')).toBeNull();
   });
 
   it('lists the customers who chose to share and the staff here, with the counts, and says only sharers are listed', async () => {
@@ -320,6 +367,8 @@ describe('here now panel', () => {
     expect(screen.getByText(/Only customers who chose/)).toBeTruthy();
     expect(screen.getAllByText('On shift')).toHaveLength(2);
     expect(screen.getByText('Here, off shift')).toBeTruthy();
+    // The owner has no employee row: the role is said in words.
+    expect(screen.getByText(/^Owner/)).toBeTruthy();
   });
 
   it('filters by location', async () => {
@@ -331,7 +380,7 @@ describe('here now panel', () => {
     expect(screen.getByText('Esi Quaye')).toBeTruthy();
     expect(screen.queryByText('Ama Owusu')).toBeNull();
     // The other locations stay to choose from.
-    expect(within(screen.getByLabelText('Location')).getAllByRole('option')).toHaveLength(3);
+    expect(within(screen.getByLabelText('Location')).getAllByRole('option')).toHaveLength(PRESENCE_LOCATIONS.length + 1);
   });
 
   it('a failed request is a failure with a way to try again, never zero', async () => {

@@ -8,17 +8,18 @@
  * business they are at see that they are here; the panel says so. Staff are
  * listed when they are clocked in to a shift or the app placed them here.
  *
- * Asked again every 30 seconds. Shown in one of five ways and never as a
- * made-up "nobody here": the person may not see it (nothing is drawn), still
- * loading, refused, failed, Presence switched off for Azaman, or the server's
- * own lists. A refresh that fails keeps the last answer on screen and says
- * how old it is.
+ * Asked again every 30 seconds. Nothing is drawn while the person may not
+ * see it, while the first answer is on its way, or while Presence is
+ * switched off for Azaman (the server says `enabled: false`; the Beacons page
+ * is where that is explained). Otherwise it is refused, failed, or the
+ * server's own lists, and never a made-up "nobody here". A refresh that fails
+ * keeps the last answer on screen and says how old it is.
  */
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Radar } from 'lucide-react';
 
-import { Card, CardHead, CardBody, Failed, Skel, Tag } from '@/components/instrument';
+import { Card, CardHead, CardBody, Failed, Tag } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
 import { refusalWords } from '@/lib/refusal';
 import {
@@ -26,6 +27,8 @@ import {
 } from '@/lib/presence';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** A role as words: GENERAL_MANAGER is General manager. */
+const roleText = (role) => (role ? `${role.charAt(0)}${role.slice(1).toLowerCase().replace(/_/g, ' ')}` : null);
 
 /** Whether this person may be shown the panel: yes, no, or not known yet. */
 export function usePresenceView() {
@@ -57,7 +60,7 @@ function CustomerRow({ person, showPlace, now }) {
 }
 
 function StaffRow({ person, showPlace }) {
-  const meta = [person.title || person.role, showPlace ? person.locationLabel : null].filter(Boolean).join(' · ');
+  const meta = [person.title || roleText(person.role), showPlace ? person.locationLabel : null].filter(Boolean).join(' · ');
   return (
     <div className="i-row" data-testid="present-staff" style={{ minHeight: 48, padding: '9px 0' }}>
       <div className="i-row__main">
@@ -113,27 +116,20 @@ export default function PresentNowPanel({ title = 'Here now', testId = 'present-
   if (data?.locations?.length > seen.current.length) seen.current = data.locations;
 
   if (view !== 'ask') return null;
+  // Nothing until the first answer, and nothing while Presence is off: the
+  // home page and the desks stay as they were until there is something to show.
+  if (query.isPending) return null;
+  if (data && !data.enabled) return null;
 
   const refusal = query.isError ? refusalWords(query.error, { right: PRESENCE_VIEW }) : null;
   const locations = seen.current;
   const now = Date.now();
 
   let body;
-  if (query.isPending) {
-    body = <div style={{ display: 'grid', gap: 8 }} role="status" aria-label="Loading who is here"><Skel h={36} /><Skel h={36} /></div>;
-  } else if (refusal) {
+  if (refusal) {
     body = <p className="i-small" data-testid={`${testId}-refused`} style={{ margin: 0 }}>{refusal.line}</p>;
   } else if (!data) {
     body = <Failed inline testId={`${testId}-failed`} title="Who is here could not be loaded just now." onRetry={() => query.refetch()} />;
-  } else if (!data.enabled) {
-    body = (
-      <div data-testid={`${testId}-off`} style={{ display: 'grid', gap: 4 }}>
-        <div className="i-strong" style={{ fontSize: 14 }}>Presence is not switched on for Azaman yet.</div>
-        <p className="i-small" style={{ margin: 0 }}>
-          When it is, customers who choose to share that they are here, and staff at work, are listed here.
-        </p>
-      </div>
-    );
   } else {
     const showPlace = !locationId && locations.length > 1;
     body = (
@@ -152,7 +148,7 @@ export default function PresentNowPanel({ title = 'Here now', testId = 'present-
         <Group title="Staff" count={data.counts.staff}>
           {data.staff.length === 0
             ? <p className="i-small" style={{ margin: '4px 0 0' }}>No one on the team is here right now.</p>
-            : <div className="i-rows">{data.staff.map((s) => <StaffRow key={`${s.employeeId}-${s.locationId}`} person={s} showPlace={showPlace} />)}</div>}
+            : <div className="i-rows">{data.staff.map((s) => <StaffRow key={`${s.userId || s.employeeId}-${s.locationId}`} person={s} showPlace={showPlace} />)}</div>}
         </Group>
         <p className="i-small" style={{ margin: 0, fontSize: 12 }} data-testid={`${testId}-updated`}>
           {clockText(data.generatedAt) ? `Updated ${clockText(data.generatedAt)}. ` : ''}Refreshes every 30 seconds.
@@ -161,7 +157,7 @@ export default function PresentNowPanel({ title = 'Here now', testId = 'present-
     );
   }
 
-  const counted = data?.enabled && !query.isPending
+  const counted = data?.enabled
     ? `${plural(data.counts.customers, 'customer', 'customers')} · ${plural(data.counts.staff, 'staff', 'staff')}`
     : null;
 

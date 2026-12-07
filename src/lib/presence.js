@@ -2,18 +2,23 @@
 // Azaman Presence for the portal: who is at the business right now, and the
 // Bluetooth beacons that tell the app where a phone is.
 //
-// The routes (backend routes/businessOS presence, all under /api/business-os/presence):
-//   GET    /beacons?locationId=      presence.beacons.manage  { success, enabled, platformIbeaconUuid, beacons }
+// The routes (backend routes/businessOSPresenceRoutes.js, all under /api/business-os/presence):
+//   GET    /beacons[?locationId=]    presence.beacons.manage  { success, enabled, platformIbeaconUuid, platformEddystoneNamespace,
+//                                                              locations: [{ id, label, isActive }], beacons }
+//                                    (no locationId: every beacon of the business, active and retired)
 //   POST   /beacons                  presence.beacons.manage  201 { success, beacon }
 //   PATCH  /beacons/:id              presence.beacons.manage  { success, beacon }
 //   POST   /beacons/:id/rotate       presence.beacons.manage  { success, beacon, retiredId }
 //   DELETE /beacons/:id              presence.beacons.manage  { success, retiredId }   (a soft retire)
 //   GET    /present-now?locationId=  presence.view            { success, enabled, generatedAt, locations, customers, staff, counts }
+// Errors are { success:false, code, message }: 409 PRESENCE_DISABLED, BEACON_KEY_TAKEN, BEACON_RETIRED;
+// 404 LOCATION_NOT_FOUND, BEACON_NOT_FOUND; 400 VALIDATION; 403 from requirePermission (or NO_BUSINESS).
 //
 // The whole feature sits behind a server switch that ships off. While it is
 // off, reads answer 200 with `enabled: false` and empty lists, and writes
-// answer 409 PRESENCE_DISABLED. The portal says so plainly and never draws
-// that as "nobody here" or "no beacons".
+// answer 409 PRESENCE_DISABLED. The Beacons page says so plainly; the
+// "Here now" panel draws nothing. Neither ever shows it as "nobody here" or
+// "no beacons".
 
 import { request } from '@/lib/api';
 
@@ -49,15 +54,34 @@ function shapeError(what) {
   return err;
 }
 
-/** GET /beacons, read strictly. `enabled: false` is its own answer, not an empty list. */
+/**
+ * GET /beacons, read strictly. `enabled: false` is its own answer, not an
+ * empty list. `locations` is null when the answer does not carry the
+ * business's locations (an older server), so the page can ask elsewhere.
+ */
 export function readBeacons(body) {
   if (!body || typeof body !== 'object') throw shapeError('the beacons');
-  if (body.enabled === false) return { enabled: false, platformIbeaconUuid: null, active: [], retired: [] };
+  const locations = Array.isArray(body.locations)
+    ? body.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: l.isActive !== false }))
+    : null;
+  const platform = {
+    platformIbeaconUuid: body.platformIbeaconUuid || null,
+    platformEddystoneNamespace: body.platformEddystoneNamespace || null,
+  };
+  if (body.enabled === false) return { enabled: false, ...platform, locations, beacons: [] };
   if (body.enabled !== true || !Array.isArray(body.beacons)) throw shapeError('the beacons');
+  return { enabled: true, ...platform, locations, beacons: body.beacons.filter(Boolean) };
+}
+
+/** One location's beacons, split into those in use and those retired. */
+export function beaconsAt(beacons, locationId) {
   const active = [];
   const retired = [];
-  body.beacons.forEach((b) => { (b && b.retiredAt ? retired : active).push(b); });
-  return { enabled: true, platformIbeaconUuid: body.platformIbeaconUuid || null, active, retired };
+  (beacons || []).forEach((b) => {
+    if (locationId && b.locationId !== locationId) return;
+    (b.retiredAt ? retired : active).push(b);
+  });
+  return { active, retired };
 }
 
 /** GET /present-now, read strictly. */
@@ -83,9 +107,11 @@ export const isPresenceOff = (err) => err?.code === 'PRESENCE_DISABLED';
 
 /** One sentence for a beacon change that did not go through. */
 export function beaconErrorText(err, fallback) {
-  if (isPresenceOff(err)) return 'Presence is not switched on for Azaman yet. Nothing was saved.';
+  if (isPresenceOff(err)) return 'Presence is not switched on for Azaman yet. Nothing was changed.';
   if (err?.code === 'BEACON_KEY_TAKEN') return 'Another beacon already uses these IDs. Use different IDs, or let Azaman generate them.';
   if (err?.code === 'LOCATION_NOT_FOUND') return 'That location was not found for this business. Pick the location again.';
+  if (err?.code === 'BEACON_RETIRED') return 'This beacon is already retired. Nothing was changed.';
+  if (err?.code === 'BEACON_NOT_FOUND') return 'This beacon is no longer on the list. Refresh the page.';
   const text = String(err?.message || '').trim();
   if (!text || /invocation|prisma|^Request failed$/i.test(text)) return fallback;
   return text;
@@ -103,9 +129,9 @@ export const frameLabel = (type) => FRAME_TYPES.find((f) => f.value === type)?.l
 
 const HEX = /^[0-9a-f]+$/;
 
-/** A UUID as 32 lower-case hex digits (hyphens dropped), or null when it is not one. */
+/** A UUID as 32 lower-case hex digits (hyphens, braces and spaces dropped, as the server does), or null. */
 export function normaliseUuid(value) {
-  const bare = String(value ?? '').trim().replace(/-/g, '').toLowerCase();
+  const bare = String(value ?? '').replace(/[{}\-\s]/g, '').toLowerCase();
   return bare.length === 32 && HEX.test(bare) ? bare : null;
 }
 
@@ -171,17 +197,19 @@ const textOrNull = (v) => {
 
 /**
  * The register form, checked, and the body POST /beacons takes. With
- * `generate` (iBeacon only) no IDs are sent: the server mints a major and a
- * minor under the platform UUID.
+ * `generate` no IDs are sent: the server mints them (a major and minor under
+ * the platform UUID, or an instance under the platform namespace).
  */
 export function checkRegister(form) {
   const errors = {};
   const label = String(form.label ?? '').trim();
   if (!label) errors.label = 'Give the beacon a name staff will recognise, such as "Front door".';
   if (!form.locationId) errors.locationId = 'Choose a location first.';
-  const generate = form.frameType === 'IBEACON' && Boolean(form.generate);
+  const generate = Boolean(form.generate);
   let ids = {};
-  if (!generate) {
+  if (!FRAME_TYPES.some((f) => f.value === form.frameType)) {
+    errors.frameType = 'Choose iBeacon or Eddystone-UID.';
+  } else if (!generate) {
     const checked = checkIds(form.frameType, form);
     Object.assign(errors, checked.errors);
     ids = checked.ids;

@@ -239,7 +239,9 @@ describe('Employees', () => {
   });
 
   it('changing a title sends the title only, so it does not need the pay right', async () => {
-    const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view';
+    // The waiter's own rights (config/permissionTemplates.js WAITER, presence.view included): the server lets
+    // a manager edit only someone whose every right they hold.
+    const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view,presence.view';
     mount(<Employees />, startServer(`as=staff&rights=${rights}`));
     await screen.findByTestId('employees-table');
     fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
@@ -254,7 +256,7 @@ describe('Employees', () => {
 
   it('offers no actions on someone holding a right the manager lacks, as the server refuses them', async () => {
     // The general manager holds the payroll and finance rights this manager does not (assertMayManage).
-    const rights = 'employees.view,employees.update,employees.terminate,employees.permissions,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view';
+    const rights = 'employees.view,employees.update,employees.terminate,employees.permissions,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view,presence.view';
     mount(<Employees />, startServer(`as=staff&rights=${rights}`));
     await screen.findByTestId('employees-table');
     expect(screen.queryByLabelText('Actions for ama.owusu')).toBeNull();
@@ -265,7 +267,7 @@ describe('Employees', () => {
     // As the server answers once pay is kept to payroll staff: the form must
     // not fill in defaults and send them back as a change the server refuses.
     // The rights of the person edited (the server lets you edit only those whose rights you hold), without payroll.
-    const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view';
+    const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view,presence.view';
     mount(<Employees />, startServer(`as=staff&rights=${rights}&fixed=employee-pay`));
     const table = await screen.findByTestId('employees-table');
     expect(within(table).queryByText(/No rate set|No salary set/)).toBeNull();

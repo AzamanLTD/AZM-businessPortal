@@ -7,18 +7,16 @@
  * The hardware is not needed to set this up: register a beacon here, and
  * when the device arrives, program it with the IDs shown on its row.
  *
- * The server (all /api/business-os/presence, presence.beacons.manage):
- *   GET    /beacons?locationId=   { success, enabled, platformIbeaconUuid, beacons }  (retired ones carry retiredAt)
+ * The server (routes/businessOSPresenceRoutes.js, all /api/business-os/presence, presence.beacons.manage):
+ *   GET    /beacons               { success, enabled, platformIbeaconUuid, platformEddystoneNamespace,
+ *                                    locations: [{ id, label, isActive }], beacons }  (retired ones carry retiredAt)
  *   POST   /beacons               201 { success, beacon }   409 BEACON_KEY_TAKEN, 404 LOCATION_NOT_FOUND, 400 VALIDATION
- *   PATCH  /beacons/:id           { success, beacon }       label, zone, floor, isActive
+ *   PATCH  /beacons/:id           { success, beacon }       label, zone, floor, isActive; 409 BEACON_RETIRED
  *   POST   /beacons/:id/rotate    { success, beacon, retiredId }   the old row is retired at once
- *   DELETE /beacons/:id           { success, retiredId }    a soft retire
+ *   DELETE /beacons/:id           { success, retiredId }    a soft retire; 404 BEACON_NOT_FOUND
  * While Presence is switched off for Azaman the list answers `enabled: false`
- * and every change 409 PRESENCE_DISABLED; the page says so and offers nothing.
- *
- * The location list: GET /api/business/locations answers the owner and staff
- * with a location right (an admin looking in is refused it), so anyone else
- * holding presence.view (an admin included) gets the list from present-now.
+ * (no locations, no beacons) and every change 409 PRESENCE_DISABLED; the page
+ * says so and offers nothing.
  */
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -34,7 +32,7 @@ import { useMay } from '@/lib/growthShared';
 import { refusalWords } from '@/lib/refusal';
 import { toast } from '@/lib/toast';
 import {
-  BEACONS_MANAGE, FRAME_TYPES, PRESENCE_KEY, PRESENCE_VIEW, beaconErrorText, beaconsKey, checkEdit, checkRegister,
+  BEACONS_MANAGE, FRAME_TYPES, PRESENCE_KEY, PRESENCE_VIEW, beaconErrorText, beaconsAt, beaconsKey, checkEdit, checkRegister,
   checkRotate, displayUuid, frameLabel, lastSeenText, presenceApi, readBeacons, readPresentNow,
 } from '@/lib/presence';
 
@@ -142,7 +140,7 @@ function PresenceOff() {
   );
 }
 
-function HardwareNote({ platformUuid }) {
+function HardwareNote({ platformUuid, platformNamespace }) {
   return (
     <div className="i-banner" data-testid="beacons-hardware-note">
       <Radar size={16} strokeWidth={1.75} aria-hidden />
@@ -152,7 +150,7 @@ function HardwareNote({ platformUuid }) {
         When they do, use the maker&apos;s app to program each device with the IDs on its row
         (an iBeacon takes a UUID, a major and a minor; an Eddystone-UID beacon takes a namespace and an instance),
         then switch it on where its name says. A phone only matches a beacon whose IDs are exactly the ones here.
-        {platformUuid && <> IDs Azaman generates use the platform UUID <Mono testId="platform-uuid">{displayUuid(platformUuid)}</Mono>.</>}
+        {platformUuid && <> IDs Azaman generates use the platform UUID <Mono testId="platform-uuid">{displayUuid(platformUuid)}</Mono>{platformNamespace ? <> (Eddystone namespace <Mono>{platformNamespace}</Mono>)</> : null}.</>}
       </div>
     </div>
   );
@@ -190,7 +188,7 @@ function IdFields({ frameType, form, set, errors }) {
   );
 }
 
-function RegisterDialog({ open, onClose, location, platformUuid, mutation }) {
+function RegisterDialog({ open, onClose, location, platformUuid, platformNamespace, mutation }) {
   const [form, setForm] = useState(BLANK);
   const [errors, setErrors] = useState({});
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -204,7 +202,7 @@ function RegisterDialog({ open, onClose, location, platformUuid, mutation }) {
     mutation.mutate(checked.body, { onSuccess: close });
   };
 
-  const generate = form.frameType === 'IBEACON' && form.generate;
+  const generate = form.generate;
   return (
     <Dialog open={open} onClose={close} title="Register a beacon" width={480}>
       <form onSubmit={submit} noValidate style={{ display: 'grid', gap: 14 }} data-testid="register-form">
@@ -215,17 +213,17 @@ function RegisterDialog({ open, onClose, location, platformUuid, mutation }) {
           <span className="i-label">Frame type</span>
           <Tabs value={form.frameType} onValueChange={(v) => setForm((f) => ({ ...f, frameType: v }))} label="Frame type" options={FRAME_TYPES} />
         </div>
-        {form.frameType === 'IBEACON' && (
-          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, font: '400 14px/1.45 var(--font)', color: 'var(--text-2)' }}>
-            <input type="checkbox" checked={form.generate} onChange={(e) => setForm((f) => ({ ...f, generate: e.target.checked }))} style={{ marginTop: 3 }} />
-            <span>
-              Generate IDs for me
-              <span className="i-small" style={{ display: 'block' }}>
-                Azaman picks a major and minor no other beacon uses{platformUuid ? <>, under the UUID <Mono>{displayUuid(platformUuid)}</Mono></> : ''}.
-              </span>
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, font: '400 14px/1.45 var(--font)', color: 'var(--text-2)' }}>
+          <input type="checkbox" checked={form.generate} onChange={(e) => setForm((f) => ({ ...f, generate: e.target.checked }))} style={{ marginTop: 3 }} />
+          <span>
+            Generate IDs for me
+            <span className="i-small" style={{ display: 'block' }}>
+              {form.frameType === 'IBEACON'
+                ? <>Azaman picks a major and minor no other beacon uses{platformUuid ? <>, under the UUID <Mono>{displayUuid(platformUuid)}</Mono></> : ''}.</>
+                : <>Azaman picks an instance no other beacon uses{platformNamespace ? <>, under the namespace <Mono>{platformNamespace}</Mono></> : ''}.</>}
             </span>
-          </label>
-        )}
+          </span>
+        </label>
         {!generate && <IdFields frameType={form.frameType} form={form} set={set} errors={errors} />}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Input label="Zone (optional)" value={form.zone} onChange={set('zone')} placeholder="Bar, lobby" maxLength={60} />
@@ -339,8 +337,12 @@ function RetireDialog({ beacon, onClose, mutation }) {
 }
 
 // ── Where the location list comes from ──────────────────────────────────────
+// GET /beacons sends the business's locations itself. Only when an answer
+// does not (an older server) is the list asked for elsewhere:
+// GET /api/business/locations for the owner and staff with a location right
+// (an admin looking in is refused it), else present-now's for presence.view.
 
-function useLocationChoices({ ready, may, isAdminView }) {
+function useFallbackLocations({ needed, may, isAdminView }) {
   const fromBusiness = !isAdminView && may(LOCATION_READ);
   const fromPresence = !fromBusiness && may(PRESENCE_VIEW);
   const query = useQuery({
@@ -349,12 +351,12 @@ function useLocationChoices({ ready, may, isAdminView }) {
       if (fromBusiness) {
         const body = await locApi.list();
         if (!Array.isArray(body?.locations)) throw new Error('The locations could not be read.');
-        return { presenceOff: false, locations: body.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: l.isActive !== false })) };
+        return body.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: l.isActive !== false }));
       }
       const now = readPresentNow(await presenceApi.presentNow());
-      return { presenceOff: !now.enabled, locations: now.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: true })) };
+      return now.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: true }));
     },
-    enabled: ready && (fromBusiness || fromPresence),
+    enabled: needed && (fromBusiness || fromPresence),
     retry: false,
   });
   return { query, canList: fromBusiness || fromPresence };
@@ -370,21 +372,27 @@ export default function Beacons() {
   // change anything is the server's to say, and its refusal is shown as said.
   const canWrite = may(BEACONS_MANAGE);
 
-  const { query: locationsQ, canList } = useLocationChoices({ ready, may, isAdminView });
-  const locations = locationsQ.data?.locations || [];
+  // Every beacon of the business, with its locations: one request, asked
+  // again after each change.
+  const listQ = useQuery({
+    queryKey: beaconsKey('all'),
+    queryFn: async () => readBeacons(await presenceApi.beacons()),
+    enabled: ready,
+    retry: false,
+  });
+  const list = listQ.data;
+  const presenceOff = list?.enabled === false;
+  const needFallback = Boolean(list?.enabled) && list.locations === null;
+  const fallback = useFallbackLocations({ needed: needFallback, may, isAdminView });
+  const locations = (needFallback ? fallback.query.data : list?.locations) || [];
+
   const [picked, setPicked] = useState('');
   const location = useMemo(
     () => locations.find((l) => l.id === picked) || locations.find((l) => l.isActive) || locations[0] || null,
     [locations, picked],
   );
-
-  const beaconsQ = useQuery({
-    queryKey: beaconsKey(location?.id),
-    queryFn: async () => readBeacons(await presenceApi.beacons(location.id)),
-    enabled: Boolean(location?.id) && !locationsQ.data?.presenceOff,
-    retry: false,
-    placeholderData: () => undefined,
-  });
+  const here = useMemo(() => beaconsAt(list?.beacons, location?.id), [list, location]);
+  const replaced = useMemo(() => new Set((list?.beacons || []).map((b) => b.rotatedFromId).filter(Boolean)), [list]);
 
   const [registering, setRegistering] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -409,99 +417,49 @@ export default function Beacons() {
     onSuccess: () => { toast.go('Beacon retired'); refresh(); },
   });
 
-  const list = beaconsQ.data;
-  const presenceOff = Boolean(locationsQ.data?.presenceOff) || list?.enabled === false;
-  const replaced = new Set((list?.active || []).concat(list?.retired || []).map((b) => b.rotatedFromId).filter(Boolean));
-
   const head = (
     <PageHead
       title="Beacons"
       lede={LEDE}
-      actions={!presenceOff && list?.enabled && canWrite ? (
+      actions={list?.enabled && location && canWrite ? (
         <Button variant="primary" icon={Plus} onClick={() => setRegistering(true)} data-testid="register-open">Register a beacon</Button>
       ) : null}
     />
   );
 
   let content;
-  if (!ready || (canList && locationsQ.isPending)) {
-    content = <div style={{ display: 'grid', gap: 12 }}><Skel h={40} /><Skel h={160} /></div>;
-  } else if (!canList) {
-    content = (
-      <Card><Empty icon={Radar} title="Your account cannot list the locations"
-        body="Choosing a location needs Manage locations, a tables or reservations right, or See who is here. The owner can add one in Settings, under Team Access." /></Card>
-    );
-  } else if (locationsQ.isError) {
-    const refusal = refusalWords(locationsQ.error);
+  if (!ready || listQ.isPending || (needFallback && fallback.canList && fallback.query.isPending)) {
+    content = <div style={{ display: 'grid', gap: 12 }} role="status" aria-label="Loading beacons"><Skel h={40} /><Skel h={160} /></div>;
+  } else if (listQ.isError) {
+    const refusal = refusalWords(listQ.error, { right: BEACONS_MANAGE });
     content = (
       <Card><CardBody>
-        <Failed title={refusal ? refusal.title : 'The locations could not be loaded just now.'} body={refusal?.body}
-          onRetry={refusal ? undefined : () => locationsQ.refetch()} testId="beacons-locations-failed" />
+        <Failed testId="beacons-failed" title={refusal ? refusal.title : 'The beacons could not be loaded just now.'}
+          body={refusal ? refusal.body : 'Nothing is shown rather than an empty list. Try again in a moment.'}
+          onRetry={refusal ? undefined : () => listQ.refetch()} />
       </CardBody></Card>
     );
   } else if (presenceOff) {
     content = <PresenceOff />;
+  } else if (needFallback && !fallback.canList) {
+    content = (
+      <Card><Empty icon={Radar} title="Your account cannot list the locations"
+        body="Choosing a location needs Manage locations, a tables or reservations right, or See who is here. The owner can add one in Settings, under Team Access." /></Card>
+    );
+  } else if (needFallback && fallback.query.isError) {
+    const refusal = refusalWords(fallback.query.error);
+    content = (
+      <Card><CardBody>
+        <Failed title={refusal ? refusal.title : 'The locations could not be loaded just now.'} body={refusal?.body}
+          onRetry={refusal ? undefined : () => fallback.query.refetch()} testId="beacons-locations-failed" />
+      </CardBody></Card>
+    );
   } else if (locations.length === 0) {
     content = (
       <Card><Empty icon={Radar} title="No locations yet" body="Beacons belong to a location. Add the business's first location, then come back."
         action={may('locations.manage') && !isAdminView ? <Link to="/locations" className="i-btn i-btn--sm">Go to Locations</Link> : null} /></Card>
     );
   } else {
-    let beaconsPart;
-    if (beaconsQ.isPending) {
-      beaconsPart = <Card><CardBody><div style={{ display: 'grid', gap: 10 }} role="status" aria-label="Loading beacons"><Skel h={64} /><Skel h={64} /></div></CardBody></Card>;
-    } else if (beaconsQ.isError) {
-      const refusal = refusalWords(beaconsQ.error, { right: BEACONS_MANAGE });
-      beaconsPart = (
-        <Card><CardBody>
-          <Failed testId="beacons-failed" title={refusal ? refusal.title : 'The beacons could not be loaded just now.'}
-            body={refusal ? refusal.body : 'Nothing is shown rather than an empty list. Try again in a moment.'}
-            onRetry={refusal ? undefined : () => beaconsQ.refetch()} />
-        </CardBody></Card>
-      );
-    } else {
-      beaconsPart = (
-        <>
-          <HardwareNote platformUuid={list.platformIbeaconUuid} />
-          <Card>
-            <CardHead>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                Beacons at {location.label}
-                <span className="i-count" data-testid="beacons-count">{list.active.length}</span>
-              </span>
-              <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => beaconsQ.refetch()} busy={beaconsQ.isFetching}>Refresh</Button>
-            </CardHead>
-            {list.active.length === 0 ? (
-              <Empty icon={Radar} title="No beacons here yet"
-                body={canWrite ? 'Register one for each device you will put up at this location.' : 'None are registered at this location.'} />
-            ) : (
-              <CardBody>
-                <div className="i-rows">
-                  {list.active.map((b) => (
-                    <BeaconRow key={b.id} beacon={b} canWrite={canWrite}
-                      onEdit={() => setEditing(b)} onRotate={() => setRotating(b)} onRetire={() => setRetiring(b)} />
-                  ))}
-                </div>
-              </CardBody>
-            )}
-          </Card>
-          {list.retired.length > 0 && (
-            <details className="i-card" data-testid="beacons-retired" style={{ padding: 0 }}>
-              <summary style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 20px', cursor: 'pointer', listStyle: 'none', font: '500 14px/1.4 var(--font)' }}>
-                <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
-                Retired
-                <span className="i-count">{list.retired.length}</span>
-              </summary>
-              <div style={{ padding: '0 20px 16px' }}>
-                <div className="i-rows">
-                  {list.retired.map((b) => <RetiredRow key={b.id} beacon={b} replacedBy={replaced.has(b.id)} />)}
-                </div>
-              </div>
-            </details>
-          )}
-        </>
-      );
-    }
     content = (
       <>
         {locations.length > 1 && (
@@ -513,7 +471,43 @@ export default function Beacons() {
             </div>
           </div>
         )}
-        {beaconsPart}
+        <HardwareNote platformUuid={list.platformIbeaconUuid} platformNamespace={list.platformEddystoneNamespace} />
+        <Card>
+          <CardHead>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              Beacons at {location.label}
+              <span className="i-count" data-testid="beacons-count">{here.active.length}</span>
+            </span>
+            <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => listQ.refetch()} busy={listQ.isFetching}>Refresh</Button>
+          </CardHead>
+          {here.active.length === 0 ? (
+            <Empty icon={Radar} title="No beacons here yet"
+              body={canWrite ? 'Register one for each device you will put up at this location.' : 'None are registered at this location.'} />
+          ) : (
+            <CardBody>
+              <div className="i-rows">
+                {here.active.map((b) => (
+                  <BeaconRow key={b.id} beacon={b} canWrite={canWrite}
+                    onEdit={() => setEditing(b)} onRotate={() => setRotating(b)} onRetire={() => setRetiring(b)} />
+                ))}
+              </div>
+            </CardBody>
+          )}
+        </Card>
+        {here.retired.length > 0 && (
+          <details className="i-card" data-testid="beacons-retired" style={{ padding: 0 }}>
+            <summary style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 20px', cursor: 'pointer', listStyle: 'none', font: '500 14px/1.4 var(--font)' }}>
+              <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
+              Retired
+              <span className="i-count">{here.retired.length}</span>
+            </summary>
+            <div style={{ padding: '0 20px 16px' }}>
+              <div className="i-rows">
+                {here.retired.map((b) => <RetiredRow key={b.id} beacon={b} replacedBy={replaced.has(b.id)} />)}
+              </div>
+            </div>
+          </details>
+        )}
       </>
     );
   }
@@ -524,7 +518,7 @@ export default function Beacons() {
       {content}
       {registering && location && (
         <RegisterDialog open onClose={() => setRegistering(false)} location={location}
-          platformUuid={list?.platformIbeaconUuid} mutation={register} />
+          platformUuid={list?.platformIbeaconUuid} platformNamespace={list?.platformEddystoneNamespace} mutation={register} />
       )}
       {editing && <EditDialog beacon={editing} onClose={() => setEditing(null)} mutation={update} />}
       {rotating && <RotateDialog beacon={rotating} onClose={() => setRotating(null)} mutation={rotate} />}
