@@ -75,7 +75,7 @@ export function restaurantStandIn(q, who) {
   // KITCHEN: tickets (KitchenOrder + KitchenOrderItem)
   // ═══════════════════════════════════════════════════════════════════════════
   const KDS_FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];            // RestaurantOpsService.ORDER_FLOW
-  const KDS_STATUSES = [...KDS_FLOW, 'CANCELLED'];                       // enum KitchenOrderStatus
+  const KDS_STATUSES = ['PENDING', 'HELD', ...KDS_FLOW, 'CANCELLED'];    // enum KitchenOrderStatus
   const KDS_ACTIVE = ['NEW', 'PREPARING'];                               // the board with no status asked for
   const ticket = (spec) => {
     const sent = spec.sent;
@@ -498,6 +498,30 @@ export function restaurantStandIn(q, who) {
         if (!KDS_FLOW.includes(body.status)) return fail(400, `Invalid kitchen order status: ${body.status}`);
         const order = findTicket(m[1]);
         return order ? moveTicket(order, body.status) : fail(400, 'Kitchen order not found.');
+      }) },
+    // GET /api/business-os/restaurant/kitchen/settings — kitchen.view OR dinein.manage OR settings.manage;
+    // { success, settings: { kitchenRouting, hold, queuedCount, pendingCount, stations } }. Routing defaults to CONFIRM.
+    { verb: 'GET', pattern: /^\/api\/business-os\/restaurant\/kitchen\/settings$/, feed: 'kitchensettings',
+      answer: when(['restaurant.kitchen.view', 'restaurant.dinein.manage', 'settings.manage'], () => ok({ success: true, settings: {
+        kitchenRouting: 'CONFIRM',
+        hold: { locationId: null, holdActive: false, holdSetById: null, holdSetByName: null, holdSetAt: null, businessWide: true },
+        queuedCount: tickets.filter((t) => t.status === 'HELD').length,
+        pendingCount: tickets.filter((t) => t.status === 'PENDING').length,
+        stations: [...new Set(tickets.flatMap((t) => t.items.map((i) => i.station || t.station)).filter(Boolean))].sort(),
+      } })) },
+    // POST /api/business-os/restaurant/kds/:id/items/:itemId/out — kitchen.manage OR menu.manage; the line is cancelled
+    // and the dish sold out at once; { success, order, product: { id, name, isAvailable: false } }
+    { verb: 'POST', pattern: /^\/api\/business-os\/restaurant\/kds\/([^/]+)\/items\/([^/]+)\/out$/, feed: 'itemout',
+      answer: when(['restaurant.kitchen.manage', 'restaurant.menu.manage'], (m) => {
+        const order = findTicket(m[1]);
+        if (!order) return fail(404, 'Kitchen order not found.');
+        const item = order.items.find((i) => i.id === m[2]);
+        if (!item) return fail(404, 'Kitchen item not found.');
+        item.status = 'CANCELLED';
+        if (order.items.every((i) => i.status === 'CANCELLED')) order.status = 'CANCELLED';
+        const product = item.productId ? productById(item.productId) : null;
+        if (product) product.isAvailable = false;
+        return ok({ success: true, order: { ...order }, product: product ? { id: product.id, name: product.name, isAvailable: false } : null });
       }) },
     // routes/businessOSRoutes.js POST /api/business-os/restaurant/toggle-86 — requirePermission('restaurant.menu.manage') (not kitchen.manage);
     // reads { productId, is86ed }, sets isAvailable = !is86ed; { success, product }. The page sends { name }: with no productId Prisma

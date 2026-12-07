@@ -5,6 +5,11 @@
  * name, description, displayOrder, availableFrom, availableTo, imageUrl and
  * isActive, and not the branch, so a branch is chosen when a section is made
  * and only shown after.
+ *
+ * A restaurant's section can also name the kitchen station its dishes go to
+ * (GRILL, DRINKS): PATCH /api/business-os/restaurant/sections/:id/station
+ * { station: string|null } (restaurant.menu.manage), upper-cased by the
+ * server, 50 characters at most. It is saved after the section itself.
  */
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -12,26 +17,50 @@ import { AlertCircle } from 'lucide-react';
 
 import { Button, Dialog, Input, Select, Textarea } from '@/components/instrument';
 import { request } from '@/lib/api';
+import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { toast } from '@/lib/toast';
 import { UploadButton, isWebAddress, useImageUpload } from './ProductImages';
 
-const BLANK = { name: '', description: '', availableFrom: '', availableTo: '', imageUrl: '', locationId: '' };
+const BLANK = { name: '', description: '', availableFrom: '', availableTo: '', imageUrl: '', locationId: '', station: '' };
 
-export default function ProductSectionDialog({ section, nextOrder, locations, onClose, onSaved }) {
+/** A station as the server keeps it: trimmed, upper case, or null for none. */
+export const stationValue = (text) => {
+  const s = String(text ?? '').trim().toUpperCase();
+  return s ? s : null;
+};
+
+export default function ProductSectionDialog({ section, nextOrder, locations, onClose, onSaved, kitchenStations = false }) {
   const editing = Boolean(section);
   const [form, setForm] = useState(() => (section ? {
     name: section.name || '', description: section.description || '', availableFrom: section.availableFrom || '',
     availableTo: section.availableTo || '', imageUrl: section.imageUrl || '', locationId: section.locationId || '',
+    station: section.station || '',
   } : BLANK));
   const [problem, setProblem] = useState('');
   const { busy: uploading, upload } = useImageUpload();
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const stationBefore = stationValue(section?.station);
 
   const save = useMutation({
-    mutationFn: (body) => (editing
-      ? request(`/api/business/catalog/sections/${section.id}`, { method: 'PATCH', body: JSON.stringify(body) })
-      : request('/api/business/catalog/sections', { method: 'POST', body: JSON.stringify(body) })),
-    onSuccess: () => { toast.go(editing ? 'Section updated' : 'Section added'); onSaved(); },
+    mutationFn: async ({ body, station }) => {
+      const answer = await (editing
+        ? request(`/api/business/catalog/sections/${section.id}`, { method: 'PATCH', body: JSON.stringify(body) })
+        : request('/api/business/catalog/sections', { method: 'POST', body: JSON.stringify(body) }));
+      if (!kitchenStations || station === stationBefore) return { stationSaved: true };
+      const id = editing ? section.id : answer?.section?.id;
+      if (!id) return { stationSaved: false, stationError: 'The new section was saved, but its id did not come back, so the station could not be set. Edit the section to set it.' };
+      try {
+        await restaurantOpsApi.setSectionStation(id, station);
+        return { stationSaved: true };
+      } catch (e) {
+        return { stationSaved: false, stationError: e?.message || 'The kitchen station was not saved.' };
+      }
+    },
+    onSuccess: ({ stationSaved, stationError }) => {
+      if (stationSaved) toast.go(editing ? 'Section updated' : 'Section added');
+      else toast.stop(editing ? 'Section updated, but not its kitchen station' : 'Section added, but not its kitchen station', { description: stationError });
+      onSaved();
+    },
     onError: (e) => setProblem(e.message || 'The section was not saved.'),
   });
 
@@ -42,13 +71,17 @@ export default function ProductSectionDialog({ section, nextOrder, locations, on
     if (form.description.length > 300) return setProblem('The description can be 300 characters at most.');
     if (Boolean(form.availableFrom) !== Boolean(form.availableTo)) return setProblem('Give both times the section is served, or neither.');
     if (form.imageUrl.trim() && !isWebAddress(form.imageUrl)) return setProblem('The picture needs a full web address that starts with https://');
+    if (kitchenStations && form.station.trim().length > 50) return setProblem('A kitchen station can be 50 characters at most.');
     setProblem('');
     // The edit route stores what it is given, so a cleared field is sent as null, not as an empty string.
     const common = {
       name, description: form.description.trim() || null,
       availableFrom: form.availableFrom || null, availableTo: form.availableTo || null, imageUrl: form.imageUrl.trim() || null,
     };
-    save.mutate(editing ? common : { ...common, displayOrder: nextOrder, ...(form.locationId ? { locationId: form.locationId } : {}) });
+    save.mutate({
+      body: editing ? common : { ...common, displayOrder: nextOrder, ...(form.locationId ? { locationId: form.locationId } : {}) },
+      station: stationValue(form.station),
+    });
   };
 
   const branch = locations.find((l) => l.id === form.locationId);
@@ -62,6 +95,13 @@ export default function ProductSectionDialog({ section, nextOrder, locations, on
           <Input label="Served from" type="time" value={form.availableFrom} onChange={set('availableFrom')} />
           <Input label="Served until" type="time" value={form.availableTo} onChange={set('availableTo')} />
         </div>
+        {kitchenStations && (
+          <Input
+            label="Kitchen station" placeholder="GRILL, DRINKS, PASTRY" value={form.station} onChange={set('station')} maxLength={50}
+            hint="Optional. Dishes in this section show at this station on the kitchen screen. Leave it empty for none."
+            data-testid="section-station"
+          />
+        )}
         {locations.length > 0 && (editing ? (
           <div className="i-small">
             Branch: {branch ? branch.label : (form.locationId ? 'A branch not in your list' : 'All branches')}. A section's branch is set when it is added.

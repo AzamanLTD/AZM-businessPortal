@@ -182,6 +182,7 @@ export const DOMAINS = [
       ] },
       { id: 'platform', label: 'Platform', icon: Webhook, items: [
         { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, vertical: ['HOTEL'], perm: 'settings.manage' },
+        { to: '/settings/kitchen', label: 'Kitchen routing', icon: ChefHat, vertical: ['RESTAURANT'], perm: 'settings.manage' },
         { to: '/settings/messaging', label: 'Messaging', icon: MessageSquare, perm: 'settings.manage' },
         { to: '/settings/developer', label: 'Developer', icon: Webhook, perm: 'settings.manage' },
         { to: '/kyb', label: 'Verification', icon: ShieldCheck, ownerOnly: true },

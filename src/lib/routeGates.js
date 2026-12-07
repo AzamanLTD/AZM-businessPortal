@@ -62,6 +62,9 @@ export const ROUTE_GATES = [
   // A hotel's stay terms: anyone acting for the business reads them; the
   // page lets only settings.manage save (as the backend does).
   { path: '/settings/stays',      permission: 'settings.manage' },
+  // A restaurant's kitchen routing (straight to the kitchen, or a waiter
+  // confirms first): PUT /restaurant/kitchen/settings needs settings.manage.
+  { path: '/settings/kitchen',    permission: 'settings.manage' },
   { path: '/settings/developer',  permission: 'settings.manage' },
 ];
 

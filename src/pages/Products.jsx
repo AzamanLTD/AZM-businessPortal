@@ -27,6 +27,7 @@ import { products as productsApi, locations as locationsApi, request } from '@/l
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
+import { getBusinessType } from '@/lib/businessTypes';
 import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import {
@@ -52,8 +53,10 @@ const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.t
 
 export default function Products() {
   const qc = useQueryClient();
-  const { isAdminView } = useAuth() || {};
+  const { isAdminView, bizProfile } = useAuth() || {};
   const { hasPermission, status: rightsStatus } = usePermission();
+  // A restaurant names the kitchen station each menu section's dishes go to.
+  const kitchenStations = !isAdminView && getBusinessType(bizProfile?.category) === 'RESTAURANT' && hasPermission('restaurant.menu.manage');
   const resolving = rightsStatus === 'unresolved';
   // 'unavailable' is "not known": the page asks, and the server's answer is shown as it comes.
   const may = (keys) => !isAdminView && !resolving && (rightsStatus === 'unavailable' || hasPermission(keys));
@@ -331,7 +334,7 @@ export default function Products() {
       )}
       {sectionDialog && (
         <ProductSectionDialog
-          key={sectionDialog.n} section={sectionDialog.section} nextOrder={nextOrder} locations={locations}
+          key={sectionDialog.n} section={sectionDialog.section} nextOrder={nextOrder} locations={locations} kitchenStations={kitchenStations}
           onClose={() => setSectionDialog(null)} onSaved={() => { setSectionDialog(null); refresh(); }}
         />
       )}

@@ -7,6 +7,8 @@
  *     in USDC (paid in the app), and that choice is fixed for the tab;
  *   - items go on the tab one request each; the server prices them;
  *   - a round can be sent to the kitchen as a ticket;
+ *   - where waiters confirm first, the dishes waiting for one are listed
+ *     above the till, live, to confirm (one, or all on a tab) or decline;
  *   - a cedi tab is closed here with cash; a USDC tab's bill is sent to the
  *     guest's app and closes when they pay it.
  *   - a guest without the app gets a walk-in tab: named, or by its table,
@@ -32,6 +34,7 @@ import MenuGrid from '@/components/counter/MenuGrid';
 import TabPanel from '@/components/counter/TabPanel';
 import { CashCloseDialog, OpenTabDialog } from '@/components/counter/CounterDialogs';
 import { useRoom } from '@/components/counter/useRoom';
+import KitchenConfirmations from '@/components/counter/KitchenConfirmations';
 import '@/styles/counter.css';
 
 // Kept as this page's exports: other code and tests import them from here.
@@ -282,6 +285,9 @@ export default function DineInV2() {
         </button>
         <OrderLine tabs={tabs} selectedId={selectedTabId} onSelect={pick} loading={tabsQuery.isLoading} failed={tabsQuery.isError} error={tabsQuery.error} now={now} tableLabels={tableLabels} />
       </section>
+
+      {/* Dishes a guest or a colleague added that wait for a waiter before the kitchen sees them. */}
+      <KitchenConfirmations enabled={can.manage} selectedTabId={selectedTabId} onChanged={refresh} />
 
       <div className="pos-body">
         <MenuGrid products={products} loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuRefused} refused={menuRefused}

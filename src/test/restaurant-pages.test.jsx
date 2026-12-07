@@ -179,12 +179,23 @@ describe('Kitchen', () => {
     expect(bodyOf('PATCH', '/kds/k1/item-status')).toEqual({ itemId: 'ki-k1-1', status: 'PREPARING' });
   });
 
-  it('sells a dish out by its product id, as the server reads it', async () => {
+  it('marks a line out only after saying the dish will be sold out, on the ticket\'s own line', async () => {
     mount(RestaurantKitchen);
     await screen.findByText('#7');
-    fireEvent.click(screen.getAllByText('86')[0]);
-    await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/toggle-86')).toBe(true));
-    expect(bodyOf('POST', '/toggle-86')).toEqual({ productId: 'p1', is86ed: true });
+    fireEvent.click(screen.getAllByText('Out')[0]);
+    const ask = await screen.findByTestId('out-dialog');
+    expect(ask.textContent).toMatch(/marked sold out/);
+    expect(hit('POST', '/api/business-os/restaurant/kds/k1/items/ki-k1-1/out')).toBe(false);
+    fireEvent.click(within(ask).getByText('Mark out and sold out'));
+    await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/kds/k1/items/ki-k1-1/out')).toBe(true));
+  });
+
+  it('reads the kitchen hold from the kitchen settings', async () => {
+    mount(RestaurantKitchen);
+    expect((await screen.findByTestId('kitchen-hold')).textContent).toMatch(/Kitchen hold off/);
+    expect(hit('GET', '/api/business-os/restaurant/kitchen/settings')).toBe(true);
+    // No socket in the test: the board says it is checking, not live.
+    expect(screen.getByTestId('kitchen-live').textContent).toMatch(/Checking every 15 s/);
   });
 
   it('lists only chefs and managers to give a ticket to, by their user name', async () => {
@@ -217,7 +228,7 @@ describe('Kitchen', () => {
     mount(RestaurantKitchen, { as: 'staff', rights: 'restaurant.kitchen.view' });
     await screen.findByText('#7');
     expect(screen.queryByText('Start cooking')).toBeNull();
-    expect(screen.queryByText('86')).toBeNull();
+    expect(screen.queryByText('Out')).toBeNull();
     expect(hit('GET', '/api/business-os/employees')).toBe(false);
     expect(touched('86ed-items')).toBe(false);
   });

@@ -441,8 +441,8 @@ export const hotelOpsApi = {
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
-  // The server takes ONE status, or none for the tickets being cooked
-  // (NEW and PREPARING). It has no "all": that is asked for status by status
+  // The server takes ONE status, or none for the live board (PENDING, HELD,
+  // NEW, PREPARING and READY). It has no "all": that is asked for status by status
   // and put together here. The old code dropped the status altogether, so the
   // Served and All tabs showed the cooking queue again. `station` is not a
   // server filter and is not sent.
@@ -466,6 +466,31 @@ export const restaurantOpsApi = {
   // The server reads `employeeId` (it was sent as `chefId` and ignored).
   assignChef: (orderId, employeeId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
   getKitchenStats: () => request('/api/business-os/restaurant/kds/stats'),
+  // A waiter lets a PENDING ticket through to the kitchen (or to the held queue when the kitchen is on hold).
+  confirmKitchenOrder: (id) => request(`/api/business-os/restaurant/kds/${id}/confirm`, { method: 'POST' }),
+  // Every PENDING ticket on one tab: { success, confirmed: [Order] }.
+  confirmKitchenTab: (dineInTabId) => request('/api/business-os/restaurant/kds/confirm-tab', { method: 'POST', body: JSON.stringify({ dineInTabId }) }),
+  // A PENDING or HELD ticket is cancelled, and the lines only it carried come off the bill.
+  declineKitchenOrder: (id, reason) => request(`/api/business-os/restaurant/kds/${id}/decline`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+  // READY to SERVED: the pass hands it to the floor.
+  serveKitchenOrder: (id) => request(`/api/business-os/restaurant/kds/${id}/served`, { method: 'POST' }),
+  // One line is "out": cancelled on the ticket, off the bill if not cooked, and the dish sold out at once.
+  markItemOut: (orderId, itemId) => request(`/api/business-os/restaurant/kds/${orderId}/items/${itemId}/out`, { method: 'POST' }),
+  // { success, settings: { kitchenRouting, hold, queuedCount, pendingCount, stations } }
+  getKitchenSettings: ({ locationId } = {}) => request(`/api/business-os/restaurant/kitchen/settings${locationId ? `?locationId=${encodeURIComponent(locationId)}` : ''}`),
+  updateKitchenSettings: ({ kitchenRouting }) => request('/api/business-os/restaurant/kitchen/settings', { method: 'PUT', body: JSON.stringify({ kitchenRouting }) }),
+  // Turning hold off releases the queue unless releaseQueued is false.
+  setKitchenHold: ({ on, locationId, releaseQueued }) => request('/api/business-os/restaurant/kitchen/hold', {
+    method: 'POST',
+    body: JSON.stringify({ on: Boolean(on), ...(locationId !== undefined ? { locationId } : {}), ...(releaseQueued !== undefined ? { releaseQueued } : {}) }),
+  }),
+  // No orderIds: every HELD ticket in scope. { success, released: [Order], skipped }
+  releaseHeldOrders: ({ orderIds, locationId } = {}) => request('/api/business-os/restaurant/kitchen/release', {
+    method: 'POST',
+    body: JSON.stringify({ ...(orderIds ? { orderIds } : {}), ...(locationId !== undefined ? { locationId } : {}) }),
+  }),
+  // Which station a menu section's dishes go to (GRILL, DRINKS); null for none.
+  setSectionStation: (sectionId, station) => request(`/api/business-os/restaurant/sections/${sectionId}/station`, { method: 'PATCH', body: JSON.stringify({ station }) }),
 
   // Tables
   getTables: (params) => request(`/api/business-os/restaurant/tables${params?.locationId ? '?locationId=' + params.locationId : ''}`),

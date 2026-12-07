@@ -115,6 +115,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   // /policy/penalties find the business by the caller and answer an admin
   // "Business profile not found." (checked against the server, 30 Nov).
   '/settings/stays': { level: 'owner-only' },
+  // A restaurant's kitchen routing: not yet checked against the server for an
+  // admin looking in, so it is the business's own until it is.
+  '/settings/kitchen': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
