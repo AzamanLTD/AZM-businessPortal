@@ -22,6 +22,7 @@ import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } f
 import { useAuth } from '@/lib/AuthContext';
 import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
+import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
@@ -188,6 +189,9 @@ export default function HotelFrontDesk() {
             onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
           />
         )}
+
+        {/* Who is in the building (Azaman Presence, presence.view): draws nothing for anyone else. */}
+        {tab === 'today' && <PresentNowPanel title="In the building now" testId="desk-present-now" />}
 
         {tab === 'rack' && (
           <section className="i-section" aria-label="Room rack">

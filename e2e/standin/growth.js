@@ -134,6 +134,7 @@ const PERMISSION_KEYS = {
     K('retail.view', 'View retail (suppliers, POs, stock)', 'Retail'),
     K('retail.manage', 'Manage retail (suppliers, POs, stock)', 'Retail'),
   ],
+  presence: [K('presence.view', 'See who is here', 'Presence'), K('presence.beacons.manage', 'Manage beacons', 'Presence')],
 };
 const ALL_KEYS = Object.values(PERMISSION_KEYS).flat().map((k) => k.key);
 
@@ -153,6 +154,7 @@ const GENERAL_MANAGER_PERMS = [
   'marketing.view', 'marketing.publish', 'marketing.promotions.manage', 'reviews.view', 'reviews.respond',
   'showcase.manage', 'followers.broadcast', 'storefront.manage', 'customers.messages',
   'notifications.view', 'analytics.view', 'retail.view', 'retail.manage',
+  'presence.view', 'presence.beacons.manage',
 ];
 const BRANCH_MANAGER_PERMS = [
   'employees.view', 'employees.create', 'employees.update',
@@ -163,16 +165,16 @@ const BRANCH_MANAGER_PERMS = [
   'transit.fleet.view', 'transit.trips.view', 'transit.manifests.view', 'transit.cargo.view',
   'reservations.view', 'reservations.manage', 'orders.view', 'orders.manage', 'invoices.view', 'invoices.manage',
   'finance.view', 'marketing.view', 'reviews.view', 'reviews.respond', 'storefront.manage', 'customers.messages',
-  'notifications.view', 'analytics.view',
+  'notifications.view', 'analytics.view', 'presence.view', 'presence.beacons.manage',
 ];
 const ROLE_TEMPLATES = {
   OWNER: { label: 'Owner', description: 'Full access to everything. Cannot be assigned to non-owners.', permissions: ['*'], system: true },
   GENERAL_MANAGER: { label: 'General Manager', description: 'Full operational access across all locations, except business deletion and billing changes.', permissions: GENERAL_MANAGER_PERMS, system: true },
   BRANCH_MANAGER: { label: 'Branch Manager', description: 'Operational management scoped to their assigned location.', permissions: BRANCH_MANAGER_PERMS, system: true },
-  FRONT_DESK: { label: 'Front Desk', description: 'Reception staff — check-ins, reservations, guest management.', permissions: ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.rooms.view', 'hotel.front_desk.manage', 'hotel.guests.view', 'orders.view', 'orders.manage', 'invoices.view', 'customers.messages', 'notifications.view'], system: true },
+  FRONT_DESK: { label: 'Front Desk', description: 'Reception staff — check-ins, reservations, guest management.', permissions: ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.rooms.view', 'hotel.front_desk.manage', 'hotel.guests.view', 'orders.view', 'orders.manage', 'invoices.view', 'customers.messages', 'notifications.view', 'presence.view'], system: true },
   HOUSEKEEPING_LEAD: { label: 'Housekeeping Lead', description: 'Manages housekeeping tasks and inspections.', permissions: ['shifts.view', 'hotel.rooms.view', 'hotel.housekeeping.manage', 'hotel.housekeeping.inspect', 'notifications.view'], system: true },
   KITCHEN_LEAD: { label: 'Kitchen Lead', description: 'Manages kitchen orders and menu items.', permissions: ['shifts.view', 'restaurant.menu.view', 'restaurant.kitchen.view', 'restaurant.kitchen.manage', 'restaurant.inventory.view', 'notifications.view'], system: true },
-  SERVER: { label: 'Server', description: 'Takes orders, manages dine-in tabs.', permissions: ['shifts.view', 'restaurant.menu.view', 'restaurant.dinein.manage', 'orders.view', 'notifications.view'], system: true },
+  SERVER: { label: 'Server', description: 'Takes orders, manages dine-in tabs.', permissions: ['shifts.view', 'restaurant.menu.view', 'restaurant.dinein.manage', 'orders.view', 'notifications.view', 'presence.view'], system: true },
   DRIVER: { label: 'Driver', description: 'Views trip assignments and manages manifests.', permissions: ['shifts.view', 'transit.trips.view', 'transit.manifests.view', 'transit.manifests.manage', 'transit.cargo.view', 'notifications.view'], system: true },
   ACCOUNTANT: { label: 'Accountant', description: 'Finance and payroll management. No operational access.', permissions: ['finance.view', 'finance.export', 'finance.ledger.manage', 'payroll.view', 'payroll.process', 'invoices.view', 'invoices.manage', 'orders.view', 'notifications.view', 'audit.view'], system: true },
   MARKETER: { label: 'Marketer', description: 'Marketing, promotions, reviews, and showcase.', permissions: ['marketing.view', 'marketing.publish', 'marketing.promotions.manage', 'reviews.view', 'reviews.respond', 'showcase.manage', 'followers.broadcast', 'storefront.manage', 'customers.messages', 'notifications.view'], system: true },
@@ -184,9 +186,9 @@ const EMPLOYEE_ROLE_PERMS = {
   STAFF: ['shifts.view', 'feedback.give', 'feedback.view', 'notifications.view'],
   DRIVER: ['shifts.view', 'transit.trips.view', 'transit.manifests.view', 'transit.manifests.manage', 'feedback.give', 'feedback.view'],
   HOUSEKEEPER: ['shifts.view', 'hotel.rooms.view', 'hotel.housekeeping.manage', 'feedback.give', 'feedback.view'],
-  WAITER: ['shifts.view', 'restaurant.menu.view', 'orders.view', 'orders.manage', 'restaurant.dinein.manage', 'restaurant.tables.manage', 'feedback.give', 'feedback.view'],
+  WAITER: ['shifts.view', 'restaurant.menu.view', 'orders.view', 'orders.manage', 'restaurant.dinein.manage', 'restaurant.tables.manage', 'feedback.give', 'feedback.view', 'presence.view'],
   CHEF: ['shifts.view', 'restaurant.kitchen.view', 'restaurant.kitchen.manage', 'restaurant.inventory.view', 'feedback.give', 'feedback.view'],
-  RECEPTIONIST: ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view', 'customers.messages', 'feedback.give', 'feedback.view'],
+  RECEPTIONIST: ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view', 'customers.messages', 'feedback.give', 'feedback.view', 'presence.view'],
   CONCIERGE: ['shifts.view', 'hotel.guests.view', 'hotel.front_desk.manage', 'customers.messages', 'feedback.give', 'feedback.view'],
   SECURITY: ['shifts.view', 'feedback.give', 'feedback.view'],
 };

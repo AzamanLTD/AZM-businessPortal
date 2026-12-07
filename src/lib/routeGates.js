@@ -21,6 +21,8 @@ export const ROUTE_GATES = [
   // businessInvoiceController INVOICE_READ.
   { path: '/invoices',           permission: ['invoices.view', 'invoices.manage'] },
   { path: '/locations',          permission: 'locations.manage' },
+  // Azaman Presence: the beacons of each location (routes/businessOS presence, requirePermission).
+  { path: '/presence/beacons',   permission: 'presence.beacons.manage' },
   { path: '/notifications',      ownerOnly: true },
   { path: '/checkin',            permission: 'reservations.manage' },
   { path: '/kyb',                ownerOnly: true },

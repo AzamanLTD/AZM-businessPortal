@@ -21,6 +21,7 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
   asNumber, counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
 } from '@/lib/restaurantModel';
@@ -460,6 +461,9 @@ export default function RestaurantTables() {
                   )}
                 </CardBody>
               </Card>
+
+              {/* Who is in the restaurant (Azaman Presence, presence.view): draws nothing for anyone else. */}
+              <PresentNowPanel title="In the restaurant now" testId="floor-present-now" />
 
               {manage && (
                 <Card>

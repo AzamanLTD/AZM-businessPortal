@@ -18,6 +18,7 @@ import { homeStandIn } from '../../e2e/standin/home';
 import { counterStandIn } from '../../e2e/standin/counter';
 import { restaurantStandIn } from '../../e2e/standin/restaurant';
 import { serve } from '../../e2e/standin/serve';
+import { presenceStandIn } from '../../e2e/standin/presence';
 import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState, usd } from '@/lib/restaurantModel';
 
 import RestaurantKitchen, { TicketTimer } from '@/pages/RestaurantKitchen';
@@ -52,7 +53,8 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', e
   // The harness's own unread count: the owner's only.
   const unread = { verb: 'GET', pattern: /\/api\/business\/notifications\/unread-count$/, feed: 'unread',
     answer: () => (home.isOwner ? { status: 200, body: { success: true, count: 3 } } : { status: 403, body: { success: false, message: 'You do not own a business profile.' } }) };
-  serve([unread, ...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });
+  // The floor plan carries the Here now panel: Presence answers as the server does (switched off unless ?presence=on).
+  serve([unread, ...counter.routes, ...home.routes, ...mine.routes, ...presenceStandIn(q, home.who).routes], { failing: home.failing });
 
   sent = [];
   const served = window.fetch;
