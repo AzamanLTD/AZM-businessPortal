@@ -221,6 +221,24 @@ export function registerInvoicesTests() {
         expect(create.taxLines).toEqual([{ name: 'Levies', type: 'PERCENTAGE', value: '2.5' }]);
       });
 
+      it('voids at once an invoice the server did not keep in cedis, and never sends it', async () => {
+        // controllers/businessInvoiceController.js createInvoice does not pass `currency` on, so the
+        // server answers a USDC invoice; the stand-in answers the same.
+        mountPage(Invoices, { route: '/invoices' });
+        await rows();
+        const sent = recordBodies();
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
+        fireEvent.change(await screen.findByLabelText('Customer AZM ID'), { target: { value: 'azm-ama-301' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        await screen.findByTestId('invoice-customer');
+        fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Office lunch' } });
+        fireEvent.change(screen.getByLabelText('Item 1 price'), { target: { value: '12.50' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Create and send' }));
+        await waitFor(() => expect(sent.some((s) => s.method === 'POST' && s.url.endsWith('/void'))).toBe(true));
+        expect(sent.find((s) => s.method === 'POST' && s.url.endsWith(LIST)).body.currency).toBe('GHS');
+        expect(sent.some((s) => s.method === 'POST' && s.url.endsWith('/send'))).toBe(false);
+      });
+
       it('leaves the taxes to the server for someone who cannot read the presets, and says so', async () => {
         mountPage(Invoices, { as: 'staff', rights: 'invoices.manage', route: '/invoices' });
         await rows();

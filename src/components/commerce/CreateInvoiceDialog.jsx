@@ -218,8 +218,17 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
     }
     if (invoice.currency !== 'GHS') {
       // The server kept it in another currency: the cedi figures typed here
-      // must not go out to the customer as anything else. Kept as a draft.
-      toast.stop(`${invoice.invoiceRef} was not sent`, { description: 'The server did not save it in cedis. It is kept as a draft; void it and try again later.' });
+      // must not go out to the customer as anything else. The draft holds the
+      // cedi figures as another currency, so it is voided at once rather than
+      // left in the list where someone could send it. Voiding is its own right
+      // (invoices.void); without it the draft stays, and the message says so.
+      let voided = false;
+      try { await invoicesApi.void(invoice.id); voided = true; } catch { voided = false; }
+      toast.stop(`${invoice.invoiceRef} was not sent`, {
+        description: voided
+          ? 'The server did not save it in cedis, so it was voided at once. Nothing reached the customer. Try again later.'
+          : 'The server did not save it in cedis. Do not send this draft: void it, or ask someone who may void invoices to.',
+      });
       setBusy(null);
       onSaved(invoice);
       return;
