@@ -1,11 +1,14 @@
 /**
- * Move every item of one section up or down by a percentage.
+ * Move every item of one section up or down by a percentage, in cedis.
  *
- * Only the USDC price changes: a cedi price is a separate row on the server,
- * and this dialog says so. The items are the whole list the page loaded, not
- * the twenty the server gives by default; when the page could not load all of
- * them, the dialog says that too. Each item is changed with its own request,
- * and the outcome counts the ones that were refused.
+ * The new prices are worked out here to the pesewa and sent together to
+ * POST /api/business-os/products/price-ghs/bulk, which saves all of them or
+ * none (200 at most per request; a larger section goes in several). Each item
+ * names the price it replaces, so one changed meanwhile by someone else stops
+ * the change instead of being overwritten. An item with no cedi price yet is
+ * left out, and the preview says so. The items are the whole list the page
+ * loaded, not the twenty the server gives by default; when the page could not
+ * load all of them, the dialog says that too.
  *
  * The section's items are all of them, at every branch (the page passes the
  * whole catalogue, loaded for this when a branch is chosen), and the preview
@@ -18,14 +21,12 @@ import { AlertTriangle } from 'lucide-react';
 import { Button, Dialog, Input, Select } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';
 import { describeBulkPriceOutcome } from '@/lib/mutationOutcome';
-import { fmtUsdcAsCedi, toNumber } from '@/lib/commerceMoney';
+import { fmtCedi } from '@/lib/commerceMoney';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import { bulkPlan, sortedSections } from '@/lib/productsModel';
+import { bulkBatches, bulkPlan, cediPriceOf, sortedSections } from '@/lib/productsModel';
 import { toast } from '@/lib/toast';
-import { useCediRate } from '@/lib/CediRate';
 
 export default function ProductBulkPriceDialog({ sections, products: given, complete, catalogQuery = null, initialSectionId = '', onClose, onDone }) {
-  const { rate } = useCediRate();
   const [sectionId, setSectionId] = useState(initialSectionId);
   const [percent, setPercent] = useState('');
   const [problem, setProblem] = useState('');
@@ -37,16 +38,22 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
   const inSection = sectionItems.length;
   const changing = new Set((plan.rows || []).map((r) => r.product.id));
   const notChanging = sectionItems.filter((p) => !changing.has(p.id))
-    .map((p) => ({ product: p, why: toNumber(p.priceUsdc) === null ? 'no USDC price' : 'the price stays the same' }));
+    .map((p) => ({ product: p, why: cediPriceOf(p) === null ? 'no cedi price yet' : 'the price stays the same' }));
 
   const run = useMutation({
     mutationFn: async (rows) => {
       let changed = 0;
       let refused = 0;
       let lastMessage = '';
-      for (const row of rows) {
-        try { await productsApi.update(row.product.id, { priceUsdc: row.to }); changed += 1; }
-        catch (err) { refused += 1; lastMessage = err?.message || lastMessage; }
+      for (const items of bulkBatches(rows)) {
+        try {
+          const answer = await productsApi.bulkPriceGhs(items);
+          changed += Number(answer?.changed ?? items.length);
+        } catch (err) {
+          refused += items.length;
+          const named = err?.productId && rows.find((r) => r.product.id === err.productId)?.product?.name;
+          lastMessage = [named && `${named}:`, err?.message].filter(Boolean).join(' ') || lastMessage;
+        }
       }
       return { changed, refused, lastMessage };
     },
@@ -71,7 +78,7 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
     <Dialog open onClose={run.isPending ? undefined : onClose} title="Change prices by a percentage" width={500}>
       <div style={{ display: 'grid', gap: 16 }} data-testid="bulk-price-dialog">
         <p className="i-text" style={{ margin: 0 }}>
-          Moves the USDC price of every item in a section. Enter 5 for 5% more, or -10 for 10% less. Cedi prices are set separately and are not changed here.
+          Moves the cedi price of every item in a section, to the pesewa. Enter 5 for 5% more, or -10 for 10% less.
         </p>
         <Select
           label="Section" value={sectionId} onChange={(e) => { setSectionId(e.target.value); setProblem(''); }}
@@ -98,7 +105,7 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
             {shown.map((r) => (
               <div key={r.product.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.product.name}</span>
-                <span className="i-num" style={{ flex: 'none' }}>{fmtUsdcAsCedi(r.from, rate)} to {fmtUsdcAsCedi(r.to, rate)}</span>
+                <span className="i-num" style={{ flex: 'none' }}>{fmtCedi(r.from)} to {fmtCedi(r.to)}</span>
               </div>
             ))}
             {plan.rows.length > shown.length && <span className="i-small">and {plan.rows.length - shown.length} more</span>}

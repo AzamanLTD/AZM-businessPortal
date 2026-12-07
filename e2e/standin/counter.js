@@ -12,7 +12,7 @@
 // Used alone (e2e/counter-harness.jsx) it is its own person and business.
 // =============================================================================
 
-import { CEDI_PRICES, buildProductRows, buildTaxPresets, listProducts } from './catalogRows.js';
+import { CEDI_PRICES, buildProductRows, buildTaxPresets, cediPriceOfRow, listProducts } from './catalogRows.js';
 
 export function counterStandIn(q, who = null) {
   const as = q.get('as') || 'owner';
@@ -53,7 +53,7 @@ export function counterStandIn(q, who = null) {
   let orderSeq = 0;
   const posOrders = new Map();
   const productById = (id) => products.find((p) => p.id === id);
-  const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
+  const cediPrice = (product) => cediPriceOfRow(product);
   const tables = [
     { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
     { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },

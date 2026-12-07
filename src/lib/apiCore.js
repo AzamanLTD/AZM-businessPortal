@@ -153,6 +153,8 @@ export async function request(path, options = {}) {
     err.statusCode = res.status;
     if (data.code) err.code = data.code;
     if (data.requiredPermission !== undefined) err.requiredPermission = data.requiredPermission;
+    // A refusal about one item of a list (the bulk cedi price change) names it.
+    if (data.productId !== undefined) err.productId = data.productId;
     // A 403 that names a right (requirePermission's refusal) proves the
     // cached permission view is stale (revoked role/permission). Invalidate
     // it so usePermission asks the server for the real set once. Other 403s

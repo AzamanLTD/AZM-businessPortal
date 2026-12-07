@@ -33,7 +33,7 @@
 
 import { ok, created, notFound, invalid, broken, daysAgo, inDays, PLACES, uid } from './kit.js';
 import { buildOrderRows } from './orderRows.js';
-import { buildProductRows, buildTaxPresets, productFactory } from './catalogRows.js';
+import { buildProductRows, buildTaxPresets, cediPriceOfRow, productFactory, withCediPrice } from './catalogRows.js';
 import { INV_SPECS, invoiceBook } from './invoiceRows.js';
 
 export function commerceStandIn(q, who) {
@@ -797,7 +797,19 @@ export function commerceStandIn(q, who) {
     section.isActive = false;
     return ok({ success: true, message: 'Section removed.' });
   });
-  // controllers/businessProductController.js createProduct — POST /api/business/products — 400 'name and priceUsdc are required.' first, then menu.manage or retail.manage else 403 'You do not own a business profile.';
+  // The merchant's cedi price (services/businessProductService _cleanBaseGhs, businessPriceService):
+  // an exact string with at most two decimals, above zero (a JSON number only when its text is exact).
+  // Refusals carry the price service's code. A size or add-on cedi change is a 2dp string too.
+  const cediAmount = (value, field = 'priceGhs') => {
+    const raw = typeof value === 'number' ? String(value) : value;
+    if (typeof raw !== 'string') return { code: 'GHS_NOT_A_STRING', message: `${field} must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).` };
+    if (!/^\d+(\.\d{1,2})?$/.test(raw)) return { code: 'GHS_SUB_PESAWEA', message: `${field} must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).` };
+    if (Number(raw) <= 0) return { code: 'GHS_BASE_NOT_POSITIVE', message: `${field} must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).` };
+    const [whole, frac = ''] = raw.split('.');
+    return { value: `${Number(whole)}.${frac.padEnd(2, '0')}` };
+  };
+  const refuse = (status, code, message, extra = {}) => reply(status, { success: false, code, message, ...extra });
+  // controllers/businessProductController.js createProduct — POST /api/business/products — 400 PRICE_REQUIRED 'name and priceGhs are required.' first (priceUsdc from older clients still counts), then menu.manage or retail.manage else 403 'You do not own a business profile.';
   // services/businessProductService.js validation (400 { success: false, message }); 201 { success, product } (the product is NESTED under `product`)
   const CATEGORIES = ['FREELANCE_SERVICES', 'RETAIL', 'FOOD_BEVERAGE', 'TECHNOLOGY', 'REAL_ESTATE', 'EDUCATION', 'HEALTH_WELLNESS', 'ENTERTAINMENT', 'LOGISTICS', 'FINANCIAL_SERVICES', 'OTHER'];
   const checkProduct = (b, partial) => {
@@ -807,7 +819,7 @@ export function commerceStandIn(q, who) {
       if (name.length < 2 || name.length > 200) return 'name must be 2–200 chars.';
       out.name = name;
     }
-    if (b.priceUsdc !== undefined || !partial) {
+    if (b.priceUsdc !== undefined) {
       const price = Number(b.priceUsdc);
       if (!Number.isFinite(price) || price <= 0) return 'priceUsdc must be a positive finite number.';
       out.priceUsdc = price;
@@ -850,14 +862,18 @@ export function commerceStandIn(q, who) {
   };
   const productRefusal = reply(403, { success: false, message: 'You do not own a business profile.' });
   route('POST', /^\/api\/business\/products$/, 'product-act', (m, body) => {
-    if (!body.name || body.priceUsdc === undefined || body.priceUsdc === null) return invalid('name and priceUsdc are required.');
+    const given = (v) => v !== undefined && v !== null && v !== '';
+    if (!body.name || (!given(body.priceGhs) && !given(body.priceUsdc))) return refuse(400, 'PRICE_REQUIRED', 'name and priceGhs are required.');
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
+    const cedi = given(body.priceGhs) ? cediAmount(body.priceGhs) : null;
+    if (cedi && cedi.code) return refuse(400, cedi.code, cedi.message);
     const out = checkProduct(body, false);
     if (typeof out === 'string') return invalid(out);
-    const made = product(`prod-${++seq}`, out.name, out.priceUsdc, { age: 0 });
+    const made = product(`prod-${++seq}`, out.name, out.priceUsdc ?? null, { age: 0 });
     Object.assign(made, { imageUrls: [], category: null, variants: [], modifierGroups: [], tags: [], createdAt: nowIso(), updatedAt: nowIso() }, out);
+    made._priceGhs = cedi ? cedi.value : null;
     products.unshift(made);
-    return created({ success: true, product: made });
+    return created({ success: true, product: withCediPrice(made) });
   });
   // controllers/businessProductController.js updateProduct — PATCH /api/business/products/:productId — menu.manage or retail.manage else 403 'You do not own a business profile.'; 400 { success: false, message } for a missing product or a bad value; { success, product }
   route('PATCH', /^\/api\/business\/products\/([^/]+)$/, 'product-act', (m, body) => {
@@ -866,12 +882,59 @@ export function commerceStandIn(q, who) {
     if (!row) return invalid('Product not found.');
     const allowed = ['name', 'description', 'priceUsdc', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
     const picked = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
+    let cedi = null;
+    if ('priceGhs' in body) {
+      if (body.priceGhs === null || body.priceGhs === '') return refuse(400, 'GHS_PRICE_REQUIRED', 'A cedi price can be changed but not removed. Send the new price.');
+      cedi = cediAmount(body.priceGhs);
+      if (cedi.code) return refuse(400, cedi.code, cedi.message);
+    }
     const out = checkProduct(picked, true);
     if (typeof out === 'string') return invalid(out);
     if ('isActive' in picked) out.isActive = !!picked.isActive;
-    if (Object.keys(out).length === 0) return invalid('No valid fields to update.');
+    if (Object.keys(out).length === 0 && !cedi) return invalid('No valid fields to update.');
     Object.assign(row, out, { updatedAt: nowIso() });
-    return ok({ success: true, product: row });
+    if (cedi) row._priceGhs = cedi.value;
+    return ok({ success: true, product: withCediPrice(row) });
+  });
+  // routes/businessOSProductPriceRoutes.js — requirePermission(['restaurant.menu.manage', 'retail.manage']) (an admin
+  // passes, as on every requirePermission route). PUT .../products/:id/price-ghs { priceGhs, expectedPriceGhs? } and
+  // POST .../products/price-ghs/bulk { items } (1..200, no repeats, all or nothing). A product of another business is
+  // 404 PRODUCT_NOT_FOUND; a stale expectedPriceGhs is 409 PRICE_CHANGED; a refusal in bulk names its productId.
+  const priceRight = () => isAdmin || actsFor(...PRODUCT_WORK);
+  const priceRefusal = () => reply(403, { success: false, message: `You do not have permission to perform this action. Required: ${PRODUCT_WORK.join(' or ')}`, requiredPermission: PRODUCT_WORK });
+  const planPrice = (item) => {
+    const row = findProduct(item?.productId);
+    if (!row) return { fail: refuse(404, 'PRODUCT_NOT_FOUND', 'Product not found.', { productId: item?.productId }) };
+    const cedi = cediAmount(item.priceGhs);
+    if (cedi.code) return { fail: refuse(400, cedi.code, cedi.message, { productId: row.id }) };
+    const previous = cediPriceOfRow(row);
+    if (item && Object.prototype.hasOwnProperty.call(item, 'expectedPriceGhs')) {
+      const want = item.expectedPriceGhs === null ? null : cediAmount(item.expectedPriceGhs).value;
+      if (want !== previous) return { fail: refuse(409, 'PRICE_CHANGED', `The cedi price of ${row.name} has changed since you loaded it. Reload and try again.`, { productId: row.id }) };
+    }
+    return { row, to: cedi.value, previous };
+  };
+  route('PUT', /^\/api\/business-os\/products\/([^/]+)\/price-ghs$/, 'product-price', (m, body) => {
+    if (!priceRight()) return priceRefusal();
+    const plan = planPrice({ ...body, productId: m[1] });
+    if (plan.fail) return plan.fail;
+    plan.row._priceGhs = plan.to;
+    return ok({ success: true, price: { productId: plan.row.id, name: plan.row.name, priceGhs: plan.to, previousPriceGhs: plan.previous, confirmedAt: nowIso() } });
+  });
+  route('POST', /^\/api\/business-os\/products\/price-ghs\/bulk$/, 'product-price', (m, body) => {
+    if (!priceRight()) return priceRefusal();
+    const items = body?.items;
+    if (!Array.isArray(items) || items.length === 0) return refuse(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.');
+    if (items.length > 200) return refuse(400, 'BULK_PRICE_TOO_MANY', 'At most 200 prices can be changed at once.');
+    if (new Set(items.map((i) => i?.productId)).size !== items.length) return refuse(400, 'BULK_PRICE_DUPLICATE', 'A product appears twice in the list.');
+    const plans = [];
+    for (const item of items) {
+      const plan = planPrice(item);
+      if (plan.fail) return plan.fail;
+      plans.push(plan);
+    }
+    for (const plan of plans) plan.row._priceGhs = plan.to;
+    return ok({ success: true, changed: plans.length, prices: plans.map((p) => ({ productId: p.row.id, name: p.row.name, priceGhs: p.to, previousPriceGhs: p.previous })) });
   });
   // controllers/businessProductController.js deleteProduct — DELETE /api/business/products/:productId — same right; a product with open orders is refused 400; otherwise it is only switched off (never removed): { success, product, message: 'Product deactivated.' }
   route('DELETE', /^\/api\/business\/products\/([^/]+)$/, 'product-act', (m) => {

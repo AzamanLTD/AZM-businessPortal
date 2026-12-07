@@ -11,9 +11,12 @@
  *   - The product form, and the body the server takes for it.
  *   - Reordering sections and the bulk price change, as plain arithmetic.
  *
- * Money: `priceUsdc` is USDC; `priceGhs` is the server's exact cedi string
- * (null when it has no confirmed cedi price). They are shown side by side and
- * never converted into one another.
+ * Money: the merchant prices in cedis. `priceGhs` is the server's exact cedi
+ * string (null when the item has no confirmed cedi price yet), and that is the
+ * only price this page shows, takes or sends. A USDC figure the server may
+ * still hold for an older item is never shown and never sent back; the USDC
+ * price change of an older size or add-on (`priceDelta`) is carried through
+ * unchanged, out of sight, so saving an item does not alter it.
  */
 import { toNumber } from './commerceMoney';
 
@@ -170,11 +173,39 @@ export function filterProducts(products, { sectionId = '', status = 'all', searc
   });
 }
 
-// ── Bulk price change (USDC only) ───────────────────────────────────────────
+// ── Cedi amounts ────────────────────────────────────────────────────────────
+// The server takes a cedi amount as an exact string with at most two decimals
+// (businessPriceService), so the page works in whole pesewas and never lets a
+// binary fraction decide a price.
+
+/** Whole pesewas from a cedi string ("12", "12.5", "-1.50"), or null when it is not an exact amount. */
+export function toPesewas(value) {
+  const raw = String(value ?? '').trim();
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!m) return null;
+  const p = Number(m[2]) * 100 + Number((m[3] || '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(p)) return null;
+  return m[1] && p !== 0 ? -p : p;
+}
+
+/** "12.50" from 1250 pesewas: the exact string the server takes and gives back. */
+export function cediText(pesewas) {
+  const sign = pesewas < 0 ? '-' : '';
+  const abs = Math.abs(pesewas);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** The item's confirmed cedi price as an exact string, or null when it has none yet. */
+export const cediPriceOf = (product) => {
+  const p = product ? toPesewas(product.priceGhs) : null;
+  return p === null || p <= 0 ? null : cediText(p);
+};
+
+// ── Bulk price change (cedis) ───────────────────────────────────────────────
 /**
- * What a percentage change does to the USDC prices of one section's items:
- * [{ product, from, to }], to the cent, half up, never below one cent. Cedi
- * prices are separate rows on the server and are not touched.
+ * What a percentage change does to the cedi prices of one section's items:
+ * [{ product, from, to }] as exact cedi strings, to the pesewa, half up, never
+ * below one pesewa. An item with no cedi price yet is not changed.
  */
 export function bulkPlan(products, sectionId, percent) {
   const delta = Number(percent);
@@ -184,18 +215,27 @@ export function bulkPlan(products, sectionId, percent) {
   const rows = products
     .filter((p) => p.catalogSectionId === sectionId)
     .map((product) => {
-      const from = toNumber(product.priceUsdc);
-      // price × (100 + percent) is the new price in cents; the epsilon keeps 682.5 from being read as 682.4999…
-      const to = from === null ? null : Math.max(0.01, Math.round(from * (100 + delta) + 1e-9) / 100);
-      return { product, from, to };
+      const from = cediPriceOf(product);
+      if (from === null) return { product, from, to: null };
+      // pesewas × (100 + percent) / 100; the epsilon keeps 682.5 from being read as 682.4999…
+      const to = Math.max(1, Math.round((toPesewas(from) * (100 + delta)) / 100 + 1e-9));
+      return { product, from, to: cediText(to) };
     })
     .filter((r) => r.to !== null && r.to !== r.from);
   return { rows, delta };
 }
 
+/** The bulk change as the server takes it, at most `size` items a request, each sure of the price it replaces. */
+export const bulkBatches = (rows, size = 200) => {
+  const items = rows.map((r) => ({ productId: r.product.id, priceGhs: r.to, expectedPriceGhs: r.from }));
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+
 // ── The product form ────────────────────────────────────────────────────────
 export const BLANK_FORM = {
-  name: '', description: '', priceUsdc: '', category: 'FOOD_BEVERAGE', catalogSectionId: '', locationId: '',
+  name: '', description: '', priceGhs: '', category: 'FOOD_BEVERAGE', catalogSectionId: '', locationId: '',
   preparationMins: '', calorieCount: '', tags: [], deliveryTerms: '', estimatedDelivery: '',
   imageUrls: [], variants: [], modifierGroups: [], isActive: true,
 };
@@ -205,21 +245,42 @@ const text = (value) => (value == null ? '' : String(value));
 /** The form for a product (or a blank one); a number reads back without the server's padding zeros. */
 export function formFrom(product, { locationId = '' } = {}) {
   if (!product) return { ...BLANK_FORM, locationId };
-  const price = toNumber(product.priceUsdc);
+  const price = cediPriceOf(product);
   return {
-    name: text(product.name), description: text(product.description), priceUsdc: price === null ? '' : String(price),
+    name: text(product.name), description: text(product.description), priceGhs: price === null ? '' : price,
     category: text(product.category), catalogSectionId: text(product.catalogSectionId), locationId: text(product.locationId),
     preparationMins: text(product.preparationMins), calorieCount: text(product.calorieCount),
     tags: asList(product.tags).map(String), deliveryTerms: text(product.deliveryTerms), estimatedDelivery: text(product.estimatedDelivery),
     imageUrls: asList(product.imageUrls).filter((u) => typeof u === 'string'),
-    variants: asList(product.variants).map((v) => ({ name: text(v?.name ?? v?.label), priceDelta: text(v?.priceDelta ?? 0) })),
+    variants: asList(product.variants).map((v) => optionRow(v, text(v?.name ?? v?.label))),
     modifierGroups: asList(product.modifierGroups).map((g) => ({
       name: text(g?.name), maxSelection: text(g?.maxSelection ?? g?.max ?? 1),
-      options: asList(g?.options).map((o) => ({ name: text(o?.name), priceDelta: text(o?.priceDelta ?? o?.price ?? 0) })),
+      options: asList(g?.options).map((o) => optionRow(o, text(o?.name))),
     })),
     isActive: product.isActive !== false,
   };
 }
+
+// A size or add-on row: its name, its cedi price change (as typed), and the
+// USDC change an older row carries, kept as it is and never shown.
+const optionRow = (row, name) => {
+  const ghs = toPesewas(row?.priceDeltaGhs);
+  const usdc = toNumber(row?.priceDelta ?? row?.price);
+  return { name, priceDeltaGhs: ghs === null || ghs === 0 ? '' : cediText(ghs), keptUsdcDelta: usdc ?? 0 };
+};
+
+/** One option row for the server, or { error }. A blank cedi change is no change. */
+const optionBody = (row, name, where) => {
+  const raw = String(row.priceDeltaGhs ?? '').trim();
+  const out = { name, priceDelta: toNumber(row.keptUsdcDelta) ?? 0 };
+  if (raw === '') return { row: out };
+  const p = toPesewas(raw.startsWith('+') ? raw.slice(1) : raw);
+  if (p === null) return { error: `${where}: give the price change in cedis with at most two decimals, for example 5 or -2.50.` };
+  if (p !== 0) out.priceDeltaGhs = cediText(p);
+  return { row: out };
+};
+
+const blankRow = (row) => String(row.priceDeltaGhs ?? '').trim() === '' || toPesewas(String(row.priceDeltaGhs).replace(/^\+/, '')) === 0;
 
 const wholeNumber = (value, label) => {
   const raw = String(value ?? '').trim();
@@ -239,8 +300,10 @@ const wholeNumber = (value, label) => {
 export function productBody(form, { product = null, sectionsKnown = true, locationsKnown = true } = {}) {
   const name = form.name.trim();
   if (name.length < 2 || name.length > 200) return { error: 'Give the item a name of 2 to 200 characters.' };
-  const price = toNumber(form.priceUsdc);
-  if (price === null || price <= 0) return { error: 'The price in USDC must be more than 0.' };
+  const pricePesewas = toPesewas(form.priceGhs);
+  if (pricePesewas === null) return { error: 'Give the price in cedis with at most two decimals, for example 25 or 25.50.' };
+  if (pricePesewas <= 0) return { error: 'The price in cedis must be more than 0.' };
+  const priceGhs = cediText(pricePesewas);
   if (form.description.length > 1000) return { error: 'The description can be 1,000 characters at most.' };
   if (form.deliveryTerms.length > 1000) return { error: 'Delivery terms can be 1,000 characters at most.' };
   if (form.estimatedDelivery.length > 120) return { error: 'The estimated delivery can be 120 characters at most.' };
@@ -252,13 +315,14 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
   const variants = [];
   for (const [i, row] of form.variants.entries()) {
     const label = String(row.name || '').trim();
-    const delta = toNumber(row.priceDelta) ?? 0;
     if (!label) {
-      if (delta !== 0) return { error: `Name size or type ${i + 1}, or remove it.` };
+      if (!blankRow(row)) return { error: `Name size or type ${i + 1}, or remove it.` };
       continue;
     }
     if (label.length > 100) return { error: `Size or type ${i + 1} has a name over 100 characters.` };
-    variants.push({ name: label, priceDelta: delta });
+    const built = optionBody(row, label, `Size or type ${i + 1}`);
+    if (built.error) return { error: built.error };
+    variants.push(built.row);
   }
   if (variants.length > 30) return { error: 'An item can have 30 sizes or types at most.' };
 
@@ -268,13 +332,14 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
     const options = [];
     for (const [k, option] of (group.options || []).entries()) {
       const optionName = String(option.name || '').trim();
-      const delta = toNumber(option.priceDelta) ?? 0;
       if (!optionName) {
-        if (delta !== 0) return { error: `Name choice ${k + 1} of group ${i + 1}, or remove it.` };
+        if (!blankRow(option)) return { error: `Name choice ${k + 1} of group ${i + 1}, or remove it.` };
         continue;
       }
       if (optionName.length > 100) return { error: `A choice in group ${i + 1} has a name over 100 characters.` };
-      options.push({ name: optionName, priceDelta: delta });
+      const built = optionBody(option, optionName, `Choice ${k + 1} of group ${i + 1}`);
+      if (built.error) return { error: built.error };
+      options.push(built.row);
     }
     if (!label) {
       if (options.length) return { error: `Name add-on group ${i + 1}, or remove it.` };
@@ -290,12 +355,15 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
 
   const editing = Boolean(product);
   const body = {
-    name, priceUsdc: price, description: form.description.trim(),
+    name, description: form.description.trim(),
     imageUrls: form.imageUrls, tags: form.tags,
     preparationMins: prep.value, calorieCount: calories.value,
     variants, modifierGroups,
     deliveryTerms: form.deliveryTerms.trim(), estimatedDelivery: form.estimatedDelivery.trim(),
   };
+  // The cedi price goes only when it is new or changed: each one sent is a new
+  // confirmed price on the server, with its own line in the activity log.
+  if (!editing || priceGhs !== cediPriceOf(product)) body.priceGhs = priceGhs;
   if (sectionsKnown) body.catalogSectionId = form.catalogSectionId || null;
   if (locationsKnown) body.locationId = form.locationId || null;
   if (editing) {
@@ -308,18 +376,32 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
   return { body };
 }
 
-/** A copy of a product for POST /api/business/products: only the fields the server reads, nothing it computed. */
+/**
+ * A copy of a product for POST /api/business/products: only the fields the
+ * server reads, nothing it computed. The copy is priced in cedis only, so it
+ * carries the cedi price and the cedi option changes, and no USDC figure.
+ * An item with no cedi price yet cannot be copied: { error }.
+ */
 export function duplicateBody(product) {
+  const priceGhs = cediPriceOf(product);
+  if (priceGhs === null) return { error: `${product.name || 'This item'} has no cedi price yet. Set one, then make the copy.` };
+  const cediOnly = (row) => {
+    const out = { ...row, priceDelta: 0 };
+    delete out.price;
+    return out;
+  };
   const body = {
-    name: `${product.name} (Copy)`.slice(0, 200), priceUsdc: toNumber(product.priceUsdc),
+    name: `${product.name} (Copy)`.slice(0, 200), priceGhs,
     description: product.description || undefined, imageUrls: asList(product.imageUrls),
-    tags: asList(product.tags), variants: asList(product.variants), modifierGroups: asList(product.modifierGroups),
+    tags: asList(product.tags),
+    variants: asList(product.variants).map((v) => (v && typeof v === 'object' && !Array.isArray(v.options) ? cediOnly(v) : v)),
+    modifierGroups: asList(product.modifierGroups).map((g) => (g && typeof g === 'object' ? { ...g, options: asList(g.options).map(cediOnly) } : g)),
     catalogSectionId: product.catalogSectionId || undefined, locationId: product.locationId || undefined,
     preparationMins: product.preparationMins ?? undefined, calorieCount: product.calorieCount ?? undefined,
     deliveryTerms: product.deliveryTerms || undefined, estimatedDelivery: product.estimatedDelivery || undefined,
   };
   if (CATEGORIES.some((c) => c.value === product.category)) body.category = product.category;
-  return body;
+  return { body };
 }
 
 // ── Recipe ingredients ──────────────────────────────────────────────────────
