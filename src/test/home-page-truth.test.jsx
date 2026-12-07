@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
+import { CediRateProvider } from '@/lib/CediRate';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import Dashboard from '@/pages/Dashboard';
 import { takenToday, teamFigures } from '@/components/home/homeFigures';
@@ -174,7 +175,7 @@ function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips
   }));
 }
 
-function open({ as = 'owner', type = 'RESTAURANT' } = {}) {
+function open({ as = 'owner', type = 'RESTAURANT', rate = 12.5 } = {}) {
   const admin = as === 'admin';
   const user = { id: as === 'owner' ? OWNER_ID : admin ? ADMIN_ID : 77, role: admin ? 'ADMIN' : 'USER' };
   const auth = { user, bizProfile: { ...BUSINESS, business_type: type }, isAdmin: admin, isAdminView: admin, isOwner: as === 'owner', authed: true, loading: false };
@@ -182,7 +183,7 @@ function open({ as = 'owner', type = 'RESTAURANT' } = {}) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
-          <MemoryRouter><Dashboard /></MemoryRouter>
+          <CediRateProvider rate={rate}><MemoryRouter><Dashboard /></MemoryRouter></CediRateProvider>
         </LazyMotion>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -218,15 +219,15 @@ describe('the owner', () => {
     const invoices = screen.getByTestId('home-invoice-kpis');
     await waitFor(() => expect(invoices.textContent).toMatch(/Invoices sent\s*2/));
     expect(invoices.textContent).toMatch(/Invoices paid\s*11/);
-    // The server sums billTotalUsdc: USDC only, and the tile says so.
-    expect(screen.getByTestId('home-invoice-usdc').textContent).toContain('$1,840.00');
-    expect(screen.getByTestId('home-invoice-usdc').textContent).toContain('Cedi invoices are not in this figure');
+    // The server sums billTotalUsdc (1,840): shown converted to cedis at 12.5, marked ≈, never as dollars.
+    expect(screen.getByTestId('home-invoice-paid').textContent).toContain('≈ GH₵ 23,000.00');
+    expect(screen.getByTestId('home-invoice-paid').textContent).not.toMatch(/\$|USDC/);
 
     // …and the first card says two are unpaid, not "All paid, or none sent."
     await waitFor(() => expect(screen.getByTestId('money-hero-invoices').textContent).toContain('2'));
     expect(screen.queryByText('All paid, or none sent.')).toBeNull();
     // The money held for open orders, as the server sums it, with how many.
-    await waitFor(() => expect(screen.getByTestId('money-hero-held').textContent).toContain('45.50'));
+    await waitFor(() => expect(screen.getByTestId('money-hero-held').textContent).toContain('≈ GH₵ 568.75'));
     expect(screen.getByTestId('money-hero-held').textContent).toContain('2 orders');
 
     // The rating: the server's `average`.
@@ -235,22 +236,36 @@ describe('the owner', () => {
     expect(rating.textContent).toContain('58 reviews');
   });
 
-  it('is shown revenue in each currency, never the two added and never the USDC-only legacy figure as the whole', async () => {
+  it('is shown revenue as one cedi figure: the cedi orders as they are plus the rest converted, marked ≈', async () => {
     serve();
     open();
-    expect((await screen.findByTestId('home-revenue-GHS')).textContent).toContain('GH₵ 15,250.50');
-    const usdc = screen.getByTestId('home-revenue-USDC');
-    expect(usdc.textContent).toContain('$38,210.00');
-    expect(usdc.textContent).toContain('251 completed orders');
-    // Not added together, in either currency's dress.
+    // GH₵ 15,250.50 + 38,210.00 at 12.5 = ≈ GH₵ 492,875.50, from 120 + 251 orders.
+    const revenue = await screen.findByTestId('home-revenue-revenue');
+    expect(revenue.textContent).toContain('≈ GH₵ 492,875.50');
+    expect(revenue.textContent).toContain('371 completed orders');
     const kpis = screen.getByTestId('home-order-kpis');
+    expect(kpis.textContent).not.toMatch(/\$|USDC/);
+    // Never the dollar figures added to the cedis as if they were cedis.
     expect(kpis.textContent).not.toMatch(/53,460/);
     expect(screen.queryByTestId('home-revenue-failed')).toBeNull();
 
-    // The chart is one series per currency, each with its own total, never one "revenue" line.
+    // The chart is one cedi series: GH₵ 505.50 + 12.50 at 12.5 = ≈ GH₵ 661.75.
     const chart = await screen.findByTestId('home-revenue-by-day');
-    expect(within(chart).getByTestId('home-revenue-by-day-GHS').textContent).toContain('GH₵ 505.50');
-    expect(within(chart).getByTestId('home-revenue-by-day-USDC').textContent).toContain('$12.50');
+    expect(within(chart).getByTestId('home-revenue-by-day-GHS').textContent).toContain('≈ GH₵ 661.75');
+    expect(chart.textContent).not.toMatch(/\$|USDC/);
+  });
+
+  it('with no rate, the figures that need converting are a dash with "Rate unavailable", never 0 and never USDC', async () => {
+    serve();
+    open({ rate: null });
+    const revenue = await screen.findByTestId('home-revenue-revenue');
+    expect(revenue.textContent).toContain('—');
+    expect(revenue.textContent).toContain('Rate unavailable');
+    expect(await screen.findByTestId('home-revenue-by-day-no-rate')).toBeTruthy();
+    // A cedi order is still shown in cedis; a dollar order is a dash.
+    expect((await screen.findByTestId('recent-order-o1-money')).textContent).toBe('GH₵ 95.50');
+    expect(screen.getByTestId('recent-order-o2-money').textContent).toBe('—');
+    expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
   });
 
   it('is shown each recent order as the server sends it: reference, buyer, what, and money in its own currency', async () => {
@@ -262,9 +277,9 @@ describe('the owner', () => {
     expect(cedi.textContent).toContain('@ama.owusu');
     expect(screen.getByTestId('recent-order-o1-money').textContent).toBe('GH₵ 95.50');
     expect(cedi.textContent).toContain('Completed');
-    expect(screen.getByTestId('recent-order-o2-money').textContent).toBe('$12.50');
-    // An order from before the currency was kept is USDC; with no title, the product names it.
-    expect(screen.getByTestId('recent-order-o3-money').textContent).toBe('$18.00');
+    expect(screen.getByTestId('recent-order-o2-money').textContent).toBe('≈ GH₵ 156.25');
+    // An order from before the currency was kept is USDC, converted; with no title, the product names it.
+    expect(screen.getByTestId('recent-order-o3-money').textContent).toBe('≈ GH₵ 225.00');
     expect(screen.getByTestId('recent-order-o3').textContent).toContain('Kelewele');
     // The server sends no lines: nothing is counted from `items`.
     expect(screen.getByTestId('home-recent-orders').textContent).not.toMatch(/\d+ items?/);
@@ -285,7 +300,7 @@ describe('the owner', () => {
     expect(team.textContent).toMatch(/On duty now\s*4/);
     expect(team.textContent).not.toMatch(/Not clocked in/);
     expect(team.textContent).toMatch(/Time off requests\s*1/);
-    expect(team.textContent).toMatch(/Payroll paid this month \(USDC\)\s*\$2,310\.50/);
+    expect(team.textContent).toMatch(/Payroll paid this month\s*≈ GH₵ 28,881\.25/);
   });
 
   it('reads a team answer without one of its figures as a failure, not as zeros', async () => {
@@ -294,7 +309,7 @@ describe('the owner', () => {
       .toEqual({ employees: 3, onDuty: 0, timeOffWaiting: 0, paidThisMonth: 0 });
   });
 
-  it('is shown the money in today from the server’s own day, each currency apart, and "None yet" only for a real nothing', async () => {
+  it('is shown the money in today from the server’s own day, in cedis, and "None yet" only for a real nothing', async () => {
     serve();
     open();
     // The fixture's last day (today, UTC) has no completed sale in either currency.
@@ -369,7 +384,7 @@ describe('the owner', () => {
     expect(screen.queryByText('No reviews yet')).toBeNull();
     expect(screen.queryByText('No orders yet')).toBeNull();
     // The first card still shows what it does know, and nothing it does not.
-    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5'));
+    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('≈ GH₵ 155,631.25'));
     expect(screen.queryByTestId('money-hero-invoices')).toBeNull();
     expect(screen.queryByTestId('money-hero-held')).toBeNull();
   });
@@ -415,6 +430,7 @@ describe('someone on the team', () => {
     // The order feed carries the business's revenue; it is not drawn for them.
     expect(orders.textContent).not.toContain('Revenue');
     expect(screen.queryByText('$38,210.00')).toBeNull();
+    expect(screen.queryByText(/USDC/)).toBeNull();
     expect(screen.getByTestId('money-hero-staff')).toBeInTheDocument();
 
     const tiles = within(screen.getByTestId('home-tiles')).getAllByRole('link').map((a) => a.getAttribute('href'));
@@ -447,7 +463,7 @@ describe('someone on the team', () => {
   it('with the finance and analytics rights sees the money and the team', async () => {
     serve({ rights: ['finance.view', 'analytics.view', 'invoices.view', 'orders.manage'] });
     open({ as: 'staff' });
-    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5'));
+    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('≈ GH₵ 155,631.25'));
     const team = await screen.findByTestId('home-team-kpis');
     await waitFor(() => expect(team.textContent).toMatch(/Time off requests\s*1/));
     expect(team.textContent).not.toContain('$0.00');
@@ -508,7 +524,7 @@ describe('an Azaman admin looking in', () => {
     serve({ admin: true });
     open({ as: 'admin' });
     // requirePermission answers a scoped admin: the ledger, invoices, team, alerts…
-    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('12,450.5'));
+    await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('≈ GH₵ 155,631.25'));
     await waitFor(() => expect(screen.getByTestId('home-invoice-kpis').textContent).toMatch(/Invoices sent\s*2/));
     // …and businessRoutes.js answers a scoped admin the reservation and review counts.
     await waitFor(() => expect(screen.getByTestId('home-reservation-kpis').textContent).toContain('58'));

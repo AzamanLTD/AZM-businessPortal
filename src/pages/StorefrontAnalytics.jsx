@@ -4,7 +4,8 @@
 // GET /api/storefront/me/analytics?days= (storefront.manage) answers
 // { summary, byEventType, timeSeries, widgetEngagement, ctaBreakdown,
 //   trafficSources, orderStats: { totalOrders, totalOrderValue, pendingOrders } }.
-// The order value is the sum of the USDC amounts only. When the server cannot
+// The order value is the sum of the USDC amounts only (cedi orders are not in
+// it): it is shown in cedis at the current rate, marked ≈. When the server cannot
 // find the business for the request (it answers 400 "Business profile
 // required.") the page says traffic is not available yet; it draws no zeros.
 import { useMemo, useState } from 'react';
@@ -16,7 +17,8 @@ import { BarChart2, Eye, MousePointerClick, ShoppingBag, Target, Users } from 'l
 import { storefrontApi } from '@/services/storefrontApi';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tabs } from '@/components/instrument';
 import { NoRight, Problem } from '@/components/growth/Problem';
-import { num, usdc, count, useMay, statusOf, isRefusal, PAGE_STYLE } from '@/lib/growthShared';
+import { num, count, useMay, statusOf, isRefusal, PAGE_STYLE } from '@/lib/growthShared';
+import { useCedi } from '@/lib/CediRate';
 
 const RANGES = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '90 days' }];
 const WIDGETS = {
@@ -99,6 +101,7 @@ function Shares({ rows }) {
 
 export default function StorefrontAnalytics() {
   const { ready, may } = useMay();
+  const cedi = useCedi();
   const [days, setDays] = useState(30);
   const canSee = may('storefront.manage');
 
@@ -164,7 +167,7 @@ export default function StorefrontAnalytics() {
             <StatCard label="Tap rate" icon={Target} loading={q.isLoading || !ready} value={summary.avgCTR == null ? '—' : `${summary.avgCTR}%`} hint="Button taps per storefront view" />
             <StatCard
               label="Orders placed" icon={ShoppingBag} loading={q.isLoading || !ready} value={count(a?.orderStats?.totalOrders)}
-              hint={a?.orderStats ? `${usdc(a.orderStats.totalOrderValue)} in USDC orders` : undefined}
+              hint={a?.orderStats ? `Worth ${cedi.usdc(a.orderStats.totalOrderValue)}, cedi orders not included` : undefined}
             />
           </div>
 

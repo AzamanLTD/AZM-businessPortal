@@ -6,8 +6,11 @@
  *
  *   - a CEDI tab ('GHS') is priced from each item's confirmed cedi price and
  *     is closed at the counter with cash;
- *   - a USDC tab (currency null on the server) is priced from the item's USDC
- *     price and is paid by the guest in the Azaman app.
+ *   - an in-app tab (currency null on the server, from before every new tab
+ *     was a cedi tab) is priced from the item's dollar price and is paid by
+ *     the guest in the Azaman app. Its figures are SHOWN in cedis, converted
+ *     at the server rate and marked ≈ (src/lib/cedi.js); they are never
+ *     shown as dollars.
  *
  * The two never mix: a cedi tab cannot be paid in the app, and there is no
  * conversion between the price lists. So an item with no confirmed cedi
@@ -17,6 +20,8 @@
  * Money here is whole minor units (pesewas for cedis) in BigInt. Nothing is
  * ever added up as a floating-point number.
  */
+
+import { fromUsdc } from './cedi';
 
 const DP = { GHS: 2, USDC: 8 };
 
@@ -52,14 +57,20 @@ export function minorToString(minor, currency) {
 
 const grouped = (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-/** 'GH₵ 1,250.00' or '$12.50'. USDC is shown to the cent, rounded half up. */
-export function money(minor, currency) {
+/**
+ * 'GH₵ 1,250.00' for a cedi amount. A dollar amount (an in-app tab) is shown
+ * as its cedi value at `rate`, '≈ GH₵ 156.25', or a dash with no rate: never
+ * as dollars. The sum itself stays exact in minor units; only the shown
+ * conversion is a float.
+ */
+export function money(minor, currency, rate = null) {
   if (minor == null) return '—';
   if (currency === 'GHS') {
-    return `GH₵ ${grouped((minor / 100n).toString())}.${(minor % 100n).toString().padStart(2, '0')}`;
+    const negative = minor < 0n;
+    const abs = negative ? -minor : minor;
+    return `${negative ? '-' : ''}GH₵ ${grouped((abs / 100n).toString())}.${(abs % 100n).toString().padStart(2, '0')}`;
   }
-  const cents = (minor + 500_000n) / 1_000_000n;
-  return `$${grouped((cents / 100n).toString())}.${(cents % 100n).toString().padStart(2, '0')}`;
+  return fromUsdc(Number(minor) / 1e8, rate);
 }
 
 /** The product's price in the tab's currency, in minor units, or null if it has none. */

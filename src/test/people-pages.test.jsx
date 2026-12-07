@@ -17,6 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
+import { CediRateProvider } from '@/lib/CediRate';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { ghs, read, usdc } from '@/lib/peopleKit';
 import { homeStandIn } from '../../e2e/standin/home.js';
@@ -57,7 +58,10 @@ function startServer(search = '') {
 
 const asked = (method, pattern) => sent.filter((r) => r.method === method && pattern.test(r.path));
 
-function mount(ui, home, route = '/') {
+/** The cedis per USDC the pages convert with in these tests (null: no rate). */
+const RATE = 12.5;
+
+function mount(ui, home, route = '/', { rate = RATE } = {}) {
   const auth = {
     user: { id: home.user.id, role: home.user.role }, bizProfile: home.bizProfile,
     isAdmin: home.isAdmin, isAdminView: home.isAdmin,
@@ -67,7 +71,9 @@ function mount(ui, home, route = '/') {
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
-          <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+          <CediRateProvider rate={rate}>
+            <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+          </CediRateProvider>
         </LazyMotion>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -98,38 +104,49 @@ describe('money and answers, read as the server sends them', () => {
 
 // ── Money ────────────────────────────────────────────────────────────────────
 describe('Money', () => {
-  it('overview: dollars and cedis apart, and the money held and payroll owed as the server counts them', async () => {
+  it('overview: every figure in cedis, the cedi takings added to the converted rest, held money and payroll owed converted', async () => {
     mount(<Finance />, startServer(), '/finance');
-    expect((await screen.findAllByText('$5,681.26')).length).toBeGreaterThan(0); // revenue, USDC
-    await waitFor(() => expect(screen.getAllByText(/^GH₵ [\d,]+\.\d\d$/).length).toBeGreaterThan(0)); // cedi takings
-    // GET /finance/escrow-held { data: { totalHeld } } and GET /finance/payroll-position { data: { totalLiability, ewaFloat } }
+    // Revenue: GH₵ 1,250.00 taken in cedis + 5,681.26 kept in USDC at 12.5 = ≈ GH₵ 72,265.75.
+    expect((await screen.findAllByText('≈ GH₵ 72,265.75')).length).toBeGreaterThan(0);
+    // GET /finance/escrow-held { data: { totalHeld: 64.5 } } and GET /finance/payroll-position { data: { totalLiability, ewaFloat } }
     const held = screen.getByText('Held in escrow').closest('.i-stat');
-    await waitFor(() => expect(within(held).getByText('$64.50')).toBeTruthy());
+    await waitFor(() => expect(within(held).getByText('≈ GH₵ 806.25')).toBeTruthy());
     const owed = await waitFor(() => {
       const card = screen.getByText('Payroll owed').closest('.i-stat');
-      expect(card.textContent).toMatch(/\$[\d,]+\.\d\d/);
+      expect(card.textContent).toMatch(/≈ GH₵ [\d,]+\.\d\d/);
       return card;
     });
-    expect(owed.textContent).toMatch(/Early wages drawn since the last payroll: \$[\d,]+\.\d\d, already paid/);
+    expect(owed.textContent).toMatch(/Early wages drawn since the last payroll: ≈ GH₵ [\d,]+\.\d\d, already paid/);
+    await settle();
+    expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
     expect(screen.queryByText('Not available yet')).toBeNull();
     expect(asked('GET', /\/finance\/escrow-held$/)).toHaveLength(1);
     expect(asked('GET', /\/finance\/payroll-position$/)).toHaveLength(1);
   });
 
-  it('a failed dashboard says so and draws no $0', async () => {
+  it('a failed dashboard says so and draws no 0', async () => {
     mount(<Finance />, startServer('fail=money'), '/finance');
     await waitFor(() => expect(screen.getAllByText('Could not be loaded just now.').length).toBeGreaterThanOrEqual(3));
-    expect(screen.queryByText('$0.00')).toBeNull();
+    expect(screen.queryByText('GH₵ 0.00')).toBeNull();
   });
 
-  it('P&L: lines in USDC and a separate table in cedis', async () => {
+  it('with no rate, a figure that needs converting is a dash with "Rate unavailable", never 0 and never USDC', async () => {
+    mount(<Finance />, startServer(), '/finance', { rate: null });
+    expect(await screen.findByTestId('rate-unavailable')).toBeTruthy();
+    const held = screen.getByText('Held in escrow').closest('.i-stat');
+    await waitFor(() => expect(within(held).getByText('—')).toBeTruthy());
+    expect(await screen.findByTestId('flow-rate-unavailable')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
+    expect(screen.queryByText('GH₵ 0.00')).toBeNull();
+  });
+
+  it('P&L: one table in cedis, cedi rows added to the converted rest', async () => {
     mount(<Finance />, startServer(), '/finance/pnl');
     const table = await screen.findByTestId('pnl-table');
     expect(within(table).getByText('Sales')).toBeTruthy(); // the server's SALES category, in words
-    expect(within(table).getAllByText(/^\$[\d,]+\.\d\d$/).length).toBeGreaterThan(2);
-    const cedis = screen.getByTestId('pnl-cedis');
-    expect(within(cedis).getAllByText(/^GH₵ /).length).toBeGreaterThan(0);
-    expect(within(cedis).queryByText(/\$/)).toBeNull();
+    expect(within(table).getAllByText(/^(≈ )?-?GH₵ [\d,]+\.\d\d$/).length).toBeGreaterThan(2);
+    expect(table.textContent).not.toMatch(/USDC|\$/);
+    expect(screen.queryByTestId('pnl-cedis')).toBeNull();
     expect(asked('GET', /\/finance\/pl\?days=30$/).length).toBeGreaterThan(0);
   });
 
@@ -138,8 +155,24 @@ describe('Money', () => {
     const table = await screen.findByTestId('ledger-table');
     expect(within(table).getAllByText(/^POS Sale/).length).toBeGreaterThan(0);
     expect(within(table).getAllByText(/^GH₵ /).length).toBeGreaterThan(0);      // dine-in cash, native cedis
+    expect(within(table).getAllByText(/^≈ -?GH₵ /).length).toBeGreaterThan(0);  // older rows, converted
+    expect(table.textContent).not.toMatch(/USDC|\$/);
     expect(asked('GET', /\/business-os\/ledger$/)).toHaveLength(1);
     expect(await screen.findAllByTestId('recurring-card')).toHaveLength(5);
+  });
+
+  it('an entry by hand is written in cedis: currency GHS and amountGhs, never a USDC amount', async () => {
+    mount(<Finance />, startServer(), '/finance/expenses');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add an entry' }));
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Packaging' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Takeaway boxes' } });
+    fireEvent.change(screen.getByLabelText('Amount (GH₵)'), { target: { value: '45.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the entry' }));
+    await waitFor(() => expect(asked('POST', /\/business-os\/ledger$/)).toHaveLength(1));
+    const body = asked('POST', /\/business-os\/ledger$/)[0].body;
+    expect(body).toMatchObject({ type: 'EXPENSE', currency: 'GHS', amountGhs: '45.50' });
+    expect(body).not.toHaveProperty('amount');
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Entry added'));
   });
 
   it('a failed ledger is a failure, not "No ledger entries"', async () => {
@@ -148,11 +181,21 @@ describe('Money', () => {
     expect(screen.queryByText('No ledger entries')).toBeNull();
   });
 
-  it('payouts: the owner sees their destinations; one saved before types were required says so', async () => {
+  it('payouts: mobile money only; a wallet saved before is no longer supported, can be removed, and is never removed for them', async () => {
     mount(<Finance />, startServer(), '/finance/payouts');
     expect(await screen.findByText('Chef Abby MoMo (MTN)')).toBeTruthy();
-    expect(screen.getByText('Needs a type')).toBeTruthy();
     expect(screen.getAllByTestId('payout-row')).toHaveLength(5);
+    // Binance Pay, TRC20 and ERC20: shown as no longer supported, each with Remove and no "Make default".
+    expect(screen.getAllByText('No longer supported')).toHaveLength(3);
+    const wallet = screen.getByText('USDT cold wallet (TRC20)').closest('[data-testid="payout-row"]');
+    expect(within(wallet).getByRole('button', { name: 'Remove' })).toBeTruthy();
+    expect(within(wallet).queryByRole('button', { name: 'Make default' })).toBeNull();
+    expect(asked('DELETE', /payout-destinations/)).toHaveLength(0);
+    // Adding one offers mobile money only: no type to choose, no wallet address.
+    fireEvent.click(screen.getByRole('button', { name: 'Add a destination' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Mobile money number')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/Binance|USDT|TRC20|ERC20|BEP20|wallet|crypto/i);
   });
 
   it('staff without finance.view are told so and nothing about money is asked', async () => {

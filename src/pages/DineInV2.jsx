@@ -3,12 +3,12 @@
  * left, the picked tab's order on the right.
  *
  * It is built only on what the server really does today:
- *   - a tab is opened for a guest with an Azaman account, in cedis (cash) or
- *     in USDC (paid in the app), and that choice is fixed for the tab;
+ *   - a tab is opened for a guest with an Azaman account, in cedis, and is
+ *     closed here with cash (an older in-app tab, priced in dollars, is still
+ *     served: its bill is sent to the guest's app, and every figure on it is
+ *     shown in cedis at the server rate, marked ≈);
  *   - items go on the tab one request each; the server prices them;
  *   - a round can be sent to the kitchen as a ticket;
- *   - a cedi tab is closed here with cash; a USDC tab's bill is sent to the
- *     guest's app and closes when they pay it.
  *   - a guest without the app gets a walk-in tab: named, or by its table,
  *     in cedis, and closed here with cash.
  * A sale with no tab is the till's (Point of sale), not the counter's.

@@ -9,13 +9,15 @@
  *                                          (no AZM ID), location { label }, table { label }, no lines.
  *                                          invoices.view or invoices.manage.
  *   GET  /api/business-os/invoices/stats   { success, stats: { draft, sent, paid, voided,
- *                                          totalRevenueUsdc } }; invoices.view. The revenue is paid
- *                                          USDC invoices only, so it is labelled as that.
+ *                                          totalRevenueUsdc, totalRevenueGhs } }; invoices.view. Paid
+ *                                          invoices as one cedi figure: the cedi invoices' total as it
+ *                                          is, the others' at the server rate, marked ≈ when any is.
  *   POST .../:id/send, .../:id/email       invoices.manage
  *   POST .../:id/void                      invoices.void; no reason is read or kept
  *
  * The states are InvoiceStatus: DRAFT, SENT, PAID, VOIDED. A cedi invoice
- * (`currency: 'GHS'`, from a cash-closed dine-in tab) is shown in cedis.
+ * (`currency: 'GHS'`) is shown in cedis as it is; every other amount is
+ * shown as its cedi value at the server rate, marked ≈ (src/lib/cedi.js).
  *
  * In admin view the invoice feed is the owner's and is never asked for; the
  * figures are open to an admin and are shown.
@@ -35,7 +37,9 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { formatDate, formatDateTime } from '@/lib/utils';
-import { fmtCount, fmtDollar, invoiceMoney, showMoney } from '@/lib/commerceMoney';
+import { fmtCount, invoiceMoney, showMoney } from '@/lib/commerceMoney';
+import { useCediRate } from '@/lib/CediRate';
+import { RATE_UNAVAILABLE, cediFigure, showCedi } from '@/lib/cedi';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import QueryFailed, { isRefused } from '@/components/commerce/QueryFailed';
 import CreateInvoiceDialog from '@/components/commerce/CreateInvoiceDialog';
@@ -101,6 +105,7 @@ export default function Invoices() {
   const qc = useQueryClient();
   const { bizProfile } = useAuth() || {};
   const can = useInvoiceRights();
+  const { rate } = useCediRate();
 
   const [tab, setTab] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -177,7 +182,7 @@ export default function Invoices() {
     try {
       const full = invoice.lineItems ? invoice : (await invoicesApi.get(invoice.id))?.invoice;
       if (!full) throw new Error('The invoice could not be loaded.');
-      if (generateInvoicePDF(full, bizProfile || {}) === false) {
+      if (generateInvoicePDF(full, bizProfile || {}, { rate }) === false) {
         toast.stop('The PDF window was blocked', { description: 'Allow pop-ups for this site, then try again.' });
       }
     } catch (error) {
@@ -192,6 +197,7 @@ export default function Invoices() {
   // ── Figures ──────────────────────────────────────────────────────────────
   const stats = statsQuery.data?.stats;
   const figure = { loading: !can.ready || statsQuery.isLoading, failed: statsQuery.isError };
+  const paidFigure = cediFigure({ ghs: stats?.totalRevenueGhs ?? null, usdc: stats?.totalRevenueUsdc ?? null }, rate);
   const figures = !can.stats ? null : statsQuery.isError && isRefused(statsQuery.error) ? (
     <QueryFailed inline query={statsQuery} what="the invoice totals" right="invoices.view" />
   ) : (
@@ -201,8 +207,8 @@ export default function Invoices() {
       <StatCard testId="invoice-stat-paid" label="Paid" icon={CheckCircle2} value={fmtCount(stats?.paid)} {...figure} />
       <StatCard testId="invoice-stat-voided" label="Voided" icon={Ban} value={fmtCount(stats?.voided)} {...figure} />
       <StatCard
-        testId="invoice-stat-revenue" label="USDC revenue" icon={Receipt} value={fmtDollar(stats?.totalRevenueUsdc)}
-        hint="Paid invoices billed in USDC. Cedi invoices are not counted here." {...figure}
+        testId="invoice-stat-revenue" label="Paid invoices" icon={Receipt} value={showCedi(paidFigure)}
+        hint={paidFigure.unavailable ? `${RATE_UNAVAILABLE}. Shown once the rate is back.` : 'Every paid invoice, in cedis'} {...figure}
       />
     </div>
   );
@@ -281,7 +287,7 @@ export default function Invoices() {
                     </td>
                     <td><Tag tone={status.tone}>{status.label}</Tag></td>
                     <td data-numeric style={{ whiteSpace: 'nowrap', ...(voided ? { color: 'var(--text-3)', textDecoration: 'line-through' } : null) }}>
-                      {showMoney(invoiceMoney(inv, 'billTotal'))}
+                      {showMoney(invoiceMoney(inv, 'billTotal'), rate)}
                     </td>
                     <td className="i-small" style={{ color: when.color, whiteSpace: 'nowrap' }} title={`Created ${formatDateTime(inv.createdAt)}`}>{when.words}</td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>

@@ -14,8 +14,9 @@ const figure = { color: 'var(--text)', flex: 'none', whiteSpace: 'nowrap' };
  * Open a tab. The server opens a tab for a person with an Azaman account,
  * named by their AZM-ID, and holds one open tab per guest per business; or a
  * walk-in tab for a guest without the app, named by a name or by its table.
- * How an app guest's tab will be paid is chosen now, because it decides the
- * price list. A walk-in tab is always cash, in cedis.
+ * Every new tab is a cedi tab, priced from the cedi prices and closed here
+ * with cash: the business works in cedis only. (A tab opened before this,
+ * priced for paying in the app, is still shown, in cedis at the rate.)
  */
 export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, locations, locationsRefused, tables, tablesLoading, onLocation }) {
   const [who, setWho] = useState('APP');
@@ -23,10 +24,10 @@ export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, 
   const [guestLabel, setGuestLabel] = useState('');
   const [locationId, setLocationId] = useState('');
   const [tableId, setTableId] = useState('');
-  const [currency, setCurrency] = useState('GHS');
+  const currency = 'GHS';
 
   useEffect(() => {
-    if (open) { setWho('APP'); setAzamanId(''); setGuestLabel(''); setLocationId(''); setTableId(''); setCurrency('GHS'); }
+    if (open) { setWho('APP'); setAzamanId(''); setGuestLabel(''); setLocationId(''); setTableId(''); }
   }, [open]);
 
   const id = azamanId.trim();
@@ -95,13 +96,12 @@ export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, 
               )}
             </div>
 
-            <div className="i-field">
+            <div className="i-field" data-testid="pay-GHS">
               <span className="i-label">How will they pay?</span>
-              <div role="radiogroup" aria-label="How will they pay?" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {choice('pay', 'GHS', currency, setCurrency, Banknote, 'Cash, in cedis', 'Priced from your cedi prices. You close it here when they pay cash.')}
-                {choice('pay', 'USDC', currency, setCurrency, Smartphone, 'In the Azaman app', 'Priced in USDC. You send the bill and they pay it in the app.')}
+              <div className="i-small" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Banknote size={16} strokeWidth={1.75} />
+                Cash, in cedis. Priced from your cedi prices; you close it here when they pay.
               </div>
-              <div className="i-small">This cannot be changed once the tab is open.</div>
             </div>
           </>
         )}

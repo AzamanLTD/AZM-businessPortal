@@ -4,10 +4,17 @@
  *
  * What the server does with it (businessInvoiceController.createInvoice,
  * businessInvoiceService.createInvoice):
- *   - an invoice written here is a USDC bill; a cedi bill is only ever made by
- *     closing a cedi dine-in tab with cash, so the figures here are dollars;
- *   - quantities are whole numbers of at least 1, a price has at most 8
- *     decimals, a tax value at most 4, and the server works out the totals;
+ *   - an invoice written here is a cedi bill: it is sent with
+ *     `currency: 'GHS'`, and the server keeps its figures in the *Ghs columns
+ *     at exact 2 places. The invoice the server answers with must say
+ *     `currency: 'GHS'`; if it does not (a server that does not read the
+ *     field yet), the invoice is kept as a draft and NOT sent, and the form
+ *     says so: cedi figures are never sent out as another currency;
+ *   - a cedi invoice cannot be paid inside the Azaman app yet (the server
+ *     refuses it, GHS_PAYMENT_RAIL_UNAVAILABLE): the form says so plainly;
+ *   - quantities are whole numbers of at least 1, a price has at most 2
+ *     decimals (pesewas), a tax value at most 4, and the server works out
+ *     the totals;
  *   - when no `taxLines` are sent at all, the server adds the business's
  *     default tax preset itself. When the presets can be read the default is
  *     put on the form where it can be seen and removed; when they cannot, the
@@ -21,7 +28,7 @@ import { invoices as invoicesApi, locations as locApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { Avatar, Button, Dialog, Input, Select, Textarea } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { fmtCedi, toNumber } from '@/lib/commerceMoney';
 import { isRefused } from './QueryFailed';
 import {
   parsePrice, parseQuantity, parseTaxValue, previewTotals, taxLineFromPreset, whyFailed,
@@ -29,6 +36,8 @@ import {
 import { useInvoiceRights } from './useInvoiceRights';
 
 const BLANK_LINE = { description: '', quantity: '1', unitPrice: '' };
+// A cedi price is kept to the pesewa: at most 2 decimals.
+const CEDI_PLACES = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
 const BLANK_TAX = { name: '', type: 'PERCENTAGE', value: '' };
 
 const rowStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 };
@@ -164,7 +173,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
       const quantity = parseQuantity(line.quantity);
       if (quantity === null) return { error: `Line ${n}: the quantity must be a whole number, 1 or more.` };
       const unitPrice = parsePrice(line.unitPrice);
-      if (unitPrice === null) return { error: `Line ${n}: the price must be a number with at most 8 decimals, for example 12.50.` };
+      if (unitPrice === null || !CEDI_PLACES.test(unitPrice)) return { error: `Line ${n}: the price must be an amount in cedis with at most 2 decimals, for example 12.50.` };
       lineItems.push({ description, quantity, unitPrice });
     }
     if (lineItems.length === 0) return { error: 'Add at least one line with a description and a price.' };
@@ -185,6 +194,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
         customerId: customer.id,
         locationId: locationId || undefined,
         tableId: tableId || undefined,
+        currency: 'GHS',
         lineItems,
         ...(leaveTaxesToServer ? {} : { taxLines }),
         businessNote: note.trim() || undefined,
@@ -204,6 +214,23 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
     } catch (e) {
       setError(`The invoice was not saved. ${whyFailed(e)}`);
       setBusy(null);
+      return;
+    }
+    if (invoice.currency !== 'GHS') {
+      // The server kept it in another currency: the cedi figures typed here
+      // must not go out to the customer as anything else. The draft holds the
+      // cedi figures as another currency, so it is voided at once rather than
+      // left in the list where someone could send it. Voiding is its own right
+      // (invoices.void); without it the draft stays, and the message says so.
+      let voided = false;
+      try { await invoicesApi.void(invoice.id); voided = true; } catch { voided = false; }
+      toast.stop(`${invoice.invoiceRef} was not sent`, {
+        description: voided
+          ? 'The server did not save it in cedis, so it was voided at once. Nothing reached the customer. Try again later.'
+          : 'The server did not save it in cedis. Do not send this draft: void it, or ask someone who may void invoices to.',
+      });
+      setBusy(null);
+      onSaved(invoice);
       return;
     }
     if (!andSend) {
@@ -244,15 +271,15 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
                 <Input aria-label={`Item ${i + 1} quantity`} inputMode="numeric" placeholder="Qty" value={line.quantity} onChange={(e) => setLine(i, 'quantity', e.target.value)} />
               </div>
               <div style={{ flex: '0 0 104px' }}>
-                <Input aria-label={`Item ${i + 1} price`} inputMode="decimal" placeholder="Price" value={line.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} />
+                <Input aria-label={`Item ${i + 1} price`} inputMode="decimal" placeholder="Price (GH₵)" value={line.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} />
               </div>
-              <div className="i-num" style={amountStyle}>{fmtDollar(totals.lineTotals[i])}</div>
+              <div className="i-num" style={amountStyle}>{fmtCedi(totals.lineTotals[i])}</div>
               <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => removeLine(i)} style={{ marginTop: 4 }} />
             </div>
           ))}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <Button variant="ghost" size="sm" icon={Plus} onClick={addLine}>Add an item</Button>
-            <span className="i-small">Subtotal <strong className="i-num i-strong">{fmtDollar(totals.subtotal)}</strong></span>
+            <span className="i-small">Subtotal <strong className="i-num i-strong">{fmtCedi(totals.subtotal)}</strong></span>
           </div>
         </section>
 
@@ -267,7 +294,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
                   onChange={(e) => addPreset(e.target.value)}
                   options={[{ value: '', label: 'Add a saved tax' }, ...presets.map((p) => ({
                     value: p.id,
-                    label: `${p.name} (${p.type === 'PERCENTAGE' ? `${toNumber(p.value) ?? ''}%` : fmtDollar(p.value)})`,
+                    label: `${p.name} (${p.type === 'PERCENTAGE' ? `${toNumber(p.value) ?? ''}%` : fmtCedi(p.value)})`,
                   }))]}
                 />
               </div>
@@ -287,18 +314,18 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
                 <Input aria-label={`Tax ${i + 1} name`} maxLength={100} placeholder="For example VAT" value={tax.name} onChange={(e) => setTax(i, 'name', e.target.value)} />
               </div>
               <div style={{ flex: '0 0 92px' }}>
-                <Select aria-label={`Tax ${i + 1} type`} value={tax.type} onChange={(e) => setTax(i, 'type', e.target.value)} options={[{ value: 'PERCENTAGE', label: '%' }, { value: 'FLAT', label: 'Flat $' }]} />
+                <Select aria-label={`Tax ${i + 1} type`} value={tax.type} onChange={(e) => setTax(i, 'type', e.target.value)} options={[{ value: 'PERCENTAGE', label: '%' }, { value: 'FLAT', label: 'Flat GH₵' }]} />
               </div>
               <div style={{ flex: '0 0 96px' }}>
                 <Input aria-label={`Tax ${i + 1} value`} inputMode="decimal" placeholder="Value" value={tax.value} onChange={(e) => setTax(i, 'value', e.target.value)} />
               </div>
-              <div className="i-num" style={amountStyle}>{fmtDollar(totals.taxAmounts[i])}</div>
+              <div className="i-num" style={amountStyle}>{fmtCedi(totals.taxAmounts[i])}</div>
               <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Remove tax ${i + 1}`} onClick={() => removeTax(i)} style={{ marginTop: 4 }} />
             </div>
           ))}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <Button variant="ghost" size="sm" icon={Plus} onClick={addTax}>Add a tax</Button>
-            {totals.taxTotal > 0 && <span className="i-small">Taxes <strong className="i-num i-strong">{fmtDollar(totals.taxTotal)}</strong></span>}
+            {totals.taxTotal > 0 && <span className="i-small">Taxes <strong className="i-num i-strong">{fmtCedi(totals.taxTotal)}</strong></span>}
           </div>
         </section>
 
@@ -343,14 +370,17 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
         />
 
         <div style={{ display: 'grid', gap: 8, padding: '14px 16px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
-          <PreviewRow label="Subtotal" value={fmtDollar(totals.subtotal)} />
+          <PreviewRow label="Subtotal" value={fmtCedi(totals.subtotal)} />
           {taxes.map((tax, i) => ((tax.name.trim() || tax.value.trim()) ? (
-            <PreviewRow key={i} label={`${tax.name.trim() || 'Tax'}${tax.type === 'PERCENTAGE' && tax.value.trim() ? ` (${tax.value.trim()}%)` : ''}`} value={fmtDollar(totals.taxAmounts[i])} />
+            <PreviewRow key={i} label={`${tax.name.trim() || 'Tax'}${tax.type === 'PERCENTAGE' && tax.value.trim() ? ` (${tax.value.trim()}%)` : ''}`} value={fmtCedi(totals.taxAmounts[i])} />
           ) : null))}
           <div style={{ borderTop: '1px solid var(--line-firm)', paddingTop: 8 }}>
-            <PreviewRow label="Bill total (preview)" value={fmtDollar(totals.billTotal)} strong />
+            <PreviewRow label="Bill total (preview)" value={fmtCedi(totals.billTotal)} strong />
           </div>
-          <div className="i-small">In USDC. The server works out the final amounts when the invoice is saved.</div>
+          <div className="i-small">In cedis. The server works out the final amounts when the invoice is saved.</div>
+          <div className="i-small" data-testid="invoice-cedi-pay-note">
+            Cedi invoices cannot be paid inside the Azaman app yet. The customer sees the bill in their app, and it shows as unpaid here until in-app cedi payment is ready.
+          </div>
         </div>
       </div>
 

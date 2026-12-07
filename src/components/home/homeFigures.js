@@ -10,7 +10,7 @@
  *   GET /api/business/reviews/stats        bare { total, average, distribution }
  *     (routes/businessRoutes.js:58-70, 169-280: the owner, staff holding one
  *     of the rights below, or an admin scoped to the business; anyone else 403)
- *   GET /api/business-os/invoices/stats    { success, stats: { draft, sent, paid, voided, totalRevenueUsdc: string } }
+ *   GET /api/business-os/invoices/stats    { success, stats: { draft, sent, paid, voided, totalRevenueUsdc: string, totalRevenueGhs?: string } }
  *     (routes/businessOSRoutes.js:2684, requirePermission('invoices.view'))
  *   GET /api/business-os/dashboard/employee-stats  { success, stats: { totalEmployees, activeShifts, pendingTimeOff, monthlyPayroll } }
  *     (routes/businessOSRoutes.js:3057, requirePermission('analytics.view'))
@@ -64,15 +64,17 @@ export function reviewFigures(answer) {
 /**
  * Invoices by state: `sent` is sent and not yet paid. `paidUsdc` is the server's
  * sum of billTotalUsdc over paid invoices, a string it builds itself: a cedi
- * invoice keeps its money in the *Ghs columns and adds 0 to it, so it is USDC
- * only. null when it is missing (the counts can still be read).
+ * invoice keeps its money in the *Ghs columns and adds 0 to it. `paidGhs` is
+ * the paid cedi invoices' own total (billTotalGhs), from a server that sends
+ * it, else null. The page shows the two as one cedi figure (src/lib/cedi.js).
+ * `paidUsdc` is null when it is missing (the counts can still be read).
  */
 export function invoiceFigures(answer) {
   const s = isObject(answer) ? answer.stats : null;
   if (!isObject(s)) return null;
   const counts = { draft: count(s.draft), sent: count(s.sent), paid: count(s.paid), voided: count(s.voided) };
   if (!allKnown(counts)) return null;
-  return { ...counts, paidUsdc: toNumber(s.totalRevenueUsdc) };
+  return { ...counts, paidUsdc: toNumber(s.totalRevenueUsdc), paidGhs: toNumber(s.totalRevenueGhs) };
 }
 
 /**
@@ -83,7 +85,7 @@ export function invoiceFigures(answer) {
  *   activeShifts    shifts someone is clocked into now (CLOCKED_IN or LATE):
  *                   who is on duty, not shifts nobody has clocked into
  *   pendingTimeOff  time-off requests waiting for an answer
- *   monthlyPayroll  this month's PROCESSED payroll, net, a USDC string
+ *   monthlyPayroll  this month's PROCESSED payroll, net, a USDC string (shown converted to cedis)
  * A figure missing from the answer makes the whole answer unreadable: a
  * failure, never a zero.
  */

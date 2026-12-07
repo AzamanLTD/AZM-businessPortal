@@ -61,7 +61,7 @@ export function registerInvoicesTests() {
 
         const usdc = await rowOf('ama.owusu');
         expect(refIn(usdc)).toBeTruthy();
-        expect(within(usdc).getByText('$132.00')).toBeTruthy();
+        expect(within(usdc).getByText('≈ GH₵ 1,320.00')).toBeTruthy(); // billed in the app, shown in cedis
         expect(within(usdc).getByText('Paid')).toBeTruthy();
         // The list carries no AZM ID: none is printed, and no empty "()" either.
         expect(usdc.textContent).not.toMatch(/\(\s*\)/);
@@ -130,14 +130,15 @@ export function registerInvoicesTests() {
         expect((await rows()).length).toBe(16);
       });
 
-      it('labels the revenue as USDC only, from the server figure', async () => {
+      it('shows paid invoices in cedis: the cedi total as it is plus the USDC total converted', async () => {
         mountPage(Invoices, { route: '/invoices' });
         await waitFor(() => expect(screen.getByTestId('invoice-stat-revenue').getAttribute('data-state')).toBe('ready'));
         const tile = screen.getByTestId('invoice-stat-revenue');
-        expect(tile.textContent).toContain('USDC revenue');
-        // The sum of billTotalUsdc over the seven paid USDC invoices this list shows (the cedi one adds 0):
-        // home.js counts the figures from the same rows (e2e/standin/invoiceRows.js).
-        expect(tile.textContent).toContain('$400.56');
+        expect(tile.textContent).toContain('Paid invoices');
+        // billTotalUsdc over the seven paid USDC invoices (400.56 at 10) plus the paid cedi ones'
+        // billTotalGhs: the server's two figures (e2e/standin/invoiceRows.js), added in cedis.
+        expect(tile.textContent).toMatch(/≈ GH₵ 4,\d{3}\.\d\d/);
+        expect(tile.textContent).not.toMatch(/\$|USDC/);
       });
 
       it('says repeating invoices are not available yet, not "No recurring invoices"', async () => {
@@ -218,6 +219,24 @@ export function registerInvoicesTests() {
         expect(create.customerId).toBe(301);
         expect(create.lineItems).toEqual([{ description: 'Office lunch', quantity: 3, unitPrice: '12.50' }]);
         expect(create.taxLines).toEqual([{ name: 'Levies', type: 'PERCENTAGE', value: '2.5' }]);
+      });
+
+      it('voids at once an invoice the server did not keep in cedis, and never sends it', async () => {
+        // controllers/businessInvoiceController.js createInvoice does not pass `currency` on, so the
+        // server answers a USDC invoice; the stand-in answers the same.
+        mountPage(Invoices, { route: '/invoices' });
+        await rows();
+        const sent = recordBodies();
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
+        fireEvent.change(await screen.findByLabelText('Customer AZM ID'), { target: { value: 'azm-ama-301' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        await screen.findByTestId('invoice-customer');
+        fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Office lunch' } });
+        fireEvent.change(screen.getByLabelText('Item 1 price'), { target: { value: '12.50' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Create and send' }));
+        await waitFor(() => expect(sent.some((s) => s.method === 'POST' && s.url.endsWith('/void'))).toBe(true));
+        expect(sent.find((s) => s.method === 'POST' && s.url.endsWith(LIST)).body.currency).toBe('GHS');
+        expect(sent.some((s) => s.method === 'POST' && s.url.endsWith('/send'))).toBe(false);
       });
 
       it('leaves the taxes to the server for someone who cannot read the presets, and says so', async () => {

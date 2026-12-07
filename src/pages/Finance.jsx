@@ -6,10 +6,12 @@
  * sheet's own address, so the menu, the tab bar and Back all agree.
  *
  * What it relies on, all of it the server's real answer:
- *   - dollars (USDC) and cedis are kept apart. The ledger, P&L, cash flow and
- *     dashboard are USDC; cedi takings (currency 'GHS') are reported by the
- *     P&L as `raw.current.nativeGhs`, in strings, and are shown in their own
- *     tiles and rows. The two are never added together.
+ *   - every figure is in cedis (src/lib/cedi.js). Cedi takings (ledger rows
+ *     with currency 'GHS') are real cedis: the server reports them as
+ *     `nativeGhs`, in strings, beside the older figures it still keeps in
+ *     USDC. Those older figures are shown as their cedi value at the
+ *     server's rate, marked "≈", and a total with any converted part is "≈"
+ *     too. With no rate a converted figure is a dash, never 0.
  *   - the dashboard and the P&L answer `{ data: {...} }`.
  *   - the ledger's entries come from GET /ledger, not from /finance/expenses
  *     (which is a breakdown by category).
@@ -38,13 +40,15 @@ import {
 } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
-import { dateOnly, dateTime, failure, ghs, money, num, read, said, usdc, useRights } from '@/lib/peopleKit';
+import { dateOnly, dateTime, failure, num, read, said, useRights } from '@/lib/peopleKit';
+import { RATE_UNAVAILABLE, cediFigure, sumFigures } from '@/lib/cedi';
+import { RateNote, useCedi } from '@/lib/CediRate';
 
 // The parts of Money, each at its own address. The frame's top bar moves
 // between them (src/lib/nav.js); the page names the one it is showing.
 const TABS = [
   { value: 'overview', label: 'Money', to: '/finance', lede: 'What came in, what went out, and where payouts go.' },
-  { value: 'pnl', label: 'Profit and loss', to: '/finance/pnl', lede: 'Income against costs for the period, in USDC, with cedis kept apart.' },
+  { value: 'pnl', label: 'Profit and loss', to: '/finance/pnl', lede: 'Income against costs for the period, in cedis.' },
   { value: 'expenses', label: 'Expenses', to: '/finance/expenses', lede: 'Every entry in the books, and what you record by hand.' },
   { value: 'payouts', label: 'Payouts', to: '/finance/payouts', lede: 'Where the business is paid out, and when.' },
   { value: 'disputes', label: 'Disputes', to: '/finance/disputes', lede: 'Orders a customer has disputed, and where each stands.' },
@@ -95,16 +99,20 @@ const categoryWords = (c) => {
   return /^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(s) ? codeWords(s) : s;
 };
 
-/** Payout destination types the server accepts (payoutDestinationClassification.js). */
-const PAYOUT_TYPES = [
-  { value: 'MOMO', label: 'Mobile money (phone number)', crypto: false },
-  { value: 'BINANCE_PAY_ID', label: 'Binance Pay ID', crypto: true },
-  { value: 'TRC20', label: 'USDT on TRON (TRC20)', crypto: true },
-  { value: 'ERC20', label: 'USDT on Ethereum (ERC20)', crypto: true },
-  { value: 'BEP20', label: 'USDT on BNB Chain (BEP20)', crypto: true },
-];
-/** A destination's type, in words (a type from before the list, like BANK, as its own word). */
-const payoutTypeWords = (t) => (t === 'MOMO' ? 'Mobile money' : PAYOUT_TYPES.find((p) => p.value === t)?.label || codeWords(t));
+/**
+ * Where a business may be paid out: mobile money. The server also knows
+ * wallet types (payoutDestinationClassification.js); a merchant is not
+ * offered them, and one saved before is shown as no longer supported, with
+ * a way to remove it. Nothing is removed for them.
+ */
+const SUPPORTED_PAYOUT = new Set(['MOMO', 'BANK']);
+/** Whether a saved destination can still be used: its type, or the type the server suggests for an untyped one. */
+export const payoutSupported = (d) => {
+  const kind = d?.destinationType || d?.suggestedDestinationType;
+  return !kind || SUPPORTED_PAYOUT.has(kind);
+};
+/** A destination's type, in words. */
+const payoutTypeWords = (t) => (t === 'MOMO' ? 'Mobile money' : t === 'BANK' ? 'Bank account' : 'No longer supported');
 
 const WEEKDAYS = [
   { value: 1, label: 'Monday' }, { value: 2, label: 'Tuesday' }, { value: 3, label: 'Wednesday' },
@@ -183,20 +191,48 @@ export default function Finance() {
 }
 
 // ── Overview ────────────────────────────────────────────────────────────────
-/** Daily money in (green, up) and out (red, down), from GET /finance/cashflow. USDC only. */
-function FlowChart({ days }) {
+/**
+ * Days of money in and out, in cedis: each day's cedi rows as they are, plus
+ * its older USDC rows at the rate (GET /finance/cashflow: `dailyFlow`, and
+ * `nativeGhs.dailyFlow` for the cedis). null when a day needs converting and
+ * there is no rate.
+ */
+export function cediDays(flow, rate) {
+  const byDate = new Map();
+  const at = (date) => {
+    if (!byDate.has(date)) byDate.set(date, { date, inflow: { ghs: 0, usdc: 0 }, outflow: { ghs: 0, usdc: 0 } });
+    return byDate.get(date);
+  };
+  for (const d of flow?.dailyFlow || []) {
+    const day = at(d.date);
+    day.inflow.usdc += num(d.inflow) || 0;
+    day.outflow.usdc += num(d.outflow) || 0;
+  }
+  for (const d of flow?.nativeGhs?.dailyFlow || []) {
+    const day = at(d.date);
+    day.inflow.ghs += num(d.inflow) || 0;
+    day.outflow.ghs += num(d.outflow) || 0;
+  }
+  const days = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)).map((d) => ({
+    date: d.date, inflow: cediFigure(d.inflow, rate), outflow: cediFigure(d.outflow, rate),
+  }));
+  return days.some((d) => d.inflow.unavailable || d.outflow.unavailable) ? null : days;
+}
+
+/** Daily money in (green, up) and out (red, down), in cedis. */
+function FlowChart({ days, show }) {
   const W = 640; const H = 150; const mid = 78;
-  const biggest = Math.max(1, ...days.flatMap((d) => [d.inflow, d.outflow]));
+  const biggest = Math.max(1, ...days.flatMap((d) => [d.inflow.amount || 0, d.outflow.amount || 0]));
   const slot = W / days.length; const bar = Math.max(2, slot * 0.6);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Money in and out, by day" style={{ width: '100%', height: 150, display: 'block' }}>
       <line x1="0" x2={W} y1={mid} y2={mid} stroke="var(--line-firm)" strokeWidth="1" />
       {days.map((d, i) => {
         const x = i * slot + (slot - bar) / 2;
-        const up = (d.inflow / biggest) * (mid - 8); const down = (d.outflow / biggest) * (H - mid - 8);
+        const up = ((d.inflow.amount || 0) / biggest) * (mid - 8); const down = ((d.outflow.amount || 0) / biggest) * (H - mid - 8);
         return (
           <g key={d.date}>
-            <title>{`${d.date}: in ${usdc(d.inflow)}, out ${usdc(d.outflow)}`}</title>
+            <title>{`${d.date}: in ${show(d.inflow)}, out ${show(d.outflow)}`}</title>
             <rect x={x} y={mid - up} width={bar} height={up} rx="1.5" fill="var(--go)" opacity="0.85" />
             <rect x={x} y={mid} width={bar} height={down} rx="1.5" fill="var(--stop)" opacity="0.8" />
           </g>
@@ -206,7 +242,38 @@ function FlowChart({ days }) {
   );
 }
 
+/**
+ * The cedi parts of the 30-day figures: the dashboard's own `nativeGhs`
+ * when the server sends it, else the 30-day P&L's (the same window).
+ */
+function cediParts(dash, pl) {
+  const n = dash?.nativeGhs;
+  if (n) {
+    return {
+      revenue: n.revenue?.current, revenueBefore: n.revenue?.previous,
+      expenses: n.expenses?.current, expensesBefore: n.expenses?.previous,
+      profit: n.profit?.current, profitBefore: n.profit?.previous,
+    };
+  }
+  const cur = pl?.raw?.current?.nativeGhs; const pri = pl?.raw?.prior?.nativeGhs;
+  return {
+    revenue: cur?.totalIncome, revenueBefore: pri?.totalIncome,
+    expenses: cur?.totalExpenses, expensesBefore: pri?.totalExpenses,
+    profit: cur?.netProfit, profitBefore: pri?.netProfit,
+  };
+}
+
+/** Income by category in cedis: each category's cedi rows plus its older rows at the rate, largest first. */
+export function categoryFigures(usdcByCategory, ghsByCategory, rate) {
+  const names = new Set([...Object.keys(usdcByCategory || {}), ...Object.keys(ghsByCategory || {})]);
+  return [...names].map((category) => ({
+    category,
+    figure: cediFigure({ ghs: ghsByCategory?.[category] ?? null, usdc: usdcByCategory?.[category] ?? null }, rate),
+  })).sort((a, b) => (b.figure.amount ?? 0) - (a.figure.amount ?? 0));
+}
+
 function OverviewTab() {
+  const c = useCedi();
   const dash = useQuery({ queryKey: ['money', 'dashboard'], queryFn: async () => read(await financeApi.getDashboard(), 'data', 'object'), retry: false });
   const pl = useQuery({ queryKey: ['money', 'pl', 30], queryFn: async () => read(await financeApi.getPnL({ days: 30 }), 'data', 'object'), retry: false });
   const flow = useQuery({
@@ -218,15 +285,34 @@ function OverviewTab() {
   const owed = useQuery({ queryKey: ['money', 'payroll-position'], queryFn: async () => read(await financeApi.getPayrollPosition(), 'data', 'object'), retry: false });
 
   const d = dash.data;
-  const cedis = pl.data?.raw?.current?.nativeGhs;
+  // The cedi parts come with the dashboard, or (from an older server) with the P&L: wait for whichever is needed.
+  const needsPl = Boolean(d && !d.nativeGhs);
+  const tilesLoading = dash.isLoading || (needsPl && pl.isLoading);
+  const parts = cediParts(d, pl.data);
+  const fig = (ghsPart, usdcPart) => c.figure({ ghs: ghsPart ?? null, usdc: usdcPart });
+  const tiles = d ? {
+    revenue: fig(parts.revenue, d.revenue), revenueBefore: fig(parts.revenueBefore, d.revenuePrevious),
+    expenses: fig(parts.expenses, d.expenses), expensesBefore: fig(parts.expensesBefore, d.expensesPrevious),
+    profit: fig(parts.profit, d.netProfit), profitBefore: fig(parts.profitBefore, d.previousNetProfit),
+  } : null;
   const notYet = <span className="i-muted">Not available yet</span>;
   // A feed the server cannot answer today is "not available yet"; any other failure is a failure.
   const feed = (q, show) => (q.isError && serverFault(q.error)
     ? { value: notYet }
     : { loading: q.isLoading, failed: q.isError, value: q.data ? show(q.data) : null });
-  const earlier = (now, before) => (num(before) > 0 ? { delta: ((num(now) - num(before)) / num(before)) * 100 } : {});
-  const incomeLines = useMemo(() => Object.entries(pl.data?.raw?.current?.incomeByCategory || {}).sort((a, b) => b[1] - a[1]), [pl.data]);
-  const incomeTotal = incomeLines.reduce((s, [, v]) => s + v, 0);
+  const earlier = (now, before) => (now.amount !== null && before.amount > 0 ? { delta: ((now.amount - before.amount) / before.amount) * 100 } : {});
+  const incomeLines = useMemo(
+    () => categoryFigures(pl.data?.raw?.current?.incomeByCategory, pl.data?.raw?.current?.nativeGhs?.incomeByCategory, c.rate),
+    [pl.data, c.rate],
+  );
+  const incomeTotal = incomeLines.reduce((s, l) => s + Math.max(0, l.figure.amount || 0), 0);
+  const days = flow.data ? cediDays(flow.data, c.rate) : null;
+  const flowTotals = flow.data ? {
+    in: c.figure({ ghs: flow.data.nativeGhs?.totalInflow ?? null, usdc: flow.data.totalInflow }),
+    out: c.figure({ ghs: flow.data.nativeGhs?.totalOutflow ?? null, usdc: flow.data.totalOutflow }),
+    net: c.figure({ ghs: flow.data.nativeGhs?.netFlow ?? null, usdc: flow.data.netFlow }),
+  } : null;
+  const nothingMoved = flow.data && (flow.data.dailyFlow || []).length === 0 && (flow.data.nativeGhs?.dailyFlow || []).length === 0;
 
   return (
     <div>
@@ -234,37 +320,34 @@ function OverviewTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">The last 30 days</h2>
-            <p className="i-section__lede">Dollars (USDC) and cedis are kept apart. Each is measured against the 30 days before it.</p>
+            <p className="i-section__lede">In cedis, against the 30 days before. A figure marked ≈ is converted at the current rate.</p>
           </div>
         </div>
         <div className="i-stat-row">
-          <StatCard label="Revenue (USDC)" icon={Wallet} loading={dash.isLoading} failed={dash.isError}
-            value={d ? usdc(d.revenue) : null} hint={d ? `Before: ${usdc(d.revenuePrevious)}` : null} {...(d ? earlier(d.revenue, d.revenuePrevious) : {})} deltaLabel=" vs before" />
-          <StatCard label="Expenses (USDC)" icon={Receipt} loading={dash.isLoading} failed={dash.isError}
-            value={d ? usdc(d.expenses) : null} hint={d ? `Before: ${usdc(d.expensesPrevious)}` : null} />
-          <StatCard label="Profit (USDC)" icon={Scale} loading={dash.isLoading} failed={dash.isError}
-            value={d ? usdc(d.netProfit) : null} tone={d ? lossTone(num(d.netProfit)) : undefined} hint={d ? `Before: ${usdc(d.previousNetProfit)}` : null} />
-          <StatCard label="Cedi takings" icon={Banknote} loading={pl.isLoading} failed={pl.isError}
-            value={cedis ? ghs(cedis.totalIncome) : null} hint="Cash and local sales, in cedis" />
-          <StatCard label="Cedi spending" icon={Banknote} loading={pl.isLoading} failed={pl.isError}
-            value={cedis ? ghs(cedis.totalExpenses) : null} hint="Spent in cedis" />
+          <StatCard label="Revenue" icon={Wallet} loading={tilesLoading} failed={dash.isError}
+            value={tiles ? c.show(tiles.revenue) : null} hint={tiles ? `Before: ${c.show(tiles.revenueBefore)}` : null} {...(tiles ? earlier(tiles.revenue, tiles.revenueBefore) : {})} deltaLabel=" vs before" />
+          <StatCard label="Expenses" icon={Receipt} loading={tilesLoading} failed={dash.isError}
+            value={tiles ? c.show(tiles.expenses) : null} hint={tiles ? `Before: ${c.show(tiles.expensesBefore)}` : null} />
+          <StatCard label="Profit" icon={Scale} loading={tilesLoading} failed={dash.isError}
+            value={tiles ? c.show(tiles.profit) : null} tone={tiles ? lossTone(tiles.profit.amount) : undefined} hint={tiles ? `Before: ${c.show(tiles.profitBefore)}` : null} />
         </div>
+        <RateNote style={{ marginTop: 8 }} />
       </section>
 
       <section className="i-section">
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Owed and held</h2>
-            <p className="i-section__lede">Payroll still to pay out, and customer money held until orders are fulfilled. Both are USDC.</p>
+            <p className="i-section__lede">Payroll still to pay out, and customer money held until orders are fulfilled. Both are converted at the current rate.</p>
           </div>
         </div>
         <div className="i-stat-row">
-          <StatCard label="Held in escrow" icon={Shield} hint="Not yet yours: released when orders are fulfilled" {...feed(escrow, (e) => usdc(e.totalHeld))} />
+          <StatCard label="Held in escrow" icon={Shield} hint="Not yet yours: released when orders are fulfilled" {...feed(escrow, (e) => c.usdc(e.totalHeld))} />
           <StatCard label="Payroll owed" icon={Banknote}
             hint={owed.data && owed.data.ewaFloat != null
-              ? `Prepared payroll not yet paid. Early wages drawn since the last payroll: ${usdc(owed.data.ewaFloat)}, already paid.`
+              ? `Prepared payroll not yet paid. Early wages drawn since the last payroll: ${c.usdc(owed.data.ewaFloat)}, already paid.`
               : 'Prepared payroll not yet paid'}
-            {...feed(owed, (o) => usdc(o.totalLiability))} />
+            {...feed(owed, (o) => c.usdc(o.totalLiability))} />
         </div>
       </section>
 
@@ -272,21 +355,21 @@ function OverviewTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Money in and out</h2>
-            <p className="i-section__lede">Each day of the last 30, in USDC. Cedi takings are in their own tile above.</p>
+            <p className="i-section__lede">Each day of the last 30, in cedis.</p>
           </div>
         </div>
         <Card>
           <CardBody>
             {flow.isLoading ? <Skel style={{ height: 150 }} />
               : flow.isError ? <ReadFailed error={flow.error} what="the cash flow" right="finance.view" onRetry={() => flow.refetch()} inline />
-                : flow.data.dailyFlow.length === 0 ? <Empty icon={Wallet} title="No money has moved yet" body="Sales, expenses and payroll appear here as they are recorded." />
+                : nothingMoved ? <Empty icon={Wallet} title="No money has moved yet" body="Sales, expenses and payroll appear here as they are recorded." />
                   : (
                     <div style={{ display: 'grid', gap: 14 }}>
-                      <FlowChart days={flow.data.dailyFlow} />
+                      {days ? <FlowChart days={days} show={c.show} /> : <p className="i-muted" data-testid="flow-rate-unavailable" style={{ margin: 0 }}>{RATE_UNAVAILABLE}: the days cannot be drawn in cedis just now.</p>}
                       <div className="i-small" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 24px' }}>
-                        <span style={legendItem}><span style={swatch('var(--go)')} />In <strong className="i-num i-strong">{usdc(flow.data.totalInflow)}</strong></span>
-                        <span style={legendItem}><span style={swatch('var(--stop)')} />Out <strong className="i-num i-strong">{usdc(flow.data.totalOutflow)}</strong></span>
-                        <span style={legendItem}>Net <strong className="i-num i-strong" style={negative(flow.data.netFlow)}>{usdc(flow.data.netFlow)}</strong></span>
+                        <span style={legendItem}><span style={swatch('var(--go)')} />In <strong className="i-num i-strong">{c.show(flowTotals.in)}</strong></span>
+                        <span style={legendItem}><span style={swatch('var(--stop)')} />Out <strong className="i-num i-strong">{c.show(flowTotals.out)}</strong></span>
+                        <span style={legendItem}>Net <strong className="i-num i-strong" style={negative(flowTotals.net.amount)}>{c.show(flowTotals.net)}</strong></span>
                       </div>
                     </div>
                   )}
@@ -298,17 +381,17 @@ function OverviewTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Where the revenue comes from</h2>
-            <p className="i-section__lede">By category, in USDC, over the last 30 days.</p>
+            <p className="i-section__lede">By category, in cedis, over the last 30 days.</p>
           </div>
         </div>
         <Card>
           <CardBody>
             {pl.isLoading ? <Skel style={{ height: 80 }} />
               : pl.isError ? <ReadFailed error={pl.error} what="the revenue breakdown" right="finance.view" onRetry={() => pl.refetch()} inline />
-                : incomeLines.length === 0 ? <Empty icon={Receipt} title="No revenue recorded" body="Till and order sales in dollars show up here." />
+                : incomeLines.length === 0 ? <Empty icon={Receipt} title="No revenue recorded" body="Till and order sales show up here." />
                   : <div style={{ display: 'grid', gap: 16 }}>
-                    {incomeLines.map(([category, amount]) => (
-                      <CategoryBar key={category} name={categoryWords(category)} amount={usdc(amount)} value={amount} max={incomeTotal || 1} />
+                    {incomeLines.map(({ category, figure }) => (
+                      <CategoryBar key={category} name={categoryWords(category)} amount={c.show(figure)} value={Math.max(0, figure.amount || 0)} max={incomeTotal || 1} />
                     ))}
                   </div>}
           </CardBody>
@@ -338,113 +421,116 @@ function CategoryBar({ name, count, amount, value, max }) {
 }
 
 // ── P&L ─────────────────────────────────────────────────────────────────────
+/**
+ * The P&L in cedis: each line and total is its cedi rows (`nativeGhs`) plus
+ * its older USDC rows at the rate. Expenses are shown as negatives.
+ */
+export function pnlInCedis(current, prior, rate) {
+  const side = (p) => {
+    if (!p) return null;
+    const g = p.nativeGhs || {};
+    const income = categoryFigures(p.incomeByCategory, g.incomeByCategory, rate);
+    const expenses = categoryFigures(p.expenseByCategory, g.expenseByCategory, rate);
+    return {
+      income,
+      expenses,
+      totalIncome: cediFigure({ ghs: g.totalIncome ?? null, usdc: p.totalIncome ?? 0 }, rate),
+      totalExpenses: cediFigure({ ghs: g.totalExpenses ?? null, usdc: p.totalExpenses ?? 0 }, rate),
+      netProfit: cediFigure({ ghs: g.netProfit ?? null, usdc: p.netProfit ?? 0 }, rate),
+    };
+  };
+  return { now: side(current), before: side(prior) };
+}
+
+const negate = (f) => (f && f.amount !== null ? { ...f, amount: -f.amount } : f);
+const csvAmount = (f) => (f && f.amount !== null ? f.amount.toFixed(2) : '');
+
 function PnlTab() {
+  const c = useCedi();
   const [days, setDays] = useState(30);
   const q = useQuery({ queryKey: ['money', 'pl', days], queryFn: async () => read(await financeApi.getPnL({ days }), 'data', 'object'), retry: false });
   const data = q.data;
   const current = data?.raw?.current;
   const prior = data?.raw?.prior || null; // null: the server had no span to compare against
-  const earlier = (v) => (prior ? usdc(v) : '—');
+  const pnl = current ? pnlInCedis(current, prior, c.rate) : null;
+  const beforeOf = (list, category) => list?.find((l) => l.category === category)?.figure ?? cediFigure({ ghs: 0 }, c.rate);
+  const anyApprox = pnl ? [pnl.now.totalIncome, pnl.now.totalExpenses, pnl.now.netProfit].some((f) => f.approx) : false;
 
   const exportCsv = () => {
-    if (!data) return;
+    if (!pnl) return;
     const rows = [
-      ['Profit and loss', `Last ${days} days`, 'Amounts in USDC unless the section says cedis'],
+      ['Profit and loss', `Last ${days} days`, 'Amounts in GH₵', anyApprox ? 'Some amounts are converted at the current rate' : ''],
       [],
-      ['Line', 'This period (USDC)', 'Period before (USDC)'],
-      ...data.revenueLines.map((l) => [l.label || l.category, l.amount, prior ? prior.incomeByCategory?.[l.category] ?? 0 : '']),
-      ['Total revenue', data.totalRevenue, prior ? data.priorRevenue : ''],
-      ...data.operatingExpenses.map((l) => [l.label || l.category, -l.amount, prior ? -(prior.expenseByCategory?.[l.category] ?? 0) : '']),
-      ['Total operating expenses', -data.totalOpex, prior ? -data.priorOpex : ''],
-      ['Profit', data.netProfit, prior ? data.priorNetProfit : ''],
+      ['Line', 'This period (GH₵)', 'Period before (GH₵)', 'Approximate'],
+      ...pnl.now.income.map((l) => [categoryWords(l.category), csvAmount(l.figure), prior ? csvAmount(beforeOf(pnl.before?.income, l.category)) : '', l.figure.approx ? 'yes' : '']),
+      ['Total revenue', csvAmount(pnl.now.totalIncome), prior ? csvAmount(pnl.before.totalIncome) : '', pnl.now.totalIncome.approx ? 'yes' : ''],
+      ...pnl.now.expenses.map((l) => [categoryWords(l.category), csvAmount(negate(l.figure)), prior ? csvAmount(negate(beforeOf(pnl.before?.expenses, l.category))) : '', l.figure.approx ? 'yes' : '']),
+      ['Total operating expenses', csvAmount(negate(pnl.now.totalExpenses)), prior ? csvAmount(negate(pnl.before.totalExpenses)) : '', pnl.now.totalExpenses.approx ? 'yes' : ''],
+      ['Profit', csvAmount(pnl.now.netProfit), prior ? csvAmount(pnl.before.netProfit) : '', pnl.now.netProfit.approx ? 'yes' : ''],
     ];
-    if (current?.nativeGhs) {
-      rows.push([], ['In cedis (kept apart)', 'This period (GHS)', 'Period before (GHS)'],
-        ['Income', current.nativeGhs.totalIncome, prior?.nativeGhs?.totalIncome ?? ''],
-        ['Spending', current.nativeGhs.totalExpenses, prior?.nativeGhs?.totalExpenses ?? ''],
-        ['Net', current.nativeGhs.netProfit, prior?.nativeGhs?.netProfit ?? '']);
-    }
     downloadCsv(`profit-and-loss-${days}d-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   };
 
   // A line's figure for the period before: a dash when there was no such period.
-  const before = (v) => <td data-numeric style={prior ? negative(v) : undefined}>{earlier(v)}</td>;
+  const before = (f) => <td data-numeric style={prior && f ? negative(f.amount) : undefined}>{prior && f ? c.show(f) : '—'}</td>;
 
   return (
     <section className="i-section">
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">The last {days} days</h2>
-          <p className="i-section__lede">Revenue less what was spent, against the same stretch just before.</p>
+          <p className="i-section__lede">Revenue less what was spent, against the same stretch just before. A figure marked ≈ is converted at the current rate.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <Tabs options={RANGES} value={days} onValueChange={setDays} label="Period" />
-          <Button icon={Download} onClick={exportCsv} disabled={!data}>Export CSV</Button>
+          <Button icon={Download} onClick={exportCsv} disabled={!pnl}>Export CSV</Button>
         </div>
       </div>
 
       {q.isLoading ? <Skel style={{ height: 280 }} />
-        : q.isError ? <Card><ReadFailed error={q.error} what="the profit and loss" right="finance.view" onRetry={() => q.refetch()} /></Card>
+        : q.isError || !pnl ? <Card><ReadFailed error={q.error} what="the profit and loss" right="finance.view" onRetry={() => q.refetch()} /></Card>
           : (
             <>
               <div className="i-stat-row">
-                <StatCard label="Revenue (USDC)" value={usdc(data.totalRevenue)} hint={prior ? `Before: ${usdc(data.priorRevenue)}` : null} />
-                <StatCard label="Spent (USDC)" value={usdc(data.totalOpex)} hint={prior ? `Before: ${usdc(data.priorOpex)}` : null} />
-                <StatCard label="Profit (USDC)" value={usdc(data.netProfit)} tone={lossTone(num(data.netProfit))} hint={prior ? `Before: ${usdc(data.priorNetProfit)}` : null} />
+                <StatCard label="Revenue" value={c.show(pnl.now.totalIncome)} hint={prior ? `Before: ${c.show(pnl.before.totalIncome)}` : null} />
+                <StatCard label="Spent" value={c.show(pnl.now.totalExpenses)} hint={prior ? `Before: ${c.show(pnl.before.totalExpenses)}` : null} />
+                <StatCard label="Profit" value={c.show(pnl.now.netProfit)} tone={lossTone(pnl.now.netProfit.amount)} hint={prior ? `Before: ${c.show(pnl.before.netProfit)}` : null} />
               </div>
+              <RateNote />
               <Card>
                 <div className="i-table-wrap">
                   <table className="i-table" data-testid="pnl-table">
-                    <thead><tr><th>In USDC</th><th data-numeric style={figureColumn}>This period</th><th data-numeric style={figureColumn}>Before</th></tr></thead>
+                    <thead><tr><th>In cedis</th><th data-numeric style={figureColumn}>This period</th><th data-numeric style={figureColumn}>Before</th></tr></thead>
                     <tbody>
                       <tr><td colSpan={3} style={groupCell}>Revenue</td></tr>
-                      {data.revenueLines.length === 0 && <tr><td colSpan={3} style={{ ...lineCell, color: 'var(--text-3)' }}>No revenue was recorded in this period.</td></tr>}
-                      {data.revenueLines.map((l) => (
+                      {pnl.now.income.length === 0 && <tr><td colSpan={3} style={{ ...lineCell, color: 'var(--text-3)' }}>No revenue was recorded in this period.</td></tr>}
+                      {pnl.now.income.map((l) => (
                         <tr key={`r-${l.category}`}>
-                          <td style={lineCell}>{categoryWords(l.label || l.category)}</td>
-                          <td data-numeric style={negative(l.amount)}>{usdc(l.amount)}</td>
-                          {before(prior?.incomeByCategory?.[l.category] ?? 0)}
+                          <td style={lineCell}>{categoryWords(l.category)}</td>
+                          <td data-numeric style={negative(l.figure.amount)}>{c.show(l.figure)}</td>
+                          {before(beforeOf(pnl.before?.income, l.category))}
                         </tr>
                       ))}
-                      <tr><td style={totalCell}>Total revenue</td><td data-numeric style={{ fontWeight: 600, ...negative(data.totalRevenue) }}>{usdc(data.totalRevenue)}</td>{before(data.priorRevenue)}</tr>
+                      <tr><td style={totalCell}>Total revenue</td><td data-numeric style={{ fontWeight: 600, ...negative(pnl.now.totalIncome.amount) }}>{c.show(pnl.now.totalIncome)}</td>{before(pnl.before?.totalIncome)}</tr>
                       <tr><td colSpan={3} style={groupCell}>Operating expenses</td></tr>
-                      {data.operatingExpenses.length === 0 && <tr><td colSpan={3} style={{ ...lineCell, color: 'var(--text-3)' }}>Nothing was spent in this period.</td></tr>}
-                      {data.operatingExpenses.map((l) => (
+                      {pnl.now.expenses.length === 0 && <tr><td colSpan={3} style={{ ...lineCell, color: 'var(--text-3)' }}>Nothing was spent in this period.</td></tr>}
+                      {pnl.now.expenses.map((l) => (
                         <tr key={`e-${l.category}`}>
-                          <td style={lineCell}>{categoryWords(l.label || l.category)}</td>
-                          <td data-numeric style={negative(-l.amount)}>{usdc(-l.amount)}</td>
-                          {before(-(prior?.expenseByCategory?.[l.category] ?? 0))}
+                          <td style={lineCell}>{categoryWords(l.category)}</td>
+                          <td data-numeric style={negative(negate(l.figure).amount)}>{c.show(negate(l.figure))}</td>
+                          {before(negate(beforeOf(pnl.before?.expenses, l.category)))}
                         </tr>
                       ))}
-                      <tr><td style={totalCell}>Total operating expenses</td><td data-numeric style={{ fontWeight: 600, ...negative(-data.totalOpex) }}>{usdc(-data.totalOpex)}</td>{before(-data.priorOpex)}</tr>
+                      <tr><td style={totalCell}>Total operating expenses</td><td data-numeric style={{ fontWeight: 600, ...negative(negate(pnl.now.totalExpenses).amount) }}>{c.show(negate(pnl.now.totalExpenses))}</td>{before(negate(pnl.before?.totalExpenses))}</tr>
                       <tr>
                         <td style={totalCell}>Profit</td>
-                        <td data-numeric style={{ fontWeight: 600, ...negative(data.netProfit) }}>{usdc(data.netProfit)}</td>
-                        {before(data.priorNetProfit)}
+                        <td data-numeric style={{ fontWeight: 600, ...negative(pnl.now.netProfit.amount) }}>{c.show(pnl.now.netProfit)}</td>
+                        {before(pnl.before?.netProfit)}
                       </tr>
                     </tbody>
                   </table>
                 </div>
               </Card>
-              {current?.nativeGhs && (
-                <Card>
-                  <div className="i-table-wrap">
-                    <table className="i-table" data-testid="pnl-cedis">
-                      <thead><tr><th>In cedis, kept apart</th><th data-numeric style={figureColumn}>This period</th><th data-numeric style={figureColumn}>Before</th></tr></thead>
-                      <tbody>
-                        <tr><td>Income</td><td data-numeric>{ghs(current.nativeGhs.totalIncome)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.totalIncome) : '—'}</td></tr>
-                        <tr><td>Spending</td><td data-numeric>{ghs(current.nativeGhs.totalExpenses)}</td><td data-numeric>{prior?.nativeGhs ? ghs(prior.nativeGhs.totalExpenses) : '—'}</td></tr>
-                        <tr>
-                          <td style={totalCell}>Net</td>
-                          <td data-numeric style={{ fontWeight: 600, ...negative(current.nativeGhs.netProfit) }}>{ghs(current.nativeGhs.netProfit)}</td>
-                          <td data-numeric style={prior?.nativeGhs ? negative(prior.nativeGhs.netProfit) : undefined}>{prior?.nativeGhs ? ghs(prior.nativeGhs.netProfit) : '—'}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
-              )}
-              <p className="i-small" style={{ margin: 0 }}>Cedi figures are never added to the dollar figures above. The server reports each in its own currency.</p>
             </>
           )}
     </section>
@@ -462,13 +548,24 @@ const totalCell = { fontWeight: 600, color: 'var(--text)' };
 const blankEntry = () => ({ type: 'EXPENSE', category: '', description: '', amount: '', date: new Date().toISOString().slice(0, 10) });
 const blankTemplate = () => ({ name: '', category: '', amount: '', description: '', frequency: 'MONTHLY', dayOfMonth: '1', dayOfWeek: '1' });
 
-/** The amount of a ledger entry, in the currency it is held in. */
-function entryAmount(e) {
-  const n = e.currency === 'GHS' ? num(e.amountGhs) : num(e.amount);
-  return { n, text: e.currency === 'GHS' ? ghs(n) : usdc(n), currency: e.currency === 'GHS' ? 'GHS' : 'USDC' };
+/** The amount of a ledger entry in cedis: a cedi row as it is, an older row at the rate. */
+function entryAmount(e, c) {
+  const f = e.currency === 'GHS' ? c.figure({ ghs: e.amountGhs }) : c.figure({ usdc: e.amount });
+  return { n: f.amount, text: c.show(f), approx: f.approx };
+}
+
+/** Spending by category in cedis: GET /finance/expenses `categories` (older rows) and `nativeGhs.categories` (cedi rows). */
+export function spendingInCedis(breakdown, rate) {
+  const toMap = (list) => Object.fromEntries((list || []).map((x) => [x.category, x.amount]));
+  const counts = {};
+  for (const x of [...(breakdown?.categories || []), ...(breakdown?.nativeGhs?.categories || [])]) counts[x.category] = (counts[x.category] || 0) + (num(x.count) || 0);
+  const lines = categoryFigures(toMap(breakdown?.categories), toMap(breakdown?.nativeGhs?.categories), rate)
+    .map((l) => ({ ...l, count: counts[l.category] ?? null }));
+  return { lines, total: sumFigures(lines.map((l) => l.figure)) };
 }
 
 function ExpensesTab() {
+  const c = useCedi();
   const queryClient = useQueryClient();
   const { can } = useRights();
   const canManage = can('finance.ledger.manage');
@@ -488,6 +585,7 @@ function ExpensesTab() {
   const recurring = useQuery({ queryKey: ['money', 'recurring'], queryFn: async () => read(await financeApi.getRecurring(), 'data', 'array'), retry: false });
 
   const entries = ledger.data?.entries || [];
+  const spending = useMemo(() => spendingInCedis(breakdown.data, c.rate), [breakdown.data, c.rate]);
   const reversed = useMemo(() => new Set(entries.map((e) => e.reversalOfId).filter(Boolean)), [entries]);
   const sources = useMemo(() => [...new Set(entries.map((e) => e.sourceType || 'MANUAL'))], [entries]);
   const shown = entries.filter((e) => source === 'ALL' || (e.sourceType || 'MANUAL') === source);
@@ -501,8 +599,11 @@ function ExpensesTab() {
   };
 
   const add = useMutation({
+    // An entry by hand is in cedis: a cedi ledger row (currency 'GHS', amountGhs). No USDC `amount` is sent,
+    // so a server that cannot take a cedi entry refuses it rather than storing the cedis as dollars.
     mutationFn: (form) => financeApi.createLedgerEntry({
-      type: form.type, category: form.category.trim(), description: form.description.trim(), amount: form.amount.trim(),
+      type: form.type, category: form.category.trim(), description: form.description.trim(),
+      currency: 'GHS', amountGhs: form.amount.trim(),
       sourceType: 'MANUAL', entryDate: new Date(`${form.date}T12:00:00`).toISOString(),
     }),
     onSuccess: () => { toast.go('Entry added'); setEntryOpen(false); setEntry(blankEntry()); refreshLedger(); },
@@ -539,6 +640,7 @@ function ExpensesTab() {
   const submitEntry = (e) => {
     e.preventDefault();
     if (!entry.category.trim() || !entry.description.trim() || !entry.amount.trim()) { toast.stop('Give it a category, a description and an amount.'); return; }
+    if (!/^\d+(\.\d{1,2})?$/.test(entry.amount.trim()) || !(Number(entry.amount) > 0)) { toast.stop('Give the amount in cedis, like 25 or 25.50.'); return; }
     add.mutate(entry);
   };
   const submitTemplate = (e) => {
@@ -553,19 +655,20 @@ function ExpensesTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Where the money went</h2>
-            <p className="i-section__lede">Spending by category over the last 90 days, in USDC.</p>
+            <p className="i-section__lede">Spending by category over the last 90 days, in cedis.</p>
           </div>
         </div>
         <Card>
           <CardBody>
             {breakdown.isLoading ? <Skel style={{ height: 80 }} />
               : breakdown.isError ? <ReadFailed error={breakdown.error} what="the spending breakdown" right="finance.view" onRetry={() => breakdown.refetch()} inline />
-                : breakdown.data.categories.length === 0 ? <Empty icon={Receipt} title="Nothing spent in this period" body="Expenses you record, stock you buy and payroll you pay show up here." />
+                : spending.lines.length === 0 ? <Empty icon={Receipt} title="Nothing spent in this period" body="Expenses you record, stock you buy and payroll you pay show up here." />
                   : <div style={{ display: 'grid', gap: 16 }}>
-                    {breakdown.data.categories.map((c) => (
-                      <CategoryBar key={c.category} name={categoryWords(c.category)} count={c.count} amount={usdc(c.amount)}
-                        value={Math.max(0, c.amount)} max={Math.max(1, breakdown.data.totalExpenses)} />
+                    {spending.lines.map((l) => (
+                      <CategoryBar key={l.category} name={categoryWords(l.category)} count={l.count} amount={c.show(l.figure)}
+                        value={Math.max(0, l.figure.amount || 0)} max={Math.max(1, spending.total.amount || 0)} />
                     ))}
+                    <RateNote />
                   </div>}
           </CardBody>
         </Card>
@@ -575,7 +678,7 @@ function ExpensesTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Ledger</h2>
-            <p className="i-section__lede">Every entry, newest first. Dollars and cedis are shown as they were recorded.</p>
+            <p className="i-section__lede">Every entry, newest first, in cedis. An older entry marked ≈ is converted at the current rate.</p>
           </div>
           {canManage && <Button variant="primary" icon={Plus} onClick={() => setEntryOpen(true)}>Add an entry</Button>}
         </div>
@@ -592,7 +695,7 @@ function ExpensesTab() {
                       <thead><tr><th>Date</th><th>Category</th><th>From</th><th>Description</th><th data-numeric>Amount</th>{canManage && <th />}</tr></thead>
                       <tbody>
                         {shown.map((e) => {
-                          const a = entryAmount(e);
+                          const a = entryAmount(e, c);
                           const isReversal = Boolean(e.reversalOfId) || e.metadata?.reversal === true;
                           const canReverse = canManage && (e.sourceType || 'MANUAL') === 'MANUAL' && !isReversal && !reversed.has(e.id);
                           return (
@@ -633,7 +736,7 @@ function ExpensesTab() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                           <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
                             <h3 className="i-h3" style={{ overflowWrap: 'anywhere' }}>{r.name}</h3>
-                            <div className="i-small"><span className="i-num" style={{ color: 'var(--text-2)' }}>{usdc(r.amount)}</span> · {codeWords(r.frequency)} · {categoryWords(r.category)}</div>
+                            <div className="i-small"><span className="i-num" style={{ color: 'var(--text-2)' }}>{c.usdc(r.amount)}</span> · {codeWords(r.frequency)} · {categoryWords(r.category)}</div>
                           </div>
                           <Tag tone={r.isActive ? 'go' : 'neutral'}>{r.isActive ? 'Active' : 'Paused'}</Tag>
                         </div>
@@ -657,7 +760,7 @@ function ExpensesTab() {
           <Select label="Type" value={entry.type} onChange={(e) => setEntry({ ...entry, type: e.target.value })} options={ENTRY_TYPES} />
           <Input label="Category" placeholder="e.g. Rent, Packaging" value={entry.category} onChange={(e) => setEntry({ ...entry, category: e.target.value })} />
           <Input label="Description" placeholder="What it was for" value={entry.description} onChange={(e) => setEntry({ ...entry, description: e.target.value })} />
-          <Input label="Amount (USDC)" hint="Entries by hand are in USDC. The server sets the sign from the type." inputMode="decimal" placeholder="0.00" value={entry.amount} onChange={(e) => setEntry({ ...entry, amount: e.target.value })} />
+          <Input label="Amount (GH₵)" hint="In cedis. The type sets whether it is money in or out." inputMode="decimal" placeholder="0.00" value={entry.amount} onChange={(e) => setEntry({ ...entry, amount: e.target.value })} />
           <Input label="Date" type="date" value={entry.date} onChange={(e) => setEntry({ ...entry, date: e.target.value })} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={() => setEntryOpen(false)}>Cancel</Button>
@@ -685,7 +788,7 @@ function ExpensesTab() {
 
       <Dialog open={Boolean(reversing)} onClose={() => setReversing(null)} title="Reverse this entry?">
         <div style={{ display: 'grid', gap: 12 }}>
-          <p className="i-text" style={{ margin: 0 }}>The ledger is never edited. A matching entry is added that cancels this one out ({reversing ? `${categoryWords(reversing.category)}, ${entryAmount(reversing).text}` : ''}), and both stay on record.</p>
+          <p className="i-text" style={{ margin: 0 }}>The ledger is never edited. A matching entry is added that cancels this one out ({reversing ? `${categoryWords(reversing.category)}, ${entryAmount(reversing, c).text}` : ''}), and both stay on record.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setReversing(null)}>Keep it</Button>
             <Button variant="danger" busy={reverse.isPending} onClick={() => reverse.mutate(reversing.id)}>Reverse entry</Button>
@@ -720,8 +823,7 @@ function PayoutsTab() {
     mutationFn: (f) => request('/api/payout-destinations', {
       method: 'POST',
       body: JSON.stringify({
-        nickname: f.nickname.trim(), destinationType: f.destinationType, destinationAddress: f.destinationAddress.trim(),
-        isExternalCrypto: PAYOUT_TYPES.find((t) => t.value === f.destinationType)?.crypto || false,
+        nickname: f.nickname.trim(), destinationType: 'MOMO', destinationAddress: f.destinationAddress.trim(), isExternalCrypto: false,
       }),
     }),
     onSuccess: () => { toast.go('Payout destination saved'); setAdding(false); setForm(blankDestination()); refresh(); },
@@ -740,7 +842,7 @@ function PayoutsTab() {
 
   const submit = (e) => {
     e.preventDefault();
-    if (!form.nickname.trim() || !form.destinationAddress.trim()) { toast.stop('A nickname and a destination are needed.'); return; }
+    if (!form.nickname.trim() || !form.destinationAddress.trim()) { toast.stop('A nickname and a mobile money number are needed.'); return; }
     add.mutate(form);
   };
 
@@ -749,7 +851,7 @@ function PayoutsTab() {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Payout destinations</h2>
-          <p className="i-section__lede">Where money you withdraw is sent: a mobile money number or a wallet.</p>
+          <p className="i-section__lede">Where money you withdraw is sent: a mobile money number.</p>
         </div>
         {!isAdminView && mayChange && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button>}
       </div>
@@ -759,31 +861,37 @@ function PayoutsTab() {
       {isAdminView ? <OwnerOnlyRefusal label="Payout destinations" testId="payouts-owner-only" />
         : list.isLoading ? <Skel style={{ height: 120 }} />
           : list.isError ? <Card><ReadFailed error={list.error} what="the payout destinations" onRetry={() => list.refetch()} /></Card>
-            : list.data.length === 0 ? <Card><Empty icon={Banknote} title="No payout destinations yet" body="Add a mobile money number or a wallet to receive withdrawals." action={mayChange ? <Button icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button> : null} /></Card>
+            : list.data.length === 0 ? <Card><Empty icon={Banknote} title="No payout destinations yet" body="Add a mobile money number to receive withdrawals." action={mayChange ? <Button icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button> : null} /></Card>
               : (
                 <Card>
                   <CardBody>
                     <div className="i-rows">
                       {list.data.map((d) => {
                         const address = String(d.destinationAddress || '');
+                        const supported = payoutSupported(d);
                         return (
                           <div key={d.id} data-testid="payout-row" className="i-row" style={{ flexWrap: 'wrap' }}>
                             <div className="i-row__main" style={{ flex: '1 1 260px', overflowWrap: 'anywhere' }}>
                               <div className="i-row__title" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                                 {d.nickname}
-                                {d.isDefault && <Tag tone="go">Default</Tag>}
-                                {d.typeStatus === 'NEEDS_CONFIRMATION' && <Tag tone="hold">Needs a type</Tag>}
+                                {d.isDefault && supported && <Tag tone="go">Default</Tag>}
+                                {!supported && <Tag tone="stop">No longer supported</Tag>}
+                                {supported && d.typeStatus === 'NEEDS_CONFIRMATION' && <Tag tone="hold">Needs a type</Tag>}
                               </div>
-                              <div className="i-row__meta">
-                                {payoutTypeWords(d.destinationType)} · <span className="i-code" style={{ fontSize: 13, color: 'var(--text-2)' }}>{address.slice(0, 20)}{address.length > 20 ? '…' : ''}</span>
-                              </div>
-                              {d.typeStatus === 'NEEDS_CONFIRMATION' && (
+                              {supported ? (
+                                <div className="i-row__meta">
+                                  {payoutTypeWords(d.destinationType)} · <span className="i-code" style={{ fontSize: 13, color: 'var(--text-2)' }}>{address.slice(0, 20)}{address.length > 20 ? '…' : ''}</span>
+                                </div>
+                              ) : (
+                                <div className="i-row__meta" data-testid="payout-unsupported">Payouts go to mobile money now. This destination can no longer be used: remove it and add a mobile money number.</div>
+                              )}
+                              {supported && d.typeStatus === 'NEEDS_CONFIRMATION' && (
                                 <div className="i-row__meta">Saved before types were required. It cannot be used for a payout until it is added again with its type{d.suggestedDestinationType ? ` (${payoutTypeWords(d.suggestedDestinationType)})` : ''}.</div>
                               )}
                             </div>
                             {mayChange && (
                               <div className="i-row__end">
-                                {!d.isDefault && <Button size="sm" onClick={() => makeDefault.mutate(d.id)} disabled={makeDefault.isPending}>Make default</Button>}
+                                {!d.isDefault && supported && <Button size="sm" onClick={() => makeDefault.mutate(d.id)} disabled={makeDefault.isPending}>Make default</Button>}
                                 <Button size="sm" variant="ghost" icon={Trash2} onClick={() => remove.mutate(d.id)} disabled={remove.isPending}>Remove</Button>
                               </div>
                             )}
@@ -797,8 +905,7 @@ function PayoutsTab() {
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add a payout destination">
         <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
           <Input label="Nickname" placeholder="e.g. Main MoMo" value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} />
-          <Select label="Type" value={form.destinationType} onChange={(e) => setForm({ ...form, destinationType: e.target.value })} options={PAYOUT_TYPES} />
-          <Input label="Destination" hint="A phone number, a Binance Pay ID or a wallet address, matching the type." value={form.destinationAddress} onChange={(e) => setForm({ ...form, destinationAddress: e.target.value })} />
+          <Input label="Mobile money number" type="tel" inputMode="tel" placeholder="e.g. 024 123 4567" value={form.destinationAddress} onChange={(e) => setForm({ ...form, destinationAddress: e.target.value })} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
             <Button type="submit" variant="primary" busy={add.isPending}>Save destination</Button>
@@ -811,6 +918,7 @@ function PayoutsTab() {
 
 // ── Disputes ────────────────────────────────────────────────────────────────
 function DisputesTab() {
+  const c = useCedi();
   const { isAdminView } = useAuth();
   const navigate = useNavigate();
   const { can } = useRights();
@@ -850,7 +958,7 @@ function DisputesTab() {
                               </td>
                               <td>{o.customer?.username || '—'}</td>
                               <td style={{ whiteSpace: 'nowrap' }}>{dateTime(o.createdAt)}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{money(o.currency === 'GHS' ? o.amountGhs : o.amountUsdc, o.currency)}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{c.money(o.currency === 'GHS' ? o.amountGhs : o.amountUsdc, o.currency)}</td>
                               <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => navigate(`/orders/${o.id}`)}>Open order</Button></td>
                             </tr>
                           ))}

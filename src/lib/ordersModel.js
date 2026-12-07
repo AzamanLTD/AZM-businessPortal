@@ -17,7 +17,8 @@
  */
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
-import { fmtCedi, fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { toNumber } from '@/lib/commerceMoney';
+import { RATE_UNAVAILABLE, cediFigure, showCedi } from '@/lib/cedi';
 
 /** GET /api/business/orders, /orders/stats and /orders/:id need one of these. */
 export const ORDER_READ = ['orders.view', 'orders.manage'];
@@ -137,25 +138,31 @@ export function readStats(answer) {
 const noun = (n) => `${n} completed order${n === 1 ? '' : 's'}`;
 
 /**
- * Revenue is kept per currency and never added together (`stats.revenue`: exact
- * strings, with how many orders each is from). One tile for each currency that has
- * completed orders, cedis first; one plain tile when none has. `null` when the
- * answer has no per-currency revenue at all.
+ * Revenue from completed orders, as one cedi figure (`stats.revenue`: exact
+ * strings per currency, with how many orders each is from). Cedi orders are
+ * real cedis; orders the server still keeps in dollars are converted at
+ * `rate` and make the figure "≈" (src/lib/cedi.js). With no rate for a part
+ * that needs one, the figure is a dash and `unavailable` is set. `null` when
+ * the answer has no per-currency revenue at all.
  */
-export function revenueTiles(stats) {
+export function revenueTiles(stats, rate = null) {
   const revenue = stats && stats.revenue;
   const counts = revenue && revenue.counts;
   if (!revenue || !counts) return null;
-  const tiles = [];
-  const mean = stats.avgOrderValueByCurrency || {};
-  if (toNumber(counts.GHS) > 0) {
-    tiles.push({ key: 'GHS', label: 'Revenue in cedis', value: fmtCedi(revenue.GHS), hint: `${noun(counts.GHS)}, average ${fmtCedi(mean.GHS)}` });
-  }
-  if (toNumber(counts.USDC) > 0) {
-    tiles.push({ key: 'USDC', label: 'Revenue in USDC', value: fmtDollar(revenue.USDC), hint: `${noun(counts.USDC)}, average ${fmtDollar(mean.USDC)}` });
-  }
-  if (tiles.length === 0) tiles.push({ key: 'none', label: 'Revenue', value: '—', hint: 'No completed orders yet.' });
-  return tiles;
+  const ghsCount = toNumber(counts.GHS) > 0 ? toNumber(counts.GHS) : 0;
+  const usdcCount = toNumber(counts.USDC) > 0 ? toNumber(counts.USDC) : 0;
+  const total = ghsCount + usdcCount;
+  if (total === 0) return [{ key: 'revenue', label: 'Revenue', value: '—', hint: 'No completed orders yet.' }];
+  const figure = cediFigure({ ghs: ghsCount ? revenue.GHS : null, usdc: usdcCount ? revenue.USDC : null }, rate);
+  const mean = figure.amount === null ? figure : { ...figure, amount: figure.amount / total };
+  return [{
+    key: 'revenue',
+    label: 'Revenue',
+    value: showCedi(figure),
+    hint: `${noun(total)}, average ${showCedi(mean)}${figure.unavailable ? ` · ${RATE_UNAVAILABLE}` : ''}`,
+    approx: figure.approx,
+    unavailable: figure.unavailable,
+  }];
 }
 
 // ── One order ───────────────────────────────────────────────────────────────

@@ -7,23 +7,28 @@
  *
  * Usage:
  *   import { generateInvoicePDF } from '@/lib/invoicePdf';
- *   generateInvoicePDF(invoice, businessProfile);
+ *   generateInvoicePDF(invoice, businessProfile, { rate });
  */
 import { safeUrl } from './safeUrl';
+import { fmtGhs, fromUsdc } from './cedi';
 
-// The invoice's own currency: a cedi invoice (currency 'GHS') keeps its money
-// in the *Ghs columns of the invoice, its lines and its taxes, and leaves the
-// USDC ones at 0; it is never printed as dollars.
+// Every amount is printed in cedis. A cedi invoice (currency 'GHS') keeps its
+// money in the *Ghs columns of the invoice, its lines and its taxes: printed
+// as they are. An invoice billed in the app keeps dollar figures: each is
+// printed as its cedi value at the server rate (`rate`, cedis per dollar),
+// marked "≈". It is never printed as dollars.
 //
-// An amount the invoice does not carry is null here, never 0: the customer's
-// copy says "Not available" for it, and without a total no PDF is made at all.
+// An amount the invoice does not carry (or cannot be converted without a
+// rate) is null here, never 0: the copy says "Not available" for it, and
+// without a total no PDF is made at all.
 export const NOT_AVAILABLE = 'Not available';
-function fmtMoney(n, cedi) {
+function fmtMoney(n, cedi, rate) {
   if (n == null || n === '') return null;
   const v = Number(n);
   if (!Number.isFinite(v)) return null;
-  const grouped = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return cedi ? `GH₵ ${grouped}` : `$${grouped}`;
+  if (cedi) return fmtGhs(v);
+  const text = fromUsdc(v, rate);
+  return text === '—' ? null : text;
 }
 
 // Every text below comes from people (line descriptions, notes, names) and is
@@ -45,7 +50,7 @@ function formatDate(d) {
   return new Date(d).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-export function generateInvoicePDF(invoice, bizProfile = {}) {
+export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {}) {
   const bizName = esc(bizProfile.businessName || 'Business');
   const bizAddress = esc(bizProfile.address || '');
   const bizPhone = esc(bizProfile.phoneNumber || '');
@@ -70,24 +75,28 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
   const taxLines = invoice.taxLines || [];
 
   const cedi = invoice.currency === 'GHS';
-  const money = (usdc, ghs) => fmtMoney(cedi ? ghs : usdc, cedi) ?? NOT_AVAILABLE;
+  const money = (usdc, ghs) => fmtMoney(cedi ? ghs : usdc, cedi, rate) ?? NOT_AVAILABLE;
   // The total is what the customer is asked to pay: without it there is no invoice to print.
-  const billTotal = fmtMoney(cedi ? invoice.billTotalGhs : invoice.billTotalUsdc, cedi);
+  const rawTotal = cedi ? invoice.billTotalGhs : invoice.billTotalUsdc;
+  const billTotal = fmtMoney(rawTotal, cedi, rate);
   if (billTotal == null) {
-    throw new Error(`This invoice has no ${cedi ? 'cedi' : 'USDC'} total, so no PDF was made: a missing amount is never printed as 0.`);
+    if (!cedi && rawTotal != null && rawTotal !== '' && Number.isFinite(Number(rawTotal))) {
+      throw new Error('Rate unavailable: the cedi value of this invoice cannot be worked out just now, so no PDF was made. Try again shortly.');
+    }
+    throw new Error('This invoice has no total, so no PDF was made: a missing amount is never printed as 0.');
   }
   const subtotal = money(invoice.subtotalUsdc, invoice.subtotalGhs);
   const paidFigure = cedi ? invoice.customerPaidGhs : invoice.customerPaidUsdc;
   const paidAmount = invoice.status === 'PAID' && paidFigure != null
-    ? (fmtMoney(paidFigure, cedi) ?? NOT_AVAILABLE)
+    ? (fmtMoney(paidFigure, cedi, rate) ?? NOT_AVAILABLE)
     : billTotal;
 
   const tipFigure = cedi ? invoice.tipGhs : invoice.tipUsdc;
   const tip = invoice.status === 'PAID' && Number(tipFigure) > 0
-    ? fmtMoney(tipFigure, cedi) : null;
-  // The platform fee is a USDC figure; a cedi invoice has none.
+    ? fmtMoney(tipFigure, cedi, rate) : null;
+  // The platform fee is kept in dollars (converted like the rest); a cedi invoice has none.
   const fee = !cedi && invoice.status === 'PAID' && Number(invoice.feeUsdc) > 0
-    ? fmtMoney(invoice.feeUsdc, false) : null;
+    ? fmtMoney(invoice.feeUsdc, false, rate) : null;
 
   const businessNote = esc(invoice.businessNote || '');
   const customerNote = esc(invoice.customerNote || '');
@@ -325,7 +334,8 @@ export function generateInvoicePDF(invoice, bizProfile = {}) {
       <!-- Footer -->
       <div class="footer">
         <div class="footer-brand">${bizName}</div>
-        <div class="footer-text">Powered by AZAMAN — Secure crypto & mobile money payments</div>
+        ${cedi ? '' : '<div class="footer-text">Amounts marked ≈ are approximate cedi values at the current rate.</div>'}
+        <div class="footer-text">Powered by AZAMAN — Mobile money and in-app payments</div>
       </div>
     </div>
   </div>

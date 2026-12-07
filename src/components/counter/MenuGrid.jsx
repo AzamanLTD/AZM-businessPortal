@@ -10,18 +10,20 @@ import { Ban, Search, UtensilsCrossed, X } from 'lucide-react';
 
 import { Button, Skel, Empty, Failed } from '@/components/instrument';
 import { money, priceFor, sellable } from '@/lib/counterModel';
+import { useCediRate } from '@/lib/CediRate';
 import CategoryRail, { categoryWords } from './CategoryRail';
 import ItemTile from './ItemTile';
 
 /**
  * @param {object} props
  * @param {Array} props.products
- * @param {'GHS'|'USDC'} props.currency     the currency prices are shown in
+ * @param {'GHS'|'USDC'} props.currency     the tab's currency (an in-app tab's prices are shown in cedis at the rate)
  * @param {Record<string, number>} props.quantities   productId → quantity on this round
  * @param {(product: object, quantity: number) => void} props.onQuantity
  * @param {string|null} props.locked        why nothing can be added right now, or null
  */
 export default function MenuGrid({ products, loading, failed, refused, refusedWhy = null, currency, quantities, onQuantity, locked, room = 'mid' }) {
+  const { rate } = useCediRate();
   // How many items there are is known only once the menu has arrived: a
   // refused or failed menu has no count, not 0.
   const counted = !loading && !failed && !refused;
@@ -74,7 +76,7 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
             <ItemTile key={product.id} product={product} testId={`menu-item-${product.id}`}
               category={categoryWords(product.category)}
               // A sold-out item still says what it costs; one with no price says nothing for one.
-              price={can.ok || (product.isAvailable === false && price != null) ? money(price, currency) : ''}
+              price={can.ok || (product.isAvailable === false && price != null) ? money(price, currency, rate) : ''}
               quantity={quantity} why={can.ok ? null : can.why} locked={!!locked}
               onAdd={() => onQuantity(product, quantity + 1)} onLess={() => onQuantity(product, quantity - 1)} />
           );

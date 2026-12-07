@@ -68,7 +68,7 @@ export async function wholeInvoiceList(api, status) {
 
 // ── Money, in the invoice's own currency ────────────────────────────────────
 // A cedi invoice (currency 'GHS') keeps its money in the *Ghs columns on the
-// invoice, its lines and its taxes, and leaves the USDC ones at 0.
+// invoice, its lines and its taxes, and leaves the dollar ones at 0.
 const isCedi = (invoice) => invoice?.currency === 'GHS';
 
 /** A line's unit price or line total: field is 'unitPrice' or 'lineTotal'. */

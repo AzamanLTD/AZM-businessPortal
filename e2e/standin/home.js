@@ -66,12 +66,15 @@ export function homeStandIn(q) {
   // [pattern, feed name for ?fail=, answer]. First match wins.
   const routes = [
     // routes/businessOSFinanceRoutes.js:81-84 — requirePermission('finance.view'); { data: mapDashboard(stats) }.
-    // Money is USDC numbers (Decimal.toJSON is Number) over the last 30 days against the 30 before; the
-    // server ignores ?days. A refusal names the key (middleware/requirePermission.js:267).
+    // Money is USDC numbers (Decimal.toJSON is Number) over the last 30 days against the 30 before, with the
+    // cedi rows apart in `nativeGhs` (strings); the server ignores ?days. A refusal names the key (middleware/requirePermission.js:267).
     [/\/api\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view')
       ? ok({ data: empty
-        ? { revenue: 0, revenuePrevious: 0, revenueDelta: 0, expenses: 0, expensesPrevious: 0, expenseDelta: 0, netProfit: 0, previousNetProfit: 0, profit: { current: 0, previous: 0 }, totalEntries: 0 }
-        : { revenue: 5681.26, revenuePrevious: 5680.25, revenueDelta: 0.02, expenses: 3271.16, expensesPrevious: 3100.4, expenseDelta: 5.5, netProfit: 2410.1, previousNetProfit: 2579.85, profit: { current: 2410.1, previous: 2579.85 }, totalEntries: 184 } })
+        ? { revenue: 0, revenuePrevious: 0, revenueDelta: 0, expenses: 0, expensesPrevious: 0, expenseDelta: 0, netProfit: 0, previousNetProfit: 0, profit: { current: 0, previous: 0 }, totalEntries: 0,
+          nativeGhs: { currency: 'GHS', revenue: { current: '0.00', previous: '0.00' }, expenses: { current: '0.00', previous: '0.00' }, profit: { current: '0.00', previous: '0.00' } } }
+        : { revenue: 5681.26, revenuePrevious: 5680.25, revenueDelta: 0.02, expenses: 3271.16, expensesPrevious: 3100.4, expenseDelta: 5.5, netProfit: 2410.1, previousNetProfit: 2579.85, profit: { current: 2410.1, previous: 2579.85 }, totalEntries: 184,
+          // The cedi rows of the same windows (businessLedgerService getDashboardStats `nativeGhs`), exact strings.
+          nativeGhs: { currency: 'GHS', revenue: { current: '1250.00', previous: '980.00' }, expenses: { current: '120.00', previous: '0.00' }, profit: { current: '1130.00', previous: '980.00' } } } })
       : { status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: finance.view', requiredPermission: 'finance.view' } })],
     // routes/businessOSRoutes.js GET /finance/escrow-held — finance.view. The business's SmartEscrows still held
     // (tied to its orders, stays, trips or tabs), USDC: { data: { totalHeld, escrowCount, escrows } }, totalHeld a

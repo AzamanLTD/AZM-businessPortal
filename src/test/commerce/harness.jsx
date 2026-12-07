@@ -23,6 +23,7 @@ import { homeStandIn } from '../../../e2e/standin/home';
 import { counterStandIn } from '../../../e2e/standin/counter';
 import { commerceStandIn } from '../../../e2e/standin/commerce';
 import { serve } from '../../../e2e/standin/serve';
+import { CediRateProvider } from '@/lib/CediRate';
 
 /** Every request the page made, as "<status> <VERB> <path>" (see e2e/standin/serve.js). */
 export const requests = () => window.__harnessRequests || [];
@@ -65,7 +66,7 @@ export function mountPage(Page, {
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
           <MemoryRouter initialEntries={[route]}>
-            <Routes><Route path={path} element={<Page />} /></Routes>
+            <CediRateProvider rate={10}><Routes><Route path={path} element={<Page />} /></Routes></CediRateProvider>
           </MemoryRouter>
         </LazyMotion>
       </AuthContext.Provider>

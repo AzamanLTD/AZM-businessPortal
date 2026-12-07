@@ -26,6 +26,7 @@ import {
 import { toast } from '@/lib/toast';
 import { useRestockIntents } from '@/hooks/useRestockIntents';
 import { asNumber, cedi, failureText, usd, useRight } from '@/lib/restaurantModel';
+import { useCediRate } from '@/lib/CediRate';
 
 const CATEGORIES = ['Proteins', 'Vegetables', 'Dry Goods', 'Beverages', 'Dairy', 'Spices', 'Other'];
 // The stored names stay as they are; a person reads them in sentence case.
@@ -57,6 +58,7 @@ function Level({ item }) {
 }
 
 export default function RestaurantInventory() {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const view = useRight('restaurant.inventory.view');
   const manage = useRight('restaurant.inventory.manage').can;
@@ -399,7 +401,7 @@ export default function RestaurantInventory() {
                   {dishes.map((d) => (
                     <tr key={d.id} data-testid={`dish-${d.id}`} data-selected={d.id === productId} onClick={() => setProductId(d.id)} style={{ cursor: 'pointer' }}>
                       <td style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{d.name}</td>
-                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{usd(d.priceUsdc)}</td>
+                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.priceGhs != null ? cedi(d.priceGhs) : usd(d.priceUsdc, rate)}</td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.ingredients?.length ? cedi(d.totalCostGhs) : '—'}</td>
                       <td data-numeric>{d.ingredients?.length || 0}</td>
                     </tr>
@@ -418,7 +420,7 @@ export default function RestaurantInventory() {
               ) : (
                 <div style={{ display: 'grid', gap: 16 }}>
                   <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{usd(dish.priceUsdc)}</div></div>
+                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.priceGhs != null ? cedi(dish.priceGhs) : usd(dish.priceUsdc, rate)}</div></div>
                     <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Ingredient cost</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.ingredients?.length ? cedi(dish.totalCostGhs) : '—'}</div></div>
                   </div>
                   {dish.ingredients?.length ? (

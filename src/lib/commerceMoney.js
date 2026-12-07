@@ -1,16 +1,24 @@
 /**
  * Money on the commerce pages (reservations, orders, invoices, products,
- * retail stock): what the server sent, in the currency it sent it in.
+ * retail stock), shown to the business in cedis only (src/lib/cedi.js).
  *
  *   - Cedi columns (`*Ghs`, an order or invoice with `currency: 'GHS'`) are
- *     shown as "GH₵ 1,250.00"; USDC columns as "$12.50". Cedis are never
- *     labelled as dollars, and amounts in two currencies are never added:
- *     a total is kept PER currency (see `addTo` / `showTotals`).
+ *     real cedis: "GH₵ 1,250.00".
+ *   - A figure the server keeps only in dollars is shown as its cedi value
+ *     at the server's rate, marked approximate: "≈ GH₵ 156.25". The dollar
+ *     number is never shown. With no rate it is a dash.
+ *   - A total over both is one cedi figure, "≈" when any part was converted.
  *   - Decimals arrive as JSON numbers (the server's Decimal.toJSON returns
  *     a Number), except what the server stringifies itself (`priceGhs`, the
  *     invoice stats' `totalRevenueUsdc`). Both are read here.
  *   - A figure that is not there is `null`, never 0.
+ *
+ * The functions that convert take the rate (cedis per dollar) as their last
+ * argument; a screen gets it from useCedi() / useCediRate()
+ * (src/lib/CediRate.jsx). Left out, there is no rate and a dollar figure is
+ * a dash: never a dollar amount.
  */
+import { cediFigure, fromUsdc, showCedi, sumFigures } from './cedi';
 
 /** A server decimal (number or exact string) as a finite number, or null. */
 export function toNumber(value) {
@@ -27,10 +35,12 @@ export function fmtCedi(value) {
   return n === null ? '—' : `GH₵ ${grouped(n)}`;
 }
 
-/** "$12.50" (USDC); "—" when there is no figure. */
-export function fmtDollar(value) {
-  const n = toNumber(value);
-  return n === null ? '—' : `$${grouped(n)}`;
+/**
+ * A figure the server keeps in dollars, in cedis: "≈ GH₵ 156.25" at `rate`,
+ * or "—" when there is no figure or no rate. Never a dollar amount.
+ */
+export function fmtUsdcAsCedi(value, rate = null) {
+  return toNumber(value) === null ? '—' : fromUsdc(value, rate);
 }
 
 /** One amount in its currency: { currency: 'GHS' | 'USDC', amount: number }. */
@@ -39,7 +49,8 @@ export const moneyIn = (currency, value) => {
   return amount === null ? null : { currency: currency === 'GHS' ? 'GHS' : 'USDC', amount };
 };
 
-export const showMoney = (money) => (!money ? '—' : money.currency === 'GHS' ? fmtCedi(money.amount) : fmtDollar(money.amount));
+/** One amount in cedis: real when it is cedis, "≈" converted at `rate` when it is dollars. */
+export const showMoney = (money, rate = null) => (!money ? '—' : money.currency === 'GHS' ? fmtCedi(money.amount) : fmtUsdcAsCedi(money.amount, rate));
 
 /**
  * What an order is worth, in the currency it was made in. The server says
@@ -68,13 +79,18 @@ export function addTo(totals, money) {
   return { ...totals, [money.currency]: (totals[money.currency] || 0) + money.amount };
 }
 
-/** "GH₵ 1,250.00 · $38.00": each currency on its own, cedis first; "—" when there is none. */
-export function showTotals(totals) {
-  const parts = [];
-  if (totals && totals.GHS !== undefined) parts.push(fmtCedi(totals.GHS));
-  if (totals && totals.USDC !== undefined) parts.push(fmtDollar(totals.USDC));
-  return parts.length ? parts.join(' · ') : '—';
+/** Per-currency totals as one cedi figure: { amount, approx, unavailable } (src/lib/cedi.js). */
+export function totalsFigure(totals, rate = null) {
+  if (!totals || (totals.GHS === undefined && totals.USDC === undefined)) return { amount: null, approx: false, unavailable: false };
+  return cediFigure({ ghs: totals.GHS ?? null, usdc: totals.USDC ?? null }, rate);
 }
+
+/** Per-currency totals as one cedi figure: "GH₵ 1,250.00", "≈ GH₵ 1,725.00" when a dollar part was converted, "—" when there is none. */
+export function showTotals(totals, rate = null) {
+  return showCedi(totalsFigure(totals, rate));
+}
+
+export { sumFigures };
 
 /** A whole number of units, for counts and quantities. */
 export const fmtCount = (value) => {

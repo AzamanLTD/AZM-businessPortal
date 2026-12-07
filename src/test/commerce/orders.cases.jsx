@@ -46,7 +46,7 @@ export function registerOrdersTests() {
         const o0 = screen.getByTestId('orders-card-o0');
         expect(within(o0).getByText(refOf(view, 'o0'))).toBeTruthy();
         expect(within(o0).getByText('ama.owusu')).toBeTruthy();
-        expect(within(o0).getByText('$18.00')).toBeTruthy();
+        expect(within(o0).getByText('≈ GH₵ 180.00')).toBeTruthy(); // a USDC order, in cedis at the rate
         // Cedi orders are cedis, never dollars.
         expect(within(screen.getByTestId('orders-card-o28')).getByText('GH₵ 120.00')).toBeTruthy();
         expect(within(screen.getByTestId('orders-card-o29')).getByText('GH₵ 95.50')).toBeTruthy();
@@ -74,14 +74,13 @@ export function registerOrdersTests() {
         expect(screen.getByTestId('orders-card-o25')).toBeTruthy();
       });
 
-      it('counts from the server and keeps revenue per currency, never added together', async () => {
+      it('counts from the server and shows revenue in cedis: the cedi orders as they are, the USDC ones converted', async () => {
         mountPage(Orders, { route: '/orders' });
         const stats = await screen.findByTestId('orders-stats');
         await waitFor(() => expect(within(stats).getByText('30')).toBeTruthy());
-        expect(within(screen.getByTestId('orders-revenue-GHS')).getByText('GH₵ 120.00')).toBeTruthy();
-        expect(within(screen.getByTestId('orders-revenue-USDC')).getByText('$435.00')).toBeTruthy();
-        // Nowhere is 120 cedis counted as dollars ($555.00 would be the two added).
-        expect(screen.queryByText('$555.00')).toBeNull();
+        // GH₵ 120.00 of cedi orders plus 435 USDC at 10: approximate, never 120 counted as dollars.
+        expect(within(screen.getByTestId('orders-revenue-revenue')).getByText('≈ GH₵ 4,470.00')).toBeTruthy();
+        expect(stats.textContent).not.toMatch(/\$|USDC/);
         expect(asked('/api/business/orders/stats')).toBe(true);
       });
 
@@ -181,11 +180,12 @@ export function registerOrdersTests() {
       it('shows the lines the server sends with an order, each with its quantity, note and amounts', async () => {
         mountPage(OrderDetail, DETAIL('o3'));
         const lines = within(await screen.findByTestId('order-lines', {}, { timeout: 4000 })).getAllByTestId('order-line');
-        expect(lines.map((l) => l.textContent.split('$')[0])).toEqual([
+        expect(lines.map((l) => l.textContent.split('≈')[0])).toEqual([
           '2× Jollof rice with grilled chickenOne without pepper', '2× Banku and tilapia', '5× Kelewele',
         ]);
-        expect(lines[1].textContent).toContain('$8.00');
-        expect(lines[1].textContent).toContain('$16.00');
+        expect(lines[1].textContent).toContain('≈ GH₵ 80.00');
+        expect(lines[1].textContent).toContain('≈ GH₵ 160.00');
+        expect(lines[1].textContent).not.toContain('$');
       });
 
       it('a single-product order has no lines and shows no empty list', async () => {

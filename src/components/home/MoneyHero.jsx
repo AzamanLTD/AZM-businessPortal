@@ -2,12 +2,12 @@
  * The home page's first card: the business's money, then what to do next.
  *
  * It shows only figures the portal really has for this business:
- *   - what it earned in USDC in the last 30 days (its ledger), against the 30
- *     before. The ledger's dashboard sums USDC entries only: a cedi entry has
- *     no USDC amount and is left out (services/businessOS/businessLedgerService.js
- *     getDashboardStats, _sumSigned), so the figure is labelled USDC and the
- *     cedis are pointed to, never added in or implied to be nothing;
- *   - what is held for open orders (released as each order is completed);
+ *   - what it earned in the last 30 days (its ledger), against the 30
+ *     before, in cedis: the cedi entries as they are (`nativeGhs.revenue`)
+ *     plus the older entries the server keeps in USDC at the current rate,
+ *     marked "≈" (src/lib/cedi.js). With no rate it is a dash, never 0;
+ *   - what is held for open orders (released as each order is completed),
+ *     converted the same way;
  *   - how many invoices are still unpaid.
  * It does not show a wallet balance: the business is paid into its owner's
  * Azaman wallet, which also holds the owner's own money, and that is not a
@@ -22,8 +22,9 @@
 import { Link } from 'react-router-dom';
 import { TrendingUp, TrendingDown } from 'lucide-react';
 
-import { fmtUSDC } from '@/lib/utils';
 import { toNumber } from '@/lib/commerceMoney';
+import { RATE_UNAVAILABLE } from '@/lib/cedi';
+import { useCedi } from '@/lib/CediRate';
 
 /** "+12%" against the 30 days before, or null when there is nothing to compare with. */
 export function earnedChange(earned, previous) {
@@ -49,9 +50,13 @@ export function earnedChange(earned, previous) {
 export function readMoney(dashboard, escrow) {
   const d = dashboard?.data ?? dashboard ?? {};
   const e = escrow?.data ?? escrow ?? null;
+  const cedis = d.nativeGhs?.revenue;
   return {
     earned: Number(d.revenue ?? d.totalRevenue ?? 0) || 0,
     earnedBefore: Number(d.revenuePrevious ?? 0) || 0,
+    // The cedi entries of the same windows; null from a server that does not send them.
+    earnedGhs: cedis ? toNumber(cedis.current) : null,
+    earnedGhsBefore: cedis ? toNumber(cedis.previous) : null,
     // An answer without the held figure is not "nothing held": no figure.
     held: e ? toNumber(e.totalHeld) : null,
     heldOrders: e ? (toNumber(e.escrowCount) ?? 0) : 0,
@@ -96,14 +101,18 @@ function Action({ to, label, primary }) {
  * @param {'figures'|'staff'} props.view
  * @param {boolean} props.loading
  * @param {boolean} props.failed
- * @param {{earned:number, earnedBefore:number, held:number|null, heldOrders:number}} props.money
+ * @param {{earned:number, earnedBefore:number, earnedGhs?:number|null, earnedGhsBefore?:number|null, held:number|null, heldOrders:number}} props.money
  * @param {number|null} props.unpaidInvoices  null when not known (not asked, or not answered)
  * @param {Array<{to:string,label:string}>} props.actions  first is the main one
  * @param {string} props.businessName
  * @param {boolean} [props.nothingOpen]  staff whose rights are known and open nothing on this page
  */
 export default function MoneyHero({ view, loading, failed, money, unpaidInvoices = null, actions = [], businessName, nothingOpen = false }) {
-  const change = view === 'figures' && !loading && !failed ? earnedChange(money.earned, money.earnedBefore) : null;
+  const c = useCedi();
+  const earned = c.figure({ ghs: money.earnedGhs ?? null, usdc: money.earned });
+  const earnedBefore = c.figure({ ghs: money.earnedGhsBefore ?? null, usdc: money.earnedBefore });
+  const change = view === 'figures' && !loading && !failed && earned.amount !== null && earnedBefore.amount !== null
+    ? earnedChange(earned.amount, earnedBefore.amount) : null;
   const ChangeIcon = change?.direction === 'down' ? TrendingDown : TrendingUp;
 
   return (
@@ -112,7 +121,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
       <div style={{ minWidth: 0, flex: '1 1 260px' }}>
         {view === 'figures' && (
           <>
-            <div style={{ fontSize: 13, fontWeight: 500, color: dim }}>Earned in USDC in the last 30 days</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: dim }}>Earned in the last 30 days</div>
             {loading ? (
               <div aria-busy="true" style={{ height: 34, width: 200, marginTop: 6, borderRadius: 'var(--r2)', background: 'var(--ink-wash)' }} />
             ) : failed ? (
@@ -123,7 +132,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
               <>
                 <div className="i-num" data-testid="money-hero-earned"
                   style={{ fontSize: 'clamp(28px, 3vw, 34px)', fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1.1, marginTop: 4 }}>
-                  {fmtUSDC(money.earned)}
+                  {c.show(earned)}
                 </div>
                 {change && (
                   <div data-testid="money-hero-change"
@@ -133,9 +142,11 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
                     {change.label}
                   </div>
                 )}
-                <div data-testid="money-hero-cedis" style={{ fontSize: 12, color: dim, marginTop: 4 }}>
-                  Cedi takings are kept apart, in their own figures under Money.
-                </div>
+                {(earned.approx || earned.unavailable) && (
+                  <div data-testid="money-hero-cedis" style={{ fontSize: 12, color: dim, marginTop: 4 }}>
+                    {earned.unavailable ? `${RATE_UNAVAILABLE}: the figure is shown once the rate is back.` : '≈ Part of it is converted to cedis at the current rate.'}
+                  </div>
+                )}
               </>
             )}
           </>
@@ -173,7 +184,7 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
             <Stat
               testId="money-hero-held"
               label="Held for open orders"
-              value={fmtUSDC(money.held)}
+              value={c.usdc(money.held)}
               hint={money.held > 0
                 ? `${money.heldOrders} order${money.heldOrders === 1 ? '' : 's'}. Released as each is completed.`
                 : 'Nothing waiting on an order.'}

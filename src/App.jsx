@@ -70,6 +70,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
 import { ToastHost } from '@/lib/toast';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
+import { CediRateProvider } from '@/lib/CediRate';
 import { ThemeProvider } from '@/lib/theme';
 import ErrorBoundary, { SectionBoundary } from '@/components/ErrorBoundary';
 import { Layout } from '@/components/instrument';
@@ -267,12 +268,14 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <QueryClientProvider client={queryClient}>
-          <ThemeProvider>
-            <Router>
-              <AppRoutes />
-            </Router>
-            <ToastHost />
-          </ThemeProvider>
+          <CediRateProvider>
+            <ThemeProvider>
+              <Router>
+                <AppRoutes />
+              </Router>
+              <ToastHost />
+            </ThemeProvider>
+          </CediRateProvider>
         </QueryClientProvider>
       </AuthProvider>
     </ErrorBoundary>

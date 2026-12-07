@@ -47,7 +47,7 @@ export function registerReservationsTests() {
 
     // ── (a) real data, in the server's fields ────────────────────────────────
     describe('shows what the server sent', () => {
-      it('names the guest, the reference, the money in USDC and the status as it is', async () => {
+      it('names the guest, the reference, the money in cedis and the status as it is', async () => {
         mountPage(Reservations, { route: '/reservations' });
         const rows = await loaded();
         // All 24 arrive: the page asks for 50 at a time (the server's own default is 20).
@@ -58,7 +58,7 @@ export function registerReservationsTests() {
         const checkedOut = await rowFor(1);
         expect(within(checkedOut).getByText('kofi.boateng')).toBeTruthy();
         expect(within(checkedOut).getByText(new RegExp(refOf(1)))).toBeTruthy();
-        expect(within(checkedOut).getByText('$35.00')).toBeTruthy();
+        expect(within(checkedOut).getByText('≈ GH₵ 350.00')).toBeTruthy(); // kept in USDC, shown in cedis
         expect(within(checkedOut).getByText('Checked out')).toBeTruthy();
         expect(within(checkedOut).queryByText('Pending')).toBeNull();
 

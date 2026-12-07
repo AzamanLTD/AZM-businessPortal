@@ -1,14 +1,17 @@
 /**
  * The business's saved taxes (routes/businessTaxPresetCanonicalRoutes.js).
  *
- *   GET    /api/business-os/tax-presets      { success, presets: [{ id, name, type, value, isDefault }] }
+ *   GET    /api/business-os/tax-presets      { success, presets: [{ id, name, type, value, currency, isDefault }] }
  *          answered from the OWNER's profile: staff get 404 BUSINESS_NOT_FOUND
  *          ("No business profile found."), which is a server limit, said as one.
  *   POST / PATCH / DELETE                    settings.manage; { success, preset } or { success, message }
  *
- * `type` is PERCENTAGE or FLAT. A flat tax on an invoice written here is
- * dollars (USDC), so a flat preset is shown as one. `value` arrives as a
- * number (a Decimal column), or as a string; both are read.
+ * `type` is PERCENTAGE or FLAT. A flat tax saved here is in cedis: it is
+ * sent with `currency: 'GHS'` (services/businessTaxPresetService.js), and the
+ * server applies it to cedi sales and invoices. An older flat preset kept in
+ * USDC (or with no currency stated) is shown as its cedi value at the current
+ * rate, marked approximate. `value` arrives as a number (a Decimal column),
+ * or as a string; both are read.
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,14 +20,17 @@ import { Pencil, Percent, Plus, Trash2 } from 'lucide-react';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, CardHead, Empty, Failed, Input, Select, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { fmtDollar, toNumber } from '@/lib/commerceMoney';
+import { toNumber } from '@/lib/commerceMoney';
+import { inCurrency } from '@/lib/cedi';
+import { useCediRate } from '@/lib/CediRate';
 import QueryFailed from './QueryFailed';
 import { parseTaxValue, whyFailed } from './invoiceModel';
 
-const words = (preset) => (preset.type === 'FLAT' ? fmtDollar(preset.value) : `${toNumber(preset.value) ?? '—'}%`);
+const words = (preset, rate) => (preset.type === 'FLAT' ? inCurrency(preset.value, preset.currency, rate) : `${toNumber(preset.value) ?? '—'}%`);
 
 export default function TaxPresetsPanel({ canWrite }) {
   const qc = useQueryClient();
+  const { rate } = useCediRate();
   const query = useQuery({ queryKey: ['tax-presets'], queryFn: () => bookingOpsApi.taxPresets(), retry: false });
   const presets = query.data?.presets || [];
 
@@ -43,7 +49,10 @@ export default function TaxPresetsPanel({ canWrite }) {
     setEditing(preset || 'new');
     setName(preset?.name || '');
     setType(preset?.type === 'FLAT' ? 'FLAT' : 'PERCENTAGE');
-    setValue(preset ? String(toNumber(preset.value) ?? '') : '');
+    // An older flat tax kept in USDC is not put in the cedi box as if it were
+    // cedis: the owner types its cedi amount afresh.
+    const oldFlat = preset?.type === 'FLAT' && preset?.currency !== 'GHS';
+    setValue(preset && !oldFlat ? String(toNumber(preset.value) ?? '') : '');
     setIsDefault(Boolean(preset?.isDefault));
   };
 
@@ -67,7 +76,7 @@ export default function TaxPresetsPanel({ canWrite }) {
     if (name.trim().length > 100) { setProblem('The name can be at most 100 characters.'); return; }
     const parsed = parseTaxValue(value);
     if (parsed === null) { setProblem('The value must be a number with at most 4 decimals.'); return; }
-    save.mutate({ name: name.trim(), type, value: Number(parsed), isDefault });
+    save.mutate({ name: name.trim(), type, value: Number(parsed), isDefault, ...(type === 'FLAT' ? { currency: 'GHS' } : {}) });
   };
 
   const ownerOnlyList = query.isError && query.error?.statusCode === 404 && query.error?.code === 'BUSINESS_NOT_FOUND';
@@ -84,7 +93,7 @@ export default function TaxPresetsPanel({ canWrite }) {
             <form onSubmit={submit} style={{ display: 'grid', gap: 14, padding: 16, borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
                 <Input label="Name" placeholder="For example VAT" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-                <Select label="Kind" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: 'PERCENTAGE', label: 'Percentage (%)' }, { value: 'FLAT', label: 'Flat amount (USDC)' }]} />
+                <Select label="Kind" value={type} onChange={(e) => setType(e.target.value)} options={[{ value: 'PERCENTAGE', label: 'Percentage (%)' }, { value: 'FLAT', label: 'Flat amount (GH₵)' }]} />
                 <Input label="Value" inputMode="decimal" placeholder="0" value={value} onChange={(e) => setValue(e.target.value)} />
               </div>
               <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -116,7 +125,7 @@ export default function TaxPresetsPanel({ canWrite }) {
                       <span style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>{preset.name}</span>
                       {preset.isDefault && <Tag tone="cool">Default</Tag>}
                     </div>
-                    <div className="i-small i-num">{words(preset)}</div>
+                    <div className="i-small i-num">{words(preset, rate)}</div>
                   </div>
                   {canWrite && (
                     deleting === preset.id ? (

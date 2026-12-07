@@ -285,7 +285,7 @@ export default function Products() {
             <Card>
               <Empty
                 icon={Package} title={branch ? 'No products for this branch' : 'No products yet'}
-                body={branch ? 'Items for every branch and for this one show here.' : 'Add what you sell, with its price in USDC.'}
+                body={branch ? 'Items for every branch and for this one show here.' : 'Add what you sell, with its price.'}
                 action={can.work && <Button variant="primary" icon={Plus} onClick={() => openEditor()}>Add a product</Button>}
               />
             </Card>

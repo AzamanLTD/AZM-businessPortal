@@ -24,6 +24,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
   asNumber, counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
 } from '@/lib/restaurantModel';
+import { useCediRate } from '@/lib/CediRate';
 import {
   BLOCKER_TEXT, FLOOR_3D_ENABLED, floor3dBlocker, readFloorView, recordedSize, saveFloorView, SIZE_LABEL, tableDimensions,
   TABLE_SIZES, tileSize,
@@ -46,6 +47,7 @@ const chip = (on) => ({
 });
 
 export default function RestaurantTables() {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { isAdminView, user } = useAuth();
@@ -363,14 +365,14 @@ export default function RestaurantTables() {
                                     <td data-numeric style={{ paddingRight: 0 }}>
                                       {total.unpriced.includes(item)
                                         ? <span style={{ color: 'var(--stop)' }}>{total.currency === 'GHS' ? 'No cedi price' : 'No price'}</span>
-                                        : moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency)}
+                                        : moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency, rate)}
                                     </td>
                                   </tr>
                                 ))}
                                 <tr>
                                   <td style={{ paddingLeft: 0, fontWeight: 600, color: 'var(--text)' }}>Total so far</td>
                                   <td data-numeric style={{ paddingRight: 0, fontWeight: 600 }} data-testid="tab-total">
-                                    {total.total == null ? 'Cannot be given' : moneyIn(total.total, total.currency)}
+                                    {total.total == null ? 'Cannot be given' : moneyIn(total.total, total.currency, rate)}
                                   </td>
                                 </tr>
                                 {total.total == null && (

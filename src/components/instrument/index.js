@@ -14,7 +14,6 @@ export { Input } from './Input';
 export { Select } from './Select';
 export { Switch } from './Switch';
 export { AgingClock } from './Aging';
-export { Money } from './Money';
 export { BulkBar } from './BulkBar';
 export { ConfirmRail } from './ConfirmRail';
 export { Tabs } from './Tabs';
