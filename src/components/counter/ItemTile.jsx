@@ -44,8 +44,10 @@ export function initials(name) {
  * @param {string} [props.counted]      what the count on the photo means ("on this round")
  * @param {string} [props.testId]
  * @param {string} [props.hitTestId]      a test id for the add button itself
+ * @param {boolean} [props.inertButton]   an item that cannot be sold is still a button, disabled
+ *                                        (the till's grid is one list of buttons); else it is no button
  */
-export default function ItemTile({ product, category, price, quantity, why, locked = false, most = 50, note = null, counted = 'on this round', onAdd, onLess, testId, hitTestId }) {
+export default function ItemTile({ product, category, price, quantity, why, locked = false, most = 50, note = null, counted = 'on this round', onAdd, onLess, testId, hitTestId, inertButton = false }) {
   const photo = productPhoto(product);
   const sellable = !why;
   const canAdd = sellable && !locked && quantity < most;
@@ -81,6 +83,10 @@ export default function ItemTile({ product, category, price, quantity, why, lock
       {sellable ? (
         <button type="button" className="pos-item__hit" aria-label={`Add ${product.name}`} disabled={!canAdd}
           data-testid={hitTestId} onClick={onAdd}>
+          {body}
+        </button>
+      ) : inertButton ? (
+        <button type="button" className="pos-item__hit" disabled aria-label={`${product.name}: ${why}`} data-testid={hitTestId}>
           {body}
         </button>
       ) : (

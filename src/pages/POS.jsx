@@ -1,10 +1,22 @@
 /**
- * POS — Point of Sale (Section 2, Phase 2)
- * Touch-optimized, offline-aware, cash + AZM balance + split payments.
+ * POS — the till: a walk-in sale, paid in cash, in cedis.
  *
- * The till fills its sheet: the items on the left (above, on a phone), the
- * cart on the right (below), so the total and the charge button never scroll
- * out of reach.
+ * The same counter a restaurant takes table orders at, for a sale with no
+ * tab: a restaurant's takeaway, or a shop's stock. The items on the left
+ * (categories, and a field that finds by name, SKU or barcode, so a scanner
+ * typing a code and Enter rings it up), the cart on the right with the total
+ * and the charge button that never scroll out of reach.
+ *
+ * What the server does (routes/businessOSPosRoutes.js, services/businessOS/
+ * posOrderService.js), and so what the till offers:
+ *   - GET /pos/settlement says whether it records a till sale at all; while it
+ *     does not, nothing is charged here and the till says so;
+ *   - every line is priced from the product's confirmed cedi price
+ *     (`priceGhs`); an item without one is not sold here;
+ *   - a product with tracked stock (`stockQty` not null) cannot be sold past
+ *     what is left; a branch's own product (`locationId`) is not sold by a till
+ *     that names no branch;
+ *   - cash is the only way to pay; the receipt shows the server's own figures.
  */
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -19,12 +31,15 @@ import {
 import { fmtCedi, fmtDollar, toNumber } from '@/lib/commerceMoney';
 import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
-import { safeImageUrl } from '@/lib/safeUrl';
 import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import ItemTile, { productPhoto } from '@/components/counter/ItemTile';
+import CategoryRail, { categoryWords } from '@/components/counter/CategoryRail';
+import { useRoom } from '@/components/counter/useRoom';
+import '@/styles/counter.css';
 import {
-  ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search,
-  WifiOff, Package, Utensils, Coffee, ShoppingBag, TagIcon, Ban, CloudOff, AlertTriangle,
+  ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search, ScanBarcode,
+  WifiOff, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock,
 } from 'lucide-react';
 
 // The till sells for cash, in cedis. A product's cedi price is the server's
@@ -34,7 +49,8 @@ const fmt = (n) => { const v = toNumber(n); return v === null ? '—' : fmtCedi(
 const cediPrice = (product) => toNumber(product?.priceGhs);
 // GET /api/business-os/tax-presets: the rights the server reads it for.
 const TAX_READ = ['invoices.view', 'invoices.manage', 'settings.manage'];
-const CAT_ICONS = { food: Utensils, drink: Coffee, beverage: Coffee, retail: ShoppingBag, product: Package };
+/** The most of one item a sale may hold (posOrderService: an integer quantity, 1 to 50). */
+const MOST = 50;
 /** An amount in the currency it is in; one the server did not label is not called cedis or dollars. */
 const moneyText = (n, currency) => {
   const v = toNumber(n);
@@ -51,17 +67,45 @@ const asWords = (s) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** A filter chip: a pill, the chosen one on the business's soft tint. Tall enough for a finger. */
-const chip = (on) => ({
-  display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
-  borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 14px/1 var(--font)',
-  border: `1px solid ${on ? 'var(--accent-edge)' : 'var(--line-firm)'}`,
-  background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
-  transition: 'background-color var(--t-hover) var(--ease), border-color var(--t-hover) var(--ease)',
-});
+/** Stock the server keeps count of (`stockQty` null is not counted). */
+const tracked = (product) => (Number.isInteger(product?.stockQty) ? product.stockQty : null);
+
+/**
+ * Whether the till can sell this product, and if not, why. In the order the
+ * server checks: on sale, one of this till's (no branch), a cedi price, stock.
+ */
+export function tillSellable(product) {
+  if (product?.isAvailable === false) return 'Sold out';
+  if (product?.locationId) return 'Sold at one branch';
+  if (cediPrice(product) === null) return 'No cedi price';
+  const left = tracked(product);
+  if (left !== null && left <= 0) return 'Out of stock';
+  return null;
+}
+
+/** The most of this product one sale can hold: 50, or what is left of tracked stock. */
+export const mostOf = (product) => {
+  const left = tracked(product);
+  return left === null ? MOST : Math.max(0, Math.min(MOST, left));
+};
+
+/** Every active product of the business: the server gives 50 at a time, newest first. */
+async function wholeCatalog() {
+  const all = [];
+  let cursor;
+  for (let page = 0; page < 20; page += 1) {
+    const answer = await productsApi.list({ limit: 50, isActive: 'true', ...(cursor ? { cursor } : {}) });
+    const rows = Array.isArray(answer) ? answer : (answer?.products || answer?.data || []);
+    all.push(...rows);
+    if (!answer?.hasMore || !answer?.nextCursor) break;
+    cursor = answer.nextCursor;
+  }
+  return all;
+}
+
 const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 };
 const figure = { fontSize: 14, color: 'var(--text)', flex: 'none', whiteSpace: 'nowrap' };
-const stepper = { width: 'var(--h-lg)', height: 'var(--h-lg)' };
+const stepper = { width: 'var(--h-md)', height: 'var(--h-md)' };
 
 function useOnlineStatus() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -75,9 +119,11 @@ function useOnlineStatus() {
 
 export function ReceiptModal({ order, bizName, onClose }) {
   const now = new Date().toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
-  // The server's figures are in the server's currency; the lines are the till's cedi prices.
+  // The server's figures are in the server's currency. Its own lines are shown
+  // when it sent them; otherwise the till's cedi prices, said to be the till's.
   const currency = order.amounts?.currency ?? null;
   const total = (n) => moneyText(n, currency);
+  const serverLines = order.amounts?.authoritative && Array.isArray(order.lines) && order.lines.length > 0 ? order.lines : null;
   return (
     // A receipt stays until the cashier is done with it: a tap beside it does not close it.
     <Dialog open onClose={() => {}} width={400} label="Receipt">
@@ -86,13 +132,20 @@ export function ReceiptModal({ order, bizName, onClose }) {
           <div className="i-h2">{bizName || 'AZM POS'}</div>
           <div className="i-small" style={{ marginTop: 4 }}>{now}</div>
         </div>
-        <div style={{ display: 'grid', gap: 8 }}>
-          {order.items.map((item, i) => (
-            <div key={i} style={row}>
-              <span className="i-text" style={{ minWidth: 0 }}><span className="i-num">{item.qty}×</span> {item.name}</span>
-              <span className="i-num" style={{ ...figure, fontWeight: 500, flex: 'none' }}>{fmt(item.price * item.qty)}</span>
-            </div>
-          ))}
+        <div style={{ display: 'grid', gap: 8 }} data-testid="receipt-lines">
+          {serverLines
+            ? serverLines.map((line, i) => (
+              <div key={`${line.productId}-${i}`} style={row}>
+                <span className="i-text" style={{ minWidth: 0 }}><span className="i-num">{line.quantity}×</span> {line.name}</span>
+                <span className="i-num" style={{ ...figure, fontWeight: 500, flex: 'none' }}>{total(line.lineTotal)}</span>
+              </div>
+            ))
+            : order.items.map((item, i) => (
+              <div key={i} style={row}>
+                <span className="i-text" style={{ minWidth: 0 }}><span className="i-num">{item.qty}×</span> {item.name}</span>
+                <span className="i-num" style={{ ...figure, fontWeight: 500, flex: 'none' }}>{fmt(item.price * item.qty)}</span>
+              </div>
+            ))}
         </div>
         <div style={{ display: 'grid', gap: 8, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
           {order.amounts?.subtotal != null && (
@@ -124,7 +177,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
           {order.cashGiven > 0 && order.amounts?.change != null && (
             <div style={{ ...row, padding: '12px 14px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
               <span className="i-text">Change</span>
-              <span className="i-num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{total(order.amounts.change)}</span>
+              <span className="i-num" data-testid="receipt-change" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{total(order.amounts.change)}</span>
             </div>
           )}
           {order.offline && (
@@ -159,12 +212,19 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
     { id: 'CASH', label: 'Cash', icon: Banknote },
   ];
   const amountField = { height: 'var(--h-xl)', fontSize: 20, fontWeight: 600 };
+  const chip = (on) => ({
+    display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
+    borderRadius: 'var(--rp)', cursor: 'pointer', whiteSpace: 'nowrap', font: '500 14px/1 var(--font)',
+    border: `1px solid ${on ? 'var(--text)' : 'var(--line-firm)'}`,
+    background: on ? 'var(--text)' : 'var(--surface)', color: on ? 'var(--surface)' : 'var(--text-2)',
+  });
   return (
     <Dialog open onClose={onClose} title="Payment" width={440}>
       <div style={{ display: 'grid', gap: 20 }}>
         <div style={{ textAlign: 'center', padding: '12px 0', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
           <div className="i-small">Amount due</div>
           <div className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--text)', marginTop: 2 }}>{fmt(total)}</div>
+          <div className="i-small" style={{ marginTop: 2 }}>The server works out the final total, with tax, when it records the sale.</div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {METHODS.map((opt) => {
@@ -183,7 +243,7 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
               placeholder={cashRequired.toFixed(2)} style={amountField} />
             {change > 0 && (
               <div style={{ ...row, marginTop: 4, padding: '12px 14px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
-                <span className="i-text">Change</span>
+                <span className="i-text">Change, estimated</span>
                 <span className="i-num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{fmt(change)}</span>
               </div>
             )}
@@ -213,13 +273,16 @@ export default function POS() {
   const { hasPermission } = usePermission();
   const qc = useQueryClient();
   const online = useOnlineStatus();
+  const [frame, room] = useRoom();
+  const retail = String(bizProfile?.business_type || bizProfile?.businessType || bizProfile?.category || '').toUpperCase() === 'RETAIL';
   // The offline queue of this business and this person only.
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
-  const [activeCategory, setActiveCategory] = useState('all');
+  const [activeCategory, setActiveCategory] = useState('ALL');
   const [searchQ, setSearchQ] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [cartOpen, setCartOpen] = useState(false);
   const [outboxCount, setOutboxCount] = useState(() => outbox.queued().length);
   // Queued sales the server refused for good: shown until the cashier has seen them.
   const [notRecorded, setNotRecorded] = useState(() => outbox.notRecorded());
@@ -241,40 +304,70 @@ export default function POS() {
 
   const { data: productsData = [], isLoading: loadingProducts, error: productsError } = useQuery({
     queryKey: ['pos-products'],
-    queryFn: () => productsApi.list({ limit: 200 }),
+    queryFn: wholeCatalog,
     enabled: !isAdminView, // product catalog is owner-only — refused in admin view
-    select: d => Array.isArray(d) ? d : (d?.products || d?.data || []),
     staleTime: 5 * 60_000,
   });
 
-  const categories = ['all', ...Array.from(new Set(productsData.map(p => (p.category || 'Other').toLowerCase())))];
+  // GET /api/business-os/pos/settlement (orders.manage): whether the server
+  // records a till sale at all. Unknown (not asked, failed, or an older server
+  // without the route) blocks nothing; a plain "no" does.
+  const settlementQuery = useQuery({
+    queryKey: ['pos-settlement'],
+    queryFn: () => request('/api/business-os/pos/settlement'),
+    enabled: canRing && !isAdminView,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const tillClosed = settlementQuery.data?.available === false;
 
+  const categories = useMemo(() => {
+    const counts = new Map();
+    for (const p of productsData) counts.set(p.category || 'OTHER', (counts.get(p.category || 'OTHER') || 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [productsData]);
+
+  const needle = searchQ.trim().toLowerCase();
   const visibleProducts = productsData.filter(p => {
-    const inCat = activeCategory === 'all' || (p.category || 'Other').toLowerCase() === activeCategory;
-    const inSearch = !searchQ || p.name?.toLowerCase().includes(searchQ.toLowerCase());
-    return inCat && inSearch && p.isAvailable !== false;
+    const inCat = activeCategory === 'ALL' || (p.category || 'OTHER') === activeCategory;
+    const inSearch = !needle || p.name?.toLowerCase().includes(needle)
+      || String(p.sku || '').toLowerCase() === needle || String(p.barcode || '').toLowerCase() === needle;
+    return inCat && inSearch;
   });
 
   const addToCart = (product) => {
     const price = cediPrice(product);
-    if (price === null) return; // no cedi price: not sold at the till
+    if (price === null || tillSellable(product)) return; // not sold at the till
+    const most = mostOf(product);
     setCart(prev => {
       const existing = prev.find(i => i.id === product.id);
-      if (existing) return prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
-      return [...prev, { id: product.id, name: product.name, price, qty: 1, imageUrl: product.imageUrl || product.imageUrls?.[0] }];
+      if (existing) return prev.map(i => i.id === product.id ? { ...i, qty: Math.min(most, i.qty + 1) } : i);
+      return [...prev, { id: product.id, name: product.name, price, qty: 1, most, photo: productPhoto(product) }];
     });
   };
 
-  const updateQty = (id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, i.qty + delta) } : i).filter(i => i.qty > 0));
+  const updateQty = (id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, Math.min(i.most ?? MOST, i.qty + delta)) } : i).filter(i => i.qty > 0));
   const clearCart = () => setCart([]);
 
+  // A barcode scanner types the code and presses Enter: the one product whose
+  // barcode or SKU it is goes in the cart, and the field is ready for the next.
+  const onSearchKey = (e) => {
+    if (e.key !== 'Enter' || !needle) return;
+    const exact = productsData.filter((p) => String(p.barcode || '').toLowerCase() === needle || String(p.sku || '').toLowerCase() === needle);
+    const hit = exact.length === 1 ? exact[0] : (visibleProducts.length === 1 ? visibleProducts[0] : null);
+    if (!hit) return;
+    e.preventDefault();
+    const why = tillSellable(hit);
+    if (why) { toast.stop(`${hit.name}: ${why.toLowerCase()}`); return; }
+    addToCart(hit);
+    setSearchQ('');
+  };
+
   // Tax is SERVER authority: the backend computes it from the business's
-  // DEFAULT tax preset at order time. The old hardcoded 2.5% lied whenever
-  // the business's preset differed (including 0%). The pre-charge figure is
-  // an ESTIMATE from the same configured preset; the receipt shows the
-  // server-computed truth from the order response.
-  // Only people the server answers the presets for ask; for the rest the
-  // tax is "at checkout", worked out by the server.
+  // DEFAULT tax preset at order time. The pre-charge figure is an ESTIMATE
+  // from the same configured preset; the receipt shows the server-computed
+  // truth from the order response. Only people the server answers the presets
+  // for ask; for the rest the tax is "at checkout", worked out by the server.
   const canSeeTax = isAdminView || hasPermission(TAX_READ);
   const { data: taxPresets } = useQuery({
     queryKey: ['tax-presets'],
@@ -292,21 +385,15 @@ export default function POS() {
 
   // One durable idempotency identity per checkout INTENT (backend contract:
   // POST /pos/order dedupes on key + payload fingerprint and replays the
-  // original order). MINTING a new key per attempt made a retry after a lost
-  // response create a SECOND order and a second charge. The key is bound to
-  // the cart fingerprint: it survives retries, changes only when the cart
-  // changes, and is cleared on definitive success.
+  // original order). The key is bound to the cart fingerprint: it survives
+  // retries, changes only when the cart changes, and is cleared on success.
   const checkoutIntentRef = useRef(null);
 
   const placeOrderMutation = useMutation({
     mutationFn: async ({ method, cashGiven, azmAmount }) => {
       // The intent fingerprint covers EVERY client-controlled economic input
-      // the backend folds into its POS idempotency fingerprint (business,
-      // items, payment method, money fields, source). Same cart + changed
-      // payment method or amount = NEW intent = NEW key — the backend would
-      // refuse the old key as a fingerprint conflict, so it must never be
-      // reused for changed economics. The exact same intent retries with the
-      // SAME key, replaying the original order safely.
+      // the backend folds into its POS idempotency fingerprint. The exact same
+      // intent retries with the SAME key, replaying the original order safely.
       const checkout = {
         cart,
         paymentMethod: method,
@@ -343,17 +430,21 @@ export default function POS() {
       const amounts = receiptAmounts(data?.offline ? null : data, {
         subtotal, tax: taxEstimate ?? 0, total, cashGiven: vars.cashGiven,
       });
-      setCompletedOrder({ items: cart, amounts, paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false });
-      clearCart(); setShowPayment(false);
+      setCompletedOrder({
+        items: cart, lines: data?.offline ? null : data?.lines, amounts,
+        paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
+      });
+      clearCart(); setShowPayment(false); setCartOpen(false);
       qc.invalidateQueries({ queryKey: ['orders'] });
-      if (!data?.offline) toast.go('Order placed!');
+      // Stock moved with the sale: the counts on the items are asked for again.
+      if (!data?.offline) qc.invalidateQueries({ queryKey: ['pos-products'] });
+      if (!data?.offline) toast.go('Sale recorded');
     },
     onError: (err) => {
       // A definitive server answer means the order did NOT go through. No
       // HTTP answer (network drop, timeout) means the outcome is UNKNOWN —
-      // the order may exist. Telling the operator it "failed" invites a
-      // double charge; the intent key is kept so a re-charge of the same
-      // cart replays the original order instead of duplicating it.
+      // the order may exist. The intent key is kept so a re-charge of the
+      // same cart replays the original order instead of duplicating it.
       if (isUnknownOutcome(err)) {
         toast.stop('Connection lost — this order may have gone through', {
           description: 'Check Orders before charging the customer again. Retrying the same cart reuses the same checkout ID, so the backend blocks a duplicate charge.',
@@ -384,237 +475,223 @@ export default function POS() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online, outboxCount, outbox]);
 
-  const tileGrid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 };
   const itemCount = cart.reduce((s, i) => s + i.qty, 0);
+  const folded = room === 'narrow' && !cartOpen && cart.length > 0;
+  const lowAt = (p) => (Number.isInteger(p.lowStockThreshold) ? p.lowStockThreshold : 5);
+
+  let items;
+  if (loadingProducts) {
+    items = <div className="pos-grid">{Array.from({ length: 12 }).map((_, i) => <Skel key={i} h={196} style={{ borderRadius: 'var(--r5)' }} />)}</div>;
+  } else if (isAdminView) {
+    items = <OwnerOnlyRefusal label="The product catalog (POS can only run for the business owner)" testId="pos-owner-only-products" />;
+  } else if (productsError) {
+    items = (
+      <div data-testid="pos-products-failed" role="status" className="i-failed" style={{ height: '100%' }}>
+        <span className="i-failed__icon">
+          {productsError.statusCode === 403 ? <Ban size={22} strokeWidth={1.75} /> : <CloudOff size={22} strokeWidth={1.75} />}
+        </span>
+        <div className="i-failed__title">
+          {productsError.statusCode === 403 ? (retail ? 'The products are not open to you' : 'The menu is not open to you') : (retail ? 'The products could not be loaded just now' : 'The menu could not be loaded just now')}
+        </div>
+        <div className="i-failed__body">
+          {productsError.statusCode === 403
+            ? 'Ringing up items needs the right to see the menu or the products. Ask the owner to add it in Settings, under Team Access.'
+            : 'Nothing can be rung up until it loads. Refresh to try again.'}
+        </div>
+      </div>
+    );
+  } else if (visibleProducts.length === 0) {
+    items = <Empty icon={ShoppingCart} title="No items found" body={productsData.length ? 'Try another word, code or category.' : 'Add products, with a cedi price, to sell them here.'} />;
+  } else {
+    items = (
+      <div className="pos-grid">
+        {visibleProducts.map(product => {
+          const cartItem = cart.find(i => i.id === product.id);
+          const price = cediPrice(product);
+          const why = tillSellable(product);
+          const left = tracked(product);
+          return (
+            <ItemTile key={product.id} product={product} hitTestId="pos-item" inertButton
+              category={retail ? (product.sku ? `SKU ${product.sku}` : null) : categoryWords(product.category)}
+              price={price === null ? '' : fmt(price)} quantity={cartItem?.qty || 0} why={why} most={mostOf(product)}
+              counted="in the cart"
+              note={left !== null && left > 0 ? (
+                <span className="pos-item__stock i-num" data-low={left <= lowAt(product) ? '' : undefined}>{left} in stock</span>
+              ) : null}
+              onAdd={() => addToCart(product)} onLess={() => updateQty(product.id, -1)} />
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
-    // From a tablet up the till fills its sheet and the items scroll beside
-    // the cart. On a phone the page scrolls and the cart stays at the bottom.
-    <div className="flex flex-col md:flex-row gap-4 md:h-full md:min-h-[480px]">
-      {/* The items */}
-      <section aria-label="Items" className="flex-1 min-w-0 md:min-h-0 flex flex-col gap-3">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 380, minWidth: 0 }}>
-            <Input icon={Search} value={searchQ} onChange={e => setSearchQ(e.target.value)} placeholder="Search items…" aria-label="Search items"
-              style={{ height: 'var(--h-lg)', paddingRight: searchQ ? 44 : undefined }} />
-            {searchQ && (
-              <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear the search" onClick={() => setSearchQ('')}
-                style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
-            )}
-          </div>
+    // The till fills its sheet beside the desk's lists: the items scroll beside
+    // the cart. On a phone the page scrolls and the cart is held at the bottom.
+    <div ref={frame} className="pos" data-size={room} data-testid="till">
+      <h1 className="sr-only">Point of sale</h1>
+      <div className="pos-tillbar">
+        <div className="pos-menu__find pos-tillbar__find">
+          <Input icon={retail ? ScanBarcode : Search} value={searchQ} onChange={e => setSearchQ(e.target.value)} onKeyDown={onSearchKey}
+            placeholder={retail ? 'Scan a barcode, or find by name or SKU' : 'Search items…'} aria-label="Search items"
+            style={{ height: 'var(--h-lg)', paddingRight: searchQ ? 44 : undefined }} />
+          {searchQ && (
+            <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear the search" onClick={() => setSearchQ('')}
+              style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
+          )}
+        </div>
+        <span className="pos-tillbar__state">
           <Tag tone={online ? 'go' : 'hold'}>{online ? (syncing ? 'Syncing…' : 'Online') : 'Offline'}</Tag>
           {outboxCount > 0 && <Tag tone="hold">{outboxCount} queued</Tag>}
-        </div>
+        </span>
+      </div>
 
-        {/* Categories */}
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', flex: 'none', paddingBottom: 2 }}>
-          {categories.map(cat => {
-            const Icon = CAT_ICONS[cat] || TagIcon;
-            const isActive = activeCategory === cat;
-            return (
-              <button key={cat} type="button" onClick={() => setActiveCategory(cat)} style={chip(isActive)}>
-                <Icon size={16} strokeWidth={1.75} />
-                {asWords(cat)}
-              </button>
-            );
-          })}
+      {tillClosed && (
+        <div data-testid="pos-till-closed" role="status" className="i-banner i-banner--hold">
+          <Lock size={18} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            <span className="i-banner__title">This till cannot record a sale yet.</span>{' '}
+            Azaman's server is not taking till sales at the moment, so nothing is charged here. Do not take money for a sale rung up on this screen until it says otherwise.
+          </div>
         </div>
+      )}
 
-        {/* Queued sales the server refused for good, and sales queued before
-            the update: never dropped or sent in silence. */}
-        {(notRecorded.length > 0 || oldSales.length > 0) && (
-          <div data-testid="pos-not-recorded" role="alert" className="i-banner i-banner--stop" style={{ flex: 'none', maxHeight: '40%', overflowY: 'auto' }}>
-            <AlertTriangle size={18} strokeWidth={1.75} />
-            <div className="i-banner__body" style={{ display: 'grid', gap: 10 }}>
-              {notRecorded.length > 0 && (
+      {/* Queued sales the server refused for good, and sales queued before
+          the update: never dropped or sent in silence. */}
+      {(notRecorded.length > 0 || oldSales.length > 0) && (
+        <div data-testid="pos-not-recorded" role="alert" className="i-banner i-banner--stop" style={{ maxHeight: '40%', overflowY: 'auto' }}>
+          <AlertTriangle size={18} strokeWidth={1.75} />
+          <div className="i-banner__body" style={{ display: 'grid', gap: 10 }}>
+            {notRecorded.length > 0 && (
+              <div className="i-banner__title">
+                {notRecorded.length === 1 ? 'A sale rung up offline was not recorded.' : `${notRecorded.length} sales rung up offline were not recorded.`}
+                {' '}Their receipts are void: take the money back or ring the sale up again.
+              </div>
+            )}
+            {notRecorded.map((sale) => (
+              <div key={sale.id} data-testid="pos-not-recorded-sale" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 10, borderTop: '1px solid var(--stop-edge)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <span className="i-strong">Receipt void</span>
+                  {' · '}{when(sale.ts)}
+                  {sale.receipt?.items?.length ? ` · ${sale.receipt.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}` : ''}
+                  {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS')} (the till's estimate)` : ''}
+                  {sale.lastReason && <div className="i-small">The server said: {sale.lastReason}</div>}
+                </div>
+                <Button size="sm" style={{ flex: 'none' }} onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</Button>
+              </div>
+            ))}
+            {oldSales.length > 0 && (
+              <div data-testid="pos-not-recorded-legacy" style={{ display: 'grid', gap: 10 }}>
                 <div className="i-banner__title">
-                  {notRecorded.length === 1 ? 'A sale rung up offline was not recorded.' : `${notRecorded.length} sales rung up offline were not recorded.`}
-                  {' '}Their receipts are void: take the money back or ring the sale up again.
+                  {oldSales.length === 1 ? 'A sale rung up offline before the last update was not recorded.' : `${oldSales.length} sales rung up offline before the last update were not recorded.`}
+                  {' '}They will not be sent: this device cannot tell which business or cashier they were for. Check whether the customer paid, and ring the sale up again if needed.
                 </div>
-              )}
-              {notRecorded.map((sale) => (
-                <div key={sale.id} data-testid="pos-not-recorded-sale" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 10, borderTop: '1px solid var(--stop-edge)' }}>
-                  <div style={{ minWidth: 0 }}>
-                    <span className="i-strong">Receipt void</span>
-                    {' · '}{when(sale.ts)}
-                    {sale.receipt?.items?.length ? ` · ${sale.receipt.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}` : ''}
-                    {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS')} (the till's estimate)` : ''}
-                    {sale.lastReason && <div className="i-small">The server said: {sale.lastReason}</div>}
+                {oldSales.map((sale) => (
+                  <div key={sale.id} data-testid="pos-not-recorded-legacy-sale" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 10, borderTop: '1px solid var(--stop-edge)' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <span className="i-strong">From before the update</span>
+                      {' · '}{sale.ts != null ? when(sale.ts) : 'time not recorded'}
+                      {sale.items.length > 0 && ` · ${sale.items.map((line) => `${line.qty ?? '?'}× ${productsData.find((p) => p.id === line.productId)?.name || 'an item this till does not list'}`).join(', ')}`}
+                      {/* The old till kept no total and no currency: what was handed over is shown as it was typed, and cash and AZM are never added. */}
+                      {sale.cashGiven != null && ` · cash handed over ${moneyText(sale.cashGiven, null)}`}
+                      {sale.azmAmount != null && ` · AZM ${sale.azmAmount.toFixed(2)}`}
+                    </div>
+                    <Button size="sm" style={{ flex: 'none' }} onClick={() => { dismissLegacySale(sale.id); refreshOutbox(); }}>Dismiss</Button>
                   </div>
-                  <Button size="sm" style={{ flex: 'none' }} onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</Button>
-                </div>
-              ))}
-              {oldSales.length > 0 && (
-                <div data-testid="pos-not-recorded-legacy" style={{ display: 'grid', gap: 10 }}>
-                  <div className="i-banner__title">
-                    {oldSales.length === 1 ? 'A sale rung up offline before the last update was not recorded.' : `${oldSales.length} sales rung up offline before the last update were not recorded.`}
-                    {' '}They will not be sent: this device cannot tell which business or cashier they were for. Check whether the customer paid, and ring the sale up again if needed.
-                  </div>
-                  {oldSales.map((sale) => (
-                    <div key={sale.id} data-testid="pos-not-recorded-legacy-sale" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 10, borderTop: '1px solid var(--stop-edge)' }}>
-                      <div style={{ minWidth: 0 }}>
-                        <span className="i-strong">From before the update</span>
-                        {' · '}{sale.ts != null ? when(sale.ts) : 'time not recorded'}
-                        {sale.items.length > 0 && ` · ${sale.items.map((line) => `${line.qty ?? '?'}× ${productsData.find((p) => p.id === line.productId)?.name || 'an item this till does not list'}`).join(', ')}`}
-                        {/* The old till kept no total and no currency: what was handed over is shown as it was typed, and cash and AZM are never added. */}
-                        {sale.cashGiven != null && ` · cash handed over ${moneyText(sale.cashGiven, null)}`}
-                        {sale.azmAmount != null && ` · AZM ${sale.azmAmount.toFixed(2)}`}
-                      </div>
-                      <Button size="sm" style={{ flex: 'none' }} onClick={() => { dismissLegacySale(sale.id); refreshOutbox(); }}>Dismiss</Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Grid */}
-        <div className="md:flex-1 md:min-h-0 md:overflow-y-auto" style={{ margin: '0 -4px', padding: '2px 4px 4px' }}>
-          {loadingProducts ? (
-            <div style={tileGrid}>
-              {Array.from({ length: 12 }).map((_, i) => <Skel key={i} h={188} style={{ borderRadius: 'var(--r4)' }} />)}
-            </div>
-          ) : isAdminView ? (
-            <OwnerOnlyRefusal label="The product catalog (POS can only run for the business owner)" testId="pos-owner-only-products" />
-          ) : productsError ? (
-            <div data-testid="pos-products-failed" role="status" className="i-failed" style={{ height: '100%' }}>
-              <span className="i-failed__icon">
-                {productsError.statusCode === 403 ? <Ban size={22} strokeWidth={1.75} /> : <CloudOff size={22} strokeWidth={1.75} />}
-              </span>
-              <div className="i-failed__title">
-                {productsError.statusCode === 403 ? 'The menu is not open to you' : 'The menu could not be loaded just now'}
+                ))}
               </div>
-              <div className="i-failed__body">
-                {productsError.statusCode === 403
-                  ? 'Ringing up items needs the right to see the menu or the products. Ask the owner to add it in Settings, under Team Access.'
-                  : 'Nothing can be rung up until it loads. Refresh to try again.'}
-              </div>
-            </div>
-          ) : visibleProducts.length === 0 ? (
-            <Empty icon={Package} title="No items found" />
-          ) : (
-            <div style={tileGrid}>
-              {visibleProducts.map(product => {
-                const cartItem = cart.find(i => i.id === product.id);
-                const price = cediPrice(product);
-                const photo = safeImageUrl(product.imageUrl);
-                return (
-                  <button key={product.id} type="button"
-                    onClick={() => addToCart(product)}
-                    disabled={price === null}
-                    data-testid="pos-item"
-                    className="i-card"
-                    style={{
-                      display: 'flex', flexDirection: 'column', minWidth: 0, padding: 0, overflow: 'hidden', textAlign: 'left',
-                      borderRadius: 'var(--r4)', font: 'inherit', color: 'var(--text)', opacity: price === null ? 0.62 : 1,
-                      cursor: price === null ? 'not-allowed' : 'pointer',
-                      ...(cartItem ? { borderColor: 'var(--accent-ink)', outline: '1px solid var(--accent-ink)', outlineOffset: -2 } : null),
-                    }}>
-                    <div className="aspect-[16/10] md:aspect-[4/3]" style={{ position: 'relative', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
-                      {photo
-                        ? <img src={photo} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        : <Package size={20} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />}
-                      {cartItem && (
-                        <span className="i-num"
-                          style={{ position: 'absolute', top: 8, right: 8, minWidth: 28, height: 28, padding: '0 8px', display: 'grid', placeItems: 'center', borderRadius: 'var(--rp)', background: 'var(--text)', color: 'var(--surface)', fontSize: 14, fontWeight: 600 }}>
-                          {cartItem.qty}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px 12px' }}>
-                      <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{product.name}</span>
-                      <div style={{ ...row, marginTop: 'auto', gap: 8 }}>
-                        {price === null
-                          ? <span className="i-small" title="Set a cedi price for it in Products to sell it at the till">No cedi price</span>
-                          : <span className="i-num" style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{fmt(price)}</span>}
-                        {product.stockQuantity != null && product.stockQuantity < 5 && (
-                          <span className="i-num" style={{ fontSize: 13, fontWeight: 500, color: 'var(--stop)', flex: 'none' }}>{product.stockQuantity} left</span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* The cart */}
-      {/* Sticky: on a phone it rides at the bottom of the sheet over the
-          items; beside them it already fills the height and never moves. */}
-      <aside aria-label="Cart" className="i-card w-full md:w-80 xl:w-96 max-h-[45vh] md:max-h-none"
-        style={{ position: 'sticky', bottom: -16, zIndex: 3, flex: 'none', display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-        <div className="i-card__head" style={{ flex: 'none' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShoppingCart size={18} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} />
-            <h2 className="i-h3">Cart</h2>
-            {cart.length > 0 && <span className="i-count">{itemCount}</span>}
-          </div>
-          {cart.length > 0 && (
-            <Button variant="ghost" size="sm" icon={Trash2} onClick={clearCart}>Clear the cart</Button>
-          )}
-        </div>
-
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 16px', display: 'flex', flexDirection: 'column' }}>
-          {cart.length === 0 ? (
-            <>
-              <div className="hidden md:block" style={{ margin: 'auto 0' }}>
-                <Empty icon={ShoppingCart} title="Nothing in the cart yet" body="Tap an item to add it here." />
-              </div>
-              <p className="i-small md:hidden" style={{ margin: 0, padding: '12px 0 14px' }}>Nothing in the cart yet. Tap an item to add it here.</p>
-            </>
-          ) : (
-            <div className="i-rows">
-              {cart.map(item => (
-                <div key={item.id} className="i-row" style={{ alignItems: 'flex-start' }}>
-                  <div style={{ width: 44, height: 44, flex: 'none', borderRadius: 'var(--r2)', overflow: 'hidden', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
-                    {safeImageUrl(item.imageUrl)
-                      ? <img src={safeImageUrl(item.imageUrl)} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      : <Package size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 6 }}>
-                    <div style={row}>
-                      <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{item.name}</span>
-                      <span className="i-num" style={{ ...figure, fontWeight: 600, flex: 'none' }}>{fmt(item.price * item.qty)}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span className="i-small i-num">{fmt(item.price)} each</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
-                        <Button iconOnly icon={Minus} aria-label={`One fewer ${item.name}`} onClick={() => updateQty(item.id, -1)} style={stepper} />
-                        <span className="i-num" style={{ minWidth: 28, textAlign: 'center', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{item.qty}</span>
-                        <Button iconOnly icon={Plus} aria-label={`One more ${item.name}`} onClick={() => updateQty(item.id, 1)} style={stepper} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {cart.length > 0 && (
-          <div style={{ flex: 'none', display: 'grid', gap: 12, padding: 16, borderTop: '1px solid var(--line)' }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <div style={row}><span className="i-text">Subtotal</span><span className="i-num" style={figure}>{fmt(subtotal)}</span></div>
-              <div style={row}><span className="i-text">{taxRow}</span><span className="i-num" style={figure}>{taxEstimate == null ? 'at checkout' : fmt(taxEstimate)}</span></div>
-              <div style={{ ...row, alignItems: 'center', marginTop: 4, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
-                <span className="i-h3">Total</span>
-                <span className="i-num text-[24px] md:text-[30px]" style={{ fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--text)', whiteSpace: 'nowrap' }}>{fmt(total)}</span>
-              </div>
-            </div>
-            <Button variant="primary" size="lg" icon={Banknote} onClick={() => setShowPayment(true)} disabled={!canRing} style={{ width: '100%' }}>
-              Charge {fmt(total)}
-            </Button>
-            {!online && (
-              <p className="i-small" style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'var(--hold)' }}>
-                <WifiOff size={14} strokeWidth={1.75} /> Order will be queued offline
-              </p>
             )}
           </div>
-        )}
-      </aside>
+        </div>
+      )}
+
+      <div className="pos-body">
+        <section aria-label="Items" className="pos-menu">
+          {room === 'wide'
+            ? <div className="pos-menu__rail"><CategoryRail categories={loadingProducts || productsError ? [] : categories} total={loadingProducts || productsError || isAdminView ? null : productsData.length} value={activeCategory} onChange={setActiveCategory} /></div>
+            : <div className="pos-menu__bar"><CategoryRail categories={loadingProducts || productsError ? [] : categories} total={loadingProducts || productsError || isAdminView ? null : productsData.length} value={activeCategory} onChange={setActiveCategory} /></div>}
+          <div className="pos-menu__main">
+            <div className="pos-menu__scroll">{items}</div>
+          </div>
+        </section>
+
+        {/* The cart: a ticket that fills the height beside the items, or is held at the bottom on a phone. */}
+        <aside aria-label="Cart" className="i-card pos-ticket" data-held={room === 'narrow' && cart.length > 0 ? '' : undefined}>
+          <header className="pos-ticket__head">
+            <div className="pos-ticket__title" style={{ alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ShoppingCart size={18} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} />
+                <h2 className="i-h3">Cart</h2>
+                {cart.length > 0 && <span className="i-count">{itemCount}</span>}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {cart.length > 0 && room === 'narrow' && (
+                  <Button variant="ghost" size="sm" icon={folded ? ChevronUp : ChevronDown} aria-expanded={!folded} onClick={() => setCartOpen((v) => !v)}>
+                    {folded ? 'Show' : 'Fold'}
+                  </Button>
+                )}
+                {cart.length > 0 && (
+                  <Button variant="ghost" size="sm" icon={Trash2} onClick={clearCart}>Clear the cart</Button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          <div className="pos-ticket__scroll" hidden={folded}>
+            {cart.length === 0 ? (
+              room === 'narrow'
+                ? <p className="i-small" style={{ margin: 0 }}>Nothing in the cart yet. Tap an item to add it here.</p>
+                : <div style={{ margin: 'auto 0' }}><Empty icon={ShoppingCart} title="Nothing in the cart yet" body={retail ? 'Tap an item, or scan its barcode, to add it here.' : 'Tap an item to add it here.'} /></div>
+            ) : (
+              <div className="pos-ticket__lines" style={{ gap: 14 }}>
+                {cart.map(item => (
+                  <div key={item.id} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                    <div style={{ width: 44, height: 44, flex: 'none', borderRadius: 'var(--r3)', overflow: 'hidden', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
+                      {item.photo
+                        ? <img src={item.photo.src} alt="" style={{ width: item.photo.cutout ? '84%' : '100%', height: item.photo.cutout ? '84%' : '100%', objectFit: item.photo.cutout ? 'contain' : 'cover' }} />
+                        : <span className="pos-item__mono" style={{ fontSize: 13 }} aria-hidden>{item.name.slice(0, 2).toUpperCase()}</span>}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 6 }}>
+                      <div style={row}>
+                        <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{item.name}</span>
+                        <span className="i-num" style={{ ...figure, fontWeight: 600 }}>{fmt(item.price * item.qty)}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span className="i-small i-num">{fmt(item.price)} each</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
+                          <Button iconOnly icon={Minus} aria-label={`One fewer ${item.name}`} onClick={() => updateQty(item.id, -1)} style={stepper} />
+                          <span className="i-num" style={{ minWidth: 26, textAlign: 'center', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{item.qty}</span>
+                          <Button iconOnly icon={Plus} aria-label={`One more ${item.name}`} disabled={item.qty >= (item.most ?? MOST)} onClick={() => updateQty(item.id, 1)} style={stepper} />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {cart.length > 0 && (
+            <footer className="pos-ticket__foot">
+              <div className="pos-ticket__row"><span className="i-text">Subtotal</span><span className="pos-ticket__fig i-num">{fmt(subtotal)}</span></div>
+              <div className="pos-ticket__row"><span className="i-text">{taxRow}</span><span className="pos-ticket__fig i-num">{taxEstimate == null ? 'at checkout' : fmt(taxEstimate)}</span></div>
+              <div className="pos-ticket__due">
+                <span className="i-h3">Total</span>
+                <span className="pos-ticket__due-fig i-num">{fmt(total)}</span>
+              </div>
+              <Button variant="primary" size="lg" icon={Banknote} onClick={() => setShowPayment(true)} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
+                Charge {fmt(total)}
+              </Button>
+              {!canRing && <p className="i-small" style={{ margin: 0 }}>Taking payment needs the right to manage orders.</p>}
+              {!online && (
+                <p className="i-small" style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'var(--hold)' }}>
+                  <WifiOff size={14} strokeWidth={1.75} /> Order will be queued offline
+                </p>
+              )}
+            </footer>
+          )}
+        </aside>
+      </div>
 
       {showPayment && (
         <PaymentModal total={total} onClose={() => setShowPayment(false)}

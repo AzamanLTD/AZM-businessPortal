@@ -41,6 +41,17 @@ export function counterStandIn(q, who = null) {
   if (twoBranches && !who?.products) {
     for (const p of products) if (p.id === 'p5' || p.id === 'p6') p.locationId = 'loc-2';
   }
+  // ?stock=untracked: the menu's stock is not counted (stockQty null, as an owner can set it); ?stock=N:
+  // N of each menu item left. Without it every menu item keeps the column default, 0 (see catalogRows.js).
+  const stock = q.get('stock');
+  if (stock != null) {
+    for (const p of products) if (p.category !== 'RETAIL') p.stockQty = stock === 'untracked' ? null : Number(stock);
+  }
+  // ?till=closed | open: GET /pos/settlement answers, and with `open` POST /pos/order records the sale.
+  // Without it the route is not there (a server older than it), and every till sale is refused.
+  const till = q.get('till');
+  let orderSeq = 0;
+  const posOrders = new Map();
   const productById = (id) => products.find((p) => p.id === id);
   const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
   const tables = [
@@ -112,6 +123,57 @@ export function counterStandIn(q, who = null) {
   const dineIn = (answer) => (...args) => (holds('restaurant.dinein.manage') ? answer(...args) : refused());
 
   // [method, pattern, feed name for ?fail=, answer(match, body, url)]. First match wins.
+  // services/businessOS/posOrderService.js createOrder with the till open: a till that names no branch sells
+  // only products of every branch (locationId null); each line at its confirmed cedi price, else
+  // GHS_PRICE_UNAVAILABLE naming them all; the default tax to 8 places then to the pesewa; cash short is
+  // POS_INSUFFICIENT_CASH; tracked stock is taken down, or POS_INSUFFICIENT_STOCK. A replayed key answers
+  // the first sale with `duplicate: true`. Nothing is written when any of it is refused.
+  function recordSale(body) {
+    if (!body.idempotencyKey) return bad('idempotencyKey is required.', 400, 'POS_VALIDATION_ERROR');
+    if (posOrders.has(body.idempotencyKey)) return ok({ ...posOrders.get(body.idempotencyKey), duplicate: true });
+    const found = [];
+    for (const item of body.items) {
+      const product = products.find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
+      if (!product) return bad(`Invalid or unavailable global product: ${item.productId}`, 400, 'POS_VALIDATION_ERROR');
+      found.push({ item, product });
+    }
+    const unpriced = found.filter(({ product }) => !cediPrice(product)).map(({ product }) => ({ id: product.id, name: product.name }));
+    if (unpriced.length) {
+      return { status: 422, body: { currency: 'GHS', products: unpriced, success: false, code: 'GHS_PRICE_UNAVAILABLE',
+        message: `No confirmed GHS price for: ${unpriced.map((p) => p.name).join(', ')}. Set and confirm a cedi price before selling ${unpriced.length === 1 ? 'this item' : 'these items'} at the till. Nothing was recorded.` } };
+    }
+    const lines = found.map(({ item, product }) => ({ productId: product.id, name: product.name, quantity: item.quantity,
+      unit: pesewas(cediPrice(product)), total: pesewas(cediPrice(product)) * BigInt(item.quantity), product }));
+    const subtotal = lines.reduce((s, l) => s + l.total, 0n);
+    const taxPreset = defaultTax();
+    const rate = taxPreset && taxPreset.type === 'PERCENTAGE' ? BigInt(Math.round(Number(taxPreset.value) * 1e8)) : 0n;
+    const tax = ((subtotal * rate + 5_000n) / 10_000n + 500_000n) / 1_000_000n;
+    const grand = subtotal + tax;
+    const cash = pesewas(body.cashGiven ?? 0);
+    if (cash < grand) {
+      return { status: 400, body: { currency: 'GHS', required: cedi(grand), received: cedi(cash), shortBy: cedi(grand - cash), success: false, code: 'POS_INSUFFICIENT_CASH', message: 'Insufficient cash received.' } };
+    }
+    for (const l of lines) {
+      if (l.product.stockQty != null && l.product.stockQty < l.quantity) {
+        return { status: 409, body: { productId: l.productId, name: l.name, success: false, code: 'POS_INSUFFICIENT_STOCK', message: `Insufficient stock for product: ${l.name}` } };
+      }
+    }
+    for (const l of lines) if (l.product.stockQty != null) l.product.stockQty -= l.quantity;
+    orderSeq += 1;
+    const orderRef = `POS-${String(orderSeq).padStart(5, '0')}`;
+    const answer = {
+      success: true, duplicate: false, currency: 'GHS',
+      order: { id: `pos-${orderSeq}`, businessProfileId: bizProfile.id, customerId: null, status: 'COMPLETED', orderRef, title: 'POS Sale (CASH)',
+        currency: 'GHS', amountGhs: Number(cedi(grand)), amountUsdc: null, paymentMethod: 'CASH', idempotencyKey: body.idempotencyKey,
+        cashReceived: Number(cedi(cash)), cashChange: Number(cedi(cash - grand)), completedAt: new Date().toISOString() },
+      computedSubtotal: cedi(subtotal), computedTax: cedi(tax), computedGrand: cedi(grand), change: cedi(cash - grand),
+      taxLines: taxPreset ? [{ name: taxPreset.name, type: taxPreset.type, rate: String(taxPreset.value), amount: cedi(tax), currency: 'GHS', applied: true }] : [],
+      lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unitPrice: cedi(l.unit), lineTotal: cedi(l.total) })),
+    };
+    posOrders.set(body.idempotencyKey, answer);
+    return ok(answer, 201);
+  }
+
   const routes = [
     // routes/businessOSRoutes.js:136-168 — the caller's own employment. Only when used alone: with `who`,
     // home.js answers it (one place, one set of rights).
@@ -204,6 +266,7 @@ export function counterStandIn(q, who = null) {
         return bad('Each item requires a valid productId and integer quantity from 1 to 50.', 400, 'POS_VALIDATION_ERROR');
       }
       if (body.paymentMethod !== 'CASH') return bad(`Payment method ${body.paymentMethod} is not supported for POS settlement.`, 422, 'POS_PAYMENT_METHOD_UNSUPPORTED');
+      if (till === 'open') return recordSale(body);
       return {
         status: 422,
         body: {
@@ -213,6 +276,10 @@ export function counterStandIn(q, who = null) {
         },
       };
     }],
+    // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods }
+    ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', () => (holds('orders.manage')
+      ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'] } : { success: true, available: false, currency: null, methods: [] })
+      : refused())]] : []),
     // routes/businessOSRoutes.js + services/businessOS/dineInCashCloseService.js — orders.manage
     ['POST', /^\/api\/business-os\/pos\/cash-close-tab$/, 'cash', (m, body) => {
       if (!holds('orders.manage')) return refused();

@@ -23,7 +23,7 @@ import { serve } from '../../e2e/standin/serve';
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast }));
 
-const { default: POS, ReceiptModal } = await import('@/pages/POS');
+const { default: POS, ReceiptModal, tillSellable } = await import('@/pages/POS');
 const { notRecordedKey } = await import('@/lib/posOutbox');
 const { receiptAmounts } = await import('@/lib/posCheckout');
 
@@ -70,7 +70,8 @@ describe('the till', () => {
   });
 
   it('sends quantity, as the server reads it, and says what the server answered when it refuses the sale', async () => {
-    mount();
+    // The menu's stock not counted, so the till offers the item; this server has no settlement route to ask.
+    mount('stock=untracked');
     await waitFor(() => expect(item('Kelewele')).toBeTruthy());
     fireEvent.click(item('Kelewele'));
     fireEvent.click(item('Kelewele'));
@@ -156,6 +157,60 @@ describe('the till', () => {
     );
     expect(screen.getByTestId('receipt-total').textContent).toBe('$3.40');
     expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/recorded this sale in USDC/);
+  });
+
+  it('offers no item the server would refuse: out of stock, sold at one branch, sold out, no cedi price', async () => {
+    // Every menu item keeps the column default, 0 tracked (catalogRows.js): the server refuses each at the till.
+    mount();
+    await waitFor(() => expect(item('Kelewele')).toBeTruthy());
+    expect(item('Kelewele').disabled).toBe(true);
+    expect(item('Kelewele').textContent).toContain('Out of stock');
+    expect(item('Black soap').textContent).toContain('Out of stock');
+    // Counted stock is shown, and the cart holds no more than is left.
+    expect(item('Shea butter 250g').textContent).toContain('2 in stock');
+    fireEvent.click(item('Shea butter 250g'));
+    fireEvent.click(item('Shea butter 250g'));
+    expect(item('Shea butter 250g').disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'One more Shea butter 250g' })).toBeDisabled();
+    expect(tillSellable({ isAvailable: true, locationId: 'loc-2', priceGhs: '9.00', stockQty: null })).toBe('Sold at one branch');
+    expect(tillSellable({ isAvailable: false, locationId: null, priceGhs: '9.00', stockQty: null })).toBe('Sold out');
+    expect(tillSellable({ isAvailable: true, locationId: null, priceGhs: '9.00', stockQty: null })).toBeNull();
+  });
+
+  it('says so when the server is not taking till sales, and charges nothing', async () => {
+    mount('till=closed&stock=untracked');
+    expect(await screen.findByTestId('pos-till-closed')).toHaveTextContent(/cannot record a sale yet/);
+    await waitFor(() => expect(item('Kelewele').disabled).toBe(false));
+    fireEvent.click(item('Kelewele'));
+    expect(screen.getByRole('button', { name: /Charge/ })).toBeDisabled();
+    expect(sent.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('with the till open, records the sale and prints the server’s own lines, total and change', async () => {
+    mount('till=open&stock=untracked');
+    await waitFor(() => expect(item('Kelewele').disabled).toBe(false));
+    expect(screen.queryByTestId('pos-till-closed')).toBeNull();
+    fireEvent.click(item('Kelewele'));
+    fireEvent.click(item('Kelewele'));
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm payment/ }));
+    // 2 × 25.50 = 51.00, with the business's 2.5% levy 1.28: 52.28, and 47.72 back.
+    expect(await screen.findByTestId('receipt-total')).toHaveTextContent('GH₵ 52.28');
+    expect(screen.getByTestId('receipt-change')).toHaveTextContent('GH₵ 47.72');
+    expect(screen.getByTestId('receipt-lines')).toHaveTextContent(/2×\s*Kelewele/);
+    expect(toast.go).toHaveBeenCalledWith('Sale recorded');
+  });
+
+  it('rings up a shop’s item from its barcode, as a scanner types it and presses Enter', async () => {
+    mount('type=RETAIL&till=open');
+    const find = await screen.findByRole('textbox', { name: 'Search items' });
+    await waitFor(() => expect(item('Kente strip scarf')).toBeTruthy());
+    fireEvent.change(find, { target: { value: '6291003040031' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    expect(find).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'One more Kente strip scarf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Charge/ })).toHaveTextContent('GH₵ 369.00');
   });
 
   it('says the menu is not open to someone without a menu right, not "No items found"', async () => {
