@@ -8,7 +8,7 @@ import React from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import Products from '@/pages/Products';
-import { bulkPlan, formFrom, ingredientProblem, productBody, recipeChanges, reorderSections } from '@/lib/productsModel';
+import { bulkBatches, bulkPlan, duplicateBody, formFrom, ingredientProblem, productBody, recipeChanges, reorderSections, toPesewas } from '@/lib/productsModel';
 import { asked, askedWith, mountPage, requests, stubBrowser } from './harness';
 
 /** Wraps the stand-in's fetch to keep what was sent (the stand-in only logs the path). */
@@ -50,7 +50,7 @@ export function registerProductsTests() {
 
     // ── (a) it loads, and shows what the server sent ─────────────────────────
     describe('shows what the server sent', () => {
-      it('loads without crashing: sections from { sections }, items with their cedi price', async () => {
+      it('loads without crashing: sections from { sections }, items with their cedi price and never a USDC figure', async () => {
         mountPage(Products, { route: '/products' });
         await loaded();
         // Sections came as an object ({ success, sections }); the old page mapped it as an array and crashed here.
@@ -62,11 +62,14 @@ export function registerProductsTests() {
         const jollof = card('p1');
         expect(within(jollof).getByText('Jollof rice with grilled chicken')).toBeTruthy();
         expect(within(jollof).getByTestId('product-p1-ghs').textContent).toBe('GH₵ 95.00');
-        expect(jollof.textContent).not.toMatch(/\$|USDC/);
-        // A product with no cedi price says so, and shows its USDC price converted, marked ≈.
-        expect(within(card('p5')).getByText('No cedi price set')).toBeTruthy();
+        expect(within(jollof).queryByTestId('product-p1-usdc')).toBeNull();
+        // A product with no confirmed cedi price says so and offers to set one; its USDC price is never shown.
+        expect(within(card('p5')).getByText('No cedi price yet')).toBeTruthy();
+        expect(within(card('p5')).getByRole('button', { name: /Set a cedi price for/ })).toBeTruthy();
         expect(within(card('p5')).queryByTestId('product-p5-ghs')).toBeNull();
-        expect(within(card('p5')).getByTestId('product-p5-converted').textContent).toMatch(/^≈ GH₵ [\d,]+\.\d\d$/);
+        for (const el of screen.getAllByTestId(/^product-[a-z0-9]+$/)) {
+          expect(el.textContent).not.toMatch(/USDC|\$/);
+        }
 
         await waitFor(() => expect(figure('products').getAttribute('data-state')).toBe('ready'));
         // Every product the business has, as the server lists them: the menu (p1..p11, p11 off the
@@ -196,7 +199,8 @@ export function registerProductsTests() {
         fireEvent.click(screen.getByTestId('add-product'));
         const editor = await screen.findByTestId('product-editor');
         fireEvent.change(within(editor).getByLabelText('Name'), { target: { value: 'Fried yam and pepper' } });
-        fireEvent.change(within(editor).getByLabelText('Price (USDC)'), { target: { value: '3.25' } });
+        const sent = recordBodies();
+        fireEvent.change(within(editor).getByLabelText('Price (GH₵)'), { target: { value: '3.25' } });
         const link = within(editor).getByRole('button', { name: 'Link an ingredient' });
         await waitFor(() => expect(link.disabled).toBe(false));
         fireEvent.click(link);
@@ -207,8 +211,31 @@ export function registerProductsTests() {
 
         await waitFor(() => expect(screen.queryByTestId('product-editor')).toBeNull());
         expect(askedWith('POST', '/api/business/products')).toBe(true);
+        const made = sent.find((r) => r.method === 'POST' && r.url.endsWith('/api/business/products'));
+        expect(made.body.priceGhs).toBe('3.25');
+        expect('priceUsdc' in made.body).toBe(false);
         expect(requests().some((l) => /POST \/api\/business-os\/restaurant\/recipes\/prod-\d+\/link$/.test(l))).toBe(true);
         expect(asked('/recipes/undefined')).toBe(false);
+      });
+
+      it('an item with no cedi price yet: Set a price opens the editor, which asks for GH₵ and sends priceGhs only', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const sent = recordBodies();
+        fireEvent.click(within(card('p5')).getByRole('button', { name: /Set a cedi price for/ }));
+        const editor = await screen.findByTestId('product-editor', {}, BUSY);
+        expect(within(editor).getByTestId('editor-cedi-price').textContent).toMatch(/No cedi price yet/);
+        expect(within(editor).getByLabelText('Price (GH₵)').value).toBe('');
+        expect(editor.textContent).not.toMatch(/USDC/);
+        fireEvent.click(within(editor).getByRole('button', { name: 'Save product' }));
+        expect((await within(editor).findByTestId('product-editor-error')).textContent).toMatch(/price in cedis/);
+        fireEvent.change(within(editor).getByLabelText('Price (GH₵)'), { target: { value: '80' } });
+        fireEvent.click(within(editor).getByRole('button', { name: 'Save product' }));
+        await waitFor(() => expect(screen.queryByTestId('product-editor')).toBeNull(), BUSY);
+        const patch = sent.find((r) => r.method === 'PATCH' && r.url.endsWith('/api/business/products/p5'));
+        expect(patch.body.priceGhs).toBe('80.00');
+        expect('priceUsdc' in patch.body).toBe(false);
+        await waitFor(() => expect(within(card('p5')).getByTestId('product-p5-ghs').textContent).toBe('GH₵ 80.00'), BUSY);
       });
 
       it('the sold-out switch sends is86ed, which the server reads', async () => {
@@ -234,11 +261,22 @@ export function registerProductsTests() {
         fireEvent.change(within(dialog).getByLabelText('Section'), { target: { value: 'sec-3' } });
         fireEvent.change(within(dialog).getByLabelText('Percentage change'), { target: { value: '10' } });
         const preview = await within(dialog).findByTestId('bulk-price-preview');
-        // Mains: p1, p3, p5, p6 (p5, p6 at East Legon) and the switched-off p11, all with a USDC price.
-        await waitFor(() => expect(preview.textContent).toMatch(/5 of 5 items would change, at every branch/));
+        // Mains: p1, p3, p5, p6 (p5, p6 at East Legon) and the switched-off p11. Red red (p5) and p11
+        // have no cedi price yet, so they are left out and named.
+        await waitFor(() => expect(preview.textContent).toMatch(/3 of 5 items would change, at every branch/));
+        expect(preview.textContent).toContain('GH₵ 95.00 to GH₵ 104.50');
+        expect(within(dialog).getByTestId('bulk-price-unchanged').textContent).toMatch(/\(no cedi price yet\)/);
+        expect(dialog.textContent).not.toMatch(/USDC|\$/);
         fireEvent.click(within(dialog).getByRole('button', { name: 'Change prices' }));
-        await waitFor(() => expect(sent.filter((r) => r.method === 'PATCH' && /\/api\/business\/products\/p\d+$/.test(r.url)).length).toBe(5));
-        expect(sent.some((r) => r.method === 'PATCH' && r.url.endsWith('/api/business/products/p5'))).toBe(true);
+        await waitFor(() => expect(sent.some((r) => r.method === 'POST' && r.url.endsWith('/api/business-os/products/price-ghs/bulk'))).toBe(true));
+        const bulk = sent.find((r) => r.method === 'POST' && r.url.endsWith('/api/business-os/products/price-ghs/bulk'));
+        expect(bulk.body.items).toEqual(expect.arrayContaining([
+          { productId: 'p1', priceGhs: '104.50', expectedPriceGhs: '95.00' },
+          { productId: 'p6', priceGhs: '115.50', expectedPriceGhs: '105.00' },
+        ]));
+        expect(bulk.body.items).toHaveLength(3);
+        expect(sent.some((r) => r.method === 'PATCH')).toBe(false);
+        await waitFor(() => expect(within(card('p1')).getByTestId('product-p1-ghs').textContent).toBe('GH₵ 104.50'), BUSY);
       });
 
       it('the price change names the items it does not change, and why', async () => {
@@ -247,8 +285,8 @@ export function registerProductsTests() {
         fireEvent.click(screen.getByRole('button', { name: /Change prices/ }));
         const dialog = await screen.findByTestId('bulk-price-dialog');
         fireEvent.change(within(dialog).getByLabelText('Section'), { target: { value: 'sec-4' } });
-        // 0.8 * 1.004 rounds back to 0.80: the water's price stays the same.
-        fireEvent.change(within(dialog).getByLabelText('Percentage change'), { target: { value: '0.4' } });
+        // 8.00 × 1.0005 rounds back to 8.00: the water's price stays the same.
+        fireEvent.change(within(dialog).getByLabelText('Percentage change'), { target: { value: '0.05' } });
         const unchanged = await within(dialog).findByTestId('bulk-price-unchanged');
         expect(unchanged.textContent).toMatch(/Bottled water \(the price stays the same\)/);
       });
@@ -314,15 +352,29 @@ export function registerProductsTests() {
         expect(reorderSections([s('a', 0), s('b', 0), s('c', 0)], 'b', 'up')).toEqual([{ id: 'b', to: 1 }, { id: 'a', to: 2 }, { id: 'c', to: 3 }]);
       });
 
-      it('changes USDC prices to the cent, half up, and only in the chosen section', () => {
+      it('changes cedi prices to the pesewa, half up, only in the chosen section, never touching an item with none', () => {
         const items = [
-          { id: 'x', catalogSectionId: 's1', priceUsdc: 6.5 }, { id: 'y', catalogSectionId: 's1', priceUsdc: '1.15000000' },
-          { id: 'z', catalogSectionId: 's2', priceUsdc: 4 },
+          { id: 'x', catalogSectionId: 's1', priceGhs: '6.50', priceUsdc: 1 }, { id: 'y', catalogSectionId: 's1', priceGhs: '1.15' },
+          { id: 'n', catalogSectionId: 's1', priceGhs: null, priceUsdc: 9 },
+          { id: 'z', catalogSectionId: 's2', priceGhs: '4.00' },
         ];
         const plan = bulkPlan(items, 's1', '5');
-        expect(plan.rows.map((r) => [r.product.id, r.to])).toEqual([['x', 6.83], ['y', 1.21]]);
+        expect(plan.rows.map((r) => [r.product.id, r.from, r.to])).toEqual([['x', '6.50', '6.83'], ['y', '1.15', '1.21']]);
+        expect(bulkPlan([{ id: 'c', catalogSectionId: 's1', priceGhs: '0.01' }], 's1', '-50').rows).toEqual([]);
         expect(bulkPlan(items, 's1', '-100').error).toBeTruthy();
         expect(bulkPlan(items, '', '5').error).toBeTruthy();
+        const many = Array.from({ length: 450 }, (_, i) => ({ product: { id: `p${i}` }, from: '1.00', to: '1.10' }));
+        expect(bulkBatches(many).map((b) => b.length)).toEqual([200, 200, 50]);
+        expect(bulkBatches(many)[0][0]).toEqual({ productId: 'p0', priceGhs: '1.10', expectedPriceGhs: '1.00' });
+      });
+
+      it('reads cedi amounts exactly, in whole pesewas', () => {
+        expect(toPesewas('25')).toBe(2500);
+        expect(toPesewas('25.5')).toBe(2550);
+        expect(toPesewas('-1.50')).toBe(-150);
+        expect(toPesewas('1.234')).toBeNull();
+        expect(toPesewas('1e3')).toBeNull();
+        expect(toPesewas('')).toBeNull();
       });
 
       it('sends a recipe only its differences', () => {
@@ -335,17 +387,57 @@ export function registerProductsTests() {
       });
 
       it('builds the body the server takes, leaving out what it could not know', () => {
-        const product = { id: 'p', name: 'Room service tray', priceUsdc: 12, category: 'HOSPITALITY', catalogSectionId: 's1', isActive: true };
+        const product = { id: 'p', name: 'Room service tray', priceUsdc: 12, priceGhs: '180.00', category: 'HOSPITALITY', catalogSectionId: 's1', isActive: true };
         const form = formFrom(product);
+        expect(form.priceGhs).toBe('180.00');
+        expect('priceUsdc' in form).toBe(false);
         const { body } = productBody(form, { product, sectionsKnown: false, locationsKnown: false });
         // HOSPITALITY is in the enum but the service refuses it: an unchanged category is not sent back.
         expect('category' in body).toBe(false);
         // The sections did not load, so "no section" is not sent for a product that has one.
         expect('catalogSectionId' in body).toBe(false);
         expect('locationId' in body).toBe(false);
-        expect(body).toMatchObject({ name: 'Room service tray', priceUsdc: 12, isActive: true });
-        expect(productBody({ ...form, priceUsdc: '0' }, { product }).error).toMatch(/more than 0/);
-        expect(productBody({ ...form, variants: [{ name: '', priceDelta: '2' }] }, { product }).error).toMatch(/Name size or type 1/);
+        expect(body).toMatchObject({ name: 'Room service tray', isActive: true });
+        // The cedi price did not change, so it is not sent again; no USDC figure is ever sent.
+        expect('priceGhs' in body).toBe(false);
+        expect('priceUsdc' in body).toBe(false);
+        expect(productBody({ ...form, priceGhs: '200' }, { product }).body.priceGhs).toBe('200.00');
+        expect(productBody({ ...form, priceGhs: '0' }, { product }).error).toMatch(/more than 0/);
+        expect(productBody({ ...form, priceGhs: '1.999' }, { product }).error).toMatch(/two decimals/);
+        expect(productBody({ ...form, variants: [{ name: '', priceDeltaGhs: '2' }] }, { product }).error).toMatch(/Name size or type 1/);
+        // An item with no cedi price yet must be given one.
+        const older = { id: 'o', name: 'Older item', priceUsdc: 3, priceGhs: null, isActive: true };
+        expect(productBody(formFrom(older), { product: older }).error).toMatch(/price in cedis/);
+      });
+
+      it('sizes and add-ons: cedi changes are sent as exact strings, an older USDC change rides along unseen', () => {
+        const product = {
+          id: 'p', name: 'Waakye', priceUsdc: 4, priceGhs: '60.00', isActive: true,
+          variants: [{ name: 'Large', priceDelta: 1.5 }, { name: 'Family', priceDelta: 0, priceDeltaGhs: '20.00' }],
+          modifierGroups: [{ name: 'Extras', maxSelection: 2, options: [{ name: 'Egg', priceDelta: 0.5, priceDeltaGhs: '5.00' }] }],
+        };
+        const form = formFrom(product);
+        expect(form.variants).toEqual([
+          { name: 'Large', priceDeltaGhs: '', keptUsdcDelta: 1.5 },
+          { name: 'Family', priceDeltaGhs: '20.00', keptUsdcDelta: 0 },
+        ]);
+        const changed = { ...form, variants: [{ ...form.variants[0], priceDeltaGhs: '+7.5' }, form.variants[1], { name: 'Small', priceDeltaGhs: '-3', keptUsdcDelta: 0 }] };
+        const { body } = productBody(changed, { product });
+        expect(body.variants).toEqual([
+          { name: 'Large', priceDelta: 1.5, priceDeltaGhs: '7.50' },
+          { name: 'Family', priceDelta: 0, priceDeltaGhs: '20.00' },
+          { name: 'Small', priceDelta: 0, priceDeltaGhs: '-3.00' },
+        ]);
+        expect(body.modifierGroups[0].options).toEqual([{ name: 'Egg', priceDelta: 0.5, priceDeltaGhs: '5.00' }]);
+        expect(productBody({ ...form, variants: [{ name: 'X', priceDeltaGhs: 'abc' }] }, { product }).error).toMatch(/cedis/);
+      });
+
+      it('a copy is priced in cedis only; an item with no cedi price cannot be copied', () => {
+        const copy = duplicateBody({ id: 'p', name: 'Kelewele', priceUsdc: 2, priceGhs: '25.50', variants: [{ name: 'Large', priceDelta: 1, priceDeltaGhs: '5.00' }] });
+        expect(copy.body).toMatchObject({ name: 'Kelewele (Copy)', priceGhs: '25.50' });
+        expect('priceUsdc' in copy.body).toBe(false);
+        expect(copy.body.variants).toEqual([{ name: 'Large', priceDelta: 0, priceDeltaGhs: '5.00' }]);
+        expect(duplicateBody({ id: 'o', name: 'Older', priceUsdc: 2, priceGhs: null }).error).toMatch(/no cedi price yet/);
       });
     });
 

@@ -36,6 +36,14 @@ export const products = {
   create: (data) => request('/api/business/products', { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => request(`/api/business/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id)   => request(`/api/business/products/${id}`, { method: 'DELETE' }),
+  // The merchant's cedi price (routes/businessOSProductPriceRoutes.js): an
+  // exact 2dp string. expectedPriceGhs (null for "none yet") refuses with
+  // PRICE_CHANGED when someone changed it since the page read it.
+  setPriceGhs: (id, priceGhs, expectedPriceGhs) => request(`/api/business-os/products/${id}/price-ghs`, {
+    method: 'PUT', body: JSON.stringify(expectedPriceGhs === undefined ? { priceGhs } : { priceGhs, expectedPriceGhs }),
+  }),
+  // All or nothing, at most 200 items: [{ productId, priceGhs, expectedPriceGhs? }].
+  bulkPriceGhs: (items) => request('/api/business-os/products/price-ghs/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
 };
 
 export const orders = {

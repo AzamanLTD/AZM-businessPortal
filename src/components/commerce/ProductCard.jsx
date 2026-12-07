@@ -1,15 +1,15 @@
 /**
  * One product on the Products page: its picture, name, what it is and where
- * it sits, its price in USDC with the confirmed cedi price beside it (never
- * converted), whether it is sold out, and what the person may do with it.
+ * it sits, its price in cedis (or that it has none yet, with a way to set
+ * one), whether it is sold out, and what the person may do with it. A USDC
+ * figure the server may hold for an older item is never shown.
  */
 import { Copy, Package, Pencil, PowerOff } from 'lucide-react';
 
 import { Button, Card, CardBody, Switch, Tag } from '@/components/instrument';
-import { fmtCedi, fmtUsdcAsCedi } from '@/lib/commerceMoney';
-import { asList, categoryLabel, tagLabel } from '@/lib/productsModel';
+import { fmtCedi } from '@/lib/commerceMoney';
+import { asList, categoryLabel, cediPriceOf, tagLabel } from '@/lib/productsModel';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { useCediRate } from '@/lib/CediRate';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const clamp = (lines) => ({ display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' });
@@ -21,8 +21,8 @@ const CHIP = {
 export default function ProductCard({
   product, sectionName, soldOut, canEdit, canMark, marking, onEdit, onDuplicate, onDeactivate, onMark,
 }) {
-  const { rate } = useCediRate();
   const inactive = product.isActive === false;
+  const cedi = cediPriceOf(product);
   const photo = asList(product.imageUrls).find((u) => typeof u === 'string');
   const tags = asList(product.tags);
   const variants = asList(product.variants).length;
@@ -58,16 +58,16 @@ export default function ProductCard({
             </div>
           )}
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-            {product.priceGhs != null ? (
+            {cedi !== null ? (
               <span className="i-num" data-testid={`product-${product.id}-ghs`} style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>
-                {fmtCedi(product.priceGhs)}
+                {fmtCedi(cedi)}
               </span>
             ) : (
               <>
-                <span className="i-num" data-testid={`product-${product.id}-converted`} style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>
-                  {fmtUsdcAsCedi(product.priceUsdc, rate)}
-                </span>
-                <span className="i-small">No cedi price set</span>
+                <span className="i-small" data-testid={`product-${product.id}-no-cedi`} style={{ color: 'var(--hold-ink, var(--text-2))', fontWeight: 500 }}>No cedi price yet</span>
+                {canEdit && (
+                  <Button size="sm" variant="ghost" onClick={() => onEdit(product)} aria-label={`Set a cedi price for ${product.name}`}>Set a price</Button>
+                )}
               </>
             )}
           </div>

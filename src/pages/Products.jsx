@@ -143,8 +143,12 @@ export default function Products() {
     onError: (err, { product }) => toast.stop(`${product.name} was not changed`, { description: err.message }),
   });
   const duplicate = useMutation({
-    mutationFn: (product) => productsApi.create(duplicateBody(product)),
-    onSuccess: (_, product) => { toast.go(`Copied ${product.name}`, { description: 'Its ingredients and cedi price were not copied.' }); refresh(); },
+    mutationFn: (product) => {
+      const built = duplicateBody(product);
+      if (built.error) throw new Error(built.error);
+      return productsApi.create(built.body);
+    },
+    onSuccess: (_, product) => { toast.go(`Copied ${product.name}`, { description: 'Its ingredients were not copied.' }); refresh(); },
     onError: (err, product) => toast.stop(`${product.name} was not copied`, { description: err.message }),
   });
   const deactivate = useMutation({
@@ -285,7 +289,7 @@ export default function Products() {
             <Card>
               <Empty
                 icon={Package} title={branch ? 'No products for this branch' : 'No products yet'}
-                body={branch ? 'Items for every branch and for this one show here.' : 'Add what you sell, with its price.'}
+                body={branch ? 'Items for every branch and for this one show here.' : 'Add what you sell, with its price in cedis.'}
                 action={can.work && <Button variant="primary" icon={Plus} onClick={() => openEditor()}>Add a product</Button>}
               />
             </Card>

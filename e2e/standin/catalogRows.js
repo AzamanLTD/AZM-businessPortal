@@ -82,7 +82,15 @@ export const CEDI_PRICES = {
   // retail stock: r8 has none
   r1: '135.00', r2: '52.00', r3: '360.00', r4: '112.00', r5: '60.00', r6: '240.00', r7: '180.00',
 };
-export const withCediPrice = (row) => ({ ...row, priceGhs: CEDI_PRICES[row.id] ?? null });
+/**
+ * A row's cedi price: one set in this run (`_priceGhs`, by a product write or
+ * the cedi price routes in commerce.js) or the starting one above.
+ */
+export const cediPriceOfRow = (row) => (row._priceGhs !== undefined ? row._priceGhs : CEDI_PRICES[row.id] ?? null);
+export const withCediPrice = (row) => {
+  const { _priceGhs, ...out } = row;
+  return { ...out, priceGhs: cediPriceOfRow(row) };
+};
 
 /**
  * GET /api/business/products, as services/businessProductService.js listProducts
