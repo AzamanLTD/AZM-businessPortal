@@ -197,3 +197,36 @@ export function timelineOf(order) {
   const last = shown.reduce((at, s, i) => (s.reached ? i : at), 0);
   return shown.map((s, i) => ({ ...s, current: i === last }));
 }
+
+// ── Keeping an open order current ───────────────────────────────────────────
+
+/** How often an open order is asked for again while it can still change. */
+export const ORDER_REFRESH_MS = 30_000;
+
+/** The statuses an order never leaves (services/businessOrderService.js): nothing more can happen to it. */
+export const FINAL_ORDER_STATUSES = ['COMPLETED', 'REFUNDED', 'CANCELLED'];
+
+/** True only for an order the server says is final. An unknown status is not final. */
+export const isFinalOrder = (order) => Boolean(order) && FINAL_ORDER_STATUSES.includes(order.status);
+
+/**
+ * The refresh interval for the order on screen: every ORDER_REFRESH_MS while it
+ * can still change (or while there is none yet), never once it is final.
+ */
+export const orderRefreshInterval = (order) => (isFinalOrder(order) ? false : ORDER_REFRESH_MS);
+
+/**
+ * How current the order on screen is, from its query:
+ *   - 'stale': the last ask failed; what is shown is the last answer, from `at`;
+ *   - 'final': the order is final and is no longer asked for;
+ *   - 'live': it is asked for again every ORDER_REFRESH_MS (paused while the tab is hidden).
+ * `at` is when the shown answer arrived, or null when that is not known.
+ * @param {{ data?: unknown, dataUpdatedAt?: number, isError?: boolean }} query
+ * @returns {{ state: 'stale' | 'final' | 'live', at: string | null }}
+ */
+export function freshnessOf(query) {
+  const at = query && query.dataUpdatedAt > 0 ? new Date(query.dataUpdatedAt).toISOString() : null;
+  if (query && query.isError) return { state: 'stale', at };
+  if (isFinalOrder(query && query.data)) return { state: 'final', at };
+  return { state: 'live', at };
+}

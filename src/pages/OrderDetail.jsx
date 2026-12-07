@@ -13,19 +13,23 @@
  *     ONLY way notes are written, so "saving notes" and "marking delivered" are one action.
  *   - POST /api/business-os/orders/:id/refund { reason } (orders.refund) raises a DISPUTE on the
  *     escrow: { success, escrow, orderRef }. No money moves until Azaman rules on it.
+ *
+ * While the page is open the order is asked for again every 30 s until it is final (completed,
+ * refunded or cancelled). The asking pauses while the tab is hidden and catches up when it comes
+ * back. When an ask fails the last answer stays on screen, marked as out of date with its time.
  */
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, CornerUpLeft, Edit3, SearchX, Truck } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, CornerUpLeft, Edit3, RefreshCw, SearchX, Truck } from 'lucide-react';
 
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { formatDateTime, relativeTime } from '@/lib/utils';
 import { fmtDollar, moneyIn, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
 import {
-  ORDER_READ, ORDER_REFUND, ORDER_WORK, buyerOf, canHandOver, canRefund, escrowOf, paidOutAt, paymentMethodOf, statusOf,
-  timelineOf, useOrderRights,
+  ORDER_READ, ORDER_REFUND, ORDER_WORK, buyerOf, canHandOver, canRefund, escrowOf, freshnessOf, orderRefreshInterval,
+  paidOutAt, paymentMethodOf, statusOf, timelineOf, useOrderRights,
 } from '@/lib/ordersModel';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
@@ -84,6 +88,34 @@ function Timeline({ order }) {
   );
 }
 
+/**
+ * How current the order on screen is. Out of date is said plainly, with the time
+ * of the answer shown; a live order says when it was last checked.
+ */
+function Freshness({ fresh, checking, onRetry }) {
+  const at = fresh.at ? formatDateTime(fresh.at) : null;
+  if (fresh.state === 'stale') {
+    return (
+      <div className="i-banner i-banner--hold" role="alert" data-testid="order-stale" style={{ marginBottom: 16 }}>
+        <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+        <div className="i-banner__body">
+          {`This order could not be refreshed, so it may be out of date. What is shown is the server's answer from ${at || 'an earlier check'}.`}
+        </div>
+        <Button variant="ghost" size="sm" icon={RefreshCw} disabled={checking} onClick={onRetry}>
+          {checking ? 'Checking…' : 'Try again'}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p className="i-small" data-testid="order-freshness" style={{ margin: '0 0 16px' }}>
+      {fresh.state === 'final'
+        ? `This order is final, so it is no longer refreshed.${at ? ` Last checked ${at}.` : ''}`
+        : `Refreshed every 30 seconds while this page is open.${at ? ` Last checked ${at}.` : ''}`}
+    </p>
+  );
+}
+
 const backToOrders = (
   <Link to="/orders" className="i-btn i-btn--ghost i-btn--sm" style={{ textDecoration: 'none' }}>
     <ChevronLeft size={16} strokeWidth={1.75} />
@@ -115,6 +147,11 @@ export default function OrderDetail() {
       return answer.order;
     },
     enabled: !isAdminView && ready && mayRead && Boolean(id),
+    // Every 30 s until the order is final; not while the tab is hidden (it
+    // catches up on return through refetchOnWindowFocus).
+    refetchInterval: (query) => orderRefreshInterval(query.state.data),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
   const order = orderQ.data || null;
 
@@ -162,8 +199,11 @@ export default function OrderDetail() {
   if (!ready) return shell(waiting);
   if (!mayRead) return shell(<Card><QueryFailed error={{ statusCode: 403 }} what="this order" right={ORDER_READ} testId="order-no-right" /></Card>);
   if (orderQ.isLoading) return shell(waiting);
-  if (orderQ.isError) {
-    const code = orderQ.error?.statusCode;
+  const errorCode = orderQ.isError ? orderQ.error?.statusCode : null;
+  // A failed refresh keeps the last answer on screen (marked out of date below),
+  // unless the server now says the order is gone or no longer this person's to see.
+  if (orderQ.isError && (!order || errorCode === 403 || errorCode === 404)) {
+    const code = errorCode;
     if (code === 404) {
       return shell(
         <Card>
@@ -208,6 +248,7 @@ export default function OrderDetail() {
   const lines = Array.isArray(order.items) ? order.items : [];
   const lineCurrency = money?.currency || (order.currency === 'GHS' ? 'GHS' : 'USDC');
   const lineMoney = (value) => showMoney(moneyIn(lineCurrency, value));
+  const fresh = freshnessOf(orderQ);
 
   return (
     <div>
@@ -225,6 +266,8 @@ export default function OrderDetail() {
           </>
         )}
       />
+
+      <Freshness fresh={fresh} checking={orderQ.isFetching} onRetry={() => orderQ.refetch()} />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
         {/* The order, what happened, the hand-over */}
