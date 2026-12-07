@@ -29,6 +29,7 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { dateOnly, failure, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
+import { useCediRate } from '@/lib/CediRate';
 import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
 import { mayManage } from '@/lib/teamAuthority';
 
@@ -68,16 +69,17 @@ const pair = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(mi
  */
 const payKnown = (e) => Boolean(e) && Object.prototype.hasOwnProperty.call(e, 'payrollType');
 
-/** What someone is paid, in USDC. */
-const payOf = (e) => (!payKnown(e) ? 'Shown to payroll staff only' : e.payrollType === 'SALARY'
-  ? (num(e.salaryAmount) != null ? `${usdc(e.salaryAmount)} a month` : 'No salary set')
-  : (num(e.hourlyRate) != null ? `${usdc(e.hourlyRate)} an hour` : 'No rate set'));
+/** What someone is paid. The server keeps pay in USDC; it is shown in cedis at `rate`. */
+const payOf = (e, rate) => (!payKnown(e) ? 'Shown to payroll staff only' : e.payrollType === 'SALARY'
+  ? (num(e.salaryAmount) != null ? `${usdc(e.salaryAmount, rate)} a month` : 'No salary set')
+  : (num(e.hourlyRate) != null ? `${usdc(e.hourlyRate, rate)} an hour` : 'No rate set'));
 
 const blankAdd = () => ({ azmId: '', role: 'STAFF', title: '', department: '', payrollType: 'HOURLY', pay: '' });
 const exactAmount = (s) => /^\d+(\.\d{1,8})?$/.test(String(s).trim());
 
 export default function Employees() {
   const queryClient = useQueryClient();
+  const { rate } = useCediRate();
   const { user } = useAuth() || {};
   const { permissions } = usePermission();
   const { can, unresolved, unknown } = useRights();
@@ -340,7 +342,7 @@ export default function Employees() {
                                 <div className="i-small" style={{ maxWidth: 220, ...clip }}>{[e.title, e.department].filter(Boolean).join(' · ') || 'No title'}</div>
                               </td>
                               <td><Tag tone={st.tone}>{st.label}</Tag></td>
-                              <td data-numeric>{payOf(e)}</td>
+                              <td data-numeric>{payOf(e, rate)}</td>
                               <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{`${num(e.totalShifts) ?? 0} shifts · ${num(e.totalHours) ?? 0} h`}</td>
                               <td style={{ textAlign: 'right', width: 1 }} onClick={(ev) => ev.stopPropagation()}>
@@ -376,7 +378,7 @@ export default function Employees() {
             <dl className="i-kv">
               <dt>Title</dt><dd>{viewing.title || '—'}</dd>
               <dt>Email</dt><dd>{viewing.user?.email || '—'}</dd>
-              <dt>Pay</dt><dd className="i-num">{payOf(viewing)}</dd>
+              <dt>Pay</dt><dd className="i-num">{payOf(viewing, rate)}</dd>
               <dt>Paid into</dt>
               <dd>
                 {PAY_PREFERENCES[viewing.paymentPreference] || viewing.paymentPreference}
@@ -453,7 +455,7 @@ export default function Employees() {
                 <Input label={editForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
               </div>
             ) : (
-              <p className="i-small">Pay: {payOf(editing)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>
+              <p className="i-small">Pay: {payOf(editing, rate)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>
             )}
             <div style={actions}>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>

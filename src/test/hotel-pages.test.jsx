@@ -21,6 +21,7 @@ import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
 import { rackCell, readBoard, readOverview, readRack, settableStatuses, weekendJobsFor } from '@/lib/hotelModel';
+import { CediRateProvider } from '@/lib/CediRate';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast }));
@@ -66,7 +67,7 @@ function mount(ui, home) {
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
-          <MemoryRouter>{ui}</MemoryRouter>
+          <MemoryRouter><CediRateProvider rate={10}>{ui}</CediRateProvider></MemoryRouter>
         </LazyMotion>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -103,12 +104,14 @@ describe('what the pages read from the server', () => {
 
 // ── Front desk ───────────────────────────────────────────────────────────────
 describe('front desk', () => {
-  it('shows the day as the server holds it: names, rooms, amounts in dollars, counts', async () => {
+  it('shows the day as the server holds it: names, rooms, amounts in cedis, counts', async () => {
     mount(<HotelFrontDesk />, startServer());
     expect(await screen.findByText('kojo.appiah')).toBeTruthy();                 // an arrival
     expect(screen.getByText('ama.owusu')).toBeTruthy();                          // in the house
     expect(screen.getAllByText(/Room 202 · Deluxe/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Stay \$130\.00 · deposit \$20\.00/)).toBeTruthy();
+    // Kept in USDC by the server; shown in cedis at the rate (10), never dollars.
+    expect(document.body.textContent).toMatch(/Stay ≈ GH₵ 1,300\.00 · deposit ≈ GH₵ 200\.00/);
+    expect(document.body.textContent).not.toMatch(/\$\d|USDC/);
     const arrivals = screen.getAllByTestId('arrival-row');
     expect(arrivals).toHaveLength(4);
     // the figure comes from the server's count, not from a field the server never sent
@@ -177,7 +180,7 @@ describe('check-in', () => {
     expect(within(counts).getByText('Checked in today')).toBeTruthy();
     const recent = await screen.findByTestId('recent-checkins');
     expect(within(recent).getByText('RES-0D7E5A13')).toBeTruthy();
-    expect(within(recent).getByText('$240.00')).toBeTruthy();       // USDC, as the server sent it
+    expect(within(recent).getByText('≈ GH₵ 2,400.00')).toBeTruthy(); // kept in USDC, shown in cedis
     expect(screen.queryByText('No guests checked in yet')).toBeNull();
   });
 
@@ -309,13 +312,13 @@ describe('housekeeping', () => {
 
 // ── Rooms ────────────────────────────────────────────────────────────────────
 describe('rooms', () => {
-  it('lists the rooms with their price in dollars, floor and status', async () => {
+  it('lists the rooms with their price in cedis, floor and status', async () => {
     mount(<HotelRooms />, startServer());
     const rows = await screen.findAllByTestId('room-row');
     expect(rows).toHaveLength(18);
     const room101 = rows.find((r) => within(r).queryByText('Room 101'));
-    expect(within(room101).getByText(/\$45\.00/)).toBeTruthy();
-    expect(within(room101).getByText(/weekend \$55\.00/)).toBeTruthy();
+    expect(within(room101).getByText('≈ GH₵ 450.00')).toBeTruthy();
+    expect(within(room101).getByText('≈ GH₵ 550.00')).toBeTruthy(); // the weekend price
     expect(within(room101).getByText('Available')).toBeTruthy();
     expect(within(rows.find((r) => within(r).queryByText('Room G01'))).getByText('No floor')).toBeTruthy();
     expect(within(rows.find((r) => within(r).queryByText('Room 305'))).getByText('Family')).toBeTruthy();
@@ -369,7 +372,7 @@ describe('rooms', () => {
     expect(within(table).getByText('Presidential')).toBeTruthy();
     expect(within(table).getByText('Family')).toBeTruthy();                   // a type the hotel has that the portal did not list
     const suite = within(table).getByText('Suite').closest('tr');
-    expect(within(suite).getByText('$150.00')).toBeTruthy();                // the Suite custom rate
+    expect(within(suite).getByText('≈ GH₵ 1,500.00')).toBeTruthy();         // the Suite custom rate
     expect(within(table).getAllByText('Custom').length).toBeGreaterThanOrEqual(4);
     expect(within(table).getAllByRole('columnheader')).toHaveLength(15);       // a type column and 14 nights
   });

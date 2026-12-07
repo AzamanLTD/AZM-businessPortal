@@ -26,6 +26,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import { isOpenTrip, serverSaid, toNum, usd, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
+import { useCediRate } from '@/lib/CediRate';
 
 const COLUMNS = [
   { key: 'PENDING', label: 'Waiting', tone: 'neutral' },
@@ -50,6 +51,7 @@ const FACT = { display: 'flex', alignItems: 'center', gap: 6 };
 const tripLabel = (t) => `${t.origin} to ${t.destination}, ${when(t.departureAt)}`;
 
 export default function TransitCargo() {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { isAdminView } = useAuth();
   const { ready, can } = useRights();
@@ -196,7 +198,7 @@ export default function TransitCargo() {
                       <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{p.description}</div>
                       <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: 'var(--text-2)' }}>
                         <span className="i-num">{toNum(p.weightKg) == null ? '—' : `${toNum(p.weightKg)} kg`}</span>
-                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.priceUsdc)} USDC</span>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.priceUsdc, rate)}</span>
                       </div>
                       {p.transitTrip && (
                         <div className="i-small">{p.transitTrip.routeName || `${p.transitTrip.origin} to ${p.transitTrip.destination}`}, {when(p.transitTrip.departureAt)}</div>

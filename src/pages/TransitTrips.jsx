@@ -29,6 +29,7 @@ import {
   fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, usd, useRights, vehicleName, when,
 } from '@/lib/transitView';
 import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
+import { useCediRate } from '@/lib/CediRate';
 
 const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareUsdc: '', vehicleId: '', status: 'SCHEDULED' };
 const BLANK_TEMPLATE = { name: '', origin: '', destination: '', typicalFareUsdc: '', typicalDurationMins: '', departureTimes: '', vehicleId: '' };
@@ -53,6 +54,7 @@ const asList = (answer, key, what) => {
 };
 
 export default function TransitTrips() {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { isAdminView } = useAuth();
   const { ready, can } = useRights();
@@ -350,7 +352,7 @@ export default function TransitTrips() {
                       <div className="i-num" style={{ marginBottom: capacity ? 6 : 0 }}>{taken}{capacity ? ` / ${capacity}` : ''}</div>
                       {capacity ? <Progress value={taken} max={capacity} /> : null}
                     </td>
-                    <td data-numeric className="i-num">{usd(t.fareUsdc)}</td>
+                    <td data-numeric className="i-num">{usd(t.fareUsdc, rate)}</td>
                     <td><Tag tone={status.tone}>{status.label}</Tag></td>
                     <td>
                       <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
@@ -390,7 +392,7 @@ export default function TransitTrips() {
               </div>
               <div className="i-text" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                 <span>{t.typicalDurationMins ? `About ${t.typicalDurationMins} min` : 'Journey time not set'}</span>
-                <span className="i-num" style={{ color: 'var(--text)' }}>{usd(t.typicalFareUsdc)} USDC</span>
+                <span className="i-num" style={{ color: 'var(--text)' }}>{usd(t.typicalFareUsdc, rate)}</span>
               </div>
               <div className="i-small">
                 {Array.isArray(t.defaultDepartureTimes) && t.defaultDepartureTimes.length ? `Leaves at ${t.defaultDepartureTimes.join(', ')}` : 'Departure times not set (07:00 is used)'}

@@ -2,7 +2,9 @@
  * Small helpers shared by the people-and-money pages: Money, Employees,
  * Scheduling, Payroll and Time off. Nothing here is used by another area.
  *
- * Money is shown in the currency the server sent it in. A Prisma Decimal
+ * Money is shown in cedis only (src/lib/cedi.js): a cedi figure as it is,
+ * a figure the server keeps in USDC as its cedi value at the current rate,
+ * marked "≈", or a dash without a rate. A Prisma Decimal
  * reaches the client as a JSON number (the server patches Decimal.toJSON),
  * but a value the server formats itself (`.toFixed(2)`, an exact `priceGhs`)
  * arrives as a string: both are read here.
@@ -10,6 +12,7 @@
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
 import { businessRefusal } from './refusal';
+import { fmtGhs, fromUsdc, inCurrency } from './cedi';
 
 /** A finite number from a number or a numeric string, else null. */
 export function num(value) {
@@ -18,25 +21,20 @@ export function num(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-const group = (n, digits = 2) => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-/** USDC: `$12.50`, `-$3.00`. Nothing (a dash) for a value that is not a number. */
-export function usdc(value) {
-  const n = num(value);
-  if (n === null) return '—';
-  return `${n < 0 ? '-' : ''}$${group(n)}`;
+/** An amount the server keeps in USDC, in cedis at `rate`: `≈ GH₵ 156.25`, or a dash without a rate. */
+export function usdc(value, rate) {
+  return fromUsdc(value, rate);
 }
 
 /** Cedis: `GH₵ 1,250.00`. Never a dollar sign. */
 export function ghs(value) {
-  const n = num(value);
-  if (n === null) return '—';
-  return `${n < 0 ? '-' : ''}GH₵ ${group(n)}`;
+  return fmtGhs(value);
 }
 
-/** An amount in the currency the server named ('GHS' is cedis; anything else is USDC). */
-export function money(value, currency) {
-  return currency === 'GHS' ? ghs(value) : usdc(value);
+/** An amount in the currency the server named ('GHS' is cedis; anything else is USDC, converted at `rate`). */
+export function money(value, currency, rate) {
+  return inCurrency(value, currency, rate);
 }
 
 /** What a person is called. The server holds a username and an email, not a full name. */

@@ -28,6 +28,7 @@ import { toast } from '@/lib/toast';
 import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import { cargoTotals, bookingStatusLabel, manifestSummary, manifestTrips, passengerName, toNumber } from '@/lib/transitManifestModel';
 import { clock, humanize, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
+import { useCediRate } from '@/lib/CediRate';
 
 // The app keeps the previous answer on screen while a new one loads; for one trip's
 // passengers and parcels that would put trip A's data under trip B's name.
@@ -82,6 +83,7 @@ function useDepartureCountdown(departureAt) {
 }
 
 export default function TransitManifests() {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { ready, can } = useRights();
   const mayTrips = can('transit.trips.view');
@@ -285,7 +287,7 @@ export default function TransitManifests() {
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-stat-row">
           <StatCard label="Passengers" icon={Users} value={`${summary.boarded}/${summary.booked}`} hint={`${summary.waiting} not yet boarded${summary.noShow > 0 ? `, ${summary.noShow} no-show` : ''}`} loading={loading} />
-          <StatCard label="Fares held" icon={DollarSign} value={usd(summary.heldUsdc)} hint="USDC paid in Azaman, released after the trip" loading={loading} />
+          <StatCard label="Fares held" icon={DollarSign} value={usd(summary.heldUsdc, rate)} hint="Paid in Azaman, released after the trip. In cedis at the current rate" loading={loading} />
           <StatCard
             label="Boarding" icon={QrCode} value={`${summary.progressPct}%`} loading={loading}
             hint={manifest?.boardingWindow ? `Opens ${clock(manifest.boardingWindow.opensAt)}, closes ${clock(manifest.boardingWindow.closesAt)}` : undefined}
@@ -325,7 +327,7 @@ export default function TransitManifests() {
                         </div>
                       </div>
                       <div className="i-row__end" style={END}>
-                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.amountUsdc)}</span>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.amountUsdc, rate)}</span>
                         <Tag tone={pay.tone}>{pay.label}</Tag>
                         <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
                         {p.canBoardById && mayBoard && (
@@ -352,7 +354,7 @@ export default function TransitManifests() {
         <div className="i-stat-row">
           <StatCard label="Parcels" icon={Package} value={parcels.length} loading={loading} />
           <StatCard label="Total weight" icon={Scale} value={`${totalWeight.toFixed(1)} kg`} loading={loading} />
-          <StatCard label="Cargo value" icon={DollarSign} value={usd(cargoValue)} hint="USDC" loading={loading} />
+          <StatCard label="Cargo value" icon={DollarSign} value={usd(cargoValue, rate)} hint="In cedis at the current rate" loading={loading} />
         </div>
         <Card>
           <CardHead>
@@ -380,7 +382,7 @@ export default function TransitManifests() {
                         <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
                           {toNumber(p.weightKg)} kg to {p.receiverName}
                           {p.receiverPhone && <><Phone size={14} strokeWidth={1.75} aria-hidden style={{ display: 'inline-block', margin: '0 4px 0 8px', verticalAlign: '-2px' }} />{p.receiverPhone}</>}
-                          {toNumber(p.priceUsdc) > 0 && <span className="i-num" style={{ marginLeft: 10, color: 'var(--text-2)', fontWeight: 500 }}>{usd(p.priceUsdc)} USDC</span>}
+                          {toNumber(p.priceUsdc) > 0 && <span className="i-num" style={{ marginLeft: 10, color: 'var(--text-2)', fontWeight: 500 }}>{usd(p.priceUsdc, rate)}</span>}
                         </div>
                       </div>
                       <div className="i-row__end">

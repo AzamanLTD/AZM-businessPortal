@@ -21,6 +21,7 @@ import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 import VehicleSeatEditor from '@/components/transit/VehicleSeatEditor';
 import { Code, FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
+import { useCediRate } from '@/lib/CediRate';
 import {
   bookableCount, fromLocalInput, humanize, serverSaid, toNum, usd, useRights, vehicleName, when,
 } from '@/lib/transitView';
@@ -65,6 +66,7 @@ function readinessOf(v, now) {
 const plateOrName = (v) => (v.licensePlate ? <Code>{v.licensePlate}</Code> : vehicleName(v));
 
 export default function TransitFleet() {
+  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { ready, can } = useRights();
   const mayView = can('transit.fleet.view');
@@ -263,7 +265,7 @@ export default function TransitFleet() {
                 <div className="i-text" style={{ color: 'var(--text)' }}>{r.description}</div>
                 <div className="i-row__meta" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
                   <span>{when(r.scheduledDate)}</span>
-                  {toNum(r.cost) > 0 && <span className="i-num">{usd(r.cost)} USDC</span>}
+                  {toNum(r.cost) > 0 && <span className="i-num">{usd(r.cost, rate)}</span>}
                 </div>
               </div>
               {mayMaintain && (

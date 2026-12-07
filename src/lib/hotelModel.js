@@ -17,11 +17,10 @@
  *   GET /api/business-os/employees  { success, employees: [BusinessEmployee + user { id, username, email }] }
  *   GET /api/business/checkin/recent   a bare array of CHECKED_IN reservations (a few columns)
  *
- * USDC amounts reach the client as JSON numbers (the server's Decimal
- * toJSON returns a Number); strings are read too.
+ * Money (a stay's amountUsdc, a room's basePriceUsdc) is kept in USDC by the
+ * server; the pages show it in cedis through <Cedi usdc> (src/lib/CediRate.jsx).
  */
 import { usePermission } from '@/hooks/usePermission';
-import { fmtUSDC } from './utils';
 import { businessRefusal } from './refusal';
 
 export const DAY = 86_400_000;
@@ -60,8 +59,7 @@ export function loadFailure(error, { what, right }) {
 
 // ── Money ────────────────────────────────────────────────────────────────────
 
-/** '$12.50' for a USDC amount sent as a number or a string; '—' when there is none. */
-export const usdc = (value) => (value == null || value === '' || Number.isNaN(Number(value)) ? '—' : fmtUSDC(value));
+/* Money is shown in cedis by the pages (<Cedi usdc> from src/lib/CediRate.jsx). */
 
 // ── Dates: a stay is whole UTC days ──────────────────────────────────────────
 

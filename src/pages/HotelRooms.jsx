@@ -27,8 +27,9 @@ import {
 } from '@/components/instrument';
 import {
   AMENITIES, ROOM_STATUS, floorLabel, loadFailure, readRateCalendar, readRooms, roomStatus, roomTypeLabel, roomTypeOptions,
-  settableStatuses, usdc, useRights, weekdayLabel, weekendJobsFor,
+  settableStatuses, useRights, weekdayLabel, weekendJobsFor,
 } from '@/lib/hotelModel';
+import { Cedi } from '@/lib/CediRate';
 
 /** A bed set-up is free text, often typed in capitals ("1 QUEEN"): it is shown as words ("1 queen"). */
 const bedWords = (text) => (text ? String(text).replace(/\b[A-Z][A-Z_]+\b/g, (word) => word.toLowerCase().replace(/_/g, ' ')) : null);
@@ -175,8 +176,8 @@ export default function HotelRooms() {
                                 <td>{roomTypeLabel(room.roomType)}</td>
                                 <td>{bedWords(room.bedConfig) || '—'} · sleeps {room.capacity}</td>
                                 <td data-numeric>
-                                  {usdc(room.basePriceUsdc)}
-                                  {room.weekendPriceUsdc != null && <span className="i-small"> · weekend {usdc(room.weekendPriceUsdc)}</span>}
+                                  <Cedi usdc={room.basePriceUsdc} />
+                                  {room.weekendPriceUsdc != null && <span className="i-small"> · weekend <Cedi usdc={room.weekendPriceUsdc} /></span>}
                                 </td>
                                 <td><Tag tone={status.tone}>{status.label}</Tag></td>
                                 <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => setEditingId(room.id)}>{can.manage ? 'Manage' : 'View'}</Button></td>
@@ -255,7 +256,7 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
                             className="i-num"
                             style={{ background: 'none', border: 0, cursor: 'pointer', color: cell?.hasOverride ? 'var(--accent-ink)' : 'var(--text)', font: '500 14px/1.3 var(--font)', padding: '4px 2px' }}
                           >
-                            {cell ? usdc(cell.price) : '—'}
+                            {cell ? <Cedi usdc={cell.price} /> : '—'}
                             {cell?.hasOverride && <div style={{ font: '500 13px/1.3 var(--font)' }}>Custom</div>}
                           </button>
                         </td>

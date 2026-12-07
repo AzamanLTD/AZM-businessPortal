@@ -28,6 +28,7 @@ import TransitManifests from '@/pages/TransitManifests';
 
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }, ToastHost: () => null }));
 import { toast } from '@/lib/toast';
+import { CediRateProvider } from '@/lib/CediRate';
 
 const realFetch = globalThis.fetch;
 let asked;       // every request: { method, path, body }
@@ -82,7 +83,7 @@ function open(Page, search = '', { route = '/', extraRoutes = () => [], queries 
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, ...queries }, mutations: { retry: false } } })}>
       <AuthContext.Provider value={auth}>
         <LazyMotion features={domAnimation}>
-          <MemoryRouter initialEntries={[route]}><Page /></MemoryRouter>
+          <MemoryRouter initialEntries={[route]}><CediRateProvider rate={10}><Page /></CediRateProvider></MemoryRouter>
         </LazyMotion>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -107,11 +108,11 @@ const T = 20_000;
 // ═════════════════════════════════════════════════════════════════════════════
 describe('Trips', () => {
 
-  it('shows the trips the server sent, with fares in USDC and the figures counted from them', async () => {
+  it('shows the trips the server sent, with fares in cedis and the figures counted from them', async () => {
     open(TransitTrips, '', { route: '/transit' });
     expect(await screen.findByText('Accra - Cape Coast')).toBeTruthy();
-    // home.js sends four trips, three of them open; fares are USDC amounts.
-    expect(screen.getByText('$9.00')).toBeTruthy();
+    // home.js sends four trips, three of them open; fares are kept in USDC and shown in cedis (rate 10).
+    expect(screen.getByText('≈ GH₵ 90.00')).toBeTruthy();
     await waitFor(() => expect(within(figure('Trips')).getByText('4')).toBeTruthy());
     expect(within(figure('Open')).getByText('3')).toBeTruthy();
     expect(within(figure('Seats taken')).getByText('67')).toBeTruthy();
@@ -234,8 +235,8 @@ describe('Fleet', () => {
     // the Coaster and the HiAce (SCHEDULED, dated in the past) and the Isuzu (a record already marked OVERDUE)
     expect(within(figure('Service overdue')).getByText('3')).toBeTruthy();
     expect(within(overdue).getByText('ER-5560-17')).toBeTruthy();
-    // the cost is the server's `cost`, in USDC
-    expect(screen.getByText('$640.00 USDC')).toBeTruthy();
+    // the cost is the server's `cost`, kept in USDC, shown in cedis
+    expect(screen.getByText('≈ GH₵ 6,400.00')).toBeTruthy();
   }, T);
 
   it('marks the overdue record done by the RECORD id, not the vehicle id', async () => {
@@ -363,10 +364,10 @@ describe('Drivers', () => {
 // ═════════════════════════════════════════════════════════════════════════════
 describe('Cargo', () => {
 
-  it('shows the parcels the server sent (its `parcels`), by status, with USDC prices', async () => {
+  it('shows the parcels the server sent (its `parcels`), by status, with prices in cedis', async () => {
     open(TransitCargo, '', { route: '/transit-cargo' });
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
-    expect(screen.getByText('$18.00 USDC')).toBeTruthy();
+    expect(screen.getByText('≈ GH₵ 180.00')).toBeTruthy();
     // 14 parcels, two of them waiting on trip t1; the "On the road" column holds the three in transit
     await waitFor(() => expect(within(figure('Parcels')).getByText('14')).toBeTruthy());
     expect(screen.getAllByText('Fragile', { selector: '.i-tag' }).length).toBe(2);
@@ -440,14 +441,15 @@ describe('Manifests', () => {
     fireEvent.click(chips[0]);
   };
 
-  it('shows the passengers of a trip with who has boarded and the fares held in USDC', async () => {
+  it('shows the passengers of a trip with who has boarded and the fares held, in cedis', async () => {
     open(TransitManifests, '', { route: '/transit-manifests' });
     await chooseFirstKumasiTrip();
     expect(await screen.findByText('Ama Owusu')).toBeTruthy();
     // 9 booked: 3 boarded, 6 waiting
     await waitFor(() => expect(within(figure('Passengers')).getByText('3/9')).toBeTruthy());
     expect(within(figure('Passengers')).getByText(/6 not yet boarded/)).toBeTruthy();
-    expect(within(figure('Fares held')).getByText(/^\$\d/)).toBeTruthy();
+    expect(within(figure('Fares held')).getByText(/^≈ GH₵ \d/)).toBeTruthy();
+    expect(figure('Fares held').textContent).not.toMatch(/\$|USDC/);
     // a passenger without a display name is shown by username
     expect(screen.getAllByRole('button', { name: 'Board by ID' }).length).toBeGreaterThan(0);
   }, T);
@@ -477,7 +479,7 @@ describe('Manifests', () => {
     await screen.findByText('Ama Owusu');
     fireEvent.click(screen.getByRole('tab', { name: /Cargo/ }));
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
-    expect(screen.getByText('$18.00 USDC')).toBeTruthy();
+    expect(screen.getByText('≈ GH₵ 180.00')).toBeTruthy();
   }, T);
 
   it("switching trips never shows the last trip's parcels under the new one, and adds a parcel only to the trip on screen", async () => {
