@@ -24,6 +24,7 @@ const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
 const Products = lazy(() => import('@/pages/Products'));
 const Invoices = lazy(() => import('@/pages/Invoices'));
 const Locations = lazy(() => import('@/pages/Locations'));
+const Beacons = lazy(() => import('@/pages/presence/Beacons'));
 const KYB = lazy(() => import('@/pages/KYB'));
 const Settings = lazy(() => import('@/pages/Settings'));
 const Notifications = lazy(() => import('@/pages/Notifications'));
@@ -108,6 +109,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/products" element={<GatedRoute route="/products" gate={gateFor("/products")}>{<Products />}</GatedRoute>} />
         <Route path="/invoices" element={<GatedRoute route="/invoices" gate={gateFor("/invoices")}>{<Invoices />}</GatedRoute>} />
         <Route path="/locations" element={<GatedRoute route="/locations" gate={gateFor("/locations")}>{<Locations />}</GatedRoute>} />
+        <Route path="/presence/beacons" element={<GatedRoute route="/presence/beacons" gate={gateFor("/presence/beacons")}>{<Beacons />}</GatedRoute>} />
         <Route path="/kyb" element={<GatedRoute route="/kyb" gate={gateFor("/kyb")}>{<KYB />}</GatedRoute>} />
         <Route path="/notifications" element={<GatedRoute route="/notifications" gate={gateFor("/notifications")}>{<Notifications />}</GatedRoute>} />
         <Route path="/messages" element={<GatedRoute route="/messages" gate={gateFor("/messages")}>{<Messages />}</GatedRoute>} />

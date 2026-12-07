@@ -22,7 +22,7 @@
 import {
   Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
-  Megaphone, MessageSquare, Package, Palette, Plane, Receipt, Route, Scale,
+  Megaphone, MessageSquare, Package, Palette, Plane, Radar, Receipt, Route, Scale,
   Settings, ShieldCheck, Sparkles, Star, Store, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from 'lucide-react';
@@ -178,6 +178,8 @@ export const DOMAINS = [
         { to: '/settings', label: 'Profile and brand', icon: Settings },
         { to: '/settings/appearance', label: 'Appearance', icon: Palette },
         { to: '/locations', label: 'Locations', icon: Building2, perm: 'locations.manage' },
+        // Azaman Presence: register and rotate the Bluetooth beacons of each location.
+        { to: '/presence/beacons', label: 'Beacons', icon: Radar, perm: 'presence.beacons.manage' },
         { to: '/groups', label: 'Business groups', icon: Building2 },
       ] },
       { id: 'platform', label: 'Platform', icon: Webhook, items: [

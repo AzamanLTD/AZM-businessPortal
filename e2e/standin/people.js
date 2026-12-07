@@ -50,6 +50,7 @@ const PERMISSION_KEYS = {
   marketing: grp('Marketing', [['marketing.view', 'View marketing'], ['marketing.publish', 'Publish ads/posts'], ['marketing.promotions.manage', 'Manage promotions'], ['reviews.view', 'View reviews'], ['reviews.respond', 'Respond to reviews'], ['showcase.manage', 'Manage showcase'], ['followers.broadcast', 'Broadcast to followers'], ['customers.messages', 'Read and answer customer messages'], ['storefront.manage', 'Manage storefront']]),
   notifications: grp('System', [['notifications.view', 'View notifications'], ['analytics.view', 'View analytics']]),
   retail: grp('Retail', [['retail.view', 'View retail (suppliers, POs, stock)'], ['retail.manage', 'Manage retail (suppliers, POs, stock)']]),
+  presence: grp('Presence', [['presence.view', 'See who is here'], ['presence.beacons.manage', 'Manage beacons']]),
 };
 const ALL_KEYS = Object.values(PERMISSION_KEYS).flat().map((k) => k.key);
 
@@ -67,6 +68,7 @@ const GM_PERMS = [
   'invoices.view', 'invoices.manage', 'invoices.void', 'finance.view', 'finance.export', 'finance.ledger.manage',
   'marketing.view', 'marketing.publish', 'marketing.promotions.manage', 'reviews.view', 'reviews.respond', 'showcase.manage',
   'followers.broadcast', 'storefront.manage', 'customers.messages', 'notifications.view', 'analytics.view', 'retail.view', 'retail.manage',
+  'presence.view', 'presence.beacons.manage',
 ];
 const BM_PERMS = [
   'employees.view', 'employees.create', 'employees.update',
@@ -77,17 +79,17 @@ const BM_PERMS = [
   'transit.fleet.view', 'transit.trips.view', 'transit.manifests.view', 'transit.cargo.view',
   'reservations.view', 'reservations.manage', 'orders.view', 'orders.manage', 'invoices.view', 'invoices.manage',
   'finance.view', 'marketing.view', 'reviews.view', 'reviews.respond', 'storefront.manage', 'customers.messages',
-  'notifications.view', 'analytics.view',
+  'notifications.view', 'analytics.view', 'presence.view', 'presence.beacons.manage',
 ];
 const tpl = (label, description, permissions) => ({ label, description, permissions, system: true });
 const ROLE_TEMPLATES = {
   OWNER: tpl('Owner', 'Full access to everything. Cannot be assigned to non-owners.', ['*']),
   GENERAL_MANAGER: tpl('General Manager', 'Full operational access across all locations, except business deletion and billing changes.', GM_PERMS),
   BRANCH_MANAGER: tpl('Branch Manager', 'Operational management scoped to their assigned location.', BM_PERMS),
-  FRONT_DESK: tpl('Front Desk', 'Reception staff — check-ins, reservations, guest management.', ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.rooms.view', 'hotel.front_desk.manage', 'hotel.guests.view', 'orders.view', 'orders.manage', 'invoices.view', 'customers.messages', 'notifications.view']),
+  FRONT_DESK: tpl('Front Desk', 'Reception staff — check-ins, reservations, guest management.', ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.rooms.view', 'hotel.front_desk.manage', 'hotel.guests.view', 'orders.view', 'orders.manage', 'invoices.view', 'customers.messages', 'notifications.view', 'presence.view']),
   HOUSEKEEPING_LEAD: tpl('Housekeeping Lead', 'Manages housekeeping tasks and inspections.', ['shifts.view', 'hotel.rooms.view', 'hotel.housekeeping.manage', 'hotel.housekeeping.inspect', 'notifications.view']),
   KITCHEN_LEAD: tpl('Kitchen Lead', 'Manages kitchen orders and menu items.', ['shifts.view', 'restaurant.menu.view', 'restaurant.kitchen.view', 'restaurant.kitchen.manage', 'restaurant.inventory.view', 'notifications.view']),
-  SERVER: tpl('Server', 'Takes orders, manages dine-in tabs.', ['shifts.view', 'restaurant.menu.view', 'restaurant.dinein.manage', 'orders.view', 'notifications.view']),
+  SERVER: tpl('Server', 'Takes orders, manages dine-in tabs.', ['shifts.view', 'restaurant.menu.view', 'restaurant.dinein.manage', 'orders.view', 'notifications.view', 'presence.view']),
   DRIVER: tpl('Driver', 'Views trip assignments and manages manifests.', ['shifts.view', 'transit.trips.view', 'transit.manifests.view', 'transit.manifests.manage', 'transit.cargo.view', 'notifications.view']),
   ACCOUNTANT: tpl('Accountant', 'Finance and payroll management. No operational access.', ['finance.view', 'finance.export', 'finance.ledger.manage', 'payroll.view', 'payroll.process', 'invoices.view', 'invoices.manage', 'orders.view', 'notifications.view', 'audit.view']),
   MARKETER: tpl('Marketer', 'Marketing, promotions, reviews, and showcase.', ['marketing.view', 'marketing.publish', 'marketing.promotions.manage', 'reviews.view', 'reviews.respond', 'showcase.manage', 'followers.broadcast', 'storefront.manage', 'customers.messages', 'notifications.view']),

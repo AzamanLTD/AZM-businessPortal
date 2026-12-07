@@ -46,6 +46,8 @@ const BACKEND_CATALOG = [
   'transit.drivers.manage', 'transit.fleet.manage', 'transit.fleet.view',
   'transit.maintenance.manage', 'transit.manifests.manage',
   'transit.manifests.view', 'transit.trips.manage', 'transit.trips.view',
+  // Azaman Presence (backend branch feat/presence-beacons, module "Presence").
+  'presence.view', 'presence.beacons.manage',
 ];
 
 const { disconnectSocket, updateSocketToken } = vi.hoisted(() => ({

@@ -63,6 +63,11 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/guests': { level: 'supported' },
   '/storefront': { level: 'supported' },
   '/storefront/analytics': { level: 'supported' },
+  // Every Presence route is /api/business-os/presence (requirePermission), which
+  // answers an admin scoped to the business; the location list falls back to
+  // present-now for them. A read-only admin role is refused changes by the
+  // server, and the page shows its refusal as said.
+  '/presence/beacons': { level: 'supported' },
 
   // ── Mixed (admin-capable + owner-only surfaces on the same page) ────────────
   // Reservation, check-in, review and invoice counts answer an admin scoped
