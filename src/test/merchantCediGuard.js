@@ -27,10 +27,6 @@ export const ALLOW = [
   { file: 'components/commerce/RetailProductTable.jsx', line: 'label="Cost price (USDC)"', why: `BusinessProduct.costPrice. ${SCHEMA}` },
   { file: 'components/commerce/RetailPurchaseOrders.jsx', line: '(cost in USDC)', why: `PurchaseOrderItem.unitCost. ${SCHEMA}` },
 
-  { file: 'components/transit/TripSeatMap.jsx', line: 'at most 10,000 USDC', why: `per-tier fares are stored as USDC. ${SCHEMA}` },
-  { file: 'components/transit/TripSeatMap.jsx', line: 'fare (USDC)', why: `per-tier fares are stored as USDC. ${SCHEMA}` },
-  { file: 'pages/TransitTrips.jsx', line: 'more than 0 USDC', why: `TransitTrip.fareUsdc / TransitRouteTemplate.typicalFareUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitTrips.jsx', line: 'label="Fare (USDC)"', why: `TransitTrip.fareUsdc / TransitRouteTemplate.typicalFareUsdc. ${SCHEMA}` },
   { file: 'pages/TransitCargo.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitCargo.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },

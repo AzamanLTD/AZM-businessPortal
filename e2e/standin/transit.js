@@ -133,12 +133,20 @@ export function transitStandIn(q, who) {
   const trips = [];
   const tripById = (id) => trips.find((t) => t.id === id) || null;
   const tripNo = {};
+  // Cedi fares (services/transitFares): Decimal(20,2) columns reach the client
+  // as JSON numbers (src/config/baseServices.js), tier fares in metadata as strings.
+  const ghs = (n) => (n == null ? null : Math.round(Number(n) * 100) / 100);
+  const ghsText = (v) => {
+    const t = typeof v === 'number' ? String(v) : (typeof v === 'string' ? v.trim() : '');
+    if (!/^\d+(\.\d{1,2})?$/.test(t) || !(Number(t) > 0) || Number(t) > 100000) return null;
+    return Number(t).toFixed(2);
+  };
   const addTrip = (key, vehicle, routeName, origin, destination, depHours, durMins, fare, status, metadata = null) => {
     const n = trips.length + 1;
     const dep = inHours(depHours);
     const t = {
       id: uid(2, n), businessProfileId: BP, vehicleId: vehicle.id, routeName, origin, destination, departureAt: dep,
-      arrivalAt: durMins ? iso(new Date(dep).getTime() + durMins * 60_000) : null, fareUsdc: usdc(fare),
+      arrivalAt: durMins ? iso(new Date(dep).getTime() + durMins * 60_000) : null, fareUsdc: usdc(fare), fareGhs: ghs(fare * 12.5),
       availableSeats: 0, status, metadata, createdAt: daysAgo(30 + n), updatedAt: daysAgo(1),
     };
     trips.push(t);
@@ -180,7 +188,7 @@ export function transitStandIn(q, who) {
   const addTemplate = (name, origin, destination, fare, mins, vehicle, times, notes = null) => {
     const n = templates.length + 1;
     templates.push({
-      id: uid(8, n), businessProfileId: BP, name, origin, destination, typicalFareUsdc: usdc(fare), typicalDurationMins: mins,
+      id: uid(8, n), businessProfileId: BP, name, origin, destination, typicalFareUsdc: usdc(fare), typicalFareGhs: ghs(fare * 12.5), typicalDurationMins: mins,
       vehicleId: vehicle ? vehicle.id : null, defaultDepartureTimes: times, notes, isActive: true,
       createdAt: daysAgo(90 - n * 8), updatedAt: daysAgo(5 + n),
     });
@@ -681,7 +689,7 @@ export function transitStandIn(q, who) {
     }
     if (b.vehicleId && !vehicleById(b.vehicleId)) return invalid('Foreign key constraint violated on the constraint: `TransitRouteTemplate_vehicleId_fkey`');
     const tpl = {
-      id: fresh(8), businessProfileId: BP, name: b.name, origin: b.origin, destination: b.destination, typicalFareUsdc: usdc(b.typicalFareUsdc || 0),
+      id: fresh(8), businessProfileId: BP, name: b.name, origin: b.origin, destination: b.destination, typicalFareUsdc: usdc(b.typicalFareUsdc || 0), typicalFareGhs: b.typicalFareGhs != null && b.typicalFareGhs !== "" ? ghs(ghsText(b.typicalFareGhs)) : null,
       typicalDurationMins: b.typicalDurationMins || null, vehicleId: b.vehicleId || null, defaultDepartureTimes: b.defaultDepartureTimes || null,
       notes: b.notes || null, isActive: true, createdAt: nowIso(), updatedAt: nowIso(),
     };
@@ -702,7 +710,8 @@ export function transitStandIn(q, who) {
     if (!b.templateId || !b.startDate) return invalid('templateId and startDate are required');
     const tpl = templates.find((t) => t.id === b.templateId);
     if (!tpl) return notFound('Route template not found');
-    if (!tpl.vehicleId) return prismaInvalid('transitTrip.create', 'Argument `vehicle` is missing.');
+    if (!tpl.vehicleId) return conflict('Pick a vehicle for this route first, then make its trips.', { code: 'TEMPLATE_NO_VEHICLE' });
+    if (tpl.typicalFareGhs == null && !(Number(tpl.typicalFareUsdc) > 0)) return conflict('Set this route fare in cedis first, then make its trips.', { code: 'TEMPLATE_NO_FARE' });
     const start = new Date(b.startDate);
     if (Number.isNaN(start.getTime())) return prismaInvalid('transitTrip.create', 'Invalid value for argument `departureAt`: Provided Date object is invalid. Expected Date.');
     const days = b.daysAhead || 30;
@@ -717,7 +726,7 @@ export function transitStandIn(q, who) {
         const trip = {
           id: fresh(2), businessProfileId: BP, vehicleId: tpl.vehicleId, routeName: tpl.name, origin: tpl.origin, destination: tpl.destination,
           departureAt: dep.toISOString(), arrivalAt: tpl.typicalDurationMins ? new Date(dep.getTime() + tpl.typicalDurationMins * 60_000).toISOString() : null,
-          fareUsdc: tpl.typicalFareUsdc, availableSeats: (vehicleById(tpl.vehicleId) || {}).capacity || 0, status: 'SCHEDULED', metadata: null,
+          fareUsdc: tpl.typicalFareUsdc, fareGhs: tpl.typicalFareGhs ?? null, availableSeats: (vehicleById(tpl.vehicleId) || {}).capacity || 0, status: 'SCHEDULED', metadata: null,
           createdAt: nowIso(), updatedAt: nowIso(),
         };
         trips.push(trip);
@@ -731,12 +740,14 @@ export function transitStandIn(q, who) {
   // controllers/marketplaceController.js createTransitTrip POST /api/marketplace/business/trips — owner or staff with transit.trips.manage, else 404 'Business profile not found.'; 400 'Missing required fields.'; 403 vehicle not this business's; 201 { success, trip }. status is ignored (a new trip is SCHEDULED)
   add('POST', /^\/api\/marketplace\/business\/trips$/, 'trips-write', (m, b) => {
     if (!actorOk('transit.trips.manage')) return noProfile();
-    if (!b.vehicleId || !b.routeName || !b.origin || !b.destination || !b.departureAt || !b.fareUsdc) return invalid('Missing required fields.');
+    if (!b.vehicleId || !b.routeName || !b.origin || !b.destination || !b.departureAt || (b.fareGhs == null && !b.fareUsdc)) return invalid('Missing required fields.');
+    if (b.fareGhs != null && ghsText(b.fareGhs) == null) return invalid('The fare must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.', { code: 'FARE_INVALID' });
     const v = vehicleById(b.vehicleId);
     if (!v) return refused('Vehicle not found for this business.');
     const trip = {
       id: fresh(2), businessProfileId: BP, vehicleId: v.id, routeName: b.routeName, origin: b.origin, destination: b.destination,
-      departureAt: iso(b.departureAt), arrivalAt: b.arrivalAt ? iso(b.arrivalAt) : null, fareUsdc: usdc(parseFloat(b.fareUsdc)),
+      departureAt: iso(b.departureAt), arrivalAt: b.arrivalAt ? iso(b.arrivalAt) : null, fareUsdc: b.fareUsdc ? usdc(parseFloat(b.fareUsdc)) : 0,
+      fareGhs: b.fareGhs != null ? ghs(ghsText(b.fareGhs)) : null,
       availableSeats: seatsFor(v.id), status: 'SCHEDULED', metadata: null, createdAt: nowIso(), updatedAt: nowIso(),
     };
     trips.push(trip);
@@ -757,6 +768,20 @@ export function transitStandIn(q, who) {
     if (b.departureAt !== undefined) data.departureAt = new Date(b.departureAt);
     if (b.arrivalAt !== undefined) data.arrivalAt = b.arrivalAt ? new Date(b.arrivalAt) : null;
     if (b.fareUsdc !== undefined) data.fareUsdc = parseFloat(b.fareUsdc);
+    if (b.fareGhs !== undefined) {
+      if (ghsText(b.fareGhs) == null) return invalid('The fare must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.', { code: 'FARE_INVALID' });
+      data.fareGhs = ghs(ghsText(b.fareGhs));
+    }
+    if (b.tierFaresGhs !== undefined) {
+      const out = {};
+      for (const [k, v] of Object.entries(b.tierFaresGhs || {})) {
+        if (!SEAT_TIERS.includes(k)) return invalid(`Unknown seat tier "${k}".`, { code: 'FARE_INVALID' });
+        if (v === null || v === '') continue;
+        if (ghsText(v) == null) return invalid(`The ${k} fare must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.`, { code: 'FARE_INVALID' });
+        out[k] = ghsText(v);
+      }
+      data.metadata = { ...(trip.metadata || {}), tierFaresGhs: out };
+    }
     if (status !== undefined && !cancelling) data.status = status;
     if (data.departureAt && data.departureAt.getTime() !== new Date(trip.departureAt).getTime()) {
       if (Number.isNaN(data.departureAt.getTime())) return invalid('departureAt is not a valid date.', { code: 'DEPARTURE_INVALID' });
@@ -801,6 +826,8 @@ export function transitStandIn(q, who) {
     return ok({
       success: true, seatMap: map, bookedSeats: showNames ? booked.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName })) : booked.map((s) => ({ seatId: s.seatId })),
       rows: map ? map.rows : 0, cols: map ? map.cols : 0, vehicleCapacity: v ? v.capacity : 0, fareUsdc: trip.fareUsdc,
+      fareGhs: trip.fareGhs == null ? null : Number(trip.fareGhs).toFixed(2),
+      tierFaresGhs: (trip.metadata && trip.metadata.tierFaresGhs) || {},
       tierFares: (trip.metadata && trip.metadata.tierFares) || {}, seatTiers: SEAT_TIERS, tripId: trip.id, routeName: trip.routeName,
     });
   });

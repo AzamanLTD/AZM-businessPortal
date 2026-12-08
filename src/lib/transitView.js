@@ -12,7 +12,7 @@
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
 import { formatDateTime } from '@/lib/utils';
-import { fromUsdc } from '@/lib/cedi';
+import { fmtGhs, fromUsdc } from '@/lib/cedi';
 
 // ── numbers and money ───────────────────────────────────────────────────────
 
@@ -30,6 +30,36 @@ export function toNum(v) {
  */
 export function usd(v, rate) {
   return fromUsdc(toNum(v), rate);
+}
+
+/**
+ * A trip's or a route's fare as the owner reads it. Cedi first: the cedi fare
+ * the server keeps (`fareGhs`, `typicalFareGhs`) is shown exactly; a trip
+ * from before cedi fares has only a USDC fare, shown converted ("≈ GH₵ …").
+ */
+export function fareText(ghs, usdc, rate) {
+  if (toNum(ghs) != null) return fmtGhs(toNum(ghs));
+  return usd(usdc, rate);
+}
+
+/** The fare a list sorts by, in cedis (a USDC-only fare converted, or null). */
+export function fareSortValue(ghs, usdc, rate) {
+  if (toNum(ghs) != null) return toNum(ghs);
+  const u = toNum(usdc);
+  return u != null && toNum(rate) ? u * toNum(rate) : null;
+}
+
+/**
+ * A cedi amount typed by the owner: "120" or "120.50" → "120.00", or null
+ * when it is not an amount above 0 with at most 2 decimals (what the server
+ * accepts, services/transitFares.parseFareGhs).
+ */
+export function cediInput(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const n = Number(t);
+  if (!(n > 0) || n > 100000) return null;
+  return n.toFixed(2);
 }
 
 /** A sum of the numbers that are there. */
