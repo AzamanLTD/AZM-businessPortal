@@ -556,6 +556,11 @@ export const transitOpsApi = {
   // Ride: the crew taps (boarding, delayed with minutes and a reason, departed, arrived). Every
   // passenger is told by the server; eventId makes a retried tap safe.
   tripStatus: (tripId, body) => request(`/api/business-os/transit/trips/${tripId}/status`, { method: 'POST', body: JSON.stringify(body) }),
+  // Ride: an arrived trip's report (seats, app vs counter, boarded, cedis), settling it again
+  // (safe to repeat), and its passenger list as CSV text.
+  tripReport: (tripId) => request(`/api/business-os/transit/trips/${tripId}/report`),
+  settleTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/settle`, { method: 'POST' }),
+  passengerListCsv: (tripId) => request(`/api/business-os/transit/manifests/${tripId}/export`, { asText: true }),
 
   // Module 05: Maintenance Overdue
   maintenanceOverdue: () => request('/api/business-os/transit/maintenance/overdue'),

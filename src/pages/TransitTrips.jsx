@@ -11,6 +11,14 @@
  *     a delay (minutes late and why), departed, arrived, in that order (transit.trips.manage or the
  *     crew's transit.manifests.manage); the server tells every passenger and answers passengersTold.
  *     The status is no longer set from the edit form.
+ *   - GET  /api/business-os/transit/trips/:id/report: seats (capacity, sold, app, counter, boarded,
+ *     not boarded), and cedis sold, released, held and taken in cash. A figure the server does not
+ *     know is null (a booking with no cedi amount, money.amountUnknown counts them; counter figures
+ *     until counter sales are recorded) and is shown as "—", never 0. Arrived tapped by someone who
+ *     manages trips settles at once; a conductor's arrival settles at trip.settleAfter unless
+ *     POST .../settle runs sooner (safe to repeat). Arrived sooner than the set minimum after
+ *     departure is refused (409 ARRIVED_TOO_SOON, with earliestAt); GET
+ *     /api/business-os/transit/manifests/:id/export is the passenger list as CSV (manifests.view)
  *   - route templates (transit.trips.view / .manage): typicalDurationMins, defaultDepartureTimes;
  *     a template without a vehicle cannot make trips
  *   - a trip's seat map is its vehicle's (see components/transit/TripSeatMap.jsx)
@@ -20,7 +28,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Armchair, Bus, CalendarClock, Clock, DoorOpen, Flag, Navigation, Pencil, Plus, Repeat, Trash2, Users, XCircle,
+  AlertTriangle, ArrowDown, BarChart3, Download, Printer, ArrowUp, Armchair, Bus, CalendarClock, Clock, DoorOpen, Flag, Navigation, Pencil, Plus, Repeat, Trash2, Users, XCircle,
 } from 'lucide-react';
 import { transit as transitApi, transitOpsApi } from '@/lib/marketplaceApi';
 import {
@@ -97,6 +105,8 @@ export default function TransitTrips() {
   const [fields, setFields] = useState(BLANK_TRIP);
   const [formError, setFormError] = useState('');
   const [seatsFor, setSeatsFor] = useState(null);
+  const [reportFor, setReportFor] = useState(null);
+  const mayExport = can('transit.manifests.view');
   const [cancelFor, setCancelFor] = useState(null);
   const [deleteFor, setDeleteFor] = useState(null);
   const [delayFor, setDelayFor] = useState(null);   // null | { trip, eventId }
@@ -234,8 +244,45 @@ export default function TransitTrips() {
   // Boarding, departed, arrived: asked first (every passenger is told), then sent once.
   const tapTrip = useMutation({
     mutationFn: ({ trip, status, eventId }) => transitOpsApi.tripStatus(trip.id, { status, eventId }),
-    onSuccess: (answer, { status }) => { toast.go(`${TAPS[status].done}${toldText(answer?.passengersTold)}`); setTapFor(null); refreshTrips(); },
+    onSuccess: (answer, { status }) => {
+      // A conductor's arrival pays nobody yet: the trip settles at settleAfter unless a manager settles sooner.
+      const later = status === 'ARRIVED' && answer?.settlement?.scheduled ? answer.settlement.settleAfter : null;
+      toast.go(`${TAPS[status].done}${toldText(answer?.passengersTold)}${later ? ` · the trip settles ${when(later)}` : ''}`);
+      setTapFor(null);
+      refreshTrips();
+    },
     onError: (e) => { toast.stop(serverSaid(e, 'That could not be sent.')); setTapFor(null); refreshTrips(); },
+  });
+
+  // ── the trip report, settling again, the passenger list ─────────────────
+  const report = useQuery({
+    queryKey: ['trip-report', reportFor?.id],
+    queryFn: () => transitOpsApi.tripReport(reportFor.id).then((r) => r.report),
+    enabled: Boolean(reportFor),
+  });
+  const settle = useMutation({
+    mutationFn: (trip) => transitOpsApi.settleTrip(trip.id),
+    onSuccess: (answer) => {
+      const failed = (answer?.settled || []).filter((x) => x.outcome === 'FAILED').length;
+      if (failed) toast.stop(`${failed} booking${failed === 1 ? '' : 's'} could not be settled. Try again, or contact support.`);
+      else toast.go(`Settled · ${(answer?.settled || []).length} booking${(answer?.settled || []).length === 1 ? '' : 's'} paid now`);
+      qc.invalidateQueries({ queryKey: ['trip-report', reportFor?.id] });
+    },
+    onError: (e) => toast.stop(serverSaid(e, 'The trip could not be settled.')),
+  });
+  const downloadList = useMutation({
+    mutationFn: (trip) => transitOpsApi.passengerListCsv(trip.id).then((csv) => ({ csv, trip })),
+    onSuccess: ({ csv, trip }) => {
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `passengers-${String(trip.departureAt || '').slice(0, 10)}-${(trip.routeName || 'trip').replace(/[^A-Za-z0-9]+/g, '-')}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    onError: (e) => toast.stop(serverSaid(e, 'The passenger list could not be downloaded.')),
   });
 
   // ── templates ───────────────────────────────────────────────────────────
@@ -394,6 +441,7 @@ export default function TransitTrips() {
                     <td>
                       <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
                         <Button variant="ghost" size="sm" iconOnly icon={Armchair} aria-label={`Seats of ${t.routeName}`} title="Seats" onClick={() => setSeatsFor(t)} />
+                        {!isAdminView && <Button variant="ghost" size="sm" iconOnly icon={BarChart3} aria-label={`Report for ${t.routeName}`} title="Trip report" onClick={() => setReportFor(t)} />}
                         {mayTap && tapsFor(t.status).map((s) => (
                           <Button key={s} variant="ghost" size="sm" iconOnly icon={TAP_ICONS[s]} aria-label={`${TAPS[s].verb}: ${t.routeName}`} title={TAPS[s].verb} onClick={() => setTapFor({ trip: t, status: s, eventId: newEventId() })} />
                         ))}
@@ -609,6 +657,21 @@ export default function TransitTrips() {
       </ConfirmDialog>
 
       {/* Templates */}
+      <Dialog open={Boolean(reportFor)} onClose={() => setReportFor(null)} title={reportFor ? `Trip report · ${reportFor.routeName}` : 'Trip report'} width={620}>
+        <TripReport
+          report={report.data}
+          loading={report.isLoading}
+          failed={report.isError ? serverSaid(report.error, 'The report could not be loaded.') : null}
+          trip={reportFor}
+          maySettle={mayEditTrips}
+          mayExport={mayExport}
+          settling={settle.isPending}
+          downloading={downloadList.isPending}
+          onSettle={() => settle.mutate(reportFor)}
+          onDownload={() => downloadList.mutate(reportFor)}
+        />
+      </Dialog>
+
       <Dialog open={Boolean(templateForm)} onClose={() => setTemplateForm(null)} title="Add a route template" width={520}>
         {templateForm && (
           <form onSubmit={submitTemplate} style={FORM}>
@@ -676,6 +739,60 @@ export default function TransitTrips() {
       </Dialog>
 
       {seatsFor && <TripSeatMap trip={seatsFor} canEdit={mayEditSeats} onClose={() => setSeatsFor(null)} />}
+    </div>
+  );
+}
+
+/** An arrived (or running) trip in numbers, with the passenger list and Settle again. */
+function TripReport({ report, loading, failed, trip, maySettle, mayExport, settling, downloading, onSettle, onDownload }) {
+  if (failed) return <FormProblem>{failed}</FormProblem>;
+  const seats = report?.seats || {};
+  const money = report?.money || {};
+  const cedi = (v) => (v == null ? '—' : `GH₵ ${Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  // A count the server does not know (counter sales before they are recorded) is "—", never 0.
+  const count = (v) => (v == null ? '—' : String(v));
+  const unknown = Number(money.amountUnknown) || 0;
+  const settledAt = report?.trip?.settledAt;
+  const settleAfter = report?.trip?.settleAfter;
+  const arrived = ['ARRIVED', 'COMPLETED'].includes(report?.trip?.status || trip?.status);
+  const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 };
+  return (
+    <div style={{ display: 'grid', gap: 14 }} data-testid="trip-report">
+      <div style={grid}>
+        <StatCard size="sm" label="Seats sold" icon={Armchair} loading={loading} testId="report-seats"
+          value={seats.capacity ? `${seats.sold ?? 0} / ${seats.capacity}` : String(seats.sold ?? 0)} />
+        <StatCard size="sm" label="App · counter" icon={Users} loading={loading} testId="report-channels"
+          value={`${count(seats.app)} · ${count(seats.counter)}`}
+          hint={seats.counter == null ? 'Counter sales are not recorded yet' : undefined} />
+        <StatCard size="sm" label="Boarded" icon={DoorOpen} loading={loading} testId="report-boarded"
+          value={String(seats.boarded ?? 0)} />
+        <StatCard size="sm" label="Not boarded" icon={AlertTriangle} loading={loading} testId="report-not-boarded"
+          value={String(seats.notBoarded ?? 0)} hint={seats.cancelled ? `${seats.cancelled} cancelled` : undefined} />
+      </div>
+      <div style={grid}>
+        <StatCard size="sm" label="Sold" loading={loading} testId="report-sold" value={cedi(money.sold)} />
+        <StatCard size="sm" label="Paid to you" tone="go" loading={loading} testId="report-released" value={cedi(money.released)} />
+        <StatCard size="sm" label="Still held" loading={loading} testId="report-held" value={cedi(money.held)}
+          hint="Not boarded, or an ID check not yet confirmed" />
+        <StatCard size="sm" label="Cash at the counter" loading={loading} testId="report-cash" value={cedi(money.counterCash)} />
+      </div>
+      {unknown > 0 && (
+        <p className="i-small" style={{ margin: 0 }} data-testid="report-unknown">
+          {unknown === 1 ? '1 booking has' : `${unknown} bookings have`} no cedi amount (sold before cedi fares).
+          Totals that include {unknown === 1 ? 'it' : 'them'} show "—".
+        </p>
+      )}
+      {settledAt && <p className="i-small" style={{ margin: 0 }}>Settled {when(settledAt)}.</p>}
+      {!settledAt && arrived && settleAfter && (
+        <p className="i-small" style={{ margin: 0 }} data-testid="report-settle-after">
+          Settles by itself {when(settleAfter)}, unless you settle it sooner.
+        </p>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {mayExport && <Button variant="ghost" icon={Printer} onClick={() => window.print()}>Print</Button>}
+        {mayExport && <Button variant="ghost" icon={Download} busy={downloading} onClick={onDownload}>Passenger list (CSV)</Button>}
+        {maySettle && arrived && <Button icon={Flag} busy={settling} onClick={onSettle}>{settledAt ? 'Settle again' : 'Settle now'}</Button>}
+      </div>
     </div>
   );
 }
