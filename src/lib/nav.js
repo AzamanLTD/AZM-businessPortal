@@ -20,9 +20,9 @@
  */
 
 import {
-  Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
+  BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
-  Megaphone, MessageSquare, Package, Palette, Plane, Receipt, Route, Scale,
+  Megaphone, MessageSquare, Package, Palette, Plane, QrCode, Receipt, Route, Scale,
   Settings, ShieldCheck, Sparkles, Star, Store, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from 'lucide-react';
@@ -96,6 +96,8 @@ export const DOMAINS = [
       { id: 'floor', label: 'Floor', icon: ClipboardList, vertical: ['RESTAURANT'], items: [
         { to: '/restaurant-tables', label: 'Floor plan', icon: ClipboardList, perm: 'restaurant.tables.manage' },
         tabs,
+        { to: '/restaurant-table-codes', label: 'Table codes', icon: QrCode, perm: 'restaurant.tables.manage' },
+        { to: '/restaurant-reports', label: 'Reports', icon: BarChart3, perm: ['restaurant.reports.view', 'analytics.view'] },
       ] },
       { id: 'kitchen', label: 'Kitchen', icon: ChefHat, vertical: ['RESTAURANT'], items: [
         { to: '/restaurant-kitchen', label: 'Kitchen', icon: ChefHat, perm: 'restaurant.kitchen.view' },
