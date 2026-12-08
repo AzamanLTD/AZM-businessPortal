@@ -46,6 +46,8 @@ const HotelHousekeeping = lazy(() => import('@/pages/HotelHousekeeping'));
 const HotelFrontDesk = lazy(() => import('@/pages/HotelFrontDesk'));
 const RestaurantKitchen = lazy(() => import('@/pages/RestaurantKitchen'));
 const RestaurantTables = lazy(() => import('@/pages/RestaurantTables'));
+const RestaurantTableCodes = lazy(() => import('@/pages/RestaurantTableCodes'));
+const RestaurantReports = lazy(() => import('@/pages/RestaurantReports'));
 const TransitFleet = lazy(() => import('@/pages/TransitFleet'));
 const TransitDrivers = lazy(() => import('@/pages/TransitDrivers'));
 const TransitManifests = lazy(() => import('@/pages/TransitManifests'));
@@ -134,6 +136,8 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/hotel-front-desk" element={<GatedRoute route="/hotel-front-desk" gate={gateFor("/hotel-front-desk")}>{<TypeGuardedRoute types={['HOTEL', 'RESTAURANT']}>{<HotelFrontDesk />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/restaurant-kitchen" element={<GatedRoute route="/restaurant-kitchen" gate={gateFor("/restaurant-kitchen")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantKitchen />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/restaurant-tables" element={<GatedRoute route="/restaurant-tables" gate={gateFor("/restaurant-tables")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantTables />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/restaurant-table-codes" element={<GatedRoute route="/restaurant-table-codes" gate={gateFor("/restaurant-table-codes")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantTableCodes />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/restaurant-reports" element={<GatedRoute route="/restaurant-reports" gate={gateFor("/restaurant-reports")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantReports />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/transit-fleet" element={<GatedRoute route="/transit-fleet" gate={gateFor("/transit-fleet")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitFleet />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/transit-drivers" element={<GatedRoute route="/transit-drivers" gate={gateFor("/transit-drivers")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitDrivers />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/transit-manifests" element={<GatedRoute route="/transit-manifests" gate={gateFor("/transit-manifests")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitManifests />}</TypeGuardedRoute>}</GatedRoute>} />

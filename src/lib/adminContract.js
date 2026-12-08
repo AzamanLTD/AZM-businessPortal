@@ -95,6 +95,10 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/restaurant-kitchen': { level: 'supported' },
   '/restaurant-inventory': { level: 'supported' },
   '/restaurant-tables': { level: 'mixed', ownerOnly: ['locations', 'tables'] },
+  // The switches are the owner's own profile; the codes and reports are
+  // Business OS / dine-in routes.
+  '/restaurant-table-codes': { level: 'mixed', ownerOnly: ['dine-in switches'] },
+  '/restaurant-reports': { level: 'supported' },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/orders': { level: 'mixed', ownerOnly: ['legacy order feed'] },
