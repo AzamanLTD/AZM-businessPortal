@@ -13,7 +13,7 @@
 // no relations (services/businessProductService.js listProducts includes none),
 // with `priceGhs` attached by the list (an exact 2dp string, or null when no
 // cedi price is confirmed; never converted from USDC). Decimal columns
-// (priceUsdc, totalRevenue, costPrice) are JSON NUMBERS (src/config/
+// (priceUsdc, totalRevenue, costPrice, costPriceGhs) are JSON NUMBERS (src/config/
 // baseServices.js:13). `category` is the BusinessCategory enum, so food and
 // drink are both FOOD_BEVERAGE. createProduct never sets stockQty, so every
 // menu item keeps the column default: 0, tracked, with lowStockThreshold 5 —
@@ -36,6 +36,8 @@ export function productFactory({ bizId = 'biz-1', bizName = 'Chef Abby Kitchen' 
     catalogSectionId: over.section ?? null, isAvailable: over.isAvailable ?? true,
     preparationMins: over.prep ?? null, tags: over.tags ?? [],
     sku: over.sku ?? null, barcode: over.barcode ?? null, costPrice: over.costPrice ?? null,
+    // The cedi cost (2026-12-08); an older row may have only the USDC costPrice.
+    costPriceGhs: over.costPriceGhs ?? null,
     // The column default, 0 (tracked, at zero), unless the row is retail stock.
     stockQty: over.stockQty === undefined ? 0 : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
     calorieCount: over.calories ?? null, variants: over.variants ?? [], modifierGroups: over.modifierGroups ?? [],
@@ -61,13 +63,13 @@ export function buildProductRows({ empty = false, bizId = 'biz-1', bizName = 'Ch
     product('p10', 'Bofrot (3 pieces)', 1.2, { hue: 36, section: 'sec-5', description: 'Golden doughnuts, dusted with sugar.', prep: 8, tags: ['NEW'], totalOrders: 27, totalRevenue: 32.4, age: 30 }),
     product('p11', 'Inactive: seasonal ofam stew tasting platter for two with all the trimmings', 14, { section: 'sec-3', isActive: false, isAvailable: false, totalOrders: 3, totalRevenue: 42, age: 120 }),
     // retail stock
-    product('r1', 'Shea butter 250g', 9, { category: 'RETAIL', sku: 'SB-250', barcode: '6291003040017', costPrice: 4.2, stockQty: 2, threshold: 5, supplierId: 'sup-1', age: 150 }),
-    product('r2', 'Black soap', 3.5, { category: 'RETAIL', sku: 'BS-1', barcode: '6291003040024', costPrice: 1.4, stockQty: 0, threshold: 5, supplierId: 'sup-1', age: 150 }),
-    product('r3', 'Kente strip scarf', 24, { category: 'RETAIL', sku: 'KS-01', barcode: '6291003040031', costPrice: 11, stockQty: 14, threshold: 4, supplierId: 'sup-2', age: 120 }),
-    product('r4', 'Cocoa powder 500g', 7.5, { category: 'RETAIL', sku: 'CP-500', barcode: '6291003040048', costPrice: 3.6, stockQty: 31, threshold: 10, supplierId: 'sup-3', age: 110 }),
-    product('r5', 'Palm oil 1L', 4, { category: 'RETAIL', sku: 'PO-1L', costPrice: 2.1, stockQty: 6, threshold: 8, supplierId: 'sup-3', age: 110 }),
-    product('r6', 'Raffia market basket', 16, { category: 'RETAIL', sku: 'RB-02', barcode: '6291003040055', costPrice: 7, stockQty: 9, threshold: 3, supplierId: 'sup-2', age: 100 }),
-    product('r7', 'Krobo bead necklace', 12, { category: 'RETAIL', sku: 'BN-07', costPrice: 5.5, stockQty: 22, threshold: 5, supplierId: 'sup-2', age: 100 }),
+    product('r1', 'Shea butter 250g', 9, { category: 'RETAIL', sku: 'SB-250', barcode: '6291003040017', costPrice: 4.2, costPriceGhs: 50.4, stockQty: 2, threshold: 5, supplierId: 'sup-1', age: 150 }),
+    product('r2', 'Black soap', 3.5, { category: 'RETAIL', sku: 'BS-1', barcode: '6291003040024', costPrice: 1.4, costPriceGhs: 16.8, stockQty: 0, threshold: 5, supplierId: 'sup-1', age: 150 }),
+    product('r3', 'Kente strip scarf', 24, { category: 'RETAIL', sku: 'KS-01', barcode: '6291003040031', costPrice: 11, costPriceGhs: 132, stockQty: 14, threshold: 4, supplierId: 'sup-2', age: 120 }),
+    product('r4', 'Cocoa powder 500g', 7.5, { category: 'RETAIL', sku: 'CP-500', barcode: '6291003040048', costPrice: 3.6, costPriceGhs: 43.2, stockQty: 31, threshold: 10, supplierId: 'sup-3', age: 110 }),
+    product('r5', 'Palm oil 1L', 4, { category: 'RETAIL', sku: 'PO-1L', costPrice: 2.1, costPriceGhs: 25.2, stockQty: 6, threshold: 8, supplierId: 'sup-3', age: 110 }),
+    product('r6', 'Raffia market basket', 16, { category: 'RETAIL', sku: 'RB-02', barcode: '6291003040055', costPrice: 7, costPriceGhs: 84, stockQty: 9, threshold: 3, supplierId: 'sup-2', age: 100 }),
+    product('r7', 'Krobo bead necklace', 12, { category: 'RETAIL', sku: 'BN-07', costPrice: 5.5, costPriceGhs: 66, stockQty: 22, threshold: 5, supplierId: 'sup-2', age: 100 }),
     product('r8', 'Dried hibiscus (sobolo) 250g', 3, { category: 'RETAIL', sku: 'DH-250', barcode: '6291003040062', costPrice: 1.3, stockQty: 40, threshold: 12, supplierId: 'sup-3', age: 90 }),
   ];
 }
