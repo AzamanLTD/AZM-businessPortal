@@ -8,8 +8,12 @@
  *     /checkout, for the owner and staff only (an admin looking in is refused).
  *     A stay paid in the Azaman app is checked in by the guest's QR or an ID
  *     check on the Check-in page, never by hand;
- *   - checking out closes the stay. It does not mark the room dirty or make a
- *     cleaning task; that is said on the dialog, not promised;
+ *   - checking out closes the stay, marks the room as needing cleaning (an
+ *     out-of-service room stays out of service) and gives housekeeping a
+ *     checkout clean, unless another stay already holds the room;
+ *   - a stay priced in cedis carries currency 'GHS' and amountGhs; an older
+ *     one only amountUsdc (shown converted, "≈"). A walk-in's deposit is
+ *     taken in cedis (depositGhs);
  *   - a walk-in is booked for a guest with an Azaman account, whose id the
  *     check-in search gives from their AZM-ID.
  */
@@ -27,7 +31,7 @@ import {
 } from '@/components/instrument';
 import {
   RACK_KINDS, RESERVATION_WORK, addDays, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
-  rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, useRights, weekdayLabel, whenLabel,
+  depositOf, ghsRateError, rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, stayPrice, todayUtc, useRights, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
 import { Cedi } from '@/lib/CediRate';
 
@@ -276,10 +280,11 @@ function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }
 }
 
 function StayMoney({ stay }) {
-  const deposit = Number(stay.depositUsdc);
+  const price = stayPrice(stay);
+  const deposit = depositOf(stay);
   return (
     <span className="i-small i-num">
-      Stay <Cedi usdc={stay.amountUsdc} />{deposit > 0 && <> · deposit <Cedi usdc={deposit} /></>}
+      Stay {price ? <Cedi {...price} /> : 'price not set'}{deposit && <> · deposit <Cedi {...deposit} /></>}
     </span>
   );
 }
@@ -453,13 +458,14 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   const book = useMutation({
     mutationFn: () => hotelOpsApi.walkIn({
       customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined, roomId,
-      nights: Number(form.nights), depositUsdc: form.deposit === '' ? 0 : Number(form.deposit), notes: form.notes.trim() || undefined,
+      nights: Number(form.nights), ...(form.deposit.trim() ? { depositGhs: form.deposit.trim() } : {}), notes: form.notes.trim() || undefined,
     }),
     onSuccess: () => { toast.go(`${guest.username || 'The guest'} is booked in`); close(); onBooked(); },
     onError: (error) => toast.stop(error.message || 'The walk-in could not be booked.'),
   });
 
-  const ready = guest && roomId && Number(form.nights) >= 1 && (form.deposit === '' || Number(form.deposit) >= 0);
+  const depositProblem = form.deposit.trim() === '' ? null : ghsRateError(form.deposit);
+  const ready = guest && roomId && Number(form.nights) >= 1 && !depositProblem;
   return (
     <Dialog open={open} onClose={close} title="Walk-in booking" width={480}>
       <form onSubmit={(e) => { e.preventDefault(); if (ready) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -481,7 +487,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
         <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Input label="Nights" type="number" min={1} value={form.nights} onChange={set('nights')} />
-          <Input label="Deposit taken ($)" type="number" min={0} step="any" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
+          <Input label="Deposit taken (GH₵)" inputMode="decimal" value={form.deposit} onChange={set('deposit')} aria-invalid={!!depositProblem} hint={depositProblem || 'Leave empty for none.'} />
         </div>
         <Input label="Phone" placeholder="+233…" value={form.phone} onChange={set('phone')} />
         <Textarea label="Notes" placeholder="e.g. quiet room, extra towels" value={form.notes} onChange={set('notes')} />
@@ -525,7 +531,7 @@ function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onMo
 }
 
 function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
-  const deposit = Number(stay?.depositUsdc);
+  const deposit = stay ? depositOf(stay) : null;
   return (
     <Dialog open={!!stay} onClose={onClose} title="Check out" width={440}>
       {stay && (
@@ -535,13 +541,13 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
           </p>
           <dl className="i-kv">
             <dt>Stay</dt><dd>{stayLine(stay)}</dd>
-            <dt>Stay price</dt><dd className="i-num"><Cedi usdc={stay.amountUsdc} /></dd>
-            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num"><Cedi usdc={deposit} /></dd></>)}
+            <dt>Stay price</dt><dd className="i-num">{stayPrice(stay) ? <Cedi {...stayPrice(stay)} /> : 'Not set'}</dd>
+            {deposit && (<><dt>Deposit</dt><dd className="i-num"><Cedi {...deposit} /></dd></>)}
             <dt>Payment</dt>
             <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
           </dl>
           <p className="i-small">
-            Checking out closes the stay. It does not mark the room dirty or give housekeeping a task yet: set the room from Rooms.
+            Checking out closes the stay, marks the room as needing cleaning and gives housekeeping a checkout clean.
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>

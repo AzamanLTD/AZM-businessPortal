@@ -17,8 +17,10 @@
  *   GET /api/business-os/employees  { success, employees: [BusinessEmployee + user { id, username, email }] }
  *   GET /api/business/checkin/recent   a bare array of CHECKED_IN reservations (a few columns)
  *
- * Money (a stay's amountUsdc, a room's basePriceUsdc) is kept in USDC by the
- * server; the pages show it in cedis through <Cedi usdc> (src/lib/CediRate.jsx).
+ * Money: a room's nightly rates are cedis (basePriceGhs, weekendPriceGhs) and
+ * a stay priced in cedis says so (currency 'GHS', amountGhs). Older rooms and
+ * stays carry USDC only (basePriceUsdc, amountUsdc); the pages show those
+ * converted through <Cedi usdc> (src/lib/CediRate.jsx), marked "≈".
  */
 import { usePermission } from '@/hooks/usePermission';
 import { businessRefusal } from './refusal';
@@ -82,6 +84,22 @@ export const nightsOf = (stay) => Math.max(1, Math.round((new Date(stay.endDatet
 export const stayLine = (stay) => `${dayLabel(stay.startDatetime)} to ${dayLabel(stay.endDatetime)} · ${nightsOf(stay)} night${nightsOf(stay) === 1 ? '' : 's'}`;
 /** A stay paid in the Azaman app: its check-in is by the guest's QR or an ID check, never by hand. */
 export const isPaidInApp = (stay) => stay?.metadata?.paidStay === true;
+/**
+ * A stay's price for <Cedi>: { ghs } for a stay priced in cedis (currency
+ * 'GHS'), else { usdc } for an older stay kept in USDC (shown "≈"), else null
+ * when the server has no price (a USDC amount of 0 is unknown, not free).
+ */
+export function stayPrice(stay) {
+  if (stay?.currency === 'GHS' && stay.amountGhs != null) return { ghs: stay.amountGhs };
+  const usdc = stay?.amountUsdc;
+  return usdc != null && usdc !== '' && Number(usdc) > 0 ? { usdc } : null;
+}
+/** A deposit the desk took: { ghs } (depositGhs), else an older USDC one { usdc }, else null. */
+export function depositOf(stay) {
+  if (stay?.depositGhs != null && Number(stay.depositGhs) > 0) return { ghs: stay.depositGhs };
+  const usdc = stay?.depositUsdc;
+  return usdc != null && Number(usdc) > 0 ? { usdc } : null;
+}
 export const guestOf = (stay) => stay?.customer?.username || null;
 export const roomOf = (stay) => stay?.room || null;
 export const roomLine = (stay) => (stay?.room ? `Room ${stay.room.roomNumber} · ${roomTypeLabel(stay.room.roomType)}` : 'No room assigned');
@@ -273,15 +291,50 @@ export function rackCell(room, dayStart, { today }) {
 
 // ── Rates ────────────────────────────────────────────────────────────────────
 
-/** The weekend nights with no custom rate, each with a rate a fifth above its room type's base price. */
-export function weekendJobsFor(calendar, rooms) {
-  const jobs = [];
-  (calendar?.roomTypes || []).forEach((roomType) => {
-    const base = rooms.find((r) => r.roomType === roomType)?.basePriceUsdc;
-    if (base == null) return;
-    (calendar.calendar || []).filter((d) => d.isWeekend && !d.cells[roomType]?.hasOverride).forEach((d) => {
-      jobs.push({ roomType, date: d.date, priceUsdc: Math.round(Number(base) * 1.2 * 100) / 100 });
-    });
-  });
-  return jobs;
+/** A cedi amount as typed: positive, at most two decimals (the server's own rule); the problem in words, or null. */
+export function ghsRateError(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d{1,16}(\.\d{1,2})?$/.test(t)) return 'Type a cedi amount, for example 450.00.';
+  if (!(Number(t) > 0)) return 'A price must be more than zero. Leave it empty if there is none.';
+  return null;
+}
+
+const positive = (v) => (v != null && v !== '' && Number(v) > 0 ? v : null);
+
+/**
+ * A room's nightly rate for <Cedi>: { base, weekend, legacy }. `base` and
+ * `weekend` are { ghs } from the cedi rates; a room with no cedi rate but an
+ * older USDC rate gives { usdc } (shown converted, "≈") and legacy true; with
+ * neither, base is null ("Not set"). A USDC rate of 0 is "never set", not free.
+ */
+export function roomRate(room) {
+  const ghs = positive(room?.basePriceGhs);
+  if (ghs != null) {
+    const weekend = positive(room.weekendPriceGhs);
+    return { base: { ghs }, weekend: weekend != null ? { ghs: weekend } : null, legacy: false };
+  }
+  const usdc = positive(room?.basePriceUsdc);
+  if (usdc == null) return { base: null, weekend: null, legacy: false };
+  const weekend = positive(room.weekendPriceUsdc);
+  return { base: { usdc }, weekend: weekend != null ? { usdc: weekend } : null, legacy: true };
+}
+
+/** One calendar night for <Cedi>: { ghs } from priceGhs, else an older USDC price { usdc }, else null (no price). */
+export function nightRate(cell) {
+  if (!cell) return null;
+  const ghs = positive(cell.priceGhs);
+  if (ghs != null) return { ghs };
+  // A night with a cedi room rate but a custom night set only in USDC (or the
+  // reverse) has no cedi price: the server's priceGhs is null and the USDC
+  // figure is shown converted.
+  const usdc = positive(cell.price);
+  return usdc != null ? { usdc } : null;
+}
+
+/** The weekend nights (Saturday, Sunday) of one room type with no custom rate, each set to the price the owner typed, in cedis. */
+export function weekendJobsFor(calendar, roomType, priceGhs) {
+  if (!calendar || !roomType || !priceGhs) return [];
+  return (calendar.calendar || [])
+    .filter((d) => d.isWeekend && d.cells?.[roomType] && !d.cells[roomType].hasOverride)
+    .map((d) => ({ roomType, date: d.date, priceGhs }));
 }

@@ -27,7 +27,7 @@ import { fmt, formatDateTime, relativeTime } from '@/lib/utils';
 import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel, StatCard, Tabs, Tag, Well,
 } from '@/components/instrument';
-import { RESERVATION_READ, loadFailure, readRecentCheckIns, useRights } from '@/lib/hotelModel';
+import { RESERVATION_READ, loadFailure, readRecentCheckIns, stayPrice, useRights } from '@/lib/hotelModel';
 import { Cedi } from '@/lib/CediRate';
 import { safeImageUrl } from '@/lib/safeUrl';
 
@@ -246,7 +246,7 @@ export default function CheckIn() {
                         <td><Code>{ci.reservationRef}</Code></td>
                         <td data-numeric>{ci.partySize ?? '—'}</td>
                         <td title={ci.checkedInAt ? formatDateTime(ci.checkedInAt) : undefined}>{ci.checkedInAt ? relativeTime(ci.checkedInAt) : 'Time not recorded'}</td>
-                        <td data-numeric><Cedi usdc={ci.amountUsdc} /></td>
+                        <td data-numeric>{stayPrice(ci) ? <Cedi {...stayPrice(ci)} /> : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
