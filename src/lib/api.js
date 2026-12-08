@@ -66,6 +66,18 @@ export const orders = {
   markDelivered:(id, deliveryNotes) => request(`/api/business/orders/${id}/delivered`, { method: 'PATCH', body: JSON.stringify({ deliveryNotes }) }),
 };
 
+// Store orders after checkout (backend routes/shopFulfilmentRoutes.js): the
+// steps the customer sees, handover by the customer's pickup code, and the
+// store's own pickup/delivery switches. The pickup code is never in a read.
+export const shopOrders = {
+  list:        (view = 'open') => request(`/api/business-os/shop/orders?view=${view === 'done' ? 'done' : 'open'}`),
+  moveStage:   (id, stage) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify({ stage }) }),
+  handOver:    (id, code, collected) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
+  handOverByQr:(code, collected) => request('/api/business-os/shop/orders/handover', { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
+  settings:    () => request('/api/business-os/shop/fulfilment-settings'),
+  saveSettings:(options) => request('/api/business-os/shop/fulfilment-settings', { method: 'PATCH', body: JSON.stringify(options) }),
+};
+
 export const notifications = {
   list:        (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/notifications${qs ? `?${qs}` : ''}`); },
   unreadCount: ()   => request('/api/business/notifications/unread-count'),
