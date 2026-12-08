@@ -15,9 +15,10 @@
 // cedi price is confirmed; never converted from USDC). Decimal columns
 // (priceUsdc, totalRevenue, costPrice) are JSON NUMBERS (src/config/
 // baseServices.js:13). `category` is the BusinessCategory enum, so food and
-// drink are both FOOD_BEVERAGE. createProduct never sets stockQty, so every
-// menu item keeps the column default: 0, tracked, with lowStockThreshold 5 —
-// which puts every menu item on the low-stock list (businessOSRoutes.js:5165-5181).
+// drink are both FOOD_BEVERAGE. stockQty has no default since migration
+// 20261207170000_retail_stock_release_and_untracked_default: a product is
+// not tracked (null) until the owner counts it. outOfStockDisplay defaults to
+// SHOW_SOLD_OUT (services/productStockDisplay.js).
 // =============================================================================
 
 import { daysAgo } from './kit.js';
@@ -36,8 +37,9 @@ export function productFactory({ bizId = 'biz-1', bizName = 'Chef Abby Kitchen' 
     catalogSectionId: over.section ?? null, isAvailable: over.isAvailable ?? true,
     preparationMins: over.prep ?? null, tags: over.tags ?? [],
     sku: over.sku ?? null, barcode: over.barcode ?? null, costPrice: over.costPrice ?? null,
-    // The column default, 0 (tracked, at zero), unless the row is retail stock.
-    stockQty: over.stockQty === undefined ? 0 : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
+    // Not tracked (null) unless the row is counted stock.
+    stockQty: over.stockQty === undefined ? null : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
+    outOfStockDisplay: over.outOfStockDisplay ?? 'SHOW_SOLD_OUT',
     calorieCount: over.calories ?? null, variants: over.variants ?? [], modifierGroups: over.modifierGroups ?? [],
     createdAt: daysAgo(over.age ?? 60), updatedAt: daysAgo(over.age ? over.age - 2 : 20),
   });
