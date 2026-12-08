@@ -566,6 +566,95 @@ export function commerceStandIn(q, who) {
     });
     return ok({ success: true, updated: moving.length, skipped: eligible.length - moving.length });
   }));
+  // ── Shop fulfilment (routes/shopFulfilmentRoutes.js) ─────────────────────────
+  // GET /api/business-os/shop/orders?view=open|done — orders.view or orders.manage; { success, orders }
+  //   each: id, orderRef, title, status, payment PAID|AT_STORE|WAITING, fulfilment PICKUP|DELIVERY, stage, stageAt,
+  //   steps, nextStages, canHandOver, deliveryAddress, deliveryNotes, customerNotes, customer { id, displayName },
+  //   items [{ id, name, quantity, productId }], currency 'GHS'|null, amount (cedis) | null, createdAt. Never the pickup code.
+  // POST /shop/orders/:id/stage { stage } — orders.manage; forward only; READY only for a pickup, OUT_FOR_DELIVERY only for a delivery.
+  // POST /shop/orders/:id/handover { code, collected } and POST /shop/orders/handover { code } (the QR names the order) — orders.manage.
+  //   409 PICKUP_CODE_MISMATCH / PICKUP_CODE_WRONG_ORDER / PAYMENT_NOT_COLLECTED / ALREADY_HANDED_OVER; 400 PICKUP_CODE_REQUIRED.
+  // GET|PATCH /shop/fulfilment-settings — read: orders.view|orders.manage|retail.manage|storefront.manage; write: retail.manage|storefront.manage.
+  // The stand-in's code for every order is 246810 (the server derives one per order).
+  const SHOP_CODE = '246810';
+  const RANK = { ACCEPTED: 1, PACKED: 2, READY: 3, OUT_FOR_DELIVERY: 3, HANDED_OVER: 4 };
+  const shopRows = [
+    { id: 's1', orderRef: 'ORD-SHOP-1', title: 'Tecno Spark 20', status: 'AWAITING_PAYMENT', payment: 'AT_STORE', fulfilment: 'PICKUP', stage: null,
+      deliveryAddress: null, customer: { id: 31, displayName: 'Ama Owusu' }, items: [{ id: 'i1', name: 'Tecno Spark 20 — Colour: Gold', quantity: 1, productId: 'p1' }],
+      currency: 'GHS', amount: '1850.00', createdAt: ts(t0 - 0.2 * H) },
+    { id: 's2', orderRef: 'ORD-SHOP-2', title: 'Clear case x2', status: 'PAID', payment: 'PAID', fulfilment: 'DELIVERY', stage: 'ACCEPTED',
+      deliveryAddress: { addressId: 'a1', label: 'Home', line1: '12 Oxford St', area: 'Osu', city: 'Accra', landmark: 'Opposite the bank', phone: '+233 24 000 0000' },
+      customer: { id: 32, displayName: 'Kofi Mensah' }, items: [{ id: 'i2', name: 'Clear case', quantity: 2, productId: 'p2' }],
+      currency: 'GHS', amount: '90.00', createdAt: ts(t0 - 1 * H) },
+    { id: 's3', orderRef: 'ORD-SHOP-3', title: 'Fast charger 33W', status: 'PAID', payment: 'PAID', fulfilment: 'PICKUP', stage: 'READY',
+      deliveryAddress: null, customer: { id: 33, displayName: 'Esi Boateng' }, items: [{ id: 'i3', name: 'Fast charger 33W', quantity: 1, productId: 'p3' }],
+      currency: null, amount: null, createdAt: ts(t0 - 3 * H) },
+  ];
+  let shopOptions = { pickup: true, delivery: true };
+  const third = (o) => (o.fulfilment === 'DELIVERY' ? 'OUT_FOR_DELIVERY' : 'READY');
+  const nextOf = (o) => (o.stage === 'HANDED_OVER' ? [] : ['ACCEPTED', 'PACKED', third(o)].filter((st) => RANK[st] > (RANK[o.stage] || 0)));
+  const shopView = (o) => ({
+    ...o,
+    stageAt: o.stageAt || null,
+    steps: [{ stage: 'PLACED', done: true }, ...['ACCEPTED', 'PACKED', third(o), 'HANDED_OVER'].map((st) => ({ stage: st, done: (RANK[o.stage] || 0) >= RANK[st] }))],
+    nextStages: nextOf(o),
+    canHandOver: o.stage !== 'HANDED_OVER',
+  });
+  const SHOP_READ = ['orders.view', 'orders.manage'];
+  route('GET', /^\/api\/business-os\/shop\/orders(\?.*)?$/, 'shop-orders', (m, body, url) => {
+    if (!actsFor(...SHOP_READ)) return ORDERS_REFUSED;
+    const done = queryOf(url || '').get('view') === 'done';
+    return ok({ success: true, orders: shopRows.filter((o) => (o.stage === 'HANDED_OVER') === done).map(shopView) });
+  });
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/stage$/, 'shop-orders-act', (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const o = shopRows.find((r) => r.id === m[1]);
+    if (!o) return reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    const stage = String(body.stage || '').toUpperCase();
+    if (!nextOf(o).includes(stage)) return reply(409, { success: false, code: 'STAGE_NOT_FORWARD', message: 'An order only moves forward.' });
+    Object.assign(o, { stage, stageAt: nowIso() });
+    return ok({ success: true, order: shopView(o) });
+  });
+  const handOver = (o, body) => {
+    const raw = String(body.code || '').trim();
+    const code = raw.startsWith('azaman-pickup:v1:') ? raw.slice(raw.lastIndexOf(':') + 1) : raw.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) return reply(400, { success: false, code: 'PICKUP_CODE_REQUIRED', message: 'Enter the code.' });
+    if (o.stage === 'HANDED_OVER') return reply(409, { success: false, code: 'ALREADY_HANDED_OVER', message: 'Already handed over.' });
+    if (code !== SHOP_CODE) return reply(409, { success: false, code: 'PICKUP_CODE_MISMATCH', message: 'That code does not match this order.' });
+    if (o.payment === 'AT_STORE' && body.collected !== true) return reply(409, { success: false, code: 'PAYMENT_NOT_COLLECTED', message: 'Take the payment first.' });
+    Object.assign(o, { stage: 'HANDED_OVER', stageAt: nowIso(), status: o.payment === 'AT_STORE' ? 'COMPLETED' : 'DELIVERED' });
+    return ok({ success: true, order: shopView(o) });
+  };
+  route('POST', /^\/api\/business-os\/shop\/orders\/handover$/, 'shop-orders-act', (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const raw = String(body.code || '');
+    const id = raw.startsWith('azaman-pickup:v1:') ? raw.slice('azaman-pickup:v1:'.length, raw.lastIndexOf(':')) : null;
+    const o = shopRows.find((r) => r.id === id);
+    if (!o) return reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    return handOver(o, body);
+  });
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/handover$/, 'shop-orders-act', (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const o = shopRows.find((r) => r.id === m[1]);
+    if (!o) return reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    const raw = String(body.code || '');
+    if (raw.startsWith('azaman-pickup:v1:') && raw.slice('azaman-pickup:v1:'.length, raw.lastIndexOf(':')) !== o.id) {
+      return reply(409, { success: false, code: 'PICKUP_CODE_WRONG_ORDER', message: 'That code is for a different order.' });
+    }
+    return handOver(o, body);
+  });
+  route('GET', /^\/api\/business-os\/shop\/fulfilment-settings$/, 'shop-settings', () => {
+    if (!actsFor('orders.view', 'orders.manage', 'retail.manage', 'storefront.manage')) return ORDERS_REFUSED;
+    return ok({ success: true, options: shopOptions });
+  });
+  route('PATCH', /^\/api\/business-os\/shop\/fulfilment-settings$/, 'shop-settings', (m, body) => {
+    if (!actsFor('retail.manage', 'storefront.manage')) return ORDERS_REFUSED;
+    const next = { ...shopOptions, ...body };
+    if (!next.pickup && !next.delivery) return reply(409, { success: false, code: 'FULFILMENT_NEEDS_ONE', message: 'Keep pickup or delivery on.' });
+    shopOptions = { pickup: next.pickup !== false, delivery: next.delivery !== false };
+    return ok({ success: true, options: shopOptions });
+  });
+
   // routes/businessOSRoutes.js POST /orders/:id/refund — requirePermission('orders.refund'); needs a reason and an escrow; raises a dispute on the escrow: { success, escrow, orderRef }.
   // What utils/escrow.dispute returns is not traceable here; the escrow is sent as { id, status } only.
   route('POST', /^\/api\/business-os\/orders\/([^/]+)\/refund$/, 'order-act', permitted(['orders.refund'], (m, body) => {
