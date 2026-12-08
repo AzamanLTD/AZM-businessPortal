@@ -124,6 +124,7 @@ export const TRIP_STATUS = {
   CANCELLED: { label: 'Cancelled', tone: 'stop' },
   DELAYED: { label: 'Delayed', tone: 'hold' },
   ACTIVE: { label: 'Replacement trip', tone: 'cool' },
+  ARRIVED: { label: 'Arrived', tone: 'go' },
 };
 export const tripStatus = (s) => TRIP_STATUS[String(s || '').toUpperCase()] || { label: humanize(s) || 'Unknown', tone: 'neutral' };
 

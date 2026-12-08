@@ -68,7 +68,7 @@ const tripList = (stand) => ({
       const r = stand.routes.find((x) => x.verb === 'GET' && x.pattern.test(path));
       return r.answer(r.pattern.exec(path), {}, `http://localhost:3000${path}`).body;
     };
-    const fleet = call('/api/business-os/transit/fleet').fleet;
+    const fleet = call('/api/business-os/transit/fleet').fleet || []; // refused to crew without fleet rights
     const list = call('/api/business-os/transit/trips');
     return { status: 200, body: { success: true, trips: [...list].reverse().map((t) => ({ ...t, vehicle: fleet.find((v) => v.id === t.vehicleId) || null, _count: { bookings: 2, seats: 3 } })) } };
   },
@@ -189,6 +189,67 @@ describe('Trips', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Keep the trip' }));
     await waitFor(() => expect(screen.queryByText('Cancel this trip?')).toBeNull());
     expect(askedFor('/cancel', 'POST')).toBe(false);
+  }, T);
+
+  it('marks a coach departed only after asking, then says how many passengers were told', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    // Two trips share this route name; the boarding one leaves first and comes first.
+    const [departed] = await screen.findAllByRole('button', { name: 'Mark departed: Accra - Kumasi Express' });
+    fireEvent.click(departed);
+    expect(await screen.findByText('Mark the coach as departed?')).toBeTruthy();
+    expect(askedFor('/status', 'POST')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark departed' }));
+    await waitFor(() => expect(askedFor('/status', 'POST')).toBe(true));
+    const sent = asked.find((r) => r.method === 'POST' && r.path.endsWith('/status'));
+    expect(sent.body).toEqual({ status: 'DEPARTED', eventId: expect.stringMatching(/^portal-/) });
+    // The boarding coach has ten live bookings (confirmed, boarded and one unpaid).
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked departed · 10 passengers told'));
+  }, T);
+
+  it('"not yet" sends nothing', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Start boarding: Accra - Cape Coast Shuttle' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Not yet' }));
+    await waitFor(() => expect(screen.queryByText('Start boarding?')).toBeNull());
+    expect(askedFor('/status', 'POST')).toBe(false);
+  }, T);
+
+  it('a delay is minutes late and a reason, both asked for before anything is sent', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Accra - Cape Coast Shuttle delayed' }));
+    expect(await screen.findByText(/Every passenger with a booking is told at once/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tell passengers' }));
+    expect(await screen.findByText('Say how many minutes late, from 1 to 720.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '20 min' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tell passengers' }));
+    expect(await screen.findByText('Say why: every passenger reads it.')).toBeTruthy();
+    expect(askedFor('/status', 'POST')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Tyre change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tell passengers' }));
+    await waitFor(() => expect(askedFor('/status', 'POST')).toBe(true));
+    const sent = asked.find((r) => r.method === 'POST' && r.path.endsWith('/status'));
+    expect(sent.body).toEqual({ status: 'DELAYED', minutes: 20, reason: 'Tyre change', eventId: expect.stringMatching(/^portal-/) });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Delay sent · 6 passengers told'));
+  }, T);
+
+  it('each trip offers only the next step: arrived for a coach on the road, never boarding', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    expect(await screen.findByRole('button', { name: 'Mark arrived: Accra - Tema Commuter' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start boarding: Accra - Tema Commuter' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mark departed: Accra - Tema Commuter' })).toBeNull();
+    // A coach on the road can still be late (its arrival).
+    expect(screen.getByRole('button', { name: 'Mark Accra - Tema Commuter delayed' })).toBeTruthy();
+    // The edit form no longer sets a status by hand.
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit Accra - Cape Coast Shuttle/ })[0]);
+    expect(await screen.findByText(/are set from the trip list, and every passenger is told/)).toBeTruthy();
+    expect(screen.queryByLabelText('Status')).toBeNull();
+  }, T);
+
+  it('the crew (Manage boarding) can tap, but cannot edit or cancel trips', async () => {
+    open(TransitTrips, 'as=staff&rights=transit.trips.view,transit.manifests.manage', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    expect(await screen.findByRole('button', { name: 'Start boarding: Accra - Cape Coast Shuttle' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Cancel / })).toBeNull();
   }, T);
 
   it('reads route templates by the names the server uses: minutes, times, fare and vehicle', async () => {
