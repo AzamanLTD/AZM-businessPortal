@@ -50,6 +50,7 @@ const ALL_RIGHTS = [
   'invoices.view', 'invoices.manage', 'invoices.void', 'finance.view', 'finance.export', 'finance.ledger.manage', 'finance.payouts.manage',
   'marketing.view', 'marketing.publish', 'marketing.promotions.manage', 'reviews.view', 'reviews.respond', 'showcase.manage',
   'followers.broadcast', 'customers.messages', 'storefront.manage', 'notifications.view', 'analytics.view', 'retail.view', 'retail.manage',
+  'hotel.folio.view', 'hotel.folio.post', 'hotel.folio.settle',
 ];
 
 // Role templates (config/permissionTemplates.js), as the employees' stored sets.
@@ -242,6 +243,64 @@ export function hotelStandIn(q, who) {
   const isPaidStay = (s) => Boolean(s && s.metadata && typeof s.metadata === 'object' && s.metadata.paidStay === true);
   const HELD = ['FUNDED', 'IN_PROGRESS', 'PENDING_SETTLEMENT'];
   const heldMoney = (s) => Boolean(s && s.escrowId && HELD.includes(escrows[s.escrowId]));
+
+  // ── Room bills (AzamanLTD/AZM-backend#474, services/stayFolioService) ──────
+  // One cedi dine-in tab per checked-in stay (DineInTab.reservationId). The
+  // cedi walk-in in room 205 (stay 5, guest 305) has one open: the nights,
+  // dinner the guest ordered to the room, and the minibar.
+  const folioOn = !(q && q.has('folio-off'));
+  const bills = {};
+  const money = (n) => (Math.round(n * 100) / 100).toFixed(2);
+  const billLine = (id, name, total, o = {}) => ({
+    id, name, quantity: o.quantity ?? 1, unitPriceGhs: money(total / (o.quantity ?? 1)), lineTotalGhs: money(total),
+    addedAt: o.at ?? day(-1), orderedBy: o.by ?? null, postedByHotel: !o.by,
+  });
+  if (!empty && stays[4]) {
+    bills[stays[4].id] = {
+      tabId: 'tab-room-205', status: 'OPEN', paymentMethod: null, companions: [],
+      items: [
+        billLine('rb-1', 'Room 205 · 5 nights', 7500),
+        billLine('rb-2', 'Jollof with chicken', 170, { quantity: 2, by: { id: 305, username: guestById(305).username, profilePictureUrl: null } }),
+        billLine('rb-3', 'Minibar', 45),
+      ],
+    };
+  }
+  // Restaurant tables open in cedis (GET /api/dine-in/tabs), one of which the desk can charge to a room.
+  const tableTabs = empty ? [] : [
+    { id: 'tab-t3', businessProfileId: BIZ, tableId: 'table-3', guestLabel: 'T3', status: 'OPEN', currency: 'GHS', reservationId: null,
+      customer: null, items: [{ id: 't3-1', name: 'Lunch at the Pool Bar', quantity: 1, lineTotalGhs: '96.50' }] },
+  ];
+  const billView = (s) => {
+    const b = bills[s.id];
+    const room = s.serviceItemId ? roomById(s.serviceItemId) : null;
+    const base = {
+      reservationId: s.id, reservationStatus: s.status,
+      room: room ? { id: room.id, roomNumber: room.roomNumber, floor: room.floor } : null,
+      label: room ? `Room ${room.roomNumber}` : 'Your room', enabled: folioOn,
+    };
+    if (!b) return { ...base, status: 'NONE', tabId: null, items: [], totals: null, settled: false };
+    const sub = b.items.reduce((t, i) => t + Number(i.lineTotalGhs), 0);
+    return {
+      ...base, tabId: b.tabId, status: b.status, settled: !['OPEN', 'FINALIZED'].includes(b.status), paymentMethod: b.paymentMethod,
+      host: { id: s.customerId, username: (guestById(s.customerId) || {}).username || null, profilePictureUrl: null }, companions: b.companions,
+      items: b.items, totals: { subtotalGhs: money(sub), taxTotalGhs: '0.00', totalGhs: money(sub) },
+    };
+  };
+  const billOpen = (s) => Boolean(bills[s.id] && ['OPEN', 'FINALIZED'].includes(bills[s.id].status) && bills[s.id].items.length);
+  const folioOff = { status: 403, body: { success: false, code: 'STAY_FOLIO_DISABLED', message: 'Room bills are not switched on yet.' } };
+  // staffStay: another business's stay, or none, is 404 RESERVATION_NOT_FOUND
+  const folioStay = (id) => { const s = stayById(id); return s && s.businessProfileId === BIZ ? s : null; };
+  const notThisStay = { status: 404, body: { success: false, code: 'RESERVATION_NOT_FOUND', message: 'Stay not found.' } };
+  // ensureRoomBill: a stay that is not checked in has no bill (409 STAY_NOT_CHECKED_IN)
+  const openBill = (s) => {
+    if (bills[s.id]) return bills[s.id];
+    if (s.status !== 'CHECKED_IN') return null;
+    bills[s.id] = { tabId: `tab-room-${s.id.slice(0, 6)}`, status: 'OPEN', paymentMethod: null, companions: [], items: [] };
+    return bills[s.id];
+  };
+  const notCheckedIn = { status: 409, body: { success: false, code: 'STAY_NOT_CHECKED_IN', message: 'The room bill opens when the guest checks in.' } };
+  const billClosed = { status: 409, body: { success: false, code: 'BILL_CLOSED', message: 'This room bill has been brought or settled.' } };
+  let lineSeq = 100;
 
   // ── People who work here (prisma BusinessEmployee, listEmployees includes user) ──
   // The server sends every scalar of the row, hashed pin included (null here).
@@ -771,6 +830,70 @@ export function hotelStandIn(q, who) {
     })),
 
     // ── reservations (the legacy owner-style lifecycle) ──
+    // routes/businessOSStayFolioRoutes.js GET /api/business-os/hotel/stays/:reservationId/bill — requirePermission('hotel.folio.view'); { success, data: bill }
+    route('GET', new RegExp(`^${OPS}/stays/([^/]+)/bill$`), 'room-bill', gate(['hotel.folio.view'], (m) => {
+      const s = folioStay(m[1]);
+      return s ? ok({ success: true, data: billView(s) }) : notThisStay;
+    })),
+    // POST .../charges { name, priceGhs (exact cedis, a string) | productId, quantity 1-99 } — hotel.folio.post; 201 { success, data: bill }
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/charges$`), 'room-bill-charge', gate(['hotel.folio.post'], (m, body) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const qty = Number(body.quantity ?? 1);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) return invalid('Quantity must be a whole number from 1 to 99.', { code: 'INVALID_INPUT' });
+      if (!String(body.name || '').trim()) return invalid('Say what the charge is for.', { code: 'INVALID_INPUT' });
+      if (typeof body.priceGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(body.priceGhs.trim())) {
+        return invalid('priceGhs must be an exact GHS amount with at most 2 decimals, sent as a string.', { code: 'INVALID_INPUT' });
+      }
+      const b = openBill(s);
+      if (!b) return notCheckedIn;
+      if (b.status !== 'OPEN') return billClosed;
+      lineSeq += 1;
+      b.items.push(billLine(`rb-${lineSeq}`, String(body.name).trim(), Number(body.priceGhs) * qty, { quantity: qty, at: new Date().toISOString() }));
+      return { status: 201, body: { success: true, data: billView(s) } };
+    })),
+    // POST .../charge-table { tabId } — hotel.folio.post; the table's lines move onto the room bill, its tab closes (paymentMethod ROOM); { success, moved, data: bill }
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/charge-table$`), 'room-bill-table', gate(['hotel.folio.post'], (m, body) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const t = tableTabs.find((x) => x.id === body.tabId);
+      if (!t) return { status: 404, body: { success: false, code: 'TAB_NOT_FOUND', message: 'Tab not found.' } };
+      if (t.status !== 'OPEN') return { status: 409, body: { success: false, code: 'TAB_NOT_OPEN', message: 'Only a table whose bill has not been brought can be charged to a room.' } };
+      const b = openBill(s);
+      if (!b) return notCheckedIn;
+      if (b.status !== 'OPEN') return billClosed;
+      t.items.forEach((i) => b.items.push(billLine(`rb-${i.id}`, i.name, Number(i.lineTotalGhs), { quantity: i.quantity })));
+      const moved = t.items.length;
+      Object.assign(t, { status: 'CLOSED', paymentMethod: 'ROOM', items: [] });
+      return ok({ success: true, moved, data: billView(s) });
+    })),
+    // POST .../finalize — hotel.folio.settle; the bill is brought (FINALIZED); { success, data: bill }
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/finalize$`), 'room-bill-finalize', gate(['hotel.folio.settle'], (m) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const b = bills[s.id];
+      if (!b) return { status: 404, body: { success: false, code: 'ROOM_BILL_NOT_FOUND', message: 'This stay has no room bill.' } };
+      if (b.status !== 'OPEN') return { status: 409, body: { success: false, code: 'BILL_CLOSED', message: 'This room bill has already been brought or settled.' } };
+      b.status = 'FINALIZED';
+      return ok({ success: true, data: billView(s) });
+    })),
+    // POST .../settle-cash { cashReceived, tipAmount, idempotencyKey } — hotel.folio.settle; DineInCashCloseService: OPEN only (else 409 TAB_ALREADY_CLOSED), 400 INSUFFICIENT_CASH; ends PAID
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/settle-cash$`), 'room-bill-cash', gate(['hotel.folio.settle'], (m, body) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const b = bills[s.id];
+      if (!b) return { status: 404, body: { success: false, code: 'ROOM_BILL_NOT_FOUND', message: 'This stay has no room bill.' } };
+      if (b.status !== 'OPEN') return { status: 409, body: { success: false, code: 'TAB_ALREADY_CLOSED', message: `Tab is ${b.status}, not OPEN.` } };
+      const total = billView(s).totals.totalGhs;
+      if (body.cashReceived != null && Number(body.cashReceived) < Number(total)) return { status: 400, body: { success: false, code: 'INSUFFICIENT_CASH', message: 'Cash received is less than the bill.' } };
+      Object.assign(b, { status: 'PAID', paymentMethod: 'CASH' });
+      const change = body.cashReceived != null ? money(Number(body.cashReceived) - Number(total)) : '0.00';
+      return ok({ success: true, currency: 'GHS', subtotal: total, taxTotal: '0.00', grandTotal: total, change, data: billView(s) });
+    })),
     // controllers/reservationController.js:516 PATCH /api/reservations/:reservationId/checkin — protect; owner or staff with reservations.manage / hotel.front_desk.manage (an admin is refused 403 NOT_PERMITTED); a stay paid in the app is refused 409 QR_CHECKIN_REQUIRED; { success, reservation }; the room and housekeeping are not touched
     route('PATCH', /^\/api\/reservations\/([^/]+)\/checkin$/, 'checkin', (m) => {
       if (!actor(RESERVATION_WORK)) return { status: 403, body: { success: false, code: 'NOT_PERMITTED', message: 'You do not have permission to manage reservations for this business.' } };
@@ -785,6 +908,10 @@ export function hotelStandIn(q, who) {
       if (!s) return { status: 404, body: { success: false, message: 'Reservation not found.' } };
       if (s.status === 'CHECKED_OUT') return ok({ success: true, reservation: s });
       if (s.status !== 'CHECKED_IN') return { status: 409, body: { success: false, message: `Reservation is ${s.status}, cannot check out.` } };
+      // services/stayFolioService.assertSettledForCheckout: an unpaid room bill holds checkout
+      if (billOpen(s)) {
+        return { status: 409, body: { success: false, code: 'ROOM_BILL_OPEN', message: 'The room bill is not settled yet. Bring the bill, or settle it at the desk, before checking out.', tabId: bills[s.id].tabId, billStatus: bills[s.id].status } };
+      }
       Object.assign(s, { status: 'CHECKED_OUT', checkedOutAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       return ok({ success: true, reservation: s });
     }),
@@ -882,5 +1009,13 @@ export function hotelStandIn(q, who) {
     }),
   ];
 
-  return { routes, shadowed };
+  // The restaurant's open tables as the room bill reads them, with every scalar the
+  // server sends (currency, tableId, reservationId). home.js keeps a thinner copy for
+  // the dashboard; a harness that charges tables to rooms loads this one ahead of it.
+  const tables = [
+    // routes/dineInRoutes.js GET /api/dine-in/tabs — restaurant.dinein.manage; { success, tabs } OPEN and FINALIZED, every scalar (currency, tableId, reservationId)
+    route('GET', /^\/api\/dine-in\/tabs$/, 'dine-in-tabs', gate(['restaurant.dinein.manage'], () => ok({ success: true, tabs: tableTabs.filter((t) => t.status !== 'CLOSED') }))),
+  ];
+
+  return { routes, shadowed, tables };
 }

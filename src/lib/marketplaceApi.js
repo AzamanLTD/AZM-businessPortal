@@ -438,6 +438,22 @@ export const hotelOpsApi = {
   getHousekeepingTemplates: () => request('/api/business-os/hotel/housekeeping/templates'),
 };
 
+// The room bill of a checked-in stay (AzamanLTD/AZM-backend#474,
+// routes/businessOSStayFolioRoutes.js). Every answer carries the bill as
+// { success, data: bill }; refusals are { success, code, message }.
+//   bill: hotel.folio.view · charges / chargeTable: hotel.folio.post ·
+//   finalize / settleCash: hotel.folio.settle
+const stayPath = (reservationId) => `/api/business-os/hotel/stays/${encodeURIComponent(reservationId)}`;
+export const roomBillApi = {
+  get: (reservationId) => request(`${stayPath(reservationId)}/bill`),
+  // { name, priceGhs } (an exact cedi amount as a string) or { productId }, and quantity
+  charge: (reservationId, body) => request(`${stayPath(reservationId)}/charges`, { method: 'POST', body: JSON.stringify(body) }),
+  chargeTable: (reservationId, tabId) => request(`${stayPath(reservationId)}/charge-table`, { method: 'POST', body: JSON.stringify({ tabId }) }),
+  finalize: (reservationId) => request(`${stayPath(reservationId)}/finalize`, { method: 'POST', body: JSON.stringify({}) }),
+  // { cashReceived, tipAmount?, idempotencyKey }
+  settleCash: (reservationId, body) => request(`${stayPath(reservationId)}/settle-cash`, { method: 'POST', body: JSON.stringify(body) }),
+};
+
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
