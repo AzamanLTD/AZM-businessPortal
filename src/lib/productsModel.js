@@ -154,8 +154,14 @@ export function reorderSections(sections, id, direction) {
 // ── Sold out ────────────────────────────────────────────────────────────────
 /** The ids the server lists as sold out (86'd). */
 export const soldOutSet = (items) => new Set((items || []).map((p) => p.id));
-/** A product is sold out when its own row says it is not available, or the sold-out list names it. */
-export const isSoldOut = (product, ids) => product.isAvailable === false || Boolean(ids && ids.has(product.id));
+/** Counted stock has run out (stockQty 0 or less; null means not counted). */
+export const isOutOfStock = (product) => product.stockQty !== null && product.stockQty !== undefined && Number(product.stockQty) <= 0;
+/**
+ * A product is sold out when its own row says it is not available, its counted
+ * stock has run out (the server's own rule, services/productStockDisplay.isSoldOut),
+ * or the sold-out list names it.
+ */
+export const isSoldOut = (product, ids) => product.isAvailable === false || isOutOfStock(product) || Boolean(ids && ids.has(product.id));
 /** 'inactive' (taken off the menu), 'soldout', or 'onsale'. */
 export const statusOf = (product, ids) => (product.isActive === false ? 'inactive' : isSoldOut(product, ids) ? 'soldout' : 'onsale');
 
