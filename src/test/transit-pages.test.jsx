@@ -111,7 +111,9 @@ describe('Trips', () => {
   it('shows the trips the server sent, with fares in cedis and the figures counted from them', async () => {
     open(TransitTrips, '', { route: '/transit' });
     expect(await screen.findByText('Accra - Cape Coast')).toBeTruthy();
-    // home.js sends four trips, three of them open; fares are kept in USDC and shown in cedis (rate 10).
+    // home.js sends four trips, three of them open. One is priced in cedis and shows its
+    // fare exactly; the others are kept in USDC and shown converted to cedis (rate 10).
+    expect(screen.getByText('GH₵ 150.00')).toBeTruthy();
     expect(screen.getByText('≈ GH₵ 90.00')).toBeTruthy();
     await waitFor(() => expect(within(figure('Trips')).getByText('4')).toBeTruthy());
     expect(within(figure('Open')).getByText('3')).toBeTruthy();
@@ -209,6 +211,37 @@ describe('Trips', () => {
     expect(screen.queryByRole('button', { name: '1A' })).toBeNull();
     expect(screen.getAllByTitle(/^Booked/).length).toBe(3);
     expect(screen.queryByText('1C')).toBeNull();
+  }, T);
+
+  it('a trip priced in cedis shows its exact cedi fare, never a conversion', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    // The stand-in prices its trips in cedis (fareGhs); the list shows them exactly.
+    const cells = await screen.findAllByText(/^GH₵ \d/);
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells.some((c) => c.textContent.startsWith('≈'))).toBe(false);
+  }, T);
+
+  it('a new trip is priced in cedis: the fare is sent as fareGhs and a wrong amount is refused first', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: /Add a trip/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Route name'), { target: { value: 'Accra - Kumasi 6am' } });
+    fireEvent.change(within(dialog).getByLabelText('From'), { target: { value: 'Accra' } });
+    fireEvent.change(within(dialog).getByLabelText('To'), { target: { value: 'Kumasi' } });
+    fireEvent.change(within(dialog).getByLabelText('Leaves'), { target: { value: '2030-12-24T06:00' } });
+    const vehicle = within(dialog).getByLabelText('Vehicle');
+    await waitFor(() => expect(vehicle.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(vehicle, { target: { value: vehicle.querySelectorAll('option')[1].value } });
+    fireEvent.change(within(dialog).getByLabelText('Fare (GH₵)'), { target: { value: '120.505' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Create|Save/ }));
+    expect(await within(dialog).findByText(/Enter the fare in cedis/)).toBeTruthy();
+    expect(askedFor('/marketplace/business/trips', 'POST')).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText('Fare (GH₵)'), { target: { value: '120.5' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Create|Save/ }));
+    await waitFor(() => expect(askedFor('/marketplace/business/trips', 'POST')).toBe(true));
+    const sent = asked.find((x) => x.method === 'POST' && x.path.endsWith('/marketplace/business/trips'));
+    expect(sent.body).toMatchObject({ fareGhs: '120.50' });
+    expect(sent.body.fareUsdc).toBeUndefined();
   }, T);
 
   it('an admin looking in is refused the trip list honestly and it is never asked for', async () => {
