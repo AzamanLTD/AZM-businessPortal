@@ -20,6 +20,7 @@
  */
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useDeviceScans } from '@/hooks/useDeviceScans';
 import { products as productsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
@@ -369,6 +370,24 @@ export default function POS() {
     addToCart(hit);
     setSearchQ('');
   };
+
+  // A paired staff phone scans into the till (Settings → Paired phones): the
+  // item whose barcode or SKU it is goes in the cart, as with a scanner here.
+  // Anything else (a customer's pay code) lands in the find field to read.
+  useDeviceScans((scan) => {
+    const code = String(scan.value).trim().toLowerCase();
+    const who = scan.staffName ? `${scan.staffName}'s phone` : 'the paired phone';
+    const exact = productsData.filter((p) => String(p.barcode || '').toLowerCase() === code || String(p.sku || '').toLowerCase() === code);
+    if (exact.length === 1) {
+      const why = tillSellable(exact[0]);
+      if (why) { toast.stop(`${exact[0].name}: ${why.toLowerCase()}`); return; }
+      addToCart(exact[0]);
+      toast.go(`${exact[0].name} added from ${who}`);
+      return;
+    }
+    setSearchQ(String(scan.value).trim());
+    toast.neutral(`No item has the code ${scan.value} (from ${who}).`);
+  });
 
   // Tax is SERVER authority: the backend computes it from the business's
   // DEFAULT tax preset at order time. The pre-charge figure is an ESTIMATE
