@@ -10,7 +10,7 @@ import { vi } from 'vitest';
 
 import Products from '@/pages/Products';
 import { toast } from '@/lib/toast';
-import { bulkPlan, duplicateBody, formFrom, ghsChangeText, ghsPriceText, guestMenu, ingredientProblem, moveSectionTo, productBody, recipeChanges, reorderSections } from '@/lib/productsModel';
+import { arrangedOrder, bulkPlan, draggedOrder, duplicateBody, formFrom, ghsChangeText, ghsPriceText, guestMenu, ingredientProblem, moveSectionTo, productBody, recipeChanges, reorderSections } from '@/lib/productsModel';
 import { asked, askedWith, mountPage, requests, stubBrowser } from './harness';
 
 /** Wraps the stand-in's fetch to keep what was sent (the stand-in only logs the path). */
@@ -231,6 +231,38 @@ export function registerProductsTests() {
         expect(toggle.body).toEqual({ productId: 'p1', is86ed: true });
       });
 
+      it('moving a section sends the whole order once, and the list follows it', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const sent = recordBodies();
+        fireEvent.click(await screen.findByRole('button', { name: 'Move Mains up' }));
+        await waitFor(() => expect(sent.some((s) => s.url.includes('/catalog/sections/reorder'))).toBe(true));
+        const order = sent.filter((s) => s.url.includes('/catalog/sections/reorder'));
+        expect(order).toHaveLength(1);
+        expect(order[0].method).toBe('PATCH');
+        expect(order[0].body).toEqual({ orderedIds: ['sec-1', 'sec-3', 'sec-2', 'sec-4', 'sec-5'] });
+        // No section is written one at a time any more.
+        expect(sent.some((s) => s.method === 'PATCH' && /\/api\/business\/catalog\/sections\/sec-/.test(s.url))).toBe(false);
+        await waitFor(() => {
+          const rows = screen.getAllByTestId(/^section-sec-/).map((r) => r.getAttribute('data-testid'));
+          expect(rows.slice(0, 3)).toEqual(['section-sec-1', 'section-sec-3', 'section-sec-2']);
+        });
+      });
+
+      it('featuring a section marks it, and only one is featured', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const sent = recordBodies();
+        fireEvent.click(await screen.findByRole('button', { name: 'Feature Drinks first on the store page' }));
+        await waitFor(() => expect(within(screen.getByTestId('section-sec-4')).getByText('Featured')).toBeTruthy());
+        expect(sent.find((s) => s.url.includes('/catalog/sections/sec-4/featured')).body).toEqual({ featured: true });
+        fireEvent.click(screen.getByRole('button', { name: 'Feature Mains first on the store page' }));
+        await waitFor(() => expect(within(screen.getByTestId('section-sec-3')).getByText('Featured')).toBeTruthy());
+        expect(within(screen.getByTestId('section-sec-4')).queryByText('Featured')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Stop featuring Mains' }));
+        await waitFor(() => expect(within(screen.getByTestId('section-sec-3')).queryByText('Featured')).toBeNull());
+      });
+
       it('a price change for a section, with a branch chosen, changes its items at every branch and says which', async () => {
         const sent = (mountPage(Products, { route: '/products', extra: 'branches=2' }), recordBodies());
         await loaded();
@@ -373,7 +405,9 @@ export function registerProductsTests() {
         fireEvent.dragOver(onto, { dataTransfer });
         expect(onto.getAttribute('data-drop-target')).toBe('true');
         fireEvent.drop(onto, { dataTransfer });
-        await waitFor(() => expect(sent.some((r) => r.method === 'PATCH' && /catalog\/sections\//.test(r.url) && r.body && 'displayOrder' in r.body)).toBe(true), BUSY);
+        // The whole order goes once, to the one-transaction route; no section is patched on its own.
+        await waitFor(() => expect(sent.some((r) => r.method === 'PATCH' && /business-os\/catalog\/sections\/reorder$/.test(r.url) && Array.isArray(r.body?.orderedIds))).toBe(true), BUSY);
+        expect(sent.some((r) => r.method === 'PATCH' && /api\/business\/catalog\/sections\//.test(r.url) && r.body && 'displayOrder' in r.body)).toBe(false);
       });
 
       it('has arrows on every section for those who do not drag', async () => {
@@ -423,6 +457,17 @@ export function registerProductsTests() {
         expect(reorderSections([s('a', 1), s('b', 2)], 'a', 'up')).toEqual([]);
         // New sections default to 0: a swap of equal values would change nothing.
         expect(reorderSections([s('a', 0), s('b', 0), s('c', 0)], 'b', 'up')).toEqual([{ id: 'b', to: 1 }, { id: 'a', to: 2 }, { id: 'c', to: 3 }]);
+      });
+
+      it('arranges the whole order: a shown section swaps with its shown neighbour; a dragged one takes the place it is dropped on', () => {
+        const s = (id, displayOrder, locationId = null) => ({ id, name: id, displayOrder, locationId });
+        const all = [s('a', 1), s('b', 2, 'loc-2'), s('c', 3), s('d', 4)];
+        // Branch view without b: c moves up past a, b keeps its place.
+        expect(arrangedOrder(all, [all[0], all[2], all[3]], 'c', 'up')).toEqual(['c', 'b', 'a', 'd']);
+        expect(arrangedOrder(all, all, 'a', 'up')).toBeNull();
+        expect(draggedOrder(all, 'd', 'a')).toEqual(['d', 'a', 'b', 'c']);
+        expect(draggedOrder(all, 'a', 'c')).toEqual(['b', 'c', 'a', 'd']);
+        expect(draggedOrder(all, 'a', 'a')).toBeNull();
       });
 
       it('changes cedi prices to the pesewa, half up, and only in the chosen section', () => {

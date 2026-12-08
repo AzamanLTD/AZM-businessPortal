@@ -31,7 +31,7 @@ import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import {
   LOCATION_READ, MENU_READ, MENU_WORK, NO_SECTION, QUERY, SOLD_OUT_READ, SOLD_OUT_WORK, STOCK_READ, STOCK_WORK,
-  duplicateBody, filterProducts, moveSectionTo, readSections, readSoldOut, reorderSections, sectionsInBranch, sortedSections,
+  arrangedOrder, draggedOrder, duplicateBody, filterProducts, readSections, readSoldOut, sectionsInBranch, sortedSections,
   soldOutSet, isSoldOut, walkProducts,
 } from '@/lib/productsModel';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -167,24 +167,25 @@ export default function Products() {
     },
     onError: (err) => setConfirm((c) => c && { ...c, error: err.message || 'The section was not removed.' }),
   });
-  const move = useMutation({
-    mutationFn: async ({ section, direction }) => {
-      for (const change of reorderSections(allSections, section.id, direction)) {
-        await request(`/api/business/catalog/sections/${change.id}`, { method: 'PATCH', body: JSON.stringify({ displayOrder: change.to }) });
-      }
-    },
-    onError: (err) => toast.stop('The section order was not fully changed', { description: err.message }),
+  // The whole order goes in one request, written in one transaction: a
+  // failure changes nothing.
+  const arrange = useMutation({
+    mutationFn: (orderedIds) => restaurantOpsApi.arrangeSections(orderedIds),
+    onError: (err) => toast.stop('The section order was not changed', { description: err.message }),
     onSettled: refresh,
   });
-
-  // Dropping one section on another's place: every changed section is saved, and the list shown is the server's own after that.
-  const dropSection = useMutation({
-    mutationFn: async ({ from, to }) => {
-      for (const change of moveSectionTo(allSections, from, to)) {
-        await request(`/api/business/catalog/sections/${change.id}`, { method: 'PATCH', body: JSON.stringify({ displayOrder: change.to }) });
-      }
-    },
-    onError: (err) => toast.stop('The section order was not fully changed', { description: err.message }),
+  const moveSection = (section, direction) => {
+    const order = arrangedOrder(allSections, sections, section.id, direction);
+    if (order) arrange.mutate(order);
+  };
+  const dropSection = (fromId, toId) => {
+    const order = draggedOrder(allSections, fromId, toId);
+    if (order) arrange.mutate(order);
+  };
+  const feature = useMutation({
+    mutationFn: ({ section, featured }) => restaurantOpsApi.featureSection(section.id, featured),
+    onSuccess: (_, { section, featured }) => toast.go(featured ? `${section.name} is your featured shelf` : `${section.name} is no longer featured`),
+    onError: (err, { section }) => toast.stop(`${section.name} was not changed`, { description: err.message }),
     onSettled: refresh,
   });
 
@@ -258,11 +259,11 @@ export default function Products() {
             allCount={catalog.data ? products.length : null}
             looseCount={catalog.data ? products.filter((p) => !p.catalogSectionId).length : 0}
             selected={sectionId} onSelect={setSectionId}
-            canEdit={can.work} busy={move.isPending || dropSection.isPending}
+            canEdit={can.work} busy={arrange.isPending || feature.isPending}
             onAdd={() => openSection()} onEdit={(s) => openSection(s)}
             onRemove={(s) => setConfirm({ kind: 'section', row: s })}
-            onMove={(section, direction) => move.mutate({ section, direction })}
-            onDropOn={(from, to) => dropSection.mutate({ from, to })}
+            onMove={moveSection} onDropOn={dropSection}
+            onFeature={(section, featured) => feature.mutate({ section, featured })}
           />
         </aside>
 
