@@ -20,7 +20,9 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
-import { rackCell, readBoard, readOverview, readRack, settableStatuses, weekendJobsFor } from '@/lib/hotelModel';
+import {
+  ghsRateError, nightRate, rackCell, readBoard, readOverview, readRack, roomRate, settableStatuses, stayPrice, weekendJobsFor,
+} from '@/lib/hotelModel';
 import { CediRateProvider } from '@/lib/CediRate';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
@@ -111,6 +113,8 @@ describe('front desk', () => {
     expect(screen.getAllByText(/Room 202 · Deluxe/).length).toBeGreaterThan(0);
     // Kept in USDC by the server; shown in cedis at the rate (10), never dollars.
     expect(document.body.textContent).toMatch(/Stay ≈ GH₵ 1,300\.00 · deposit ≈ GH₵ 200\.00/);
+    // A stay priced in cedis, with a deposit taken in cedis: exact, no "≈".
+    expect(document.body.textContent).toMatch(/Stay GH₵ 9,600\.00 · deposit GH₵ 3,000\.00/);
     expect(document.body.textContent).not.toMatch(/\$\d|USDC/);
     const arrivals = screen.getAllByTestId('arrival-row');
     expect(arrivals).toHaveLength(4);
@@ -156,10 +160,12 @@ describe('front desk', () => {
     const room = [...screen.getByLabelText('Room').querySelectorAll('option')].find((o) => /Room 101/.test(o.textContent));
     fireEvent.change(screen.getByLabelText('Room'), { target: { value: room.value } });
     fireEvent.change(screen.getByLabelText('Nights'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Deposit taken (GH₵)'), { target: { value: '200.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Book and check in' }));
     await waitFor(() => expect(asked('POST', /front-desk\/walk-in$/)).toHaveLength(1));
     const body = asked('POST', /front-desk\/walk-in$/)[0].body;
-    expect(body).toMatchObject({ customerId: 301, customerAzamanId: 'AZM-000000301', roomId: room.value, nights: 2 });
+    expect(body).toMatchObject({ customerId: 301, customerAzamanId: 'AZM-000000301', roomId: room.value, nights: 2, depositGhs: '200.5' });
+    expect(body).not.toHaveProperty('depositUsdc');
     await waitFor(() => expect(toast.stop).not.toHaveBeenCalled());
   });
 
@@ -181,6 +187,7 @@ describe('check-in', () => {
     const recent = await screen.findByTestId('recent-checkins');
     expect(within(recent).getByText('RES-0D7E5A13')).toBeTruthy();
     expect(within(recent).getByText('≈ GH₵ 2,400.00')).toBeTruthy(); // kept in USDC, shown in cedis
+    expect(within(recent).getByText('GH₵ 7,500.00')).toBeTruthy();   // priced in cedis: exact
     expect(screen.queryByText('No guests checked in yet')).toBeNull();
   });
 
@@ -317,8 +324,13 @@ describe('rooms', () => {
     const rows = await screen.findAllByTestId('room-row');
     expect(rows).toHaveLength(18);
     const room101 = rows.find((r) => within(r).queryByText('Room 101'));
-    expect(within(room101).getByText('≈ GH₵ 450.00')).toBeTruthy();
-    expect(within(room101).getByText('≈ GH₵ 550.00')).toBeTruthy(); // the weekend price
+    expect(within(room101).getByText('GH₵ 450.00')).toBeTruthy();   // the hotel's cedi rate, exact
+    expect(within(room101).getByText('GH₵ 550.00')).toBeTruthy();   // the weekend cedi rate
+    // A room priced before cedi rates: its USDC rate converted, and a nudge.
+    const g01 = rows.find((r) => within(r).queryByText('Room G01'));
+    expect(within(g01).getByText('≈ GH₵ 400.00')).toBeTruthy();
+    expect(within(g01).getByText('Set a cedi rate under Manage')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\$\d|USDC/);
     expect(within(room101).getByText('Available')).toBeTruthy();
     expect(within(rows.find((r) => within(r).queryByText('Room G01'))).getByText('No floor')).toBeTruthy();
     expect(within(rows.find((r) => within(r).queryByText('Room 305'))).getByText('Family')).toBeTruthy();
@@ -341,16 +353,24 @@ describe('rooms', () => {
     await waitFor(() => expect(asked('PATCH', /hotel\/rooms\/[^/]+$/)).toHaveLength(1));
     const body = asked('PATCH', /hotel\/rooms\/[^/]+$/)[0].body;
     expect(body).not.toHaveProperty('status');
-    expect(body).toMatchObject({ roomNumber: '101', notes: 'New curtains', basePriceUsdc: 45, weekendPriceUsdc: 55 });
+    expect(body).toMatchObject({ roomNumber: '101', notes: 'New curtains', basePriceGhs: '450', weekendPriceGhs: '550' });
+    expect(body).not.toHaveProperty('basePriceUsdc');
+    expect(body).not.toHaveProperty('weekendPriceUsdc');
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Room 101 saved'));
 
     fireEvent.click(screen.getByTestId('add-room'));
     fireEvent.change(await screen.findByLabelText('Room number'), { target: { value: '401' } });
     fireEvent.change(screen.getAllByLabelText('Floor').at(-1), { target: { value: '4' } });
-    fireEvent.change(screen.getByLabelText('Base price per night ($)'), { target: { value: '80' } });
+    const addRate = screen.getByLabelText('Price per night (GH₵)');
+    fireEvent.change(addRate, { target: { value: '0' } });
+    expect(screen.getByRole('button', { name: 'Add room' }).disabled).toBe(true);  // unknown is never 0
+    fireEvent.change(addRate, { target: { value: '800.123' } });
+    expect(screen.getByRole('button', { name: 'Add room' }).disabled).toBe(true);  // pesewas at most
+    fireEvent.change(addRate, { target: { value: '800' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
     await waitFor(() => expect(asked('POST', /hotel\/rooms$/)).toHaveLength(1));
-    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePrice: 80, roomType: 'STANDARD' });
+    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePriceGhs: '800', roomType: 'STANDARD' });
+    expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePrice');
     expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePriceUsdc');
   });
 
@@ -372,7 +392,9 @@ describe('rooms', () => {
     expect(within(table).getByText('Presidential')).toBeTruthy();
     expect(within(table).getByText('Family')).toBeTruthy();                   // a type the hotel has that the portal did not list
     const suite = within(table).getByText('Suite').closest('tr');
-    expect(within(suite).getByText('≈ GH₵ 1,500.00')).toBeTruthy();         // the Suite custom rate
+    expect(within(suite).getByText('GH₵ 1,500.00')).toBeTruthy();           // the Suite custom rate, in cedis
+    // A custom night set before cedi rates (USDC only) has no cedi price: converted, marked.
+    expect(within(suite).getByText('≈ GH₵ 995.00')).toBeTruthy();
     expect(within(table).getAllByText('Custom').length).toBeGreaterThanOrEqual(4);
     expect(within(table).getAllByRole('columnheader')).toHaveLength(15);       // a type column and 14 nights
   });
@@ -385,7 +407,7 @@ describe('rooms', () => {
     expect(asked('GET', /rate-calendar/)).toHaveLength(0);
   });
 
-  it('weekend rates only touch weekend nights without a custom rate', () => {
+  it('weekend nights take the cedi price the owner typed, only where there is no custom rate', () => {
     const calendar = {
       roomTypes: ['SUITE'],
       calendar: [
@@ -394,7 +416,46 @@ describe('rooms', () => {
         { date: '2026-12-07', isWeekend: false, cells: { SUITE: { hasOverride: false } } },
       ],
     };
-    expect(weekendJobsFor(calendar, [{ roomType: 'SUITE', basePriceUsdc: 120 }])).toEqual([{ roomType: 'SUITE', date: '2026-12-05', priceUsdc: 144 }]);
+    expect(weekendJobsFor(calendar, 'SUITE', '1440.00')).toEqual([{ roomType: 'SUITE', date: '2026-12-05', priceGhs: '1440.00' }]);
+    expect(weekendJobsFor(calendar, 'SUITE', '')).toEqual([]);   // nothing is invented without a price
+  });
+
+  it('reads rates as the server sends them: cedis exact, an older USDC rate converted, none as not set', () => {
+    expect(roomRate({ basePriceGhs: '450.00', weekendPriceGhs: null, basePriceUsdc: 45 })).toEqual({ base: { ghs: '450.00' }, weekend: null, legacy: false });
+    expect(roomRate({ basePriceGhs: null, basePriceUsdc: 40, weekendPriceUsdc: null })).toEqual({ base: { usdc: 40 }, weekend: null, legacy: true });
+    expect(roomRate({ basePriceGhs: null, basePriceUsdc: 0 }).base).toBeNull();   // 0 is never set, not free
+    expect(nightRate({ priceGhs: '600.00', price: null })).toEqual({ ghs: '600.00' });
+    expect(nightRate({ priceGhs: null, price: 0 })).toBeNull();
+    expect(stayPrice({ currency: 'GHS', amountGhs: '900', amountUsdc: 0 })).toEqual({ ghs: '900' });
+    expect(stayPrice({ currency: null, amountGhs: null, amountUsdc: 0 })).toBeNull();
+    expect(ghsRateError('450.5')).toBeNull();
+    expect(ghsRateError('0')).toMatch(/more than zero/);
+    expect(ghsRateError('4.555')).toMatch(/cedi amount/);
+  });
+
+  it('sets one night in cedis, and weekend nights at the price typed', async () => {
+    mount(<HotelRooms />, startServer());
+    await screen.findAllByTestId('room-row');
+    fireEvent.click(screen.getByRole('tab', { name: 'Rate calendar' }));
+    const table = await screen.findByTestId('rate-calendar');
+    const suite = within(table).getByText('Suite').closest('tr');
+    fireEvent.click(within(suite).getByText('GH₵ 1,500.00').closest('button'));
+    const price = await screen.findByLabelText('Price per night (GH₵)');
+    expect(price.value).toBe('1500.00');
+    fireEvent.change(price, { target: { value: '1650' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save rate' }));
+    await waitFor(() => expect(asked('POST', /rate-calendar$/)).toHaveLength(1));
+    expect(asked('POST', /rate-calendar$/)[0].body).toMatchObject({ roomType: 'SUITE', priceGhs: '1650' });
+    expect(asked('POST', /rate-calendar$/)[0].body).not.toHaveProperty('priceUsdc');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Set weekend nights' }));
+    const weekendPrice = await screen.findByLabelText('Price per night (GH₵)');
+    expect(screen.getByRole('button', { name: 'Set the rates' }).disabled).toBe(true);  // no price, nothing to set
+    fireEvent.change(weekendPrice, { target: { value: '520' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Set the rates' }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Set the rates' }));
+    await waitFor(() => expect(asked('POST', /rate-calendar$/).length).toBeGreaterThan(1));
+    asked('POST', /rate-calendar$/).slice(1).forEach((r) => expect(r.body).toMatchObject({ priceGhs: '520' }));
   });
 });
 

@@ -2,19 +2,26 @@
  * Rooms: the hotel's rooms, their status and rates.
  *
  * Built on what the server does today:
- *   - the rooms are GET .../hotel/rooms ({ rooms }); a room's price is
- *     `basePriceUsdc` (and `weekendPriceUsdc`), USDC per night;
+ *   - the rooms are GET .../hotel/rooms ({ rooms }); a room's nightly rates
+ *     are `basePriceGhs` and `weekendPriceGhs`, in cedis (null when not set).
+ *     A room made before cedi rates may still carry an older USDC rate
+ *     (`basePriceUsdc`, 0 when never set): it is shown converted, marked "≈",
+ *     until a cedi rate replaces it, and it is never edited here;
  *   - a room's status is changed on its own route; the server refuses OCCUPIED
  *     by hand (check-in, walk-in and room moves set it) and refuses AVAILABLE
  *     while a checked-in stay holds the room; the room's details are saved on
  *     another route that refuses a body carrying `status`;
- *   - adding one room takes number, floor, type, capacity, base price and
- *     amenities; bed set-up, weekend rate and notes are saved after, by Manage;
+ *   - adding one room takes number, floor, type, capacity, the cedi rate and
+ *     amenities; bed set-up, the weekend cedi rate and notes are saved after,
+ *     by Manage (an empty weekend rate is sent as null, which clears it);
  *   - a block keeps guests from booking the room for those dates (it does not
  *     change the room's status);
  *   - the rate calendar is { data: { roomTypes, calendar: [{ date, isWeekend,
- *     cells: { TYPE: { price, hasOverride, overrideNote, overrideId } } }] } }
- *     for the next 14 days, for people with the rates right.
+ *     cells: { TYPE: { priceGhs, price, hasOverride, overrideNote, overrideId } } }] } }
+ *     for the next 14 days, for people with the rates right. `priceGhs` is the
+ *     night's cedi price by the booking rule (a custom night's own cedi
+ *     price, else the weekend or base cedi rate), null when there is none; a
+ *     custom night is saved with `priceGhs`.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,20 +34,20 @@ import {
 } from '@/components/instrument';
 import {
   AMENITIES, ROOM_STATUS, floorLabel, loadFailure, readRateCalendar, readRooms, roomStatus, roomTypeLabel, roomTypeOptions,
-  settableStatuses, useRights, weekdayLabel, weekendJobsFor,
+  settableStatuses, useRights, weekdayLabel, weekendJobsFor, nightRate, roomRate, ghsRateError,
 } from '@/lib/hotelModel';
 import { Cedi } from '@/lib/CediRate';
 
 /** A bed set-up is free text, often typed in capitals ("1 QUEEN"): it is shown as words ("1 queen"). */
 const bedWords = (text) => (text ? String(text).replace(/\b[A-Z][A-Z_]+\b/g, (word) => word.toLowerCase().replace(/_/g, ' ')) : null);
 
-const blankRoom = { roomNumber: '', floor: '', roomType: 'STANDARD', capacity: '2', bedConfig: '', basePrice: '', weekendPrice: '', amenities: [], notes: '' };
+const blankRoom = { roomNumber: '', floor: '', roomType: 'STANDARD', capacity: '2', bedConfig: '', rate: '', weekendRate: '', amenities: [], notes: '' };
+const ghsText = (value) => (value == null || value === '' ? '' : String(value));
 const fromRoom = (room) => ({
   roomNumber: room.roomNumber, floor: room.floor == null ? '' : String(room.floor), roomType: room.roomType || 'STANDARD',
-  capacity: String(room.capacity ?? 2), bedConfig: room.bedConfig || '', basePrice: String(room.basePriceUsdc ?? ''),
-  weekendPrice: room.weekendPriceUsdc == null ? '' : String(room.weekendPriceUsdc), amenities: room.amenities || [], notes: room.notes || '',
+  capacity: String(room.capacity ?? 2), bedConfig: room.bedConfig || '', rate: ghsText(room.basePriceGhs),
+  weekendRate: ghsText(room.weekendPriceGhs), amenities: room.amenities || [], notes: room.notes || '',
 });
-const num = (text) => (String(text).trim() === '' ? NaN : Number(text));
 
 export default function HotelRooms() {
   const queryClient = useQueryClient();
@@ -175,10 +182,7 @@ export default function HotelRooms() {
                                 <td>{floorLabel(room.floor)}</td>
                                 <td>{roomTypeLabel(room.roomType)}</td>
                                 <td>{bedWords(room.bedConfig) || '—'} · sleeps {room.capacity}</td>
-                                <td data-numeric>
-                                  <Cedi usdc={room.basePriceUsdc} />
-                                  {room.weekendPriceUsdc != null && <span className="i-small"> · weekend <Cedi usdc={room.weekendPriceUsdc} /></span>}
-                                </td>
+                                <td data-numeric data-testid="room-rate"><RoomRate room={room} /></td>
                                 <td><Tag tone={status.tone}>{status.label}</Tag></td>
                                 <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => setEditingId(room.id)}>{can.manage ? 'Manage' : 'View'}</Button></td>
                               </tr>
@@ -207,7 +211,7 @@ export default function HotelRooms() {
       <RoomDialog room={editing} canManage={can.manage} types={types} onClose={() => { setEditingId(null); setBlocking(false); }} onChanged={refresh} onBlock={() => setBlocking(true)} />
       <BlockDialog room={blocking ? editing : null} onClose={() => setBlocking(false)} />
       <RateDialog cell={rateCell} onClose={() => setRateCell(null)} onChanged={() => queryClient.invalidateQueries({ queryKey: ['hotelRateCalendar'] })} />
-      <WeekendDialog open={weekendOpen} onClose={() => setWeekendOpen(false)} calendar={calendarQuery.data} rooms={rooms}
+      <WeekendDialog open={weekendOpen} onClose={() => setWeekendOpen(false)} calendar={calendarQuery.data}
         onChanged={() => queryClient.invalidateQueries({ queryKey: ['hotelRateCalendar'] })} />
     </div>
   );
@@ -223,9 +227,9 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Rate calendar</h2>
-          <p className="i-section__lede">The price per night for the next 14 days. Click a night to set a custom rate for that room type.</p>
+          <p className="i-section__lede">The price per night in cedis for the next 14 days. Click a night to set a custom rate for that room type.</p>
         </div>
-        {data && roomsReady && <Button icon={TrendingUp} onClick={onWeekend} disabled={weekendJobsFor(data, rooms).length === 0}>Weekends +20%</Button>}
+        {data && roomsReady && data.roomTypes.length > 0 && <Button icon={TrendingUp} onClick={onWeekend}>Set weekend nights</Button>}
       </div>
       {failure ? (
         <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => query.refetch()} /></CardBody></Card>
@@ -256,7 +260,7 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
                             className="i-num"
                             style={{ background: 'none', border: 0, cursor: 'pointer', color: cell?.hasOverride ? 'var(--accent-ink)' : 'var(--text)', font: '500 14px/1.3 var(--font)', padding: '4px 2px' }}
                           >
-                            {cell ? <Cedi usdc={cell.price} /> : '—'}
+                            <NightRate cell={cell} />
                             {cell?.hasOverride && <div style={{ font: '500 13px/1.3 var(--font)' }}>Custom</div>}
                           </button>
                         </td>
@@ -276,9 +280,9 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
 function RateDialog({ cell, onClose, onChanged }) {
   const [price, setPrice] = useState('');
   const [note, setNote] = useState('');
-  useEffect(() => { if (cell) { setPrice(String(cell.cell?.price ?? '')); setNote(cell.cell?.overrideNote || ''); } }, [cell]);
+  useEffect(() => { if (cell) { setPrice(ghsText(cell.cell?.priceGhs)); setNote(cell.cell?.overrideNote || ''); } }, [cell]);
   const save = useMutation({
-    mutationFn: () => hotelOpsApi.upsertRateOverride({ roomType: cell.roomType, date: cell.date, priceUsdc: Number(price), ...(note.trim() ? { note: note.trim() } : {}) }),
+    mutationFn: () => hotelOpsApi.upsertRateOverride({ roomType: cell.roomType, date: cell.date, priceGhs: price.trim(), ...(note.trim() ? { note: note.trim() } : {}) }),
     onSuccess: () => { toast.go('Rate saved'); onChanged(); onClose(); },
     onError: (error) => toast.stop(error.message || 'The rate was not saved.'),
   });
@@ -287,13 +291,14 @@ function RateDialog({ cell, onClose, onChanged }) {
     onSuccess: () => { toast.go('Back to the standard rate'); onChanged(); onClose(); },
     onError: (error) => toast.stop(error.message || 'The custom rate was not removed.'),
   });
-  const valid = price !== '' && Number(price) >= 0;
+  const problem = price.trim() === '' ? null : ghsRateError(price);
+  const valid = price.trim() !== '' && !problem;
   return (
     <Dialog open={!!cell} onClose={onClose} title="Rate for one night" width={420}>
       {cell && (
         <form onSubmit={(e) => { e.preventDefault(); if (valid) save.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p className="i-small">{roomTypeLabel(cell.roomType)} · {weekdayLabel(cell.date)} ({cell.date})</p>
-          <Input label="Price per night ($)" type="number" step="0.01" min={0} value={price} onChange={(e) => setPrice(e.target.value)} autoFocus />
+          <Input label="Price per night (GH₵)" inputMode="decimal" placeholder="e.g. 450.00" value={price} onChange={(e) => setPrice(e.target.value)} aria-invalid={!!problem} hint={problem || undefined} autoFocus />
           <Input label="Note" placeholder="e.g. event weekend" value={note} onChange={(e) => setNote(e.target.value)} />
           <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
             {cell.cell?.overrideId ? <Button type="button" variant="ghost" busy={remove.isPending} onClick={() => remove.mutate()}>Back to standard</Button> : <span />}
@@ -308,8 +313,13 @@ function RateDialog({ cell, onClose, onChanged }) {
   );
 }
 
-function WeekendDialog({ open, onClose, calendar, rooms, onChanged }) {
-  const jobs = useMemo(() => weekendJobsFor(calendar, rooms), [calendar, rooms]);
+function WeekendDialog({ open, onClose, calendar, onChanged }) {
+  const types = calendar?.roomTypes || [];
+  const [roomType, setRoomType] = useState('');
+  const [price, setPrice] = useState('');
+  useEffect(() => { if (open) { setRoomType(types[0] || ''); setPrice(''); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const problem = price.trim() === '' ? null : ghsRateError(price);
+  const jobs = useMemo(() => (roomType && price.trim() && !problem ? weekendJobsFor(calendar, roomType, price.trim()) : []), [calendar, roomType, price, problem]);
   const run = useMutation({
     mutationFn: async () => {
       let done = 0; let refused = null;
@@ -320,25 +330,47 @@ function WeekendDialog({ open, onClose, calendar, rooms, onChanged }) {
     },
     onSuccess: ({ done, refused }) => {
       onChanged();
-      if (refused) toast.stop(`${done} weekend rate${done === 1 ? '' : 's'} set, then it stopped`, { description: refused.message || 'The server refused the next one.' });
-      else toast.go(`${done} weekend rate${done === 1 ? '' : 's'} set`);
+      if (refused) toast.stop(`${done} weekend night${done === 1 ? '' : 's'} set, then it stopped`, { description: refused.message || 'The server refused the next one.' });
+      else toast.go(`${done} weekend night${done === 1 ? '' : 's'} set`);
       onClose();
     },
   });
   return (
-    <Dialog open={open} onClose={onClose} title="Weekends +20%" width={440}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p className="i-text">
-          This sets {jobs.length} weekend night{jobs.length === 1 ? '' : 's'} in the next 14 days to a rate 20% above each room type's base price.
-          Nights that already have a custom rate are left as they are.
+    <Dialog open={open} onClose={onClose} title="Set weekend nights" width={440}>
+      <form onSubmit={(e) => { e.preventDefault(); if (jobs.length) run.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <Select label="Room type" value={roomType} onChange={(e) => setRoomType(e.target.value)} options={types.map((t) => ({ value: t, label: roomTypeLabel(t) }))} />
+        <Input label="Price per night (GH₵)" inputMode="decimal" placeholder="e.g. 520.00" value={price} onChange={(e) => setPrice(e.target.value)} aria-invalid={!!problem} hint={problem || undefined} />
+        <p className="i-text" data-testid="weekend-jobs">
+          {jobs.length > 0
+            ? `This sets ${jobs.length} Saturday and Sunday night${jobs.length === 1 ? '' : 's'} in the next 14 days to this price. Nights that already have a custom rate are left as they are.`
+            : 'Type the price for Saturday and Sunday nights in the next 14 days. Nights that already have a custom rate are left as they are. For every weekend, set the room\'s weekend rate under Manage.'}
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={run.isPending} disabled={jobs.length === 0} onClick={() => run.mutate()}>Set the rates</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={run.isPending} disabled={jobs.length === 0}>Set the rates</Button>
         </div>
-      </div>
+      </form>
     </Dialog>
   );
+}
+
+/** A room's nightly rate: its cedi rate, an older USDC rate converted ("≈"), or "Not set". */
+function RoomRate({ room }) {
+  const rate = roomRate(room);
+  if (rate.base == null) return <span className="i-small">Not set</span>;
+  return (
+    <>
+      <Cedi {...rate.base} />
+      {rate.weekend && <span className="i-small"> · weekend <Cedi {...rate.weekend} /></span>}
+      {rate.legacy && <div className="i-small">Set a cedi rate under Manage</div>}
+    </>
+  );
+}
+
+/** One night in the calendar: its cedi price, an older USDC price converted, or a dash. */
+function NightRate({ cell }) {
+  const rate = nightRate(cell);
+  return rate ? <Cedi {...rate} /> : <span title="No price for this night">—</span>;
 }
 
 // ── Rooms ────────────────────────────────────────────────────────────────────
@@ -373,15 +405,16 @@ function AddRoomDialog({ open, onClose, types, onDone }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const close = () => { setForm(blankRoom); onClose(); };
   const create = useMutation({
-    // createRoom reads exactly these: number, floor, type, base price, capacity, amenities.
+    // createRoom reads exactly these: number, floor, type, the cedi rate, capacity, amenities.
     mutationFn: () => hotelOpsApi.createRoom({
       roomNumber: form.roomNumber.trim(), floor: parseInt(form.floor, 10), roomType: form.roomType,
-      basePrice: Number(form.basePrice), capacity: parseInt(form.capacity, 10) || 2, amenities: form.amenities,
+      basePriceGhs: form.rate.trim(), capacity: parseInt(form.capacity, 10) || 2, amenities: form.amenities,
     }),
     onSuccess: () => { toast.go(`Room ${form.roomNumber.trim()} added`); setForm(blankRoom); onDone(); },
     onError: (error) => toast.stop(`The room was not added: ${error.message || 'the server refused it'}`),
   });
-  const valid = form.roomNumber.trim() && form.floor !== '' && !Number.isNaN(num(form.basePrice)) && num(form.basePrice) >= 0;
+  const rateProblem = form.rate.trim() === '' ? null : ghsRateError(form.rate);
+  const valid = form.roomNumber.trim() && form.floor !== '' && form.rate.trim() !== '' && !rateProblem;
   return (
     <Dialog open={open} onClose={close} title="Add a room" width={500}>
       <form onSubmit={(e) => { e.preventDefault(); if (valid) create.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -391,7 +424,7 @@ function AddRoomDialog({ open, onClose, types, onDone }) {
           <Select label="Room type" value={form.roomType} onChange={set('roomType')} options={types} />
           <Input label="Sleeps" type="number" min={1} value={form.capacity} onChange={set('capacity')} />
         </div>
-        <Input label="Base price per night ($)" type="number" step="0.01" min={0} placeholder="100.00" value={form.basePrice} onChange={set('basePrice')} />
+        <Input label="Price per night (GH₵)" inputMode="decimal" placeholder="e.g. 450.00" value={form.rate} onChange={set('rate')} aria-invalid={!!rateProblem} hint={rateProblem || undefined} />
         <AmenityPicker value={form.amenities} onChange={(amenities) => setForm((f) => ({ ...f, amenities }))} />
         <p className="i-small">Bed set-up, a weekend rate and notes can be added once the room exists, from Manage.</p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -404,7 +437,7 @@ function AddRoomDialog({ open, onClose, types, onDone }) {
 }
 
 function BulkDialog({ open, onClose, types, onDone }) {
-  const blank = { startNumber: '', endNumber: '', roomType: 'STANDARD', floor: '', basePrice: '', capacity: '2' };
+  const blank = { startNumber: '', endNumber: '', roomType: 'STANDARD', floor: '', rate: '', capacity: '2' };
   const [form, setForm] = useState(blank);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const close = () => { setForm(blank); onClose(); };
@@ -412,7 +445,7 @@ function BulkDialog({ open, onClose, types, onDone }) {
   const create = useMutation({
     mutationFn: () => hotelOpsApi.bulkCreateRooms({
       startNumber: parseInt(form.startNumber, 10), endNumber: parseInt(form.endNumber, 10), roomType: form.roomType,
-      floor: parseInt(form.floor, 10), basePrice: Number(form.basePrice), capacity: parseInt(form.capacity, 10) || 2,
+      floor: parseInt(form.floor, 10), basePriceGhs: form.rate.trim(), capacity: parseInt(form.capacity, 10) || 2,
     }),
     onSuccess: (answer) => {
       // The server skips numbers that already exist and says how many it made.
@@ -424,7 +457,8 @@ function BulkDialog({ open, onClose, types, onDone }) {
     },
     onError: (error) => toast.stop(`The rooms were not added: ${error.message || 'the server refused them'}`),
   });
-  const valid = form.startNumber !== '' && form.endNumber !== '' && total >= 1 && total <= 500 && form.floor !== '' && num(form.basePrice) >= 0;
+  const rateProblem = form.rate.trim() === '' ? null : ghsRateError(form.rate);
+  const valid = form.startNumber !== '' && form.endNumber !== '' && total >= 1 && total <= 500 && form.floor !== '' && form.rate.trim() !== '' && !rateProblem;
   return (
     <Dialog open={open} onClose={close} title="Add a range of rooms" width={480}>
       <form onSubmit={(e) => { e.preventDefault(); if (valid) create.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -433,7 +467,7 @@ function BulkDialog({ open, onClose, types, onDone }) {
           <Input label="Last number" type="number" placeholder="e.g. 110" value={form.endNumber} onChange={set('endNumber')} />
           <Select label="Room type" value={form.roomType} onChange={set('roomType')} options={types} />
           <Input label="Floor" type="number" placeholder="e.g. 1" value={form.floor} onChange={set('floor')} />
-          <Input label="Base price per night ($)" type="number" step="0.01" min={0} placeholder="e.g. 100" value={form.basePrice} onChange={set('basePrice')} />
+          <Input label="Price per night (GH₵)" inputMode="decimal" placeholder="e.g. 450.00" value={form.rate} onChange={set('rate')} aria-invalid={!!rateProblem} hint={rateProblem || undefined} />
           <Input label="Sleeps" type="number" min={1} value={form.capacity} onChange={set('capacity')} />
         </div>
         <p className="i-small">Numbers that already exist are skipped. Up to 500 rooms at a time.</p>
@@ -460,13 +494,17 @@ function RoomDialog({ room, canManage, types, onClose, onChanged, onBlock }) {
     // updateRoom refuses a body that carries `status`; only the room's own details go.
     mutationFn: () => hotelOpsApi.updateRoom(room.id, {
       roomNumber: form.roomNumber.trim(), roomType: form.roomType, floor: form.floor === '' ? null : parseInt(form.floor, 10),
-      capacity: parseInt(form.capacity, 10) || 2, bedConfig: form.bedConfig.trim() || null, basePriceUsdc: Number(form.basePrice),
-      weekendPriceUsdc: form.weekendPrice === '' ? null : Number(form.weekendPrice), amenities: form.amenities, notes: form.notes.trim() || null,
+      capacity: parseInt(form.capacity, 10) || 2, bedConfig: form.bedConfig.trim() || null,
+      // Cedi rates; an empty one is sent as null, which clears it on the server.
+      basePriceGhs: form.rate.trim() || null, weekendPriceGhs: form.weekendRate.trim() || null,
+      amenities: form.amenities, notes: form.notes.trim() || null,
     }),
     onSuccess: () => { toast.go(`Room ${form.roomNumber.trim()} saved`); onChanged(); onClose(); },
     onError: (error) => toast.stop(`The room was not saved: ${error.message || 'the server refused it'}`),
   });
-  const valid = form.roomNumber.trim() && !Number.isNaN(num(form.basePrice)) && num(form.basePrice) >= 0 && (form.weekendPrice === '' || num(form.weekendPrice) >= 0);
+  const rateProblem = form.rate.trim() === '' ? null : ghsRateError(form.rate);
+  const weekendProblem = form.weekendRate.trim() === '' ? null : ghsRateError(form.weekendRate);
+  const valid = form.roomNumber.trim() && !rateProblem && !weekendProblem;
   const current = room ? roomStatus(room.status) : null;
 
   return (
@@ -493,8 +531,10 @@ function RoomDialog({ room, canManage, types, onClose, onChanged, onBlock }) {
             <Input label="Floor" type="number" value={form.floor} onChange={set('floor')} disabled={!canManage} />
             <Select label="Room type" value={form.roomType} onChange={set('roomType')} options={types} disabled={!canManage} />
             <Input label="Sleeps" type="number" min={1} value={form.capacity} onChange={set('capacity')} disabled={!canManage} />
-            <Input label="Base price per night ($)" type="number" step="0.01" min={0} value={form.basePrice} onChange={set('basePrice')} disabled={!canManage} />
-            <Input label="Weekend price ($)" type="number" step="0.01" min={0} value={form.weekendPrice} onChange={set('weekendPrice')} disabled={!canManage} hint="Empty means the base price." />
+            <Input label="Price per night (GH₵)" inputMode="decimal" value={form.rate} onChange={set('rate')} disabled={!canManage}
+              aria-invalid={!!rateProblem} hint={rateProblem || (form.rate.trim() === '' ? 'Empty means guests cannot book this room in the app.' : undefined)} />
+            <Input label="Saturday and Sunday nights (GH₵)" inputMode="decimal" value={form.weekendRate} onChange={set('weekendRate')} disabled={!canManage}
+              aria-invalid={!!weekendProblem} hint={weekendProblem || 'Empty means the nightly price.'} />
           </div>
           <Input label="Bed set-up" placeholder="e.g. 1 king, 2 queen" value={form.bedConfig} onChange={set('bedConfig')} disabled={!canManage} />
           <AmenityPicker value={form.amenities} onChange={(amenities) => setForm((f) => ({ ...f, amenities }))} disabled={!canManage} />
