@@ -553,6 +553,10 @@ export const transitOpsApi = {
   // Module 05: Trip Cancel
   cancelTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
 
+  // Ride: the crew taps (boarding, delayed with minutes and a reason, departed, arrived). Every
+  // passenger is told by the server; eventId makes a retried tap safe.
+  tripStatus: (tripId, body) => request(`/api/business-os/transit/trips/${tripId}/status`, { method: 'POST', body: JSON.stringify(body) }),
+
   // Module 05: Maintenance Overdue
   maintenanceOverdue: () => request('/api/business-os/transit/maintenance/overdue'),
 };

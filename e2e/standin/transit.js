@@ -665,6 +665,45 @@ export function transitStandIn(q, who) {
     [...trips].sort((a, b) => new Date(b.departureAt) - new Date(a.departureAt)).slice(0, 100),
   )));
 
+  // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/status — requirePermission(['transit.trips.manage',
+  // 'transit.manifests.manage']); services/transitTripStatusService.js: { status: BOARDING|DELAYED|DEPARTED|ARRIVED, minutes, reason,
+  // eventId }. A delay needs whole minutes 1..720 and a reason. Order: BOARDING from SCHEDULED/ACTIVE/DELAYED/BOARDING;
+  // DEPARTED from those; DELAYED from those or DEPARTED (on the road the status stays DEPARTED); ARRIVED only from DEPARTED.
+  // 409 STATUS_NOT_ALLOWED with { trip: { id, status } }; a repeated eventId is { replayed: true } and tells nobody.
+  // 200 { success, replayed, passengersTold, trip: { ...row, delay, boardingAt, departedAt, arrivedAt } }.
+  const tapsSeen = new Set();
+  add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/status$/, 'trips-status', gated(['transit.trips.manage', 'transit.manifests.manage'], (m, b) => {
+    const event = String(b.status || '').toUpperCase();
+    const before = ['SCHEDULED', 'ACTIVE', 'DELAYED', 'BOARDING'];
+    const from = { BOARDING: before, DEPARTED: before, DELAYED: [...before, 'DEPARTED'], ARRIVED: ['DEPARTED'] }[event];
+    if (!from) return invalid('status must be one of BOARDING, DELAYED, DEPARTED, ARRIVED.', { code: 'STATUS_INVALID' });
+    const reason = b.reason == null ? '' : String(b.reason).trim().slice(0, 200);
+    if (event === 'DELAYED') {
+      const mins = Number(b.minutes);
+      if (!Number.isInteger(mins) || mins < 1 || mins > 720) return invalid('minutes must be a whole number from 1 to 720.', { code: 'DELAY_MINUTES_INVALID' });
+      if (!reason) return invalid('Say why the coach is late: every passenger is told.', { code: 'DELAY_REASON_REQUIRED' });
+    }
+    const t = tripById(m[1]);
+    if (!t) return notFound('Trip not found.');
+    const view = () => ({ ...t, delay: t.metadata?.delay || null, boardingAt: t.metadata?.boardingAt || null, departedAt: t.metadata?.departedAt || null, arrivedAt: t.metadata?.arrivedAt || null });
+    if (b.eventId && tapsSeen.has(b.eventId)) return ok({ success: true, replayed: true, passengersTold: 0, trip: view() });
+    if (!from.includes(t.status)) return conflict(`This trip is ${t.status.toLowerCase()}; it cannot be marked ${event.toLowerCase()} now.`, { code: 'STATUS_NOT_ALLOWED', trip: { id: t.id, status: t.status } });
+    if (b.eventId) tapsSeen.add(b.eventId);
+    const meta = { ...(t.metadata || {}) };
+    if (event === 'DELAYED') {
+      meta.delay = { reason, minutes: Number(b.minutes), onRoad: t.status === 'DEPARTED', at: nowIso() };
+      if (t.status !== 'DEPARTED' && t.status !== 'BOARDING') t.status = 'DELAYED';
+    } else {
+      t.status = event;
+      meta[{ BOARDING: 'boardingAt', DEPARTED: 'departedAt', ARRIVED: 'arrivedAt' }[event]] = nowIso();
+    }
+    t.metadata = meta;
+    t.updatedAt = nowIso();
+    const live = ['PENDING', 'CONFIRMED', 'IN_PROGRESS'];
+    const passengersTold = bookings.filter((x) => x.tripId === t.id && live.includes(x.status)).length;
+    return ok({ success: true, replayed: false, passengersTold, trip: view() });
+  }));
+
   // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/cancel — requirePermission('transit.trips.manage'); cancels AT ONCE and refunds (services/transitTripCancellationService.js): { success, message, cancelled, tripId, tripStatus, summary{...}, bookings:[{ bookingId, customerId, amountUsdc, outcome, escrowStatus }] }; 404 'Trip not found'
   add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/cancel$/, 'trips-write', gated(['transit.trips.manage'], (m) => {
     const result = cancelTripWithRefunds(m[1]);
