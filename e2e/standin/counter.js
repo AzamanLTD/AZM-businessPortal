@@ -50,10 +50,46 @@ export function counterStandIn(q, who = null) {
   // ?till=closed | open: GET /pos/settlement answers, and with `open` POST /pos/order records the sale.
   // Without it the route is not there (a server older than it), and every till sale is refused.
   const till = q.get('till');
+  // How the till is paid (Shop stage 5). The platform switches (GlobalSettings posCashTillEnabled,
+  // tillQrPayEnabled), the admin's per-business cash switch (businessMeta.adminTill.cashAllowed) and the
+  // business's own (businessMeta.till { cash, qr }). With ?till=open cash is on unless ?cash= names who
+  // turned it off (off-platform | off-admin | off-business); ?qr=on turns QR on for the platform and
+  // ?qr=off-business has the business turn it off. ?till=closed: both platform switches off.
+  const cashParam = q.get('cash');
+  const qrParam = q.get('qr');
+  const platform = { cash: till === 'open' && cashParam !== 'off-platform', qr: till != null && (qrParam === 'on' || qrParam === 'off-business') };
+  const adminCashAllowed = cashParam !== 'off-admin';
+  const tillSettings = { cash: cashParam !== 'off-business', qr: qrParam !== 'off-business' };
+  // routes/businessOSPosRoutes.js settlement: the effective methods, and why each that is off is off.
+  const settlement = () => {
+    const cash = platform.cash && adminCashAllowed && tillSettings.cash;
+    const qr = platform.qr && tillSettings.qr;
+    const methods = [...(cash ? ['CASH'] : []), ...(qr ? ['AZAMAN_QR'] : [])];
+    return {
+      success: true, available: methods.length > 0, currency: 'GHS', methods,
+      why: {
+        cash: cash ? null : !platform.cash ? 'OFF_PLATFORM' : !adminCashAllowed ? 'OFF_ADMIN' : 'OFF_BUSINESS',
+        qr: qr ? null : !platform.qr ? 'OFF_PLATFORM' : 'OFF_BUSINESS',
+      },
+    };
+  };
+  const tillAnswer = () => ({ success: true, settings: { ...tillSettings }, allowed: { cash: platform.cash && adminCashAllowed, qr: platform.qr } });
+  // Azaman QR sales, in memory. ?qrend=paid|expired|wait (default paid) is what the customer does, after
+  // ?qrpolls=N asks of the till (default 2). The payer's name is as the server sends it (`customerName`).
+  const qrEnd = q.get('qrend') || 'paid';
+  const qrPolls = Number(q.get('qrpolls') ?? 2);
+  const qrSales = new Map();
+  const qrByKey = new Map();
+  // ?far=1: an item past the 1,000 the till loads (or added on another device since): only the lookup has it.
+  const farItems = q.has('far') ? [{
+    id: 'r9', businessProfileId: bizProfile.id, name: 'Phone case, clear (iPhone 15)', priceUsdc: 6, sku: 'PC-IP15', barcode: '8806094937013',
+    stockQty: 12, outOfStockDisplay: null, lowStockThreshold: 3, costPrice: 2, supplierId: null, isActive: true, isAvailable: true,
+    imageUrls: [], category: 'RETAIL', locationId: null, priceGhs: '85.00',
+  }] : [];
   let orderSeq = 0;
   const posOrders = new Map();
   const productById = (id) => products.find((p) => p.id === id);
-  const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
+  const cediPrice = (product) => CEDI_PRICES[product.id] ?? product.priceGhs ?? null;
   const tables = [
     { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
     { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
@@ -131,9 +167,12 @@ export function counterStandIn(q, who = null) {
   function recordSale(body) {
     if (!body.idempotencyKey) return bad('idempotencyKey is required.', 400, 'POS_VALIDATION_ERROR');
     if (posOrders.has(body.idempotencyKey)) return ok({ ...posOrders.get(body.idempotencyKey), duplicate: true });
+    if (!settlement().methods.includes('CASH')) {
+      return bad('Cash is not taken at this till. No order was created.', 409, 'POS_CASH_OFF');
+    }
     const found = [];
     for (const item of body.items) {
-      const product = products.find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
+      const product = [...products, ...farItems].find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
       if (!product) return bad(`Invalid or unavailable global product: ${item.productId}`, 400, 'POS_VALIDATION_ERROR');
       found.push({ item, product });
     }
@@ -173,6 +212,83 @@ export function counterStandIn(q, who = null) {
     posOrders.set(body.idempotencyKey, answer);
     return ok(answer, 201);
   }
+
+  // POST /pos/qr-sale: priced as POST /pos/order prices a sale (each line at its confirmed cedi price, the
+  // default tax to the pesewa); no stock is taken until the customer pays. A replayed key answers 200.
+  const qrView = (sale) => {
+    if (sale.status === 'WAITING' && Date.parse(sale.expiresAt) <= Date.now()) sale.status = 'EXPIRED';
+    const { polls, ...view } = sale;
+    return view;
+  };
+  function startQrSale(body) {
+    if (!body.idempotencyKey) return bad('idempotencyKey is required.', 400, 'POS_VALIDATION_ERROR');
+    if (qrByKey.has(body.idempotencyKey)) return ok({ success: true, sale: qrView(qrSales.get(qrByKey.get(body.idempotencyKey))) });
+    if (!settlement().methods.includes('AZAMAN_QR')) return bad('Azaman pay is not open at this till. Nothing was started.', 409, 'POS_QR_OFF');
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length === 0) return bad('Items are required.', 400, 'POS_VALIDATION_ERROR');
+    const found = [];
+    for (const item of items) {
+      const product = [...products, ...farItems].find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
+      if (!product) return bad(`Invalid or unavailable global product: ${item.productId}`, 400, 'POS_VALIDATION_ERROR');
+      if (!cediPrice(product)) return bad(`No confirmed GHS price for: ${product.name}. Nothing was recorded.`, 422, 'GHS_PRICE_UNAVAILABLE');
+      found.push({ item, product });
+    }
+    const lines = found.map(({ item, product }) => ({ productId: product.id, name: product.name, quantity: item.quantity,
+      unit: pesewas(cediPrice(product)), total: pesewas(cediPrice(product)) * BigInt(item.quantity) }));
+    const subtotal = lines.reduce((sum, l) => sum + l.total, 0n);
+    const taxPreset = defaultTax();
+    const rate = taxPreset && taxPreset.type === 'PERCENTAGE' ? BigInt(Math.round(Number(taxPreset.value) * 1e8)) : 0n;
+    const tax = ((subtotal * rate + 5_000n) / 10_000n + 500_000n) / 1_000_000n;
+    orderSeq += 1;
+    const sale = {
+      id: `qrs-${orderSeq}`, orderRef: `POS-${String(orderSeq).padStart(5, '0')}`, status: 'WAITING',
+      amountGhs: cedi(subtotal + tax), taxGhs: cedi(tax),
+      lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unitPriceGhs: cedi(l.unit), lineTotalGhs: cedi(l.total) })),
+      expiresAt: new Date(Date.now() + (qrEnd === 'expired' ? 1_500 : 10 * 60_000)).toISOString(),
+      qrText: `azaman-till:v1:${'k'.repeat(10)}${String(orderSeq).padStart(3, '0')}Zr8QxWm2vTnLp4sYb7`, paidAt: null, customerName: null, polls: 0,
+    };
+    qrSales.set(sale.id, sale);
+    qrByKey.set(body.idempotencyKey, sale.id);
+    return ok({ success: true, sale: qrView(sale) }, 201);
+  }
+  function readQrSale(id) {
+    const sale = qrSales.get(id);
+    if (!sale) return bad('Till sale not found.', 404, 'TILL_SALE_NOT_FOUND');
+    sale.polls += 1;
+    if (sale.status === 'WAITING' && qrEnd === 'paid' && sale.polls >= qrPolls) {
+      // The customer paid: stock is taken now (services/tillQrSaleService pay), as the cash sale takes it.
+      for (const l of sale.lines) {
+        const product = [...products, ...farItems].find((p) => p.id === l.productId);
+        if (product?.stockQty != null) product.stockQty -= l.quantity;
+      }
+      Object.assign(sale, { status: 'PAID', paidAt: new Date().toISOString(), customerName: 'Ama Serwaa' });
+    }
+    return ok({ success: true, sale: qrView(sale) });
+  }
+  function cancelQrSale(id) {
+    const sale = qrSales.get(id);
+    if (!sale) return bad('Till sale not found.', 404, 'TILL_SALE_NOT_FOUND');
+    qrView(sale);
+    if (sale.status === 'PAID') return bad('The customer has already paid for this sale.', 409, 'TILL_SALE_ALREADY_PAID');
+    if (sale.status === 'WAITING') sale.status = 'CANCELLED';
+    return ok({ success: true, sale: qrView(sale) });
+  }
+  // GET /retail/products/lookup (routes/businessOSRoutes.js): the product row, flat, with priceGhs, isLowStock,
+  // isAvailable and locationId; ?locationId= keeps that branch's and every branch's items. 404 { error } when none.
+  function lookup(url) {
+    const p = new URL(url, 'http://stand-in.invalid').searchParams;
+    const barcode = p.get('barcode');
+    const sku = p.get('sku');
+    if (!barcode && !sku) return { status: 400, body: { error: 'Provide barcode or sku query param' } };
+    const branch = p.get('locationId');
+    const row = [...products, ...farItems].find((r) => r.isActive && (barcode ? r.barcode === barcode : r.sku === sku)
+      && (!branch || r.locationId === null || r.locationId === branch));
+    if (!row) return { status: 404, body: { error: 'No product matches that barcode/SKU' } };
+    const { id, name, priceUsdc, stockQty, outOfStockDisplay = null, lowStockThreshold, costPrice, supplierId, isActive, isAvailable, imageUrls, category, locationId } = row;
+    return ok({ id, name, priceUsdc, sku: row.sku, barcode: row.barcode, stockQty, outOfStockDisplay, lowStockThreshold, costPrice, supplierId, isActive, isAvailable, imageUrls, category, locationId,
+      priceGhs: cediPrice(row), isLowStock: stockQty !== null && stockQty <= (lowStockThreshold || 5) });
+  }
+  const SETTINGS_WRITE = ['retail.manage', 'storefront.manage', 'settings.manage'];
 
   const routes = [
     // routes/businessOSRoutes.js:136-168 — the caller's own employment. Only when used alone: with `who`,
@@ -276,10 +392,26 @@ export function counterStandIn(q, who = null) {
         },
       };
     }],
-    // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods }
-    ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', () => (holds('orders.manage')
-      ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'] } : { success: true, available: false, currency: null, methods: [] })
-      : refused())]] : []),
+    // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods, why }
+    ...(till === 'open' || till === 'closed' ? [
+      ['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', () => (holds('orders.manage') ? ok(settlement()) : refused())],
+      // GET /pos/settings — orders.view | orders.manage; PATCH — retail.manage | storefront.manage | settings.manage
+      ['GET', /^\/api\/business-os\/pos\/settings$/, 'tillsettings', () => (holds('orders.view', 'orders.manage') ? ok(tillAnswer()) : refused())],
+      ['PATCH', /^\/api\/business-os\/pos\/settings$/, 'tillsettings', (m, body) => {
+        if (!holds(...SETTINGS_WRITE)) return bad(`You do not have permission to perform this action. Required: ${SETTINGS_WRITE.join(' or ')}`, 403);
+        for (const key of ['cash', 'qr']) {
+          if (body[key] === undefined) continue;
+          if (typeof body[key] !== 'boolean') return bad(`${key} must be true or false.`, 400, 'VALIDATION_ERROR');
+          tillSettings[key] = body[key];
+        }
+        return ok(tillAnswer());
+      }],
+      // POST /pos/qr-sale and /:id/cancel — orders.manage; GET /pos/qr-sale/:id — orders.view | orders.manage
+      ['POST', /^\/api\/business-os\/pos\/qr-sale$/, 'qr', (m, body) => (holds('orders.manage') ? startQrSale(body) : refused())],
+      ['GET', /^\/api\/business-os\/pos\/qr-sale\/([^/]+)$/, 'qr', (m) => (holds('orders.view', 'orders.manage') ? readQrSale(m[1]) : refused())],
+      ['POST', /^\/api\/business-os\/pos\/qr-sale\/([^/]+)\/cancel$/, 'qr', (m) => (holds('orders.manage') ? cancelQrSale(m[1]) : refused())],
+    ] : []),
+    ['GET', /^\/api\/business-os\/retail\/products\/lookup$/, 'lookup', (m, body, url) => (holds('orders.view') ? lookup(url) : refused())],
     // routes/businessOSRoutes.js + services/businessOS/dineInCashCloseService.js — orders.manage
     ['POST', /^\/api\/business-os\/pos\/cash-close-tab$/, 'cash', (m, body) => {
       if (!holds('orders.manage')) return refused();

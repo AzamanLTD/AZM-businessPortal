@@ -16,7 +16,14 @@
  *   - a product with tracked stock (`stockQty` not null) cannot be sold past
  *     what is left; a branch's own product (`locationId`) is not sold by a till
  *     that names no branch;
- *   - cash is the only way to pay; the receipt shows the server's own figures.
+ *   - it is paid in cash, or by Azaman pay: the till shows a QR, the customer
+ *     scans it with the Azaman app and pays from their cedi wallet. The
+ *     settlement answer names the ways that are open (`methods`) and why the
+ *     others are not (`why`); only the open ones are offered;
+ *   - a scanned code the loaded items do not hold is asked of the server
+ *     (GET /retail/products/lookup), so a shop with more items than the till
+ *     loads still rings them up;
+ *   - the receipt shows the server's own figures.
  */
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -38,9 +45,14 @@ import CategoryRail, { categoryWords } from '@/components/counter/CategoryRail';
 import { useRoom } from '@/components/counter/useRoom';
 import '@/styles/counter.css';
 import { useCediRate } from '@/lib/CediRate';
+import { getTypeConfig } from '@/lib/businessTypes';
+import { TILL_SETTINGS_READ, lookupProduct, tillMethods, whyOff } from '@/lib/tillPay';
+import TillCameraScan from '@/components/counter/TillCameraScan';
+import QrSaleDialog from '@/components/counter/QrSaleDialog';
+import TillSettingsDialog from '@/components/counter/TillSettingsDialog';
 import {
   ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search, ScanBarcode,
-  WifiOff, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock,
+  WifiOff, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock, QrCode, Camera, Settings2,
 } from 'lucide-react';
 
 // The till sells for cash, in cedis. A product's cedi price is the server's
@@ -173,7 +185,9 @@ export function ReceiptModal({ order, bizName, onClose }) {
           )}
         </div>
         <div style={{ display: 'grid', gap: 8 }}>
-          <div style={row}><span className="i-muted">Payment</span><span className="i-strong" style={{ fontWeight: 500 }}>{asWords(order.paymentMethod || 'cash')}</span></div>
+          <div style={row}><span className="i-muted">Payment</span><span className="i-strong" style={{ fontWeight: 500 }}>{order.paymentLabel || asWords(order.paymentMethod || 'cash')}</span></div>
+          {order.paidBy && <div style={row}><span className="i-muted">Paid by</span><span className="i-strong" style={{ fontWeight: 500 }}>{order.paidBy}</span></div>}
+          {order.orderRef && <div style={row}><span className="i-muted">Sale</span><span className="i-num">{order.orderRef}</span></div>}
           {!order.amounts?.authoritative && (
             <div style={row}>
               <span className="i-small" style={{ flex: 'none' }}>Offline sale</span>
@@ -202,21 +216,26 @@ export function ReceiptModal({ order, bizName, onClose }) {
   );
 }
 
-function PaymentModal({ total, onClose, onConfirm, isLoading }) {
-  const [method, setMethod] = useState('CASH');
+function PaymentModal({ total, ways, onClose, onConfirm, onQr, isLoading }) {
+  const [method, setMethod] = useState(ways.cash ? 'CASH' : 'AZAMAN_QR');
   const [cashInput, setCashInput] = useState('');
   const [azmInput, setAzmInput] = useState('');
   const cashAmt = parseFloat(cashInput) || 0;
   const azmAmt = method === 'SPLIT' ? (parseFloat(azmInput) || 0) : (method === 'AZM' ? total : 0);
   const cashRequired = method === 'SPLIT' ? Math.max(0, total - azmAmt) : total;
   const change = (method === 'CASH' || method === 'SPLIT') ? Math.max(0, cashAmt - cashRequired) : 0;
-  const canConfirm = method === 'AZM' || (method === 'CASH' && cashAmt >= total) || (method === 'SPLIT' && (cashAmt + azmAmt) >= total);
-  // The server takes cash only: AZM is loyalty value, not money it can settle
-  // a sale in, so "AZM Balance" and "Split" are refused every time
-  // (services/businessOS/posOrderService.js). They are not offered.
+  const canConfirm = method === 'AZAMAN_QR' || (method === 'CASH' && cashAmt >= total);
+  // The ways the server takes a till sale now (GET /pos/settlement `methods`):
+  // cash, and Azaman pay by QR from the customer's cedi wallet. AZM loyalty
+  // value and a split are never offered: the server refuses them.
   const METHODS = [
-    { id: 'CASH', label: 'Cash', icon: Banknote },
-  ];
+    ways.cash && { id: 'CASH', label: 'Cash', icon: Banknote },
+    ways.qr && { id: 'AZAMAN_QR', label: 'Azaman pay (QR)', icon: QrCode },
+  ].filter(Boolean);
+  const offWords = [
+    !ways.cash && ways.known && whyOff('cash', ways.why.cash),
+    !ways.qr && ways.known && ways.why.qr && whyOff('qr', ways.why.qr),
+  ].filter(Boolean);
   const amountField = { height: 'var(--h-xl)', fontSize: 20, fontWeight: 600 };
   const chip = (on) => ({
     display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
@@ -232,16 +251,26 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
           <div className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--text)', marginTop: 2 }}>{fmt(total)}</div>
           <div className="i-small" style={{ marginTop: 2 }}>The server works out the final total, with tax, when it records the sale.</div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div role="radiogroup" aria-label="How the customer pays" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {METHODS.map((opt) => {
             const Icon = opt.icon;
             return (
-              <button key={opt.id} type="button" onClick={() => setMethod(opt.id)} style={chip(method === opt.id)}>
+              <button key={opt.id} type="button" role="radio" aria-checked={method === opt.id} onClick={() => setMethod(opt.id)} style={chip(method === opt.id)}>
                 <Icon size={16} strokeWidth={1.75} />{opt.label}
               </button>
             );
           })}
         </div>
+        {offWords.length > 0 && (
+          <div data-testid="pos-method-off" style={{ display: 'grid', gap: 4 }}>
+            {offWords.map((w) => <p key={w} className="i-small" style={{ margin: 0 }}>{w}</p>)}
+          </div>
+        )}
+        {method === 'AZAMAN_QR' && (
+          <p className="i-small" style={{ margin: 0 }}>
+            The till shows a QR for this amount. The customer scans it with the Azaman app and pays from their cedi wallet. Stock is taken when they pay.
+          </p>
+        )}
         {(method === 'CASH' || method === 'SPLIT') && (
           <div className="i-field">
             <label className="i-label" htmlFor="pos-cash-given">{method === 'SPLIT' ? 'Cash amount' : 'Cash given'}</label>
@@ -264,10 +293,14 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
         )}
         <div style={{ display: 'flex', gap: 8 }}>
           <Button variant="ghost" size="lg" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="lg" icon={CheckCircle2} busy={isLoading} disabled={!canConfirm}
-            onClick={() => onConfirm({ method, cashGiven: cashAmt, azmAmount: azmAmt })} style={{ flex: 1 }}>
-            Confirm payment
-          </Button>
+          {method === 'AZAMAN_QR' ? (
+            <Button variant="primary" size="lg" icon={QrCode} onClick={onQr} style={{ flex: 1 }}>Show the QR</Button>
+          ) : (
+            <Button variant="primary" size="lg" icon={CheckCircle2} busy={isLoading} disabled={!canConfirm}
+              onClick={() => onConfirm({ method, cashGiven: cashAmt, azmAmount: azmAmt })} style={{ flex: 1 }}>
+              Confirm payment
+            </Button>
+          )}
         </div>
       </div>
     </Dialog>
@@ -281,7 +314,8 @@ export default function POS() {
   const qc = useQueryClient();
   const online = useOnlineStatus();
   const [frame, room] = useRoom();
-  const retail = String(bizProfile?.business_type || bizProfile?.businessType || bizProfile?.category || '').toUpperCase() === 'RETAIL';
+  // The kind of business is read from `category`, the column the server sends (as the route guard reads it).
+  const retail = getTypeConfig(bizProfile).type === 'RETAIL';
   // The offline queue of this business and this person only.
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
@@ -327,6 +361,13 @@ export default function POS() {
     retry: false,
   });
   const tillClosed = settlementQuery.data?.available === false;
+  const ways = tillMethods(settlementQuery.data);
+  const canSeeTillSettings = !isAdminView && hasPermission(TILL_SETTINGS_READ);
+  const [showSettings, setShowSettings] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [looking, setLooking] = useState(false);
+  // An Azaman QR sale in progress: the cart it was started for and its key.
+  const [qrSale, setQrSale] = useState(null);
 
   const categories = useMemo(() => {
     const counts = new Map();
@@ -356,18 +397,60 @@ export default function POS() {
   const updateQty = (id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, Math.min(i.most ?? MOST, i.qty + delta)) } : i).filter(i => i.qty > 0));
   const clearCart = () => setCart([]);
 
+  const ringUp = (hit) => {
+    const why = tillSellable(hit);
+    if (why) { toast.stop(`${hit.name}: ${why.toLowerCase()}`); return false; }
+    addToCart(hit);
+    setSearchQ('');
+    return true;
+  };
+
+  // A code from the USB scanner or the camera. The loaded items are looked in
+  // first; a code they do not hold (the till loads at most 1,000 items) is
+  // asked of the server by barcode, then by SKU.
+  const ringUpCode = async (code) => {
+    const text = String(code || '').trim().toLowerCase();
+    if (!text) return;
+    const exact = productsData.filter((p) => String(p.barcode || '').toLowerCase() === text || String(p.sku || '').toLowerCase() === text);
+    if (exact.length === 1) { ringUp(exact[0]); return; }
+    setLooking(true);
+    try {
+      const found = await lookupProduct(code);
+      if (found) ringUp(found);
+      else toast.stop(`No item has the code ${String(code).trim()}`, { description: 'Check the code, or add the item with its barcode in Products.' });
+    } catch (err) {
+      toast.stop(err?.statusCode === 403 ? 'Looking up a code needs the right to see orders.' : 'The code could not be looked up just now.');
+    } finally { setLooking(false); }
+  };
+
   // A barcode scanner types the code and presses Enter: the one product whose
   // barcode or SKU it is goes in the cart, and the field is ready for the next.
   const onSearchKey = (e) => {
     if (e.key !== 'Enter' || !needle) return;
-    const exact = productsData.filter((p) => String(p.barcode || '').toLowerCase() === needle || String(p.sku || '').toLowerCase() === needle);
-    const hit = exact.length === 1 ? exact[0] : (visibleProducts.length === 1 ? visibleProducts[0] : null);
-    if (!hit) return;
     e.preventDefault();
-    const why = tillSellable(hit);
-    if (why) { toast.stop(`${hit.name}: ${why.toLowerCase()}`); return; }
-    addToCart(hit);
-    setSearchQ('');
+    const exact = productsData.filter((p) => String(p.barcode || '').toLowerCase() === needle || String(p.sku || '').toLowerCase() === needle);
+    if (exact.length === 1) { ringUp(exact[0]); return; }
+    if (visibleProducts.length === 1) { ringUp(visibleProducts[0]); return; }
+    if (visibleProducts.length === 0) ringUpCode(searchQ);
+  };
+  const onCameraRead = useCallback((code) => { setCamera(false); ringUpCode(code); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [productsData]);
+
+  // The customer paid by Azaman: the receipt shows the server's own figures.
+  const onQrPaid = (sale) => {
+    setCompletedOrder({
+      items: cart, lines: (sale.lines || []).map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, lineTotal: l.lineTotalGhs })),
+      amounts: {
+        subtotal: sale.amountGhs != null && sale.taxGhs != null ? Number(sale.amountGhs) - Number(sale.taxGhs) : null,
+        tax: sale.taxGhs != null ? Number(sale.taxGhs) : null, total: Number(sale.amountGhs), change: null, currency: 'GHS', authoritative: true,
+      },
+      paymentMethod: 'AZAMAN_QR', paymentLabel: 'Azaman pay', paidBy: sale.customerName || null, orderRef: sale.orderRef, cashGiven: 0, offline: false,
+    });
+    setQrSale(null); clearCart(); setCartOpen(false);
+    qc.invalidateQueries({ queryKey: ['orders'] });
+    qc.invalidateQueries({ queryKey: ['pos-products'] });
+    toast.go(`Paid${sale.customerName ? ` by ${sale.customerName}` : ''}`);
   };
 
   // Tax is SERVER authority: the backend computes it from the business's
@@ -547,18 +630,39 @@ export default function POS() {
               style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
           )}
         </div>
+        {retail && (
+          <Button variant="ghost" icon={Camera} iconOnly={room === 'narrow'} aria-label="Scan with the camera" busy={looking}
+            onClick={() => setCamera((v) => !v)} aria-pressed={camera} disabled={isAdminView}>
+            {room === 'narrow' ? null : 'Scan with the camera'}
+          </Button>
+        )}
+        {canSeeTillSettings && (
+          <Button variant="ghost" iconOnly icon={Settings2} aria-label="Till settings" onClick={() => setShowSettings(true)} />
+        )}
         <span className="pos-tillbar__state">
           <Tag tone={online ? 'go' : 'hold'}>{online ? (syncing ? 'Syncing…' : 'Online') : 'Offline'}</Tag>
           {outboxCount > 0 && <Tag tone="hold">{outboxCount} queued</Tag>}
         </span>
       </div>
+      {camera && <TillCameraScan onRead={onCameraRead} onClose={() => setCamera(false)} />}
 
       {tillClosed && (
         <div data-testid="pos-till-closed" role="status" className="i-banner i-banner--hold">
           <Lock size={18} strokeWidth={1.75} />
           <div className="i-banner__body">
             <span className="i-banner__title">This till cannot record a sale yet.</span>{' '}
-            Azaman's server is not taking till sales at the moment, so nothing is charged here. Do not take money for a sale rung up on this screen until it says otherwise.
+            {ways.known && (ways.why.cash || ways.why.qr)
+              ? <>{[whyOff('cash', ways.why.cash), whyOff('qr', ways.why.qr)].join(' ')} Do not take money for a sale rung up on this screen until it says otherwise.</>
+              : <>Azaman's server is not taking till sales at the moment, so nothing is charged here. Do not take money for a sale rung up on this screen until it says otherwise.</>}
+          </div>
+        </div>
+      )}
+      {!tillClosed && ways.known && !ways.cash && (
+        <div data-testid="pos-cash-off" role="status" className="i-banner i-banner--hold">
+          <Banknote size={18} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            <span className="i-banner__title">No cash at this till.</span>{' '}
+            {whyOff('cash', ways.why.cash)} Customers pay with the Azaman app instead.
           </div>
         </div>
       )}
@@ -686,7 +790,7 @@ export default function POS() {
                 <span className="i-h3">Total</span>
                 <span className="pos-ticket__due-fig i-num">{fmt(total)}</span>
               </div>
-              <Button variant="primary" size="lg" icon={Banknote} onClick={() => setShowPayment(true)} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
+              <Button variant="primary" size="lg" icon={ways.cash || !ways.qr ? Banknote : QrCode} onClick={() => setShowPayment(true)} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
                 Charge {fmt(total)}
               </Button>
               {!canRing && <p className="i-small" style={{ margin: 0 }}>Taking payment needs the right to manage orders.</p>}
@@ -701,9 +805,18 @@ export default function POS() {
       </div>
 
       {showPayment && (
-        <PaymentModal total={total} onClose={() => setShowPayment(false)}
+        <PaymentModal total={total} ways={ways} onClose={() => setShowPayment(false)}
+          onQr={() => {
+            if (!online) { toast.stop('Azaman pay needs a connection. Take cash, or wait until the till is online.'); return; }
+            setShowPayment(false);
+            setQrSale({ items: cart.map((i) => ({ productId: i.id, quantity: i.qty })), key: crypto.randomUUID() });
+          }}
           onConfirm={(payData) => placeOrderMutation.mutate(payData)} isLoading={placeOrderMutation.isPending} />
       )}
+      {qrSale && (
+        <QrSaleDialog items={qrSale.items} idempotencyKey={qrSale.key} onPaid={onQrPaid} onClose={() => setQrSale(null)} />
+      )}
+      {showSettings && <TillSettingsDialog onClose={() => setShowSettings(false)} />}
       {completedOrder && (
         <ReceiptModal order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)} />
       )}
