@@ -126,6 +126,34 @@ export async function walkProducts(list, params = {}, { pages = MAX_PAGES } = {}
 export const sortedSections = (sections) => [...(sections || [])]
   .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0) || String(a.name).localeCompare(String(b.name)));
 
+/**
+ * The whole section order after moving one shown section up or down past its
+ * shown neighbour (the list may be one branch's): the two swap places in the
+ * full order, everything else stays. Null when it cannot move.
+ */
+export function arrangedOrder(all, shown, id, direction) {
+  const full = sortedSections(all).map((s) => s.id);
+  const visible = sortedSections(shown).map((s) => s.id);
+  const at = visible.indexOf(id);
+  const to = direction === 'up' ? at - 1 : at + 1;
+  if (at < 0 || to < 0 || to >= visible.length) return null;
+  const a = full.indexOf(visible[at]);
+  const b = full.indexOf(visible[to]);
+  [full[a], full[b]] = [full[b], full[a]];
+  return full;
+}
+
+/** The whole section order after dragging one section onto another's place. Null when nothing moves. */
+export function draggedOrder(all, fromId, toId) {
+  const full = sortedSections(all).map((s) => s.id);
+  const from = full.indexOf(fromId);
+  const to = full.indexOf(toId);
+  if (from < 0 || to < 0 || from === to) return null;
+  full.splice(from, 1);
+  full.splice(to, 0, fromId);
+  return full;
+}
+
 /** The server ignores ?locationId on sections, so the branch filter is made here: a section for every branch, or for this one. */
 export const sectionsInBranch = (sections, locationId) => (locationId
   ? sections.filter((s) => !s.locationId || s.locationId === locationId)
