@@ -22,10 +22,12 @@ export function serve(routes, { failing = new Set(), delay = 0 } = {}) {
     for (const route of routes) {
       const match = route.verb === method ? route.pattern.exec(route.full ? path : bare) : null;
       if (!match) continue;
-      const { status, body } = route.feed && failing.has(route.feed)
+      const { status, body, text, contentType } = route.feed && failing.has(route.feed)
         ? { status: 500, body: { success: false, message: 'Internal error' } }
         : route.answer(match, sent, url);
       window.__harnessRequests.push(`${status} ${method} ${path}`);
+      // A file answer (a CSV export) is sent as it is, with its own type.
+      if (text != null) return new Response(text, { status, headers: { 'Content-Type': contentType || 'text/plain' } });
       return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     }
     window.__harnessRequests.push(`404 ${method} ${path}`);

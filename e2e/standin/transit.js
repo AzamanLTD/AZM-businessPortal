@@ -671,6 +671,56 @@ export function transitStandIn(q, who) {
   // DEPARTED from those; DELAYED from those or DEPARTED (on the road the status stays DEPARTED); ARRIVED only from DEPARTED.
   // 409 STATUS_NOT_ALLOWED with { trip: { id, status } }; a repeated eventId is { replayed: true } and tells nobody.
   // 200 { success, replayed, passengersTold, trip: { ...row, delay, boardingAt, departedAt, arrivedAt } }.
+  // routes/businessOSRoutes.js GET /api/business-os/transit/trips/:id/report — requirePermission(['transit.trips.view',
+  // 'transit.trips.manage']); services/transitTripSettlement.js tripReport: { success, report: { trip{...settledAt}, seats{capacity,
+  // sold, app, counter, boarded, notBoarded, cancelled}, bookings{...}, money{currency:'GHS', sold, released, held, counterCash} } }.
+  // A sale is a counter sale when metadata.channel is COUNTER. 404 'Trip not found.' for another business's trip.
+  const settledAt = {};
+  const reportOf = (t) => {
+    const live = bookings.filter((b) => b.tripId === t.id && ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW'].includes(b.status));
+    const seatsOf = (rows) => rows.reduce((n, b) => n + b.seats.length, 0);
+    const counter = live.filter((b) => b.metadata?.channel === 'COUNTER');
+    const boarded = live.filter((b) => b.status === 'IN_PROGRESS' || b.status === 'COMPLETED');
+    const fare = Number(t.fareGhs || 0);
+    const cash = (rows) => rows.reduce((n, b) => n + fare * b.seats.length, 0).toFixed(2);
+    const paidOut = live.filter((b) => b.status === 'COMPLETED');
+    return {
+      trip: { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status, settledAt: settledAt[t.id] || null },
+      seats: { capacity: (vehicleById(t.vehicleId) || {}).capacity ?? null, sold: seatsOf(live), app: seatsOf(live) - seatsOf(counter), counter: seatsOf(counter), boarded: seatsOf(boarded), notBoarded: seatsOf(live) - seatsOf(boarded), cancelled: seatsOf(bookings.filter((b) => b.tripId === t.id && b.status === 'CANCELLED')) },
+      bookings: { sold: live.length, app: live.length - counter.length, counter: counter.length, noShow: live.filter((b) => b.status === 'NO_SHOW').length },
+      money: { currency: 'GHS', sold: cash(live), released: cash(paidOut), held: cash(live.filter((b) => b.status !== 'COMPLETED')), counterCash: '0.00' },
+    };
+  };
+  add('GET', /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/, 'trips-report', gated(['transit.trips.view', 'transit.trips.manage'], (m) => {
+    const t = tripById(m[1]);
+    return t ? ok({ success: true, report: reportOf(t) }) : notFound('Trip not found.');
+  }));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/settle — requirePermission('transit.trips.manage'); 409
+  // NOT_ARRIVED before arrival; { success, tripId, settled: [{ bookingId, bookingRef, outcome: RELEASED|HELD|NOT_RELEASED|COMPLETED|FAILED }], report }.
+  // Boarded (IN_PROGRESS) bookings complete; safe to repeat.
+  add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/settle$/, 'trips-settle', gated(['transit.trips.manage'], (m) => {
+    const t = tripById(m[1]);
+    if (!t) return notFound('Trip not found.');
+    if (!['ARRIVED', 'COMPLETED'].includes(t.status)) return conflict('A trip is settled when it has arrived.', { code: 'NOT_ARRIVED' });
+    const settled = bookings.filter((b) => b.tripId === t.id && b.status === 'IN_PROGRESS').map((b) => {
+      b.status = 'COMPLETED';
+      return { bookingId: b.id, bookingRef: b.bookingRef, outcome: 'RELEASED' };
+    });
+    settledAt[t.id] = nowIso();
+    return ok({ success: true, tripId: t.id, settled, report: reportOf(t) });
+  }));
+
+  // routes/businessOSRoutes.js GET /api/business-os/transit/manifests/:tripId/export — requirePermission('transit.manifests.view');
+  // text/csv, a row per seat: Seat, Passenger, Booked by, AZM-ID, Booking, Status, Paid, Boarded at.
+  add('GET', /^\/api\/business-os\/transit\/manifests\/([^/]+)\/export$/, 'manifest-export', gated(['transit.manifests.view'], (m) => {
+    const t = tripById(m[1]);
+    if (!t) return notFound('Trip not found.');
+    const rows = [['Seat', 'Passenger', 'Booked by', 'AZM-ID', 'Booking', 'Status', 'Paid', 'Boarded at']];
+    for (const b of bookings.filter((x) => x.tripId === t.id)) for (const s of b.seats) rows.push([s.seatId, s.passengerName || '', '', '', b.bookingRef, b.status, '', '']);
+    return { status: 200, text: `${rows.map((r) => r.join(',')).join('\r\n')}\r\n`, contentType: 'text/csv; charset=utf-8' };
+  }));
+
   const tapsSeen = new Set();
   add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/status$/, 'trips-status', gated(['transit.trips.manage', 'transit.manifests.manage'], (m, b) => {
     const event = String(b.status || '').toUpperCase();

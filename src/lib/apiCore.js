@@ -109,14 +109,19 @@ export async function request(path, options = {}) {
     });
   }
 
+  // options.asText: a file (a CSV export). An OK answer is returned as text;
+  // a refusal is still read as the server's JSON error.
+  const read = (r) => (options.asText && r.ok
+    ? r.text().then((text) => ({ text }))
+    : r.json().catch(() => ({ message: r.statusText })));
   let res = await send(accessToken);
-  let data = await res.json().catch(() => ({ message: res.statusText }));
+  let data = await read(res);
   const secondFactor = asksSecondFactor(path, res.status, data);
   if (res.status === 401 && !isLoginCall && !isSessionCall && accessToken && !secondFactor) {
     try {
       await refreshSession();
       res = await send(accessToken);
-      data = await res.json().catch(() => ({ message: res.statusText }));
+      data = await read(res);
     }
     catch { clearAccessToken(); }
   }
@@ -164,5 +169,5 @@ export async function request(path, options = {}) {
     }
     throw err;
   }
-  return data;
+  return options.asText ? data.text : data;
 }
