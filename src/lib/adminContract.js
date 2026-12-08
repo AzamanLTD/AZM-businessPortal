@@ -115,6 +115,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   // /policy/penalties find the business by the caller and answer an admin
   // "Business profile not found." (checked against the server, 30 Nov).
   '/settings/stays': { level: 'owner-only' },
+  // Pairing a phone sends its scans to the portal user who showed the code;
+  // an admin looking in has no phone to pair.
+  '/settings/devices': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },

@@ -24,7 +24,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // (current main). This is the authority: if a portal key is not in here, the
 // backend can never grant it and gating on it over-hides a real capability.
 const BACKEND_CATALOG = [
-  'analytics.view', 'audit.view', 'employees.create', 'employees.permissions',
+  'analytics.view', 'audit.view', 'devices.manage', 'employees.create', 'employees.permissions',
   'employees.terminate', 'employees.update', 'employees.view', 'ewa.approve',
   'ewa.manage', 'feedback.give', 'feedback.view', 'finance.export',
   'finance.ledger.manage', 'finance.payouts.manage', 'finance.view',
