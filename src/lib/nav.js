@@ -23,7 +23,7 @@ import {
   BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
   Megaphone, MessageSquare, Package, Palette, Plane, QrCode, Receipt, Route, Scale,
-  Settings, ShieldCheck, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
+  Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from '@/components/icons';
 
@@ -185,6 +185,7 @@ export const DOMAINS = [
       ] },
       { id: 'platform', label: 'Platform', icon: Webhook, items: [
         { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, vertical: ['HOTEL'], perm: 'settings.manage' },
+        { to: '/settings/devices', label: 'Paired phones', icon: Smartphone, perm: 'devices.manage' },
         { to: '/settings/messaging', label: 'Messaging', icon: MessageSquare, perm: 'settings.manage' },
         { to: '/settings/developer', label: 'Developer', icon: Webhook, perm: 'settings.manage' },
         { to: '/kyb', label: 'Verification', icon: ShieldCheck, ownerOnly: true },
