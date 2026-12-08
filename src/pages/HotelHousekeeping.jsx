@@ -29,7 +29,7 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tag, Textarea,
 } from '@/components/instrument';
 import {
-  ASSIGNABLE_ROLES, TASK_COLUMNS, TASK_TYPES, assignable, checklistOf, employeeName, floorLabel, isOverdue, loadFailure, minutesOpen,
+  ASSIGNABLE_ROLES, STAFF_TASK_TYPES, TASK_COLUMNS, TASK_TYPES, assignable, checklistOf, employeeName, floorLabel, isOverdue, loadFailure, minutesOpen,
   openFor, priorityOf, readBoard, readEmployees, readRooms, readTemplates, roomStatus, roomTypeLabel, taskTypeLabel, useRights, whenLabel,
 } from '@/lib/hotelModel';
 
@@ -516,7 +516,7 @@ function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onC
         )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Select label="Task type" value={form.taskType} onChange={set('taskType')}
-            options={Object.entries(TASK_TYPES).map(([value, t]) => ({ value, label: `${t.label} (${t.minutes} min)` }))} />
+            options={Object.entries(STAFF_TASK_TYPES).map(([value, t]) => ({ value, label: `${t.label} (${t.minutes} min)` }))} />
           <Select label="Priority" value={form.priority} onChange={set('priority')}
             options={[{ value: '1', label: '1 · Urgent' }, { value: '2', label: '2 · High' }, { value: '3', label: '3 · High' }, { value: '4', label: '4 · High' }, { value: '5', label: '5 · Normal' }]} />
         </div>

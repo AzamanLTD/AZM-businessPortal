@@ -21,7 +21,7 @@ import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
 import {
-  ghsRateError, nightRate, rackCell, readBoard, readOverview, readRack, roomRate, settableStatuses, stayPrice, weekendJobsFor,
+  STAFF_TASK_TYPES, ghsRateError, nightRate, rackCell, readBoard, readOverview, readRack, roomRate, settableStatuses, stayPrice, taskTypeLabel, weekendJobsFor,
 } from '@/lib/hotelModel';
 import { CediRateProvider } from '@/lib/CediRate';
 
@@ -562,6 +562,9 @@ describe('rooms', () => {
 
 // ── Stay terms ───────────────────────────────────────────────────────────────
 describe('stay terms', () => {
+  // The check-in by ID switch (the late checkout and early check-in card has its own).
+  const idSwitches = () => screen.queryAllByRole('switch').filter((el) => !el.closest('[data-testid="stay-extras"]'));
+
   it('shows the saved terms and the limits Azaman set, and saves basis points', async () => {
     mount(<StayTerms />, startServer());
     expect(await screen.findByDisplayValue('15')).toBeTruthy();                // late share, 1500 bps
@@ -583,7 +586,7 @@ describe('stay terms', () => {
   it('does not show the check-in switch as on while its setting is unknown', async () => {
     mount(<StayTerms />, startServer('fail=stay-checkin'));
     expect(await screen.findByText('The check-in setting could not be loaded just now.')).toBeTruthy();
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(idSwitches()).toHaveLength(0);
   });
 
   it('lets staff without settings rights read the terms but not change them', async () => {
@@ -591,12 +594,62 @@ describe('stay terms', () => {
     expect(await screen.findByDisplayValue('15')).toBeTruthy();
     expect(screen.getByText('Only the owner or a manager with settings rights can change these.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save terms' })).toBeNull();
-    expect(screen.getByRole('switch').disabled).toBe(true);
+    expect(idSwitches()).toHaveLength(1);
+    expect(idSwitches()[0].disabled).toBe(true);
   });
 
   it('does not ask the server for them in admin view, where the server answers "not found"', async () => {
     mount(<StayTerms />, startServer('as=admin'));
     expect(await screen.findByText('These terms are not available in admin view.')).toBeTruthy();
     expect(asked('GET', /policy\//)).toHaveLength(0);
+  });
+});
+
+// ── Late checkout and early check-in (the hotel's prices; guests take them in the app) ──
+
+describe('late checkout and early check-in', () => {
+  it('shows what the hotel offers, and saves exact cedi prices and times', async () => {
+    mount(<StayTerms />, startServer());
+    const card = await screen.findByTestId('stay-extras-late');
+    expect(await within(card).findByDisplayValue('150.00')).toBeTruthy();
+    expect(within(card).getByDisplayValue('14:00')).toBeTruthy();
+    // early check-in is not offered yet: no price field
+    expect(within(screen.getByTestId('stay-extras-early')).queryByLabelText('Price (GH₵)')).toBeNull();
+    const [, earlySwitch] = within(screen.getByTestId('stay-extras')).getAllByRole('switch');
+    fireEvent.click(earlySwitch);
+    const early = screen.getByTestId('stay-extras-early');
+    fireEvent.change(within(early).getByLabelText('Price (GH₵)'), { target: { value: '100.5' } });
+    fireEvent.change(within(early).getByLabelText('From'), { target: { value: '10:30' } });
+    fireEvent.click(within(screen.getByTestId('stay-extras')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(asked('PUT', /hotel\/stay-extras$/)).toHaveLength(1));
+    expect(asked('PUT', /hotel\/stay-extras$/)[0].body).toEqual({
+      lateCheckout: { priceGhs: '150.00', until: '14:00' },
+      earlyCheckIn: { priceGhs: '100.50', from: '10:30' },
+    });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Saved. Guests see these in the app from now on.'));
+  });
+
+  it('refuses a price of 0 before asking the server', async () => {
+    mount(<StayTerms />, startServer());
+    const card = await screen.findByTestId('stay-extras-late');
+    fireEvent.change(await within(card).findByDisplayValue('150.00'), { target: { value: '0' } });
+    expect(screen.getByRole('alert').textContent).toMatch(/late checkout price/);
+    expect(within(screen.getByTestId('stay-extras')).getByRole('button', { name: 'Save' }).disabled).toBe(true);
+  });
+
+  it('front desk staff read them; only the rates right changes them', async () => {
+    mount(<StayTerms />, startServer('as=staff&rights=hotel.front_desk.manage'));
+    const card = await screen.findByTestId('stay-extras-late');
+    expect(await within(card).findByDisplayValue('150.00')).toBeTruthy();
+    expect(screen.getByText('Only someone with the rates right can change these.')).toBeTruthy();
+    expect(within(screen.getByTestId('stay-extras')).queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});
+
+describe('guest requests on the housekeeping board', () => {
+  it('names what a guest asked for, and staff create only their own kinds', () => {
+    expect(taskTypeLabel('GUEST_TOWELS')).toBe('Guest: fresh towels');
+    expect(taskTypeLabel('MAINTENANCE')).toBe('Repair');
+    expect(Object.keys(STAFF_TASK_TYPES)).toEqual(['CHECKOUT_CLEAN', 'DAILY_REFRESH', 'DEEP_CLEAN', 'INSPECTION']);
   });
 });

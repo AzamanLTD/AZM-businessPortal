@@ -301,6 +301,8 @@ export function hotelStandIn(q, who) {
   const notCheckedIn = { status: 409, body: { success: false, code: 'STAY_NOT_CHECKED_IN', message: 'The room bill opens when the guest checks in.' } };
   const billClosed = { status: 409, body: { success: false, code: 'BILL_CLOSED', message: 'This room bill has been brought or settled.' } };
   let lineSeq = 100;
+  // businessMeta.stayExtras (services/stayRequestService.hotelExtras): the hotel offers late checkout; early check-in is not set yet.
+  let stayExtras = { lateCheckout: { priceGhs: '150.00', until: '14:00' }, earlyCheckIn: null };
 
   // ── People who work here (prisma BusinessEmployee, listEmployees includes user) ──
   // The server sends every scalar of the row, hashed pin included (null here).
@@ -830,6 +832,25 @@ export function hotelStandIn(q, who) {
     })),
 
     // ── reservations (the legacy owner-style lifecycle) ──
+    // routes/businessOSStayFolioRoutes.js GET /api/business-os/hotel/stay-extras — requirePermission(['hotel.rates.manage','hotel.front_desk.manage']); { success, data: { lateCheckout: { priceGhs, until } | null, earlyCheckIn: { priceGhs, from } | null } }
+    route('GET', new RegExp(`^${OPS}/stay-extras$`), 'stay-extras', gate(['hotel.rates.manage', 'hotel.front_desk.manage'], () => ok({ success: true, data: stayExtras }))),
+    // PUT .../stay-extras — hotel.rates.manage; services/stayRequestService.setHotelExtras: a price above 0 as an exact cedi string, a time HH:MM, or null
+    route('PUT', new RegExp(`^${OPS}/stay-extras$`), 'stay-extras-save', gate(['hotel.rates.manage'], (m, body) => {
+      const read = (o, key, what) => {
+        if (o == null) return { v: null };
+        if (typeof o.priceGhs !== 'string' || !/^\d{1,7}(\.\d{1,2})?$/.test(o.priceGhs.trim()) || !(Number(o.priceGhs) > 0)) {
+          return { e: invalid(`The ${what} price is an exact cedi amount above 0, like 150 or 150.50, sent as a string.`, { code: 'INVALID_PRICE' }) };
+        }
+        if (typeof o[key] !== 'string' || !/^([01]\d|2[0-3]):([0-5]\d)$/.test(o[key])) return { e: invalid(`The ${what} time is a time of day, like 14:00.`, { code: 'INVALID_TIME' }) };
+        return { v: { priceGhs: Number(o.priceGhs).toFixed(2), [key]: o[key] } };
+      };
+      const l = read(body.lateCheckout, 'until', 'late checkout');
+      if (l.e) return l.e;
+      const e = read(body.earlyCheckIn, 'from', 'early check-in');
+      if (e.e) return e.e;
+      stayExtras = { lateCheckout: l.v, earlyCheckIn: e.v };
+      return ok({ success: true, data: stayExtras });
+    })),
     // routes/businessOSStayFolioRoutes.js GET /api/business-os/hotel/stays/:reservationId/bill — requirePermission('hotel.folio.view'); { success, data: bill }
     route('GET', new RegExp(`^${OPS}/stays/([^/]+)/bill$`), 'room-bill', gate(['hotel.folio.view'], (m) => {
       const s = folioStay(m[1]);
