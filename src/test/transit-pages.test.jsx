@@ -270,6 +270,19 @@ describe('Trips', () => {
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/^Settled · \d+ booking/)));
   }, T);
 
+  it('a conductor marks arrived: nobody is paid yet, and the report says when the trip settles', async () => {
+    open(TransitTrips, 'as=staff&rights=transit.trips.view,transit.manifests.manage', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived: Accra - Tema Commuter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/the trip settles/)));
+    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    const report = await screen.findByTestId('trip-report');
+    expect(await within(report).findByTestId('report-settle-after')).toBeTruthy();
+    // Counter sales are not recorded yet: "—", never 0. Settling is for whoever manages trips.
+    await waitFor(() => expect(within(report).getByTestId('report-channels').textContent).toMatch(/· —/));
+    expect(within(report).queryByRole('button', { name: /^Settle/ })).toBeNull();
+  }, T);
+
   it('the passenger list downloads as a CSV file', async () => {
     const made = [];
     const createObjectURL = vi.fn((blob) => { made.push(blob); return 'blob:list'; });

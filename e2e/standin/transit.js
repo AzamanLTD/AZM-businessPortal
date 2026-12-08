@@ -670,25 +670,31 @@ export function transitStandIn(q, who) {
   // eventId }. A delay needs whole minutes 1..720 and a reason. Order: BOARDING from SCHEDULED/ACTIVE/DELAYED/BOARDING;
   // DEPARTED from those; DELAYED from those or DEPARTED (on the road the status stays DEPARTED); ARRIVED only from DEPARTED.
   // 409 STATUS_NOT_ALLOWED with { trip: { id, status } }; a repeated eventId is { replayed: true } and tells nobody.
-  // 200 { success, replayed, passengersTold, trip: { ...row, delay, boardingAt, departedAt, arrivedAt } }.
+  // 200 { success, replayed, passengersTold, settlement, trip: { ...row, delay, boardingAt, departedAt, arrivedAt, settleAfter } }.
+  // ARRIVED is 409 ARRIVED_TOO_SOON { earliestAt } sooner than GlobalSettings.rideArrivalMinMinutes after departure. It settles at
+  // once for someone who manages trips (settlement { settled, failed, money }); a conductor's arrival is settlement
+  // { scheduled: true, settleAfter } and settles at trip.settleAfter (GlobalSettings.rideSettleDelayMinutes) unless settled sooner.
   // routes/businessOSRoutes.js GET /api/business-os/transit/trips/:id/report — requirePermission(['transit.trips.view',
   // 'transit.trips.manage']); services/transitTripSettlement.js tripReport: { success, report: { trip{...settledAt}, seats{capacity,
-  // sold, app, counter, boarded, notBoarded, cancelled}, bookings{...}, money{currency:'GHS', sold, released, held, counterCash} } }.
-  // A sale is a counter sale when metadata.channel is COUNTER. 404 'Trip not found.' for another business's trip.
+  // sold, app, counter, boarded, notBoarded, cancelled}, bookings{...}, money{currency:'GHS', sold, released, held, counterCash,
+  // amountUnknown} } }. A booking with no cedi amount makes every total it belongs to null (amountUnknown counts them); counter
+  // figures are null until counter sales are recorded. trip.settleAfter is when a conductor's arrival settles.
+  // 404 'Trip not found.' for another business's trip.
   const settledAt = {};
   const reportOf = (t) => {
     const live = bookings.filter((b) => b.tripId === t.id && ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW'].includes(b.status));
     const seatsOf = (rows) => rows.reduce((n, b) => n + b.seats.length, 0);
     const counter = live.filter((b) => b.metadata?.channel === 'COUNTER');
     const boarded = live.filter((b) => b.status === 'IN_PROGRESS' || b.status === 'COMPLETED');
-    const fare = Number(t.fareGhs || 0);
-    const cash = (rows) => rows.reduce((n, b) => n + fare * b.seats.length, 0).toFixed(2);
+    const fare = t.fareGhs == null ? null : Number(t.fareGhs);
+    // A trip from before cedi fares: its bookings have no cedi amount, so its totals are unknown (null), never 0.
+    const cash = (rows) => (rows.length && fare == null ? null : rows.reduce((n, b) => n + fare * b.seats.length, 0).toFixed(2));
     const paidOut = live.filter((b) => b.status === 'COMPLETED');
     return {
-      trip: { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status, settledAt: settledAt[t.id] || null },
-      seats: { capacity: (vehicleById(t.vehicleId) || {}).capacity ?? null, sold: seatsOf(live), app: seatsOf(live) - seatsOf(counter), counter: seatsOf(counter), boarded: seatsOf(boarded), notBoarded: seatsOf(live) - seatsOf(boarded), cancelled: seatsOf(bookings.filter((b) => b.tripId === t.id && b.status === 'CANCELLED')) },
-      bookings: { sold: live.length, app: live.length - counter.length, counter: counter.length, noShow: live.filter((b) => b.status === 'NO_SHOW').length },
-      money: { currency: 'GHS', sold: cash(live), released: cash(paidOut), held: cash(live.filter((b) => b.status !== 'COMPLETED')), counterCash: '0.00' },
+      trip: { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status, settledAt: settledAt[t.id] || null, settleAfter: t.metadata?.settleAfter || null },
+      seats: { capacity: (vehicleById(t.vehicleId) || {}).capacity ?? null, sold: seatsOf(live), app: seatsOf(live) - seatsOf(counter), counter: null, boarded: seatsOf(boarded), notBoarded: seatsOf(live) - seatsOf(boarded), cancelled: seatsOf(bookings.filter((b) => b.tripId === t.id && b.status === 'CANCELLED')) },
+      bookings: { sold: live.length, app: live.length - counter.length, counter: null, noShow: live.filter((b) => b.status === 'NO_SHOW').length },
+      money: { currency: 'GHS', sold: cash(live), released: cash(paidOut), held: cash(live.filter((b) => b.status !== 'COMPLETED')), counterCash: null, amountUnknown: fare == null ? live.length : 0 },
     };
   };
   add('GET', /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/, 'trips-report', gated(['transit.trips.view', 'transit.trips.manage'], (m) => {
@@ -735,7 +741,7 @@ export function transitStandIn(q, who) {
     }
     const t = tripById(m[1]);
     if (!t) return notFound('Trip not found.');
-    const view = () => ({ ...t, delay: t.metadata?.delay || null, boardingAt: t.metadata?.boardingAt || null, departedAt: t.metadata?.departedAt || null, arrivedAt: t.metadata?.arrivedAt || null });
+    const view = () => ({ ...t, delay: t.metadata?.delay || null, boardingAt: t.metadata?.boardingAt || null, departedAt: t.metadata?.departedAt || null, arrivedAt: t.metadata?.arrivedAt || null, settleAfter: t.metadata?.settleAfter || null });
     if (b.eventId && tapsSeen.has(b.eventId)) return ok({ success: true, replayed: true, passengersTold: 0, trip: view() });
     if (!from.includes(t.status)) return conflict(`This trip is ${t.status.toLowerCase()}; it cannot be marked ${event.toLowerCase()} now.`, { code: 'STATUS_NOT_ALLOWED', trip: { id: t.id, status: t.status } });
     if (b.eventId) tapsSeen.add(b.eventId);
@@ -746,12 +752,22 @@ export function transitStandIn(q, who) {
     } else {
       t.status = event;
       meta[{ BOARDING: 'boardingAt', DEPARTED: 'departedAt', ARRIVED: 'arrivedAt' }[event]] = nowIso();
+      if (event === 'ARRIVED') meta.settleAfter = new Date(Date.now() + 60 * 60000).toISOString();
     }
     t.metadata = meta;
     t.updatedAt = nowIso();
     const live = ['PENDING', 'CONFIRMED', 'IN_PROGRESS'];
     const passengersTold = bookings.filter((x) => x.tripId === t.id && live.includes(x.status)).length;
-    return ok({ success: true, replayed: false, passengersTold, trip: view() });
+    let settlement = null;
+    if (event === 'ARRIVED' && (isOwner || holds('transit.trips.manage'))) {
+      const settled = bookings.filter((x) => x.tripId === t.id && x.status === 'IN_PROGRESS');
+      settled.forEach((x) => { x.status = 'COMPLETED'; });
+      settledAt[t.id] = nowIso();
+      settlement = { settled: settled.length, failed: 0, money: reportOf(t).money };
+    } else if (event === 'ARRIVED') {
+      settlement = { scheduled: true, settleAfter: meta.settleAfter };
+    }
+    return ok({ success: true, replayed: false, passengersTold, settlement, trip: view() });
   }));
 
   // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/cancel — requirePermission('transit.trips.manage'); cancels AT ONCE and refunds (services/transitTripCancellationService.js): { success, message, cancelled, tripId, tripStatus, summary{...}, bookings:[{ bookingId, customerId, amountUsdc, outcome, escrowStatus }] }; 404 'Trip not found'

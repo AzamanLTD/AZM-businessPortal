@@ -12,8 +12,12 @@
  *     crew's transit.manifests.manage); the server tells every passenger and answers passengersTold.
  *     The status is no longer set from the edit form.
  *   - GET  /api/business-os/transit/trips/:id/report: seats (capacity, sold, app, counter, boarded,
- *     not boarded), and cedis sold, released, held and taken in cash; POST .../settle settles an
- *     arrived trip again (safe to repeat; arrival already settles it); GET
+ *     not boarded), and cedis sold, released, held and taken in cash. A figure the server does not
+ *     know is null (a booking with no cedi amount, money.amountUnknown counts them; counter figures
+ *     until counter sales are recorded) and is shown as "—", never 0. Arrived tapped by someone who
+ *     manages trips settles at once; a conductor's arrival settles at trip.settleAfter unless
+ *     POST .../settle runs sooner (safe to repeat). Arrived sooner than the set minimum after
+ *     departure is refused (409 ARRIVED_TOO_SOON, with earliestAt); GET
  *     /api/business-os/transit/manifests/:id/export is the passenger list as CSV (manifests.view)
  *   - route templates (transit.trips.view / .manage): typicalDurationMins, defaultDepartureTimes;
  *     a template without a vehicle cannot make trips
@@ -240,7 +244,13 @@ export default function TransitTrips() {
   // Boarding, departed, arrived: asked first (every passenger is told), then sent once.
   const tapTrip = useMutation({
     mutationFn: ({ trip, status, eventId }) => transitOpsApi.tripStatus(trip.id, { status, eventId }),
-    onSuccess: (answer, { status }) => { toast.go(`${TAPS[status].done}${toldText(answer?.passengersTold)}`); setTapFor(null); refreshTrips(); },
+    onSuccess: (answer, { status }) => {
+      // A conductor's arrival pays nobody yet: the trip settles at settleAfter unless a manager settles sooner.
+      const later = status === 'ARRIVED' && answer?.settlement?.scheduled ? answer.settlement.settleAfter : null;
+      toast.go(`${TAPS[status].done}${toldText(answer?.passengersTold)}${later ? ` · the trip settles ${when(later)}` : ''}`);
+      setTapFor(null);
+      refreshTrips();
+    },
     onError: (e) => { toast.stop(serverSaid(e, 'That could not be sent.')); setTapFor(null); refreshTrips(); },
   });
 
@@ -739,6 +749,11 @@ function TripReport({ report, loading, failed, trip, maySettle, mayExport, settl
   const seats = report?.seats || {};
   const money = report?.money || {};
   const cedi = (v) => (v == null ? '—' : `GH₵ ${Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  // A count the server does not know (counter sales before they are recorded) is "—", never 0.
+  const count = (v) => (v == null ? '—' : String(v));
+  const unknown = Number(money.amountUnknown) || 0;
+  const settledAt = report?.trip?.settledAt;
+  const settleAfter = report?.trip?.settleAfter;
   const arrived = ['ARRIVED', 'COMPLETED'].includes(report?.trip?.status || trip?.status);
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 };
   return (
@@ -747,7 +762,8 @@ function TripReport({ report, loading, failed, trip, maySettle, mayExport, settl
         <StatCard size="sm" label="Seats sold" icon={Armchair} loading={loading} testId="report-seats"
           value={seats.capacity ? `${seats.sold ?? 0} / ${seats.capacity}` : String(seats.sold ?? 0)} />
         <StatCard size="sm" label="App · counter" icon={Users} loading={loading} testId="report-channels"
-          value={`${seats.app ?? 0} · ${seats.counter ?? 0}`} />
+          value={`${count(seats.app)} · ${count(seats.counter)}`}
+          hint={seats.counter == null ? 'Counter sales are not recorded yet' : undefined} />
         <StatCard size="sm" label="Boarded" icon={DoorOpen} loading={loading} testId="report-boarded"
           value={String(seats.boarded ?? 0)} />
         <StatCard size="sm" label="Not boarded" icon={AlertTriangle} loading={loading} testId="report-not-boarded"
@@ -760,11 +776,22 @@ function TripReport({ report, loading, failed, trip, maySettle, mayExport, settl
           hint="Not boarded, or an ID check not yet confirmed" />
         <StatCard size="sm" label="Cash at the counter" loading={loading} testId="report-cash" value={cedi(money.counterCash)} />
       </div>
-      {report?.trip?.settledAt && <p className="i-small" style={{ margin: 0 }}>Settled {when(report.trip.settledAt)}.</p>}
+      {unknown > 0 && (
+        <p className="i-small" style={{ margin: 0 }} data-testid="report-unknown">
+          {unknown === 1 ? '1 booking has' : `${unknown} bookings have`} no cedi amount (sold before cedi fares).
+          Totals that include {unknown === 1 ? 'it' : 'them'} show "—".
+        </p>
+      )}
+      {settledAt && <p className="i-small" style={{ margin: 0 }}>Settled {when(settledAt)}.</p>}
+      {!settledAt && arrived && settleAfter && (
+        <p className="i-small" style={{ margin: 0 }} data-testid="report-settle-after">
+          Settles by itself {when(settleAfter)}, unless you settle it sooner.
+        </p>
+      )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
         {mayExport && <Button variant="ghost" icon={Printer} onClick={() => window.print()}>Print</Button>}
         {mayExport && <Button variant="ghost" icon={Download} busy={downloading} onClick={onDownload}>Passenger list (CSV)</Button>}
-        {maySettle && arrived && <Button icon={Flag} busy={settling} onClick={onSettle}>Settle again</Button>}
+        {maySettle && arrived && <Button icon={Flag} busy={settling} onClick={onSettle}>{settledAt ? 'Settle again' : 'Settle now'}</Button>}
       </div>
     </div>
   );
