@@ -109,6 +109,8 @@ export function seatPaint(kind) {
     case 'BOOKED': return { background: 'var(--cool-bg)', color: 'var(--cool)', borderColor: 'var(--cool)' };
     case 'BLOCKED': return { background: 'var(--hold-bg)', color: 'var(--hold)', borderColor: 'var(--hold)', borderStyle: 'dashed' };
     case 'EMPTY': return { background: 'transparent', color: 'var(--text-3)', borderColor: 'var(--line)', borderStyle: 'dashed' };
+    // A seat the person at the counter has picked: the business colour.
+    case 'PICKED': return { background: 'var(--accent-soft)', color: 'var(--accent-ink)', borderColor: 'var(--accent-ink)', fontWeight: 600 };
     default: return { background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--line-firm)' };
   }
 }

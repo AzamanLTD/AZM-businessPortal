@@ -43,6 +43,8 @@ export const ROUTE_GATES = [
   { path: '/transit-fleet',       permission: 'transit.fleet.view' },
   { path: '/transit-drivers',     permission: 'transit.drivers.manage' },
   { path: '/transit-manifests',   permission: 'transit.manifests.view' },
+  // The station counter: selling seats (cash, or held for the passenger's own wallet pay).
+  { path: '/transit-counter',     permission: 'transit.counter.sell' },
   { path: '/transit-cargo',       permission: 'transit.cargo.view' },
   // Web ordering reads marketing.view only (the longer path wins over /marketing).
   { path: '/marketing/web-ordering', permission: 'marketing.view' },

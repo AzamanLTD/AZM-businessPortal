@@ -29,6 +29,7 @@ import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/tra
 import { cargoTotals, bookingStatusLabel, manifestSummary, manifestTrips, passengerName, toNumber } from '@/lib/transitManifestModel';
 import { clock, humanize, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
 import { useCediRate } from '@/lib/CediRate';
+import { fmtGhs } from '@/lib/cedi';
 
 // The app keeps the previous answer on screen while a new one loads; for one trip's
 // passengers and parcels that would put trip A's data under trip B's name.
@@ -49,6 +50,8 @@ const PAYMENT = {
   UNPAID: { label: 'Not paid in the app', tone: 'neutral' },
   REPORTED: { label: 'Fare reported', tone: 'stop' },
   REFUNDED: { label: 'Refunded', tone: 'neutral' },
+  // A ticket sold at the counter for cash: the money is the business's already.
+  CASH: { label: 'Paid cash at the counter', tone: 'go' },
 };
 const BOOKING_TONE = { IN_PROGRESS: 'go', COMPLETED: 'neutral', NO_SHOW: 'stop' };
 const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceUsdc: '', fragile: false };
@@ -98,6 +101,8 @@ export default function TransitManifests() {
   const [tab, setTab] = useState('passengers');
   const [boardTarget, setBoardTarget] = useState(null);
   const [azamanId, setAzamanId] = useState('');
+  const [ticketText, setTicketText] = useState('');
+  const [ticketError, setTicketError] = useState('');
   const [boardError, setBoardError] = useState('');
   const [busy, setBusy] = useState(false);
   const [parcelForm, setParcelForm] = useState(null);
@@ -189,6 +194,26 @@ export default function TransitManifests() {
     } catch (e) {
       // The server's own words: wrong AZM-ID, outside the boarding window, ID check turned off, already boarded.
       setBoardError(serverSaid(e, 'This passenger could not be boarded.'));
+    }
+    setBusy(false);
+  };
+
+  // A counter ticket: its QR text (scanned into the field) or its booking ref and code typed.
+  const boardTicket = async () => {
+    const text = ticketText.trim();
+    if (!text) { setTicketError('Scan the ticket, or type its booking reference and code.'); return; }
+    const parts = text.split(/[\s,]+/).filter(Boolean);
+    const body = /^AZT1\./i.test(text) ? { ticket: text } : { bookingRef: parts[0], code: parts[1] || '' };
+    setBusy(true);
+    setTicketError('');
+    try {
+      const out = await transitOpsApi.boardTicket(body);
+      toast.go(`${out?.buyerName || 'Passenger'} boarded, seat ${(out?.seats || []).map((s) => s.seatId).join(', ')}`);
+      setTicketText('');
+      refreshManifest();
+    } catch (e) {
+      // The server's words: no such ticket, outside the window, already boarded.
+      setTicketError(serverSaid(e, 'This ticket could not be boarded.'));
     }
     setBusy(false);
   };
@@ -327,7 +352,8 @@ export default function TransitManifests() {
                         </div>
                       </div>
                       <div className="i-row__end" style={END}>
-                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.amountUsdc, rate)}</span>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{p.amountGhs != null ? fmtGhs(p.amountGhs) : usd(p.amountUsdc, rate)}</span>
+                        {p.channel === 'COUNTER' && <Tag tone="neutral">Counter</Tag>}
                         <Tag tone={pay.tone}>{pay.label}</Tag>
                         <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
                         {p.canBoardById && mayBoard && (
@@ -341,6 +367,27 @@ export default function TransitManifests() {
             </CardBody>
           )}
         </Card>
+        {mayBoard && (
+          <Card>
+            <CardHead style={{ flexWrap: 'wrap' }}>
+              <h3 className="i-h3">Board a counter ticket</h3>
+              <span className="i-small">Scan the ticket&apos;s code, or type its booking reference and code.</span>
+            </CardHead>
+            <CardBody style={{ display: 'grid', gap: 12 }}>
+              {ticketError && <FormProblem>{ticketError}</FormProblem>}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
+                <div style={{ flex: '1 1 260px' }}>
+                  <Input
+                    label="Ticket" value={ticketText} placeholder="TRN-0A1B2C3D ABC234" autoComplete="off"
+                    onChange={(e) => setTicketText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') boardTicket(); }}
+                  />
+                </div>
+                <Button icon={Ticket} onClick={boardTicket} busy={busy}>Board</Button>
+              </div>
+            </CardBody>
+          </Card>
+        )}
       </div>
     );
   };

@@ -157,6 +157,8 @@ export async function request(path, options = {}) {
     // generic failures.
     err.statusCode = res.status;
     if (data.code) err.code = data.code;
+    // The seats a seat-map refusal names (SEATS_TAKEN, SEATS_HELD, ...).
+    if (Array.isArray(data.seats)) err.seats = data.seats;
     if (data.requiredPermission !== undefined) err.requiredPermission = data.requiredPermission;
     // A 403 that names a right (requirePermission's refusal) proves the
     // cached permission view is stale (revoked role/permission). Invalidate

@@ -23,7 +23,7 @@ import {
   Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
   Megaphone, MessageSquare, Package, Palette, Plane, Receipt, Route, Scale,
-  Settings, ShieldCheck, Sparkles, Star, Store, TrendingUp, Truck, UserCog,
+  Settings, ShieldCheck, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from 'lucide-react';
 
@@ -79,6 +79,7 @@ export const DOMAINS = [
       { id: 'trips', label: 'Trips', icon: Route, vertical: ['TRANSIT'], items: [
         { to: '/transit', label: 'Trips', icon: Route, perm: ['transit.trips.view', 'transit.trips.manage'] },
         { to: '/transit-manifests', label: 'Manifests', icon: ClipboardList, perm: 'transit.manifests.view' },
+        { to: '/transit-counter', label: 'Counter', icon: Ticket, perm: 'transit.counter.sell' },
       ] },
       { id: 'fleet', label: 'Fleet', icon: Bus, vertical: ['TRANSIT'], items: [
         { to: '/transit-fleet', label: 'Vehicles', icon: Bus, perm: 'transit.fleet.view' },
