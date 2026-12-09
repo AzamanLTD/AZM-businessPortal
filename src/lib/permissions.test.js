@@ -44,7 +44,7 @@ const BACKEND_CATALOG = [
   'shifts.update', 'shifts.view', 'showcase.manage', 'storefront.manage',
   'transit.cargo.manage', 'transit.cargo.view',
   'transit.drivers.manage', 'transit.fleet.manage', 'transit.fleet.view',
-  'transit.maintenance.manage', 'transit.manifests.manage',
+  'transit.counter.sell', 'transit.maintenance.manage', 'transit.manifests.manage',
   'transit.manifests.view', 'transit.trips.manage', 'transit.trips.view',
 ];
 

@@ -33,7 +33,8 @@ export function manifestSummary(manifest) {
 export function passengerName(p) {
   const card = (p && p.passenger) || {};
   const seatName = p && Array.isArray(p.seats) ? (p.seats.find((s) => s.passengerName) || {}).passengerName : null;
-  return card.displayName || card.username || seatName || 'Passenger';
+  // A counter ticket sold to someone without the app: the buyer's name.
+  return card.displayName || card.username || (p && p.buyerName) || seatName || 'Passenger';
 }
 
 const STATUS_LABEL = {

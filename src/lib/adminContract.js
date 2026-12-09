@@ -89,6 +89,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/transit-fleet': { level: 'supported' },
   '/transit-drivers': { level: 'supported' },
   '/transit-manifests': { level: 'supported' },
+  '/transit-counter': { level: 'supported' },
   '/transit-cargo': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
   '/transit': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
   // The kitchen and stock pages no longer read the owner's product catalog.

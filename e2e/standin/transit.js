@@ -462,16 +462,21 @@ export function transitStandIn(q, who) {
     const boarding = meta.boarding || null;
     const payout = meta.payout || null;
     const inWindow = nowMs >= dep - WINDOW_MS && nowMs <= dep + WINDOW_MS;
-    const payment = paymentOf(b.escrowStatus);
+    const counterCash = meta.channel === 'COUNTER' && meta.paidBy === 'CASH';
+    const payment = counterCash ? 'CASH' : paymentOf(b.escrowStatus);
     return {
       id: b.id, bookingRef: b.bookingRef, status: b.status, tripId: b.tripId, origin: trip.origin, destination: trip.destination,
       departureAt: iso(dep), seats: b.seats.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName || null })),
-      amountUsdc: Number(b.amount), payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED',
-      passenger: passengerCard(paxById(b.customerId)),
+      amountUsdc: Number(b.amount), amountGhs: b.amountGhs != null ? Number(b.amountGhs).toFixed(2) : null,
+      payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED' || payment === 'CASH',
+      channel: meta.channel === 'COUNTER' ? 'COUNTER' : 'APP',
+      buyerName: b.customerId == null ? ((meta.buyer && meta.buyer.name) || null) : null,
+      passenger: b.customerId == null ? null : passengerCard(paxById(b.customerId)),
       boarding: boarding ? { method: boarding.method || null, at: boarding.at || null, passengerConfirmedAt: boarding.passengerConfirmedAt || null } : null,
       payout: payout ? { heldUntil: payout.heldUntil || null, releasedAt: payout.releasedAt || null } : null,
       boardingWindow: { opensAt: iso(dep - WINDOW_MS), closesAt: iso(dep + WINDOW_MS) },
-      canBoardById: b.status === 'CONFIRMED' && inWindow && policy.allowIdCheck,
+      canBoardById: b.status === 'CONFIRMED' && inWindow && policy.allowIdCheck && b.customerId != null,
+      canBoardByTicket: b.status === 'CONFIRMED' && inWindow && counterCash,
     };
   };
   const buildManifest = (trip) => {
@@ -481,7 +486,8 @@ export function transitStandIn(q, who) {
     const passengers = list.map((b) => bookingView(b, trip, nowMs));
     const seats = passengers.flatMap((p) => p.seats.map((s) => ({
       seatId: s.seatId, passengerName: s.passengerName, bookingId: p.id, bookingRef: p.bookingRef, status: p.status,
-      azamanId: p.passenger ? p.passenger.azamanId : null, displayName: p.passenger ? (p.passenger.displayName || p.passenger.username) : null,
+      azamanId: p.passenger ? p.passenger.azamanId : null, displayName: p.passenger ? (p.passenger.displayName || p.passenger.username) : (p.buyerName || null),
+      channel: p.channel,
     }))).sort((a, b) => a.seatId.localeCompare(b.seatId, undefined, { numeric: true }));
     const count = (...st) => passengers.filter((p) => st.includes(p.status)).length;
     const dep = new Date(trip.departureAt).getTime();
@@ -990,6 +996,201 @@ export function transitStandIn(q, who) {
     return ok({
       success: true, booking: bookingRow(booking), method: 'ID_CHECK', paid, payoutHoldHours: paid ? 24 : 0, payoutHeldUntil: paid ? holdUntil : null,
       businessName: who.bizProfile.businessName || null, trip: { departureAt: trip.departureAt },
+    });
+  }));
+
+  // ═══ The station counter (services/transitCounterSaleService.js) ═══
+  // Holds at the counter and in the app share one table: seat -> { holder, holdGroup, expiresAt, soldBy }.
+  const counterHolds = new Map(); // `${tripId}|${seatId}` -> hold
+  const HOLD_MS = 8 * 60_000;
+  const liveHold = (tripId, seatId) => {
+    const h = counterHolds.get(`${tripId}|${seatId}`);
+    return h && new Date(h.expiresAt).getTime() > Date.now() ? h : null;
+  };
+  const takenSeats = (tripId) => new Set(bookings.filter((b) => b.tripId === tripId && !['CANCELLED', 'NO_SHOW'].includes(b.status)).flatMap((b) => b.seats.map((s) => s.seatId)));
+  const seatFareGhs = (trip, cell) => {
+    const tiers = (trip.metadata && trip.metadata.tierFares) || {};
+    const usd = cell.tier && tiers[cell.tier] != null ? Number(tiers[cell.tier]) : Number(trip.fareUsdc);
+    return cell.tier && tiers[cell.tier] != null ? (usd * 12.5).toFixed(2) : Number(trip.fareGhs).toFixed(2);
+  };
+  const SELLABLE = ['SCHEDULED', 'BOARDING', 'DELAYED', 'ACTIVE'];
+  const counterTrip = (id) => {
+    const t = tripById(id);
+    return t && SELLABLE.includes(t.status) && new Date(t.departureAt).getTime() > Date.now() ? t : null;
+  };
+  const CODE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const ticketCode = (n) => Array.from({ length: 6 }, (_, i) => CODE_ABC[(n * 7 + i * 13 + i * i) % CODE_ABC.length]).join('');
+  const phoneOf = (v) => {
+    const s = String(v || '').trim().replace(/[\s\-().]/g, '');
+    if (/^0\d{9}$/.test(s)) return `+233${s.slice(1)}`;
+    if (/^233\d{9}$/.test(s)) return `+${s}`;
+    if (/^\+\d{9,15}$/.test(s)) return s;
+    return null;
+  };
+  const err409 = (code, message, extra = {}) => ({ status: 409, body: { success: false, code, message, ...extra } });
+  const err400 = (code, message, extra = {}) => ({ status: 400, body: { success: false, code, message, ...extra } });
+  const seatProblem = (trip, seatIds, holder) => {
+    if (!Array.isArray(seatIds) || seatIds.length === 0) return err400('BAD_REQUEST', 'Pick at least one seat.');
+    const map = seatMaps.get(trip.vehicleId);
+    const valid = new Set(bookableSeats(map ? map.layout : []).map((c) => c.seatId));
+    const bad = seatIds.filter((s) => !valid.has(s));
+    if (bad.length) return err400('BAD_SEATS', `Not seats on this coach: ${bad.join(', ')}.`, { seats: bad });
+    const taken = takenSeats(trip.id);
+    const sold = seatIds.filter((s) => taken.has(s)).sort();
+    if (sold.length) return err409('SEATS_TAKEN', `Seat${sold.length > 1 ? 's' : ''} ${sold.join(', ')} ${sold.length > 1 ? 'are' : 'is'} already sold.`, { seats: sold });
+    const held = seatIds.filter((s) => { const h = liveHold(trip.id, s); return h && h.holder !== holder; }).sort();
+    if (held.length) return err409('SEATS_HELD', `Seat${held.length > 1 ? 's' : ''} ${held.join(', ')} ${held.length > 1 ? 'are' : 'is'} being held by another passenger. Pick other seats. Nothing was charged.`, { seats: held });
+    return null;
+  };
+  const AGENT = who.USER_ID ?? OWNER_ID;
+
+  // GET /api/business-os/transit/counter/setup — requirePermission('transit.counter.sell')
+  add('GET', /^\/api\/business-os\/transit\/counter\/setup$/, 'counter', gated(['transit.counter.sell'], () => ok({
+    success: true, currency: 'GHS', paidBy: ['CASH', 'WALLET'],
+    sms: { available: q.has('countersms'), adminSwitch: q.has('countersms'), channelConnected: q.has('countersms') },
+  })));
+
+  // GET /api/business-os/transit/counter/trips?date= — departures still on sale that day, cedis
+  add('GET', /^\/api\/business-os\/transit\/counter\/trips$/, 'counter', gated(['transit.counter.sell'], (m, b, url) => {
+    const date = search(url).get('date');
+    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z');
+    const next = day.getTime() + 24 * 3600_000;
+    const from = Math.max(day.getTime(), Date.now());
+    const list = trips.filter((t) => SELLABLE.includes(t.status) && new Date(t.departureAt).getTime() >= from && new Date(t.departureAt).getTime() < next)
+      .sort((a, c) => new Date(a.departureAt) - new Date(c.departureAt));
+    return ok({
+      success: true,
+      trips: list.map((t) => {
+        const v = vehicleById(t.vehicleId) || {};
+        const fare = t.fareGhs != null ? Number(t.fareGhs).toFixed(2) : null;
+        return {
+          id: t.id, routeName: t.routeName || null, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status,
+          availableSeats: Math.max(0, seatsFor(t.vehicleId) - takenSeats(t.id).size), capacity: v.capacity ?? null,
+          vehicle: { licensePlate: v.licensePlate || null, type: v.type || null }, fareGhs: fare, sellable: Boolean(fare),
+        };
+      }),
+    });
+  }));
+
+  // GET /api/business-os/transit/counter/trips/:id/seats — the seat map as the app sees it, cedis only
+  add('GET', /^\/api\/business-os\/transit\/counter\/trips\/([^/]+)\/seats$/, 'counter', gated(['transit.counter.sell'], (m) => {
+    const trip = tripById(m[1]);
+    if (!trip) return { status: 404, body: { success: false, code: 'NOT_FOUND', message: 'Trip not found.' } };
+    const map = seatMaps.get(trip.vehicleId);
+    const taken = takenSeats(trip.id);
+    const seats = (map ? map.layout : []).map((cell) => {
+      if (!isSeatCell(cell)) return { ...cell, status: 'SPACE' };
+      const h = liveHold(trip.id, cell.seatId);
+      const mine = Boolean(h && h.holder === AGENT);
+      const status = taken.has(cell.seatId) ? 'OCCUPIED' : isBlockedCell(cell) ? 'BLOCKED' : h && !mine ? 'HELD' : 'AVAILABLE';
+      return { ...cell, status, ...(mine ? { heldByYou: true, holdExpiresAt: h.expiresAt } : {}), fareGhs: seatFareGhs(trip, cell) };
+    });
+    return ok({
+      success: true, tripId: trip.id, tripStatus: trip.status, currency: 'GHS',
+      availableCount: seats.filter((s) => s.status === 'AVAILABLE').length, totalSeats: bookableSeats(map ? map.layout : []).length, seats,
+    });
+  }));
+
+  // POST /api/business-os/transit/counter/holds — { tripId, seatIds }: one hold per agent per trip
+  add('POST', /^\/api\/business-os\/transit\/counter\/holds$/, 'counter-write', gated(['transit.counter.sell'], (m, b) => {
+    const trip = counterTrip(b.tripId);
+    if (!trip) return { status: 404, body: { success: false, code: 'NOT_FOUND', message: 'Trip not found.' } };
+    const problem = seatProblem(trip, b.seatIds, AGENT);
+    if (problem) return problem;
+    for (const [k, h] of counterHolds) if (k.startsWith(`${trip.id}|`) && h.holder === AGENT) counterHolds.delete(k);
+    const hold = { holder: AGENT, holdGroup: fresh(11), expiresAt: new Date(Date.now() + HOLD_MS).toISOString() };
+    for (const s of b.seatIds) counterHolds.set(`${trip.id}|${s}`, hold);
+    return created({ success: true, hold: { id: hold.holdGroup, tripId: trip.id, seatIds: [...b.seatIds], expiresAt: hold.expiresAt, minutes: 8 } });
+  }));
+
+  // POST /api/business-os/transit/counter/sales — CASH
+  add('POST', /^\/api\/business-os\/transit\/counter\/sales$/, 'counter-write', gated(['transit.counter.sell'], (m, b) => {
+    const trip = counterTrip(b.tripId);
+    if (!trip) return { status: 404, body: { success: false, code: 'NOT_FOUND', message: 'Trip not found.' } };
+    const name = String(b.buyerName || '').trim();
+    if (!name) return err400('BUYER_NAME_REQUIRED', "Enter the buyer's name.");
+    const raw = String(b.buyerPhone || '').trim();
+    const phone = raw ? phoneOf(raw) : null;
+    if (raw && !phone) return err400('BAD_PHONE', 'That phone number does not look right.');
+    if (b.sendSms && !phone) return err400('PHONE_REQUIRED', 'Enter a phone number to send the ticket by SMS.');
+    const problem = seatProblem(trip, b.seatIds, AGENT);
+    if (problem) return problem;
+    const map = seatMaps.get(trip.vehicleId);
+    const cells = new Map((map ? map.layout : []).map((c) => [c.seatId, c]));
+    const total = b.seatIds.reduce((n, s) => n + Math.round(Number(seatFareGhs(trip, cells.get(s))) * 100), 0) / 100;
+    if (b.expectedTotalGhs != null && b.expectedTotalGhs !== '' && Number(b.expectedTotalGhs).toFixed(2) !== total.toFixed(2)) {
+      return err409('PRICE_CHANGED', `The fare changed: the total is now GH₵${total.toFixed(2)}.`, { totalGhs: total.toFixed(2) });
+    }
+    for (const s of b.seatIds) counterHolds.delete(`${trip.id}|${s}`);
+    const n = bookings.length + 1;
+    const code = ticketCode(n);
+    const bookingRef = `TRN-${hex(n * 2654435761, 8).toUpperCase()}`;
+    const names = Array.isArray(b.passengerNames) ? b.passengerNames : [];
+    const at = nowIso();
+    const booking = {
+      id: fresh(3), tripId: trip.id, customerId: null, status: 'CONFIRMED', escrowStatus: null, amountGhs: total,
+      seats: b.seatIds.map((seatId, i) => ({ seatId, passengerName: String(names[i] || '').trim() || null })),
+      amount: 0, bookingRef, createdAt: at, updatedAt: at, checkedInAt: null, pickupTime: null,
+      metadata: { channel: 'COUNTER', paidBy: 'CASH', soldBy: AGENT, soldAt: at, buyer: { name, phone }, ticket: { code } },
+    };
+    bookings.push(booking);
+    const ticket = {
+      bookingId: booking.id, bookingRef, code, qr: `AZT1.${bookingRef}.${code}`, businessName: who.bizProfile.businessName || null,
+      routeName: trip.routeName || null, origin: trip.origin, destination: trip.destination, departureAt: trip.departureAt,
+      seats: booking.seats, buyerName: name, currency: 'GHS', totalGhs: total.toFixed(2), paidBy: 'CASH', soldAt: at, status: 'CONFIRMED',
+    };
+    const sms = !b.sendSms ? { status: 'NOT_ASKED' } : q.has('countersms') ? { status: 'QUEUED', messageId: fresh(12) } : { status: 'OFF' };
+    return created({ success: true, booking: { id: booking.id, bookingRef, status: 'CONFIRMED' }, ticket, sms });
+  }));
+
+  // POST /api/business-os/transit/counter/wallet-holds — { tripId, seatIds, azamanId }
+  add('POST', /^\/api\/business-os\/transit\/counter\/wallet-holds$/, 'counter-write', gated(['transit.counter.sell'], (m, b) => {
+    const trip = counterTrip(b.tripId);
+    if (!trip) return { status: 404, body: { success: false, code: 'NOT_FOUND', message: 'Trip not found.' } };
+    const given = normalizeAzamanId(b.azamanId);
+    if (!given) return err400('AZAMAN_ID_REQUIRED', "Enter the passenger's AZM-ID from their app.");
+    const pax = PAX.find((p) => normalizeAzamanId(p.azamanId || '') === given);
+    if (!pax) return { status: 404, body: { success: false, code: 'PASSENGER_NOT_FOUND', message: 'No Azaman account has that AZM-ID.' } };
+    const problem = seatProblem(trip, b.seatIds, pax.id);
+    if (problem) return problem;
+    const hold = { holder: pax.id, soldBy: AGENT, holdGroup: fresh(11), expiresAt: new Date(Date.now() + HOLD_MS).toISOString() };
+    for (const s of b.seatIds) counterHolds.set(`${trip.id}|${s}`, hold);
+    return created({
+      success: true,
+      hold: { id: hold.holdGroup, tripId: trip.id, seatIds: [...b.seatIds], expiresAt: hold.expiresAt, minutes: 8 },
+      passenger: { azamanId: given, firstName: String(pax.name || '').split(/\s+/)[0] || null },
+    });
+  }));
+
+  // POST /api/business-os/transit/manifests/board-ticket — requirePermission('transit.manifests.manage'); { ticket } or { bookingRef, code }
+  add('POST', /^\/api\/business-os\/transit\/manifests\/board-ticket$/, 'boarding', gated(['transit.manifests.manage'], (m, b) => {
+    let ref = ''; let code = '';
+    if (b.ticket) {
+      const mm = /^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$/.exec(String(b.ticket).trim().toUpperCase());
+      if (!mm) return err400('BAD_TICKET', 'That is not a counter ticket.');
+      [, ref, code] = mm;
+    } else {
+      ref = String(b.bookingRef || '').trim().toUpperCase(); code = String(b.code || '').trim().toUpperCase();
+      if (!ref || !code) return err400('BAD_TICKET', 'That is not a counter ticket.');
+    }
+    const booking = bookings.find((x) => x.bookingRef === ref);
+    const meta = (booking && booking.metadata) || {};
+    if (!booking || meta.channel !== 'COUNTER' || !meta.ticket || meta.ticket.code !== code) {
+      return { status: 404, body: { success: false, code: 'TICKET_NOT_FOUND', message: 'No ticket matches that code.' } };
+    }
+    if (booking.status === 'IN_PROGRESS') return err409('ALREADY_BOARDED', 'This passenger is already boarded.');
+    if (booking.status !== 'CONFIRMED') return err409('NOT_BOARDABLE', `This ticket is ${booking.status.toLowerCase()}.`);
+    const trip = tripById(booking.tripId);
+    const dep = new Date(trip.departureAt).getTime();
+    if (Date.now() < dep - WINDOW_MS) return err409('BOARDING_NOT_OPEN', 'Boarding opens an hour before departure.');
+    if (Date.now() > dep + WINDOW_MS) return err409('BOARDING_CLOSED', 'The boarding window for this trip has closed.');
+    const at = nowIso();
+    booking.status = 'IN_PROGRESS'; booking.checkedInAt = at; booking.pickupTime = at; booking.updatedAt = at;
+    booking.metadata = { ...meta, boarding: { method: 'COUNTER_TICKET', at, by: AGENT } };
+    return ok({
+      success: true, method: 'COUNTER_TICKET',
+      booking: { id: booking.id, bookingRef: booking.bookingRef, status: 'IN_PROGRESS', tripId: booking.tripId, checkedInAt: at },
+      seats: booking.seats, buyerName: meta.buyer ? meta.buyer.name : null, paidBy: meta.paidBy || null,
     });
   }));
 

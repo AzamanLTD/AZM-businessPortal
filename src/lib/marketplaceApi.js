@@ -562,6 +562,23 @@ export const transitOpsApi = {
   settleTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/settle`, { method: 'POST' }),
   passengerListCsv: (tripId) => request(`/api/business-os/transit/manifests/${tripId}/export`, { asText: true }),
 
+  // Ride: the station counter (transit.counter.sell). One seat map and one set of holds with the
+  // app, so a seat is never sold twice. Cedis only. Cash: hold while the buyer counts, then sell;
+  // the answer carries the printable ticket and whether an SMS was queued. Wallet: hold the seats
+  // in the passenger's name (AZM-ID); they pay in their own app.
+  counterSetup: () => request('/api/business-os/transit/counter/setup'),
+  counterTrips: (date) => request(`/api/business-os/transit/counter/trips${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  counterSeats: (tripId) => request(`/api/business-os/transit/counter/trips/${tripId}/seats`),
+  counterHold: (data) => request('/api/business-os/transit/counter/holds', { method: 'POST', body: JSON.stringify(data) }),
+  counterRelease: (holdId) => request(`/api/business-os/transit/counter/holds/${encodeURIComponent(holdId)}`, { method: 'DELETE' }),
+  counterSell: (data) => request('/api/business-os/transit/counter/sales', { method: 'POST', body: JSON.stringify(data) }),
+  counterWalletHold: (data) => request('/api/business-os/transit/counter/wallet-holds', { method: 'POST', body: JSON.stringify(data) }),
+  counterTicket: (bookingId) => request(`/api/business-os/transit/counter/sales/${bookingId}/ticket`),
+  counterTicketSms: (bookingId) => request(`/api/business-os/transit/counter/sales/${bookingId}/ticket/sms`, { method: 'POST' }),
+  // The conductor boards a counter ticket by its QR text, or its booking ref and code
+  // (transit.manifests.manage).
+  boardTicket: (data) => request('/api/business-os/transit/manifests/board-ticket', { method: 'POST', body: JSON.stringify(data) }),
+
   // Module 05: Maintenance Overdue
   maintenanceOverdue: () => request('/api/business-os/transit/maintenance/overdue'),
 };

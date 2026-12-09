@@ -49,6 +49,7 @@ const RestaurantTables = lazy(() => import('@/pages/RestaurantTables'));
 const TransitFleet = lazy(() => import('@/pages/TransitFleet'));
 const TransitDrivers = lazy(() => import('@/pages/TransitDrivers'));
 const TransitManifests = lazy(() => import('@/pages/TransitManifests'));
+const TransitCounter = lazy(() => import('@/pages/TransitCounter'));
 const TransitCargo = lazy(() => import('@/pages/TransitCargo'));
 const RestaurantInventory = lazy(() => import('@/pages/RestaurantInventory'));
 const RetailInventory = lazy(() => import('@/pages/RetailInventory'));
@@ -137,6 +138,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/transit-fleet" element={<GatedRoute route="/transit-fleet" gate={gateFor("/transit-fleet")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitFleet />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/transit-drivers" element={<GatedRoute route="/transit-drivers" gate={gateFor("/transit-drivers")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitDrivers />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/transit-manifests" element={<GatedRoute route="/transit-manifests" gate={gateFor("/transit-manifests")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitManifests />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/transit-counter" element={<GatedRoute route="/transit-counter" gate={gateFor("/transit-counter")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitCounter />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/transit-cargo" element={<GatedRoute route="/transit-cargo" gate={gateFor("/transit-cargo")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitCargo />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/restaurant-inventory" element={<GatedRoute route="/restaurant-inventory" gate={gateFor("/restaurant-inventory")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantInventory />}</TypeGuardedRoute>}</GatedRoute>} />
         <Route path="/retail-inventory" element={<GatedRoute route="/retail-inventory" gate={gateFor("/retail-inventory")}>{<RetailInventory />}</GatedRoute>} />
