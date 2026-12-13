@@ -6,7 +6,7 @@
  * reason.
  */
 import { useMemo, useState } from 'react';
-import { Ban, Search, UtensilsCrossed, X } from 'lucide-react';
+import { Ban, Search, UtensilsCrossed, X } from '@/components/icons';
 
 import { Button, Skel, Empty, Failed } from '@/components/instrument';
 import { money, priceFor, sellable } from '@/lib/counterModel';

@@ -10,7 +10,7 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Armchair } from 'lucide-react';
+import { Armchair } from '@/components/icons';
 import { transit as transitApi } from '@/lib/marketplaceApi';
 import { Button, Dialog, Empty, Input, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';

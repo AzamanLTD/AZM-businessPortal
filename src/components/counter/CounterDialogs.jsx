@@ -2,7 +2,7 @@
  * The counter's two dialogs: opening a tab, and taking cash to close one.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Banknote, CheckCircle2, Smartphone, UserRound } from 'lucide-react';
+import { AlertCircle, Banknote, CheckCircle2, Smartphone, UserRound } from '@/components/icons';
 
 import { Button, Dialog, Select } from '@/components/instrument';
 import { changeDue, money, minorToString, toMinor } from '@/lib/counterModel';

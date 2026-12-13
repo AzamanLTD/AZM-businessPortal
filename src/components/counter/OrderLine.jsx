@@ -3,7 +3,7 @@
  * of the counter. A table that asked for the bill comes first.
  */
 import { Tag, Skel } from '@/components/instrument';
-import { Ban, Clock, CloudOff, Receipt } from 'lucide-react';
+import { Ban, Clock, CloudOff, Receipt } from '@/components/icons';
 import { Link } from 'react-router-dom';
 import { refusalWords } from '@/lib/refusal';
 
