@@ -12,7 +12,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Ban, Clock, Move, Plus, Trash2, Users, X, Grid3x3, Receipt, Ruler } from 'lucide-react';
+import { Ban, Clock, Move, Plus, Trash2, Users, X, Grid3x3, Receipt, Ruler } from '@/components/icons';
 import { restaurantOpsApi as restaurantApi } from '@/lib/marketplaceApi';
 import { locations as locApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';

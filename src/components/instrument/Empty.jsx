@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { CloudOff, RotateCcw } from 'lucide-react';
+import { CloudOff, RotateCcw } from '@/components/icons';
 
 /**
  * Nothing here yet: a fact about the business, said plainly, with the next

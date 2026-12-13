@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BedDouble, BusFront, Check, ChevronLeft, ChevronRight, Layers3, Minus, Plus, ShoppingBag, Utensils, X } from 'lucide-react';
+import { BedDouble, BusFront, Check, ChevronLeft, ChevronRight, Layers3, Minus, Plus, ShoppingBag, Utensils, X } from '@/components/icons';
 import { Button, Empty } from '@/components/instrument';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { useCedi } from '@/lib/CediRate';

@@ -20,7 +20,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
-import { Info, Package, ShoppingBag, TrendingUp, Users, BarChart2, PackageOpen } from 'lucide-react';
+import { Info, Package, ShoppingBag, TrendingUp, Users, BarChart2, PackageOpen } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { orders as ordersApi, analytics as analyticsApi } from '@/lib/api';
 import {

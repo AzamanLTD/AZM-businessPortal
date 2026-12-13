@@ -12,7 +12,7 @@
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bus, CalendarCheck, CheckCircle2, Grid3x3, Plus, Power, Wrench } from 'lucide-react';
+import { AlertTriangle, Bus, CalendarCheck, CheckCircle2, Grid3x3, Plus, Power, Wrench } from '@/components/icons';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,

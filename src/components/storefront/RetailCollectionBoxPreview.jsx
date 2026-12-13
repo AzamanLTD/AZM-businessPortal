@@ -1,4 +1,4 @@
-import { Image as ImageIcon, ShoppingBag } from 'lucide-react';
+import { Image as ImageIcon, ShoppingBag } from '@/components/icons';
 
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 import { safeImageUrl } from '@/lib/safeUrl';

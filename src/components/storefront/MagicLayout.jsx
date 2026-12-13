@@ -2,7 +2,7 @@
 // One-click auto-layout generator — analyzes the business type and creates
 // an optimized storefront with the right widgets, order, defaults, and theme.
 import { Button, Dialog } from '@/components/instrument';
-import { Wand2, Check } from 'lucide-react';
+import { Wand2, Check } from '@/components/icons';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
 import { toast } from '@/lib/toast';

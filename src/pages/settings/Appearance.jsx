@@ -18,7 +18,7 @@
  * "saved" until the server has answered.
  */
 import { useEffect, useState } from 'react';
-import { Check, CloudOff, Info, LoaderCircle, RotateCcw, Undo2 } from 'lucide-react';
+import { Check, CloudOff, Info, LoaderCircle, RotateCcw, Undo2 } from '@/components/icons';
 
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';

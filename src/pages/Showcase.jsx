@@ -10,7 +10,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowDown, ArrowUp, GitCommit, History, Image as ImageIcon, RefreshCw, Smartphone, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, GitCommit, History, Image as ImageIcon, RefreshCw, Smartphone, Trash2, Upload } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { request } from '@/lib/api';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';

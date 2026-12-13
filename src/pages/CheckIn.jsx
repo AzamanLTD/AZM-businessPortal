@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2, Clock, IdCard, QrCode, Search, UserCheck, Users,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { usePaneActive } from '@/lib/paneActive';

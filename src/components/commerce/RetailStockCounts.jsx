@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from '@/components/icons';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';

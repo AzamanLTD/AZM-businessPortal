@@ -17,7 +17,7 @@
  * The tabs live in src/components/commerce/Retail*.jsx.
  */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Building2, ClipboardCheck, Package, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, Building2, ClipboardCheck, Package, ShoppingCart } from '@/components/icons';
 
 import { Card, PageHead, StatCard, Tabs } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';

@@ -19,7 +19,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban, CheckCircle2, Edit2, KeyRound, MoreVertical, Search, Shield, Star, Trash2, UserPlus, Users,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { employeeApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';

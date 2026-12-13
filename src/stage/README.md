@@ -16,5 +16,5 @@ Rive: `src/components/rive/AzRive.jsx` (lazy via `AzRiveLazy.jsx`) and `SealBadg
 ## Origins
 
 - `public/assets/rive/az_seal.riv`: made for Azaman in the Rive editor (artboard `az_seal`, state machine `State Machine 1`, view model `SealVM`: `state` enum waiting|confirmed|failed, `accent` colour, `amountText` string, `reducedMotion` boolean). Our own work.
-- Dependencies, all MIT: `@rive-app/react-canvas` 4.43.0, `@react-three/postprocessing` 2.19.1 (the v2 line for fiber 8), `@hugeicons/react` 1.1.11, `@hugeicons/core-free-icons` 4.5.0 (added for the later icon move; no Lucide usage was changed).
+- Dependencies, all MIT: `@rive-app/react-canvas` 4.43.0, `@react-three/postprocessing` 2.19.1 (the v2 line for fiber 8), `@hugeicons/react` 1.1.11, `@hugeicons/core-free-icons` 4.5.0 (every icon in the portal now goes through `src/components/icons`: `AzIcon` plus the Lucide-named set; Lucide is removed).
 - No outside code was copied.

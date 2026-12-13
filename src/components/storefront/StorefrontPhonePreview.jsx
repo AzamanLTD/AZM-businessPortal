@@ -7,7 +7,7 @@ import RetailCollectionBoxPreview from './RetailCollectionBoxPreview';
 import { useState } from 'react';
 import { buildSandboxedPreviewDocument } from '@/lib/storefrontPreviewSanitizer';
 import { cssUrl, safeImageUrl, safeUrl } from '@/lib/safeUrl';
-import { Smartphone, Star, MapPin, Phone, MessageCircle, ShoppingBag, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "lucide-react";
+import { Smartphone, Star, MapPin, Phone, MessageCircle, ShoppingBag, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "@/components/icons";
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 
 const previewTokens = STOREFRONT_STUDIO_TOKENS.studio.preview;

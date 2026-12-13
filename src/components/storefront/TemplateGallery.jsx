@@ -2,7 +2,7 @@
 // Pre-designed storefront layouts per business type — businesses browse,
 // preview, and apply with one click.
 import { Button, Tabs } from '@/components/instrument';
-import { LayoutTemplate, X } from 'lucide-react';
+import { LayoutTemplate, X } from '@/components/icons';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
 import { toast } from '@/lib/toast';

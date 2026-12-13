@@ -14,7 +14,7 @@ import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState,
 } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 
 import { AnimatePresence, m } from './motion';
 import { crumbFor, pageByKey, pageFor } from './pages';

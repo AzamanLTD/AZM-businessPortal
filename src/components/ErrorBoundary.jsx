@@ -7,7 +7,7 @@
  *      Shows a small inline card instead of blanking the whole page.
  */
 import React from 'react';
-import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RefreshCw, RotateCcw } from '@/components/icons';
 // The button straight from its file: this boundary wraps the whole app, so it
 // leans on as little of the kit as it can.
 import Button from '@/components/instrument/Button';

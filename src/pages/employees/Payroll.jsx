@@ -12,7 +12,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowUpCircle, Banknote, CheckCircle2, Clock, ShieldAlert, TrendingUp, Users, Wallet, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowUpCircle, Banknote, CheckCircle2, Clock, ShieldAlert, TrendingUp, Users, Wallet, Zap } from '@/components/icons';
 
 import { payrollApi, ewaApi } from '@/lib/marketplaceApi';
 import {

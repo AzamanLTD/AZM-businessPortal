@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Plus } from 'lucide-react';
+import { Ban, Plus } from '@/components/icons';
 
 import { marketplaceApi, restaurantOpsApi, bookingOpsApi } from '../lib/marketplaceApi';
 import { products as productsApi, locations as locationsApi } from '../lib/api';

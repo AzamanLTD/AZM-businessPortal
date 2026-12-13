@@ -15,7 +15,7 @@
  * the screen, and its lines fold away until asked for.
  */
 import { useState } from 'react';
-import { Banknote, ChefHat, ChevronDown, ChevronUp, CloudOff, Minus, Plus, Receipt, Send, Smartphone, Trash2 } from 'lucide-react';
+import { Banknote, ChefHat, ChevronDown, ChevronUp, CloudOff, Minus, Plus, Receipt, Send, Smartphone, Trash2 } from '@/components/icons';
 
 import { Button, Tag, Skel, Empty } from '@/components/instrument';
 import {

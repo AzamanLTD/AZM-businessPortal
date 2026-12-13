@@ -9,7 +9,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Loader2, Upload, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Loader2, Upload, XCircle } from '@/components/icons';
 import { kyb as kybApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardBody, PageHead, Tag, Button, Input, Failed, Skel } from '@/components/instrument';

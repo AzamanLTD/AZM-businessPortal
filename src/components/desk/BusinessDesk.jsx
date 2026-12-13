@@ -5,7 +5,7 @@
  */
 import { useCallback, useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutGrid } from 'lucide-react';
+import { LayoutGrid } from '@/components/icons';
 
 import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { resolveNav } from '@/lib/nav';

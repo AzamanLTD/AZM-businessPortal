@@ -17,7 +17,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, CheckCircle2, Clock, Lock, MessageSquare, Plus, Siren, Star, XCircle } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, Clock, Lock, MessageSquare, Plus, Siren, Star, XCircle } from '@/components/icons';
 
 import { employeeApi, feedbackApi, timeOffApi } from '@/lib/marketplaceApi';
 import { dateOnly, failure, personName, said, useRights } from '@/lib/peopleKit';

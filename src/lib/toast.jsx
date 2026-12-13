@@ -9,7 +9,7 @@
 import { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { m, AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
-import { X, Check, AlertTriangle, Info } from 'lucide-react';
+import { X, Check, AlertTriangle, Info } from '@/components/icons';
 
 const TONE_ICON = { go: Check, stop: AlertTriangle, neutral: Info };
 

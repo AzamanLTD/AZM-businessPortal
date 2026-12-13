@@ -2,7 +2,7 @@
  * Sizes and types, and add-on groups, for one product. A price change is in
  * USDC and may be negative ("-1.50"); the server stores it as given.
  */
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, Trash2, X } from '@/components/icons';
 
 import { Button, Input, Well } from '@/components/instrument';
 

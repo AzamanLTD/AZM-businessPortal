@@ -16,7 +16,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, Lock, Plus, Repeat, UserX,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { shiftApi, employeeApi } from '@/lib/marketplaceApi';
 import { clock, dateOnly, dateTime, failure, personName, said, useRights } from '@/lib/peopleKit';

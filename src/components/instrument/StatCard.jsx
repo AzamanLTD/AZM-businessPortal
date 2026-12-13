@@ -5,7 +5,7 @@
  * failed figure is never drawn as 0: a 0 is a fact about the business, and a
  * failed request is not.
  */
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from '@/components/icons';
 
 const TONES = new Set(['go', 'hold', 'stop']);
 

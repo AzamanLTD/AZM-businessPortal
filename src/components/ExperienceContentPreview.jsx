@@ -1,4 +1,4 @@
-import { BedDouble, BusFront, ImageOff, Layers3, Package, Utensils } from 'lucide-react';
+import { BedDouble, BusFront, ImageOff, Layers3, Package, Utensils } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { Cedi, useCediRate } from '@/lib/CediRate';
 import { cediFigure } from '@/lib/cedi';

@@ -14,7 +14,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronDown, ChevronUp, Clock, ImagePlus, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, Clock, ImagePlus, MapPin, Pencil, Plus, Trash2, X } from '@/components/icons';
 import { locations as locApi, businessOS } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';

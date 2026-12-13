@@ -10,7 +10,7 @@ import { Link } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Bell, Keyboard, Layers, LogOut, Moon, Palette, PanelLeft, Search, Settings, Sun, X,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { useCommandPalette } from '@/lib/command';
 import { MODES } from '@/lib/look/looks';

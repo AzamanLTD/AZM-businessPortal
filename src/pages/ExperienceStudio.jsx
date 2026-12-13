@@ -8,7 +8,7 @@ import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { Button, Card, Empty, Failed, PageHead, Skel } from '@/components/instrument';
-import { AlertCircle, Check, Sparkles } from 'lucide-react';
+import { AlertCircle, Check, Sparkles } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 const PRESET_META = {

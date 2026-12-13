@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ChevronRight, Palette, Settings } from 'lucide-react';
+import { ChevronRight, Palette, Settings } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { safeImageUrl } from '@/lib/safeUrl';

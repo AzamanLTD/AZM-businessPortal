@@ -7,7 +7,7 @@
  */
 import { useNavigate } from 'react-router-dom';
 import { Command } from 'cmdk';
-import { Moon, Palette, Search, Sun } from 'lucide-react';
+import { Moon, Palette, Search, Sun } from '@/components/icons';
 
 import { useCommandPalette } from '@/lib/command';
 import { useTheme } from '@/lib/theme';

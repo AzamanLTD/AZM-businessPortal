@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { BadgeCheck, Globe, Package, ShoppingBag, Star } from 'lucide-react';
+import { BadgeCheck, Globe, Package, ShoppingBag, Star } from '@/components/icons';
 import { business as businessApi, products as productsApi } from '@/lib/api';
 import { Dialog, Skel, Tag, Failed } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';

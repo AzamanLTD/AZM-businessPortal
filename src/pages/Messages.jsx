@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from 'lucide-react';
+import { Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from '@/components/icons';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Avatar, Button, Card, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';

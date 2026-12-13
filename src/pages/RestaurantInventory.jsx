@@ -18,7 +18,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Ban, Check, Pencil, Plus, Package, RefreshCw, Scale, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Ban, Check, Pencil, Plus, Package, RefreshCw, Scale, Trash2, X } from '@/components/icons';
 import { inventoryApi, restaurantOpsApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardHead, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Tabs, Tag,

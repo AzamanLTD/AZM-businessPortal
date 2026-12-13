@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { m, useDragControls } from 'motion/react';
-import { X, Battery, Wifi, Signal, Star, MapPin, Clock, ChevronRight, Search, Bus, UtensilsCrossed, BedDouble, ShoppingBag, Smartphone, Minus, Move } from 'lucide-react';
+import { X, Battery, Wifi, Signal, Star, MapPin, Clock, ChevronRight, Search, Bus, UtensilsCrossed, BedDouble, ShoppingBag, Smartphone, Minus, Move } from '@/components/icons';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { usePaneActive } from '@/lib/paneActive';
 

@@ -3,7 +3,7 @@
 // may not see this" said as that, a confirm step, a notice, a code, and the
 // seat grid.
 
-import { AlertCircle, ShieldAlert } from 'lucide-react';
+import { AlertCircle, ShieldAlert } from '@/components/icons';
 import { Button, Dialog, Empty, Failed } from '@/components/instrument';
 import { capital, isDenied, sortCells } from '@/lib/transitView';
 

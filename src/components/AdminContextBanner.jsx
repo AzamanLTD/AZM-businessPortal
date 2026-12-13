@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { Button, Tag } from '@/components/instrument';
-import { ShieldCheck, ArrowLeft, RefreshCw } from 'lucide-react';
+import { ShieldCheck, ArrowLeft, RefreshCw } from '@/components/icons';
 
 // The server's category (FOOD_BEVERAGE) as words (Food beverage).
 const asWords = (value) => {

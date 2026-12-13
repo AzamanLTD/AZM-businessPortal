@@ -13,7 +13,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '@/components/icons';
 
 import { Button, Dialog, Input, Select } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';

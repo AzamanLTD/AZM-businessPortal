@@ -12,7 +12,7 @@
  *   - the preview status is stated at the top
  * `embedded` is Settings drawing it as a tab, under Settings' own head.
  */
-import { Clock, Key, Lock, Shield, TriangleAlert, Webhook } from 'lucide-react';
+import { Clock, Key, Lock, Shield, TriangleAlert, Webhook } from '@/components/icons';
 import { Card, CardHead, CardBody, PageHead, Button, Tag } from '@/components/instrument';
 import { PAGE_STYLE } from '@/lib/growthShared';
 

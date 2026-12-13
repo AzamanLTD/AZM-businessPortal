@@ -7,7 +7,7 @@
  * is set. A product that has never had a stock figure entered is tracked at 0
  * (that is the column's default), so it appears here until its stock is set.
  */
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from '@/components/icons';
 
 import { Card, Empty, Skel } from '@/components/instrument';
 import { fmtCount } from '@/lib/commerceMoney';

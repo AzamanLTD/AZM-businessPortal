@@ -9,7 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { Trash2, Plus, Image, Info, ShoppingBag, Star, Phone, MapPin, MousePointerClick, Video, BadgePercent, Instagram, BarChart, Hash, Code, Sparkles, Layers, Move } from 'lucide-react';
+import { Trash2, Plus, Image, Info, ShoppingBag, Star, Phone, MapPin, MousePointerClick, Video, BadgePercent, Instagram, BarChart, Hash, Code, Sparkles, Layers, Move } from '@/components/icons';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/instrument';
 import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';

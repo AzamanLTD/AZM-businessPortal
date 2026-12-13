@@ -10,7 +10,7 @@
  * Replying and reporting are shown only to someone who holds
  * marketing.publish or reviews.respond (`canAnswer`).
  */
-import { Flag, MessageSquare, Star } from 'lucide-react';
+import { Flag, MessageSquare, Star } from '@/components/icons';
 
 import { Button, Card, CardBody, Tag } from '@/components/instrument';
 import { safeUrl } from '@/lib/safeUrl';

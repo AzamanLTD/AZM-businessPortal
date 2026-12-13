@@ -7,7 +7,7 @@
  * restaurant.inventory.manage.
  */
 import { useQuery } from '@tanstack/react-query';
-import { Link2, Trash2 } from 'lucide-react';
+import { Link2, Trash2 } from '@/components/icons';
 
 import { Button, Input, Select, Skel, Well } from '@/components/instrument';
 import { inventoryApi } from '@/lib/marketplaceApi';
