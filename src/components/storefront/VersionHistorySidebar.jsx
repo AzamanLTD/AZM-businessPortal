@@ -1,6 +1,6 @@
 // src/components/storefront/VersionHistorySidebar.jsx
 import { Button, Card, Empty, Failed, Skel } from '@/components/instrument';
-import { History, RotateCcw, X } from 'lucide-react';
+import { History, RotateCcw, X } from '@/components/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { storefrontApi } from '@/services/storefrontApi';
 

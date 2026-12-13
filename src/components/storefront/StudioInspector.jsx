@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '@/components/icons';
 import { Button } from '@/components/instrument';
 import { STOREFRONT_ACTION_DEFINITIONS, STOREFRONT_ACTION_TYPES } from '@/lib/storefrontStudioActions';
 

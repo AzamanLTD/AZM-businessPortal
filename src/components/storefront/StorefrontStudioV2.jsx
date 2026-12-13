@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Monitor, Plus, Redo2, Save, Smartphone, Tablet, Trash2, Undo2 } from 'lucide-react';
+import { Copy, Monitor, Plus, Redo2, Save, Smartphone, Tablet, Trash2, Undo2 } from '@/components/icons';
 import { Button, Tag } from '@/components/instrument';
 import StudioLayerTree from './StudioLayerTree';
 import StudioInspector from './StudioInspector';

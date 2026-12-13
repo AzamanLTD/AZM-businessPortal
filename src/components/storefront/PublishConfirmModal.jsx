@@ -1,6 +1,6 @@
 // src/components/storefront/PublishConfirmModal.jsx
 import { Button, Dialog } from '@/components/instrument';
-import { Rocket, AlertCircle } from 'lucide-react';
+import { Rocket, AlertCircle } from '@/components/icons';
 
 export default function PublishConfirmModal({ draft, published, onConfirm, onCancel }) {
   const tileCount = draft?.layoutJson?.tiles?.length ?? 0;

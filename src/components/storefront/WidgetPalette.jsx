@@ -1,6 +1,6 @@
 // src/components/storefront/WidgetPalette.jsx
 import { Failed } from '@/components/instrument';
-import { Plus, Layers } from 'lucide-react';
+import { Plus, Layers } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 // 'COMMERCE' → 'Commerce', 'BRONZE' → 'Bronze': server words shown as words.

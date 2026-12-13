@@ -2,7 +2,7 @@
 // Schema-driven tile configuration panel — reads the widget's configSchema
 // from the backend catalog and renders the appropriate input for each property.
 import { Button, Card, Switch, Tag } from '@/components/instrument';
-import { Trash2, Settings, Upload, Loader2 } from 'lucide-react';
+import { Trash2, Settings, Upload, Loader2 } from '@/components/icons';
 import { useRef, useState } from 'react';
 import { storefrontApi } from '@/services/storefrontApi';
 import { toast } from '@/lib/toast';
