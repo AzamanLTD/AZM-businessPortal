@@ -38,7 +38,8 @@ const words = (s) => {
 // Charts: the figures in the business colour, a second series in quiet ink,
 // the grid faint, the axis words quiet.
 const AXIS = { fill: 'var(--text-3)', fontSize: 13 };
-const SECOND = 'var(--text-3)';
+// Views are the focus series and carry the accent; taps stay in neutral ink, dashed on the line chart so the two differ by more than colour.
+const SECOND = 'var(--text-2)';
 
 function Tip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
@@ -195,7 +196,7 @@ export default function StorefrontAnalytics() {
                       <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} width={40} />
                       <Tooltip content={<Tip />} cursor={{ stroke: 'var(--line-firm)' }} />
                       <Area type="monotone" dataKey="views" name="Views" stroke="var(--accent)" fill="none" strokeWidth={2} dot={false} />
-                      <Area type="monotone" dataKey="clicks" name="Taps" stroke={SECOND} fill="none" strokeWidth={2} dot={false} />
+                      <Area type="monotone" dataKey="clicks" name="Taps" stroke={SECOND} fill="none" strokeWidth={2} strokeDasharray="5 4" dot={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </CardBody>
