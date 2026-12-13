@@ -105,7 +105,7 @@ export function PhonePreview({ business, onClose }) {
             </button>
           </div>
 
-        {/* ── iPHONE 17 PRO MAX — SVG-MASKED FRAME (scaled down as a floating widget) ── */}
+        {/* A flat device outline (1px line, no gradient, no hardware, no shadow), scaled down as a floating widget. */}
         <div
           className="relative rounded-[46px]"
           style={{
@@ -114,32 +114,18 @@ export function PhonePreview({ business, onClose }) {
             transform: `scale(${WIDGET_SCALE})`,
             transformOrigin: 'top center',
             marginBottom: -FRAME_H * (1 - WIDGET_SCALE),
-            background: 'linear-gradient(135deg, #3a3a3c 0%, #1c1c1e 25%, #2c2c2e 50%, #1c1c1e 75%, #3a3a3c 100%)',
-            boxShadow: '0 0 0 1px rgba(255,255,255,0.15), 0 20px 40px -10px rgba(0,0,0,0.5), 0 40px 100px -20px rgba(0,0,0,0.8)',
+            background: 'var(--f-surface)',
+            border: '1px solid var(--f-line-strong)',
+            boxSizing: 'border-box',
             padding: BEZEL,
           }}
         >
-          {/* Titanium edge highlight — inset gradient ring */}
-          <div
-            className="absolute inset-0 rounded-[46px] pointer-events-none"
-            style={{
-              background: 'linear-gradient(180deg, rgba(255,255,255,0.12) 0%, transparent 5%, transparent 95%, rgba(255,255,255,0.08) 100%)',
-            }}
-          />
-
-          {/* Hardware buttons — left side (volume up, volume down, action button) */}
-          <div className="absolute top-[100px] -left-[2px] w-[3px] h-[40px] bg-gradient-to-b from-[#3a3a3c] to-[#1c1c1e] rounded-l-sm shadow-sm" />
-          <div className="absolute top-[155px] -left-[2px] w-[3px] h-[55px] bg-gradient-to-b from-[#3a3a3c] to-[#1c1c1e] rounded-l-sm shadow-sm" />
-          <div className="absolute top-[220px] -left-[2px] w-[3px] h-[55px] bg-gradient-to-b from-[#3a3a3c] to-[#1c1c1e] rounded-l-sm shadow-sm" />
-          {/* Right side — power button */}
-          <div className="absolute top-[175px] -right-[2px] w-[3px] h-[80px] bg-gradient-to-b from-[#3a3a3c] to-[#1c1c1e] rounded-r-sm shadow-sm" />
-
           {/* ── Screen — SVG mask for perfect corner radius ── */}
           <div
             className="relative overflow-hidden bg-black"
             style={{
-              width: SCREEN_W,
-              height: SCREEN_H,
+              width: SCREEN_W - 2,
+              height: SCREEN_H - 2,
               borderRadius: CORNER_R,
             }}
           >
@@ -173,14 +159,6 @@ export function PhonePreview({ business, onClose }) {
               {/* iOS home indicator */}
               <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[134px] h-[5px] bg-black/80 rounded-full z-50" />
             </div>
-
-            {/* Glass glare overlay — subtle reflection */}
-            <div
-              className="absolute inset-0 rounded-[47px] pointer-events-none z-[60]"
-              style={{
-                background: 'linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.04) 50%, transparent 60%)',
-              }}
-            />
           </div>
         </div>
       </m.div>
@@ -203,7 +181,7 @@ function HeaderBlock({ typeConfig, business, subtitle }) {
     <div className="w-full px-4 pt-3 pb-4 bg-[var(--f-surface)] border-b border-black/5">
       <div className="flex items-center gap-3">
         <div
-          className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm"
+          className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0"
           style={{ backgroundColor: `${typeConfig.color}18`, color: typeConfig.color }}
         >
           <span className="font-bold text-lg">{business.businessName?.charAt(0) || 'A'}</span>
@@ -238,8 +216,8 @@ function RestaurantScreen({ typeConfig, business }) {
         <p className="text-[13px] font-bold text-gray-800 mb-2">Popular dishes</p>
         <div className="grid grid-cols-2 gap-3">
           {['Jollof Special', 'Grilled Tilapia', 'Waakye Bowl', 'Banku & Okro'].map((dish) => (
-            <div key={dish} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 shadow-sm overflow-hidden">
-              <div className="h-24 bg-gradient-to-br from-gray-100 to-gray-200" />
+            <div key={dish} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 overflow-hidden">
+              <div className="h-24 bg-[var(--f-surface-sunken)]" />
               <div className="p-2.5">
                 <p className="text-[12px] font-semibold text-gray-800 truncate">{dish}</p>
                 <p className="text-[12px] text-gray-500 mt-0.5">GHS 45.00</p>
@@ -258,8 +236,8 @@ function HotelScreen({ typeConfig, business }) {
       <HeaderBlock typeConfig={typeConfig} business={business} subtitle="Hotel · 4 room types" />
       <div className="px-4 mt-3 space-y-3">
         {['Deluxe Room', 'Executive Suite', 'Standard Twin'].map((room, i) => (
-          <div key={room} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 shadow-sm flex overflow-hidden">
-            <div className="w-28 h-24 bg-gradient-to-br from-gray-100 to-gray-200 flex-shrink-0" />
+          <div key={room} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 flex overflow-hidden">
+            <div className="w-28 h-24 bg-[var(--f-surface-sunken)] flex-shrink-0" />
             <div className="p-3 flex-1 min-w-0">
               <p className="text-[13px] font-semibold text-gray-800 truncate">{room}</p>
               <p className="text-[12px] text-gray-500 mt-0.5">GHS {180 + i * 60}/night</p>
@@ -285,7 +263,7 @@ function TransitScreen({ typeConfig, business }) {
           { from: 'Accra', to: 'Takoradi', time: '11:00 AM' },
           { from: 'Accra', to: 'Cape Coast', time: '2:15 PM' },
         ].map((trip) => (
-          <div key={trip.time} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 shadow-sm p-3 flex items-center gap-3">
+          <div key={trip.time} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 p-3 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
                  style={{ backgroundColor: `${typeConfig.color}18`, color: typeConfig.color }}>
               <Bus className="w-5 h-5" />
@@ -317,8 +295,8 @@ function RetailScreen({ typeConfig, business }) {
       <div className="px-4">
         <div className="grid grid-cols-2 gap-3">
           {['Product A', 'Product B', 'Product C', 'Product D'].map((p) => (
-            <div key={p} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 shadow-sm overflow-hidden">
-              <div className="h-28 bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center">
+            <div key={p} className="bg-[var(--f-surface)] rounded-2xl border border-black/5 overflow-hidden">
+              <div className="h-28 bg-[var(--f-surface-sunken)] flex items-center justify-center">
                 <ShoppingBag className="w-7 h-7 text-gray-300" />
               </div>
               <div className="p-3">
