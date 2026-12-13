@@ -24,6 +24,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
 import { useTheme } from '@/lib/theme';
 import { cleanHex } from '@/lib/look/color';
+import { HOUSE_LOOK } from '@/lib/look/house';
 import {
   MODES, MOTIONS, PAPERS, PRESETS, deriveLook, presetLook,
 } from '@/lib/look/looks';
@@ -118,7 +119,7 @@ export default function Appearance() {
       <fieldset disabled={!maySet}>
         <section className="az-look__part" aria-label="Ready-made looks">
           <h2>Start from a look</h2>
-          <p>Each is a colour and a paper. Rest the mouse on one to try it; press to keep it.</p>
+          <p>Each is a colour and a paper. Rest the mouse on one to try it; press to keep it. A new business starts in Ink, a neutral look, until it chooses a colour.</p>
           <div className="az-looks" onPointerLeave={() => tryLook(null)}>
             {PRESETS.map((preset) => {
               const on = look.preset === preset.id;
@@ -140,7 +141,10 @@ export default function Appearance() {
                     {preset.name}
                     {on && <span className="az-look-card__tick" aria-label="In use"><Check size={12} strokeWidth={3} /></span>}
                   </span>
-                  <span className="az-look-card__note">{preset.note}</span>
+                  <span className="az-look-card__note">
+                    {preset.note}
+                    {preset.id === HOUSE_LOOK && <span data-testid="look-default"> · The starting look</span>}
+                  </span>
                 </button>
               );
             })}
