@@ -92,6 +92,24 @@ describe('the money card', () => {
     expect(screen.getByRole('link', { name: /Money/ })).toHaveAttribute('href', '/finance');
   });
 
+  it('is a plain card, not an ink slab, with the change drawn as a status tag', () => {
+    show();
+    const card = screen.getByTestId('money-hero');
+    expect(card).toHaveClass('i-card');
+    expect(card.className).not.toMatch(/i-ink/);
+    expect(card.style.background).toBe('');
+    const tag = screen.getByTestId('money-hero-change').querySelector('.i-tag');
+    expect(tag).toHaveClass('i-tag--go');
+    expect(tag.textContent).toContain('+25% on the 30 days before');
+    expect(screen.getByRole('link', { name: /Take a payment/ })).toHaveClass('i-btn--primary');
+    expect(screen.getByRole('link', { name: /Money/ })).toHaveClass('i-btn--outline');
+  });
+
+  it('draws a fall as the stop tone and no change as nothing', () => {
+    show({ money: { earned: 8000, earnedBefore: 10000, held: 0, heldOrders: 0 } });
+    expect(screen.getByTestId('money-hero-change').querySelector('.i-tag')).toHaveClass('i-tag--stop');
+  });
+
   it('says so plainly when nothing is held and nothing is unpaid', () => {
     show({ money: { earned: 80, earnedBefore: 0, held: 0, heldOrders: 0 }, unpaidInvoices: 0 });
     expect(screen.getByText('Nothing waiting on an order.')).toBeInTheDocument();
