@@ -88,7 +88,7 @@
   --sig-edge: var(--accent-edge);
 
   /* Elevation: nothing at rest. Only what floats has a shadow. */
-  --shadow-float: 0 12px 32px -8px oklch(0.2 0.01 var(--n-h) / 0.16), 0 2px 6px oklch(0.2 0.01 var(--n-h) / 0.05);
+  --shadow-float: 0 4px 12px oklch(0.2 0.01 var(--n-h) / 0.08);
   --none: 0 0 0 0 transparent;
   --lip: var(--none);
   --d0: inset 0 0 0 1px var(--line);
@@ -144,7 +144,7 @@
   --cool: #7daaf0; --cool-bg: #142238; --cool-edge: #233c63;
   --flux: #b69cf5; --flux-bg: #221a38; --flux-edge: #3a2d63;
 
-  --shadow-float: 0 12px 32px -6px oklch(0 0 0 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.04);
+  --shadow-float: 0 8px 20px oklch(0 0 0 / 0.4), 0 0 0 1px oklch(1 0 0 / 0.08);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-ink);
 }
 
