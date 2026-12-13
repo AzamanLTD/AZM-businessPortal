@@ -11,6 +11,7 @@ import TileConfigPanel from '@/components/storefront/TileConfigPanel';
 import ThemePicker from '@/components/storefront/ThemePicker';
 import StorefrontPhonePreview from '@/components/storefront/StorefrontPhonePreview';
 import PublishConfirmModal from '@/components/storefront/PublishConfirmModal';
+import BrandKitPanel from '@/components/storefront/BrandKitPanel';
 import VersionHistorySidebar from '@/components/storefront/VersionHistorySidebar';
 import KeyboardTileManager from '@/components/storefront/KeyboardTileManager';
 import MagicLayout from '@/components/storefront/MagicLayout';
@@ -44,6 +45,7 @@ export default function StorefrontEditor() {
   const [showPreview, setShowPreview]               = useState(true);
   const [showTemplates, setShowTemplates]             = useState(false);
   const [showQR, setShowQR]                           = useState(false);
+  const [showBrandKit, setShowBrandKit]               = useState(false);
 
   const selectedTile   = useMemo(() => draft?.layoutJson?.tiles?.find(t => t.id === selectedTileId) ?? null, [draft, selectedTileId]);
   const selectedWidget = useMemo(() => selectedTile ? widgets.find(w => w.widgetType === selectedTile.widgetType) : null, [selectedTile, widgets]);
@@ -190,6 +192,7 @@ export default function StorefrontEditor() {
             {showPreview ? 'Hide preview' : 'Show preview'}
           </Button>
           <Button size="sm" variant="ghost" icon={LayoutTemplate} onClick={() => setShowTemplates(true)}>Browse templates</Button>
+          <Button size="sm" variant="ghost" onClick={() => setShowBrandKit(true)}>Brand kit</Button>
           <Button size="sm" variant="ghost" icon={History} aria-pressed={showHistory} onClick={() => setShowHistory(h => !h)}>Version history</Button>
           {published && (
             <Button size="sm" variant="ghost" icon={QrCode} aria-pressed={showQR} onClick={() => setShowQR(q => !q)}>
@@ -305,6 +308,7 @@ export default function StorefrontEditor() {
       </div>
 
       {/* ── Modals & Overlays ── */}
+      {showBrandKit && <BrandKitPanel onClose={() => setShowBrandKit(false)} />}
       {showHistory && (
         <VersionHistorySidebar businessId={businessId} onRevert={revertToVersion} onClose={() => setShowHistory(false)} />
       )}
