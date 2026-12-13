@@ -641,13 +641,7 @@ export default function Dashboard() {
                           <span className="i-num" style={{ fontSize: 24, fontWeight: 600, lineHeight: 1.1, letterSpacing: '-0.02em', color: 'var(--text)' }}>
                             {reviews.data.average.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
                           </span>
-                          <div style={{ display: 'flex', gap: 2 }} role="img" aria-label={`${reviews.data.average.toFixed(1)} out of 5 stars`}>
-                            {[1, 2, 3, 4, 5].map(s => (
-                              <Star key={s} size={14} strokeWidth={1.75} aria-hidden
-                                fill={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'none'}
-                                color={s <= Math.round(reviews.data.average) ? 'var(--accent)' : 'var(--line-firm)'} />
-                            ))}
-                          </div>
+                          <span className="i-small" style={{ fontSize: 12 }}>out of 5 stars</span>
                           <span className="i-small" style={{ fontSize: 12, marginLeft: 'auto' }}>{fmtCount(reviews.data.total)} review{reviews.data.total === 1 ? '' : 's'}</span>
                         </div>
                       )}
@@ -775,8 +769,12 @@ function RevenueByDay({ daily }) {
                   <YAxis tick={TICK} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => `GH₵${compact(v)}`} />
                   <Tooltip formatter={(value) => [`${mark}${fmtGhs(value)}`, 'Revenue']}
                     contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 'var(--r2)', fontSize: 13 }} />
-                  <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2}
-                    fill="var(--accent)" fillOpacity={0.12} isAnimationActive={false} />
+                  <Area type="monotone" dataKey="value" stroke="var(--text-2)" strokeWidth={2}
+                    fill="none" isAnimationActive={false}
+                    dot={({ cx, cy, index }) => (index === series.days.length - 1 && cx != null && cy != null
+                      ? <circle key={`dot-${index}`} cx={cx} cy={cy} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
+                      : <g key={`dot-${index}`} />)}
+                    activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)' }} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>

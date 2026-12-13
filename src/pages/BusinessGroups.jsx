@@ -13,7 +13,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, Layers, ShoppingBag, Star, Users, TrendingUp } from 'lucide-react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { request } from '@/lib/apiCore';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Skel, Tabs, Tag } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';
@@ -40,6 +40,9 @@ export default function BusinessGroups() {
   const chosen = found.money ? { ...found, show: (v) => c.usdc(v) } : found;
   const toValue = (v) => (found.money ? (num(v) ?? 0) * (c.rate ?? 0) : (num(v) ?? 0));
   const data = list.map((b) => ({ name: (b.name || '').slice(0, 14), value: toValue(b[metric]) }));
+  // Bars are neutral ink; the accent marks the single leading business (none when tied or all zero).
+  const topValue = data.length ? Math.max(...data.map((d) => d.value)) : 0;
+  const leader = topValue > 0 && data.filter((d) => d.value === topValue).length === 1 ? data.findIndex((d) => d.value === topValue) : -1;
   const noRateForChart = found.money && c.rate === null;
   const loading = q.isLoading || !ready;
   const rated = num(q.data?.avgRating) > 0;
@@ -80,7 +83,9 @@ export default function BusinessGroups() {
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={TICK} />
                       <YAxis axisLine={false} tickLine={false} tick={TICK} tickFormatter={short} width={44} />
                       <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => (found.money ? `≈ ${c.ghs(v)}` : chosen.show(v))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 8, color: 'var(--text)', fontSize: 13 }} />
-                      <Bar dataKey="value" fill="var(--accent)" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="value" fill="var(--text-3)" radius={[6, 6, 0, 0]}>
+                        {data.map((d, i) => <Cell key={d.name ?? i} fill={i === leader ? 'var(--accent)' : 'var(--text-3)'} />)}
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                   )}
