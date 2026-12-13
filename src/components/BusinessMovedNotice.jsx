@@ -8,7 +8,7 @@
 
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/instrument';
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowLeftRight } from '@/components/icons';
 
 export default function BusinessMovedNotice() {
   const { businessMoved, clearBusinessMoved } = useAuth() || {};

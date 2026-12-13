@@ -10,7 +10,7 @@ import { gateFor } from '@/lib/routeGates';
 import {
   Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
   Package, CalendarPlus, UserPlus, Megaphone, Receipt,
-} from 'lucide-react';
+} from '@/components/icons';
 
 /** Every tile the home page can offer. `perm` is any-of; `ownerOnly` needs the owner. */
 export const HOME_TILES = {

@@ -1,5 +1,5 @@
 import { QRCodeCanvas } from 'qrcode.react';
-import { Download } from 'lucide-react';
+import { Download } from '@/components/icons';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/instrument';
 
