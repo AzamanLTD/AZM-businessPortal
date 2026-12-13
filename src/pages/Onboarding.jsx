@@ -5,23 +5,9 @@ import { useAuth } from '@/lib/AuthContext';
 import { Button, Card, CardBody, Input, Textarea, Select } from '@/components/instrument';
 import { Store, AlertCircle } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { CATEGORY_PLACEHOLDER, ONBOARDING_CATEGORIES, registerErrorMessage } from '@/lib/onboardingCategories';
 
-const CATEGORIES = [
-  { value: '',                   label: 'Select your business type' },
-  // ── Primary: Transit, Restaurants, Hotels ──────────────────────────────
-  { value: 'LOGISTICS',          label: 'Transit and transport' },
-  { value: 'FOOD_BEVERAGE',      label: 'Restaurants' },
-  { value: 'REAL_ESTATE',        label: 'Hotels and stays' },
-  // ── Secondary ───────────────────────────────────────────────────────────
-  { value: 'RETAIL',             label: 'Retail' },
-  { value: 'HEALTH_WELLNESS',    label: 'Health and wellness' },
-  { value: 'EDUCATION',          label: 'Education' },
-  { value: 'ENTERTAINMENT',      label: 'Entertainment' },
-  { value: 'FREELANCE_SERVICES', label: 'Services' },
-  { value: 'TECHNOLOGY',         label: 'Technology' },
-  { value: 'FINANCIAL_SERVICES', label: 'Financial services' },
-  { value: 'OTHER',              label: 'Other' },
-];
+const CATEGORIES = [CATEGORY_PLACEHOLDER, ...ONBOARDING_CATEGORIES];
 
 const TITLE = { margin: 0, font: '600 20px/1.3 var(--font)', letterSpacing: '-0.012em', color: 'var(--text)' };
 
@@ -47,7 +33,7 @@ export default function Onboarding() {
       toast.go('Business profile created!');
       refreshProfile();
     },
-    onError: (e) => setError(e.message),
+    onError: (e, data) => setError(registerErrorMessage(e, data?.category)),
   });
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));

@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { DOMAINS, barCategories, locate, resolveNav, sectionHref } from './nav';
 import { gateFor } from './routeGates';
 
-const KINDS = ['RESTAURANT', 'HOTEL', 'TRANSIT', 'RETAIL', 'SERVICES', 'GENERAL'];
+const KINDS = ['RESTAURANT', 'HOTEL', 'TRANSIT', 'RETAIL', 'FUEL', 'SERVICES', 'GENERAL'];
 const owner = (businessType) => resolveNav({ businessType, hasPermission: () => false, isOwner: true });
 const staff = (businessType, rights) => resolveNav({
   businessType, isOwner: false, hasPermission: (perm) => [].concat(perm).some((p) => rights.includes(p)),
@@ -50,6 +50,12 @@ describe('the map, for each kind of business', () => {
     expect(pages(owner('HOTEL'))).not.toContain('/pos');
     expect(pages(owner('TRANSIT'))).toContain('/transit-manifests');
     expect(pages(owner('RESTAURANT'))).not.toContain('/transit');
+  });
+
+  it('a fuel station gets the common pages only, none of the hotel, restaurant or transit tools', () => {
+    const all = pages(owner('FUEL'));
+    expect(all).toEqual(expect.arrayContaining(['/', '/finance', '/employees', '/storefront', '/settings']));
+    for (const gone of ['/hotel-rooms', '/restaurant-kitchen', '/transit', '/pos', '/guests']) expect(all).not.toContain(gone);
   });
 
   it('the icon of Operations is the kind of business', () => {
