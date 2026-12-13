@@ -7,11 +7,16 @@
  * to a business type are shown but disabled with a tooltip explaining why.
  */
 
+// One neutral accent for every type. The phone preview used to tint itself in
+// a bright colour per type; the portal keeps colour for status, so every type
+// now previews in the same quiet slate.
+const PREVIEW_ACCENT = '#5b6168';
+
 export const BUSINESS_TYPES = {
   TRANSIT: {
     label: 'Transit and transport',
     icon: 'Bus',
-    color: '#4f8ef7',
+    color: PREVIEW_ACCENT,
     category: 'LOGISTICS',
     navItems: ['transit', 'reservations', 'manifests', 'seatMap', 'fleet', 'drivers', 'retailInventory', 'guests', 'finance'],
     description: 'Manage trips, seat maps, bookings, and passenger check-ins',
@@ -19,7 +24,7 @@ export const BUSINESS_TYPES = {
   RESTAURANT: {
     label: 'Restaurant',
     icon: 'UtensilsCrossed',
-    color: '#f59e0b',
+    color: PREVIEW_ACCENT,
     category: 'FOOD_BEVERAGE',
     navItems: ['reservations', 'dineIn', 'kitchen', 'tables', 'inventory', 'retailInventory', 'employees', 'guests', 'marketing', 'finance'],
     description: 'Manage reservations, table availability, dine-in tabs, and guest check-ins',
@@ -27,7 +32,7 @@ export const BUSINESS_TYPES = {
   HOTEL: {
     label: 'Hotel',
     icon: 'Building2',
-    color: '#a78bfa',
+    color: PREVIEW_ACCENT,
     category: 'HOSPITALITY',
     navItems: ['reservations', 'checkin', 'frontdesk', 'rooms', 'housekeeping', 'guests', 'marketing', 'finance'],
     description: 'Manage room bookings, showcase gallery, availability, and guest check-ins',
@@ -35,7 +40,7 @@ export const BUSINESS_TYPES = {
   FUEL: {
     label: 'Fuel station',
     icon: 'Fuel',
-    color: '#f97316',
+    color: PREVIEW_ACCENT,
     category: 'FUEL',
     navItems: ['finance'],
     description: 'Manage your fuel station, its team and its storefront',
@@ -43,7 +48,7 @@ export const BUSINESS_TYPES = {
   RETAIL: {
     label: 'Retail',
     icon: 'ShoppingBag',
-    color: '#00d97e',
+    color: PREVIEW_ACCENT,
     category: 'RETAIL',
     navItems: ['checkin', 'marketing', 'finance'],
     description: 'Manage products, orders, and customer check-ins',
@@ -51,7 +56,7 @@ export const BUSINESS_TYPES = {
   SERVICES: {
     label: 'Services',
     icon: 'Briefcase',
-    color: '#00b8d9',
+    color: PREVIEW_ACCENT,
     category: 'FREELANCE_SERVICES',
     navItems: ['reservations', 'checkin'],
     description: 'Manage appointments, bookings, and client check-ins',
@@ -59,7 +64,7 @@ export const BUSINESS_TYPES = {
   GENERAL: {
     label: 'General business',
     icon: 'Store',
-    color: '#7b7b9a',
+    color: PREVIEW_ACCENT,
     category: 'OTHER',
     navItems: ['checkin'],
     description: 'Manage orders, products, and customer engagement',

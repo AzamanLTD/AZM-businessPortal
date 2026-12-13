@@ -166,8 +166,8 @@ function LocationMap({ props, tokens }) {
           {Array.from({ length: 5 }, (_, i) => <line key={`h-${i}`} x1="0" y1={`${(i + 1) * 10}%`} x2="100%" y2={`${(i + 1) * 10}%`} stroke="#888" strokeWidth="0.5" />)}
           {Array.from({ length: 4 }, (_, i) => <line key={`v-${i}`} x1={`${(i + 1) * 20}%`} y1="0" x2={`${(i + 1) * 20}%`} y2="100%" stroke="#888" strokeWidth="0.5" />)}
         </svg>
-        <div style={{ zIndex: 1, width: locationPx('pinDp'), height: locationPx('pinDp'), borderRadius: '50% 50% 50% 0', background: accent, transform: 'rotate(-45deg)', boxShadow: `0 ${locationPx('shadowYDp')}px ${locationPx('shadowBlurDp')}px ${accent}80` }} />
-        <div style={{ position: 'absolute', left: locationPx('badgeLeftDp'), bottom: locationPx('badgeBottomDp'), display: 'flex', alignItems: 'center', gap: locationPx('badgeGapDp'), paddingLeft: locationPx('badgePaddingHorizontalDp'), paddingRight: locationPx('badgePaddingHorizontalDp'), paddingTop: locationPx('badgePaddingVerticalDp'), paddingBottom: locationPx('badgePaddingVerticalDp'), borderRadius: locationPx('badgeRadiusDp'), background: '#fff', boxShadow: `0 ${locationPx('badgeShadowYDp')}px ${locationPx('badgeShadowBlurDp')}px rgba(0,0,0,0.12)` }}>
+        <div style={{ zIndex: 1, width: locationPx('pinDp'), height: locationPx('pinDp'), borderRadius: '50% 50% 50% 0', background: accent, transform: 'rotate(-45deg)' }} />
+        <div style={{ position: 'absolute', left: locationPx('badgeLeftDp'), bottom: locationPx('badgeBottomDp'), display: 'flex', alignItems: 'center', gap: locationPx('badgeGapDp'), paddingLeft: locationPx('badgePaddingHorizontalDp'), paddingRight: locationPx('badgePaddingHorizontalDp'), paddingTop: locationPx('badgePaddingVerticalDp'), paddingBottom: locationPx('badgePaddingVerticalDp'), borderRadius: locationPx('badgeRadiusDp'), background: '#fff', borderWidth: locationPx('badgeBorderWidthDp'), borderStyle: 'solid', borderColor: 'rgba(0,0,0,0.12)' }}>
           <MapPin size={typePx('caption')} color={accent} />
           <span style={{ fontSize: locationPx('badgeFontSizeDp'), color: tokens.textSecondary || '#888' }}>View on Maps</span>
         </div>
@@ -459,9 +459,9 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
   const deviceFrame = (
   <div
     data-testid="studio-device-frame"
-    className="shadow-2xl mx-auto"
+    className="mx-auto"
     style={{
-      borderColor: 'var(--f-surface-raised)', borderWidth: framePx('borderWidthDp'), borderStyle: 'solid',
+      borderColor: 'var(--f-line-strong)', borderWidth: framePx('borderWidthDp'), borderStyle: 'solid',
       borderRadius: framePx('radiusDp'), width: framePx('widthDp'), height: framePx('heightDp'), background: bg,
       overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain',
     }}
