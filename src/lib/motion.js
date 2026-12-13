@@ -62,10 +62,10 @@ export const V = {
     transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] },
   },
   toast: {
-    initial: { opacity: 0, x: 40, scale: 0.96 },
-    animate: { opacity: 1, x: 0, scale: 1 },
-    exit: { opacity: 0, x: 20, scale: 0.98 },
-    transition: SPRING.snap,
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    transition: { duration: 0.15, ease: [0.4, 0, 0.2, 1] },
   },
 };
 

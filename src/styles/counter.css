@@ -142,8 +142,8 @@ button.pos-item__hit:active:not(:disabled) { transform: scale(0.97); transition-
   display: grid; place-items: center; background: var(--surface-sunk);
 }
 .pos-item__photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* A cut-out (Photo Studio) sits whole on its plate, with a soft shadow under it. */
-.pos-item__photo img[data-cutout] { width: 84%; height: 84%; object-fit: contain; filter: drop-shadow(0 8px 10px oklch(0.2 0.02 60 / 0.22)); }
+/* A cut-out (Photo Studio) sits whole on its plate, flat, with no shadow under it. */
+.pos-item__photo img[data-cutout] { width: 84%; height: 84%; object-fit: contain; }
 .pos-item__mono { font: 600 22px/1 var(--font); letter-spacing: 0.02em; color: var(--text-3); }
 .pos-item__text { display: grid; gap: 4px; padding: 0 4px; min-width: 0; }
 .pos-item__cat { font: 400 12px/1.3 var(--font); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
