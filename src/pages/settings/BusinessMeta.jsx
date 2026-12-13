@@ -6,7 +6,7 @@
 // says success), so the page shows what is stored and says editing is not
 // available yet, instead of offering fields that would not be saved.
 import { Fragment } from 'react';
-import { Building, Utensils, Bus, ShoppingBag } from 'lucide-react';
+import { Building, Utensils, Bus, ShoppingBag } from '@/components/icons';
 import { Card, CardHead, CardBody } from '@/components/instrument';
 
 const HOTEL = {

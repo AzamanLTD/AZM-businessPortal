@@ -14,7 +14,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { IdCard } from 'lucide-react';
+import { IdCard } from '@/components/icons';
 
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';

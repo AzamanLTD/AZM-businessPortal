@@ -7,7 +7,7 @@
 // the defaults when there is none. PATCH (settings.manage) REPLACES the row, so
 // the whole object is sent back, other keys included.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellRing } from 'lucide-react';
+import { Bell, BellRing } from '@/components/icons';
 import { businessOS } from '@/lib/api';
 import { Card, Switch, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';

@@ -10,7 +10,7 @@
  */
 import { useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check, Copy, Download, ExternalLink, Globe, Info } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Globe, Info } from '@/components/icons';
 import { QRCodeSVG as QRCode } from 'qrcode.react';
 import { request } from '@/lib/apiCore';
 import { business as businessApi } from '@/lib/api';
