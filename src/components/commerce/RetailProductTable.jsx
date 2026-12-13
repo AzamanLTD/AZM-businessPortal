@@ -9,7 +9,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, AlertTriangle, Barcode, Pencil, Search } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Barcode, Pencil, Search } from '@/components/icons';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Skel, Tag } from '@/components/instrument';

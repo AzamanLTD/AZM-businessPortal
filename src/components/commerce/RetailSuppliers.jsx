@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Building2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Building2, Pencil, Plus, Trash2 } from '@/components/icons';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';

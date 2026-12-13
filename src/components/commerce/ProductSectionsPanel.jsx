@@ -5,7 +5,7 @@
  * section list carries only the items that are on sale), and are left out
  * when that list did not load.
  */
-import { ChevronDown, ChevronUp, Clock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, Pencil, Plus, Trash2 } from '@/components/icons';
 
 import { Button, Card, CardBody, CardHead, Skel } from '@/components/instrument';
 import { NO_SECTION } from '@/lib/productsModel';

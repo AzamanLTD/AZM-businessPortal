@@ -10,7 +10,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, FileText, Plus, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, Plus, X } from '@/components/icons';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';

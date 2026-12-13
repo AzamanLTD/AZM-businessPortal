@@ -22,7 +22,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Search, Send, Trash2, X } from 'lucide-react';
+import { Plus, Search, Send, Trash2, X } from '@/components/icons';
 
 import { invoices as invoicesApi, locations as locApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';

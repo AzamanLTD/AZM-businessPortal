@@ -14,7 +14,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { AlertCircle, Check } from 'lucide-react';
+import { AlertCircle, Check } from '@/components/icons';
 
 import { Button, Dialog, Input, Select, Switch, Textarea } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';

@@ -3,7 +3,7 @@
  * it sits, its price in USDC with the confirmed cedi price beside it (never
  * converted), whether it is sold out, and what the person may do with it.
  */
-import { Copy, Package, Pencil, PowerOff } from 'lucide-react';
+import { Copy, Package, Pencil, PowerOff } from '@/components/icons';
 
 import { Button, Card, CardBody, Switch, Tag } from '@/components/instrument';
 import { fmtCedi, fmtUsdcAsCedi } from '@/lib/commerceMoney';
