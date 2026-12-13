@@ -6,7 +6,7 @@
  * with: /orders/42 is the Orders page, and opening it does not open a second
  * sheet. Money is one page with several addresses (its tabs).
  */
-import { LayoutGrid, Package } from 'lucide-react';
+import { LayoutGrid, Package } from '@/components/icons';
 import { DOMAINS } from '@/lib/nav';
 
 /** Pages the bars do not list but the portal has. */
