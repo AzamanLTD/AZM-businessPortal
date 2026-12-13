@@ -89,6 +89,21 @@ export default function StorefrontEditor() {
     setShowTemplates(false);
   }, [saveDraft, changeTheme, draft, pushSnapshot]);
 
+  // Restoring a published version replaces the draft on the server. The draft
+  // as it was is kept for this visit (and on the undo stack), so it can be put back.
+  const [draftBackup, setDraftBackup] = useState(null);
+  const handleRevertVersion = useCallback(async (versionId) => {
+    const before = draft ? { layoutJson: draft.layoutJson, themeId: draft.themeId } : null;
+    await revertToVersion(versionId);
+    if (draft) pushSnapshot(draft);
+    setDraftBackup(before);
+  }, [draft, revertToVersion, pushSnapshot]);
+  const handlePutBack = useCallback(async () => {
+    if (!draftBackup) return;
+    await saveDraft(draftBackup.layoutJson, draftBackup.themeId);
+    setDraftBackup(null);
+  }, [draftBackup, saveDraft]);
+
   // Undo/redo restore a snapshot by saving it as the draft.
   const applySnapshot = useCallback((snapshot) => {
     if (!snapshot?.layoutJson) return;
@@ -306,7 +321,7 @@ export default function StorefrontEditor() {
 
       {/* ── Modals & Overlays ── */}
       {showHistory && (
-        <VersionHistorySidebar businessId={businessId} onRevert={revertToVersion} onClose={() => setShowHistory(false)} />
+        <VersionHistorySidebar businessId={businessId} onRevert={handleRevertVersion} backup={draftBackup} onPutBack={handlePutBack} onClose={() => setShowHistory(false)} />
       )}
       {showPublishModal && (
         <PublishConfirmModal
