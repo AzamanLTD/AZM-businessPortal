@@ -25,7 +25,7 @@ import {
   Megaphone, MessageSquare, Package, Palette, Plane, Receipt, Route, Scale,
   Settings, ShieldCheck, Sparkles, Star, Store, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
-} from 'lucide-react';
+} from '@/components/icons';
 
 const RESERVATIONS_READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
 const ORDERS_READ = ['orders.view', 'orders.manage'];
