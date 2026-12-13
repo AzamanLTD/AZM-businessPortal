@@ -10,7 +10,6 @@ import StorefrontCanvas from '@/components/storefront/StorefrontCanvas';
 import TileConfigPanel from '@/components/storefront/TileConfigPanel';
 import ThemePicker from '@/components/storefront/ThemePicker';
 import StorefrontPhonePreview from '@/components/storefront/StorefrontPhonePreview';
-import NitroUpsellBanner from '@/components/storefront/NitroUpsellBanner';
 import PublishConfirmModal from '@/components/storefront/PublishConfirmModal';
 import VersionHistorySidebar from '@/components/storefront/VersionHistorySidebar';
 import KeyboardTileManager from '@/components/storefront/KeyboardTileManager';
@@ -29,8 +28,8 @@ export default function StorefrontEditor() {
   const businessId = bizProfile?.id;
 
   const {
-    draft, published, themes, widgets, eligibility, loading, saving, error, failures = {}, loadAll,
-    saveDraft, publish, changeTheme, recordEvent, addTile, updateTile, removeTile, reorderTiles,
+    draft, published, themes, widgets, loading, saving, error, failures = {}, loadAll,
+    saveDraft, publish, changeTheme, addTile, updateTile, removeTile, reorderTiles,
     applyTemplate, revertToVersion, setError,
   } = useStorefront(businessId);
 
@@ -89,12 +88,6 @@ export default function StorefrontEditor() {
     saveDraft(layoutJson, themeId).catch(() => {});
     setShowTemplates(false);
   }, [saveDraft, changeTheme, draft, pushSnapshot]);
-
-  const isTileLocked = useCallback((widgetType) => {
-    if (!eligibility) return false;
-    const widget = widgets.find(w => w.widgetType === widgetType);
-    return widget && widget.minAzmStake > (eligibility.stakedBalance ?? 0);
-  }, [eligibility, widgets]);
 
   // Undo/redo restore a snapshot by saving it as the draft.
   const applySnapshot = useCallback((snapshot) => {
@@ -252,10 +245,10 @@ export default function StorefrontEditor() {
           <div className="p-4" style={{ borderBottom: '1px solid var(--line)' }}>
             <MagicLayout businessType={bizType} widgets={widgets} themes={themes} draft={draft} onApply={handleMagicLayout} disabled={loading} />
           </div>
-          <WidgetPalette widgets={widgets} eligibility={eligibility} businessType={bizType} failed={failures.widgets || null} onRetry={loadAll} onAdd={(widgetType, defaultProps) => {
+          <WidgetPalette widgets={widgets} businessType={bizType} failed={failures.widgets || null} onRetry={loadAll} onAdd={(widgetType, defaultProps) => {
               const typeDefaults = getWidgetDefaults(widgetType, bizType);
               handleAddTile(widgetType, { ...defaultProps, ...typeDefaults });
-            }} isLocked={isTileLocked} />
+            }} />
         </div>
 
         {/* Center: Canvas */}
@@ -298,15 +291,7 @@ export default function StorefrontEditor() {
               <StorefrontHealthScore draft={draft} businessType={bizType} />
               {failures.themes
                 ? <Failed inline title="The themes could not be loaded just now." onRetry={loadAll} testId="themes-failed" />
-                : <ThemePicker themes={themes} currentThemeId={draft?.themeId} eligibility={eligibility} onThemeChange={handleChangeTheme} businessType={bizType} />}
-              <NitroUpsellBanner
-                eligibility={eligibility}
-                onStakeClick={(tier, currentStake) => recordEvent('nitro_upsell_clicked', {
-                  targetTier: tier.name,
-                  currentStake,
-                  needed: tier.needed,
-                })}
-              />
+                : <ThemePicker themes={themes} currentThemeId={draft?.themeId} onThemeChange={handleChangeTheme} businessType={bizType} />}
             </div>
           )}
 
@@ -336,7 +321,6 @@ export default function StorefrontEditor() {
           businessType={bizType}
           widgets={widgets}
           themes={themes}
-          eligibility={eligibility}
           onApply={handleApplyTemplate}
           onClose={() => setShowTemplates(false)}
         />

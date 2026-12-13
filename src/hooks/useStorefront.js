@@ -37,11 +37,10 @@ export function useStorefront(businessId) {
   const [published, setPublished]   = useState(null);
   const [themes, setThemes]         = useState([]);
   const [widgets, setWidgets]       = useState([]);
-  const [eligibility, setEligibility] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [saving, setSaving]         = useState(false);
   const [error, setError]           = useState(null);
-  // Which reads failed on the last load: { draft?, themes?, widgets?, eligibility?, published? }.
+  // Which reads failed on the last load: { draft?, themes?, widgets?, published? }.
   const [failures, setFailures]     = useState({});
   // The draft did not load: nothing may be saved over it. GET /me/draft gets
   // or creates the draft, so a failure there is never "no draft yet"; and a
@@ -64,11 +63,10 @@ export function useStorefront(businessId) {
       // palette is not "no widgets".
       const failed = {};
       const keep = (name, fallback) => (err) => { failed[name] = err?.message || 'Could not be loaded.'; return fallback; };
-      const [draftData, themesData, widgetsData, eligibilityData] = await Promise.all([
+      const [draftData, themesData, widgetsData] = await Promise.all([
         storefrontApi.getDraft().catch(keep('draft', null)),
         storefrontApi.listThemes().catch(keep('themes', [])),
         storefrontApi.listWidgets().catch(keep('widgets', [])),
-        storefrontApi.checkEligibility().catch(keep('eligibility', null)),
       ]);
       // getPublishedLayout uses the public endpoint — read from draft if available,
       // otherwise fetch separately using businessId
@@ -82,7 +80,6 @@ export function useStorefront(businessId) {
       setPublished(publishedData);
       setThemes(Array.isArray(themesData) ? themesData : themesData?.themes ?? []);
       setWidgets(Array.isArray(widgetsData) ? widgetsData : widgetsData?.widgets ?? []);
-      setEligibility(eligibilityData);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -133,13 +130,6 @@ export function useStorefront(businessId) {
       if (err.statusCode === 409 || err.code === 'STOREFRONT_DRAFT_CONFLICT' || err.message?.includes('modified by another editor')) {
         setError('The storefront changed before publishing. Refreshing the latest draft...');
         await loadAll();
-      } else if (err.statusCode === 402 && err.violations) {
-        // PHASE 8: Surface Nitro 402 violations to the UI
-        const summary = err.violations.map(v =>
-          `${v.type === 'theme' ? 'Theme' : 'Widget'} "${v.key}" requires ${v.requiredTier.replace('NITRO_', '')} tier`
-        ).join('; ');
-        setError(`Nitro eligibility failed: ${summary}. Stake more AZM to unlock.`);
-        err.userMessage = `Nitro eligibility failed: ${summary}`;
       } else {
         setError(err.message);
       }
@@ -275,7 +265,7 @@ export function useStorefront(businessId) {
     }
   }, [draft?.updatedAt]);
 
-  // PHASE 8: Record analytics event (nitro_upsell_clicked, etc.)
+  // Record a storefront analytics event.
   const recordEvent = useCallback(async (eventType, metadata = {}) => {
     try {
       await storefrontApi.recordEvent(eventType, metadata);
@@ -285,7 +275,7 @@ export function useStorefront(businessId) {
   }, []);
 
   return {
-    draft, published, themes, widgets, eligibility, loading, saving, error, failures,
+    draft, published, themes, widgets, loading, saving, error, failures,
     loadAll, saveDraft, publish, changeTheme, recordEvent,
     addTile, updateTile, removeTile, reorderTiles, applyTemplate, revertToVersion, setError,
   };

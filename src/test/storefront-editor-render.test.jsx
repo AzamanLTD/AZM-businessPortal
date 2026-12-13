@@ -25,7 +25,6 @@ vi.mock('@/components/storefront/TileConfigPanel', () => ({
 }));
 vi.mock('@/components/storefront/ThemePicker', () => mocks.stub('themes'));
 vi.mock('@/components/storefront/StorefrontPhonePreview', () => mocks.stub('preview'));
-vi.mock('@/components/storefront/NitroUpsellBanner', () => mocks.stub('nitro'));
 vi.mock('@/components/storefront/PublishConfirmModal', () => mocks.stub('publish-modal'));
 vi.mock('@/components/storefront/VersionHistorySidebar', () => mocks.stub('history'));
 vi.mock('@/components/storefront/KeyboardTileManager', () => ({ default: ({ children }) => <div>{children}</div> }));
@@ -53,7 +52,7 @@ beforeEach(() => {
   mocks.removeTile.mockReset();
   mocks.updateTile.mockReset();
   mocks.state = {
-    draft, published: null, themes: [], widgets: [], eligibility: null, loading: false, saving: false, error: null,
+    draft, published: null, themes: [], widgets: [], loading: false, saving: false, error: null,
     saveDraft: mocks.saveDraft, publish: vi.fn(), changeTheme: vi.fn(), recordEvent: vi.fn(), addTile: vi.fn(),
     updateTile: mocks.updateTile, removeTile: mocks.removeTile, reorderTiles: vi.fn(), applyTemplate: vi.fn(),
     revertToVersion: vi.fn(), setError: vi.fn(),
@@ -64,6 +63,12 @@ describe('Storefront Editor', () => {
   it('renders with a loaded draft', () => {
     renderEditor();
     expect(screen.getByTitle('Undo (Ctrl+Z)')).toBeDisabled();
+  });
+
+  it('has no Nitro banner and no stake wording: every Studio tool is free', () => {
+    renderEditor();
+    expect(screen.queryByTestId('nitro')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/stake|nitro|unlock premium/i);
   });
 
   it('offers Experience Studio, not the parked Studio V2', () => {

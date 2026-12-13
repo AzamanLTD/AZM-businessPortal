@@ -28,9 +28,17 @@ export const BUSINESS_TYPES = {
     label: 'Hotel',
     icon: 'Building2',
     color: '#a78bfa',
-    category: 'REAL_ESTATE',
+    category: 'HOSPITALITY',
     navItems: ['reservations', 'checkin', 'frontdesk', 'rooms', 'housekeeping', 'guests', 'marketing', 'finance'],
     description: 'Manage room bookings, showcase gallery, availability, and guest check-ins',
+  },
+  FUEL: {
+    label: 'Fuel station',
+    icon: 'Fuel',
+    color: '#f97316',
+    category: 'FUEL',
+    navItems: ['finance'],
+    description: 'Manage your fuel station, its team and its storefront',
   },
   RETAIL: {
     label: 'Retail',
@@ -66,9 +74,11 @@ export function getBusinessType(category) {
     'RESTAURANT': 'RESTAURANT',
     'TRANSIT': 'TRANSIT',
     'RETAIL': 'RETAIL',
+    'FUEL': 'FUEL',
     // Legacy category names
     'LOGISTICS': 'TRANSIT',
     'FOOD_BEVERAGE': 'RESTAURANT',
+    // Real Estate is no longer offered; businesses that already have it keep the hotel tools.
     'REAL_ESTATE': 'HOTEL',
     'HOSPITALITY': 'HOTEL',
     'FREELANCE_SERVICES': 'SERVICES',
@@ -178,6 +188,14 @@ export const WIDGET_DEFAULTS_BY_TYPE = {
     review_carousel: { title: 'Client Reviews' },
     promo_banner:   { ctaText: 'Book Now' },
     location_map:   { title: 'Our Location' },
+  },
+  FUEL: {
+    product_grid:   { title: 'At the pumps', columns: 2, maxItems: 6, showPrice: true },
+    showcase_gallery: { title: 'Our Station' },
+    action_buttons: { showOrder: false, showBook: false, showFollow: true, showShare: true },
+    hero_header:    { height: 'standard', overlayOpacity: 0.3 },
+    review_carousel: { title: 'Customer Reviews' },
+    location_map:   { title: 'Find Our Station' },
   },
   GENERAL: {
     product_grid:   { title: 'Featured Products', columns: 2, maxItems: 6, showPrice: true },
