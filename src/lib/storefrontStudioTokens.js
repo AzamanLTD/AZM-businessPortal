@@ -41,7 +41,7 @@ const TOKENS = {
       review: { titleBottomGapDp: 10, viewportHeightDp: 136, cardWidthDp: 260, cardRadiusDp: 12, cardPaddingDp: 12, cardGapDp: 10, starSizeDp: 15, starGapDp: 2, bodyGapDp: 8, emptyPaddingDp: 14, emptyRadiusDp: 12, skeletonRadiusDp: 2, skeletonGapDp: 2, borderWidthDp: 1 },
       contact: { cardPaddingDp: 14, cardRadiusDp: 12, itemGapDp: 10, iconDp: 16, labelFontSizeDp: 13, actionCircleDp: 40, actionInnerGapDp: 4, borderWidthDp: 1 },
       showcase: { titleBottomGapDp: 10, viewportHeightDp: 160, cardWidthDp: 140, itemGapDp: 10, radiusDp: 12, iconDp: 36, secondaryIconDp: 18 },
-      location: { titleBottomGapDp: 10, mapHeightDp: 180, radiusDp: 12, pinDp: 48, badgeBottomDp: 8, badgeLeftDp: 8, badgePaddingHorizontalDp: 10, badgePaddingVerticalDp: 4, badgeRadiusDp: 8, badgeFontSizeDp: 11, shadowYDp: 2, shadowBlurDp: 8, badgeShadowYDp: 1, badgeShadowBlurDp: 4, badgeGapDp: 4 },
+      location: { titleBottomGapDp: 10, mapHeightDp: 180, radiusDp: 12, pinDp: 48, badgeBottomDp: 8, badgeLeftDp: 8, badgePaddingHorizontalDp: 10, badgePaddingVerticalDp: 4, badgeRadiusDp: 8, badgeFontSizeDp: 11, shadowYDp: 2, shadowBlurDp: 8, badgeShadowYDp: 1, badgeShadowBlurDp: 4, badgeGapDp: 4, badgeBorderWidthDp: 1 },
       video: { radiusDp: 12, heightDp: 220, playButtonDp: 64, fallbackIconDp: 40, fallbackGapDp: 8, fallbackFontSizeDp: 12 },
       promo: { horizontalPaddingDp: 20, verticalPaddingDp: 16, radiusDp: 12, titleFontSizeDp: 18, subtitleFontSizeDp: 13, titleSubtitleGapDp: 2, ctaGapDp: 12, ctaRadiusDp: 2, borderWidthDp: 1 },
       social: { titleBottomGapDp: 10, platformIconDp: 20, platformIconGapDp: 6, viewportHeightDp: 180, gridCrossAxisCount: 2, gridSpacingDp: 8, itemWidthDp: 90, itemRadiusDp: 10, itemIconDp: 28 },
