@@ -18,7 +18,6 @@ export { BulkBar } from './BulkBar';
 export { ConfirmRail } from './ConfirmRail';
 export { Tabs } from './Tabs';
 export { Segmented } from './Segmented';
-export { AnimatedNumber } from './AnimatedNumber';
 export { Avatar } from './Avatar';
 export { Progress } from './Progress';
 export { Spinner } from './Spinner';
