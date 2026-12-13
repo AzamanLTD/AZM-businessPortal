@@ -11,7 +11,20 @@ import { toast } from '@/lib/toast';
 // Each preset defines the optimal widget set, order, and theme for a business type.
 // Tiles are positioned sequentially in a 4-column grid.
 
-const MAGIC_PRESETS = {
+// Theme keys that older builds wrote into templates and that are no longer
+// offered by the portal. They map to a calm theme so nothing that still names
+// one of them breaks. Saved storefronts keep their own themeId and are
+// rendered by the server, so they are not affected by this map.
+export const CALM_RETAIL_THEME_KEY = 'classic_light';
+export const LEGACY_THEME_KEYS = {
+  neon_pulse: CALM_RETAIL_THEME_KEY,
+};
+
+export function resolveThemeKey(key) {
+  return LEGACY_THEME_KEYS[key] || key;
+}
+
+export const MAGIC_PRESETS = {
   RESTAURANT: {
     name: 'Restaurant magic layout',
     themeKey: 'warm_sunset',
@@ -86,7 +99,7 @@ const MAGIC_PRESETS = {
   },
   RETAIL: {
     name: 'Retail magic layout',
-    themeKey: 'neon_pulse',
+    themeKey: CALM_RETAIL_THEME_KEY,
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
       { widgetType: 'quick_info_bar',   rowSpan: 1 },
@@ -186,7 +199,7 @@ export function generateMagicLayout(businessType, widgets, themes) {
   }
 
   // Find the recommended theme
-  const theme = themes.find(t => t.key === preset.themeKey) || themes.find(t => t.tier === 'FREE') || themes[0];
+  const theme = themes.find(t => t.key === resolveThemeKey(preset.themeKey)) || themes.find(t => t.tier === 'FREE') || themes[0];
 
   return {
     layoutJson: { tiles },

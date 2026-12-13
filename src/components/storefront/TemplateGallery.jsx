@@ -6,11 +6,12 @@ import { LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
 import { toast } from '@/lib/toast';
+import { CALM_RETAIL_THEME_KEY, resolveThemeKey } from './MagicLayout';
 
 // ── Template Definitions ─────────────────────────────────────────────
 // Each template is a curated widget set with a specific theme.
 
-const TEMPLATES = [
+export const TEMPLATES = [
   {
     id: 'tpl_restaurant_starter',
     name: 'Restaurant starter',
@@ -144,8 +145,8 @@ const TEMPLATES = [
     id: 'tpl_retail_pro',
     name: 'Retail showcase',
     businessType: 'RETAIL',
-    themeKey: 'neon_pulse',
-    description: 'Eye-catching retail storefront with promos, video, and social feed',
+    themeKey: CALM_RETAIL_THEME_KEY,
+    description: 'Retail storefront with promos, video, and a social feed',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
       { widgetType: 'quick_info_bar',   rowSpan: 1 },
@@ -227,7 +228,7 @@ function generateTemplateLayout(template, widgets) {
 }
 
 function TemplateCard({ template, themes, widgets, onApply }) {
-  const theme = themes.find(t => t.key === template.themeKey);
+  const theme = themes.find(t => t.key === resolveThemeKey(template.themeKey));
   // The mini preview is drawn in the template's own theme colours.
   const accent = theme?.tokenSet?.accent || '#6C4FD1';
   const bg = theme?.tokenSet?.background || '#F7F5F2';
