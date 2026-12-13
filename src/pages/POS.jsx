@@ -41,7 +41,7 @@ import { useCediRate } from '@/lib/CediRate';
 import {
   ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search, ScanBarcode,
   WifiOff, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock,
-} from 'lucide-react';
+} from '@/components/icons';
 
 // The till sells for cash, in cedis. A product's cedi price is the server's
 // `priceGhs` (null when none is set); `priceUsdc` is its dollar price and is

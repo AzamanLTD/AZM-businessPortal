@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, RefreshCw, Search } from 'lucide-react';
+import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, RefreshCw, Search } from '@/components/icons';
 
 import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';

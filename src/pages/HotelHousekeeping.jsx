@@ -19,7 +19,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from 'lucide-react';
+import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from '@/components/icons';
 
 import { employeeApi, hotelOpsApi } from '@/lib/marketplaceApi';
 import { usePaneActive } from '@/lib/paneActive';

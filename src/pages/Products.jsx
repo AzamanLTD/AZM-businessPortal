@@ -20,7 +20,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from 'lucide-react';
+import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from '@/components/icons';
 
 import { Button, Card, Empty, Input, PageHead, Select, Skel, StatCard, Tabs } from '@/components/instrument';
 import { products as productsApi, locations as locationsApi, request } from '@/lib/api';

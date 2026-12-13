@@ -38,7 +38,7 @@ import {
   ShoppingBag, TrendingUp, Clock, CheckCircle2, AlertTriangle,
   ChevronRight, Package, FileCheck, Receipt, DollarSign, Bus,
   Users, CalendarCheck, QrCode, Star, Utensils, Hotel, Lock, ShieldAlert, Wallet,
-} from 'lucide-react';
+} from '@/components/icons';
 import '@/styles/home.css';
 
 import { orders as ordersApi, request } from '@/lib/api';

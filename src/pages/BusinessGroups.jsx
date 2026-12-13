@@ -12,7 +12,7 @@
  */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, Layers, ShoppingBag, Star, Users, TrendingUp } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Layers, ShoppingBag, Star, Users, TrendingUp } from '@/components/icons';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { request } from '@/lib/apiCore';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Skel, Tabs, Tag } from '@/components/instrument';

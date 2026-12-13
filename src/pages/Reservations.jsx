@@ -31,7 +31,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Info, RefreshCw, Search, UserX, Users, CheckCircle2,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { toast } from '@/lib/toast';
 import { describeNoShowOutcome } from '@/lib/mutationOutcome';

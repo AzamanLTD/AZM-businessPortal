@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
-import { BarChart2, Eye, MousePointerClick, ShoppingBag, Target, Users } from 'lucide-react';
+import { BarChart2, Eye, MousePointerClick, ShoppingBag, Target, Users } from '@/components/icons';
 import { storefrontApi } from '@/services/storefrontApi';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tabs } from '@/components/instrument';
 import { NoRight, Problem } from '@/components/growth/Problem';

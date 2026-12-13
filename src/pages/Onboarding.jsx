@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Button, Card, CardBody, Input, Textarea, Select } from '@/components/instrument';
-import { Store, AlertCircle } from 'lucide-react';
+import { Store, AlertCircle } from '@/components/icons';
 import { toast } from '@/lib/toast';
 import { CATEGORY_PLACEHOLDER, ONBOARDING_CATEGORIES, registerErrorMessage } from '@/lib/onboardingCategories';
 

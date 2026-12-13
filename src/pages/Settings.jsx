@@ -8,7 +8,7 @@
 // among them, so the page does not send it.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Bell, Building2, Code2, Eye, History, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from 'lucide-react';
+import { Bell, Building2, Code2, Eye, History, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from '@/components/icons';
 import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, PageHead, Button, Input, Textarea, Select, Tag, Tabs } from '@/components/instrument';

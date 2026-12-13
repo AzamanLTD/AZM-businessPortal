@@ -14,7 +14,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, Bell, Ban, CalendarCheck, Check, CheckCheck, CheckCircle2, FileText, Receipt, RotateCcw, ShieldCheck,
   ShoppingBag, Truck, UtensilsCrossed, Wallet, XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import { notifications as notifApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Button, Card, Empty, Failed, PageHead, Skel, Tabs, Tag } from '@/components/instrument';

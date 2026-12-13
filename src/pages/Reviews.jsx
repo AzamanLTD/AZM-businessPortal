@@ -20,7 +20,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info, MessageSquare, RefreshCw, Search, Star, ThumbsDown } from 'lucide-react';
+import { Info, MessageSquare, RefreshCw, Search, Star, ThumbsDown } from '@/components/icons';
 
 import { reviews as reviewsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';

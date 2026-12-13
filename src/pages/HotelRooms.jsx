@@ -18,7 +18,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, BedDouble, CheckCircle2, Layers, Plus, TrendingUp, Wrench } from 'lucide-react';
+import { AlertCircle, BedDouble, CheckCircle2, Layers, Plus, TrendingUp, Wrench } from '@/components/icons';
 
 import { hotelOpsApi } from '@/lib/marketplaceApi';
 import { toast } from '@/lib/toast';

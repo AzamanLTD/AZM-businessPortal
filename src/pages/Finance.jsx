@@ -29,7 +29,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Banknote, Download, Plus, Receipt, RotateCcw, Scale, Shield, Trash2, Wallet,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { financeApi } from '@/lib/marketplaceApi';
 import { orders as ordersApi } from '@/lib/api';

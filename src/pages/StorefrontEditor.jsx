@@ -18,7 +18,7 @@ import StorefrontHealthScore from '@/components/storefront/StorefrontHealthScore
 import TemplateGallery from '@/components/storefront/TemplateGallery';
 import QrCodePanel from '@/components/QrCodePanel';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTemplate, QrCode, ExternalLink, Undo2, Redo2, ChevronRight } from 'lucide-react';
+import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTemplate, QrCode, ExternalLink, Undo2, Redo2, ChevronRight } from '@/components/icons';
 import { usePaneActive } from '@/lib/paneActive';
 import { openSafe } from '@/lib/safeUrl';
 

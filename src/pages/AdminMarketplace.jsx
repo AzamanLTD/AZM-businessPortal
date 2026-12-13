@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { Card, Button, Tag, Input, PageHead, StatCard, Empty } from '@/components/instrument';
-import { Search, MapPin, ShieldAlert, RefreshCw } from 'lucide-react';
+import { Search, MapPin, ShieldAlert, RefreshCw } from '@/components/icons';
 import { PAGE_STYLE } from '@/lib/growthShared';
 
 const CATEGORY_ORDER = [
