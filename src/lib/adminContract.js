@@ -115,6 +115,10 @@ export const ADMIN_ROUTE_CONTRACT = {
   // /policy/penalties find the business by the caller and answer an admin
   // "Business profile not found." (checked against the server, 30 Nov).
   '/settings/stays': { level: 'owner-only' },
+  // Rewards: the server's routes name the business in the address and would answer an admin looking in,
+  // but the till and the vouchers are the business's own to act on, so the portal does not offer them
+  // in admin view.
+  '/marketing/rewards': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },

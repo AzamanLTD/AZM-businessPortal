@@ -46,6 +46,9 @@ export const ROUTE_GATES = [
   { path: '/transit-cargo',       permission: 'transit.cargo.view' },
   // Web ordering reads marketing.view only (the longer path wins over /marketing).
   { path: '/marketing/web-ordering', permission: 'marketing.view' },
+  // Rewards: the program is read with marketing.view or promotions.manage, the till
+  // also answers orders.manage (routes/storeRewardsRoutes.js), so any of the three opens the page.
+  { path: '/marketing/rewards', permission: ['marketing.view', 'marketing.promotions.manage', 'orders.manage'] },
   { path: '/marketing', permission: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },
   { path: '/showcase', permission: ['marketing.view', 'marketing.publish', 'showcase.manage', 'storefront.manage'] },
   // Reviews: the list, replies and disputes are on /api/business-os (staff with
