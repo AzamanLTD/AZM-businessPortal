@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import ExperienceContentPreview from './ExperienceContentPreview';
-import { CediRateProvider } from '@/lib/CediRate';
 
 describe('ExperienceContentPreview', () => {
   it('ranks active restaurant products by real order history', () => {
@@ -40,17 +39,28 @@ describe('ExperienceContentPreview', () => {
 
   it('chooses the next scheduled transit journey from real trips, its fare in cedis', () => {
     render(
-      <CediRateProvider rate={12.5}><ExperienceContentPreview
+      <ExperienceContentPreview
         category="TRANSIT"
         trips={[
-          { id: 'late', origin: 'Accra', destination: 'Kumasi', routeName: 'Late', departureAt: '2026-09-04T12:00:00Z', fareUsdc: 30, status: 'SCHEDULED', vehicleType: 'Coach', availableSeats: 12 },
-          { id: 'early', origin: 'Tema', destination: 'Cape Coast', routeName: 'Early', departureAt: '2026-09-04T08:00:00Z', fareUsdc: 20, status: 'SCHEDULED', vehicleType: 'Minibus', availableSeats: 4 },
+          { id: 'late', origin: 'Accra', destination: 'Kumasi', routeName: 'Late', departureAt: '2026-09-04T12:00:00Z', fareGhs: '300.00', fareUsdc: 30, status: 'SCHEDULED', vehicleType: 'Coach', availableSeats: 12 },
+          { id: 'early', origin: 'Tema', destination: 'Cape Coast', routeName: 'Early', departureAt: '2026-09-04T08:00:00Z', fareGhs: '250.00', fareUsdc: 20, status: 'SCHEDULED', vehicleType: 'Minibus', availableSeats: 4 },
         ]}
-      /></CediRateProvider>,
+      />,
     );
     expect(screen.getByText('Tema → Cape Coast')).toBeInTheDocument();
     expect(screen.getByText('Early')).toBeInTheDocument();
-    expect(screen.getByText('≈ GH₵ 250.00')).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/\$|USDC/);
+    expect(screen.getByText('GH₵ 250.00')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\$|USDC|≈/);
+  });
+
+  it('shows a dash, never a converted dollar figure, for a fare or price the server holds only in dollars', () => {
+    render(
+      <ExperienceContentPreview
+        category="TRANSIT"
+        trips={[{ id: 'old', origin: 'Accra', destination: 'Ho', routeName: 'Old', departureAt: '2026-09-04T08:00:00Z', fareUsdc: 20, status: 'SCHEDULED', vehicleType: 'Coach', availableSeats: 4 }]}
+      />,
+    );
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\$|USDC|≈|GH₵/);
   });
 });

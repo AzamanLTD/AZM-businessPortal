@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import ExperienceLivePreview from '@/components/ExperienceLivePreview';
-import { CediRateProvider } from '@/lib/CediRate';
 
 const blueprint = {
   preset: 'DINING_JOURNEY',
@@ -17,12 +16,13 @@ const blueprint = {
 const products = [{
   id: 'dish-1',
   name: 'Jollof + grilled fish',
+  priceGhs: '140.00',
   priceUsdc: 14,
   imageUrls: ['https://example.com/jollof.jpg'],
   preparationMins: 18,
   calorieCount: 620,
-  variants: [{ id: 'large', name: 'Large', priceDelta: 2 }],
-  modifierGroups: [{ name: 'Sauce', required: false, options: [{ id: 'pepper', name: 'Pepper', priceDelta: 1 }] }],
+  variants: [{ id: 'large', name: 'Large', priceDeltaGhs: '20.00' }],
+  modifierGroups: [{ name: 'Sauce', required: false, options: [{ id: 'pepper', name: 'Pepper', priceDeltaGhs: '10.00' }] }],
   isActive: true,
   isAvailable: true,
 }];
@@ -37,7 +37,7 @@ describe('ExperienceLivePreview', () => {
   });
 
   it('walks the real item through detail and commit while honoring configured controls', () => {
-    render(<CediRateProvider rate={12.5}><ExperienceLivePreview blueprint={blueprint} category="RESTAURANT" products={products} /></CediRateProvider>);
+    render(<ExperienceLivePreview blueprint={blueprint} category="RESTAURANT" products={products} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Jollof \+ grilled fish/i }));
     expect(screen.getByText('Preparation')).toBeInTheDocument();
@@ -48,11 +48,24 @@ describe('ExperienceLivePreview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pepper/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }));
 
-    expect(screen.getByText('≈ GH₵ 425.00')).toBeInTheDocument();
+    // (140 + 20 + 10) for two, in the server's cedi figures: nothing converted.
+    expect(screen.getByText('GH₵ 340.00')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\$|USDC|≈/);
     fireEvent.click(screen.getByRole('button', { name: /Preview Tear into tray/i }));
     expect(screen.getByRole('button', { name: /^Tear into tray$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Tear into tray$/i }));
     expect(screen.getByText('Added to the tray')).toBeInTheDocument();
+  });
+
+  it('has no total, not a smaller one, when a chosen option has only an unlabelled older price change', () => {
+    const older = [{ ...products[0], variants: [{ id: 'large', name: 'Large', priceDelta: 2 }] }];
+    render(<ExperienceLivePreview blueprint={blueprint} category="RESTAURANT" products={older} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Jollof \+ grilled fish/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Large/i }));
+    expect(screen.getByText(/Large · price change —/)).toBeInTheDocument();
+    expect(screen.queryByText(/GH₵ 140\.00/)).not.toBeInTheDocument(); // the decision figure is a dash
+    expect(document.body.textContent).not.toMatch(/\$|USDC|≈/);
   });
 
   it('removes optional detail controls when the blueprint hides them', () => {

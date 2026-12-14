@@ -1,17 +1,13 @@
 import { BedDouble, BusFront, ImageOff, Layers3, Package, Utensils } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { Cedi, useCediRate } from '@/lib/CediRate';
-import { cediFigure } from '@/lib/cedi';
+import { fmtGhs } from '@/lib/cedi';
 
 /**
- * A price in cedis: the real cedi price when the server sent one
- * (`priceGhs`), else the USDC price converted at the rate ("≈ GH₵ …").
+ * A price in cedis, as the server sent it (`priceGhs`, `fareGhs`). A price the
+ * server did not send in cedis is a dash: nothing is converted from dollars.
  */
-function Price({ ghs = null, usdc = null }) {
-  const { rate } = useCediRate();
-  const figure = ghs != null && ghs !== '' ? cediFigure({ ghs }, rate) : cediFigure({ usdc }, rate);
-  if (figure.amount === null && !figure.unavailable) return 'Price unavailable';
-  return <Cedi figure={figure} />;
+function Price({ ghs = null }) {
+  return fmtGhs(ghs);
 }
 
 function normalizeImages(item) {
@@ -73,7 +69,7 @@ function ProductPreview({ category, products }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold" style={{ color: 'var(--text)' }}>{product.name || 'Unnamed item'}</p>
                   <p className="mt-0.5 text-[10px]" style={{ color: 'var(--text-3)' }}>
-                    <Price ghs={product.priceGhs} usdc={product.priceUsdc} />{Number(product.totalOrders || 0) > 0 ? ` · ${product.totalOrders} orders` : ''}
+                    <Price ghs={product.priceGhs} />{Number(product.totalOrders || 0) > 0 ? ` · ${product.totalOrders} orders` : ''}
                   </p>
                 </div>
               </div>
@@ -160,7 +156,7 @@ function TransitPreview({ trips }) {
               <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{trip.origin || 'Origin'} → {trip.destination || 'Destination'}</p>
               <p className="mt-1 text-xs" style={{ color: 'var(--text-3)' }}>{trip.routeName || 'Scheduled service'}</p>
             </div>
-            <p className="text-sm font-bold" style={{ color: 'var(--accent-ink)' }}><Price usdc={trip.fareUsdc} /></p>
+            <p className="text-sm font-bold" style={{ color: 'var(--accent-ink)' }}><Price ghs={trip.fareGhs} /></p>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {[
