@@ -102,6 +102,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
     <Suspense fallback={<SheetLoading />}>
       <Routes location={location}>
         <Route path="/admin-marketplace" element={<AdminMarketplace />} />
+        <Route path="/onboarding" element={<Onboarding />} />
         <Route path="/" element={<GatedRoute route="/" gate={gateFor("/")}>{<Dashboard />}</GatedRoute>} />
         <Route path="/orders" element={<GatedRoute route="/orders" gate={gateFor("/orders")}>{<Orders />}</GatedRoute>} />
         <Route path="/orders/:id" element={<GatedRoute route="/orders/:id" gate={gateFor("/orders/:id")}>{<OrderDetail />}</GatedRoute>} />
