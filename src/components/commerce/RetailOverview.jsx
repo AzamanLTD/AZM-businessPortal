@@ -44,7 +44,7 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
                 <tr key={item.id}>
                   <td style={{ color: 'var(--text)', fontWeight: 500 }}>{item.name}</td>
                   <td>{item.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{item.sku}</span> : '—'}</td>
-                  <td data-numeric>{fmtCount(item.stockQty ?? 0)}</td>
+                  <td data-numeric>{fmtCount(item.stockQty)}</td>
                   <td data-numeric>{fmtCount(item.lowStockThreshold || 5)}</td>
                 </tr>
               ))}

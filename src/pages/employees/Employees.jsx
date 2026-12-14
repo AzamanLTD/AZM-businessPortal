@@ -344,7 +344,7 @@ export default function Employees() {
                               <td><Tag tone={st.tone}>{st.label}</Tag></td>
                               <td data-numeric>{payOf(e, rate)}</td>
                               <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{`${num(e.totalShifts) ?? 0} shifts · ${num(e.totalHours) ?? 0} h`}</td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{`${num(e.totalShifts) ?? '—'} shifts · ${num(e.totalHours) ?? '—'} h`}</td>
                               <td style={{ textAlign: 'right', width: 1 }} onClick={(ev) => ev.stopPropagation()}>
                                 {items.length > 0 && (
                                   <DropdownMenu trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
@@ -386,8 +386,8 @@ export default function Employees() {
               </dd>
               <dt>Joined</dt><dd>{dateOnly(viewing.hireDate)}</dd>
               <dt>Rating</dt><dd className="i-num">{num(viewing.ratingCount) > 0 ? `${num(viewing.rating).toFixed(1)} from ${viewing.ratingCount} review${viewing.ratingCount === 1 ? '' : 's'}` : 'No reviews yet'}</dd>
-              <dt>Worked</dt><dd className="i-num">{num(viewing.totalShifts) ?? 0} shifts, {num(viewing.totalHours) ?? 0} hours</dd>
-              <dt>Late / no-show</dt><dd className="i-num">{num(viewing.lateCount) ?? 0} late · {num(viewing.noShowCount) ?? 0} missed</dd>
+              <dt>Worked</dt><dd className="i-num">{num(viewing.totalShifts) ?? '—'} shifts, {num(viewing.totalHours) ?? '—'} hours</dd>
+              <dt>Late / no-show</dt><dd className="i-num">{num(viewing.lateCount) ?? '—'} late · {num(viewing.noShowCount) ?? '—'} missed</dd>
               {viewing.terminationDate && <><dt>Left on</dt><dd>{dateOnly(viewing.terminationDate)}</dd></>}
             </dl>
             {viewing.notes && <p className="i-text">{viewing.notes}</p>}

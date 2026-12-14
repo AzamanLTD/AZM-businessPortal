@@ -29,6 +29,17 @@ const METRICS = [
 ];
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)));
 
+/**
+ * The height of one bar. A figure the server did not send has no bar (null), never a bar of 0;
+ * money is converted at the rate, and has no bar at all while there is no rate.
+ */
+export function barValue(v, money, rate) {
+  const n = num(v);
+  if (n === null) return null;
+  if (!money) return n;
+  return rate === null || rate === undefined ? null : n * rate;
+}
+
 export default function BusinessGroups() {
   const { ready } = useMay();
   const c = useCedi();
@@ -38,10 +49,10 @@ export default function BusinessGroups() {
   const found = METRICS.find((m) => m.value === metric);
   // A money metric shows each figure in cedis; its bars are the cedi values (none without a rate).
   const chosen = found.money ? { ...found, show: (v) => c.usdc(v) } : found;
-  const toValue = (v) => (found.money ? (num(v) ?? 0) * (c.rate ?? 0) : (num(v) ?? 0));
+  const toValue = (v) => barValue(v, found.money, c.rate);
   const data = list.map((b) => ({ name: (b.name || '').slice(0, 14), value: toValue(b[metric]) }));
   // Bars are neutral ink; the accent marks the single leading business (none when tied or all zero).
-  const topValue = data.length ? Math.max(...data.map((d) => d.value)) : 0;
+  const topValue = data.length ? Math.max(0, ...data.map((d) => d.value ?? 0)) : 0;
   const leader = topValue > 0 && data.filter((d) => d.value === topValue).length === 1 ? data.findIndex((d) => d.value === topValue) : -1;
   const noRateForChart = found.money && c.rate === null;
   const loading = q.isLoading || !ready;
@@ -82,7 +93,7 @@ export default function BusinessGroups() {
                     <BarChart data={data} barCategoryGap="30%">
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={TICK} />
                       <YAxis axisLine={false} tickLine={false} tick={TICK} tickFormatter={short} width={44} />
-                      <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => (found.money ? `≈ ${c.ghs(v)}` : chosen.show(v))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 8, color: 'var(--text)', fontSize: 13 }} />
+                      <Tooltip cursor={{ fill: 'var(--surface-sunk)' }} formatter={(v) => (v === null || v === undefined ? '—' : found.money ? `≈ ${c.ghs(v)}` : chosen.show(v))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line-firm)', borderRadius: 8, color: 'var(--text)', fontSize: 13 }} />
                       <Bar dataKey="value" fill="var(--text-3)" radius={[6, 6, 0, 0]}>
                         {data.map((d, i) => <Cell key={d.name ?? i} fill={i === leader ? 'var(--accent)' : 'var(--text-3)'} />)}
                       </Bar>

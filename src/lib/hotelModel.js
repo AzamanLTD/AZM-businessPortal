@@ -138,10 +138,12 @@ export function readOverview(answer) {
   const o = answer && answer.overview;
   if (!o || typeof o !== 'object') throw shapeError('the front desk');
   const list = (v) => (Array.isArray(v) ? v : []);
+  // A figure the server did not send stays null (the page draws a dash); a real 0 stays 0.
+  const figure = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   return {
     date: o.date,
-    arrivals: Number(o.arrivals) || 0, departures: Number(o.departures) || 0, inHouse: Number(o.inHouse) || 0,
-    availableRooms: Number(o.availableRooms) || 0,
+    arrivals: figure(o.arrivals), departures: figure(o.departures), inHouse: figure(o.inHouse),
+    availableRooms: figure(o.availableRooms),
     arrivalList: list(o.arrivalList), departureList: list(o.departureList), inHouseList: list(o.inHouseList),
   };
 }

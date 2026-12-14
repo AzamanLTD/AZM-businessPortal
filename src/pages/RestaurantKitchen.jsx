@@ -294,7 +294,7 @@ export default function RestaurantKitchen() {
         />
         <StatCard
           label="Rush tickets" icon={Flame}
-          value={cooking.data?.board?.rushCount ?? 0}
+          value={cooking.data?.board?.rushCount ?? '—'}
           tone={(cooking.data?.board?.rushCount ?? 0) > 0 ? 'stop' : 'neutral'}
           hint="Among the tickets cooking"
           loading={cooking.isLoading || view.pending} failed={cooking.isError}

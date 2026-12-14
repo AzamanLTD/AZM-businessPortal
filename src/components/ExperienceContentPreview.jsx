@@ -166,7 +166,7 @@ function TransitPreview({ trips }) {
             {[
               ['Departure', trip.departureAt ? new Date(trip.departureAt).toLocaleString() : '—'],
               ['Vehicle', trip.vehicleType || '—'],
-              ['Seats', Number(trip.availableSeats || 0).toString()],
+              ['Seats', trip.availableSeats == null ? '—' : Number(trip.availableSeats).toString()],
             ].map(([label, value]) => (
               <div key={label} className="rounded-lg border px-2.5 py-2" style={{ borderColor: 'var(--line)' }}>
                 <p className="text-[9px] uppercase tracking-wide" style={{ color: 'var(--text-3)' }}>{label}</p>
