@@ -1,11 +1,12 @@
 /**
- * Adding or changing one product: its name and USDC price, what it is, where
+ * Adding or changing one product: its name and cedi price, what it is, where
  * it sits on the menu, its sizes and add-ons, the stock it uses, its pictures.
  *
  * POST /api/business/products and PATCH /api/business/products/:id answer
  * { success, product }; the saved product's id is read from there (the
- * ingredients of a new product are linked to it). A cedi price is a separate
- * row on the server that no portal route sets, so it is shown, never edited.
+ * ingredients of a new product are linked to it). The price is typed in cedis
+ * and sent as `priceGhs`, exact text; the page says it is saved only after the
+ * server has answered.
  *
  * Ingredients are changed after the product is saved, one request each, from
  * the difference between the recipe the server holds now and the rows here.
@@ -19,7 +20,6 @@ import { AlertCircle, Check } from '@/components/icons';
 import { Button, Dialog, Input, Select, Switch, Textarea } from '@/components/instrument';
 import { products as productsApi } from '@/lib/api';
 import { inventoryApi } from '@/lib/marketplaceApi';
-import { fmtCedi } from '@/lib/commerceMoney';
 import {
   CATEGORIES, TAGS, categoryLabel, formFrom, ingredientProblem, productBody, readRecipes, recipeChanges, rowsFrom,
   sortedSections, tagLabel,
@@ -34,12 +34,10 @@ const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit,
 const CHOSEN = { '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-fg': 'var(--accent-ink)', '--btn-line': 'var(--accent-ink)' };
 
 function CediNote({ product }) {
-  if (!product || product.priceGhs === undefined) return null;
+  if (!product || product.priceGhs === undefined || product.priceGhs !== null) return null;
   return (
     <div data-testid="editor-cedi-price" className="i-small">
-      {product.priceGhs === null
-        ? 'This item has no confirmed cedi price. Cedi prices are not set on this page.'
-        : <>Cedi price <span className="i-num" style={{ color: 'var(--text)' }}>{fmtCedi(product.priceGhs)}</span>, set separately and not changed here.</>}
+      This item has no cedi price yet (shown as a dash on the menu). Type one to set it.
     </div>
   );
 }
@@ -130,7 +128,7 @@ export default function ProductEditor({
         <div style={{ display: 'grid', gap: 16, maxHeight: 'min(68vh, 760px)', overflowY: 'auto', paddingRight: 4 }}>
           <div style={grid(220)}>
             <Input label="Name" placeholder="Jollof rice with chicken" value={form.name} onChange={set('name')} maxLength={200} autoFocus />
-            <Input label="Price (USDC)" type="number" step="0.01" min="0" placeholder="0.00" value={form.priceUsdc} onChange={set('priceUsdc')} />
+            <Input label="Price (GH₵)" type="text" inputMode="decimal" placeholder="0.00" value={form.priceGhs} onChange={set('priceGhs')} />
           </div>
           <CediNote product={target} />
           <Textarea label="Description" placeholder="What it is, how it is made, how much there is" value={form.description} onChange={set('description')} maxLength={1000} />

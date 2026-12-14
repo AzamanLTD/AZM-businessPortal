@@ -143,8 +143,12 @@ export default function Products() {
     onError: (err, { product }) => toast.stop(`${product.name} was not changed`, { description: err.message }),
   });
   const duplicate = useMutation({
-    mutationFn: (product) => productsApi.create(duplicateBody(product)),
-    onSuccess: (_, product) => { toast.go(`Copied ${product.name}`, { description: 'Its ingredients and cedi price were not copied.' }); refresh(); },
+    mutationFn: (product) => {
+      const copy = duplicateBody(product);
+      if (copy.error) throw new Error(copy.error);
+      return productsApi.create(copy.body);
+    },
+    onSuccess: (_, product) => { toast.go(`Copied ${product.name}`, { description: 'Its ingredients were not copied.' }); refresh(); },
     onError: (err, product) => toast.stop(`${product.name} was not copied`, { description: err.message }),
   });
   const deactivate = useMutation({

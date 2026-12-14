@@ -82,7 +82,8 @@ export const CEDI_PRICES = {
   // retail stock: r8 has none
   r1: '135.00', r2: '52.00', r3: '360.00', r4: '112.00', r5: '60.00', r6: '240.00', r7: '180.00',
 };
-export const withCediPrice = (row) => ({ ...row, priceGhs: CEDI_PRICES[row.id] ?? null });
+// A price set through the server's routes (the row's own `priceGhs`) wins over the seeded one.
+export const withCediPrice = (row) => ({ ...row, priceGhs: row.priceGhs !== undefined ? row.priceGhs : CEDI_PRICES[row.id] ?? null });
 
 /**
  * GET /api/business/products, as services/businessProductService.js listProducts
