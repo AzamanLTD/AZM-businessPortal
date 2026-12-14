@@ -33,7 +33,7 @@
 
 import { ok, created, notFound, invalid, broken, daysAgo, inDays, PLACES, uid } from './kit.js';
 import { buildOrderRows } from './orderRows.js';
-import { buildProductRows, buildTaxPresets, productFactory } from './catalogRows.js';
+import { CEDI_PRICES, buildProductRows, buildTaxPresets, productFactory } from './catalogRows.js';
 import { INV_SPECS, invoiceBook } from './invoiceRows.js';
 
 export function commerceStandIn(q, who) {
@@ -807,7 +807,13 @@ export function commerceStandIn(q, who) {
       if (name.length < 2 || name.length > 200) return 'name must be 2–200 chars.';
       out.name = name;
     }
-    if (b.priceUsdc !== undefined || !partial) {
+    if (b.priceGhs !== undefined || (!partial && b.priceUsdc === undefined)) {
+      // services/businessProductService.js _cleanBaseGhs: exact text above zero with at most two decimals, never rounded.
+      const text = typeof b.priceGhs === 'number' ? String(b.priceGhs) : b.priceGhs;
+      if (typeof text !== 'string' || !/^\d{1,9}(\.\d{1,2})?$/.test(text.trim()) || Number(text) <= 0) return 'priceGhs must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).';
+      out.priceGhs = Number(text).toFixed(2);
+    }
+    if (b.priceUsdc !== undefined) {
       const price = Number(b.priceUsdc);
       if (!Number.isFinite(price) || price <= 0) return 'priceUsdc must be a positive finite number.';
       out.priceUsdc = price;
@@ -850,11 +856,11 @@ export function commerceStandIn(q, who) {
   };
   const productRefusal = reply(403, { success: false, message: 'You do not own a business profile.' });
   route('POST', /^\/api\/business\/products$/, 'product-act', (m, body) => {
-    if (!body.name || body.priceUsdc === undefined || body.priceUsdc === null) return invalid('name and priceUsdc are required.');
+    if (!body.name || ((body.priceGhs === undefined || body.priceGhs === null || body.priceGhs === '') && (body.priceUsdc === undefined || body.priceUsdc === null))) return invalid('name and priceGhs are required.');
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
     const out = checkProduct(body, false);
     if (typeof out === 'string') return invalid(out);
-    const made = product(`prod-${++seq}`, out.name, out.priceUsdc, { age: 0 });
+    const made = product(`prod-${++seq}`, out.name, out.priceUsdc ?? null, { age: 0 });
     Object.assign(made, { imageUrls: [], category: null, variants: [], modifierGroups: [], tags: [], createdAt: nowIso(), updatedAt: nowIso() }, out);
     products.unshift(made);
     return created({ success: true, product: made });
@@ -864,7 +870,7 @@ export function commerceStandIn(q, who) {
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
     const row = findProduct(m[1]);
     if (!row) return invalid('Product not found.');
-    const allowed = ['name', 'description', 'priceUsdc', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
+    const allowed = ['name', 'description', 'priceUsdc', 'priceGhs', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
     const picked = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
     const out = checkProduct(picked, true);
     if (typeof out === 'string') return invalid(out);
@@ -873,6 +879,40 @@ export function commerceStandIn(q, who) {
     Object.assign(row, out, { updatedAt: nowIso() });
     return ok({ success: true, product: row });
   });
+  // routes/businessOSProductPriceRoutes.js — PUT /api/business-os/products/:productId/price-ghs { priceGhs, expectedPriceGhs? } and POST /api/business-os/products/price-ghs/bulk { items } — menu.manage or retail.manage (else 403);
+  // exact 2dp text above zero; expectedPriceGhs must equal the current price (null: none yet) or 409 PRICE_CHANGED and nothing is written; the bulk is all or nothing, 1..200 items, no product twice; { success, price } / { success, changed, prices }
+  const priceNow = (row) => (row.priceGhs !== undefined ? row.priceGhs : CEDI_PRICES[row.id] ?? null);
+  const priceFailure = (status, code, message, productId) => reply(status, { success: false, code, message, ...(productId ? { productId } : {}) });
+  const setCedi = (row, priceGhs, expected) => {
+    const text = typeof priceGhs === 'number' ? String(priceGhs) : priceGhs;
+    if (typeof text !== 'string' || !/^\d{1,9}(\.\d{1,2})?$/.test(text.trim()) || Number(text) <= 0) return priceFailure(400, 'GHS_PRICE_INVALID', 'priceGhs must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).', row.id);
+    if (expected !== undefined && (expected === null ? null : String(expected)) !== priceNow(row)) return priceFailure(409, 'PRICE_CHANGED', `The cedi price of ${row.name} has changed since you loaded it. Reload and try again.`, row.id);
+    return { to: Number(text).toFixed(2), from: priceNow(row) };
+  };
+  route('PUT', /^\/api\/business-os\/products\/([^/]+)\/price-ghs$/, 'product-price', permitted(PRODUCT_WORK, (m, body) => {
+    const row = findProduct(m[1]);
+    if (!row) return invalid('Product not found.');
+    const set = setCedi(row, body.priceGhs, Object.prototype.hasOwnProperty.call(body, 'expectedPriceGhs') ? body.expectedPriceGhs : undefined);
+    if (!set.to) return set;
+    row.priceGhs = set.to;
+    return ok({ success: true, price: { productId: row.id, name: row.name, priceGhs: set.to, previousPriceGhs: set.from } });
+  }));
+  route('POST', /^\/api\/business-os\/products\/price-ghs\/bulk$/, 'product-price', permitted(PRODUCT_WORK, (m, body) => {
+    const items = body.items;
+    if (!Array.isArray(items) || items.length === 0) return priceFailure(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.');
+    if (items.length > 200) return priceFailure(400, 'BULK_PRICE_TOO_MANY', 'At most 200 prices can be changed at once.');
+    if (new Set(items.map((i) => i?.productId)).size !== items.length) return priceFailure(400, 'BULK_PRICE_DUPLICATE', 'A product appears twice in the list.');
+    const planned = [];
+    for (const item of items) {
+      const row = item && findProduct(item.productId);
+      if (!row) return priceFailure(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.', item?.productId);
+      const set = setCedi(row, item.priceGhs, Object.prototype.hasOwnProperty.call(item, 'expectedPriceGhs') ? item.expectedPriceGhs : undefined);
+      if (!set.to) return set;
+      planned.push({ row, set });
+    }
+    const prices = planned.map(({ row, set }) => { row.priceGhs = set.to; return { productId: row.id, name: row.name, priceGhs: set.to, previousPriceGhs: set.from }; });
+    return ok({ success: true, changed: prices.length, prices });
+  }));
   // controllers/businessProductController.js deleteProduct — DELETE /api/business/products/:productId — same right; a product with open orders is refused 400; otherwise it is only switched off (never removed): { success, product, message: 'Product deactivated.' }
   route('DELETE', /^\/api\/business\/products\/([^/]+)$/, 'product-act', (m) => {
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;

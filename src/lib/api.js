@@ -36,6 +36,9 @@ export const products = {
   create: (data) => request('/api/business/products', { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => request(`/api/business/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id)   => request(`/api/business/products/${id}`, { method: 'DELETE' }),
+  // Cedi prices, exact 2dp text. `items` is [{ productId, priceGhs, expectedPriceGhs }], at most 200, all or nothing.
+  setPriceGhs: (id, data) => request(`/api/business-os/products/${id}/price-ghs`, { method: 'PUT', body: JSON.stringify(data) }),
+  bulkPriceGhs: (items) => request('/api/business-os/products/price-ghs/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
 };
 
 export const orders = {

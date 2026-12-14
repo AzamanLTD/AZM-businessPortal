@@ -1,6 +1,6 @@
 /**
  * Sizes and types, and add-on groups, for one product. A price change is in
- * USDC and may be negative ("-1.50"); the server stores it as given.
+ * cedis and may be negative ("-1.50"); it is sent as exact text with at most two decimals.
  */
 import { Plus, Trash2, X } from '@/components/icons';
 
@@ -26,7 +26,7 @@ export function VariantRows({ rows, onChange }) {
   return (
     <Well style={{ display: 'grid', gap: 12, padding: 16 }} data-testid="variant-rows">
       <Head
-        title="Sizes and types" hint="For example Small, Regular, Large. The change is added to the base price, in USDC."
+        title="Sizes and types" hint="For example Small, Regular, Large. The change is added to the base price, in cedis."
         action={<Button size="sm" icon={Plus} onClick={() => onChange([...rows, { name: '', priceDelta: '0' }])}>Add a size or type</Button>}
       />
       {rows.map((row, i) => (
@@ -35,7 +35,7 @@ export function VariantRows({ rows, onChange }) {
             <Input aria-label={`Size or type ${i + 1} name`} placeholder="Name" value={row.name} maxLength={100} onChange={(e) => onChange(swap(rows, i, { name: e.target.value }))} />
           </div>
           <div style={{ flex: '0 0 120px' }}>
-            <Input aria-label={`Size or type ${i + 1} price change`} type="number" step="0.01" placeholder="+0.00" value={row.priceDelta} onChange={(e) => onChange(swap(rows, i, { priceDelta: e.target.value }))} />
+            <Input aria-label={`Size or type ${i + 1} price change`} type="text" inputMode="decimal" placeholder="+0.00" value={row.priceDelta} onChange={(e) => onChange(swap(rows, i, { priceDelta: e.target.value }))} />
           </div>
           <Button iconOnly variant="ghost" size="sm" icon={Trash2} aria-label={`Remove size or type ${i + 1}`} onClick={() => onChange(drop(rows, i))} />
         </div>
@@ -72,7 +72,7 @@ export function ModifierGroupRows({ groups, onChange }) {
                     onChange={(e) => change(gi, { options: swap(group.options, oi, { name: e.target.value }) })} />
                 </div>
                 <div style={{ flex: '0 0 110px' }}>
-                  <Input aria-label={`Group ${gi + 1} choice ${oi + 1} price change`} type="number" step="0.01" placeholder="+0.00" value={option.priceDelta}
+                  <Input aria-label={`Group ${gi + 1} choice ${oi + 1} price change`} type="text" inputMode="decimal" placeholder="+0.00" value={option.priceDelta}
                     onChange={(e) => change(gi, { options: swap(group.options, oi, { priceDelta: e.target.value }) })} />
                 </div>
                 <Button iconOnly variant="ghost" size="sm" icon={X} aria-label={`Remove group ${gi + 1} choice ${oi + 1}`} onClick={() => change(gi, { options: drop(group.options, oi) })} />

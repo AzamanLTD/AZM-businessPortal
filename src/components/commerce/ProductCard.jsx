@@ -1,15 +1,13 @@
 /**
  * One product on the Products page: its picture, name, what it is and where
- * it sits, its price in USDC with the confirmed cedi price beside it (never
- * converted), whether it is sold out, and what the person may do with it.
+ * it sits, its confirmed cedi price (a dash when it has none), whether it is sold out, and what the person may do with it.
  */
 import { Copy, Package, Pencil, PowerOff } from '@/components/icons';
 
 import { Button, Card, CardBody, Switch, Tag } from '@/components/instrument';
-import { fmtCedi, fmtUsdcAsCedi } from '@/lib/commerceMoney';
+import { fmtCedi } from '@/lib/commerceMoney';
 import { asList, categoryLabel, tagLabel } from '@/lib/productsModel';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { useCediRate } from '@/lib/CediRate';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const clamp = (lines) => ({ display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' });
@@ -21,7 +19,6 @@ const CHIP = {
 export default function ProductCard({
   product, sectionName, soldOut, canEdit, canMark, marking, onEdit, onDuplicate, onDeactivate, onMark,
 }) {
-  const { rate } = useCediRate();
   const inactive = product.isActive === false;
   const photo = asList(product.imageUrls).find((u) => typeof u === 'string');
   const tags = asList(product.tags);
@@ -64,9 +61,7 @@ export default function ProductCard({
               </span>
             ) : (
               <>
-                <span className="i-num" data-testid={`product-${product.id}-converted`} style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>
-                  {fmtUsdcAsCedi(product.priceUsdc, rate)}
-                </span>
+                <span className="i-num" data-testid={`product-${product.id}-no-price`} style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>—</span>
                 <span className="i-small">No cedi price set</span>
               </>
             )}
