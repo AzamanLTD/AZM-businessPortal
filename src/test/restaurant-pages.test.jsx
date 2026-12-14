@@ -140,6 +140,14 @@ describe('what the pages share', () => {
 });
 
 describe('Kitchen', () => {
+  // The kitchen opens on the rail; these tests are about the ticket cards, so they open the Tickets view first.
+  const mountTickets = async (opts) => {
+    mount(RestaurantKitchen, opts);
+    // A page that refuses the person has no views to choose between.
+    const tab = await screen.findByRole('tab', { name: 'Tickets' }, { timeout: 2500 }).catch(() => null);
+    if (tab) fireEvent.click(tab);
+  };
+
   it('a ticket timer survives its ticket being cancelled (the same hooks on every render)', () => {
     const sentAt = new Date(Date.now() - 5 * 60_000).toISOString();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -153,7 +161,7 @@ describe('Kitchen', () => {
   });
 
   it('shows the tickets with their items, and the figures the server counted', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     expect(await screen.findByText('#7')).toBeTruthy();
     expect(screen.getByText('Table 6')).toBeTruthy();
     expect(screen.getAllByText('Jollof rice with grilled chicken').length).toBeGreaterThan(0);
@@ -163,7 +171,7 @@ describe('Kitchen', () => {
   });
 
   it('shows the served tickets on their own tab, from the status the server takes', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getByRole('tab', { name: /Served/ }));
     expect(await screen.findByText('Table 3')).toBeTruthy();
@@ -173,7 +181,7 @@ describe('Kitchen', () => {
   });
 
   it('moves a ticket on with the bump route and an item with its own step', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getAllByText('Start cooking')[0]);
     await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/kds/k1/bump')).toBe(true));
@@ -183,7 +191,7 @@ describe('Kitchen', () => {
   });
 
   it('sells a dish out by its product id, as the server reads it', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getAllByText('86')[0]);
     await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/toggle-86')).toBe(true));
@@ -191,7 +199,7 @@ describe('Kitchen', () => {
   });
 
   it('lists only chefs and managers to give a ticket to, by their user name', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     const select = (await screen.findAllByLabelText(/Chef for ticket 7/))[0];
     const names = within(select).getAllByRole('option').map((o) => o.textContent);
@@ -202,7 +210,7 @@ describe('Kitchen', () => {
   });
 
   it('says a board that failed failed, and no figure is a zero', async () => {
-    mount(RestaurantKitchen, { fail: 'kitchen' });
+    await mountTickets({ fail: 'kitchen' });
     expect(await screen.findByTestId('kitchen-failed')).toBeTruthy();
     expect(screen.queryByText(/kitchen board is clear/i)).toBeNull();
     expect(tile('Longest wait').textContent).toMatch(/Could not be loaded just now/);
@@ -210,14 +218,14 @@ describe('Kitchen', () => {
   });
 
   it('says figures that failed failed', async () => {
-    mount(RestaurantKitchen, { fail: 'kdsstats' });
+    await mountTickets({ fail: 'kdsstats' });
     await screen.findByText('#7');
     await waitFor(() => expect(tile('Cooking now').textContent).toMatch(/Could not be loaded just now/));
     expect(tile('Average prep time').textContent).toMatch(/Could not be loaded just now/);
   });
 
   it('gives staff who may only look no buttons, and does not ask for the staff list or the sold-out list', async () => {
-    mount(RestaurantKitchen, { as: 'staff', rights: 'restaurant.kitchen.view' });
+    await mountTickets({ as: 'staff', rights: 'restaurant.kitchen.view' });
     await screen.findByText('#7');
     expect(screen.queryByText('Start cooking')).toBeNull();
     expect(screen.queryByText('86')).toBeNull();
@@ -226,14 +234,14 @@ describe('Kitchen', () => {
   });
 
   it('does not ask staff without the right, and names the right', async () => {
-    mount(RestaurantKitchen, { as: 'staff', rights: 'orders.view' });
+    await mountTickets({ as: 'staff', rights: 'orders.view' });
     expect(await screen.findByText(/do not have access to the kitchen/i)).toBeTruthy();
     expect(screen.getByText(/restaurant\.kitchen\.view/)).toBeTruthy();
     expect(touched('restaurant/kds')).toBe(false);
   });
 
   it('is a clear board, not a failure, for a business with no tickets', async () => {
-    mount(RestaurantKitchen, { empty: true });
+    await mountTickets({ empty: true });
     expect(await screen.findByText(/kitchen board is clear/i)).toBeTruthy();
     expect(screen.queryByTestId('kitchen-failed')).toBeNull();
   });
@@ -242,10 +250,14 @@ describe('Kitchen', () => {
 describe('Kitchen rail', () => {
   const openRail = async (opts) => {
     mount(RestaurantKitchen, opts);
-    await screen.findByText('#7');
-    fireEvent.click(screen.getByRole('tab', { name: 'Rail' }));
     return screen.findByTestId('kitchen-rail');
   };
+
+  it('opens on the rail, with Tickets as the second view', async () => {
+    await openRail();
+    expect(screen.getByRole('tab', { name: 'Rail' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Tickets' }).getAttribute('aria-selected')).toBe('false');
+  });
 
   it('puts each ticket on the rail for its status, from what the server answered', async () => {
     const rail = await openRail();
@@ -278,8 +290,7 @@ describe('Kitchen rail', () => {
 
   it('says a rail that failed failed, not "No tickets"', async () => {
     mount(RestaurantKitchen, { fail: 'kitchen' });
-    await screen.findByTestId('kitchen-failed');
-    fireEvent.click(screen.getByRole('tab', { name: 'Rail' }));
+    await screen.findByTestId('kitchen-rail');
     await waitFor(() => expect(screen.getAllByText(/could not be loaded just now/i).length).toBeGreaterThan(0));
     expect(within(screen.getByTestId('rail-NEW')).queryByText('No tickets.')).toBeNull();
   });
