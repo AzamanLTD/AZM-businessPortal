@@ -122,7 +122,7 @@ export default function RestaurantKitchen() {
   const menuView = useRight('restaurant.menu.view');
   const sellOut = useRight('restaurant.menu.manage').can;
 
-  const [mode, setMode] = useState('tickets'); // tickets | rail
+  const [mode, setMode] = useState('rail');    // rail (opens first) | tickets
   const [tab, setTab] = useState('active');   // active | served | all
   const [station, setStation] = useState('ALL');
   const [search, setSearch] = useState('');
