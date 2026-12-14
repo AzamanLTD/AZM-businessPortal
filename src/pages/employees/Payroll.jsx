@@ -55,7 +55,11 @@ function lastTwelveMonths(now = new Date()) {
 }
 
 const roleWords = (role) => (role ? String(role).charAt(0) + String(role).slice(1).toLowerCase() : 'Staff');
-const deductionsOf = (r) => (num(r.deductionAmount) || 0) + (num(r.taxAmount) || 0) + (num(r.ewaDeduction) || 0);
+// The money taken off, as a negative figure: null when the server sent none of the three parts.
+export const deductionsOf = (r) => {
+  const parts = [num(r.deductionAmount), num(r.taxAmount), num(r.ewaDeduction)];
+  return parts.every((p) => p === null) ? null : -parts.reduce((s, p) => s + (p ?? 0), 0);
+};
 const PAY_TYPE_WORDS = { HOURLY: 'Hourly', SALARY: 'Salary' };
 
 // The large figure in a dialog: the same face as the words, figures of equal width.
@@ -566,7 +570,7 @@ export default function Payroll() {
                             <td>{PAY_TYPE_WORDS[record.payrollType] || record.payrollType || 'Salary'}</td>
                             <td data-numeric>{usdc(record.grossAmount)}</td>
                             <td data-numeric style={{ paddingBlock: 10 }}>
-                              {usdc(-deductionsOf(record))}
+                              {usdc(deductionsOf(record))}
                               {ewaTaken > 0 && <div className="i-small i-num" style={{ whiteSpace: 'nowrap' }}>incl. {usdc(ewaTaken)} EWA</div>}
                             </td>
                             <td data-numeric style={{ fontWeight: 600, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</td>
@@ -829,6 +833,8 @@ function Breakdown({ record, onClose }) {
   const bonus = num(record.bonusAmount) || 0;
   const tips = num(record.tipsAmount) || 0;
   const totalDeductions = deductionsOf(record);
+  // A deduction the server did not send is a dash, not a 0.00 line.
+  const minus = (v) => (num(v) === null ? null : -num(v));
   return (
     <div className="i-stack" style={{ gap: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -851,10 +857,10 @@ function Breakdown({ record, onClose }) {
 
       <div style={{ display: 'grid' }}>
         <p className="i-caption" style={{ marginBottom: 4 }}>Deductions</p>
-        <Row label="Tax withheld" value={usdc(-(num(record.taxAmount) || 0))} />
-        <Row label="Other deductions" value={usdc(-(num(record.deductionAmount) || 0))} />
-        <Row label="Early wage access taken" value={usdc(-(num(record.ewaDeduction) || 0))} />
-        <Row label="Total deductions" value={usdc(-totalDeductions)} strong />
+        <Row label="Tax withheld" value={usdc(minus(record.taxAmount))} />
+        <Row label="Other deductions" value={usdc(minus(record.deductionAmount))} />
+        <Row label="Early wage access taken" value={usdc(minus(record.ewaDeduction))} />
+        <Row label="Total deductions" value={usdc(totalDeductions)} strong />
       </div>
 
       <div className="i-well" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 16 }}>

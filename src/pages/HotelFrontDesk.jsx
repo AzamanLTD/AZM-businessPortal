@@ -173,10 +173,10 @@ export default function HotelFrontDesk() {
 
         {can.read && (
         <div className="i-stat-row">
-          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="Departures" icon={LogOut} value={figures?.departures} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals ?? '—'} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse ?? '—'} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Departures" icon={LogOut} value={figures?.departures ?? '—'} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms ?? '—'} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
         </div>
         )}
 
@@ -266,7 +266,7 @@ function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <Icon size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /> {title}
         </span>
-        {!loading && <span className="i-count">{count ?? 0}</span>}
+        {!loading && <span className="i-count">{count ?? '—'}</span>}
       </CardHead>
       {loading ? <div style={{ padding: 20 }}><Skel className="h-24" /></div>
         : (stays || []).length === 0 ? <Empty title={empty.title} body={empty.body} />

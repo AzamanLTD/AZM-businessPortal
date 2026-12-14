@@ -330,7 +330,8 @@ export default function TransitTrips() {
             </thead>
             <tbody>
               {sorted.map((t) => {
-                const taken = toNum(t._count?.seats) || 0;
+                const takenKnown = toNum(t._count?.seats);
+                const taken = takenKnown || 0; // for the delete guard; the figure shown is takenKnown
                 const capacity = toNum(t.vehicle?.capacity);
                 const status = tripStatus(t.status);
                 const openTrip = isOpenTrip(t.status);
@@ -349,8 +350,8 @@ export default function TransitTrips() {
                       <div className="i-small">{t.vehicle?.licensePlate ? <Code>{t.vehicle.licensePlate}</Code> : 'No plate'}</div>
                     </td>
                     <td data-numeric style={{ minWidth: 104 }}>
-                      <div className="i-num" style={{ marginBottom: capacity ? 6 : 0 }}>{taken}{capacity ? ` / ${capacity}` : ''}</div>
-                      {capacity ? <Progress value={taken} max={capacity} /> : null}
+                      <div className="i-num" style={{ marginBottom: capacity ? 6 : 0 }}>{takenKnown ?? '—'}{capacity ? ` / ${capacity}` : ''}</div>
+                      {capacity && takenKnown !== null ? <Progress value={taken} max={capacity} /> : null}
                     </td>
                     <td data-numeric className="i-num">{usd(t.fareUsdc, rate)}</td>
                     <td><Tag tone={status.tone}>{status.label}</Tag></td>
@@ -522,8 +523,8 @@ export default function TransitTrips() {
         onConfirm={() => cancelTrip.mutate(cancelFor.id)}
       >
         <p style={{ margin: 0 }}>
-          <span className="i-strong">{cancelFor?.routeName}</span>, leaving {when(cancelFor?.departureAt)}, has {toNum(cancelFor?._count?.bookings) || 0} booking(s)
-          holding {toNum(cancelFor?._count?.seats) || 0} seat(s).
+          <span className="i-strong">{cancelFor?.routeName}</span>, leaving {when(cancelFor?.departureAt)}, has {toNum(cancelFor?._count?.bookings) ?? '—'} booking(s)
+          holding {toNum(cancelFor?._count?.seats) ?? '—'} seat(s).
         </p>
         <p style={{ margin: 0 }}>Cancelling cancels every active booking and refunds the fares passengers have paid. It cannot be undone.</p>
       </ConfirmDialog>
