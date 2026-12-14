@@ -9,7 +9,6 @@
  * numbers; a value the server builds itself as text (a cedi price) arrives as
  * an exact string. Both are read here.
  */
-import { fromUsdc } from './cedi';
 import { usePermission } from '@/hooks/usePermission';
 import { businessRefusal } from './refusal';
 
@@ -29,17 +28,11 @@ export function cedi(value) {
 }
 
 /**
- * A figure the server keeps in dollars, shown in cedis at `rate` (cedis per
- * dollar): '≈ GH₵ 156.25'. Nothing sent, or no rate, is a dash: never a zero
- * and never a dollar amount.
+ * An amount in cedis: real when the server says it is cedis ('GHS'). An
+ * amount the server holds only in dollars has no cedi figure, and the portal
+ * never converts: it is a dash. (A third argument, the old rate, is ignored.)
  */
-export function usd(value, rate = null) {
-  const n = asNumber(value);
-  return n == null ? '—' : fromUsdc(n, rate);
-}
-
-/** An amount in cedis: real when it is cedis ('GHS'), converted at `rate` (≈) otherwise. */
-export const moneyIn = (value, currency, rate = null) => (currency === 'GHS' ? cedi(value) : usd(value, rate));
+export const moneyIn = (value, currency) => (currency === 'GHS' ? cedi(value) : '—');
 
 /**
  * What a table tab is worth, in the tab's own currency. A cedi tab keeps its
