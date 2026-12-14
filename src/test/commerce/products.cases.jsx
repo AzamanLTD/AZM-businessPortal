@@ -10,7 +10,7 @@ import { vi } from 'vitest';
 
 import Products from '@/pages/Products';
 import { toast } from '@/lib/toast';
-import { bulkPlan, duplicateBody, formFrom, ghsChangeText, ghsPriceText, ingredientProblem, productBody, recipeChanges, reorderSections } from '@/lib/productsModel';
+import { bulkPlan, duplicateBody, formFrom, ghsChangeText, ghsPriceText, guestMenu, ingredientProblem, moveSectionTo, productBody, recipeChanges, reorderSections } from '@/lib/productsModel';
 import { asked, askedWith, mountPage, requests, stubBrowser } from './harness';
 
 /** Wraps the stand-in's fetch to keep what was sent (the stand-in only logs the path). */
@@ -356,8 +356,67 @@ export function registerProductsTests() {
       });
     });
 
+    // ── Drag to reorder, and the guest's view ───────────────────────────────
+    describe('the menu builder', () => {
+      it('saves a section dropped on another one, and shows the order the server holds after', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const sent = recordBodies();
+        const panel = await screen.findByTestId('sections-panel');
+        await waitFor(() => expect(within(panel).getByText('Drinks')).toBeTruthy());
+        const rows = within(panel).getAllByTestId(/^section-/);
+        const from = rows[rows.length - 1];
+        const onto = rows[0];
+        const data = {};
+        const dataTransfer = { setData: (k, v) => { data[k] = v; }, getData: (k) => data[k], effectAllowed: '' };
+        fireEvent.dragStart(from, { dataTransfer });
+        fireEvent.dragOver(onto, { dataTransfer });
+        expect(onto.getAttribute('data-drop-target')).toBe('true');
+        fireEvent.drop(onto, { dataTransfer });
+        await waitFor(() => expect(sent.some((r) => r.method === 'PATCH' && /catalog\/sections\//.test(r.url) && r.body && 'displayOrder' in r.body)).toBe(true), BUSY);
+      });
+
+      it('has arrows on every section for those who do not drag', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const panel = await screen.findByTestId('sections-panel');
+        await waitFor(() => expect(within(panel).getAllByRole('button', { name: /^Move .* down$/ }).length).toBeGreaterThan(0));
+      });
+
+      it('shows the guest view: sections in order, a dash for no cedi price, sold-out items greyed, no dollars', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        fireEvent.click(screen.getByRole('tab', { name: 'Guest view' }));
+        const preview = await screen.findByTestId('guest-preview', {}, BUSY);
+        expect(within(preview).getByText('How guests see your menu')).toBeTruthy();
+        expect(within(preview).getByTestId('guest-item-p1').textContent).toMatch(/GH₵ 95\.00/);
+        expect(within(preview).getByTestId('guest-item-p5').textContent).toMatch(/—/);
+        expect(preview.textContent).not.toMatch(/\$|USDC/);
+      });
+    });
+
     // ── The page's arithmetic, without the page ─────────────────────────────
     describe('the menu model', () => {
+      it('drops a section onto another one and numbers the list by position', () => {
+        const s = (id, displayOrder) => ({ id, name: id, displayOrder });
+        expect(moveSectionTo([s('a', 1), s('b', 2), s('c', 3)], 'c', 'a')).toEqual([{ id: 'c', to: 1 }, { id: 'a', to: 2 }, { id: 'b', to: 3 }]);
+        expect(moveSectionTo([s('a', 1), s('b', 2), s('c', 3)], 'a', 'b')).toEqual([{ id: 'b', to: 1 }, { id: 'a', to: 2 }]);
+        expect(moveSectionTo([s('a', 1), s('b', 2)], 'a', 'a')).toEqual([]);
+        expect(moveSectionTo([s('a', 1), s('b', 2)], 'a', 'zzz')).toEqual([]);
+      });
+
+      it('builds the guest menu: off-menu items left out, sold-out ones kept, loose items last, empty sections dropped', () => {
+        const sections = [{ id: 's2', name: 'Drinks', displayOrder: 2 }, { id: 's1', name: 'Mains', displayOrder: 1 }, { id: 's3', name: 'Empty', displayOrder: 3 }];
+        const products = [
+          { id: 'a', catalogSectionId: 's1' }, { id: 'b', catalogSectionId: 's1', isActive: false },
+          { id: 'c', catalogSectionId: 's2', isAvailable: false }, { id: 'd', catalogSectionId: null },
+        ];
+        const menu = guestMenu(sections, products, new Set());
+        expect(menu.map((g) => g.section?.id ?? null)).toEqual(['s1', 's2', null]);
+        expect(menu[0].items.map((i) => i.product.id)).toEqual(['a']);
+        expect(menu[1].items[0].soldOut).toBe(true);
+      });
+
       it('moves a section by swapping orders, or renumbering when orders are shared', () => {
         const s = (id, displayOrder) => ({ id, name: id, displayOrder });
         expect(reorderSections([s('a', 1), s('b', 2), s('c', 3)], 'c', 'up')).toEqual([{ id: 'c', to: 2 }, { id: 'b', to: 3 }]);

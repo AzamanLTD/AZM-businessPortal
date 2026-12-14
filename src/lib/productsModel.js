@@ -446,3 +446,39 @@ export function servingCostGhs(rows, items) {
   }
   return any ? Math.round(total * 100) / 100 : null;
 }
+
+// ── Drag to reorder, and the guest's view ───────────────────────────────────
+/**
+ * Dropping a section onto another one's place. The changes to make, as
+ * { id, to } (a new displayOrder): the list is numbered by position (1, 2, 3 …)
+ * after the move and only the sections whose number changes are listed. Nothing
+ * when either is not in the list or they are the same.
+ */
+export function moveSectionTo(sections, id, targetId) {
+  const list = sortedSections(sections);
+  const from = list.findIndex((s) => s.id === id);
+  const to = list.findIndex((s) => s.id === targetId);
+  if (from < 0 || to < 0 || from === to) return [];
+  const next = [...list];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next.map((s, i) => ({ id: s.id, to: i + 1 })).filter((change, i) => change.to !== (next[i].displayOrder || 0));
+}
+
+/**
+ * The menu as a guest is shown it: the sections in their order, each with the
+ * items that are on the menu (an item taken off the menu is left out; a sold-out
+ * one stays, greyed). Items with no section come last under `section: null`.
+ * Empty sections are left out. Nothing here is invented: an item's price is the
+ * server's cedi text or null.
+ */
+export function guestMenu(sections, products, ids) {
+  const live = (products || []).filter((p) => p.isActive !== false);
+  const row = (product) => ({ product, soldOut: isSoldOut(product, ids) });
+  const groups = sortedSections(sections)
+    .filter((s) => s.isActive !== false)
+    .map((section) => ({ section, items: live.filter((p) => p.catalogSectionId === section.id).map(row) }));
+  const known = new Set(groups.map((g) => g.section.id));
+  const loose = live.filter((p) => !p.catalogSectionId || !known.has(p.catalogSectionId)).map(row);
+  return [...groups, ...(loose.length ? [{ section: null, items: loose }] : [])].filter((g) => g.items.length > 0);
+}

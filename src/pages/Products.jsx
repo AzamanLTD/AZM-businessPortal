@@ -31,7 +31,7 @@ import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import {
   LOCATION_READ, MENU_READ, MENU_WORK, NO_SECTION, QUERY, SOLD_OUT_READ, SOLD_OUT_WORK, STOCK_READ, STOCK_WORK,
-  duplicateBody, filterProducts, readSections, readSoldOut, reorderSections, sectionsInBranch, sortedSections,
+  duplicateBody, filterProducts, moveSectionTo, readSections, readSoldOut, reorderSections, sectionsInBranch, sortedSections,
   soldOutSet, isSoldOut, walkProducts,
 } from '@/lib/productsModel';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -42,6 +42,7 @@ import ProductEditor from '@/components/commerce/ProductEditor';
 import ProductSectionDialog from '@/components/commerce/ProductSectionDialog';
 import ProductBulkPriceDialog from '@/components/commerce/ProductBulkPriceDialog';
 import ProductConfirm from '@/components/commerce/ProductConfirm';
+import MenuGuestPreview from '@/components/commerce/MenuGuestPreview';
 
 const TITLE = 'Products';
 const LEDE = 'What you sell: the menu’s sections, each item with its price, and what is sold out.';
@@ -68,6 +69,7 @@ export default function Products() {
   const [sectionId, setSectionId] = useState('');
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
+  const [pane, setPane] = useState('items');          // items | guest: the working list, or the menu as a guest sees it
   const [editor, setEditor] = useState(null);           // { product | null, n }
   const [sectionDialog, setSectionDialog] = useState(null); // { section | null, n }
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -175,6 +177,17 @@ export default function Products() {
     onSettled: refresh,
   });
 
+  // Dropping one section on another's place: every changed section is saved, and the list shown is the server's own after that.
+  const dropSection = useMutation({
+    mutationFn: async ({ from, to }) => {
+      for (const change of moveSectionTo(allSections, from, to)) {
+        await request(`/api/business/catalog/sections/${change.id}`, { method: 'PATCH', body: JSON.stringify({ displayOrder: change.to }) });
+      }
+    },
+    onError: (err) => toast.stop('The section order was not fully changed', { description: err.message }),
+    onSettled: refresh,
+  });
+
   // ── Admin view: the server refuses the catalogue to an admin looking in ──
   if (isAdminView) {
     return (
@@ -245,14 +258,31 @@ export default function Products() {
             allCount={catalog.data ? products.length : null}
             looseCount={catalog.data ? products.filter((p) => !p.catalogSectionId).length : 0}
             selected={sectionId} onSelect={setSectionId}
-            canEdit={can.work} busy={move.isPending}
+            canEdit={can.work} busy={move.isPending || dropSection.isPending}
             onAdd={() => openSection()} onEdit={(s) => openSection(s)}
             onRemove={(s) => setConfirm({ kind: 'section', row: s })}
             onMove={(section, direction) => move.mutate({ section, direction })}
+            onDropOn={(from, to) => dropSection.mutate({ from, to })}
           />
         </aside>
 
         <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Tabs
+            label="Menu view" value={pane} onValueChange={setPane}
+            options={[{ value: 'items', label: 'Items' }, { value: 'guest', label: 'Guest view' }]}
+          />
+          {pane === 'guest' ? (
+            catalog.isError ? (
+              <Card><QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="guest-preview-failed" /></Card>
+            ) : loading || sectionsLoading ? (
+              <Skel h={320} style={{ borderRadius: 'var(--r5)' }} />
+            ) : (
+              <MenuGuestPreview
+                sections={sections} products={products} ids={ids}
+                branchName={branch ? locations.find((l) => l.id === branch)?.label : null}
+              />
+            )
+          ) : (<>
           <div className="i-toolbar" style={{ alignItems: 'center' }}>
             <Tabs
               label="Show" value={status} onValueChange={setStatus}
@@ -321,6 +351,7 @@ export default function Products() {
               </div>
             </>
           )}
+          </>)}
         </section>
       </div>
 

@@ -21,6 +21,7 @@ import { toast } from '@/lib/toast';
 import { getSocket } from '@/lib/socket';
 import { kitchenSummary, ticketsFrom } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
+import KitchenRail from '@/components/kitchen/KitchenRail';
 
 const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
 const STATUS_TONE = { NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
@@ -121,6 +122,7 @@ export default function RestaurantKitchen() {
   const menuView = useRight('restaurant.menu.view');
   const sellOut = useRight('restaurant.menu.manage').can;
 
+  const [mode, setMode] = useState('tickets'); // tickets | rail
   const [tab, setTab] = useState('active');   // active | served | all
   const [station, setStation] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -140,6 +142,19 @@ export default function RestaurantKitchen() {
     queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL' }),
     refetchInterval: 15000,
     enabled: view.ask && tab !== 'active',
+  });
+  // The rail's other two columns, asked only while the rail is open: the ready tickets, and the last ones handed over.
+  const railReady = useQuery({
+    queryKey: ['kitchenOrders', 'rail', 'READY'],
+    queryFn: () => restaurantApi.kitchenOrders({ status: 'READY' }),
+    refetchInterval: 15000,
+    enabled: view.ask && mode === 'rail',
+  });
+  const railServed = useQuery({
+    queryKey: ['kitchenOrders', 'rail', 'SERVED'],
+    queryFn: () => restaurantApi.kitchenOrders({ status: 'SERVED' }),
+    refetchInterval: 15000,
+    enabled: view.ask && mode === 'rail',
   });
   const stats = useQuery({
     queryKey: ['kdsStats'],
@@ -267,15 +282,28 @@ export default function RestaurantKitchen() {
         )}
       >
         <Tabs
-          value={tab}
-          onValueChange={setTab}
-          label="Which tickets"
+          value={mode}
+          onValueChange={setMode}
+          label="Kitchen view"
           options={[
-            { value: 'active', label: 'Cooking', count: counts ? counts.newCount + counts.preparingCount : undefined },
-            { value: 'served', label: 'Served' },
-            { value: 'all', label: 'All tickets' },
+            { value: 'tickets', label: 'Tickets' },
+            { value: 'rail', label: 'Rail' },
           ]}
         />
+        {mode === 'tickets' && (
+          <div style={{ marginTop: 8 }}>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              label="Which tickets"
+              options={[
+                { value: 'active', label: 'Cooking', count: counts ? counts.newCount + counts.preparingCount : undefined },
+                { value: 'served', label: 'Served' },
+                { value: 'all', label: 'All tickets' },
+              ]}
+            />
+          </div>
+        )}
       </PageHead>
 
       <div className="i-stat-row" style={{ marginBottom: 16 }}>
@@ -314,6 +342,19 @@ export default function RestaurantKitchen() {
         </div>
       )}
 
+      {mode === 'rail' ? (
+        <KitchenRail
+          canMove={manage}
+          movingId={bump.isPending ? bump.variables : null}
+          onMove={(ticket) => bump.mutate(ticket.id)}
+          sources={{
+            cooking: { tickets: ticketsFrom(cooking.data), loading: view.pending || cooking.isLoading, failed: cooking.isError, onRetry: () => cooking.refetch() },
+            ready: { tickets: ticketsFrom(railReady.data), loading: railReady.isLoading, failed: railReady.isError, onRetry: () => railReady.refetch() },
+            served: { tickets: ticketsFrom(railServed.data), loading: railServed.isLoading, failed: railServed.isError, onRetry: () => railServed.refetch() },
+          }}
+        />
+      ) : (
+      <>
       <div className="i-toolbar" style={{ alignItems: 'center', marginBottom: 16 }}>
         <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
           <Input icon={Search} placeholder="Ticket, table, server or dish" aria-label="Search tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -451,6 +492,8 @@ export default function RestaurantKitchen() {
             );
           })}
         </div>
+      )}
+      </>
       )}
     </div>
   );

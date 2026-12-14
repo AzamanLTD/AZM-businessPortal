@@ -5,14 +5,22 @@
  * section list carries only the items that are on sale), and are left out
  * when that list did not load.
  */
-import { ChevronDown, ChevronUp, Clock, Pencil, Plus, Trash2 } from '@/components/icons';
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, Clock, GripVertical, Pencil, Plus, Trash2 } from '@/components/icons';
 
 import { Button, Card, CardBody, CardHead, Skel } from '@/components/instrument';
 import { NO_SECTION } from '@/lib/productsModel';
 
-function Row({ on, name, count, hours, onSelect, children, testId }) {
+function Row({ on, name, count, hours, onSelect, children, testId, drag, over }) {
   return (
-    <div data-testid={testId} style={{ display: 'flex', alignItems: 'center', gap: 2, borderRadius: 'var(--r2)', background: on ? 'var(--accent-soft)' : 'transparent' }}>
+    <div
+      data-testid={testId} data-drop-target={over || undefined} {...drag}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 2, borderRadius: 'var(--r2)', background: on ? 'var(--accent-soft)' : 'transparent',
+        outline: over ? '2px solid var(--accent)' : undefined, outlineOffset: -2,
+      }}
+    >
+      {drag && <span aria-hidden title="Drag to reorder" style={{ display: 'grid', placeItems: 'center', width: 20, flex: 'none', cursor: 'grab', color: 'var(--text-3)' }}><GripVertical size={14} strokeWidth={1.75} /></span>}
       <button
         type="button" aria-pressed={on} onClick={onSelect}
         style={{
@@ -36,8 +44,19 @@ function Row({ on, name, count, hours, onSelect, children, testId }) {
 }
 
 export default function ProductSectionsPanel({
-  state, failure, sections, totalSections = sections.length, counts, allCount, looseCount, selected, onSelect, canEdit, busy, onAdd, onEdit, onRemove, onMove,
+  state, failure, sections, totalSections = sections.length, counts, allCount, looseCount, selected, onSelect, canEdit, busy, onAdd, onEdit, onRemove, onMove, onDropOn,
 }) {
+  // Dragging is for the pointer; the arrows on each row do the same with the keyboard.
+  const [dragging, setDragging] = useState(null);
+  const [over, setOver] = useState(null);
+  const dragFor = (section) => (canEdit && onDropOn && !busy ? {
+    draggable: true,
+    onDragStart: (e) => { setDragging(section.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', section.id); },
+    onDragOver: (e) => { if (dragging && dragging !== section.id) { e.preventDefault(); setOver(section.id); } },
+    onDragLeave: () => setOver((o) => (o === section.id ? null : o)),
+    onDrop: (e) => { e.preventDefault(); const from = dragging; setDragging(null); setOver(null); if (from && from !== section.id) onDropOn(from, section.id); },
+    onDragEnd: () => { setDragging(null); setOver(null); },
+  } : undefined);
   return (
     <Card data-testid="sections-panel">
       <CardHead>
@@ -56,7 +75,7 @@ export default function ProductSectionsPanel({
               <Row
                 key={s.id} testId={`section-${s.id}`} on={selected === s.id} name={s.name} count={counts ? (counts[s.id] || 0) : null}
                 hours={s.availableFrom && s.availableTo ? `${s.availableFrom} to ${s.availableTo}` : null}
-                onSelect={() => onSelect(s.id)}
+                onSelect={() => onSelect(s.id)} drag={dragFor(s)} over={over === s.id}
               >
                 {canEdit && (
                   <span style={{ display: 'flex', flex: 'none' }}>

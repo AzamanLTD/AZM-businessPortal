@@ -21,6 +21,7 @@ import { serve } from '../../e2e/standin/serve';
 import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState, usd } from '@/lib/restaurantModel';
 
 import RestaurantKitchen, { TicketTimer } from '@/pages/RestaurantKitchen';
+import { railColumns, ticketAge } from '@/lib/kitchenBoard';
 import RestaurantTables from '@/pages/RestaurantTables';
 import RestaurantInventory from '@/pages/RestaurantInventory';
 import Guests from '@/pages/Guests';
@@ -235,6 +236,72 @@ describe('Kitchen', () => {
     mount(RestaurantKitchen, { empty: true });
     expect(await screen.findByText(/kitchen board is clear/i)).toBeTruthy();
     expect(screen.queryByTestId('kitchen-failed')).toBeNull();
+  });
+});
+
+describe('Kitchen rail', () => {
+  const openRail = async (opts) => {
+    mount(RestaurantKitchen, opts);
+    await screen.findByText('#7');
+    fireEvent.click(screen.getByRole('tab', { name: 'Rail' }));
+    return screen.findByTestId('kitchen-rail');
+  };
+
+  it('puts each ticket on the rail for its status, from what the server answered', async () => {
+    const rail = await openRail();
+    await waitFor(() => expect(within(screen.getByTestId('rail-READY')).getByTestId('rail-ticket-k4')).toBeTruthy());
+    expect(within(screen.getByTestId('rail-NEW')).getByTestId('rail-ticket-k1')).toBeTruthy();
+    expect(within(screen.getByTestId('rail-PREPARING')).getByTestId('rail-ticket-k2')).toBeTruthy();
+    await waitFor(() => expect(within(screen.getByTestId('rail-SERVED')).getByTestId('rail-ticket-k6')).toBeTruthy());
+    expect(within(rail).getByRole('heading', { name: /Handed over/ })).toBeTruthy();
+    expect(touched('kds?status=READY')).toBe(true);
+    expect(touched('kds?status=SERVED')).toBe(true);
+  });
+
+  it('asks the server to move a ticket on and leaves it where the server says it is until the board is read again', async () => {
+    await openRail();
+    const reads = () => lines().filter((l) => /GET \/api\/business-os\/restaurant\/kds$/.test(l)).length;
+    const before = reads();
+    fireEvent.click(await screen.findByRole('button', { name: 'Start cooking, ticket 7' }));
+    await waitFor(() => expect(lines().some((l) => /POST \/api\/business-os\/restaurant\/kds\/k1\/bump$/.test(l))).toBe(true));
+    // The board is read again after the answer; the ticket sits in the column the server reports (the stand-in's board does not follow a bump).
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 5000 });
+    expect(within(screen.getByTestId('rail-NEW')).getByTestId('rail-ticket-k1')).toBeTruthy();
+    expect(within(screen.getByTestId('rail-PREPARING')).queryByTestId('rail-ticket-k1')).toBeNull();
+  });
+
+  it('gives staff who may only look no buttons', async () => {
+    await openRail({ as: 'staff', rights: 'restaurant.kitchen.view' });
+    await waitFor(() => expect(screen.getByTestId('rail-ticket-k1')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /ticket 7/ })).toBeNull();
+  });
+
+  it('says a rail that failed failed, not "No tickets"', async () => {
+    mount(RestaurantKitchen, { fail: 'kitchen' });
+    await screen.findByTestId('kitchen-failed');
+    fireEvent.click(screen.getByRole('tab', { name: 'Rail' }));
+    await waitFor(() => expect(screen.getAllByText(/could not be loaded just now/i).length).toBeGreaterThan(0));
+    expect(within(screen.getByTestId('rail-NEW')).queryByText('No tickets.')).toBeNull();
+  });
+
+  it('sorts the columns and ages the paper from the server\'s own times', () => {
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    const ago = (m) => new Date(now - m * 60_000).toISOString();
+    const cooking = [
+      { id: 'b', status: 'NEW', sentAt: ago(2) }, { id: 'a', status: 'NEW', sentAt: ago(9) }, { id: 'c', status: 'PREPARING', sentAt: ago(5) },
+    ];
+    const served = [{ id: 's1', status: 'SERVED', servedAt: ago(30) }, { id: 's2', status: 'SERVED', servedAt: ago(10) }, { id: 's3', status: 'SERVED' }];
+    const cols = railColumns({ cooking, ready: [{ id: 'r', status: 'READY' }], served }, 2);
+    expect(cols.map((c) => c.label)).toEqual(['New', 'Cooking', 'Ready', 'Handed over']);
+    expect(cols[0].tickets.map((t) => t.id)).toEqual(['a', 'b']);
+    expect(cols[3].tickets.map((t) => t.id)).toEqual(['s2', 's1']);
+    const t = (minutes, prep) => ticketAge({ status: 'PREPARING', sentAt: ago(minutes), prepTimeMinutes: prep }, now);
+    expect(t(2, 20).tone).toBe('fresh');
+    expect(t(10, 20).tone).toBe('cream');
+    expect(t(20, 20).tone).toBe('amber');
+    expect(t(90, null).tone).toBe('fresh');          // no target from the server: no colour claim
+    expect(ticketAge({ status: 'NEW' }, now).minutes).toBeNull();   // no time given: a dash, not 0
+    expect(ticketAge({ status: 'SERVED', sentAt: ago(40), servedAt: ago(10) }, now).minutes).toBe(30);
   });
 });
 
