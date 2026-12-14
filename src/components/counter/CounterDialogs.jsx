@@ -16,7 +16,7 @@ const figure = { color: 'var(--text)', flex: 'none', whiteSpace: 'nowrap' };
  * walk-in tab for a guest without the app, named by a name or by its table.
  * Every new tab is a cedi tab, priced from the cedi prices and closed here
  * with cash: the business works in cedis only. (A tab opened before this,
- * priced for paying in the app, is still shown, in cedis at the rate.)
+ * priced for paying in the app, is still shown, with a dash for its money.)
  */
 export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, locations, locationsRefused, tables, tablesLoading, onLocation }) {
   const [who, setWho] = useState('APP');

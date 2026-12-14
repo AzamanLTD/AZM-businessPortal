@@ -8,7 +8,7 @@
  *
  * How it is paid follows the tab's currency: a cedi tab is closed with cash
  * here; an older in-app tab's bill is sent to the guest's app. Every figure
- * is in cedis (an in-app tab's at the server rate, marked ≈).
+ * is in cedis (an in-app tab has no cedi figure and shows a dash).
  *
  * Beside the menu it fills the height: its lines scroll and what is due and
  * what to do next stay at its foot. On a phone it is held at the bottom of
@@ -21,7 +21,6 @@ import { Button, Tag, Skel, Empty } from '@/components/instrument';
 import {
   estimateTax, isWalkIn, money, roundSubtotal, tabCurrency, tabState, tabSubtotal, tabTitle, toMinor,
 } from '@/lib/counterModel';
-import { useCediRate } from '@/lib/CediRate';
 
 const step = { width: 'var(--h-md)', height: 'var(--h-md)', padding: 0 };
 
@@ -48,7 +47,6 @@ export default function TabPanel({
   tab, loading, failed, round, note, onNote, onQuantity, onClearRound,
   taxPreset, can, busy, onAdd, onCash, onSendBill, onNew, tableLabels, room = 'mid',
 }) {
-  const { rate } = useCediRate();
   // On a phone the lines fold away under the ticket's head until asked for.
   const [open, setOpen] = useState(false);
   const folded = room === 'narrow' && !open;
@@ -118,7 +116,7 @@ export default function TabPanel({
                 <div key={item.id} className="pos-ticket__row" data-testid={`tab-line-${item.id}`}>
                   <span style={{ color: 'var(--text)', minWidth: 0 }}><span className="i-num" style={{ color: 'var(--text-3)' }}>{item.quantity}×</span> {item.name}</span>
                   <span className="pos-ticket__fig i-num">
-                    {money(currency === 'GHS' ? toMinor(item.lineTotalGhs, 'GHS') : toMinor(item.lineTotalUsdc, 'USDC'), currency, rate)}
+                    {money(currency === 'GHS' ? toMinor(item.lineTotalGhs, 'GHS') : toMinor(item.lineTotalUsdc, 'USDC'), currency)}
                   </span>
                 </div>
               ))}
@@ -140,7 +138,7 @@ export default function TabPanel({
                   <span className="i-num" style={{ minWidth: 24, textAlign: 'center', fontWeight: 600, color: 'var(--text)' }}>{line.quantity}</span>
                   <Button iconOnly icon={Plus} aria-label={`One more ${line.name}`} onClick={() => onQuantity(line.productId, line.quantity + 1)} disabled={line.quantity >= 50} style={step} />
                 </span>
-                <span className="pos-ticket__fig i-num" style={{ minWidth: 72, textAlign: 'right' }}>{money(line.unit * BigInt(line.quantity), currency, rate)}</span>
+                <span className="pos-ticket__fig i-num" style={{ minWidth: 72, textAlign: 'right' }}>{money(line.unit * BigInt(line.quantity), currency)}</span>
               </div>
             ))}
             {can.kitchen && (
@@ -153,23 +151,23 @@ export default function TabPanel({
       </div>
 
       <footer className="pos-ticket__foot">
-        <Row label="On the tab" testId="tab-subtotal">{money(onTab, currency, rate)}</Row>
-        {isOpen && round.length > 0 && <Row label="This round" testId="round-subtotal">{money(thisRound, currency, rate)}</Row>}
+        <Row label="On the tab" testId="tab-subtotal">{money(onTab, currency)}</Row>
+        {isOpen && round.length > 0 && <Row label="This round" testId="round-subtotal">{money(thisRound, currency)}</Row>}
         {/* What is due is worked out on what is ON the tab, so it is shown once
             the round has been added: beside an unadded round it would look
             like a total that leaves the round out. */}
         {currency === 'GHS' && isOpen && items.length > 0 && round.length === 0 && (
           <>
             <Row label={tax == null ? 'Tax' : `Tax${taxPreset?.name ? ` (${taxPreset.name})` : ''}, estimated`} testId="tab-tax">
-              {tax == null ? 'added when closed' : money(tax, currency, rate)}
+              {tax == null ? 'added when closed' : money(tax, currency)}
             </Row>
-            <DueRow label={tax == null ? 'Due before tax' : 'Due'} testId="tab-due">{money(due, currency, rate)}</DueRow>
+            <DueRow label={tax == null ? 'Due before tax' : 'Due'} testId="tab-due">{money(due, currency)}</DueRow>
           </>
         )}
         {state === 'BILL_SENT' && (
           <>
-            <Row label="Tax">{money(toMinor(tab.taxTotalUsdc, 'USDC'), 'USDC', rate)}</Row>
-            <DueRow label="Bill" testId="tab-bill">{money(toMinor(tab.grandTotalUsdc, 'USDC'), 'USDC', rate)}</DueRow>
+            <Row label="Tax">{money(currency === 'GHS' ? toMinor(tab.taxTotalGhs, 'GHS') : null, currency)}</Row>
+            <DueRow label="Bill" testId="tab-bill">{money(currency === 'GHS' ? toMinor(tab.grandTotalGhs, 'GHS') : null, currency)}</DueRow>
             <div data-testid="tab-awaiting-app" className="i-small">
               The bill is in the guest's Azaman app. This tab closes when they pay it there.
             </div>

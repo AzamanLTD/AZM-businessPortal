@@ -364,8 +364,8 @@ describe('a tab paid in the app', () => {
     fireEvent.click(await screen.findByTestId('send-bill'));
     await waitFor(() => expect(posts('/finalize')).toHaveLength(1));
     expect(await screen.findByTestId('tab-awaiting-app')).toBeInTheDocument();
-    // A tab kept in USDC is billed to the owner in cedis at the rate (10).
-    expect(screen.getByTestId('tab-bill').textContent).toBe('≈ GH₵ 123.00');
+    // A tab kept in dollars has no cedi figure on the server: a dash, never a conversion.
+    expect(screen.getByTestId('tab-bill').textContent).toBe('—');
     expect(screen.queryByTestId('send-bill')).toBeNull();
   });
 });
