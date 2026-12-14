@@ -3,7 +3,7 @@
 //
 // The server (controllers/marketplaceSeatMapController.js):
 //   GET /api/marketplace-seat-map/:tripId  { seatMap: { layout, rows, cols } | null, bookedSeats,
-//                                            fareUsdc, tierFares, vehicleCapacity }
+//                                            fareGhs, tierFaresGhs, vehicleCapacity }
 //   PUT /api/marketplace-seat-map/:tripId  the owner, or staff holding transit.fleet.manage
 // The map belongs to the VEHICLE, so a change is a change for every trip it runs.
 // A cell of type NONE (or EMPTY) is a walkway or a door, never a seat.
@@ -16,7 +16,7 @@ import { Button, Dialog, Empty, Input, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { FormProblem, LoadFailed, SeatButton, SeatGrid, SeatLegend, SpaceCell } from '@/components/transit/TransitBits';
 import {
-  SEAT_TIERS, isBlockedCell, isSeatCell, makeGrid, serverSaid, toNum, vehicleName,
+  SEAT_TIERS, cediFare, isBlockedCell, isSeatCell, makeGrid, serverSaid, toNum, vehicleName,
 } from '@/lib/transitView';
 
 // The tiers as a person reads them (VIP stays VIP).
@@ -52,7 +52,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
   const cols = draftSize?.cols ?? map?.cols ?? 0;
   const rows = draftSize?.rows ?? map?.rows ?? 0;
   const booked = new Map((data?.bookedSeats || []).map((b) => [b.seatId, b.passengerName || null]));
-  const typedFares = fares ?? Object.fromEntries(Object.entries(data?.tierFares || {}).map(([k, v]) => [k, String(v)]));
+  const typedFares = fares ?? Object.fromEntries(Object.entries(data?.tierFaresGhs || {}).map(([k, v]) => [k, String(v)]));
 
   const startGrid = () => {
     const capacity = toNum(trip.vehicle?.capacity) || 0;
@@ -76,23 +76,30 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
 
   const save = async () => {
     setProblem('');
-    const tierFares = {};
+    const tierFaresGhs = {};
     for (const tier of SEAT_TIERS) {
       const text = String(typedFares[tier] ?? '').trim();
       if (text === '') continue;
-      const n = Number(text);
-      if (!Number.isFinite(n) || n <= 0 || n > 10000) { setProblem(`The ${SEAT_WORD[tier] || tier.toLowerCase()} fare must be more than 0 and at most 10,000 USDC, or left empty.`); return; }
-      tierFares[tier] = n;
+      const fare = cediFare(text);
+      if (fare === null) { setProblem(`The ${SEAT_WORD[tier] || tier.toLowerCase()} fare must be an amount in cedis, more than 0, with at most two decimals, or left empty.`); return; }
+      tierFaresGhs[tier] = fare;
     }
     setSaving(true);
+    let layoutSaved = false;
     try {
-      await transitApi.updateSeatMap(trip.id, { layout: cells, rows: rows || Math.max(...cells.map((c) => c.row), 1), cols, tierFares });
+      // The seat map belongs to the vehicle; the tier fares in cedis belong to this trip. Each is its own save, and each is said only once the server has answered it.
+      await transitApi.updateSeatMap(trip.id, { layout: cells, rows: rows || Math.max(...cells.map((c) => c.row), 1), cols });
+      layoutSaved = true;
+      if (fares !== null) await transitApi.update(trip.id, { tierFaresGhs });
       toast.go('Seat map saved');
       qc.invalidateQueries({ queryKey: ['seat-map', trip.id] });
       qc.invalidateQueries({ queryKey: ['transit-trips'] });
       onClose();
     } catch (e) {
-      setProblem(serverSaid(e, 'The seat map could not be saved.'));
+      setProblem(layoutSaved
+        ? `The seat map was saved, but the tier fares were not: ${serverSaid(e, 'the server refused them.')}`
+        : serverSaid(e, 'The seat map could not be saved.'));
+      if (layoutSaved) qc.invalidateQueries({ queryKey: ['seat-map', trip.id] });
     }
     setSaving(false);
   };
@@ -123,9 +130,9 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
           {SEAT_TIERS.map((tier) => (
             <Input
               key={tier}
-              label={`${TIER_LABEL[tier] || tier} fare (USDC)`}
+              label={`${TIER_LABEL[tier] || tier} fare (GH₵)`}
               type="number" min="0" step="0.01" inputMode="decimal"
-              placeholder={toNum(data?.fareUsdc) == null ? '' : String(toNum(data?.fareUsdc))}
+              placeholder={toNum(data?.fareGhs) == null ? '' : String(data.fareGhs)}
               value={typedFares[tier] ?? ''}
               disabled={!canEdit}
               onChange={(e) => setFares({ ...typedFares, [tier]: e.target.value })}

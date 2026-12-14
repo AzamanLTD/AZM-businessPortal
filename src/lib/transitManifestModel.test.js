@@ -6,17 +6,27 @@ describe('manifestSummary', () => {
     const s = manifestSummary({
       counts: { booked: 4, boarded: 1, waiting: 3, noShow: 0 },
       passengers: [
-        { payment: 'HELD', amountUsdc: 12.5 },
-        { payment: 'HELD', amountUsdc: '7.5' },
-        { payment: 'PAID_OUT', amountUsdc: 10 },
-        { payment: 'UNPAID', amountUsdc: 10 },
+        { payment: 'HELD', amountGhs: '125.00', amountUsdc: 12.5 },
+        { payment: 'HELD', amountGhs: '75.50', amountUsdc: '7.5' },
+        { payment: 'PAID_OUT', amountGhs: '100.00', amountUsdc: 10 },
+        { payment: 'UNPAID', amountGhs: '100.00', amountUsdc: 10 },
       ],
     });
-    expect(s).toEqual({ booked: 4, boarded: 1, waiting: 3, noShow: 0, progressPct: 25, heldUsdc: 20 });
+    expect(s).toEqual({ booked: 4, boarded: 1, waiting: 3, noShow: 0, progressPct: 25, heldGhs: 200.5 });
   });
 
-  it('is all zeros for an empty or missing manifest', () => {
-    expect(manifestSummary(null)).toEqual({ booked: 0, boarded: 0, waiting: 0, noShow: 0, progressPct: 0, heldUsdc: 0 });
+  it('is not a total when a held fare has no cedi amount: unknown, never a smaller sum or 0', () => {
+    const s = manifestSummary({
+      counts: { booked: 2, boarded: 0, waiting: 2, noShow: 0 },
+      passengers: [{ payment: 'HELD', amountGhs: '125.00' }, { payment: 'HELD', amountGhs: null, amountUsdc: 7.5 }],
+    });
+    expect(s.heldGhs).toBeNull();
+    // Nothing held is a real nothing.
+    expect(manifestSummary({ counts: {}, passengers: [{ payment: 'PAID_OUT', amountGhs: null }] }).heldGhs).toBe(0);
+  });
+
+  it('has no held total for a missing manifest, and counts of zero', () => {
+    expect(manifestSummary(null)).toEqual({ booked: 0, boarded: 0, waiting: 0, noShow: 0, progressPct: 0, heldGhs: null });
   });
 });
 
@@ -47,5 +57,5 @@ it('lists trips from a day ago onward, soonest first', () => {
 });
 
 it('adds cargo amounts sent as decimal strings', () => {
-  expect(cargoTotals([{ weightKg: '2.5', priceUsdc: '3.00' }, { weightKg: 1, priceUsdc: null }])).toEqual({ weightKg: 3.5, revenueUsdc: 3 });
+  expect(cargoTotals([{ weightKg: '2.5', priceUsdc: '3.00' }, { weightKg: 1, priceUsdc: null }])).toEqual({ weightKg: 3.5 });
 });

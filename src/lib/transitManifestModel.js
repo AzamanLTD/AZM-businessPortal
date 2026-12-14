@@ -15,17 +15,19 @@ export function manifestSummary(manifest) {
   const booked = num(counts.booked);
   const boarded = num(counts.boarded);
   const passengers = (manifest && Array.isArray(manifest.passengers)) ? manifest.passengers : [];
-  // Fares paid in Azaman and still held until the trip is done.
-  const heldUsdc = passengers
-    .filter((p) => p.payment === 'HELD')
-    .reduce((sum, p) => sum + num(p.amountUsdc), 0);
+  // Fares paid in Azaman and still held until the trip is done, in cedis as
+  // the server states each (amountGhs). null when there is no manifest, or when
+  // a held fare has no cedi amount: an unknown total is never a smaller one.
+  const held = passengers.filter((p) => p.payment === 'HELD');
+  const heldKnown = !!manifest && held.every((p) => p.amountGhs != null && p.amountGhs !== '' && Number.isFinite(Number(p.amountGhs)));
+  const heldGhs = heldKnown ? held.reduce((sum, p) => sum + Number(p.amountGhs), 0) : null;
   return {
     booked,
     boarded,
     waiting: num(counts.waiting),
     noShow: num(counts.noShow),
     progressPct: booked > 0 ? Math.round((boarded / booked) * 100) : 0,
-    heldUsdc,
+    heldGhs,
   };
 }
 
@@ -61,7 +63,6 @@ export function cargoTotals(parcels) {
   const list = Array.isArray(parcels) ? parcels : [];
   return {
     weightKg: list.reduce((s, p) => s + num(p.weightKg), 0),
-    revenueUsdc: list.reduce((s, p) => s + num(p.priceUsdc), 0),
   };
 }
 

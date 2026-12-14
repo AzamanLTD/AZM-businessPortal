@@ -145,10 +145,10 @@ export function homeStandIn(q) {
     [/\/api\/marketplace\/business\/trips/, 'trips', (url) => {
       if (!holds('transit.trips.view', 'transit.trips.manage')) return { status: 404, body: { success: false, message: 'Business profile not found.' } };
       const all = empty ? [] : [
-        { id: 't1', routeName: 'Accra - Kumasi', origin: 'Accra', destination: 'Kumasi', departureAt: inHours(2), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
-        { id: 't2', routeName: 'Accra - Cape Coast', origin: 'Accra', destination: 'Cape Coast', departureAt: inHours(5), status: 'SCHEDULED', fareUsdc: '9', vehicle: { capacity: 30 }, _count: { bookings: 22, seats: 30 } },
-        { id: 't4', routeName: 'Accra - Tamale', origin: 'Accra', destination: 'Tamale', departureAt: inHours(26), status: 'SCHEDULED', fareUsdc: '20', vehicle: null, _count: { bookings: 4, seats: 6 } },
-        { id: 't3', routeName: 'Accra - Tema', origin: 'Accra', destination: 'Tema', departureAt: inHours(-26), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
+        { id: 't1', routeName: 'Accra - Kumasi', origin: 'Accra', destination: 'Kumasi', departureAt: inHours(2), status: 'SCHEDULED', fareUsdc: '12', fareGhs: '120.00', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
+        { id: 't2', routeName: 'Accra - Cape Coast', origin: 'Accra', destination: 'Cape Coast', departureAt: inHours(5), status: 'SCHEDULED', fareUsdc: '9', fareGhs: '90.00', vehicle: { capacity: 30 }, _count: { bookings: 22, seats: 30 } },
+        { id: 't4', routeName: 'Accra - Tamale', origin: 'Accra', destination: 'Tamale', departureAt: inHours(26), status: 'SCHEDULED', fareUsdc: '20', fareGhs: '200.00', vehicle: null, _count: { bookings: 4, seats: 6 } },
+        { id: 't3', routeName: 'Accra - Tema', origin: 'Accra', destination: 'Tema', departureAt: inHours(-26), status: 'COMPLETED', fareUsdc: '3', fareGhs: '30.00', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
       ];
       const status = new URL(url, 'http://localhost').searchParams.get('status');
       return ok({ success: true, trips: status ? all.filter((t) => t.status === status) : all });
