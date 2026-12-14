@@ -193,6 +193,8 @@ import WifiOff01Icon from '@hugeicons/core-free-icons/WifiOff01Icon';
 import Wrench01Icon from '@hugeicons/core-free-icons/Wrench01Icon';
 import ZapIcon from '@hugeicons/core-free-icons/ZapIcon';
 import ChartBarLineIcon from '@hugeicons/core-free-icons/ChartBarLineIcon';
+import DoorOpenIcon from '@hugeicons/core-free-icons/DoorOpenIcon';
+import Navigation02Icon from '@hugeicons/core-free-icons/Navigation02Icon';
 
 export const AlertCircle = createIcon('AlertCircle', AlertCircleIcon);
 export const AlertTriangle = createIcon('AlertTriangle', Alert02Icon);
@@ -389,3 +391,5 @@ export const X = createIcon('X', Cancel01Icon);
 export const XCircle = createIcon('XCircle', CancelCircleIcon);
 export const Zap = createIcon('Zap', ZapIcon);
 export const BarChart3 = createIcon('BarChart3', ChartBarLineIcon);
+export const DoorOpen = createIcon('DoorOpen', DoorOpenIcon);
+export const Navigation = createIcon('Navigation', Navigation02Icon);
