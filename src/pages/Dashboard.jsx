@@ -48,7 +48,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { fmtCount, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
-import { RATE_UNAVAILABLE, cediFigure, fmtGhs, showCedi } from '@/lib/cedi';
+import { RATE_UNAVAILABLE, fmtGhs, showCedi } from '@/lib/cedi';
 import { useCedi } from '@/lib/CediRate';
 import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/ordersModel';
 
@@ -60,9 +60,12 @@ import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
 import {
-  REVIEW_COUNTS, RESERVATION_COUNTS, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
-  reservationFigures, revenueByDay, reviewFigures, rightsText, takenToday, teamFigures,
+  REVIEW_COUNTS, RESERVATION_COUNTS, cediByDay, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
+  reservationFigures, revenueByDay, reviewFigures, rightsText, takenToday, teamFigures, todayFigure,
 } from '@/components/home/homeFigures';
+
+// Kept exported from here: the tests and the old callers import them from this page.
+export { cediByDay, todayFigure };
 
 // ── What needs attention: one list ──────────────────────────────────────────
 const RISK_ICONS = {
@@ -675,21 +678,6 @@ export default function Dashboard() {
   );
 }
 
-/**
- * "Money in today" as a cedi figure: cedi sales as they are, the rest
- * converted at the rate (≈). A day with no completed sale is a real nothing
- * and says so; a day the server did not send is no figure at all.
- */
-export function todayFigure(today, rate) {
-  if (!today) return { value: '—', hint: "Today's takings were not in the server's answer" };
-  if (!(today.GHS > 0) && !(today.USDC > 0)) return { value: 'None yet', hint: 'No order completed today' };
-  const f = cediFigure({ ghs: today.GHS, usdc: today.USDC }, rate);
-  return {
-    value: showCedi(f),
-    hint: f.unavailable ? RATE_UNAVAILABLE : 'From orders completed today',
-  };
-}
-
 // ── One recent order: what the server sends for it, as a table row ─────────
 function RecentOrder({ order }) {
   const { rate } = useCedi();
@@ -714,26 +702,6 @@ function RecentOrder({ order }) {
 }
 
 // ── Revenue by day, in cedis ────────────────────────────────────────────────
-/**
- * The days in cedis: each day's cedi sales plus its other sales at the rate.
- * Returns { days: [{ date, label, value }], total: figure } or null when a
- * day needs converting and there is no rate.
- */
-export function cediByDay(daily, rate) {
-  if (!daily) return null;
-  let approx = false;
-  let total = 0;
-  const days = [];
-  for (const d of daily.days) {
-    const f = cediFigure({ ghs: d.GHS, usdc: d.USDC }, rate);
-    if (f.unavailable) return null;
-    approx = approx || f.approx;
-    total += f.amount || 0;
-    days.push({ date: d.date, label: d.label, value: f.amount || 0 });
-  }
-  return { days, total: { amount: total, approx, unavailable: false } };
-}
-
 const compact = (v) => Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const TICK = { fill: 'var(--text-3)', fontSize: 11 };
 

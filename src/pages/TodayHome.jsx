@@ -1,0 +1,207 @@
+/**
+ * Today: the new home page. A stack of panes, calm and two-tone.
+ *
+ *   upper tone   the business and the date, the money card, what needs you now
+ *   today        the figures for this kind of business (Eat, Shop, Stay, Ride, Fuel)
+ *   lower tone   recent orders, the revenue trend, the server's own alerts
+ *
+ * Every figure comes from the same requests the classic dashboard makes
+ * (same query keys, so the answers are shared), asked only for someone the
+ * server answers, and each is shown as loading, refused (the right it needs
+ * is named), failed, or the server's own number. A figure that did not arrive
+ * is "—", never 0, and "nothing needs you" is said only when every figure
+ * arrived and every one is 0.
+ *
+ * The classic dashboard (src/pages/Dashboard.jsx) is still there behind
+ * ?home=classic (src/lib/homeLayout.js) for one release.
+ */
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { FileCheck, ChevronRight } from '@/components/icons';
+import { Tag } from '@/components/instrument';
+import '@/styles/today.css';
+
+import { orders as ordersApi, request } from '@/lib/api';
+import { transit as transitApi, financeApi, restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi } from '@/lib/marketplaceApi';
+import { askUpcomingTrips, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, tabsToday } from '@/lib/todayFeeds';
+import { useAuth } from '@/lib/AuthContext';
+import { KYB_STATUS_META } from '@/lib/utils';
+import { getTypeConfig } from '@/lib/businessTypes';
+import { toNumber } from '@/lib/commerceMoney';
+import { useCedi } from '@/lib/CediRate';
+import { ORDER_READ, readStats } from '@/lib/ordersModel';
+import { usePermission } from '@/hooks/usePermission';
+import { useAzTier } from '@/stage/useAzTier';
+import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
+import {
+  REVIEW_COUNTS, RESERVATION_COUNTS, feedOf, invoiceFigures, ordersOf, reservationFigures, reviewFigures, revenueByDay, takenToday,
+} from '@/components/home/homeFigures';
+import { Alerts, NeedsYou, RecentOrders, RevenueTrend, TodayPane } from '@/components/today/Panes';
+import { needsYouItems } from '@/components/today/verticals';
+
+const sentence = (text) => {
+  if (!text) return text;
+  const words = String(text).replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+const dayText = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+const FRONT_DESK = ['hotel.front_desk.manage', 'hotel.guests.view'];
+const TRIPS_READ = ['transit.trips.view', 'transit.trips.manage'];
+const off = { state: 'off', data: null };
+
+export default function TodayHome() {
+  const { isAdminView, bizProfile } = useAuth();
+  const typeConfig = getTypeConfig(bizProfile?.business_type);
+  const type = typeConfig.type;
+  const [tier] = useAzTier();
+  const cedi = useCedi();
+
+  // ── Who is looking, and what they may be asked ───────────────────────────
+  // Same rules as the classic page: the owner sees every figure; staff are
+  // asked a figure only with the right the server checks for it; rights that
+  // could not be fetched are unknown, not refused, so the page asks and the
+  // server's refusal is said where it lands. An admin looking in is refused
+  // the feeds the server finds from the caller's own identity.
+  const { hasPermission, isOwner, status: rightsStatus } = usePermission();
+  const may = (keys) => isOwner || rightsStatus === 'unavailable' || hasPermission(keys);
+  const isTheOwner = isOwner && !isAdminView;
+  const canSeeMoney = isOwner || hasPermission('finance.view');
+  const canSeeOrders = !isAdminView && may(ORDER_READ);
+  const canSeeInvoices = may('invoices.view');
+  const takesBookings = ['RESTAURANT', 'HOTEL', 'SERVICES'].includes(type) && typeConfig.navItems.includes('reservations');
+  const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
+  const canSeeReviews = may(REVIEW_COUNTS);
+  const canSeeAlerts = may('analytics.view');
+  const can = !isAdminView ? {
+    kitchen: type === 'RESTAURANT' && may('restaurant.kitchen.view'),
+    tabs: (type === 'RESTAURANT' || type === 'HOTEL') && may('restaurant.dinein.manage'),
+    soldOut: type === 'RESTAURANT' && may('restaurant.menu.view'),
+    frontDesk: type === 'HOTEL' && may(FRONT_DESK),
+    housekeeping: type === 'HOTEL' && may('hotel.housekeeping.manage'),
+    trips: type === 'TRANSIT' && may(TRIPS_READ),
+    lowStock: type === 'RETAIL' && may('retail.view'),
+  } : {};
+
+  // ── What the server is asked (the classic page's keys, so the cache is shared) ──
+  const statsQ = useQuery({ queryKey: ['biz-stats'], queryFn: () => ordersApi.stats(), refetchInterval: 60_000, enabled: canSeeOrders });
+  const recentQ = useQuery({ queryKey: ['recent-orders'], queryFn: () => ordersApi.list({ limit: 5 }), refetchInterval: 30_000, enabled: canSeeOrders });
+  const invoiceQ = useQuery({ queryKey: ['home-figures', 'invoices'], queryFn: () => request('/api/business-os/invoices/stats'), refetchInterval: 60_000, enabled: canSeeInvoices });
+  const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => request('/api/business/reservations/stats'), enabled: canSeeReservations });
+  const reviewQ = useQuery({ queryKey: ['home-figures', 'reviews'], queryFn: () => request('/api/business/reviews/stats'), enabled: canSeeReviews });
+  const alertsQ = useQuery({ queryKey: ['at-risk'], queryFn: () => request('/api/business-os/dashboard/at-risk'), refetchInterval: 60_000, enabled: canSeeAlerts });
+  const feed = (key, fn, enabled) => ({ queryKey: ['home-today', key], queryFn: fn, enabled: Boolean(enabled), refetchInterval: 30_000, retry: 1 });
+  const kitchenQ = useQuery(feed('kitchen', () => restaurantOpsApi.kitchenOrders({}), can.kitchen));
+  const tabsQ = useQuery(feed('tabs', () => marketplaceApi.getOpenTabs(), can.tabs));
+  const soldOutQ = useQuery(feed('sold-out', () => restaurantOpsApi.get86edItems(), can.soldOut));
+  const frontDeskQ = useQuery(feed('front-desk', () => hotelOpsApi.getFrontDesk({ date: localDate() }), can.frontDesk));
+  const housekeepingQ = useQuery(feed('housekeeping', () => hotelOpsApi.getHousekeepingTasks(), can.housekeeping));
+  const tripsQ = useQuery(feed('trips', () => askUpcomingTrips(transitApi.list), can.trips));
+  const lowStockQ = useQuery(feed('low-stock', () => retailApi.lowStock(), can.lowStock));
+
+  // The money card: asked only for someone who may see the business's money.
+  const { data: moneyData, isLoading: moneyLoading, isError: moneyError } = useQuery({
+    queryKey: ['home-money'], queryFn: () => financeApi.getDashboard({ days: 30 }),
+    enabled: canSeeMoney, refetchInterval: 60_000, retry: 1,
+  });
+  const { data: escrowData } = useQuery({
+    queryKey: ['home-escrow-held'], queryFn: () => financeApi.getEscrowHeld(),
+    enabled: canSeeMoney, refetchInterval: 60_000, retry: false,
+  });
+  const money = useMemo(() => readMoney(moneyData, escrowData), [moneyData, escrowData]);
+  const moneyFailed = moneyError || (moneyData !== undefined && toNumber((moneyData?.data ?? moneyData)?.revenue) === null);
+
+  // ── The feeds, each loading / refused / failed / ready ───────────────────
+  const orders = feedOf(statsQ, readStats, canSeeOrders);
+  const recent = feedOf(recentQ, ordersOf, canSeeOrders);
+  const invoices = feedOf(invoiceQ, invoiceFigures, canSeeInvoices);
+  const reservations = feedOf(reservationQ, reservationFigures, canSeeReservations);
+  const reviews = feedOf(reviewQ, reviewFigures, canSeeReviews);
+  const alerts = feedOf(alertsQ, (a) => (Array.isArray(a?.items) ? a.items : null), canSeeAlerts);
+  const kitchen = can.kitchen ? feedOf(kitchenQ, kitchenToday) : off;
+  const tabs = can.tabs ? feedOf(tabsQ, tabsToday) : off;
+  const soldOut = can.soldOut ? feedOf(soldOutQ, itemsToday) : off;
+  const frontDesk = can.frontDesk ? feedOf(frontDeskQ, frontDeskToday) : off;
+  const housekeeping = can.housekeeping ? feedOf(housekeepingQ, housekeepingToday) : off;
+  const trips = can.trips ? feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null)) : off;
+  const lowStock = can.lowStock ? feedOf(lowStockQ, itemsToday) : off;
+
+  const stats = orders.data;
+  const today = useMemo(() => (stats ? takenToday(stats) : null), [stats]);
+  const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
+
+  const needs = needsYouItems(type, { orders, invoices, tabs, lowStock, reservations, alerts });
+  const todayFeeds = {
+    orders, today, reviews, kitchen, tabs, soldOut, frontDesk, housekeeping, trips, lowStock,
+    tripsCapped: Boolean(tripsQ.data?.capped),
+    moneyToday: canSeeMoney && canSeeOrders,
+    reviewsAsked: canSeeReviews,
+  };
+
+  const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
+  const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
+  const heroActions = [
+    ['RESTAURANT', 'HOTEL'].includes(type) && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
+    isOwner && { to: '/invoices', label: 'Send an invoice' },
+    canSeeMoney && { to: '/finance', label: 'Money' },
+    !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
+  ].filter(Boolean);
+  const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
+    && heroActions.length === 0 && !canSeeOrders && !canSeeInvoices && !canSeeReservations && !canSeeReviews && !canSeeAlerts
+    && !Object.values(can).some(Boolean);
+  const name = bizProfile?.businessName || bizProfile?.business_name;
+
+  return (
+    <div className="td" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type}>
+      <div className="td-upper">
+        <header className="td-head">
+          <div>
+            <h1 className="td-title">{name ? `Welcome, ${name}` : 'Today'}</h1>
+            <p className="td-lede">{typeConfig.label}. {dayText.format(new Date())}.</p>
+          </div>
+        </header>
+
+        {needsKyb && isTheOwner && (
+          <Link to="/kyb" className="td-kyb" data-testid="td-kyb">
+            <FileCheck size={18} strokeWidth={1.75} aria-hidden />
+            <span className="td-kyb__main">
+              <strong>
+                {bizProfile?.kybStatus === 'PENDING' ? 'Verification is under review'
+                  : bizProfile?.kybStatus === 'REJECTED' ? 'Verification rejected: resubmit' : 'Complete your business verification'}
+              </strong>
+              <span>
+                {bizProfile?.kybStatus === 'PENDING' ? 'Usually takes 24 to 48 hours.'
+                  : bizProfile?.kybStatus === 'REJECTED' ? 'Review the feedback and upload corrected documents.' : 'Upload documents to receive orders publicly.'}
+              </span>
+            </span>
+            <Tag tone={bizProfile?.kybStatus === 'REJECTED' ? 'stop' : 'hold'}>{sentence(kybMeta?.label || bizProfile?.kybStatus)}</Tag>
+            <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+          </Link>
+        )}
+
+        <MoneyHero
+          view={canSeeMoney ? 'figures' : 'staff'}
+          loading={moneyLoading}
+          failed={moneyFailed}
+          money={money}
+          unpaidInvoices={invoices.state === 'ready' ? invoices.data.sent : null}
+          actions={isAdminView ? [] : heroActions}
+          businessName={name}
+          nothingOpen={nothingOpen}
+        />
+
+        <NeedsYou items={needs} tier={tier}
+          note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so the server does not answer them in admin view.</p> : null} />
+      </div>
+
+      <div className="td-lower">
+        {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
+        <div className="td-cols">
+          {(isAdminView || canSeeOrders) && <RecentOrders feed={recent} adminView={isAdminView} />}
+          {canSeeMoney && orders.state === 'ready' && <RevenueTrend daily={daily} />}
+          <Alerts feed={alerts} />
+        </div>
+      </div>
+    </div>
+  );
+}
