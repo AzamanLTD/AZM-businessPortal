@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { BedDouble, BusFront, Check, ChevronLeft, ChevronRight, Layers3, Minus, Plus, ShoppingBag, Utensils, X } from '@/components/icons';
 import { Button, Empty } from '@/components/instrument';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { useCedi } from '@/lib/CediRate';
+import { fmtGhs, toAmount } from '@/lib/cedi';
 
 const PRESETS = {
   DINING_JOURNEY: { label: 'Dining journey', browse: 'Menu', detail: 'Dish', commit: 'Add to tray', empty: 'Add a dish to see the tray update.' },
@@ -34,17 +34,29 @@ function motionDuration(tempo) {
   return 300;
 }
 
+/**
+ * What a size or choice adds, in cedis, as the server sent it (`priceDeltaGhs`).
+ * An older option that carries only an unlabelled `priceDelta` has no cedi
+ * figure and is not converted: null, unknown. No change at all is 0.
+ */
+function deltaGhs(item, extra) {
+  const given = toAmount(item?.priceDeltaGhs);
+  if (given !== null) return given;
+  const old = Number(item?.priceDelta ?? item?.price_delta ?? extra ?? 0) || 0;
+  return old === 0 ? 0 : null;
+}
+
 function variantOptions(product) {
   const variants = product?.variants ?? [];
-  if (Array.isArray(variants)) return variants.map((item, index) => ({ group: 'Size', id: item?.id || `variant-${index}`, name: item?.name || item?.label || 'Option', priceDelta: Number(item?.priceDelta ?? item?.price_delta ?? item?.additionalPrice ?? 0) || 0 }));
+  if (Array.isArray(variants)) return variants.map((item, index) => ({ group: 'Size', id: item?.id || `variant-${index}`, name: item?.name || item?.label || 'Option', priceDelta: deltaGhs(item, item?.additionalPrice ?? item?.price) }));
   if (!variants || typeof variants !== 'object') return [];
-  return Object.entries(variants).flatMap(([group, values]) => Array.isArray(values) ? values.map((item, index) => ({ group, id: item?.id || `${group}-${index}`, name: item?.name || item?.label || String(item), priceDelta: Number(item?.priceDelta ?? item?.price_delta ?? item?.additionalPrice ?? 0) || 0 })) : []);
+  return Object.entries(variants).flatMap(([group, values]) => Array.isArray(values) ? values.map((item, index) => ({ group, id: item?.id || `${group}-${index}`, name: item?.name || item?.label || String(item), priceDelta: deltaGhs(item, item?.additionalPrice ?? item?.price) })) : []);
 }
 
 function modifierOptions(product) {
   const groups = product?.modifierGroups ?? product?.optionGroups ?? [];
   if (!Array.isArray(groups)) return [];
-  return groups.flatMap((group, groupIndex) => (Array.isArray(group?.options) ? group.options : []).map((item, index) => ({ group: group?.name || `Choice ${groupIndex + 1}`, id: item?.id || `${groupIndex}-${index}`, name: item?.name || item?.label || 'Option', priceDelta: Number(item?.priceDelta ?? item?.price_delta ?? 0) || 0 })));
+  return groups.flatMap((group, groupIndex) => (Array.isArray(group?.options) ? group.options : []).map((item, index) => ({ group: group?.name || `Choice ${groupIndex + 1}`, id: item?.id || `${groupIndex}-${index}`, name: item?.name || item?.label || 'Option', priceDelta: deltaGhs(item, item?.additionalPrice ?? item?.price) })));
 }
 
 function Image({ src: given, alt }) {
@@ -95,22 +107,15 @@ export default function ExperienceLivePreview({ blueprint, category, products = 
   const variants = item ? variantOptions(item) : [];
   const options = item ? modifierOptions(item) : [];
   const variantGroups = [...new Set(variants.map((option) => option.group))];
-  const optionDelta = [...selectedOptions.values()].reduce((sum, option) => sum + option.priceDelta, 0);
-  const variantDelta = selectedVariant?.priceDelta || 0;
-  const basePrice = Number(item?.priceUsdc ?? item?.price ?? 0);
-  const total = (Number.isFinite(basePrice) ? basePrice + variantDelta + optionDelta : Number(item?.fareUsdc || 0)) * quantity;
-  // Prices are shown in cedis only: a real cedi price (`priceGhs`) as it is
-  // when nothing priced in USDC is added to it, else the USDC figure converted
-  // at the rate ("≈ GH₵ …"), or a dash when there is no rate.
-  const cedi = useCedi();
-  const money = (usdcValue) => {
-    const n = Number(usdcValue);
-    return Number.isFinite(n) ? cedi.usdc(n) : 'Price unavailable';
-  };
-  const priceOf = (product) => (product?.priceGhs != null && product.priceGhs !== '' ? cedi.ghs(product.priceGhs) : money(product?.priceUsdc));
-  const realGhsTotal = item?.priceGhs != null && item.priceGhs !== '' && variantDelta === 0 && optionDelta === 0
-    ? Number(item.priceGhs) * quantity : null;
-  const totalText = realGhsTotal !== null && Number.isFinite(realGhsTotal) ? cedi.ghs(realGhsTotal) : money(total);
+  // Prices are shown in cedis only, from the server's own cedi figures
+  // (`priceGhs`, `fareGhs`, `basePriceGhs`, `priceDeltaGhs`). Nothing is
+  // converted from dollars: a figure the server did not send is a dash, and a
+  // total that needs one is a dash too, never a smaller sum.
+  const deltas = [selectedVariant ? selectedVariant.priceDelta : 0, ...[...selectedOptions.values()].map((option) => option.priceDelta)];
+  const basePrice = toAmount(item?.priceGhs ?? item?.fareGhs ?? item?.basePriceGhs);
+  const total = basePrice !== null && deltas.every((d) => d !== null) ? (basePrice + deltas.reduce((sum, d) => sum + d, 0)) * quantity : null;
+  const priceOf = (product) => fmtGhs(product?.priceGhs);
+  const totalText = fmtGhs(total);
 
   const showProgress = blueprint?.navigation?.showProgress !== false;
   const showGallery = blueprint?.detail?.showGallery !== false;
@@ -139,13 +144,13 @@ export default function ExperienceLivePreview({ blueprint, category, products = 
     </div>
     <div className="p-5">
       {stage === 0 && <div className="space-y-4"><div className="flex items-center justify-between gap-3"><div><p className="i-strong" style={{ margin: 0, fontSize: 14 }}>{browseLabel}</p><p className="i-small" style={{ margin: '2px 0 0' }}>{content.length ? `${content.length} live records available` : 'No live records yet'}</p></div>{maxPage > 0 && <div className="flex gap-1"><Button size="sm" iconOnly icon={ChevronLeft} aria-label="Previous preview page" disabled={!page} onClick={() => setPage((value) => Math.max(0, value - 1))} /><Button size="sm" iconOnly icon={ChevronRight} aria-label="Next preview page" disabled={page >= maxPage} onClick={() => setPage((value) => Math.min(maxPage, value + 1))} /></div>}</div>
-        {!content.length ? <div style={{ border: '1px dashed var(--line-firm)', borderRadius: 'var(--r4)' }}><Empty icon={Icon} title="Nothing to preview yet" body={meta.empty} /></div> : presetKey === 'TRAVEL_JOURNEY' ? <div className="space-y-2">{pages.map((trip) => <button key={trip.id || trip.tripId || trip.departureAt} type="button" onClick={() => openItem(trip)} className="w-full p-4 text-left transition-colors hover:border-[color:var(--line-firm)]" style={card}><div className="flex items-center justify-between gap-3"><div className="min-w-0"><p style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>{trip.origin || 'Origin'} → {trip.destination || 'Destination'}</p><p className="i-small" style={{ margin: '2px 0 0' }}>{trip.routeName || 'Scheduled service'} · {trip.vehicleType || 'Vehicle'}</p></div><p className="i-num" style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>{money(trip.fareUsdc)}</p></div><div className="mt-3 grid grid-cols-3 gap-2"><Info label="Departure" value={trip.departureAt ? new Date(trip.departureAt).toLocaleString() : '—'} /><Info label="Seats" value={String(trip.availableSeats ?? '—')} /><Info label="Status" value={trip.status ? words(trip.status) : 'Scheduled'} /></div></button>)}</div> : presetKey === 'BUILDING_WALK' ? <div className="grid gap-2 sm:grid-cols-2">{pages.map((room) => <button key={room.id || room.roomNumber} type="button" onClick={() => openItem(room)} className="p-3 text-left transition-colors hover:border-[color:var(--line-firm)]" style={card}><div className="aspect-[16/8] overflow-hidden" style={{ borderRadius: 'var(--r2)' }}><Image src={images(room)[0]} alt="" /></div><div className="mt-3 flex items-center justify-between"><div><p style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>Room {room.roomNumber || '—'}</p><p className="i-small" style={{ margin: '2px 0 0' }}>Floor {room.floor ?? '—'} · {room.roomType || 'Room'}</p></div><ChevronRight size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /></div></button>)}</div> : <div className="grid gap-2 sm:grid-cols-3">{pages.map((product) => <button key={product.id || product.slug || product.name} type="button" onClick={() => openItem(product)} className="p-2.5 text-left transition-colors hover:border-[color:var(--line-firm)]" style={card}><div className="aspect-[4/3] overflow-hidden" style={{ borderRadius: 'var(--r2)' }}><Image src={images(product)[0]} alt={product.name || 'Product'} /></div><p className="truncate" style={{ margin: '8px 0 0', font: '500 14px/1.35 var(--font)', color: 'var(--text)' }}>{product.name || 'Unnamed item'}</p><p className="i-small i-num" style={{ margin: '2px 0 0' }}>{priceOf(product)}</p></button>)}</div>}
+        {!content.length ? <div style={{ border: '1px dashed var(--line-firm)', borderRadius: 'var(--r4)' }}><Empty icon={Icon} title="Nothing to preview yet" body={meta.empty} /></div> : presetKey === 'TRAVEL_JOURNEY' ? <div className="space-y-2">{pages.map((trip) => <button key={trip.id || trip.tripId || trip.departureAt} type="button" onClick={() => openItem(trip)} className="w-full p-4 text-left transition-colors hover:border-[color:var(--line-firm)]" style={card}><div className="flex items-center justify-between gap-3"><div className="min-w-0"><p style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>{trip.origin || 'Origin'} → {trip.destination || 'Destination'}</p><p className="i-small" style={{ margin: '2px 0 0' }}>{trip.routeName || 'Scheduled service'} · {trip.vehicleType || 'Vehicle'}</p></div><p className="i-num" style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>{fmtGhs(trip.fareGhs)}</p></div><div className="mt-3 grid grid-cols-3 gap-2"><Info label="Departure" value={trip.departureAt ? new Date(trip.departureAt).toLocaleString() : '—'} /><Info label="Seats" value={String(trip.availableSeats ?? '—')} /><Info label="Status" value={trip.status ? words(trip.status) : 'Scheduled'} /></div></button>)}</div> : presetKey === 'BUILDING_WALK' ? <div className="grid gap-2 sm:grid-cols-2">{pages.map((room) => <button key={room.id || room.roomNumber} type="button" onClick={() => openItem(room)} className="p-3 text-left transition-colors hover:border-[color:var(--line-firm)]" style={card}><div className="aspect-[16/8] overflow-hidden" style={{ borderRadius: 'var(--r2)' }}><Image src={images(room)[0]} alt="" /></div><div className="mt-3 flex items-center justify-between"><div><p style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>Room {room.roomNumber || '—'}</p><p className="i-small" style={{ margin: '2px 0 0' }}>Floor {room.floor ?? '—'} · {room.roomType || 'Room'}</p></div><ChevronRight size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /></div></button>)}</div> : <div className="grid gap-2 sm:grid-cols-3">{pages.map((product) => <button key={product.id || product.slug || product.name} type="button" onClick={() => openItem(product)} className="p-2.5 text-left transition-colors hover:border-[color:var(--line-firm)]" style={card}><div className="aspect-[4/3] overflow-hidden" style={{ borderRadius: 'var(--r2)' }}><Image src={images(product)[0]} alt={product.name || 'Product'} /></div><p className="truncate" style={{ margin: '8px 0 0', font: '500 14px/1.35 var(--font)', color: 'var(--text)' }}>{product.name || 'Unnamed item'}</p><p className="i-small i-num" style={{ margin: '2px 0 0' }}>{priceOf(product)}</p></button>)}</div>}
       </div>}
 
       {stage === 1 && item && <div className="space-y-4" style={{ transition: `opacity ${duration}ms ease, transform ${duration}ms ease` }}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><Button size="sm" variant="ghost" icon={ChevronLeft} onClick={() => setStage(0)} className="mb-2" style={{ marginLeft: -12 }}>Back to {meta.browse.toLowerCase()}</Button><p className="i-caption">{blueprint?.detail?.presentation ? words(blueprint.detail.presentation) : meta.detail}</p><h3 style={{ margin: '4px 0 0', font: '600 20px/1.3 var(--font)', color: 'var(--text)' }}>{item.name || `Room ${item.roomNumber || item.id || ''}`}</h3></div><Button size="sm" iconOnly icon={X} aria-label="Close detail" onClick={() => setStage(0)} /></div>
         {showGallery && <div className="grid gap-2 sm:grid-cols-[1.5fr_1fr]"><div className="aspect-[16/9] overflow-hidden" style={{ borderRadius: 'var(--r4)' }}><Image src={images(item)[0]} alt="" /></div><div className="grid grid-cols-2 gap-2">{images(item).slice(1).map((src) => <div key={src} className="overflow-hidden" style={{ borderRadius: 'var(--r2)' }}><Image src={src} alt="" /></div>)}</div></div>}
         {showSpecifications && <div className="grid gap-3 sm:grid-cols-3">{presetKey === 'BUILDING_WALK' && <><Info label="Floor" value={String(item.floor ?? '—')} /><Info label="Type" value={String(item.roomType || 'Room')} /></>}{presetKey === 'TRAVEL_JOURNEY' && <><Info label="Route" value={`${item.origin || 'Origin'} → ${item.destination || 'Destination'}`} /><Info label="Vehicle" value={String(item.vehicleType || 'Vehicle')} /></>}{isDining && <><Info label="Preparation" value={item.preparationMins ? `${item.preparationMins} min` : '—'} /><Info label="Calories" value={item.calorieCount ? `${item.calorieCount} kcal` : '—'} /></>}{(isDining || isRetail) && <Info label="Availability" value={item.isAvailable === false ? 'Unavailable' : 'Available'} />}</div>}
-        {showOptions && (isDining || isRetail) && (variants.length || options.length) > 0 && <div className="space-y-3 p-4" style={{ ...card, background: 'var(--surface-sunk)', border: 0 }}>{variantGroups.map((group) => <div key={group}><p className="i-caption">{group}</p><div className="mt-2 flex flex-wrap gap-2">{variants.filter((option) => option.group === group).map((option) => { const active = selectedVariant?.id === option.id; return <button key={option.id} type="button" aria-pressed={active} onClick={() => setSelectedVariant(option)} className="px-3 py-2" style={choiceStyle(active)}>{option.name}{option.priceDelta ? ` · ${option.priceDelta > 0 ? '+' : ''}${option.priceDelta.toFixed(2)}` : ''}</button>; })}</div></div>)}{options.length > 0 && <div><p className="i-caption">Options</p><div className="mt-2 flex flex-wrap gap-2">{options.map((option) => { const key = `${option.group}:${option.id}`; const active = selectedOptions.has(key); return <button key={key} type="button" aria-pressed={active} onClick={() => toggleOption(option)} className="px-3 py-2" style={choiceStyle(active)}>{option.name}{option.priceDelta ? ` · ${option.priceDelta > 0 ? '+' : ''}${option.priceDelta.toFixed(2)}` : ''}</button>; })}</div></div>}</div>}
+        {showOptions && (isDining || isRetail) && (variants.length || options.length) > 0 && <div className="space-y-3 p-4" style={{ ...card, background: 'var(--surface-sunk)', border: 0 }}>{variantGroups.map((group) => <div key={group}><p className="i-caption">{group}</p><div className="mt-2 flex flex-wrap gap-2">{variants.filter((option) => option.group === group).map((option) => { const active = selectedVariant?.id === option.id; return <button key={option.id} type="button" aria-pressed={active} onClick={() => setSelectedVariant(option)} className="px-3 py-2" style={choiceStyle(active)}>{option.name}{option.priceDelta === null ? ' · price change —' : option.priceDelta ? ` · ${option.priceDelta > 0 ? '+' : '-'}${fmtGhs(Math.abs(option.priceDelta))}` : ''}</button>; })}</div></div>)}{options.length > 0 && <div><p className="i-caption">Options</p><div className="mt-2 flex flex-wrap gap-2">{options.map((option) => { const key = `${option.group}:${option.id}`; const active = selectedOptions.has(key); return <button key={key} type="button" aria-pressed={active} onClick={() => toggleOption(option)} className="px-3 py-2" style={choiceStyle(active)}>{option.name}{option.priceDelta === null ? ' · price change —' : option.priceDelta ? ` · ${option.priceDelta > 0 ? '+' : '-'}${fmtGhs(Math.abs(option.priceDelta))}` : ''}</button>; })}</div></div>}</div>}
         {showQuantity && (isDining || isRetail) && <div className="flex items-center justify-between p-3" style={card}><span style={{ font: '500 14px/1.3 var(--font)', color: 'var(--text)' }}>Quantity</span><div className="flex items-center gap-2"><Button size="sm" iconOnly icon={Minus} aria-label="Decrease quantity" onClick={() => setQuantity((value) => Math.max(1, value - 1))} /><span className="i-num min-w-6 text-center" style={{ font: '600 14px/1 var(--font)', color: 'var(--text)' }}>{quantity}</span><Button size="sm" iconOnly icon={Plus} aria-label="Increase quantity" onClick={() => setQuantity((value) => value + 1)} /></div></div>}
         <div className="flex flex-wrap items-center justify-between gap-3 p-4" style={card}><div><p className="i-caption">Decision</p><p className="i-num" style={{ margin: '4px 0 0', font: '600 20px/1.2 var(--font)', color: 'var(--text)' }}>{totalText}</p></div><Button icon={Check} onClick={commit} style={{ transition: `transform ${duration}ms ease` }}>{isDining && commitStyle === 'PAPER_RIP' ? 'Tear into tray' : meta.commit}</Button></div>
       </div>}
