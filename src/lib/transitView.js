@@ -12,7 +12,7 @@
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
 import { formatDateTime } from '@/lib/utils';
-import { fromUsdc } from '@/lib/cedi';
+import { fmtGhs } from '@/lib/cedi';
 
 // ── numbers and money ───────────────────────────────────────────────────────
 
@@ -24,12 +24,23 @@ export function toNum(v) {
 }
 
 /**
- * A transit figure the server keeps in USDC (`fareUsdc`, `priceUsdc`, `cost`),
- * shown in cedis at `rate`: "≈ GH₵ 156.25", or a dash without a rate
- * (src/lib/cedi.js). A store owner never sees the USDC number.
+ * A transit figure in cedis, as the server sent it (`fareGhs`,
+ * `typicalFareGhs`, `amountGhs`, `costGhs`): "GH₵ 156.25", or a dash when the
+ * server sent none. Nothing is converted from dollars here, and an unknown
+ * figure is never 0.
  */
-export function usd(v, rate) {
-  return fromUsdc(toNum(v), rate);
+export function ghs(v) {
+  return fmtGhs(v);
+}
+
+/**
+ * A cedi amount typed into a fare box: more than 0, at most two decimals, as
+ * the server takes it. The exact text to send, or null.
+ */
+export function cediFare(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  return Number(t) > 0 ? t : null;
 }
 
 /** A sum of the numbers that are there. */

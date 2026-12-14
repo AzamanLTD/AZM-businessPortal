@@ -26,13 +26,12 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
 import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import {
-  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, usd, useRights, vehicleName, when,
+  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, ghs, cediFare, useRights, vehicleName, when,
 } from '@/lib/transitView';
 import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
-import { useCediRate } from '@/lib/CediRate';
 
-const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareUsdc: '', vehicleId: '', status: 'SCHEDULED' };
-const BLANK_TEMPLATE = { name: '', origin: '', destination: '', typicalFareUsdc: '', typicalDurationMins: '', departureTimes: '', vehicleId: '' };
+const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareGhs: '', vehicleId: '', status: 'SCHEDULED' };
+const BLANK_TEMPLATE = { name: '', origin: '', destination: '', typicalFareGhs: '', typicalDurationMins: '', departureTimes: '', vehicleId: '' };
 // Cancelling has its own step (it refunds); every other word is for the edit form.
 const EDIT_STATUSES = ['SCHEDULED', 'BOARDING', 'DELAYED', 'DEPARTED', 'COMPLETED'];
 // Two fields side by side, one above the other on a phone.
@@ -44,7 +43,7 @@ const SORTS = {
   route: (t) => String(t.routeName || '').toLowerCase(),
   departure: (t) => new Date(t.departureAt).getTime(),
   seats: (t) => toNum(t._count?.seats) || 0,
-  fare: (t) => toNum(t.fareUsdc) || 0,
+  fare: (t) => toNum(t.fareGhs) ?? -1,
   status: (t) => tripStatus(t.status).label,
 };
 
@@ -54,7 +53,6 @@ const asList = (answer, key, what) => {
 };
 
 export default function TransitTrips() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { isAdminView } = useAuth();
   const { ready, can } = useRights();
@@ -128,7 +126,7 @@ export default function TransitTrips() {
     setFields({
       routeName: t.routeName || '', origin: t.origin || '', destination: t.destination || '',
       departureAt: toLocalInput(t.departureAt), arrivalAt: toLocalInput(t.arrivalAt),
-      fareUsdc: toNum(t.fareUsdc) == null ? '' : String(toNum(t.fareUsdc)), vehicleId: t.vehicleId || t.vehicle?.id || '', status: t.status || 'SCHEDULED',
+      fareGhs: toNum(t.fareGhs) == null ? '' : String(t.fareGhs), vehicleId: t.vehicleId || t.vehicle?.id || '', status: t.status || 'SCHEDULED',
     });
     setFormError('');
     setForm(t);
@@ -144,8 +142,9 @@ export default function TransitTrips() {
     e.preventDefault();
     const f = fields;
     if (!f.routeName.trim() || !f.origin.trim() || !f.destination.trim() || !f.departureAt) { setFormError('Fill in the route, where it starts and ends, and when it leaves.'); return; }
-    const fare = Number(f.fareUsdc);
-    if (!Number.isFinite(fare) || fare <= 0) { setFormError('The fare must be more than 0 USDC.'); return; }
+    // A new trip needs a cedi fare. A trip the server holds with no cedi fare keeps saving its other changes; its fare is only sent once one is typed.
+    const fare = cediFare(f.fareGhs);
+    if (fare === null && (form === 'create' || f.fareGhs.trim() !== '' || toNum(form.fareGhs) !== null)) { setFormError('The fare must be an amount in cedis, more than 0, with at most two decimals.'); return; }
     const departureAt = fromLocalInput(f.departureAt);
     const arrivalAt = f.arrivalAt ? fromLocalInput(f.arrivalAt) : null;
     if (!departureAt) { setFormError('That departure time is not a date.'); return; }
@@ -153,7 +152,7 @@ export default function TransitTrips() {
     if (form === 'create') {
       if (!f.vehicleId) { setFormError('Choose the vehicle that runs this trip.'); return; }
       // A new trip is always SCHEDULED: the server does not read a status on create.
-      saveTrip.mutate({ trip: 'create', body: { vehicleId: f.vehicleId, routeName: f.routeName.trim(), origin: f.origin.trim(), destination: f.destination.trim(), departureAt, arrivalAt, fareUsdc: fare } });
+      saveTrip.mutate({ trip: 'create', body: { vehicleId: f.vehicleId, routeName: f.routeName.trim(), origin: f.origin.trim(), destination: f.destination.trim(), departureAt, arrivalAt, fareGhs: fare } });
       return;
     }
     // On an edit, only what changed is sent: a departure sent unchanged is still checked against the clock.
@@ -163,7 +162,7 @@ export default function TransitTrips() {
     if (f.destination.trim() !== form.destination) body.destination = f.destination.trim();
     if (f.departureAt !== toLocalInput(form.departureAt)) body.departureAt = departureAt;
     if (f.arrivalAt !== toLocalInput(form.arrivalAt)) body.arrivalAt = arrivalAt;
-    if (fare !== toNum(form.fareUsdc)) body.fareUsdc = fare;
+    if (fare !== null && Number(fare) !== toNum(form.fareGhs)) body.fareGhs = fare;
     if (f.status !== form.status) body.status = f.status;
     if (Object.keys(body).length === 0) { closeForm(); return; }
     saveTrip.mutate({ trip: form, body });
@@ -211,15 +210,15 @@ export default function TransitTrips() {
     e.preventDefault();
     const t = templateForm;
     if (!t.name.trim() || !t.origin.trim() || !t.destination.trim()) { setTemplateError('Name the template and say where it starts and ends.'); return; }
-    const fare = Number(t.typicalFareUsdc);
-    if (!Number.isFinite(fare) || fare <= 0) { setTemplateError('The fare must be more than 0 USDC.'); return; }
+    const fare = cediFare(t.typicalFareGhs);
+    if (fare === null) { setTemplateError('The fare must be an amount in cedis, more than 0, with at most two decimals.'); return; }
     const mins = t.typicalDurationMins === '' ? null : Number(t.typicalDurationMins);
     if (mins != null && (!Number.isInteger(mins) || mins <= 0)) { setTemplateError('The journey time is a whole number of minutes.'); return; }
     const times = t.departureTimes.split(',').map((x) => x.trim()).filter(Boolean);
     if (times.length === 0 || times.some((x) => !/^\d{1,2}:\d{2}$/.test(x))) { setTemplateError('Departure times are written like 08:00, 14:00.'); return; }
     if (!t.vehicleId) { setTemplateError('Choose the vehicle: trips cannot be made from a template without one.'); return; }
     saveTemplate.mutate({
-      name: t.name.trim(), origin: t.origin.trim(), destination: t.destination.trim(), typicalFareUsdc: fare,
+      name: t.name.trim(), origin: t.origin.trim(), destination: t.destination.trim(), typicalFareGhs: fare,
       ...(mins != null ? { typicalDurationMins: mins } : {}), defaultDepartureTimes: times, vehicleId: t.vehicleId,
     });
   };
@@ -353,7 +352,7 @@ export default function TransitTrips() {
                       <div className="i-num" style={{ marginBottom: capacity ? 6 : 0 }}>{takenKnown ?? '—'}{capacity ? ` / ${capacity}` : ''}</div>
                       {capacity && takenKnown !== null ? <Progress value={taken} max={capacity} /> : null}
                     </td>
-                    <td data-numeric className="i-num">{usd(t.fareUsdc, rate)}</td>
+                    <td data-numeric className="i-num">{ghs(t.fareGhs)}</td>
                     <td><Tag tone={status.tone}>{status.label}</Tag></td>
                     <td>
                       <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
@@ -393,7 +392,7 @@ export default function TransitTrips() {
               </div>
               <div className="i-text" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                 <span>{t.typicalDurationMins ? `About ${t.typicalDurationMins} min` : 'Journey time not set'}</span>
-                <span className="i-num" style={{ color: 'var(--text)' }}>{usd(t.typicalFareUsdc, rate)}</span>
+                <span className="i-num" style={{ color: 'var(--text)' }}>{ghs(t.typicalFareGhs)}</span>
               </div>
               <div className="i-small">
                 {Array.isArray(t.defaultDepartureTimes) && t.defaultDepartureTimes.length ? `Leaves at ${t.defaultDepartureTimes.join(', ')}` : 'Departure times not set (07:00 is used)'}
@@ -468,7 +467,7 @@ export default function TransitTrips() {
             <Input label="Leaves" type="datetime-local" value={fields.departureAt} onChange={(e) => setFields({ ...fields, departureAt: e.target.value })} />
             <Input label="Arrives (optional)" type="datetime-local" value={fields.arrivalAt} onChange={(e) => setFields({ ...fields, arrivalAt: e.target.value })} />
           </div>
-          <Input label="Fare (USDC)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="15.00" value={fields.fareUsdc} onChange={(e) => setFields({ ...fields, fareUsdc: e.target.value })} />
+          <Input label="Fare (GH₵)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="150.00" value={fields.fareGhs} onChange={(e) => setFields({ ...fields, fareGhs: e.target.value })} />
           {form === 'create' ? (
             !mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
               : fleetQ.isError ? <LoadFailed query={fleetQ} subject="the vehicles" inline />
@@ -553,7 +552,7 @@ export default function TransitTrips() {
               <Input label="To" placeholder="Kumasi" value={templateForm.destination} onChange={(e) => setTemplateForm({ ...templateForm, destination: e.target.value })} />
             </div>
             <div style={PAIR}>
-              <Input label="Fare (USDC)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="25" value={templateForm.typicalFareUsdc} onChange={(e) => setTemplateForm({ ...templateForm, typicalFareUsdc: e.target.value })} />
+              <Input label="Fare (GH₵)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="250" value={templateForm.typicalFareGhs} onChange={(e) => setTemplateForm({ ...templateForm, typicalFareGhs: e.target.value })} />
               <Input label="Journey time (minutes)" type="number" min="1" placeholder="240" value={templateForm.typicalDurationMins} onChange={(e) => setTemplateForm({ ...templateForm, typicalDurationMins: e.target.value })} />
             </div>
             <Input label="Departure times" hint="Separated by commas" placeholder="08:00, 14:00, 19:30" value={templateForm.departureTimes} onChange={(e) => setTemplateForm({ ...templateForm, departureTimes: e.target.value })} />

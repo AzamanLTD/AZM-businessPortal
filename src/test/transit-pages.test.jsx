@@ -111,8 +111,9 @@ describe('Trips', () => {
   it('shows the trips the server sent, with fares in cedis and the figures counted from them', async () => {
     open(TransitTrips, '', { route: '/transit' });
     expect(await screen.findByText('Accra - Cape Coast')).toBeTruthy();
-    // home.js sends four trips, three of them open; fares are kept in USDC and shown in cedis (rate 10).
-    expect(screen.getByText('≈ GH₵ 90.00')).toBeTruthy();
+    // home.js sends four trips, three of them open; each carries its cedi fare (fareGhs), shown as sent.
+    expect(screen.getByText('GH₵ 90.00')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/≈|USDC|\$\d/);
     await waitFor(() => expect(within(figure('Trips')).getByText('4')).toBeTruthy());
     expect(within(figure('Open')).getByText('3')).toBeTruthy();
     expect(within(figure('Seats taken')).getByText('67')).toBeTruthy();
@@ -140,6 +141,37 @@ describe('Trips', () => {
     expect(within(figure('Seats taken')).getByText('80')).toBeTruthy();
     expect(askedFor('/marketplace/business/trips?status=SCHEDULED')).toBe(true);
     expect(askedFor('/marketplace/business/trips?status=BOARDING')).toBe(true);
+  }, T);
+
+  it('shows a dash for a trip the server priced only in dollars, never a conversion or 0', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    const row = (await screen.findByText('Accra - Takoradi Daily')).closest('tr');
+    expect(row.textContent).toContain('—');
+    expect(row.textContent).not.toMatch(/GH₵|≈|USDC|\$/);
+    const priced = screen.getByText('Accra - Cape Coast Shuttle').closest('tr');
+    expect(priced.textContent).toContain('GH₵ 90.00');
+  }, T);
+
+  it('edits a fare in cedis and sends it as fareGhs, never as a dollar fare', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Accra - Cape Coast Shuttle' }));
+    const fare = await screen.findByLabelText('Fare (GH₵)');
+    expect(fare.value).toBe('90.00');
+    fireEvent.change(fare, { target: { value: '95.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(asked.some((r) => r.method === 'PATCH' && r.path.includes('/marketplace/business/trips/'))).toBe(true));
+    const sent = asked.find((r) => r.method === 'PATCH' && r.path.includes('/marketplace/business/trips/')).body;
+    expect(sent).toEqual({ fareGhs: '95.50' });
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Trip updated'));
+  }, T);
+
+  it('refuses a fare of nothing, and sends nothing', async () => {
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Accra - Cape Coast Shuttle' }));
+    fireEvent.change(await screen.findByLabelText('Fare (GH₵)'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/amount in cedis, more than 0, with at most two decimals/)).toBeTruthy();
+    expect(asked.some((r) => r.method === 'PATCH')).toBe(false);
   }, T);
 
   it('says the list failed, and shows no 0 and no "No trips scheduled"', async () => {
@@ -235,8 +267,9 @@ describe('Fleet', () => {
     // the Coaster and the HiAce (SCHEDULED, dated in the past) and the Isuzu (a record already marked OVERDUE)
     expect(within(figure('Service overdue')).getByText('3')).toBeTruthy();
     expect(within(overdue).getByText('ER-5560-17')).toBeTruthy();
-    // the cost is the server's `cost`, kept in USDC, shown in cedis
-    expect(screen.getByText('≈ GH₵ 6,400.00')).toBeTruthy();
+    // the cost in cedis is the server's `costGhs`, shown as sent; a record with only a dollar cost shows a dash, never a conversion
+    expect(screen.getByText('GH₵ 6,400.00')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/≈|USDC|\$\d/);
   }, T);
 
   it('marks the overdue record done by the RECORD id, not the vehicle id', async () => {
@@ -367,7 +400,10 @@ describe('Cargo', () => {
   it('shows the parcels the server sent (its `parcels`), by status, with prices in cedis', async () => {
     open(TransitCargo, '', { route: '/transit-cargo' });
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
-    expect(screen.getByText('≈ GH₵ 180.00')).toBeTruthy();
+    // A parcel's price is kept in dollars only: no cedi figure, so a dash, never a conversion.
+    expect(screen.queryByText('≈ GH₵ 180.00')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/≈|USDC|\$\d/);
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
     // 14 parcels, two of them waiting on trip t1; the "On the road" column holds the three in transit
     await waitFor(() => expect(within(figure('Parcels')).getByText('14')).toBeTruthy());
     expect(screen.getAllByText('Fragile', { selector: '.i-tag' }).length).toBe(2);
@@ -448,7 +484,8 @@ describe('Manifests', () => {
     // 9 booked: 3 boarded, 6 waiting
     await waitFor(() => expect(within(figure('Passengers')).getByText('3/9')).toBeTruthy());
     expect(within(figure('Passengers')).getByText(/6 not yet boarded/)).toBeTruthy();
-    expect(within(figure('Fares held')).getByText(/^≈ GH₵ \d/)).toBeTruthy();
+    expect(within(figure('Fares held')).getByText(/^GH₵ \d/)).toBeTruthy();
+    expect(figure('Fares held').textContent).not.toMatch(/≈/);
     expect(figure('Fares held').textContent).not.toMatch(/\$|USDC/);
     // a passenger without a display name is shown by username
     expect(screen.getAllByRole('button', { name: 'Board by ID' }).length).toBeGreaterThan(0);
@@ -479,7 +516,9 @@ describe('Manifests', () => {
     await screen.findByText('Ama Owusu');
     fireEvent.click(screen.getByRole('tab', { name: /Cargo/ }));
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
-    expect(screen.getByText('≈ GH₵ 180.00')).toBeTruthy();
+    expect(screen.queryByText('≈ GH₵ 180.00')).toBeNull();
+    // Cargo has no cedi price on the server: the value is a dash, not 0.
+    expect(within(figure('Cargo value')).getByText('—')).toBeTruthy();
   }, T);
 
   it("switching trips never shows the last trip's parcels under the new one, and adds a parcel only to the trip on screen", async () => {
