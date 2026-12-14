@@ -5,7 +5,7 @@
 
 /**
  * @param {Array<{verb: string, pattern: RegExp, feed?: string|null, full?: boolean,
- *   answer: (match: RegExpExecArray, body: object, url: string) => {status: number, body: object}}>} routes
+ *   answer: (match: RegExpExecArray, body: object, url: string, headers?: HeadersInit) => {status: number, body: object}}>} routes
  *   first match wins; `full` routes are matched with the query string, the rest without
  * @param {{failing?: Set<string>, delay?: number}} [options]  feeds named in `failing` answer 500
  */
@@ -24,7 +24,7 @@ export function serve(routes, { failing = new Set(), delay = 0 } = {}) {
       if (!match) continue;
       const { status, body } = route.feed && failing.has(route.feed)
         ? { status: 500, body: { success: false, message: 'Internal error' } }
-        : route.answer(match, sent, url);
+        : route.answer(match, sent, url, init.headers);
       window.__harnessRequests.push(`${status} ${method} ${path}`);
       return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     }

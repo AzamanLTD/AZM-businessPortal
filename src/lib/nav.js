@@ -23,7 +23,7 @@ import {
   Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
   Megaphone, MessageSquare, Package, Palette, Plane, Receipt, Route, Scale,
-  Settings, ShieldCheck, Sparkles, Star, Store, TrendingUp, Truck, UserCog,
+  Settings, ShieldCheck, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from '@/components/icons';
 
@@ -158,6 +158,7 @@ export const DOMAINS = [
       { id: 'marketing', label: 'Marketing', icon: Megaphone, items: [
         { to: '/marketing', label: 'Campaigns', icon: Megaphone, perm: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },
         { to: '/marketing/web-ordering', label: 'Web ordering', icon: Store, perm: 'marketing.view' },
+        { to: '/marketing/rewards', label: 'Rewards', icon: Ticket, perm: ['marketing.view', 'marketing.promotions.manage', 'orders.manage'] },
       ] },
       { id: 'reviews', label: 'Reviews', icon: Star, items: [
         { to: '/reviews', label: 'Reviews', icon: Star, perm: ['marketing.view', 'reviews.view', 'reviews.respond'] },

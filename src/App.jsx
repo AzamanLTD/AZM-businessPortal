@@ -60,6 +60,7 @@ const MessagingChannels = lazy(() => import('@/pages/settings/MessagingChannels'
 const StayTerms = lazy(() => import('@/pages/settings/StayTerms'));
 const Appearance = lazy(() => import('@/pages/settings/Appearance'));
 const WebOrdering = lazy(() => import('@/pages/marketing/WebOrdering'));
+const Rewards = lazy(() => import('@/pages/marketing/Rewards'));
 const StorefrontEditor = lazy(() => import('@/pages/StorefrontEditor'));
 const StorefrontAnalytics = lazy(() => import('@/pages/StorefrontAnalytics'));
 const ExperienceStudio = lazy(() => import('@/pages/ExperienceStudio'));
@@ -149,6 +150,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/settings/appearance" element={<Appearance />} />
         <Route path="/settings/stays" element={<GatedRoute route="/settings/stays" gate={gateFor("/settings/stays")}>{<StayTerms />}</GatedRoute>} />
         <Route path="/marketing/web-ordering" element={<GatedRoute route="/marketing/web-ordering" gate={gateFor("/marketing/web-ordering")}>{<WebOrdering />}</GatedRoute>} />
+        <Route path="/marketing/rewards" element={<GatedRoute route="/marketing/rewards" gate={gateFor("/marketing/rewards")}>{<Rewards />}</GatedRoute>} />
         <Route path="/storefront" element={<GatedRoute route="/storefront" gate={gateFor("/storefront")}>{<StorefrontEditor />}</GatedRoute>} />
         <Route path="/storefront/experience" element={<GatedRoute route="/storefront/experience" gate={gateFor("/storefront/experience")}>{<ExperienceStudio />}</GatedRoute>} />
         <Route path="/storefront/analytics" element={<GatedRoute route="/storefront/analytics" gate={gateFor("/storefront/analytics")}>{<StorefrontAnalytics />}</GatedRoute>} />

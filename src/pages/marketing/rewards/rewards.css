@@ -1,0 +1,51 @@
+/* Store rewards (the merchant program builder). Theme tokens only, two tones
+   (the page surface and the sunk tone), no glow, nothing that moves: there is
+   no effect here to tier, and nothing animates under reduced motion. */
+
+.rw-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.rw-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r4); background: var(--surface);
+}
+.rw-row__mark {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 32%;
+  background: var(--surface-sunk); color: var(--text-2);
+}
+.rw-row__title { font: 600 15px/1.35 var(--font); color: var(--text); overflow-wrap: anywhere; }
+.rw-row__line { margin: 2px 0 0; font: 400 14px/1.45 var(--font); color: var(--text-2); overflow-wrap: anywhere; }
+.rw-row__meta { margin: 4px 0 0; font: 400 13px/1.4 var(--font); color: var(--text-3); }
+.rw-row__actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+
+.rw-limits { display: grid; gap: 0; margin: 0; }
+.rw-limits > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); font: 400 14px/1.45 var(--font); }
+.rw-limits > div:first-child { border-top: 0; }
+.rw-limits dt { color: var(--text-2); }
+.rw-limits dd { margin: 0; color: var(--text); font-weight: 600; text-align: right; }
+
+.rw-state { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rw-state__text { flex: 1; min-width: 200px; }
+.rw-state__title { font: 600 16px/1.35 var(--font); color: var(--text); }
+
+.rw-two { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+.rw-three { display: grid; gap: 12px; grid-template-columns: 1fr 1fr 1fr; }
+.rw-item { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) 90px auto; align-items: end; }
+.rw-check { display: flex; align-items: center; gap: 8px; font: 400 14px/1.4 var(--font); color: var(--text-2); }
+
+.rw-till { display: grid; gap: 12px; max-width: 520px; }
+.rw-code { font: 600 20px/1.2 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
+.rw-result { display: grid; gap: 4px; padding: 16px; border-radius: var(--r4); background: var(--surface-sunk); }
+.rw-result__title { font: 600 16px/1.35 var(--font); color: var(--text); }
+.rw-result__figure { font: 600 22px/1.2 var(--font); color: var(--text); }
+
+.rw-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rw-avatar {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 32%;
+  background: var(--surface-sunk); color: var(--text-2); font: 600 14px/1 var(--font);
+}
+
+@media (max-width: 640px) {
+  .rw-row { grid-template-columns: auto minmax(0, 1fr); }
+  .rw-row__actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .rw-two, .rw-three { grid-template-columns: 1fr; }
+  .rw-item { grid-template-columns: minmax(0, 1fr) 80px; }
+}
