@@ -19,7 +19,7 @@ import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplac
 import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { getSocket } from '@/lib/socket';
-import { kitchenSummary, ticketsFrom } from '@/lib/kitchenBoard';
+import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, kitchenSummary, moreHandedOver, ticketsFrom } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenRail from '@/components/kitchen/KitchenRail';
 
@@ -85,7 +85,7 @@ export function TicketTimer({ ticket, onThreshold }) {
   const end = ticket.status === 'SERVED' ? ticket.servedAt : ticket.status === 'CANCELLED' ? null : now;
   const seconds = end ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : 0;
   const mins = Math.floor(seconds / 60);
-  const target = ticket.prepTimeMinutes || null;
+  const target = ticket.targetPrepMinutes || ticket.prepTimeMinutes || null;
   const late = Boolean(end) && !finished && target != null && mins >= target;
   const warning = Boolean(end) && !finished && !late && target != null && mins >= target * 0.75;
 
@@ -128,6 +128,8 @@ export default function RestaurantKitchen() {
   const [search, setSearch] = useState('');
   const [kiosk, setKiosk] = useState(false);
   const [sound, setSound] = useState(true);
+  // How many handed-over tickets are asked for (the server trims the list; an older one sends them all).
+  const [servedLimit, setServedLimit] = useState(HANDED_OVER_SHOWN);
 
   // The tickets being cooked: asked on every tab, because the figures above the board are about
   // them whichever tab is open.
@@ -138,8 +140,8 @@ export default function RestaurantKitchen() {
     enabled: view.ask,
   });
   const history = useQuery({
-    queryKey: ['kitchenOrders', 'history', tab],
-    queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL' }),
+    queryKey: ['kitchenOrders', 'history', tab, servedLimit],
+    queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL', limit: servedLimit }),
     refetchInterval: 15000,
     enabled: view.ask && tab !== 'active',
   });
@@ -151,8 +153,8 @@ export default function RestaurantKitchen() {
     enabled: view.ask && mode === 'rail',
   });
   const railServed = useQuery({
-    queryKey: ['kitchenOrders', 'rail', 'SERVED'],
-    queryFn: () => restaurantApi.kitchenOrders({ status: 'SERVED' }),
+    queryKey: ['kitchenOrders', 'rail', 'SERVED', servedLimit],
+    queryFn: () => restaurantApi.kitchenOrders({ status: 'SERVED', limit: servedLimit }),
     refetchInterval: 15000,
     enabled: view.ask && mode === 'rail',
   });
@@ -347,6 +349,8 @@ export default function RestaurantKitchen() {
           canMove={manage}
           movingId={bump.isPending ? bump.variables : null}
           onMove={(ticket) => bump.mutate(ticket.id)}
+          servedShown={servedLimit}
+          onShowMore={setServedLimit}
           sources={{
             cooking: { tickets: ticketsFrom(cooking.data), loading: view.pending || cooking.isLoading, failed: cooking.isError, onRetry: () => cooking.refetch() },
             ready: { tickets: ticketsFrom(railReady.data), loading: railReady.isLoading, failed: railReady.isError, onRetry: () => railReady.refetch() },
@@ -491,6 +495,11 @@ export default function RestaurantKitchen() {
               </Card>
             );
           })}
+        </div>
+      )}
+      {tab === 'served' && !history.isLoading && !history.isError && (ticketsFrom(history.data).length >= servedLimit) && servedLimit < HANDED_OVER_MAX && (
+        <div style={{ marginTop: 14 }}>
+          <Button size="sm" onClick={() => setServedLimit(moreHandedOver(servedLimit))} data-testid="served-more">Show more</Button>
         </div>
       )}
       </>

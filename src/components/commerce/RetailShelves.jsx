@@ -26,7 +26,7 @@ import { readSections } from '@/lib/productsModel';
 import { useAzTier } from '@/stage/useAzTier';
 import { BLOCKER_TEXT, stillReason } from '@/components/floor3d/floor3dSupport';
 import FlatShelfMap from '@/components/shelves/FlatShelfMap';
-import { layoutAisles, shelfCounts, stockDepth } from '@/components/shelves/shelfModel';
+import { layoutAisles, serverAlert, shelfCounts, stockChip, stockDepth } from '@/components/shelves/shelfModel';
 import { SHELF_3D_ENABLED, sceneShelves } from '@/components/shelves/shelvesSupport';
 import QueryFailed from './QueryFailed';
 import { StockDetailsDialog } from './RetailProductTable';
@@ -42,11 +42,12 @@ const chip = (on) => ({
 
 function Detail({ product, canEdit, onEdit }) {
   const depth = stockDepth(product);
+  const chipFor = stockChip(product);
   const rows = [
     ['Price', product.priceGhs != null ? fmtCedi(product.priceGhs) : '—'],
     ['SKU', product.sku || '—'],
     ['On hand', depth.qty === null ? 'Not tracked' : fmtCount(depth.qty)],
-    ['Alert at', depth.qty === null ? '—' : fmtCount(depth.alert)],
+    ['Alert at', serverAlert(product) === null ? '—' : fmtCount(serverAlert(product))],
   ];
   return (
     <Card>
@@ -54,10 +55,7 @@ function Detail({ product, canEdit, onEdit }) {
         <div style={{ display: 'grid', gap: 4 }}>
           <div>{product.name}</div>
           <span>
-            {depth.level === 'low' && <Tag tone="hold">Low stock</Tag>}
-            {depth.level === 'empty' && <Tag tone="stop">Sold out</Tag>}
-            {depth.level === 'full' && <Tag tone="go">In stock</Tag>}
-            {depth.level === 'unknown' && <Tag tone="neutral">Stock not tracked</Tag>}
+            {chipFor && <span data-testid="stock-chip"><Tag tone={chipFor.tone}>{chipFor.label}</Tag></span>}
           </span>
         </div>
       </CardHead>

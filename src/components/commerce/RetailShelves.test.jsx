@@ -78,4 +78,31 @@ describe('the Shelves tab', () => {
     mount({ catalogue: query({ data: { products: [] } }) });
     expect(await screen.findByText('No products on the shelves yet')).toBeTruthy();
   });
+
+  it('shows the stock chip the server decided: Sold out, Low stock, In stock, and nothing when not tracked', async () => {
+    const level = (stockLevel, stockQty, extra = {}) => ({ stockLevel, lowStockAt: 5, stockQty, ...extra });
+    const data = { products: [
+      product('o', level('OUT', 0)), product('l', level('LOW', 3)), product('k', level('OK', 40)), product('u', level('UNTRACKED', null)),
+    ] };
+    const chipOf = async (id) => { fireEvent.click(await screen.findByTestId(`slot-${id}`)); return screen.queryByTestId('stock-chip'); };
+    mount({ catalogue: query({ data }) });
+    expect((await chipOf('o')).textContent).toBe('Sold out');
+    expect((await chipOf('l')).textContent).toBe('Low stock');
+    expect((await chipOf('k')).textContent).toBe('In stock');
+    expect(await chipOf('u')).toBeNull();
+  });
+
+  it('takes the alert level from lowStockAt, not from a guess', async () => {
+    mount({ catalogue: query({ data: { products: [product('a', { stockLevel: 'LOW', lowStockAt: 12, stockQty: 9, lowStockThreshold: null })] } }) });
+    fireEvent.click(await screen.findByTestId('slot-a'));
+    expect(screen.getByTestId('shelf-detail').textContent).toMatch(/Alert at12/);
+  });
+
+  it('keeps working against a server with no stockLevel or lowStockAt: dashes, no break', async () => {
+    mount({ catalogue: query({ data: { products: [product('a', { stockQty: 2, lowStockThreshold: 5 })] } }) });
+    fireEvent.click(await screen.findByTestId('slot-a'));
+    expect(screen.getByTestId('stock-chip').textContent).toBe('—');
+    expect(screen.getByTestId('shelf-detail').textContent).toMatch(/Alert at—/);
+    expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
 });

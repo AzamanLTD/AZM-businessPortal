@@ -13,20 +13,21 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Clock } from '@/components/icons';
 
 import { Button, Skel, Tag } from '@/components/instrument';
-import { railColumns, ticketAge } from '@/lib/kitchenBoard';
+import { HANDED_OVER_MAX, moreHandedOver, railColumns, ticketAge } from '@/lib/kitchenBoard';
 
 const PAPER = {
   fresh: { background: 'var(--surface)', border: 'var(--line)' },
   cream: { background: 'var(--surface-sunk)', border: 'var(--line-firm)' },
   amber: { background: 'var(--hold-bg)', border: 'var(--hold-edge)' },
 };
-const TONE_WORD = { cream: 'Past half its time', amber: 'At or past its time' };
+const TONE_WORD = { cream: 'Past half its target time', amber: 'Over target time' };
 const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
 
 function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
   const age = ticketAge(ticket, now);
   const paper = PAPER[age.tone];
   const items = ticket.items || [];
+  const cooking = ticket.status === 'NEW' || ticket.status === 'PREPARING';
   return (
     <li
       data-testid={`rail-ticket-${ticket.id}`} data-tone={age.tone}
@@ -44,10 +45,20 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
         <span className="i-num" title="Counted from a time the server gave" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: 'none', font: '600 14px/1 var(--font)', color: age.tone === 'amber' ? 'var(--hold)' : 'var(--text-2)' }}>
           <Clock size={14} strokeWidth={1.75} aria-hidden />
           {age.minutes == null ? '—' : `${age.minutes} min`}
-          {age.target != null && ticket.status !== 'SERVED' && ticket.status !== 'READY' && <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>/ {age.target}</span>}
+          {cooking && <span data-testid={`rail-target-${ticket.id}`} style={{ color: 'var(--text-3)', fontWeight: 500 }}>/ {age.target ?? '—'}</span>}
         </span>
       </div>
-      {TONE_WORD[age.tone] && <div className="i-small" style={{ padding: '0 14px 6px', color: age.tone === 'amber' ? 'var(--hold)' : 'var(--text-2)' }}>{TONE_WORD[age.tone]}</div>}
+      {TONE_WORD[age.tone] && (
+        <div className="i-small" data-testid={`rail-over-${ticket.id}`} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 14px 6px', fontWeight: age.over ? 600 : 400, color: age.over ? 'var(--hold)' : 'var(--text-2)' }}>
+          {age.over && <AlertTriangle size={13} strokeWidth={1.75} aria-hidden />}
+          {TONE_WORD[age.tone]}
+        </div>
+      )}
+      {(cooking || ticket.status === 'READY') && (
+        <div className="i-small" data-testid={`rail-stage-${ticket.id}`} style={{ padding: '0 14px 6px' }}>
+          {ticket.status === 'READY' ? 'Ready for' : 'In this stage'} <span className="i-num">{age.stageMinutes == null ? '—' : `${age.stageMinutes} min`}</span>
+        </div>
+      )}
       {ticket.allergyAlerts?.length > 0 && (
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: 'var(--stop-bg)', color: 'var(--stop)', font: '600 13px/1.35 var(--font)' }}>
           <AlertTriangle size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} />
@@ -79,13 +90,13 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
  * `sources` is { cooking, ready, served }: each { tickets, loading, failed } or
  * omitted. A rail whose answer failed says so instead of looking empty.
  */
-export default function KitchenRail({ sources, canMove, movingId, onMove }) {
+export default function KitchenRail({ sources, canMove, movingId, onMove, servedShown, onShowMore }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
-  const columns = railColumns({ cooking: sources.cooking?.tickets, ready: sources.ready?.tickets, served: sources.served?.tickets });
+  const columns = railColumns({ cooking: sources.cooking?.tickets, ready: sources.ready?.tickets, served: sources.served?.tickets }, servedShown);
   // Which answer feeds which column.
   const sourceOf = { NEW: sources.cooking, PREPARING: sources.cooking, READY: sources.ready, SERVED: sources.served };
 
@@ -121,6 +132,9 @@ export default function KitchenRail({ sources, canMove, movingId, onMove }) {
                   />
                 ))}
               </ul>
+            )}
+            {column.status === 'SERVED' && !source.loading && !source.failed && onShowMore && servedShown < HANDED_OVER_MAX && (sources.served?.tickets || []).length >= servedShown && (
+              <Button size="sm" onClick={() => onShowMore(moreHandedOver(servedShown))} data-testid="rail-served-more">Show more</Button>
             )}
           </section>
         );

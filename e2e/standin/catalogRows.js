@@ -25,6 +25,14 @@ import { daysAgo } from './kit.js';
 const img = (hue) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><rect width='160' height='160' fill='hsl(${hue} 45% 82%)'/><circle cx='80' cy='80' r='46' fill='hsl(${hue} 55% 62%)'/></svg>`)}`;
 
 /** A product row maker for one business: product(id, name, priceUsdc, extras). */
+// services/productStockDisplay.js merchantStockFields: what the merchant's own product list adds.
+export function merchantStockFields(stockQty, threshold) {
+  const lowStockAt = Number.isInteger(threshold) && threshold > 0 ? threshold : 5;
+  let stockLevel = 'UNTRACKED';
+  if (stockQty !== null && stockQty !== undefined) stockLevel = stockQty <= 0 ? 'OUT' : stockQty <= lowStockAt ? 'LOW' : 'OK';
+  return { stockLevel, lowStockAt };
+}
+
 export function productFactory({ bizId = 'biz-1', bizName = 'Chef Abby Kitchen' } = {}) {
   return (id, name, priceUsdc, over = {}) => ({
     id, businessProfileId: bizId, name, description: over.description ?? null, priceUsdc,
@@ -38,6 +46,7 @@ export function productFactory({ bizId = 'biz-1', bizName = 'Chef Abby Kitchen' 
     sku: over.sku ?? null, barcode: over.barcode ?? null, costPrice: over.costPrice ?? null,
     // The column default, 0 (tracked, at zero), unless the row is retail stock.
     stockQty: over.stockQty === undefined ? 0 : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
+    ...merchantStockFields(over.stockQty === undefined ? 0 : over.stockQty, over.threshold ?? 5),
     calorieCount: over.calories ?? null, variants: over.variants ?? [], modifierGroups: over.modifierGroups ?? [],
     createdAt: daysAgo(over.age ?? 60), updatedAt: daysAgo(over.age ? over.age - 2 : 20),
   });

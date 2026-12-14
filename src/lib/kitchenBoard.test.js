@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { KITCHEN_STATUSES, kitchenSummary, ticketsFrom } from './kitchenBoard';
+import { KITCHEN_STATUSES, kitchenSummary, moreHandedOver, ticketAge, ticketsFrom } from './kitchenBoard';
 
 const ticket = (over) => ({
   id: 'k1', ticketNumber: 1, status: 'NEW', station: 'HOT', isRush: false, sentAt: '2026-11-28T20:00:00Z',
@@ -111,5 +111,43 @@ describe('the kitchen calls, as the server takes them', () => {
     await api.marketplaceApi.cashCloseDineInTab({ tabId: 'tab-1', cashReceived: '420.00', idempotencyKey: 'key-1' });
     expect(calls[0]).toMatchObject({ path: '/api/business-os/pos/cash-close-tab', method: 'POST' });
     expect(calls[0].body).toEqual({ tabId: 'tab-1', cashReceived: '420.00', idempotencyKey: 'key-1', currency: 'GHS' });
+  });
+});
+
+describe('a ticket\'s age against its target', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const ago = (m) => new Date(now - m * 60_000).toISOString();
+
+  it('takes the target from targetPrepMinutes, over target at or past it', () => {
+    const t = (m, target) => ticketAge({ status: 'PREPARING', sentAt: ago(m), targetPrepMinutes: target }, now);
+    expect(t(5, 20)).toMatchObject({ target: 20, over: false, tone: 'fresh' });
+    expect(t(12, 20)).toMatchObject({ over: false, tone: 'cream' });
+    expect(t(20, 20)).toMatchObject({ over: true, tone: 'amber' });
+  });
+
+  it('has no target, and no claim, when targetPrepMinutes is null or 0, never a zero', () => {
+    for (const given of [null, 0, undefined, '']) {
+      const age = ticketAge({ status: 'NEW', sentAt: ago(90), targetPrepMinutes: given }, now);
+      expect(age.target).toBeNull();
+      expect(age.over).toBe(false);
+      expect(age.tone).toBe('fresh');
+    }
+  });
+
+  it('reads an older server that sends only prepTimeMinutes', () => {
+    expect(ticketAge({ status: 'NEW', sentAt: ago(30), prepTimeMinutes: 20 }, now)).toMatchObject({ target: 20, over: true });
+  });
+
+  it('counts the stage from kitchenStateSince, else from the stored stage time, else gives null', () => {
+    expect(ticketAge({ status: 'PREPARING', sentAt: ago(30), startedAt: ago(10), kitchenStateSince: ago(7) }, now).stageMinutes).toBe(7);
+    expect(ticketAge({ status: 'PREPARING', sentAt: ago(30), startedAt: ago(10) }, now).stageMinutes).toBe(10);
+    expect(ticketAge({ status: 'READY', sentAt: ago(30), readyAt: ago(2) }, now).stageMinutes).toBe(2);
+    expect(ticketAge({ status: 'PREPARING' }, now).stageMinutes).toBeNull();
+    expect(ticketAge({ status: 'SERVED', sentAt: ago(30), servedAt: ago(5) }, now).stageMinutes).toBeNull();
+  });
+
+  it('steps the handed-over list up to the server\'s limit of 200', () => {
+    expect(moreHandedOver(8)).toBe(24);
+    expect(moreHandedOver(190)).toBe(200);
   });
 });

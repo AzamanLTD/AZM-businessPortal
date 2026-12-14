@@ -29,20 +29,50 @@ const isCount = (v) => typeof v === 'number' && Number.isFinite(v);
 export const alertLevel = (product) => (isCount(product?.lowStockThreshold) && product.lowStockThreshold > 0 ? product.lowStockThreshold : DEFAULT_ALERT);
 
 /**
- * How full a product's slot is, from the server's stock figure.
+ * What the server decided about a product's stock (GET /api/business/products):
+ * `stockLevel` is OUT | LOW | OK | UNTRACKED and `lowStockAt` the alert level
+ * it used. An older server sends neither; then the chip is a dash and nothing
+ * is worked out here.
+ */
+const SERVER_LEVEL = { OUT: 'empty', LOW: 'low', OK: 'full', UNTRACKED: 'unknown' };
+const CHIPS = {
+  OUT: { key: 'out', label: 'Sold out', tone: 'stop' },
+  LOW: { key: 'low', label: 'Low stock', tone: 'hold' },
+  OK: { key: 'ok', label: 'In stock', tone: 'go' },
+};
+
+/** The server's own alert level for a product, or null when it did not send one. */
+export const serverAlert = (product) => (isCount(product?.lowStockAt) && product.lowStockAt > 0 ? product.lowStockAt : null);
+
+/**
+ * The stock chip for a product, from the server's `stockLevel` alone.
+ *   null                 UNTRACKED: nothing is shown
+ *   { key: 'unknown' }   the server did not say (older server): a dash
+ *   { key, label, tone } OUT, LOW or OK
+ */
+export function stockChip(product) {
+  const level = product?.stockLevel;
+  if (level === 'UNTRACKED') return null;
+  return CHIPS[level] || { key: 'unknown', label: '—', tone: 'neutral' };
+}
+
+/**
+ * How full a product's slot is.
  *   unknown : stock not tracked or not sent: no bars, a dash, never a zero
- *   empty   : 0 or less on hand: a gap
- *   low     : at or below the alert level (the server's rule): 1 or 2 bars, an amber clip
+ *   empty   : sold out: a gap
+ *   low     : at or below the alert level: 1 or 2 bars, an amber clip
  *   full    : above it: 3 to 5 bars (twice, three times, more than three times the alert level)
- * The bar count is a display scale against the product's own alert level, not a
- * shelf capacity: the server holds none.
+ * The level and the alert level are the server's (`stockLevel`, `lowStockAt`)
+ * when it sends them. The bar count is a display scale against the alert
+ * level, not a shelf capacity: the server holds none.
  */
 export function stockDepth(product) {
   const qty = product?.stockQty;
-  if (!isCount(qty)) return { level: 'unknown', bars: 0, qty: null, alert: alertLevel(product), label: 'Stock not tracked' };
-  const alert = alertLevel(product);
-  if (qty <= 0) return { level: 'empty', bars: 0, qty: 0, alert, label: 'Sold out' };
-  if (qty <= alert) return { level: 'low', bars: qty * 2 <= alert ? 1 : 2, qty, alert, label: `Low: ${qty} left` };
+  const alert = serverAlert(product) ?? alertLevel(product);
+  const given = SERVER_LEVEL[product?.stockLevel];
+  if (!isCount(qty) || given === 'unknown') return { level: 'unknown', bars: 0, qty: null, alert, label: 'Stock not tracked' };
+  if (given === 'empty' || (!given && qty <= 0)) return { level: 'empty', bars: 0, qty: Math.max(0, qty), alert, label: 'Sold out' };
+  if (given === 'low' || (!given && qty <= alert)) return { level: 'low', bars: qty * 2 <= alert ? 1 : 2, qty, alert, label: `Low: ${qty} left` };
   const bars = qty <= alert * 2 ? 3 : qty <= alert * 3 ? 4 : 5;
   return { level: 'full', bars, qty, alert, label: `${qty} in stock` };
 }
