@@ -147,7 +147,7 @@ describe('the till', () => {
     localStorage.clear();
   });
 
-  it('a receipt prints a server total recorded in USDC as its cedi value, marked ≈, never as dollars', () => {
+  it('a receipt for a sale the server recorded in dollars shows a dash, never a converted figure or dollars', () => {
     render(
       <LazyMotion features={domAnimation}>
         <CediRateProvider rate={15}><ReceiptModal bizName="Chef Abby Kitchen" onClose={() => {}} order={{
@@ -156,9 +156,9 @@ describe('the till', () => {
         }} /></CediRateProvider>
       </LazyMotion>,
     );
-    // Recorded in USDC by the server: its cedi value at the rate (15), marked ≈, never dollars.
-    expect(screen.getByTestId('receipt-total').textContent).toBe('≈ GH₵ 51.00');
-    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/value in cedis at the current rate/);
+    // Recorded in dollars by the server: no cedi figure was sent, so a dash; the rate (15) is not used.
+    expect(screen.getByTestId('receipt-total').textContent).toBe('—');
+    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/no cedi figure/);
     expect(screen.getByTestId('receipt-currency-note').textContent).not.toMatch(/USDC|\$/);
   });
 
