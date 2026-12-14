@@ -20,7 +20,7 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
-import { rackCell, readBoard, readOverview, readRack, settableStatuses, weekendJobsFor } from '@/lib/hotelModel';
+import { cediAmount, rackCell, readBoard, readOverview, readRack, settableStatuses, weekendJobsFor } from '@/lib/hotelModel';
 import { CediRateProvider } from '@/lib/CediRate';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
@@ -79,6 +79,17 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 // ── The reading rules, with no screen ────────────────────────────────────────
 describe('what the pages read from the server', () => {
+  it('takes a typed cedi rate only as the server does: above zero, at most two decimals, sent as the text typed', () => {
+    expect(cediAmount('450')).toBe('450');
+    expect(cediAmount(' 450.50 ')).toBe('450.50');
+    expect(cediAmount('0')).toBeNull();
+    expect(cediAmount('0.00')).toBeNull();
+    expect(cediAmount('450.505')).toBeNull();
+    expect(cediAmount('-5')).toBeNull();
+    expect(cediAmount('')).toBeNull();
+    expect(cediAmount('abc')).toBeNull();
+  });
+
   it('refuses an answer in another shape instead of reading it as nothing', () => {
     expect(() => readOverview({ success: true, data: { arrivalList: [] } })).toThrow();
     expect(() => readRack({ success: true, data: [] })).toThrow();
@@ -109,8 +120,12 @@ describe('front desk', () => {
     expect(await screen.findByText('kojo.appiah')).toBeTruthy();                 // an arrival
     expect(screen.getByText('ama.owusu')).toBeTruthy();                          // in the house
     expect(screen.getAllByText(/Room 202 · Deluxe/).length).toBeGreaterThan(0);
-    // Kept in USDC by the server; shown in cedis at the rate (10), never dollars.
-    expect(document.body.textContent).toMatch(/Stay ≈ GH₵ 1,300\.00 · deposit ≈ GH₵ 200\.00/);
+    // The server's own cedi figures (amountGhs, depositGhs), as sent: nothing converted, so no "≈".
+    expect(document.body.textContent).toMatch(/Stay GH₵ 1,300\.00 · deposit GH₵ 200\.00/);
+    expect(document.body.textContent).not.toMatch(/≈/);
+    // An older stay the server holds only in dollars has no cedi figure: a dash, never 0 and never converted.
+    expect(document.body.textContent).toMatch(/Stay —/);
+    expect(document.body.textContent).not.toMatch(/Stay GH₵ 0\.00/);
     expect(document.body.textContent).not.toMatch(/\$\d|USDC/);
     const arrivals = screen.getAllByTestId('arrival-row');
     expect(arrivals).toHaveLength(4);
@@ -180,7 +195,7 @@ describe('check-in', () => {
     expect(within(counts).getByText('Checked in today')).toBeTruthy();
     const recent = await screen.findByTestId('recent-checkins');
     expect(within(recent).getByText('RES-0D7E5A13')).toBeTruthy();
-    expect(within(recent).getByText('≈ GH₵ 2,400.00')).toBeTruthy(); // kept in USDC, shown in cedis
+    expect(within(recent).getByText('GH₵ 2,400.00')).toBeTruthy(); // the server's own cedi figure (amountGhs), not converted
     expect(screen.queryByText('No guests checked in yet')).toBeNull();
   });
 
@@ -317,8 +332,8 @@ describe('rooms', () => {
     const rows = await screen.findAllByTestId('room-row');
     expect(rows).toHaveLength(18);
     const room101 = rows.find((r) => within(r).queryByText('Room 101'));
-    expect(within(room101).getByText('≈ GH₵ 450.00')).toBeTruthy();
-    expect(within(room101).getByText('≈ GH₵ 550.00')).toBeTruthy(); // the weekend price
+    expect(within(room101).getByText('GH₵ 450.00')).toBeTruthy();
+    expect(within(room101).getByText(/weekend GH₵ 550\.00/)).toBeTruthy(); // the weekend price
     expect(within(room101).getByText('Available')).toBeTruthy();
     expect(within(rows.find((r) => within(r).queryByText('Room G01'))).getByText('No floor')).toBeTruthy();
     expect(within(rows.find((r) => within(r).queryByText('Room 305'))).getByText('Family')).toBeTruthy();
@@ -341,17 +356,20 @@ describe('rooms', () => {
     await waitFor(() => expect(asked('PATCH', /hotel\/rooms\/[^/]+$/)).toHaveLength(1));
     const body = asked('PATCH', /hotel\/rooms\/[^/]+$/)[0].body;
     expect(body).not.toHaveProperty('status');
-    expect(body).toMatchObject({ roomNumber: '101', notes: 'New curtains', basePriceUsdc: 45, weekendPriceUsdc: 55 });
+    expect(body).toMatchObject({ roomNumber: '101', notes: 'New curtains', basePriceGhs: '450.00', weekendPriceGhs: '550.00' });
+    expect(body).not.toHaveProperty('basePriceUsdc');
+    expect(body).not.toHaveProperty('weekendPriceUsdc');
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Room 101 saved'));
 
     fireEvent.click(screen.getByTestId('add-room'));
     fireEvent.change(await screen.findByLabelText('Room number'), { target: { value: '401' } });
     fireEvent.change(screen.getAllByLabelText('Floor').at(-1), { target: { value: '4' } });
-    fireEvent.change(screen.getByLabelText('Base price per night ($)'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('Base price per night (GH₵)'), { target: { value: '80' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
     await waitFor(() => expect(asked('POST', /hotel\/rooms$/)).toHaveLength(1));
-    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePrice: 80, roomType: 'STANDARD' });
+    expect(asked('POST', /hotel\/rooms$/)[0].body).toMatchObject({ roomNumber: '401', floor: 4, basePriceGhs: '80', roomType: 'STANDARD' });
     expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePriceUsdc');
+    expect(asked('POST', /hotel\/rooms$/)[0].body).not.toHaveProperty('basePrice');
   });
 
   it('a change of status goes to the status route, and OCCUPIED is not offered', async () => {
@@ -372,7 +390,7 @@ describe('rooms', () => {
     expect(within(table).getByText('Presidential')).toBeTruthy();
     expect(within(table).getByText('Family')).toBeTruthy();                   // a type the hotel has that the portal did not list
     const suite = within(table).getByText('Suite').closest('tr');
-    expect(within(suite).getByText('≈ GH₵ 1,500.00')).toBeTruthy();         // the Suite custom rate
+    expect(within(suite).getByText('GH₵ 1,500.00')).toBeTruthy();         // the Suite custom rate
     expect(within(table).getAllByText('Custom').length).toBeGreaterThanOrEqual(4);
     expect(within(table).getAllByRole('columnheader')).toHaveLength(15);       // a type column and 14 nights
   });
@@ -394,8 +412,11 @@ describe('rooms', () => {
         { date: '2026-12-07', isWeekend: false, cells: { SUITE: { hasOverride: false } } },
       ],
     };
-    expect(weekendJobsFor(calendar, [{ roomType: 'SUITE', basePriceUsdc: 120 }])).toEqual([{ roomType: 'SUITE', date: '2026-12-05', priceUsdc: 144 }]);
+    expect(weekendJobsFor(calendar, [{ roomType: 'SUITE', basePriceGhs: '1200.00' }])).toEqual([{ roomType: 'SUITE', date: '2026-12-05', priceGhs: '1440.00' }]);
+    // No cedi base price: nothing is worked out, and a dollar price is not used.
+    expect(weekendJobsFor(calendar, [{ roomType: 'SUITE', basePriceGhs: null, basePriceUsdc: 120 }])).toEqual([]);
   });
+
 });
 
 // ── Stay terms ───────────────────────────────────────────────────────────────

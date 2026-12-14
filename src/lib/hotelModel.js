@@ -13,12 +13,14 @@
  *   GET .../hotel/room-rack      { success, rack: [HotelRoom + reservation | null, isOccupied, guestName] }
  *   GET .../hotel/housekeeping   { success, board: { pending, inProgress, completed, inspected, failed } }
  *   GET .../hotel/rooms          { success, rooms: [HotelRoom] }
- *   GET .../hotel/rate-calendar  { data: { roomTypes, calendar: [{ date, isWeekend, cells: { TYPE: { price, hasOverride, overrideNote, overrideId } } }] } }
+ *   GET .../hotel/rate-calendar  { data: { roomTypes, calendar: [{ date, isWeekend, cells: { TYPE: { priceGhs, hasOverride, overrideNote, overrideId } } }] } }
  *   GET /api/business-os/employees  { success, employees: [BusinessEmployee + user { id, username, email }] }
  *   GET /api/business/checkin/recent   a bare array of CHECKED_IN reservations (a few columns)
  *
- * Money (a stay's amountUsdc, a room's basePriceUsdc) is kept in USDC by the
- * server; the pages show it in cedis through <Cedi usdc> (src/lib/CediRate.jsx).
+ * Money is shown in cedis from the server's own cedi fields (a stay's
+ * amountGhs and depositGhs, a room's basePriceGhs and weekendPriceGhs, a rate
+ * night's priceGhs). Where the server sent none the page shows a dash: the
+ * portal never converts a dollar figure.
  */
 import { usePermission } from '@/hooks/usePermission';
 import { businessRefusal } from './refusal';
@@ -59,7 +61,7 @@ export function loadFailure(error, { what, right }) {
 
 // ── Money ────────────────────────────────────────────────────────────────────
 
-/* Money is shown in cedis by the pages (<Cedi usdc> from src/lib/CediRate.jsx). */
+/* Money is shown in cedis by the pages (fmtGhs from src/lib/cedi.js), from the server's cedi fields only. */
 
 // ── Dates: a stay is whole UTC days ──────────────────────────────────────────
 
@@ -275,14 +277,30 @@ export function rackCell(room, dayStart, { today }) {
 
 // ── Rates ────────────────────────────────────────────────────────────────────
 
-/** The weekend nights with no custom rate, each with a rate a fifth above its room type's base price. */
+/**
+ * A cedi amount typed into a rate box: more than 0 with at most two
+ * decimals, as the server takes it. Returns the exact text to send, or null.
+ */
+export function cediAmount(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d{1,16}(\.\d{1,2})?$/.test(t)) return null;
+  return Number(t) > 0 ? t : null;
+}
+
+/**
+ * The weekend nights with no custom rate, each with a cedi rate a fifth above
+ * its room type's base cedi price. A room type with no cedi base price is left
+ * out: nothing is worked out from a missing price.
+ */
 export function weekendJobsFor(calendar, rooms) {
   const jobs = [];
   (calendar?.roomTypes || []).forEach((roomType) => {
-    const base = rooms.find((r) => r.roomType === roomType)?.basePriceUsdc;
-    if (base == null) return;
+    const raw = rooms.find((r) => r.roomType === roomType && r.basePriceGhs != null && r.basePriceGhs !== '')?.basePriceGhs;
+    const base = Number(raw);
+    if (raw == null || !Number.isFinite(base) || base <= 0) return;
+    const raised = (Math.round(base * 100 * 1.2) / 100).toFixed(2);
     (calendar.calendar || []).filter((d) => d.isWeekend && !d.cells[roomType]?.hasOverride).forEach((d) => {
-      jobs.push({ roomType, date: d.date, priceUsdc: Math.round(Number(base) * 1.2 * 100) / 100 });
+      jobs.push({ roomType, date: d.date, priceGhs: raised });
     });
   });
   return jobs;
