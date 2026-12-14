@@ -18,7 +18,7 @@
 //   ?kyb=PENDING|REJECTED|UNVERIFIED|VERIFIED   the business's verification state
 //
 // ?fail=<feed> turns every route of that feed into a 500. Feeds: analytics,
-// promotions, promo-write, ads, ads-write, followers, broadcasts, showcase, showcase-write,
+// public-locations, promotions, promo-write, ads, ads-write, followers, broadcasts, showcase, showcase-write,
 // versions, storefront, sfanalytics, tables, rooms, routes, profile, oracle,
 // locations, location-write, loctables, exceptions, groups, msg-config,
 // msg-prefs, msg-stats, msg-write, templates, team, team-write, notif-prefs,
@@ -1314,6 +1314,16 @@ export function growthStandIn(q, who) {
       : ok({
         success: true,
         business: { ...profile, escrowProtectionAvailable: escrowAvailable(), user: { id: bizProfile.userId, username: 'abby', profilePictureUrl: null, azamanId: 'AZM-ABBY-20', kycStatus: 'VERIFIED' } },
+      }))),
+
+    // routes/businessRoutes.js GET /api/business/:bizId/locations → controllers/businessLocationController.js getPublicLocations — public; 404 'Business not found.' for an unknown or suspended one; { success, locations } (active only, primary first, with tables and upcomingHoursExceptions; no note, no createdAt)
+    r('GET', /^\/api\/business\/(BIZ-[^/]+)\/locations$/, 'public-locations', (m) => (m[1] !== bizProfile.bizId || profile.isSuspended
+      ? notFound('Business not found.')
+      : ok({
+        success: true,
+        locations: locations.filter((l) => l.isActive)
+          .sort((a, b) => (Number(b.isPrimary) - Number(a.isPrimary)) || (new Date(a.createdAt) - new Date(b.createdAt)))
+          .map((l) => ({ id: l.id, label: l.label, address: l.address, city: l.city, region: l.region, country: l.country, latitude: l.latitude, longitude: l.longitude, phoneNumber: l.phoneNumber, operatingHours: l.operatingHours, galleryUrls: l.galleryUrls, isPrimary: l.isPrimary, upcomingHoursExceptions: [] })),
       }))),
 
     // ═════════ Verification (KYB) ═════════

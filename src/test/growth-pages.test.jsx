@@ -341,6 +341,55 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await waitFor(() => expect(document.querySelector('a[href="https://chefabby.example/"]')).toBeTruthy());
   });
+  describe('the public page preview shows the business socially, never its trade volume', () => {
+    const social = (label) => within(screen.getByTestId(`social-${label}`));
+    const open = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      await waitFor(() => expect(screen.getByTestId('profile-social')).toBeTruthy());
+    };
+    it('shows rating, followers, Seal, member since and completed orders from the server, and no volume', async () => {
+      mount(Settings);
+      await open();
+      expect(social('Rating').getByText('4.6')).toBeTruthy();
+      expect(social('Rating').getByText('58 reviews')).toBeTruthy();
+      await waitFor(() => expect(social('Followers').getByText('214')).toBeTruthy());
+      expect(social('Followers').getByText('27 new this month')).toBeTruthy();
+      expect(social('Seal').getByText('Verified')).toBeTruthy();
+      expect(social('Member since').getByText(/^[A-Z][a-z]{2} \d{4}$/)).toBeTruthy();
+      expect(social('Completed orders').getByText('371')).toBeTruthy();
+      const text = screen.getByTestId('profile-social').textContent;
+      expect(text).not.toMatch(/Volume|38,?210|USDC|GH₵|\$/);
+      expect(screen.queryByText('Volume')).toBeNull();
+    });
+    it('the open-or-closed tile comes from the public hours, and is Open or Closed, not a dash', async () => {
+      mount(Settings);
+      await open();
+      await waitFor(() => expect(['Open', 'Closed']).toContain(social('Right now').getByText(/^(Open|Closed)$/).textContent));
+      expect(asked('/api/business/BIZ-1/locations')).toBe(true);
+    });
+    it('a business with no reviews and no followers shows dashes, not zeros', async () => {
+      mount(Settings, { empty: true });
+      await open();
+      expect(social('Rating').getByText('—')).toBeTruthy();
+      expect(social('Rating').getByText('No reviews yet')).toBeTruthy();
+      await waitFor(() => expect(asked('/api/business-os/marketing/followers')).toBe(true));
+      expect(social('Right now').getByText('—')).toBeTruthy();
+      expect(screen.getByTestId('profile-social').textContent).not.toMatch(/4\.6|0\.0/);
+    });
+    it('staff who may not read followers are not asked, and see a dash', async () => {
+      mount(Settings, { as: 'staff', rights: 'audit.view' });
+      await open();
+      expect(social('Followers').getByText('—')).toBeTruthy();
+      expect(asked('/api/business-os/marketing/followers')).toBe(false);
+    });
+    it('a failed follower count is a dash, never 0', async () => {
+      mount(Settings, { fail: 'followers' });
+      await open();
+      await waitFor(() => expect(asked('/api/business-os/marketing/followers')).toBe(true));
+      expect(social('Followers').getByText('—')).toBeTruthy();
+      expect(social('Followers').queryByText('0')).toBeNull();
+    });
+  });
   it('the export is fetched with the session token, not "Bearer null"', async () => {
     setAccessToken('session-token');
     URL.createObjectURL = vi.fn(() => 'blob:export');
