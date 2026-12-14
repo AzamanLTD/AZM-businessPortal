@@ -1,9 +1,9 @@
 # src/stage: the shared 3D engine and live-state visuals
 
-Foundations for the portal twins (plan parts V.1, V.2, W.2, W.3). Nothing here is wired into a page yet.
+Foundations for the portal twins (plan parts V.1, V.2, W.2, W.3). The restaurant floor (`src/components/floor3d/`) is the first twin built on it and the template for the rest.
 
 - `AzStage.jsx`: one react-three-fiber canvas for every twin. Draws on demand, pauses with the tab, AgX tone mapping, SMAA, no bloom, studio light built in code (no downloads), quality drops on slow machines. Load it only through `StageGate.jsx` (React.lazy).
-- `AzCamera.jsx` + `cameraModes.js`: Plan (top-down orthographic) and Walk (perspective), 400 ms tween.
+- `AzCamera.jsx` + `cameraModes.js`: Plan (top-down orthographic) and Walk (perspective), 400 ms tween. Pass `fit={{ width, depth }}` (metres) to AzStage to frame a room: Plan zooms to show all of it, Walk steps back, and the light's shadow box covers it.
 - `StageGate.jsx` / `Flat2D.jsx`: shows the flat 2D twin when WebGL2 is missing, motion is reduced or the tier is still.
 - `useAzTier.js` / `tier.js`: full | lite | still. Override in localStorage `azaman_visual_tier_override`; an override can never lift a device with no WebGL2 or with reduced motion.
 - `azLight.js`: `lightForTime(utcDate)`, the key light following the Accra clock (east morning, overhead noon, warm from 16:30, cool night).

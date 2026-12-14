@@ -1,14 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { CAMERA_MODES, CAMERA_TWEEN_MS, cameraPoseAt } from './cameraModes';
+import { CAMERA_TWEEN_MS, cameraPoseAt, fitModes } from './cameraModes';
 
 /**
  * Two cameras: 'plan' (top-down, orthographic) and 'walk' (perspective).
  * Switching tweens the pose over 400 ms (instant when `instant` is set,
- * e.g. reduced motion). Both cameras exist; only one is made active.
+ * e.g. reduced motion). `fit` ({ width, depth } in metres) frames a room. Both cameras exist; only one is made active.
  */
-export default function AzCamera({ mode = 'walk', instant = false }) {
+export default function AzCamera({ mode = 'walk', instant = false, fit }) {
   const walkRef = useRef();
   const planRef = useRef();
   const set = useThree((s) => s.set);
@@ -23,6 +23,8 @@ export default function AzCamera({ mode = 'walk', instant = false }) {
     invalidate();
   }, [mode, invalidate]);
 
+  useEffect(() => { invalidate(); }, [fit?.width, fit?.depth, invalidate]);
+
   useEffect(() => {
     const cam = mode === 'plan' ? planRef.current : walkRef.current;
     if (cam) set({ camera: cam });
@@ -30,14 +32,15 @@ export default function AzCamera({ mode = 'walk', instant = false }) {
 
   useFrame((state) => {
     const tw = tween.current;
-    const settled = CAMERA_MODES[mode];
+    const modes = fitModes(fit, state.size);
+    const settled = modes[mode];
     const walk = walkRef.current;
     const plan = planRef.current;
     if (!walk || !plan) return;
     let pose;
     let live = mode === 'plan' ? plan : walk;
     if (tw.running) {
-      pose = cameraPoseAt(tw.from, tw.to, performance.now() - tw.start, instant ? 0 : CAMERA_TWEEN_MS);
+      pose = cameraPoseAt(tw.from, tw.to, performance.now() - tw.start, instant ? 0 : CAMERA_TWEEN_MS, modes);
       live = pose.ortho ? plan : walk;
       if (pose.done) tw.running = false;
       else invalidate();
@@ -55,8 +58,8 @@ export default function AzCamera({ mode = 'walk', instant = false }) {
 
   return (
     <>
-      <PerspectiveCamera ref={walkRef} fov={40} near={0.1} far={200} position={CAMERA_MODES.walk.position} />
-      <OrthographicCamera ref={planRef} near={0.1} far={200} zoom={CAMERA_MODES.plan.zoom} position={CAMERA_MODES.plan.position} />
+      <PerspectiveCamera ref={walkRef} fov={40} near={0.1} far={200} position={fitModes(fit).walk.position} />
+      <OrthographicCamera ref={planRef} near={0.1} far={200} zoom={fitModes(fit).plan.zoom} position={fitModes(fit).plan.position} />
     </>
   );
 }

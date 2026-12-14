@@ -79,6 +79,9 @@ const STATES = {
   CLEANING: { label: 'Cleaning', tone: 'neutral', group: 'clear' },
 };
 
+/** Whether the server's table status is one this portal knows the meaning of. */
+export const isKnownTableStatus = (key) => Boolean(key) && Object.prototype.hasOwnProperty.call(STATES, key);
+
 /** { key, label, tone, group } for a table row from GET /restaurant/tables. */
 export function tableState(table) {
   if (!table?.currentTab) return { key: 'FREE', ...STATES.FREE };
