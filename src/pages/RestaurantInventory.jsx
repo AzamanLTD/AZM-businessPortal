@@ -25,8 +25,7 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { useRestockIntents } from '@/hooks/useRestockIntents';
-import { asNumber, cedi, failureText, usd, useRight } from '@/lib/restaurantModel';
-import { useCediRate } from '@/lib/CediRate';
+import { asNumber, cedi, failureText, useRight } from '@/lib/restaurantModel';
 
 const CATEGORIES = ['Proteins', 'Vegetables', 'Dry Goods', 'Beverages', 'Dairy', 'Spices', 'Other'];
 // The stored names stay as they are; a person reads them in sentence case.
@@ -58,7 +57,6 @@ function Level({ item }) {
 }
 
 export default function RestaurantInventory() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const view = useRight('restaurant.inventory.view');
   const manage = useRight('restaurant.inventory.manage').can;
@@ -384,7 +382,7 @@ export default function RestaurantInventory() {
             <CardHead style={{ alignItems: 'flex-start' }}>
               <div style={{ display: 'grid', gap: 2 }}>
                 <span>Dishes</span>
-                <span className="i-small">A price is in dollars and a cost in cedis, so they are shown side by side, not as a margin.</span>
+                <span className="i-small">The price is the dish's cedi price as the server sends it, a dash when it sends none. It sits beside the ingredient cost and is not worked into a margin.</span>
               </div>
             </CardHead>
             {view.pending || recipes.isLoading ? (
@@ -401,7 +399,7 @@ export default function RestaurantInventory() {
                   {dishes.map((d) => (
                     <tr key={d.id} data-testid={`dish-${d.id}`} data-selected={d.id === productId} onClick={() => setProductId(d.id)} style={{ cursor: 'pointer' }}>
                       <td style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{d.name}</td>
-                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.priceGhs != null ? cedi(d.priceGhs) : usd(d.priceUsdc, rate)}</td>
+                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(d.priceGhs)}</td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.ingredients?.length ? cedi(d.totalCostGhs) : '—'}</td>
                       <td data-numeric>{d.ingredients?.length || 0}</td>
                     </tr>
@@ -420,7 +418,7 @@ export default function RestaurantInventory() {
               ) : (
                 <div style={{ display: 'grid', gap: 16 }}>
                   <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.priceGhs != null ? cedi(dish.priceGhs) : usd(dish.priceUsdc, rate)}</div></div>
+                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{cedi(dish.priceGhs)}</div></div>
                     <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Ingredient cost</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.ingredients?.length ? cedi(dish.totalCostGhs) : '—'}</div></div>
                   </div>
                   {dish.ingredients?.length ? (

@@ -18,7 +18,7 @@ import { homeStandIn } from '../../e2e/standin/home';
 import { counterStandIn } from '../../e2e/standin/counter';
 import { restaurantStandIn } from '../../e2e/standin/restaurant';
 import { serve } from '../../e2e/standin/serve';
-import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState, usd } from '@/lib/restaurantModel';
+import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState } from '@/lib/restaurantModel';
 
 import RestaurantKitchen, { TicketTimer } from '@/pages/RestaurantKitchen';
 import { railColumns, ticketAge } from '@/lib/kitchenBoard';
@@ -97,15 +97,15 @@ describe('what the pages share', () => {
   it('writes money in cedis only, from a number or an exact string', () => {
     expect(cedi(1250)).toBe('GH₵ 1,250.00');
     expect(cedi('25.50')).toBe('GH₵ 25.50');
-    expect(usd(12.5, 10)).toBe('≈ GH₵ 125.00');
-    expect(usd(12.5)).toBe('—'); // no rate: a dash, never dollars
     expect(moneyIn('95.00', 'GHS')).toBe('GH₵ 95.00');
-    expect(moneyIn(6.5, 'USDC', 10)).toBe('≈ GH₵ 65.00');
+    // Held in dollars by the server: no cedi figure, so a dash. A rate is never used to convert.
+    expect(moneyIn(6.5, 'USDC', 10)).toBe('—');
+    expect(moneyIn(6.5, null)).toBe('—');
   });
 
   it('says nothing was sent with a dash, never a zero', () => {
     expect(cedi(null)).toBe('—');
-    expect(usd(undefined)).toBe('—');
+    expect(moneyIn(undefined, 'GHS')).toBe('—');
     expect(asNumber('')).toBeNull();
   });
 
@@ -329,13 +329,16 @@ describe('Floor plan', () => {
     expect(screen.getByText('Osu branch')).toBeTruthy();
   });
 
-  it('shows a cedi tab in cedis and a USDC tab as its cedi value, from the tab already on the table', async () => {
+  it('shows a cedi tab in cedis and a dollar-only tab as dashes, from the tab already on the table', async () => {
     mount(RestaurantTables);
     fireEvent.click(await screen.findByTestId('table-t6'));
     expect(await screen.findByText(/Jollof rice with grilled chicken/)).toBeTruthy();
     expect(screen.getByText('GH₵ 251.50')).toBeTruthy();
     fireEvent.click(screen.getByTestId('table-t4'));
-    expect(await screen.findByText('≈ GH₵ 120.00')).toBeTruthy();
+    // A tab the server keeps only in dollars has no cedi figure: a dash, never a conversion.
+    await waitFor(() => expect(screen.getByTestId('tab-total').textContent).toBe('—'));
+    expect(screen.getAllByText('—', { selector: 'td' }).length).toBeGreaterThanOrEqual(2); // every line and the total
+    expect(document.body.textContent).not.toMatch(/≈/);
     expect(touched('/api/dine-in/tabs/')).toBe(false);
   });
 
@@ -446,13 +449,14 @@ describe('Stock', () => {
     expect(tile('Stock value').textContent).toMatch(/GH₵/);
   });
 
-  it('shows a dish\'s price in cedis beside its cost in cedis, and works out no margin', async () => {
+  it('shows a dish\'s cedi price (a dash while the server sends none) beside its cost in cedis, and works out no margin', async () => {
     mount(RestaurantInventory);
     await screen.findByTestId('stock-inv-1');
     fireEvent.click(screen.getByRole('tab', { name: 'Recipes' }));
     const dish = await screen.findByTestId('dish-p1');
-    expect(dish.textContent).toMatch(/≈ GH₵ 65\.00/); // no cedi price set: its USDC price, converted
-    expect(dish.textContent).not.toMatch(/\$|USDC/);
+    // The recipes answer carries no cedi price, so "Sells for" is a dash: the dollar price is not converted.
+    expect(dish.textContent).not.toMatch(/≈|\$|USDC|GH₵ 65/);
+    expect(dish.textContent).toContain('—');
     expect(dish.textContent).toMatch(/GH₵ 23\.5[89]/);
     expect(screen.queryByText(/%/)).toBeNull();
     fireEvent.click(dish);
