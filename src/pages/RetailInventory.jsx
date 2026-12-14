@@ -14,10 +14,10 @@
  * someone who holds its right, and never draws a request that has not answered,
  * or that failed, as an empty list, a zero or "healthy".
  *
- * The tabs live in src/components/commerce/Retail*.jsx.
+ * The Shelves tab is the shop as an aisle and shelf map (RetailShelves). The tabs live in src/components/commerce/Retail*.jsx.
  */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Building2, ClipboardCheck, Package, ShoppingCart } from '@/components/icons';
+import { AlertTriangle, Building2, ClipboardCheck, Layers, Package, ShoppingCart } from '@/components/icons';
 
 import { Card, PageHead, StatCard, Tabs } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
@@ -25,6 +25,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import RetailOverview from '@/components/commerce/RetailOverview';
+import RetailShelves from '@/components/commerce/RetailShelves';
 import RetailProductTable from '@/components/commerce/RetailProductTable';
 import RetailSuppliers from '@/components/commerce/RetailSuppliers';
 import RetailPurchaseOrders from '@/components/commerce/RetailPurchaseOrders';
@@ -102,6 +103,7 @@ export default function RetailInventory() {
 
   const tabs = [
     { value: 'overview', label: 'Overview', icon: Package, count: ready(lowStock) ? lowItems.length : undefined },
+    { value: 'shelves', label: 'Shelves', icon: Layers },
     { value: 'suppliers', label: 'Suppliers', icon: Building2 },
     { value: 'orders', label: 'Purchase orders', icon: ShoppingCart, count: ready(orders) ? waiting : undefined },
     { value: 'counts', label: 'Stock counts', icon: ClipboardCheck, count: ready(counts) ? openCounts : undefined },
@@ -134,6 +136,7 @@ export default function RetailInventory() {
 
       <div>
         {tab === 'overview' && <RetailOverview lowStock={lowStock} catalogue={catalogue} adminView={adminView} canEdit={canManage} />}
+        {tab === 'shelves' && <RetailShelves catalogue={catalogue} adminView={adminView} canEdit={canManage} canProducts={canProducts} />}
         {tab === 'suppliers' && <RetailSuppliers query={suppliers} canManage={canManage} />}
         {tab === 'orders' && (
           <RetailPurchaseOrders query={orders} suppliers={suppliers} catalogue={catalogue} adminView={adminView} canManage={canManage} />

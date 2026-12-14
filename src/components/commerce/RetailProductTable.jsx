@@ -118,6 +118,15 @@ function ProductForm({ product, onClose }) {
   );
 }
 
+/** The dialog that changes one product's stock details, for any page that opens a product. */
+export function StockDetailsDialog({ product, onClose }) {
+  return (
+    <Dialog open={!!product} onClose={onClose} title={product ? `Stock details: ${product.name}` : 'Stock details'} width={460}>
+      {product && <ProductForm key={product.id} product={product} onClose={onClose} />}
+    </Dialog>
+  );
+}
+
 export default function RetailProductTable({ query, adminView, canEdit }) {
   const { rate } = useCediRate();
   const [search, setSearch] = useState('');
