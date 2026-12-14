@@ -1,0 +1,130 @@
+/**
+ * The kitchen rail: tickets hung on four rails, New, Cooking, Ready and Handed
+ * over. A ticket is paper: white when it is fresh, cream once it is past half
+ * its target time, amber when it is at or past it. Nothing flashes, nothing
+ * moves by itself (so there is no motion to switch off).
+ *
+ * The rail draws what the server answered and nothing else. A button asks the
+ * server to move the ticket on; the ticket changes column when the answer
+ * comes back and the board is read again, not before. A time the server did not
+ * give shows as a dash.
+ */
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Clock } from '@/components/icons';
+
+import { Button, Skel, Tag } from '@/components/instrument';
+import { railColumns, ticketAge } from '@/lib/kitchenBoard';
+
+const PAPER = {
+  fresh: { background: 'var(--surface)', border: 'var(--line)' },
+  cream: { background: 'var(--surface-sunk)', border: 'var(--line-firm)' },
+  amber: { background: 'var(--hold-bg)', border: 'var(--hold-edge)' },
+};
+const TONE_WORD = { cream: 'Past half its time', amber: 'At or past its time' };
+const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
+
+function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
+  const age = ticketAge(ticket, now);
+  const paper = PAPER[age.tone];
+  const items = ticket.items || [];
+  return (
+    <li
+      data-testid={`rail-ticket-${ticket.id}`} data-tone={age.tone}
+      style={{ listStyle: 'none', borderRadius: 'var(--r4)', border: `1px solid ${paper.border}`, background: paper.background, overflow: 'hidden' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, padding: '12px 14px 8px' }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+            <span className="i-num" style={{ font: '600 16px/1.2 var(--font)', color: 'var(--text-2)' }}>#{ticket.ticketNumber ?? '—'}</span>
+            <span style={{ font: '600 16px/1.2 var(--font)', color: 'var(--text)' }}>{ticket.tableNumber || 'Bar / counter'}</span>
+            {ticket.isRush && <Tag tone="stop">Rush</Tag>}
+          </div>
+          {ticket.serverName && <div className="i-small" style={{ marginTop: 2 }}>{ticket.serverName}</div>}
+        </div>
+        <span className="i-num" title="Counted from a time the server gave" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: 'none', font: '600 14px/1 var(--font)', color: age.tone === 'amber' ? 'var(--hold)' : 'var(--text-2)' }}>
+          <Clock size={14} strokeWidth={1.75} aria-hidden />
+          {age.minutes == null ? '—' : `${age.minutes} min`}
+          {age.target != null && ticket.status !== 'SERVED' && ticket.status !== 'READY' && <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>/ {age.target}</span>}
+        </span>
+      </div>
+      {TONE_WORD[age.tone] && <div className="i-small" style={{ padding: '0 14px 6px', color: age.tone === 'amber' ? 'var(--hold)' : 'var(--text-2)' }}>{TONE_WORD[age.tone]}</div>}
+      {ticket.allergyAlerts?.length > 0 && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: 'var(--stop-bg)', color: 'var(--stop)', font: '600 13px/1.35 var(--font)' }}>
+          <AlertTriangle size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} />
+          Allergy: {ticket.allergyAlerts.map(asWords).join(', ')}
+        </div>
+      )}
+      <ul style={{ margin: 0, padding: '4px 14px 10px', display: 'grid', gap: 4 }}>
+        {items.length === 0 && <li style={{ listStyle: 'none' }} className="i-small">No items listed</li>}
+        {items.map((item) => (
+          <li key={item.id} style={{ listStyle: 'none', font: '500 15px/1.35 var(--font)', color: 'var(--text)', overflowWrap: 'anywhere' }}>
+            <span className="i-num" style={{ fontWeight: 600 }}>{item.quantity ?? '—'}×</span> {item.name}
+            {(item.modifiers || []).length > 0 && <span className="i-small"> · {(item.modifiers || []).map(asWords).join(', ')}</span>}
+          </li>
+        ))}
+      </ul>
+      {ticket.specialInstructions && (
+        <div style={{ padding: '0 14px 10px', font: 'italic 400 13px/1.4 var(--font)', color: 'var(--text-2)' }}>“{ticket.specialInstructions}”</div>
+      )}
+      {canMove && step && (
+        <div style={{ padding: '0 14px 14px' }}>
+          <Button size="lg" busy={moving} onClick={() => onMove(ticket)} style={{ width: '100%' }} aria-label={`${step}, ticket ${ticket.ticketNumber}`}>{step}</Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * `sources` is { cooking, ready, served }: each { tickets, loading, failed } or
+ * omitted. A rail whose answer failed says so instead of looking empty.
+ */
+export default function KitchenRail({ sources, canMove, movingId, onMove }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const columns = railColumns({ cooking: sources.cooking?.tickets, ready: sources.ready?.tickets, served: sources.served?.tickets });
+  // Which answer feeds which column.
+  const sourceOf = { NEW: sources.cooking, PREPARING: sources.cooking, READY: sources.ready, SERVED: sources.served };
+
+  return (
+    <div
+      data-testid="kitchen-rail"
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 12, alignItems: 'start' }}
+    >
+      {columns.map((column) => {
+        const source = sourceOf[column.status] || {};
+        const headId = `rail-${column.status}`;
+        return (
+          <section key={column.status} aria-labelledby={headId} data-testid={`rail-${column.status}`} style={{ minWidth: 0, display: 'grid', gap: 8, padding: 10, borderRadius: 'var(--r5)', background: 'var(--surface-sunk)' }}>
+            <h3 id={headId} style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '4px 4px 0', font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>
+              {column.label}
+              <span className="i-count">{source.failed || source.loading ? '—' : column.tickets.length}</span>
+            </h3>
+            {source.loading ? (
+              <><Skel h={120} style={{ borderRadius: 'var(--r4)' }} /><Skel h={120} style={{ borderRadius: 'var(--r4)' }} /></>
+            ) : source.failed ? (
+              <div role="status" className="i-small" style={{ padding: 8 }}>
+                This rail could not be loaded just now.
+                {source.onRetry && <div style={{ marginTop: 8 }}><Button size="sm" onClick={source.onRetry}>Try again</Button></div>}
+              </div>
+            ) : column.tickets.length === 0 ? (
+              <div className="i-small" style={{ padding: 8 }}>{column.status === 'SERVED' ? 'Nothing handed over yet.' : 'No tickets.'}</div>
+            ) : (
+              <ul style={{ margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+                {column.tickets.map((ticket) => (
+                  <RailTicket
+                    key={ticket.id} ticket={ticket} now={now} step={column.step} canMove={canMove}
+                    moving={movingId === ticket.id} onMove={onMove}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
