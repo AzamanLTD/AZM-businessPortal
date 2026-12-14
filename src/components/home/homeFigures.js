@@ -18,6 +18,7 @@
  *     (services/businessOrderService.js:68-164, 499-557)
  */
 import { toNumber } from '@/lib/commerceMoney';
+import { RATE_UNAVAILABLE, cediFigure, showCedi } from '@/lib/cedi';
 import { isRefusal, rightsText } from '@/lib/refusal';
 
 /** The rights the reservation and check-in counts are answered for (businessRoutes.js RESERVATION_READ). */
@@ -192,4 +193,39 @@ export function takenToday(stats, now = new Date()) {
   const key = new Date(now).toISOString().slice(0, 10);
   const today = daily.days.find((d) => d.date === key);
   return today ? { GHS: today.GHS, USDC: today.USDC } : null;
+}
+
+/**
+ * "Money in today" as a cedi figure: cedi sales as they are, the rest
+ * converted at the rate (≈). A day with no completed sale is a real nothing
+ * and says so; a day the server did not send is no figure at all.
+ */
+export function todayFigure(today, rate) {
+  if (!today) return { value: '—', hint: "Today's takings were not in the server's answer" };
+  if (!(today.GHS > 0) && !(today.USDC > 0)) return { value: 'None yet', hint: 'No order completed today' };
+  const f = cediFigure({ ghs: today.GHS, usdc: today.USDC }, rate);
+  return {
+    value: showCedi(f),
+    hint: f.unavailable ? RATE_UNAVAILABLE : 'From orders completed today',
+  };
+}
+
+/**
+ * The days in cedis: each day's cedi sales plus its other sales at the rate.
+ * Returns { days: [{ date, label, value }], total: figure } or null when a
+ * day needs converting and there is no rate.
+ */
+export function cediByDay(daily, rate) {
+  if (!daily) return null;
+  let approx = false;
+  let total = 0;
+  const days = [];
+  for (const d of daily.days) {
+    const f = cediFigure({ ghs: d.GHS, usdc: d.USDC }, rate);
+    if (f.unavailable) return null;
+    approx = approx || f.approx;
+    total += f.amount || 0;
+    days.push({ date: d.date, label: d.label, value: f.amount || 0 });
+  }
+  return { days, total: { amount: total, approx, unavailable: false } };
 }

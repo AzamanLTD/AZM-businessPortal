@@ -60,6 +60,7 @@ vi.mock('@/pages/AdminMarketplace', async () => {
   return { default: () => <ActualBehavior /> };
 });
 vi.mock('@/pages/Dashboard', () => ({ default: () => <div data-testid="page-dashboard">Dashboard</div> }));
+vi.mock('@/pages/Home', () => ({ default: () => <div data-testid="page-dashboard">Dashboard</div> }));
 vi.mock('@/pages/Onboarding', () => ({ default: () => <div data-testid="page-onboarding">Onboarding</div> }));
 vi.mock('@/pages/Login', () => ({ default: () => <div data-testid="page-login">Login</div> }));
 vi.mock('@/components/instrument', async (importOriginal) => {
