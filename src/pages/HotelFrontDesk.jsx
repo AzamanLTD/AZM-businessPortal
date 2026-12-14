@@ -26,10 +26,10 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import {
-  RACK_KINDS, RESERVATION_WORK, addDays, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
+  RACK_KINDS, RESERVATION_WORK, addDays, cediAmount, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
   rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, useRights, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
-import { Cedi } from '@/lib/CediRate';
+import { fmtGhs } from '@/lib/cedi';
 
 // A guest in one of the day's lists: who, where, when, then what can be done.
 const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 20px' };
@@ -276,10 +276,10 @@ function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }
 }
 
 function StayMoney({ stay }) {
-  const deposit = Number(stay.depositUsdc);
+  const deposit = Number(stay.depositGhs);
   return (
     <span className="i-small i-num">
-      Stay <Cedi usdc={stay.amountUsdc} />{deposit > 0 && <> · deposit <Cedi usdc={deposit} /></>}
+      Stay {fmtGhs(stay.amountGhs)}{deposit > 0 && <> · deposit {fmtGhs(stay.depositGhs)}</>}
     </span>
   );
 }
@@ -453,13 +453,13 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   const book = useMutation({
     mutationFn: () => hotelOpsApi.walkIn({
       customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined, roomId,
-      nights: Number(form.nights), depositUsdc: form.deposit === '' ? 0 : Number(form.deposit), notes: form.notes.trim() || undefined,
+      nights: Number(form.nights), ...(form.deposit === '' ? {} : { depositGhs: cediAmount(form.deposit) }), notes: form.notes.trim() || undefined,
     }),
     onSuccess: () => { toast.go(`${guest.username || 'The guest'} is booked in`); close(); onBooked(); },
     onError: (error) => toast.stop(error.message || 'The walk-in could not be booked.'),
   });
 
-  const ready = guest && roomId && Number(form.nights) >= 1 && (form.deposit === '' || Number(form.deposit) >= 0);
+  const ready = guest && roomId && Number(form.nights) >= 1 && (form.deposit === '' || cediAmount(form.deposit) !== null);
   return (
     <Dialog open={open} onClose={close} title="Walk-in booking" width={480}>
       <form onSubmit={(e) => { e.preventDefault(); if (ready) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -481,7 +481,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
         <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Input label="Nights" type="number" min={1} value={form.nights} onChange={set('nights')} />
-          <Input label="Deposit taken ($)" type="number" min={0} step="any" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
+          <Input label="Deposit taken (GH₵)" type="number" min={0} step="0.01" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
         </div>
         <Input label="Phone" placeholder="+233…" value={form.phone} onChange={set('phone')} />
         <Textarea label="Notes" placeholder="e.g. quiet room, extra towels" value={form.notes} onChange={set('notes')} />
@@ -525,7 +525,7 @@ function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onMo
 }
 
 function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
-  const deposit = Number(stay?.depositUsdc);
+  const deposit = Number(stay?.depositGhs);
   return (
     <Dialog open={!!stay} onClose={onClose} title="Check out" width={440}>
       {stay && (
@@ -535,8 +535,8 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
           </p>
           <dl className="i-kv">
             <dt>Stay</dt><dd>{stayLine(stay)}</dd>
-            <dt>Stay price</dt><dd className="i-num"><Cedi usdc={stay.amountUsdc} /></dd>
-            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num"><Cedi usdc={deposit} /></dd></>)}
+            <dt>Stay price</dt><dd className="i-num">{fmtGhs(stay.amountGhs)}</dd>
+            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num">{fmtGhs(stay.depositGhs)}</dd></>)}
             <dt>Payment</dt>
             <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
           </dl>
