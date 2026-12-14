@@ -15,7 +15,7 @@
 // storefront.manage. The server checks all of them again.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck } from 'lucide-react';
+import { Bell, BellOff, Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck } from '@/components/icons';
 
 import { shopOrders as api } from '@/lib/api';
 import { getSocket, joinBusinessOrders, leaveBusinessOrders } from '@/lib/socket';
