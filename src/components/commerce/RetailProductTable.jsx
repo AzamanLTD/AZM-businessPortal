@@ -19,11 +19,10 @@ import { fmtCount, fmtUsdcAsCedi } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import { amountNumber, asList, plainMessage, wholeNumber } from './retailModel';
 import { useCediRate } from '@/lib/CediRate';
+import { serverAlert, stockChip } from '@/components/shelves/shelfModel';
 
 const PAGE = 50;
 
-/** The server's own low-stock rule: at or below the alert level, which is 5 when none is set. */
-const isLow = (p) => p.stockQty !== null && p.stockQty !== undefined && p.stockQty <= (p.lowStockThreshold || 5);
 
 const text = (value) => (value === null || value === undefined ? '' : String(value));
 
@@ -179,7 +178,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                       <td style={{ color: 'var(--text)', fontWeight: 500, paddingTop: 10, paddingBottom: 10 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
                           {p.name}
-                          {isLow(p) && <Tag tone="hold">Low stock</Tag>}
+                          {(() => { const chipFor = stockChip(p); return chipFor && <span data-testid={`stock-chip-${p.id}`}><Tag tone={chipFor.tone}>{chipFor.label}</Tag></span>; })()}
                           {p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
                         </span>
                       </td>
@@ -189,7 +188,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>
                         {p.stockQty === null || p.stockQty === undefined ? 'Not tracked' : fmtCount(p.stockQty)}
                       </td>
-                      <td data-numeric>{p.stockQty === null || p.stockQty === undefined ? '—' : fmtCount(p.lowStockThreshold || 5)}</td>
+                      <td data-numeric>{serverAlert(p) === null ? '—' : fmtCount(serverAlert(p))}</td>
                       {canEdit && (
                         <td data-numeric>
                           <Button size="sm" icon={Pencil} onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}>Edit</Button>

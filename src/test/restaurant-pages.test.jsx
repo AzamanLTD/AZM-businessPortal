@@ -316,6 +316,58 @@ describe('Kitchen rail', () => {
   });
 });
 
+describe('Kitchen rail: target time, stage time and the handed-over list', () => {
+  const openRail = async (opts) => { mount(RestaurantKitchen, opts); return screen.findByTestId('kitchen-rail'); };
+
+  it('shows the target beside the elapsed time, and a dash (never 0) where the server has none', async () => {
+    await openRail();
+    await waitFor(() => expect(screen.getByTestId('rail-target-k1')).toBeTruthy());
+    expect(screen.getByTestId('rail-target-k1').textContent).toBe('/ 15');      // k1: 24 min against 15, targetPrepMinutes 15
+    expect(screen.getByTestId('rail-target-k3').textContent).toBe('/ —');       // k3: targetPrepMinutes null
+    expect(screen.getByTestId('rail-ticket-k3').textContent).not.toMatch(/\/ 0/);
+  });
+
+  it('says "Over target time" in words, with a warning icon, not by colour alone', async () => {
+    await openRail();
+    const over = await screen.findByTestId('rail-over-k1');                      // 24 min against 15
+    expect(over.textContent).toBe('Over target time');
+    expect(over.querySelector('svg')).toBeTruthy();
+    expect(screen.getByTestId('rail-ticket-k1').getAttribute('data-tone')).toBe('amber');
+    expect(screen.queryByTestId('rail-over-k3')).toBeNull();                     // no target: no claim
+  });
+
+  it('counts the time in this stage from the stage the server stored', async () => {
+    await openRail();
+    await waitFor(() => expect(screen.getByTestId('rail-stage-k2')).toBeTruthy());
+    expect(screen.getByTestId('rail-stage-k2').textContent).toMatch(/In this stage\s*[34] min/);   // k2 started 4 min ago
+    expect(screen.getByTestId('rail-stage-k4').textContent).toMatch(/Ready for\s*3 min/);
+  });
+
+  it('asks for the handed-over list with a limit, and Show more asks for more', async () => {
+    await openRail();
+    await waitFor(() => expect(within(screen.getByTestId('rail-SERVED')).getByTestId('rail-ticket-k6')).toBeTruthy());
+    expect(lines().some((l) => /GET \/api\/business-os\/restaurant\/kds\?status=SERVED&limit=8$/.test(l))).toBe(true);
+    // Newest handed over first, 8 asked and 8 came back: there may be more.
+    fireEvent.click(screen.getByTestId('rail-served-more'));
+    await waitFor(() => expect(lines().some((l) => /status=SERVED&limit=24$/.test(l))).toBe(true));
+  });
+
+  it('shows no Show more when the server sent fewer than were asked for', async () => {
+    await openRail();
+    fireEvent.click(await screen.findByTestId('rail-served-more'));
+    await waitFor(() => expect(lines().some((l) => /status=SERVED&limit=24$/.test(l))).toBe(true));
+    await waitFor(() => expect(screen.queryByTestId('rail-served-more')).toBeNull());   // 8 came back for 24 asked
+  });
+
+  it('reads a server from before the new fields: dashes for the target, no break, all handed-over tickets', async () => {
+    await openRail({ extra: 'oldserver=1' });
+    await waitFor(() => expect(within(screen.getByTestId('rail-SERVED')).getByTestId('rail-ticket-k6')).toBeTruthy());
+    expect(screen.getByTestId('rail-target-k3').textContent).toBe('/ —');
+    expect(screen.getByTestId('rail-stage-k2')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
+});
+
 describe('Floor plan', () => {
   it('draws every table with what is happening at it, and counts them by what they need', async () => {
     mount(RestaurantTables);

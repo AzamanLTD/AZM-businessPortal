@@ -63,8 +63,11 @@ export const RAIL_COLUMNS = [
   { status: 'SERVED', label: 'Handed over', step: null },
 ];
 
-/** How many handed-over tickets the last column keeps in view. */
+/** How many handed-over tickets the last column keeps in view, and how many more "Show more" adds (the server takes 1 to 200). */
 export const HANDED_OVER_SHOWN = 8;
+export const HANDED_OVER_STEP = 16;
+export const HANDED_OVER_MAX = 200;
+export const moreHandedOver = (shown) => Math.min(HANDED_OVER_MAX, shown + HANDED_OVER_STEP);
 
 const timeOf = (value) => {
   const t = value ? new Date(value).getTime() : NaN;
@@ -96,10 +99,18 @@ export function railColumns({ cooking, ready, served } = {}, shown = HANDED_OVER
  * gave: sent (new and cooking), ready (ready), served (handed over: how long
  * the whole ticket took). `minutes` is null when the server gave no time.
  *
+ * `target` is the ticket's own target time, `targetPrepMinutes` (the server
+ * works it out from the ticket or its slowest dish and sends null when it has
+ * none; an older server sends `prepTimeMinutes`). It is null, never 0, when
+ * unknown, and the rail then shows a dash.
+ *
  * `tone` is the paper's colour: 'fresh' (white), 'cream' (past half its target)
- * and 'amber' (at or past it). It needs the ticket's own target
- * (prepTimeMinutes) and only applies while the ticket is being cooked; with
- * no target the tone stays 'fresh', because the target is the server's to give.
+ * and 'amber' (at or past it, `over`). It only applies while the ticket is
+ * being cooked; with no target the tone stays 'fresh'.
+ *
+ * `stageMinutes` is how long the ticket has been in its current stage: from
+ * `kitchenStateSince` when the server sends it, else from the time the server
+ * stored for that stage (started, ready, sent). Null when neither exists.
  */
 export function ticketAge(ticket, now = Date.now()) {
   const status = ticket?.status;
@@ -107,10 +118,16 @@ export function ticketAge(ticket, now = Date.now()) {
   const from = status === 'READY' ? timeOf(ticket?.readyAt) : sent;
   const until = status === 'SERVED' ? timeOf(ticket?.servedAt) : now;
   const minutes = from == null || until == null ? null : Math.max(0, Math.floor((until - from) / 60_000));
-  const target = Number(ticket?.prepTimeMinutes);
+  const given = ticket?.targetPrepMinutes ?? ticket?.prepTimeMinutes;
+  const target = given === null || given === undefined || given === '' ? NaN : Number(given);
+  const known = Number.isFinite(target) && target > 0;
+  const cooking = status === 'NEW' || status === 'PREPARING';
   let tone = 'fresh';
-  if ((status === 'NEW' || status === 'PREPARING') && minutes != null && Number.isFinite(target) && target > 0) {
+  if (cooking && minutes != null && known) {
     tone = minutes >= target ? 'amber' : minutes >= target / 2 ? 'cream' : 'fresh';
   }
-  return { minutes, tone, target: Number.isFinite(target) && target > 0 ? target : null };
+  const stageFrom = timeOf(ticket?.kitchenStateSince)
+    ?? (status === 'PREPARING' ? timeOf(ticket?.startedAt) : status === 'READY' ? timeOf(ticket?.readyAt) : status === 'NEW' ? sent : null);
+  const stageMinutes = stageFrom == null || !(cooking || status === 'READY') ? null : Math.max(0, Math.floor((now - stageFrom) / 60_000));
+  return { minutes, tone, over: tone === 'amber', target: known ? target : null, stageMinutes };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutAisles, shelfCounts, spokenSlot, stockDepth, SLOTS_PER_SHELF } from './shelfModel';
+import { layoutAisles, serverAlert, shelfCounts, spokenSlot, stockChip, stockDepth, SLOTS_PER_SHELF } from './shelfModel';
 import { sceneShelves } from './shelvesSupport';
 
 const p = (id, extra = {}) => ({ id, name: `Item ${id}`, stockQty: 50, lowStockThreshold: null, catalogSectionId: null, isActive: true, ...extra });
@@ -88,5 +88,28 @@ describe('shelfCounts and the 3D placement', () => {
     const [first, last] = [scene.aisles[0], scene.aisles[scene.aisles.length - 1]];
     expect(first.x - first.w / 2).toBeCloseTo(-scene.width / 2);
     expect(last.x + last.w / 2).toBeCloseTo(scene.width / 2);
+  });
+});
+
+describe('the server\'s own stock level', () => {
+  const base = { id: 'a', name: 'Rice', stockQty: 8, lowStockThreshold: null };
+  it('decides the level and the alert, whatever the numbers look like', () => {
+    expect(stockDepth({ ...base, stockLevel: 'LOW', lowStockAt: 10 })).toMatchObject({ level: 'low', alert: 10 });
+    expect(stockDepth({ ...base, stockLevel: 'OK', lowStockAt: 3 })).toMatchObject({ level: 'full', alert: 3 });
+    expect(stockDepth({ ...base, stockLevel: 'OUT', stockQty: 0, lowStockAt: 5 }).level).toBe('empty');
+    expect(stockDepth({ ...base, stockLevel: 'UNTRACKED', stockQty: null }).level).toBe('unknown');
+  });
+  it('gives a chip for OUT, LOW and OK, none for UNTRACKED and a dash when not sent', () => {
+    expect(stockChip({ stockLevel: 'OUT' })).toMatchObject({ label: 'Sold out', tone: 'stop' });
+    expect(stockChip({ stockLevel: 'LOW' })).toMatchObject({ label: 'Low stock', tone: 'hold' });
+    expect(stockChip({ stockLevel: 'OK' })).toMatchObject({ label: 'In stock', tone: 'go' });
+    expect(stockChip({ stockLevel: 'UNTRACKED' })).toBeNull();
+    expect(stockChip({})).toMatchObject({ label: '—' });
+    expect(stockChip({ stockLevel: 'WEIRD' })).toMatchObject({ label: '—' });
+  });
+  it('reads the alert from lowStockAt, null when absent', () => {
+    expect(serverAlert({ lowStockAt: 7 })).toBe(7);
+    expect(serverAlert({})).toBeNull();
+    expect(serverAlert({ lowStockAt: 0 })).toBeNull();
   });
 });

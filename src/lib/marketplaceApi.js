@@ -447,9 +447,14 @@ export const restaurantOpsApi = {
   // Served and All tabs showed the cooking queue again. `station` is not a
   // server filter and is not sent.
   kitchenOrders: async (params = {}) => {
-    const { status, locationId } = params;
+    const { status, locationId, limit } = params;
+    // `limit` (1 to 200, newest handed over first) trims the SERVED list only;
+    // an older server ignores it and sends them all.
     const ask = (one) => {
-      const qs = new URLSearchParams({ ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}) }).toString();
+      const qs = new URLSearchParams({
+        ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}),
+        ...(one === 'SERVED' && Number.isInteger(limit) && limit > 0 ? { limit: String(Math.min(200, limit)) } : {}),
+      }).toString();
       return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
     };
     if (status === 'ALL') {
