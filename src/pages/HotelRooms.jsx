@@ -16,11 +16,12 @@
  *     cells: { TYPE: { price, hasOverride, overrideNote, overrideId } } }] } }
  *     for the next 14 days, for people with the rates right.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, BedDouble, CheckCircle2, Layers, Plus, TrendingUp, Wrench } from '@/components/icons';
 
 import { hotelOpsApi } from '@/lib/marketplaceApi';
+import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
 import {
   Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
@@ -30,6 +31,9 @@ import {
   settableStatuses, useRights, weekdayLabel, weekendJobsFor,
 } from '@/lib/hotelModel';
 import { Cedi } from '@/lib/CediRate';
+
+// The building twin (flat plan, and the 3D scene behind its own switch) is its own chunk, loaded when the tab is opened.
+const BuildingView = lazy(() => import('@/components/stay3d/BuildingView'));
 
 /** A bed set-up is free text, often typed in capitals ("1 QUEEN"): it is shown as words ("1 queen"). */
 const bedWords = (text) => (text ? String(text).replace(/\b[A-Z][A-Z_]+\b/g, (word) => word.toLowerCase().replace(/_/g, ' ')) : null);
@@ -44,6 +48,7 @@ const num = (text) => (String(text).trim() === '' ? NaN : Number(text));
 
 export default function HotelRooms() {
   const queryClient = useQueryClient();
+  const inUse = usePaneActive();
   const { allowed, resolving } = useRights();
   const can = { view: allowed('hotel.rooms.view'), manage: allowed('hotel.rooms.manage'), rates: allowed('hotel.rates.manage') };
 
@@ -63,6 +68,8 @@ export default function HotelRooms() {
     queryKey: ['hotelRooms'],
     queryFn: async () => readRooms(await hotelOpsApi.getRooms()),
     enabled: can.view && !resolving,
+    // The building is a live picture: while it is on screen the rooms are asked for again every 30 seconds.
+    refetchInterval: tab === 'building' && inUse ? 30_000 : false,
   });
   const rooms = roomsQuery.data || [];
   const calendarQuery = useQuery({
@@ -101,6 +108,20 @@ export default function HotelRooms() {
   const loading = can.view && roomsQuery.isLoading;
   const failedFigures = roomsQuery.isError || !can.view;
 
+  // What stands in for the rooms when they cannot be shown (no right, failed, loading, none yet): the same on both tabs.
+  const roomsGate = !can.view ? (
+    <Card><CardBody><Failed title="You do not have access to the rooms." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
+  ) : failure ? (
+    <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => roomsQuery.refetch()} /></CardBody></Card>
+  ) : loading ? (
+    <Skel className="h-72" />
+  ) : rooms.length === 0 ? (
+    <Card>
+      <Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms, one at a time or a whole range, and they appear here."
+        action={can.manage ? <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding(true)}>Add a room</Button> : null} />
+    </Card>
+  ) : null;
+
   return (
     <div data-testid="hotel-rooms">
       <PageHead
@@ -114,7 +135,7 @@ export default function HotelRooms() {
         )}
       >
         <Tabs value={tab} onValueChange={setTab} label="Rooms views"
-          options={[{ value: 'rooms', label: 'Rooms' }, ...(can.rates ? [{ value: 'rates', label: 'Rate calendar' }] : [])]} />
+          options={[{ value: 'rooms', label: 'Rooms' }, ...(can.view ? [{ value: 'building', label: 'Building' }] : []), ...(can.rates ? [{ value: 'rates', label: 'Rate calendar' }] : [])]} />
       </PageHead>
 
       <div className="i-stack">
@@ -130,18 +151,7 @@ export default function HotelRooms() {
             </div>
             )}
 
-            {!can.view ? (
-              <Card><CardBody><Failed title="You do not have access to the rooms." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
-            ) : failure ? (
-              <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => roomsQuery.refetch()} /></CardBody></Card>
-            ) : loading ? (
-              <Skel className="h-72" />
-            ) : rooms.length === 0 ? (
-              <Card>
-                <Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms, one at a time or a whole range, and they appear here."
-                  action={can.manage ? <Button variant="primary" size="sm" icon={Plus} onClick={() => setAdding(true)}>Add a room</Button> : null} />
-              </Card>
-            ) : (
+            {roomsGate || (
               <section className="i-section">
                 <div className="i-toolbar">
                   <div style={{ width: 170 }}>
@@ -193,6 +203,12 @@ export default function HotelRooms() {
             )}
           </>
         )}
+
+        {tab === 'building' && (roomsGate || (
+          <Suspense fallback={<Skel className="h-72" />}>
+            <BuildingView rooms={rooms} canManage={can.manage} onOpenRoom={setEditingId} onChanged={refresh} />
+          </Suspense>
+        ))}
 
         {tab === 'rates' && (
           <RateCalendar
