@@ -7,6 +7,8 @@
  *       limits: { maxLateCancelBps, maxNoShowBps }, maxLateCancelHours }: the
  *       most any hotel may keep, set by Azaman (they change with the market).
  *   GET/PUT /api/reservations/policy/checkin    { allowIdCheck }  (GET answers { policy: { allowIdCheck } })
+ *   GET/PUT /api/business-os/hotel/stay-extras  late checkout and early check-in at the
+ *     hotel's prices (components/hotel/StayExtrasCard, lib/stayExtrasModel)
  * Changes apply to stays paid after saving; a stay already paid keeps the
  * terms it was paid under. Editing needs the owner or settings.manage. The
  * server gives these terms to the owner and staff only: an admin looking in is
@@ -21,6 +23,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { toast } from '@/lib/toast';
 import { loadFailure, useRights } from '@/lib/hotelModel';
 import { Button, Card, CardBody, CardHead, Failed, Input, PageHead, Select, Skel, Switch } from '@/components/instrument';
+import StayExtrasCard from '@/components/hotel/StayExtrasCard';
 
 const WINDOWS = [0, 12, 24, 48, 72, 168];
 const windowLabel = (h) => (h === 0 ? 'No late fee' : h === 168 ? '7 days before check-in' : `${h} hours before check-in`);
@@ -157,6 +160,11 @@ export default function StayTerms() {
                 )}
               </CardBody>
             </Card>
+
+            <StayExtrasCard
+              canRead={!resolving && allowed(['hotel.rates.manage', 'hotel.front_desk.manage'])}
+              canEdit={!resolving && allowed('hotel.rates.manage')}
+            />
 
             <Card>
               <CardHead>
