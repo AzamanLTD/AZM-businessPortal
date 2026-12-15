@@ -1,17 +1,18 @@
 /**
- * The menu's sections, in the order guests see them. Choosing one shows its
- * items; someone who may change the menu can add, rename, move and remove
- * them. Item counts come from the loaded product list (the server's own
+ * The menu's sections, in the order guests see them (in a shop, the store
+ * page's shelves). Choosing one shows its items; someone who may change the
+ * menu can add, rename, move (buttons, or dragging a row onto another) and
+ * remove them, and pick one featured shelf, shown first on the store page. Item counts come from the loaded product list (the server's own
  * section list carries only the items that are on sale), and are left out
  * when that list did not load.
  */
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Clock, GripVertical, Pencil, Plus, Trash2 } from '@/components/icons';
+import { ChevronDown, ChevronUp, Clock, GripVertical, Pencil, Plus, Star, Trash2 } from '@/components/icons';
 
-import { Button, Card, CardBody, CardHead, Skel } from '@/components/instrument';
+import { Button, Card, CardBody, CardHead, Skel, Tag } from '@/components/instrument';
 import { NO_SECTION } from '@/lib/productsModel';
 
-function Row({ on, name, count, hours, onSelect, children, testId, drag, over }) {
+function Row({ on, name, count, hours, featured, onSelect, children, testId, drag, over }) {
   return (
     <div
       data-testid={testId} data-drop-target={over || undefined} {...drag}
@@ -29,7 +30,10 @@ function Row({ on, name, count, hours, onSelect, children, testId, drag, over })
         }}
       >
         <span style={{ minWidth: 0, display: 'grid', gap: 2 }}>
-          <span style={{ display: 'block', font: '500 14px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span style={{ display: 'block', font: '500 14px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+            {featured && <Tag tone="go">Featured</Tag>}
+          </span>
           {hours && (
             <span className="i-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <Clock size={13} strokeWidth={1.75} aria-hidden /> {hours}
@@ -44,7 +48,7 @@ function Row({ on, name, count, hours, onSelect, children, testId, drag, over })
 }
 
 export default function ProductSectionsPanel({
-  state, failure, sections, totalSections = sections.length, counts, allCount, looseCount, selected, onSelect, canEdit, busy, onAdd, onEdit, onRemove, onMove, onDropOn,
+  state, failure, sections, totalSections = sections.length, counts, allCount, looseCount, selected, onSelect, canEdit, busy, onAdd, onEdit, onRemove, onMove, onDropOn, onFeature,
 }) {
   // Dragging is for the pointer; the arrows on each row do the same with the keyboard.
   const [dragging, setDragging] = useState(null);
@@ -75,10 +79,18 @@ export default function ProductSectionsPanel({
               <Row
                 key={s.id} testId={`section-${s.id}`} on={selected === s.id} name={s.name} count={counts ? (counts[s.id] || 0) : null}
                 hours={s.availableFrom && s.availableTo ? `${s.availableFrom} to ${s.availableTo}` : null}
+                featured={s.isFeatured === true}
                 onSelect={() => onSelect(s.id)} drag={dragFor(s)} over={over === s.id}
               >
                 {canEdit && (
                   <span style={{ display: 'flex', flex: 'none' }}>
+                    {onFeature && (
+                      <Button
+                        size="xs" variant="ghost" iconOnly icon={Star} aria-pressed={s.isFeatured === true}
+                        aria-label={s.isFeatured ? `Stop featuring ${s.name}` : `Feature ${s.name} first on the store page`}
+                        disabled={busy} onClick={() => onFeature(s, !s.isFeatured)}
+                      />
+                    )}
                     <Button size="xs" variant="ghost" iconOnly icon={ChevronUp} aria-label={`Move ${s.name} up`} disabled={busy || i === 0} onClick={() => onMove(s, 'up')} />
                     <Button size="xs" variant="ghost" iconOnly icon={ChevronDown} aria-label={`Move ${s.name} down`} disabled={busy || i === sections.length - 1} onClick={() => onMove(s, 'down')} />
                     <Button size="xs" variant="ghost" iconOnly icon={Pencil} aria-label={`Edit ${s.name}`} onClick={() => onEdit(s)} />
