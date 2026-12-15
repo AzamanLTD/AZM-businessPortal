@@ -155,8 +155,10 @@
    4. GEOMETRY, TYPE, MOTION
    ========================================================================== */
 :root {
-  /* 4px base unit. */
+  /* 4px base unit. Spacing comes from this one scale and nothing between. */
   --u: 4px;
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
   /* Radius by what a thing is: controls 8, panels 12, cards 16, sheets 20.
      Pills only for buttons, segmented controls and chips. */
   --r1: 4px; --r2: 8px; --r3: 10px; --r4: 12px; --r5: 16px; --rp: 999px;
@@ -167,7 +169,8 @@
   --font: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Type scale, 1.25 apart from 16. Nothing a person must read under 13. */
+  /* Type scale: 12 / 13 / 14 / 16 / 20 / 25 / 31 / 39. Page title 31, section 20,
+     card title 16, body 14, hint 13. Nothing a person must read under 12. */
   --t-micro: 12px;  --lh-micro: 16px;  --tr-micro: 0em;
   --t-xs:    12px;  --lh-xs:    16px;  --tr-xs:    0em;
   --t-sm:    13px;  --lh-sm:    18px;  --tr-sm:    0em;
@@ -378,8 +381,12 @@ body {
 .i-tag--go   { color: var(--go);   background: var(--go-bg); }
 .i-tag--hold { color: var(--hold); background: var(--hold-bg); }
 .i-tag--stop { color: var(--stop); background: var(--stop-bg); }
-.i-tag--cool { color: var(--cool); background: var(--cool-bg); }
-.i-tag--flux { color: var(--flux); background: var(--flux-bg); }
+/* Colour is for status that wants a decision: go, hold, stop. Cool and flux
+   are information (a channel, a stage), so the pill stays neutral and only
+   its dot carries the hue. */
+.i-tag--cool, .i-tag--flux { color: var(--text-2); background: var(--surface-sunk); }
+.i-tag--cool > i { background: var(--cool); }
+.i-tag--flux > i { background: var(--flux); }
 
 /* ==========================================================================
   10. KBD
