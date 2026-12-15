@@ -44,6 +44,7 @@ import '@/styles/home.css';
 import { orders as ordersApi, request } from '@/lib/api';
 import { transit as transitApi, financeApi } from '@/lib/marketplaceApi';
 import { askUpcomingTrips, countText } from '@/lib/todayFeeds';
+import { sumKnown, totalText } from '@/lib/transitView';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
@@ -532,7 +533,7 @@ export default function Dashboard() {
                           value={countText(tripList.length, tripsCapped)}
                           hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
                         <KpiCard label="Seats taken" testId="home-seats-taken"
-                          value={`${tripsCapped ? 'At least ' : ''}${fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))}`}
+                          value={totalText(sumKnown(tripList, (t) => t._count?.seats), tripsCapped)}
                           hint="On scheduled and boarding trips" icon={Users} state={trips.state} />
                         {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts).
                             No check-in card either: the check-in count is of reservations, not of passengers. */}

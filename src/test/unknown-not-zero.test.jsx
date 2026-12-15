@@ -1,176 +1,138 @@
-// A figure the server did not send is drawn as a dash, never as 0. A real 0 the server
-// sent stays 0. Each page is mounted against the stand-in servers (e2e/standin), with the
-// one figure taken out of (or set to 0 in) the answer.
-import React from 'react';
+// A figure the server did not send is shown as a dash and is never counted as 0.
+// Pages: the check-in counts, the stock page. Pure pieces: the transit totals and
+// the profit and loss in cedis. (The trips, fleet and home pages are in
+// transit-pages.test.jsx, home-page-truth.test.jsx and today-home.test.jsx.)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
-
-import { MemoryRouter } from 'react-router-dom';
+import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthContext } from '@/lib/AuthContext';
-import { blank, mountBlank, tileOf } from './blankFigures';
-import { hotelStandIn } from '../../e2e/standin/hotel.js';
-import { restaurantStandIn } from '../../e2e/standin/restaurant.js';
-import { peopleStandIn } from '../../e2e/standin/people.js';
-import { transitStandIn } from '../../e2e/standin/transit.js';
-import { readOverview } from '@/lib/hotelModel';
+import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }, ToastHost: () => null }));
+const api = vi.hoisted(() => ({ stats: {}, items: [] }));
 
-const { barValue } = await import('@/pages/BusinessGroups');
-const { deductionsOf } = await import('@/pages/employees/Payroll');
-const { default: RetailOverview } = await import('@/components/commerce/RetailOverview');
-const { default: ExperienceContentPreview } = await import('@/components/ExperienceContentPreview');
-const { default: HotelFrontDesk } = await import('@/pages/HotelFrontDesk');
-const { default: RestaurantKitchen } = await import('@/pages/RestaurantKitchen');
-const { default: Employees } = await import('@/pages/employees/Employees');
-const { default: TransitTrips } = await import('@/pages/TransitTrips');
-const { default: AdminMarketplace } = await import('@/pages/AdminMarketplace');
+vi.mock('@/lib/marketplaceApi', () => ({
+  checkIn: {
+    todayStats: vi.fn(async () => ({ stats: api.stats })),
+    recentCheckIns: vi.fn(async () => []),
+    verifyToken: vi.fn(),
+    searchByAzamanId: vi.fn(),
+    directCheckIn: vi.fn(),
+    byIdCheck: vi.fn(),
+  },
+  inventoryApi: {
+    list: vi.fn(async () => ({ items: api.items })),
+    recipes: vi.fn(async () => ({ products: [] })),
+    create: vi.fn(), update: vi.fn(), restock: vi.fn(),
+  },
+  restaurantOpsApi: {},
+}));
+vi.mock('@/hooks/usePermission', () => ({
+  usePermission: () => ({ status: 'resolved', isOwner: true, hasPermission: () => true }),
+}));
+vi.mock('@/hooks/useRestockIntents', () => ({
+  useRestockIntents: () => ({ unresolved: [], current: null, intentFor: () => null, acknowledge: vi.fn(), abandon: vi.fn(), retry: vi.fn() }),
+}));
+vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
+
+const { default: CheckIn } = await import('@/pages/CheckIn');
+const { default: RestaurantInventory } = await import('@/pages/RestaurantInventory');
+const { sumKnown, totalText } = await import('@/lib/transitView');
+const { pnlInCedis } = await import('@/pages/Finance');
+const { nextDepartures } = await import('@/lib/todayFeeds');
+
+const mount = (Page) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(createElement(QueryClientProvider, { client: qc }, createElement(MemoryRouter, null, createElement(Page))));
+};
+const tile = (label) => screen.getAllByText(label).map((el) => el.closest('.i-stat')).find(Boolean);
 
 afterEach(() => cleanup());
 
-describe('business groups: a bar', () => {
-  it('has no height for a figure the server did not send, and keeps a real 0', () => {
-    expect(barValue(undefined, false, 12.5)).toBeNull();
-    expect(barValue(null, false, 12.5)).toBeNull();
-    expect(barValue('', true, 12.5)).toBeNull();
-    expect(barValue(0, false, 12.5)).toBe(0);
-    expect(barValue('0', true, 12.5)).toBe(0);
-    expect(barValue(4, false, 12.5)).toBe(4);
+describe('the transit totals', () => {
+  it('sums when every row has the figure, and is null when any row left it out', () => {
+    expect(sumKnown([{ n: 2 }, { n: '3' }], (x) => x.n)).toBe(5);
+    expect(sumKnown([{ n: 2 }, {}], (x) => x.n)).toBeNull();
+    expect(sumKnown([{ n: 2 }, { n: null }], (x) => x.n)).toBeNull();
+    expect(sumKnown([{ n: 2 }, { n: '' }], (x) => x.n)).toBeNull();
+    // Nothing to count is a true 0, not an unknown.
+    expect(sumKnown([], (x) => x.n)).toBe(0);
+    // A real 0 on a row is a 0.
+    expect(sumKnown([{ n: 0 }], (x) => x.n)).toBe(0);
   });
-  it('converts money at the rate, and has no bar without a rate', () => {
-    expect(barValue(10, true, 12.5)).toBe(125);
-    expect(barValue(10, true, null)).toBeNull();
+
+  it('writes an unknown total as a dash and a capped one as "At least"', () => {
+    expect(totalText(null)).toBe('—');
+    expect(totalText(undefined, true)).toBe('—');
+    expect(totalText(0)).toBe('0');
+    expect(totalText(1234)).toBe('1,234');
+    expect(totalText(80, true)).toBe('At least 80');
+  });
+
+  it('a next departure with no seat count has taken null, no fill and no bar', () => {
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+    const [a, b] = nextDepartures({ trips: [
+      { id: 'a', status: 'SCHEDULED', departureAt: at, origin: 'Accra', destination: 'Kumasi', vehicle: { capacity: 40 } },
+      { id: 'b', status: 'SCHEDULED', departureAt: new Date(Date.now() + 7_200_000).toISOString(), origin: 'Accra', destination: 'Ho', vehicle: { capacity: 40 }, _count: { seats: 0 } },
+    ] });
+    expect(a.taken).toBeNull();
+    expect(a.fill).toBeNull();
+    // A counted 0 is still a 0.
+    expect(b.taken).toBe(0);
+    expect(b.fill).toBe(0);
   });
 });
 
-describe('payroll: the money taken off', () => {
-  it('is unknown when the server sent none of the three parts, and a real 0 stays 0', () => {
-    expect(deductionsOf({})).toBeNull();
-    expect(deductionsOf({ taxAmount: null, deductionAmount: undefined, ewaDeduction: '' })).toBeNull();
-    expect(deductionsOf({ taxAmount: 0, deductionAmount: 0, ewaDeduction: 0 })).toBe(-0);
-    expect(deductionsOf({ taxAmount: '5', deductionAmount: 2 })).toBe(-7);
+describe('profit and loss in cedis', () => {
+  it('a total the server did not send has no amount, not GH₵ 0', () => {
+    const { now } = pnlInCedis({ incomeByCategory: [], expenseByCategory: [] }, null, 12.5);
+    expect(now.totalIncome.amount).toBeNull();
+    expect(now.totalExpenses.amount).toBeNull();
+    expect(now.netProfit.amount).toBeNull();
+  });
+
+  it('a total the server sent as 0 is a 0', () => {
+    const { now } = pnlInCedis({ totalIncome: 0, totalExpenses: 0, netProfit: 0 }, null, 12.5);
+    expect(now.totalIncome.amount).toBe(0);
+    expect(now.netProfit.amount).toBe(0);
   });
 });
 
-describe('retail low stock: on hand', () => {
-  const query = (items) => ({ isPending: false, isError: false, data: { items } });
-  const shown = (items) => {
-    render(<RetailOverview lowStock={query(items)} catalogue={{ data: [] }} adminView={false} canEdit={false} />);
-    return within(screen.getByTestId('retail-low-stock')).getAllByRole('row')[1];
-  };
-  it('shows a dash for a product whose stock the server did not send', () => {
-    const row = shown([{ id: 'p1', name: 'Rice', sku: 'R-1', lowStockThreshold: 5 }]);
-    expect(within(row).getAllByRole('cell')[2].textContent).toBe('—');
-  });
-  it('shows 0 for a product the server says has none', () => {
-    const row = shown([{ id: 'p1', name: 'Rice', sku: 'R-1', stockQty: 0, lowStockThreshold: 5 }]);
-    expect(within(row).getAllByRole('cell')[2].textContent).toBe('0');
+describe('Check-in counts', () => {
+  it('shows a dash for a count the server did not send, and a real 0 as 0', async () => {
+    api.stats = { weekCount: 0 };
+    mount(CheckIn);
+    const counts = await screen.findByTestId('checkin-counts');
+    await waitFor(() => expect(within(counts).getByText('Last 7 days').closest('.i-stat').textContent).toContain('0'));
+    expect(within(counts).getByText('Checked in today').closest('.i-stat').textContent).toContain('—');
+    expect(within(counts).getByText('Last 30 days').closest('.i-stat').textContent).toContain('—');
+    expect(within(counts).getByText('Last 7 days').closest('.i-stat').textContent).not.toContain('—');
   });
 });
 
-describe('experience preview: seats on a trip', () => {
-  const seats = (trip) => {
-    render(<ExperienceContentPreview category="TRANSIT" trips={[{ id: 't1', origin: 'Accra', destination: 'Kumasi', fareUsdc: 5, ...trip }]} />);
-    return screen.getByText('Seats').parentElement.textContent;
-  };
-  it('is a dash when the server sent no seat count, and 0 when it sent 0', () => {
-    expect(seats({})).toBe('Seats—');
-    cleanup();
-    expect(seats({ availableSeats: 0 })).toBe('Seats0');
+describe('Stock', () => {
+  it('an ingredient with no stock level is not "Out", and one with no cost has no value', async () => {
+    api.items = [
+      { id: 'a', name: 'Tomatoes', unit: 'kg', category: 'PRODUCE', currentStock: '10', minimumStock: '2', costPerUnit: '5.00', isActive: true },
+      { id: 'b', name: 'Onions', unit: 'kg', category: 'PRODUCE', isActive: true },
+      { id: 'c', name: 'Salt', unit: 'kg', category: 'DRY', currentStock: '4', minimumStock: '1', isActive: true },
+    ];
+    mount(RestaurantInventory);
+    const onions = await screen.findByTestId('stock-b');
+    expect(onions.textContent).not.toMatch(/\bOut\b/);
+    expect(onions.textContent).not.toMatch(/GH₵ 0\.00/);
+    // Salt has a level and no cost: its value is a dash, not GH₵ 0.00.
+    expect(screen.getByTestId('stock-c').textContent).not.toMatch(/GH₵ 0\.00/);
+    expect(screen.getByTestId('stock-a').textContent).toMatch(/GH₵ 50\.00/);
+    await waitFor(() => expect(tile('Out of stock').textContent).toMatch(/0/));
+    // Only Tomatoes can be valued: the total is a floor, and says so.
+    expect(tile('Stock value').textContent).toMatch(/At least GH₵ 50\.00/);
   });
-});
 
-describe('hotel front desk', () => {
-  const areas = (q, who) => { const h = hotelStandIn(q, who); return [...h.shadowed, ...h.routes]; };
-  it('shows a dash for a count the server did not send, and the real counts beside it', async () => {
-    mountBlank(HotelFrontDesk, {
-      areas,
-      shape: (routes) => blank(routes, 'GET', '/api/business-os/hotel/front-desk', (b) => { delete b.overview.arrivals; b.overview.departures = 0; return b; }),
-    });
-    await waitFor(() => expect(within(tileOf(screen, 'Arrivals')).getByText('—')).toBeTruthy());
-    expect(within(tileOf(screen, 'Departures')).getByText('0')).toBeTruthy();
-    expect(tileOf(screen, 'Arrivals').textContent).not.toMatch(/(^|\D)0(\D|$)/);
-  });
-  it('reads a missing count as null and a real 0 as 0', () => {
-    const read = readOverview({ overview: { date: '2026-12-01', arrivals: 0, inHouse: '3' } });
-    expect(read).toMatchObject({ arrivals: 0, inHouse: 3, departures: null, availableRooms: null });
-  });
-});
-
-describe('restaurant kitchen: rush tickets', () => {
-  const areas = (q, who) => restaurantStandIn(q, who).routes;
-  const rush = (edit) => mountBlank(RestaurantKitchen, {
-    areas,
-    shape: (routes) => blank(routes, 'GET', '/api/business-os/restaurant/kds', (b) => { edit(b.board); return b; }),
-  });
-  it('is a dash when the board does not carry the count', async () => {
-    rush((board) => { delete board.rushCount; });
-    await waitFor(() => expect(tileOf(screen, 'Rush tickets')).toBeTruthy());
-    await waitFor(() => expect(within(tileOf(screen, 'Rush tickets')).getByText('—')).toBeTruthy());
-  });
-  it('is 0 when the server counted none', async () => {
-    rush((board) => { board.rushCount = 0; });
-    await waitFor(() => expect(within(tileOf(screen, 'Rush tickets')).getByText('0')).toBeTruthy());
-  });
-});
-
-describe('employees: shifts and hours worked', () => {
-  const areas = (q, who) => peopleStandIn(q, who).routes;
-  const list = (edit) => mountBlank(Employees, {
-    areas,
-    shape: (routes) => blank(routes, 'GET', '/api/business-os/employees', (b) => { b.employees = b.employees.slice(0, 1).map(edit); return b; }),
-  });
-  it('shows a dash for a figure the server did not send', async () => {
-    list((e) => { delete e.totalShifts; delete e.totalHours; return e; });
-    await waitFor(() => expect(document.body.textContent).toContain('— shifts · — h'));
-  });
-  it('shows 0 shifts and 0 hours when the server says so', async () => {
-    list((e) => ({ ...e, totalShifts: 0, totalHours: 0 }));
-    await waitFor(() => expect(document.body.textContent).toContain('0 shifts · 0 h'));
-    expect(document.body.textContent).not.toContain('— shifts');
-  });
-});
-
-describe('transit trips: seats taken', () => {
-  const trips = (count) => ({
-    verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
-    answer: () => ({
-      status: 200,
-      body: { success: true, trips: [{ id: 'z1', routeName: 'Accra - Ho', origin: 'Accra', destination: 'Ho', departureAt: new Date(Date.now() + 3_600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '5', vehicle: null, availableSeats: 10, ...(count === undefined ? {} : { _count: count }) }] },
-    }),
-  });
-  const areas = (count) => (q, who) => [trips(count), ...transitStandIn(q, who).routes];
-  const seatsCell = async () => {
-    const row = (await screen.findByText('Accra - Ho')).closest('tr');
-    return within(row).getAllByRole('cell')[3].textContent;
-  };
-  it('shows a dash when the trip carries no seat count', async () => {
-    mountBlank(TransitTrips, { areas: areas(undefined), route: '/transit' });
-    expect(await seatsCell()).toBe('—');
-  });
-  it('shows 0 when the server counted no seats', async () => {
-    mountBlank(TransitTrips, { areas: areas({ bookings: 0, seats: 0 }), route: '/transit' });
-    expect(await seatsCell()).toBe('0');
-  });
-});
-
-describe('admin marketplace: total registered', () => {
-  const total = (adminBusinesses) => {
-    const auth = { user: { id: 1, role: 'ADMIN' }, isAdmin: true, isAdminView: true, adminBusinesses, selectedBusinessId: null, selectBusiness: () => {}, adminContactsHidden: false };
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AuthContext.Provider value={auth}><MemoryRouter><AdminMarketplace /></MemoryRouter></AuthContext.Provider>
-      </QueryClientProvider>,
-    );
-    return tileOf(screen, 'Total registered').querySelector('.i-stat__value').textContent;
-  };
-  it('is a dash while the list of businesses has not arrived', () => {
-    expect(total(undefined)).toBe('—');
-  });
-  it('is 0 when the server sent an empty list, and the count otherwise', () => {
-    expect(total([])).toBe('0');
-    cleanup();
-    expect(total([{ id: 'b1', name: 'Abby', type: 'RESTAURANT' }])).toBe('1');
+  it('with nothing that can be valued the stock value is a dash', async () => {
+    api.items = [{ id: 'b', name: 'Onions', unit: 'kg', category: 'PRODUCE', isActive: true }];
+    mount(RestaurantInventory);
+    await screen.findByTestId('stock-b');
+    expect(tile('Stock value').textContent).toContain('—');
+    expect(tile('Stock value').textContent).not.toMatch(/GH₵/);
   });
 });

@@ -36,7 +36,7 @@ const ORDERS = [
 
 let asked;
 
-function serve({ rights = null, admin = false, failing = [], quiet = false } = {}) {
+function serve({ rights = null, admin = false, failing = [], quiet = false, uncounted = false } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   const actsFor = (...keys) => owner || (!admin && keys.some((k) => (rights || []).includes(k)));
@@ -77,8 +77,10 @@ function serve({ rights = null, admin = false, failing = [], quiet = false } = {
         { id: 'tr1', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra-Kumasi', departureAt: new Date(Date.now() + 2 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
         { id: 'tr2', origin: 'Accra', destination: 'Cape Coast', routeName: 'Accra-Cape Coast', departureAt: new Date(Date.now() + 5 * 3600_000).toISOString(), status: 'SCHEDULED', fareUsdc: '9', vehicle: null, _count: { bookings: 4, seats: 6 } },
       ];
+      // uncounted: the server left the seat count off the second trip.
+      const sent = uncounted ? all.map((t) => (t.id === 'tr2' ? { ...t, _count: { bookings: 4 } } : t)) : all;
       const status = new URLSearchParams(path.split('?')[1] || '').get('status');
-      return json(200, { success: true, trips: status ? all.filter((t) => t.status === status) : all });
+      return json(200, { success: true, trips: status ? sent.filter((t) => t.status === status) : sent });
     }],
     [/\/business-os\/retail\/low-stock/, 'lowstock', () => (holds('retail.view') ? json(200, { success: true, items: [{ id: 'r1', name: 'Shea butter 250g' }, { id: 'r2', name: 'Black soap' }] }) : need('retail.view'))],
   ];
@@ -201,6 +203,13 @@ describe('the other four verticals', () => {
     expect(screen.getByTestId('td-vertical').textContent).toBe('Ride');
     expect(value('seats-taken')).toBe('37');
     expect(screen.getByTestId('td-departure-tr1')).toBeTruthy();
+  });
+
+  it('Ride: a trip the server did not count seats for makes seats taken a dash, never a total with a 0 in it', async () => {
+    serve({ uncounted: true });
+    open({ type: 'TRANSIT' });
+    await waitFor(() => expect(value('active-trips')).toBe('2'));
+    expect(value('seats-taken')).toBe('—');
   });
 
   it('Shop: what is running low, from the stock list', async () => {

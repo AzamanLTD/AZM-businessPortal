@@ -125,7 +125,7 @@ function Departures({ query }) {
                 </div>
               )}
               <div className="i-num i-small" style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 4 }}>
-                {trip.capacity ? `${trip.taken} of ${trip.capacity} seats taken${trip.fill >= 1 ? ' · full' : ''}` : `${trip.taken} seat${trip.taken === 1 ? '' : 's'} taken`}
+                {trip.taken === null ? 'Seats taken: —' : trip.capacity ? `${trip.taken} of ${trip.capacity} seats taken${trip.fill >= 1 ? ' · full' : ''}` : `${trip.taken} seat${trip.taken === 1 ? '' : 's'} taken`}
               </div>
             </div>
           ))}

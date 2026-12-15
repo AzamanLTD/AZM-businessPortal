@@ -221,7 +221,7 @@ export default function TransitFleet() {
                   <dt>Type</dt>
                   <dd>{humanize(v.type) || '—'}{v.year ? `, ${v.year}` : ''}{v.color ? `, ${v.color}` : ''}</dd>
                   <dt>Seats</dt>
-                  <dd>{v.seatMap ? `${bookableCount(v.seatMap.layout)} on the grid (${toNum(v.capacity) || 0} listed)` : `${toNum(v.capacity) || 0}, no seat grid yet`}</dd>
+                  <dd>{v.seatMap ? `${bookableCount(v.seatMap.layout)} on the grid (${toNum(v.capacity) ?? '—'} listed)` : `${toNum(v.capacity) ?? '—'}, no seat grid yet`}</dd>
                   <dt>Driver</dt>
                   <dd>{v.driverName || 'Unassigned'}{v.driverPhone ? `, ${v.driverPhone}` : ''}</dd>
                   <dt>Next service</dt>

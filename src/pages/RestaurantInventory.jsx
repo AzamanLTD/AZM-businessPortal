@@ -45,8 +45,16 @@ const PLAIN_DECIMAL = /^\d+(?:\.\d{1,8})?$/;
 
 const stockOf = (item) => asNumber(item.currentStock) ?? 0;
 const minOf = (item) => asNumber(item.minimumStock) ?? 0;
-const isOut = (item) => stockOf(item) <= 0;
-const isLow = (item) => stockOf(item) <= minOf(item);
+// A stock level the server did not send is not "out" or "low": it is not known.
+const stockKnown = (item) => asNumber(item.currentStock) != null;
+const isOut = (item) => stockKnown(item) && stockOf(item) <= 0;
+const isLow = (item) => stockKnown(item) && stockOf(item) <= minOf(item);
+// What the stock on hand is worth, or null when the level or the cost is not known.
+const stockValueOf = (item) => {
+  const stock = asNumber(item.currentStock);
+  const cost = asNumber(item.costPerUnit);
+  return stock == null || cost == null ? null : stock * cost;
+};
 const shown = (n) => (asNumber(n) == null ? '—' : String(asNumber(n)));
 
 function Level({ item }) {
@@ -220,7 +228,9 @@ export default function RestaurantInventory() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, filter]);
 
-  const value = items.reduce((sum, i) => sum + stockOf(i) * (asNumber(i.costPerUnit) ?? 0), 0);
+  const valued = items.map(stockValueOf);
+  const unvalued = valued.some((v) => v === null);
+  const value = valued.every((v) => v === null) && items.length > 0 ? null : valued.reduce((sum, v) => sum + (v ?? 0), 0);
   const dish = dishes.find((d) => d.id === productId) || null;
 
   if (view.denied) {
@@ -296,7 +306,7 @@ export default function RestaurantInventory() {
             <StatCard label="Ingredients" icon={Package} value={items.length} loading={loadingStock} failed={inventory.isError} />
             <StatCard label="Low on stock" icon={AlertTriangle} value={items.filter(isLow).length} tone={items.some(isLow) ? 'hold' : 'neutral'} hint="At or under the minimum" loading={loadingStock} failed={inventory.isError} />
             <StatCard label="Out of stock" value={items.filter(isOut).length} tone={items.some(isOut) ? 'stop' : 'neutral'} loading={loadingStock} failed={inventory.isError} />
-            <StatCard label="Stock value" value={cedi(value)} hint="Stock times cost per unit" loading={loadingStock} failed={inventory.isError} />
+            <StatCard label="Stock value" value={value === null ? '—' : `${unvalued ? 'At least ' : ''}${cedi(value)}`} hint={unvalued ? 'Stock times cost per unit; some items have no cost or level yet' : 'Stock times cost per unit'} loading={loadingStock} failed={inventory.isError} />
           </div>
 
           {stockFailure ? (
@@ -346,8 +356,8 @@ export default function RestaurantInventory() {
                               </td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{shown(item.minimumStock)} {item.unit}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(item.costPerUnit)}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(stockOf(item) * (asNumber(item.costPerUnit) ?? 0))}</td>
-                              <td><Tag tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'}>{isOut(item) ? 'Out' : isLow(item) ? 'Low' : 'In stock'}</Tag></td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{stockValueOf(item) === null ? '—' : cedi(stockValueOf(item))}</td>
+                              <td><Tag tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'}>{isOut(item) ? 'Out' : isLow(item) ? 'Low' : stockKnown(item) ? 'In stock' : '—'}</Tag></td>
                               {manage && (
                                 <td>
                                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
