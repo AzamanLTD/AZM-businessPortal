@@ -9,6 +9,9 @@ import FloorTwin from '@/components/floor3d/FloorTwin';
 import StayTwin from '@/components/stay3d/StayTwin';
 import ShelfTwin from '@/components/shelves/ShelfTwin';
 import RideTwin from '@/components/ride3d/RideTwin';
+import FuelTwin from '@/components/fuel3d/FuelTwin';
+import { forecourtOf, pumpsFrom, tanksFrom } from '@/components/fuel3d/fuelModel';
+import { sceneForecourt } from '@/components/fuel3d/fuelSupport';
 import { routeBoard } from '@/components/ride3d/rideModel';
 import { sceneRoutes } from '@/components/ride3d/rideSupport';
 import { layoutScene } from '@/components/floor3d/floorTwinModel';
@@ -68,6 +71,20 @@ describe('the keyboard and screen-reader list beside each twin', () => {
     expect(onSelect).toHaveBeenCalledWith('v2');
     expect(screen.getByTestId('ride-3d-list')).not.toHaveTextContent(/on time/i);
   });
+
+  it('forecourt: every pump and tank is a button; no state is not idle, no reading is not an empty tank', () => {
+    const fc = forecourtOf({
+      pumps: pumpsFrom({ pumps: [{ pumpId: 'p1', number: 1, state: 'IDLE' }, { pumpId: 'p2', number: 2 }] }),
+      tanks: tanksFrom({ tanks: [{ tankId: 't1', label: 'Tank 1', grade: 'Diesel', capacityL: 1000 }] }),
+    });
+    const onSelect = vi.fn();
+    render(<FuelTwin forecourt={fc} scene={sceneForecourt(fc)} onSelect={onSelect} />);
+    expect(screen.getByTestId('fuel-3d-list')).toHaveTextContent('The pumps and tanks as a list (3)');
+    fireEvent.click(screen.getByRole('button', { name: 'Pump 2, state not known', hidden: true }));
+    expect(onSelect).toHaveBeenCalledWith('p2');
+    expect(screen.getByRole('button', { name: 'Tank 1, Diesel, level not known', hidden: true })).toBeInTheDocument();
+    expect(screen.getByTestId('fuel-3d-list')).not.toHaveTextContent(/\b0 L\b|empty/i);
+  });
 });
 
 const here = resolve(__dirname, '..');
@@ -75,7 +92,7 @@ const walk = (dir) => readdirSync(dir).flatMap((n) => {
   const p = join(dir, n);
   return statSync(p).isDirectory() ? walk(p) : [p];
 });
-const twinSources = ['stage', 'components/floor3d', 'components/stay3d', 'components/shelves', 'components/ride3d']
+const twinSources = ['stage', 'components/floor3d', 'components/stay3d', 'components/shelves', 'components/ride3d', 'components/fuel3d']
   .flatMap((d) => walk(join(here, d)))
   // The flat 2D plans are plain pages and may show a price; the picture and its wrappers may not.
   .filter((p) => /\.(jsx?|css)$/.test(p) && !/\.test\./.test(p) && !/[\\/]Flat[A-Za-z0-9]*\.jsx$/.test(p));
@@ -101,7 +118,7 @@ describe('a twin never shows money moving, and never downloads a model', () => {
   });
 
   it('keeps every three.js import inside the lazy scene files, never in a twin wrapper or a page', () => {
-    const eager = twinSources.filter((p) => /\/(FloorTwin|StayTwin|ShelfTwin|RideTwin|RideRouteBoard|StageGate|Flat2D|TwinList|TwinBoundary)\.jsx$|Support\.js$|Model\.js$|index\.js$/.test(p));
+    const eager = twinSources.filter((p) => /\/(FloorTwin|StayTwin|ShelfTwin|RideTwin|RideRouteBoard|FuelTwin|ForecourtCard|StageGate|Flat2D|TwinList|TwinBoundary)\.jsx$|Support\.js$|Model\.js$|index\.js$/.test(p));
     const hits = eager.filter((p) => /from '(three|@react-three\/[a-z-]+)'/.test(readFileSync(p, 'utf8'))).map((p) => p.replace(here, ''));
     expect(hits).toEqual([]);
   });
