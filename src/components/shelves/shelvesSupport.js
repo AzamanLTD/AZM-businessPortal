@@ -34,3 +34,28 @@ export function sceneShelves(aisles, slotsPerShelf = 4) {
   placed.forEach((a) => { a.x -= width / 2; });
   return { aisles: placed, width, depth: 1.2, height: 0.2 + rows * SHELF_RISE };
 }
+
+const viewKey = (userId) => `azaman.shelf-view.${userId ?? 'anon'}`;
+
+function safeStorage() {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The saved 2D/3D choice for this person ('2d' unless they chose 3D). */
+export function readShelfView(userId, storage = safeStorage()) {
+  try {
+    return storage?.getItem(viewKey(userId)) === '3d' ? '3d' : '2d';
+  } catch {
+    return '2d';
+  }
+}
+
+export function saveShelfView(userId, view, storage = safeStorage()) {
+  try {
+    storage?.setItem(viewKey(userId), view === '3d' ? '3d' : '2d');
+  } catch { /* private mode: the choice lasts for this visit only */ }
+}

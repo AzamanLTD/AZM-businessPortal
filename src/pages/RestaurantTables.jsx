@@ -22,19 +22,19 @@ import {
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
-  asNumber, counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
+  counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
 } from '@/lib/restaurantModel';
 import {
-  BLOCKER_TEXT, FLOOR_3D_ENABLED, readFloorView, recordedSize, saveFloorView, SIZE_LABEL, stillReason, tableDimensions,
-  TABLE_SIZES, tileSize,
+  BLOCKER_TEXT, FLOOR_3D_ENABLED, readFloorView, saveFloorView, SIZE_LABEL,
+  TABLE_SIZES,
 } from '@/components/floor3d/floor3dSupport';
 import { aisleText, aisleWarnings, layoutScene, serverStatusOf } from '@/components/floor3d/floorTwinModel';
 import FlatFloorPlan from '@/components/floor3d/FlatFloorPlan';
-import { useAzTier } from '@/stage/useAzTier';
+import { savedLayoutOf } from '@/components/floor3d/savedLayout';
+import { useTwinGate } from '@/stage/useTwinGate';
 
 // The 3D floor twin (AzStage, three.js) is a separate chunk: nobody downloads it unless they open it.
 const FloorTwin = lazy(() => import('@/components/floor3d/FloorTwin'));
-const defaultSpot = (index) => ({ positionX: 40 + (index % 4) * 140, positionY: 30 + Math.floor(index / 4) * 130 });
 const when = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 /** A status's own colour, for its dot and its word on a table. */
 const TONE_INK = { go: 'var(--go)', hold: 'var(--hold)', stop: 'var(--stop)', cool: 'var(--cool)' };
@@ -55,8 +55,7 @@ export default function RestaurantTables() {
 
   // 2D is the floor plan; 3D is an opt-in view of the same tables. With reduced motion, no WebGL2 or the
   // Still quality the stage is on its Still tier and the flat plan is all there is.
-  const [tier] = useAzTier();
-  const blocker = useMemo(() => (!FLOOR_3D_ENABLED ? 'off' : tier === 'still' ? stillReason() : null), [tier]);
+  const { tier, blocker } = useTwinGate(FLOOR_3D_ENABLED);
   const [view, setViewState] = useState(() => (FLOOR_3D_ENABLED ? readFloorView(user?.id) : '2d'));
   const setView = (next) => { setViewState(next); saveFloorView(user?.id, next); };
 
@@ -143,22 +142,7 @@ export default function RestaurantTables() {
     onError: (err) => said(err, 'remove this party'),
   });
 
-  // The saved layout only, stable between renders. Both views draw from it.
-  const savedLayoutOf = useCallback((table, index) => {
-    const meta = table.metadata || {};
-    const spot = defaultSpot(index);
-    const shape = meta.shape === 'round' ? 'round' : 'rectangle';
-    const size = recordedSize(meta.size);
-    const seats = asNumber(meta.seats);
-    // The tile is the table and its chairs: it follows the size, and a long table grows with its seats.
-    const { w, h } = tileSize(tableDimensions(shape, size, seats));
-    return {
-      x: asNumber(meta.positionX) ?? spot.positionX,
-      y: asNumber(meta.positionY) ?? spot.positionY,
-      rotation: asNumber(meta.rotation) ?? 0,
-      shape, size, seats, w, h,
-    };
-  }, []);
+  // The saved layout only (shared with the Home floor card). Both views draw from it.
   const openConfig = (table, spot) => setConfig({ table, shape: spot.shape, size: spot.size || 'medium', seats: spot.seats ? String(spot.seats) : '' });
   const editFromScene = (id) => {
     const index = tables.findIndex((t) => t.id === id);

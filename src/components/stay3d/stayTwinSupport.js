@@ -28,6 +28,7 @@ export const BLOCKER_TEXT = {
   off: 'The 3D building is not switched on yet.',
   chosen: 'The 3D view is off because the visual quality is set to Still.',
   'reduced-motion': 'The 3D view is off because this device asks for reduced motion.',
+  'weak-device': 'The 3D view is off on this device to keep the page quick.',
   'no-webgl': 'This browser cannot draw the 3D view.',
   unsupported: 'This browser cannot draw the 3D view.',
 };

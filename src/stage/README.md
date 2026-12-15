@@ -9,6 +9,9 @@ Foundations for the portal twins (plan parts V.1, V.2, W.2, W.3). The restaurant
 - `azLight.js`: `lightForTime(utcDate)`, the key light following the Accra clock (east morning, overhead noon, warm from 16:30, cool night).
 - `gridMath.js` / `usePickDrag.js`: pick, drag, 10 cm grid, 15 degree turns.
 - `states/`: `twinState(serverState, pending)` and `TwinStateFrame` (dashed outline + "updating…", spring on confirm, shake on reject).
+- `twinBlocker.js` / `useTwinGate.js`: the one rule for whether a twin may show in 3D: its build switch, reduced motion, WebGL2, the Still quality, and a weak device (2 cores or fewer, 2 GB or less) unless the person chose a quality. A blocker only ever sends the person to the flat plan.
+- `TwinList.jsx`: the keyboard and screen-reader list every twin shows under its picture (each thing is a button, unknown is said as unknown). `TwinBoundary.jsx` (inside StageGate): a chunk that will not download or a WebGL context that will not start says so, with a retry, instead of leaving a blank panel.
+- Twin rules (guarded by `twinAccess.test.jsx`): no money drawn or animated, no model/texture/environment download, no three.js import outside the lazy scene files.
 - Ambient occlusion is not in the post pass yet: the SSAO/N8AO passes are not stable with fiber 8. Twins will carry baked AO in their GLBs.
 
 Rive: `src/components/rive/AzRive.jsx` (lazy via `AzRiveLazy.jsx`) and `SealBadge.jsx`.
@@ -18,3 +21,9 @@ Rive: `src/components/rive/AzRive.jsx` (lazy via `AzRiveLazy.jsx`) and `SealBadg
 - `public/assets/rive/az_seal.riv`: made for Azaman in the Rive editor (artboard `az_seal`, state machine `State Machine 1`, view model `SealVM`: `state` enum waiting|confirmed|failed, `accent` colour, `amountText` string, `reducedMotion` boolean). Our own work.
 - Dependencies, all MIT: `@rive-app/react-canvas` 4.43.0, `@react-three/postprocessing` 2.19.1 (the v2 line for fiber 8), `@hugeicons/react` 1.1.11, `@hugeicons/core-free-icons` 4.5.0 (every icon in the portal now goes through `src/components/icons`: `AzIcon` plus the Lucide-named set; Lucide is removed).
 - No outside code was copied.
+
+## Measured 15 Dec 2026 (vite build, then the built-in browser)
+
+- Main bundle `index-*.js`: 913.5 kB (284.7 kB gzip). It contains no three.js (no `WebGLRenderer`) and index.html preloads nothing of the 3D.
+- 3D, loaded only when a twin is shown in 3D: `events-*.js` (three + fiber) 822.5 kB (220.9 kB gzip), `AzStage-*.js` 223.3 kB (98.8 kB gzip), then one scene chunk: FloorTwinScene 10.6 kB, StayTwinScene 8.7 kB, ShelfTwinScene 3.0 kB. About 1.06 MB (320 kB gzip) the first time, none of it for a person on 2D.
+- Frame time, Floor twin, Full tier, 8 tables, Plan/Walk/turn tweens, 88 frames: median 17.7 ms, p95 18.2 ms, max 35.6 ms (display-limited at about 56 fps). Limits: this browser used an Intel UHD GPU through ANGLE, not software GL, so it says nothing about weak machines (those go to the flat plan by rule); the loop draws only on demand, so idle cost is zero frames; one run, one machine.

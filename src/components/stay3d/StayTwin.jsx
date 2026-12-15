@@ -7,7 +7,8 @@
  * motion, no WebGL2 or the Still tier it shows FlatBuildingPlan instead.
  */
 import { lazy, useState } from 'react';
-import { StageGate } from '@/stage';
+import { StageGate, TwinList } from '@/stage';
+import { allRooms, roomVisual, spokenRoom } from './stayTwinModel';
 
 const StayTwinScene = lazy(() => import('./StayTwinScene'));
 
@@ -21,6 +22,7 @@ export default function StayTwin({ building, floorKey, height = 480, tier, now, 
   const [camera, setCamera] = useState('walk');
   const walk = camera === 'walk';
   return (
+    <>
     <div data-testid="stay-3d" data-camera={camera} style={{ position: 'relative', height, borderRadius: 'var(--r4)', border: '1px solid var(--line)', overflow: 'hidden', background: 'var(--surface-sunk)' }}>
       <StageGate flat={null} flatLabel="Loading the 3D building" cameraMode={camera} now={now}>
         <StayTwinScene building={building} walk={walk} floorKey={floorKey} tier={tier} {...sceneProps} />
@@ -30,5 +32,16 @@ export default function StayTwin({ building, floorKey, height = 480, tier, now, 
         <button type="button" style={pill(!walk)} aria-pressed={!walk} onClick={() => setCamera('plan')}>Floor plan</button>
       </div>
     </div>
+    <TwinList
+      label="The rooms"
+      testId="stay-3d-list"
+      items={allRooms(building).map((r) => {
+        const visual = roomVisual(r.room);
+        return { id: r.id, label: `Room ${r.number}`, known: visual.known, spoken: spokenRoom(r.room, visual) };
+      })}
+      selectedId={sceneProps.selectedId}
+      onSelect={sceneProps.onSelect}
+    />
+    </>
   );
 }

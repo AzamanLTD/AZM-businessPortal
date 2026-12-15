@@ -23,11 +23,12 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import { request } from '@/lib/api';
 import { readSections } from '@/lib/productsModel';
-import { useAzTier } from '@/stage/useAzTier';
-import { BLOCKER_TEXT, stillReason } from '@/components/floor3d/floor3dSupport';
+import { useTwinGate } from '@/stage/useTwinGate';
+import { useAuth } from '@/lib/AuthContext';
+import { BLOCKER_TEXT } from '@/components/floor3d/floor3dSupport';
 import FlatShelfMap from '@/components/shelves/FlatShelfMap';
 import { layoutAisles, serverAlert, shelfCounts, stockChip, stockDepth } from '@/components/shelves/shelfModel';
-import { SHELF_3D_ENABLED, sceneShelves } from '@/components/shelves/shelvesSupport';
+import { SHELF_3D_ENABLED, readShelfView, saveShelfView, sceneShelves } from '@/components/shelves/shelvesSupport';
 import QueryFailed from './QueryFailed';
 import { StockDetailsDialog } from './RetailProductTable';
 import { asList } from './retailModel';
@@ -82,9 +83,10 @@ function Detail({ product, canEdit, onEdit }) {
 export default function RetailShelves({ catalogue, adminView, canEdit, canProducts = true }) {
   const [selectedId, setSelectedId] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [view, setView] = useState('2d');
-  const [tier] = useAzTier();
-  const blocker = useMemo(() => (!SHELF_3D_ENABLED ? 'off' : tier === 'still' ? stillReason() : null), [tier]);
+  const { user } = useAuth() || {};
+  const { tier, blocker } = useTwinGate(SHELF_3D_ENABLED);
+  const [view, setViewState] = useState(() => (SHELF_3D_ENABLED ? readShelfView(user?.id) : '2d'));
+  const setView = (next) => { setViewState(next); saveShelfView(user?.id, next); };
   const showing3d = SHELF_3D_ENABLED && view === '3d' && !blocker;
 
   const enabled = !adminView && catalogue.isSuccess;

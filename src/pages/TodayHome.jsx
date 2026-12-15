@@ -38,6 +38,7 @@ import {
   REVIEW_COUNTS, RESERVATION_COUNTS, feedOf, invoiceFigures, ordersOf, reservationFigures, reviewFigures, revenueByDay, takenToday,
 } from '@/components/home/homeFigures';
 import { Alerts, NeedsYou, RecentOrders, RevenueTrend, TodayPane } from '@/components/today/Panes';
+import FloorPreview from '@/components/today/FloorPreview';
 import { needsYouItems } from '@/components/today/verticals';
 
 const sentence = (text) => {
@@ -196,6 +197,7 @@ export default function TodayHome() {
 
       <div className="td-lower">
         {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
+        {!isAdminView && type === 'RESTAURANT' && <FloorPreview />}
         <div className="td-cols">
           {(isAdminView || canSeeOrders) && <RecentOrders feed={recent} adminView={isAdminView} />}
           {canSeeMoney && orders.state === 'ready' && <RevenueTrend daily={daily} />}
