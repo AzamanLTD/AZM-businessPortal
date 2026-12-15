@@ -1,0 +1,64 @@
+/* ============================================================================
+   VERTICAL IDENTITY on Today: the hero picture and the twin doors.
+
+   The vertical's colour (--v, --v-ink, --v-soft, --v-edge, --v-on, written on
+   .td by src/components/vertical/identity.js and checked for contrast) is a
+   thread, not a theme: the picture and one small mark. Buttons, links and
+   status never take it. Two tones: the hero lives on the upper tone only.
+   Motion: Full moves a few parts slowly, Lite and Still draw the picture at
+   rest, and reduced motion is the same as Still (data-tier on .td).
+   ============================================================================ */
+
+.vh {
+  display: grid; gap: calc(var(--u) * 4) calc(var(--u) * 6); align-items: center; min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'text art';
+}
+.vh__text { grid-area: text; min-width: 0; }
+.vh__art { grid-area: art; width: clamp(150px, 22vw, 240px); }
+.vh:not(:has(.vh__art)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'text'; }
+@media (max-width: 699px) {
+  .vh { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'art' 'text'; }
+  .vh__art { width: min(180px, 52%); }
+}
+
+.vh__kicker {
+  display: inline-flex; align-items: center; gap: calc(var(--u) * 2); height: calc(var(--u) * 6); padding: 0 calc(var(--u) * 3) 0 calc(var(--u) * 2.5);
+  margin-bottom: calc(var(--u) * 2); border-radius: var(--rp); background: var(--v-soft); color: var(--v-ink);
+  font: 600 var(--t-xs)/1 var(--font);
+}
+.vh__kicker > i { width: calc(var(--u) * 2); height: calc(var(--u) * 2); border-radius: 50%; background: var(--v); }
+
+/* ── The picture ───────────────────────────────────────────────────────── */
+.vs { display: block; width: 100%; height: auto; overflow: visible; }
+@keyframes vs-steam { 0% { opacity: 0; transform: translateY(6px); } 35% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px); } }
+@keyframes vs-bus { 0%, 100% { transform: translateX(-10px); } 50% { transform: translateX(14px); } }
+@keyframes vs-road { to { stroke-dashoffset: -44; } }
+@keyframes vs-lit { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes vs-drop { 0%, 55% { opacity: 0; transform: translateY(-4px); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(6px); } }
+.td[data-tier='full'] .vs-steam path { animation: vs-steam 3.4s var(--ease) infinite; animation-delay: calc(var(--d, 0) * 0.9s); }
+.td[data-tier='full'] .vs-bus { animation: vs-bus 9s ease-in-out infinite; }
+.td[data-tier='full'] .vs-road { animation: vs-road 3s linear infinite; }
+.td[data-tier='full'] .vs-lit { animation: vs-lit 5s ease-in-out infinite; animation-delay: calc(var(--d, 0) * 0.8s); }
+.td[data-tier='full'] .vs-drop { animation: vs-drop 3.2s ease-in infinite; }
+.td[data-tier='lite'] .vs *, .td[data-tier='still'] .vs * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .vs * { animation: none !important; } }
+
+/* ── Press feedback (Full and Lite; Still and reduced motion stay put) ──── */
+.td[data-tier='full'] a.td-fig:active, .td[data-tier='full'] a.td-door:active { transform: scale(0.985); }
+.td[data-tier='lite'] a.td-fig:active, .td[data-tier='lite'] a.td-door:active { opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) { .td a:active { transform: none !important; } }
+
+/* ── The twin doors: a way into the 3D view of this business ──────────── */
+.td-doors { display: grid; gap: calc(var(--u) * 3); grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.td-door {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 4); border: 1px solid var(--line); border-radius: var(--r4); background: var(--surface);
+  color: var(--text); text-decoration: none; transition: border-color var(--t-hover) var(--ease), transform 120ms var(--ease);
+}
+.td-door__mark { width: calc(var(--u) * 11); height: calc(var(--u) * 11); display: grid; place-items: center; border-radius: 32%; background: var(--v-soft); color: var(--v-ink); }
+.td-door__main { display: grid; gap: 2px; min-width: 0; }
+.td-door__title { font: 600 var(--t-sm)/var(--lh-sm) var(--font); }
+.td-door__body { font: 400 var(--t-xs)/var(--lh-xs) var(--font); color: var(--text-3); }
+a.td-door:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { a.td-door:hover { border-color: var(--v-edge); } }

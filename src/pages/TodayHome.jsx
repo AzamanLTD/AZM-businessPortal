@@ -21,6 +21,7 @@ import { Link } from 'react-router-dom';
 import { FileCheck, ChevronRight } from '@/components/icons';
 import { Tag } from '@/components/instrument';
 import '@/styles/today.css';
+import '@/styles/vertical.css';
 
 import { orders as ordersApi, request } from '@/lib/api';
 import { transit as transitApi, financeApi, restaurantOpsApi, marketplaceApi, hotelOpsApi, retailApi } from '@/lib/marketplaceApi';
@@ -40,7 +41,10 @@ import {
 import { Alerts, NeedsYou, RecentOrders, RevenueTrend, TodayPane } from '@/components/today/Panes';
 import FloorPreview from '@/components/today/FloorPreview';
 import ForecourtCard from '@/components/fuel3d/ForecourtCard';
-import { needsYouItems } from '@/components/today/verticals';
+import { needsYouItems, verticalOf } from '@/components/today/verticals';
+import VerticalHero from '@/components/vertical/VerticalHero';
+import TwinDoors from '@/components/vertical/TwinDoors';
+import { useVerticalStyle } from '@/components/vertical/useVerticalStyle';
 
 const sentence = (text) => {
   if (!text) return text;
@@ -152,16 +156,14 @@ export default function TodayHome() {
     && heroActions.length === 0 && !canSeeOrders && !canSeeInvoices && !canSeeReservations && !canSeeReviews && !canSeeAlerts
     && !Object.values(can).some(Boolean);
   const name = bizProfile?.businessName || bizProfile?.business_name;
+  const vertical = verticalOf(type);
+  const verticalStyle = useVerticalStyle(vertical?.key);
 
   return (
-    <div className="td" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type}>
+    <div className="td" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type} style={verticalStyle}>
       <div className="td-upper">
-        <header className="td-head">
-          <div>
-            <h1 className="td-title">{name ? `Welcome, ${name}` : 'Today'}</h1>
-            <p className="td-lede">{typeConfig.label}. {dayText.format(new Date())}.</p>
-          </div>
-        </header>
+        <VerticalHero vertical={vertical}
+          title={name ? `Welcome, ${name}` : 'Today'} lede={`${typeConfig.label}. ${dayText.format(new Date())}.`} />
 
         {needsKyb && isTheOwner && (
           <Link to="/kyb" className="td-kyb" data-testid="td-kyb">
@@ -200,6 +202,7 @@ export default function TodayHome() {
         {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
         {!isAdminView && type === 'RESTAURANT' && <FloorPreview />}
         {!isAdminView && type === 'FUEL' && <ForecourtCard />}
+        {!isAdminView && <TwinDoors type={type} may={may} />}
         <div className="td-cols">
           {(isAdminView || canSeeOrders) && <RecentOrders feed={recent} adminView={isAdminView} />}
           {canSeeMoney && orders.state === 'ready' && <RevenueTrend daily={daily} />}

@@ -169,3 +169,15 @@ describe('what was stored is never trusted', () => {
     expect(normalizeComfort({ mode: 'dark', menu: 'pinned' })).toEqual({ mode: 'dark', motion: 'full', sidenav: 'open' });
   });
 });
+
+describe('movement is the visual tier', () => {
+  it('Full, Lite and Calm (Still) map to the three tiers, and anything else is Full', async () => {
+    const { tierOfMotion, MOTIONS } = await import('./looks');
+    expect(Object.keys(MOTIONS)).toEqual(['full', 'lite', 'calm']);
+    expect(tierOfMotion('full')).toBe('full');
+    expect(tierOfMotion('lite')).toBe('lite');
+    expect(tierOfMotion('calm')).toBe('still');
+    expect(tierOfMotion('nonsense')).toBe('full');
+    expect(normalizeComfort({ motion: 'lite' }).motion).toBe('lite');
+  });
+});

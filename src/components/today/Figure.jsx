@@ -16,6 +16,7 @@ import { ChevronRight } from '@/components/icons';
 import { Tag } from '@/components/instrument';
 import { TwinStateFrame } from '@/stage';
 import { refusalWords } from '@/lib/refusal';
+import Count from '@/components/vertical/Count';
 
 const TONE_WORD = { hold: 'Waiting', stop: 'Urgent' };
 // A refusal whose error was not handed on is taken to be about a right.
@@ -51,7 +52,7 @@ export default function Figure({ id, to, label, icon: Icon, state, value, hint, 
       {state === 'loading' ? (
         <span className="td-fig__skel" aria-hidden />
       ) : state === 'ready' ? (
-        <span className="td-fig__value" data-testid={`td-${id}-value`}>{value}</span>
+        <span className="td-fig__value" data-testid={`td-${id}-value`}><Count value={value} tier={tier} /></span>
       ) : (
         <span className="td-fig__value td-fig__value--none" data-testid={`td-${id}-value`}>—</span>
       )}
