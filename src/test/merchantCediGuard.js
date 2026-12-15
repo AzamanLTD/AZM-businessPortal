@@ -17,11 +17,6 @@ const SCHEMA = 'blocked on schema: the server field stores USDC and has no cedi 
 export const ALLOW = [
   { file: 'pages/Finance.jsx', line: 'label="Amount (USDC)"', why: `recurring expense amount: RecurringExpenseTemplate.amount, ${SCHEMA}` },
 
-
-  { file: 'components/commerce/RetailProductTable.jsx', line: 'in USDC.', why: `BusinessProduct.costPrice. ${SCHEMA}` },
-  { file: 'components/commerce/RetailProductTable.jsx', line: 'label="Cost price (USDC)"', why: `BusinessProduct.costPrice. ${SCHEMA}` },
-  { file: 'components/commerce/RetailPurchaseOrders.jsx', line: '(cost in USDC)', why: `PurchaseOrderItem.unitCost. ${SCHEMA}` },
-
   { file: 'pages/TransitCargo.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitCargo.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
