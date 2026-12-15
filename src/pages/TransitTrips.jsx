@@ -36,6 +36,8 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
+import RideRouteBoard from '@/components/ride3d/RideRouteBoard';
+import { RIDE_3D_ENABLED } from '@/components/ride3d/rideSupport';
 import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import {
   fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, ghs, cediFare, useRights, vehicleName, when,
@@ -511,6 +513,10 @@ export default function TransitTrips() {
       />
 
       {figures()}
+
+      {RIDE_3D_ENABLED && ready && mayList && !isAdminView && tripsQ.isSuccess && (
+        <div style={{ marginTop: 32 }}><RideRouteBoard trips={trips} capped={listCapped} /></div>
+      )}
 
       {templatesOpen && (
         <section className="i-section" style={{ marginTop: 32 }}>

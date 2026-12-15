@@ -13,3 +13,5 @@ export { default as TwinList } from './TwinList';
 export { default as TwinBoundary } from './TwinBoundary';
 export { useTwinGate } from './useTwinGate';
 export { twinBlocker, TWIN_BLOCKER_TEXT, isWeakDevice } from './twinBlocker';
+export { default as TwinViewToggle } from './TwinViewToggle';
+export { readView, saveView } from './savedView';
