@@ -123,6 +123,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   // but the till and the vouchers are the business's own to act on, so the portal does not offer them
   // in admin view.
   '/marketing/rewards': { level: 'owner-only' },
+  // Pairing a phone sends its scans to the portal user who showed the code;
+  // an admin looking in has no phone to pair.
+  '/settings/devices': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
