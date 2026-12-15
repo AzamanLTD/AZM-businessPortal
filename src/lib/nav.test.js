@@ -33,8 +33,11 @@ describe('the map, for each kind of business', () => {
 
   it("operations are the business's own", () => {
     expect(sectionIds(owner('RESTAURANT'), 'operations')).toEqual(['till', 'orders', 'floor', 'kitchen', 'stock']);
-    // A hotel and a ride business sell rooms and seats, not shelves: no Products section.
-    expect(sectionIds(owner('HOTEL'), 'operations')).toEqual(['front-desk', 'stays', 'rooms', 'dining', 'orders']);
+    // A hotel and a ride business sell rooms and seats, not shelves: no Products section. A hotel has no dining room
+    // of its own: one that also runs a restaurant is a second business of kind Eat.
+    expect(sectionIds(owner('HOTEL'), 'operations')).toEqual(['front-desk', 'stays', 'rooms', 'orders']);
+    // A station sells at the till; no products or stock pages for now.
+    expect(sectionIds(owner('FUEL'), 'operations')).toEqual(['till', 'orders']);
     expect(sectionIds(owner('TRANSIT'), 'operations')).toEqual(['trips', 'fleet', 'cargo', 'orders']);
     // A shop rings up its stock at the till, as a restaurant does its takeaway.
     expect(sectionIds(owner('RETAIL'), 'operations')).toEqual(['till', 'orders', 'products']);
@@ -44,7 +47,8 @@ describe('the map, for each kind of business', () => {
   });
 
   it('a page shown only to some kinds of business is shown only to them, in every bar', () => {
-    expect(pages(owner('RETAIL'))).not.toContain('/guests');            // its route admits hotels and restaurants
+    expect(pages(owner('RETAIL'))).not.toContain('/guests');            // the guest book is the restaurant's
+    expect(pages(owner('HOTEL'))).not.toContain('/guests');
     expect(pages(owner('RESTAURANT'))).toContain('/guests');
     expect(pages(owner('HOTEL'))).toContain('/settings/stays');
     expect(pages(owner('RESTAURANT'))).not.toContain('/settings/stays');
@@ -53,10 +57,11 @@ describe('the map, for each kind of business', () => {
     expect(pages(owner('RESTAURANT'))).not.toContain('/transit');
   });
 
-  it('a fuel station gets the common pages only, none of the hotel, restaurant or transit tools', () => {
+  it('a fuel station gets the common pages and the till, none of the hotel, restaurant or transit tools', () => {
     const all = pages(owner('FUEL'));
     expect(all).toEqual(expect.arrayContaining(['/', '/finance', '/employees', '/storefront', '/settings']));
-    for (const gone of ['/hotel-rooms', '/restaurant-kitchen', '/transit', '/pos', '/guests']) expect(all).not.toContain(gone);
+    expect(all).toContain('/pos');
+    for (const gone of ['/hotel-rooms', '/restaurant-kitchen', '/transit', '/guests', '/products', '/retail-inventory']) expect(all).not.toContain(gone);
   });
 
   it('the icon of Operations is the kind of business', () => {

@@ -29,8 +29,6 @@ const SHOP = ['RETAIL'];
 const STAY = ['HOTEL'];
 const RIDE = ['TRANSIT'];
 const FUEL = ['FUEL'];
-/** A hotel runs its own dining room, so it has the dining pages too. */
-const DINING = ['RESTAURANT', 'HOTEL'];
 /** Kinds that take bookings for a time: tables, rooms and appointments. */
 const BOOKINGS = ['RESTAURANT', 'HOTEL', 'SERVICES'];
 
@@ -73,17 +71,17 @@ export const PAGES = {
   '/onboarding': ALL,
   '/login': ALL,
 
-  // Eat: the floor and the kitchen. The dining pages are a hotel's too.
-  '/dine-in': DINING,
-  '/guests': DINING,
-  '/restaurant-inventory': DINING,
-  '/restaurant-kitchen': DINING,
-  '/restaurant-tables': DINING,
-  '/restaurant-table-codes': DINING,
-  '/restaurant-reports': DINING,
+  // Eat: the floor and the kitchen. A hotel that also runs a restaurant is a second business of kind Eat, not a feature of the hotel.
+  '/dine-in': EAT,
+  '/guests': EAT,
+  '/restaurant-inventory': EAT,
+  '/restaurant-kitchen': EAT,
+  '/restaurant-tables': EAT,
+  '/restaurant-table-codes': EAT,
+  '/restaurant-reports': EAT,
 
-  // Eat and Shop sell at a till; the menu or the catalogue is what they sell.
-  '/pos': [...EAT, ...SHOP],
+  // Eat, Shop and Fuel sell at a till; the menu or the catalogue is what Eat and Shop sell (Fuel has the till only, for now).
+  '/pos': [...EAT, ...SHOP, ...FUEL],
   '/products': ['RESTAURANT', 'RETAIL', 'SERVICES', 'GENERAL'],
 
   // Shop: stock, barcodes, suppliers and purchase orders.
@@ -97,7 +95,7 @@ export const PAGES = {
 
   // Bookings: who takes them, and who checks people in.
   '/reservations': BOOKINGS,
-  '/checkin': ['HOTEL', 'TRANSIT', 'SERVICES'],
+  '/checkin': ['HOTEL', 'TRANSIT'],
 
   // Ride: trips, vehicles, drivers, manifests, cargo.
   '/seat-map': RIDE,
@@ -128,15 +126,14 @@ export const WIDGETS = {
   'sold-out': EAT,
   'floor-preview': EAT,
   tabs: EAT,
-  // Eat and Stay: the tabs to be paid, the counter.
-  'tabs-to-pay': DINING,
-  'open-the-counter': DINING,
-  // The running-low list the server's alerts carry is the kitchen's stock.
-  'low-stock-alerts': DINING,
+  // The tabs to be paid, the counter, and the kitchen's running-low list.
+  'tabs-to-pay': EAT,
+  'open-the-counter': EAT,
+  'low-stock-alerts': EAT,
 
   // Bookings.
   'reservations-pending': BOOKINGS,
-  'check-ins': ['HOTEL', 'SERVICES'],
+  'check-ins': STAY,
 
   // Shop.
   'shelf-low': SHOP,
@@ -164,7 +161,7 @@ export const WIDGETS = {
  */
 export const FEEDS = {
   kitchen: EAT,
-  tabs: DINING,
+  tabs: EAT,
   soldOut: EAT,
   frontDesk: STAY,
   housekeeping: STAY,

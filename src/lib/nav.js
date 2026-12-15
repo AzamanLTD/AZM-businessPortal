@@ -18,7 +18,7 @@
  * Which kinds of business have a page is src/lib/capabilities.js, the one
  * list: a page it does not give a kind is never in that kind's bars, however
  * it is placed here. `vertical` on a section or page is only where it is
- * drawn (so a hotel's dining and a restaurant's floor are not listed twice);
+ * drawn (so a page two sections could hold is not listed twice);
  * the nav test fails when it names a kind that does not have the page.
  * Hiding a page here only spares a person a refusal: the server decides either way.
  */
@@ -79,9 +79,8 @@ export const DOMAINS = [
         { to: '/hotel-rooms', label: 'Rooms', icon: BedDouble, perm: 'hotel.rooms.view' },
         { to: '/hotel-housekeeping', label: 'Housekeeping', icon: Sparkles, perm: 'hotel.housekeeping.manage' },
       ] },
-      { id: 'dining', label: 'Dining', icon: ChefHat, vertical: ['HOTEL'], items: [tabs, stock] },
 
-      { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT', 'RETAIL'], items: [
+      { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT', 'RETAIL', 'FUEL'], items: [
         { to: '/pos', label: 'Point of sale', icon: Store, perm: 'orders.manage' },
       ] },
 
@@ -152,7 +151,7 @@ export const DOMAINS = [
       { id: 'payroll', label: 'Payroll', icon: Banknote, items: [
         { to: '/payroll', label: 'Payroll', icon: Banknote, perm: 'payroll.view' },
       ] },
-      // The guest book is the dining room's: capabilities.js gives it to hotels and restaurants only.
+      // The guest book is the dining room's: capabilities.js gives it to restaurants only.
       { id: 'guests', label: 'Guests', icon: Users, items: [
         { to: '/guests', label: 'Guest book', icon: Users, perm: 'restaurant.dinein.manage' },
       ] },
