@@ -6,17 +6,31 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 
-/** A CSS colour (oklch, custom properties and all) as an rgb() string three.js can read. */
+/** The computed colour of a CSS value (custom properties and all), as the browser resolves it. */
+function computedColor(css) {
+  const probe = document.createElement('span');
+  probe.style.color = css;
+  probe.style.display = 'none';
+  document.body.appendChild(probe);
+  const value = getComputedStyle(probe).color;
+  probe.remove();
+  return value;
+}
+
+/**
+ * A CSS colour (oklch, custom properties and all) as an rgb() string three.js can read.
+ * Many tokens are translucent in the dark theme (white at 16%): a mesh is opaque, so the
+ * colour is laid over the portal's sunk ground first, the way the page shows it, instead of
+ * being read as solid white.
+ */
 export function resolveColor(css, fallback) {
   try {
-    const probe = document.createElement('span');
-    probe.style.color = css;
-    probe.style.display = 'none';
-    document.body.appendChild(probe);
-    const value = getComputedStyle(probe).color;
-    probe.remove();
-    const ctx = document.createElement('canvas').getContext('2d');
+    const value = computedColor(css);
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     if (!ctx || !value) return fallback;
+    const ground = computedColor('var(--surface-sunk)');
+    ctx.fillStyle = ground || '#ffffff';
+    ctx.fillRect(0, 0, 1, 1);
     ctx.fillStyle = value;
     ctx.fillRect(0, 0, 1, 1);
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;

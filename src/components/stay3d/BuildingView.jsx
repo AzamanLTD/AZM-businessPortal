@@ -21,11 +21,11 @@ import { useAuth } from '@/lib/AuthContext';
 import { toast } from '@/lib/toast';
 import { settableStatuses, roomStatus, roomTypeLabel } from '@/lib/hotelModel';
 import { Button, Card, CardBody, CardHead, Skel, Tag } from '@/components/instrument';
-import { useAzTier } from '@/stage/useAzTier';
+import { useTwinGate } from '@/stage/useTwinGate';
 import FlatBuildingPlan from './FlatBuildingPlan';
 import { buildingOf, roomVisual, stateCounts } from './stayTwinModel';
 import {
-  BLOCKER_TEXT, BUILDING_3D_ENABLED, readBuildingView, saveBuildingView, stillReason,
+  BLOCKER_TEXT, BUILDING_3D_ENABLED, readBuildingView, saveBuildingView,
 } from './stayTwinSupport';
 
 const StayTwin = lazy(() => import('./StayTwin'));
@@ -53,8 +53,7 @@ const CONFIRM_WAIT_MS = 10_000;
 export default function BuildingView({ rooms, canManage, onOpenRoom, onChanged }) {
   const { user } = useAuth() || {};
   const navigate = useNavigate();
-  const [tier] = useAzTier();
-  const blocker = useMemo(() => (!BUILDING_3D_ENABLED ? 'off' : tier === 'still' ? stillReason() : null), [tier]);
+  const { tier, blocker } = useTwinGate(BUILDING_3D_ENABLED);
   const [view, setViewState] = useState(() => (BUILDING_3D_ENABLED ? readBuildingView(user?.id) : '2d'));
   const setView = (next) => { setViewState(next); saveBuildingView(user?.id, next); };
   const showing3d = BUILDING_3D_ENABLED && view === '3d' && !blocker;

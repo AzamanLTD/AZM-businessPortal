@@ -67,7 +67,7 @@ function gridGeometry(room) {
 }
 
 /** The label over a table: its name and its status, drawn the way every twin draws live state. */
-function TableLabel({ item, selected, serverState, pending, tier, onSelect }) {
+function TableLabel({ item, selected, serverState, pending, tier, onSelect, compact }) {
   const { visual } = item;
   return (
     <TwinStateFrame serverState={serverState} pending={pending} tier={tier}>
@@ -89,13 +89,18 @@ function TableLabel({ item, selected, serverState, pending, tier, onSelect }) {
         }}
       >
         {item.label}
-        <span style={{ marginLeft: 6, fontWeight: 500, color: visual.tone === 'neutral' ? 'var(--text-2)' : `var(--${visual.tone})` }}>{visual.label}</span>
+        {compact ? (
+          // A small preview has no room for the word: a dot in the status colour (grey for unknown); the spoken name still carries the word.
+          <i aria-hidden style={{ display: 'inline-block', width: 7, height: 7, marginLeft: 6, borderRadius: '50%', background: visual.known && visual.tone !== 'neutral' ? `var(--${visual.tone})` : 'var(--text-3)' }} />
+        ) : (
+          <span style={{ marginLeft: 6, fontWeight: 500, color: visual.tone === 'neutral' ? 'var(--text-2)' : `var(--${visual.tone})` }}>{visual.label}</span>
+        )}
       </button>
     </TwinStateFrame>
   );
 }
 
-function Table({ item, pos, palette, selected, editing, walk, tier, serverState, pending, onSelect, onEdit, onMove, onDrop, onRotate, scene }) {
+function Table({ item, pos, palette, selected, editing, walk, tier, serverState, pending, onSelect, onEdit, onMove, onDrop, onRotate, scene, compact }) {
   const { dims, visual } = item;
   const muted = !visual.known;
   const body = useGeometry(
@@ -152,7 +157,7 @@ function Table({ item, pos, palette, selected, editing, walk, tier, serverState,
       </group>
       {/* The label stays upright and out of the turn: in Plan it sits on the table's far edge so the dressing stays visible. */}
       <Html position={walk ? [0, TABLE_HEIGHT + 0.55, 0] : [0, TABLE_HEIGHT, -(item.h / 2) - 0.15]} center zIndexRange={[10, 0]}>
-        <TableLabel item={item} selected={selected} serverState={serverState} pending={pending} tier={tier} onSelect={onSelect} />
+        <TableLabel item={item} selected={selected} serverState={serverState} pending={pending} tier={tier} onSelect={onSelect} compact={compact} />
       </Html>
     </group>
   );
@@ -246,7 +251,7 @@ function Room({ room, palette, walk, turn, editing, onClear }) {
  */
 export default function FloorTwinScene({
   scene, drag = null, walk = false, turn = 0, editing = false, selectedId = null, tier = 'full',
-  statusOf, pendingOf, onSelect, onEdit, onMove, onDrop, onRotate,
+  statusOf, pendingOf, onSelect, onEdit, onMove, onDrop, onRotate, compact = false,
 }) {
   const palette = useFloorPalette();
   // Paper-toned surfaces blow out to white under the stage's studio light, and then a two-tone room reads as one tone.
@@ -287,6 +292,7 @@ export default function FloorTwinScene({
           onMove={onMove}
           onDrop={onDrop}
           onRotate={onRotate}
+          compact={compact}
         />
       ))}
     </group>
