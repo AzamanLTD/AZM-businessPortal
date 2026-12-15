@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Azaman business portal, demo</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; padding: 32px 20px 64px; max-width: 880px; margin-inline: auto; line-height: 1.45; }
+      h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 28px 0 10px; }
+      p { margin: 0 0 8px; opacity: .75; font-size: 14px; }
+      .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+      a.card { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid #8884; border-radius: 14px; color: inherit; text-decoration: none; }
+      a.card:hover, a.card:focus-visible { border-color: currentColor; outline: none; }
+      a.card b { font-size: 15px; } a.card span { font-size: 12px; opacity: .7; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; } .row a { padding: 6px 12px; border: 1px solid #8884; border-radius: 999px; color: inherit; font-size: 13px; text-decoration: none; }
+      code { font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>Business portal, demo</h1>
+    <p>Everything here is made-up data from the stand-in servers; nothing is saved but in this browser. All five 3D twins are on.</p>
+
+    <h2>Open a business (the owner)</h2>
+    <div class="grid" id="verticals">
+      <a class="card" href="./desk-harness.html?type=RESTAURANT&fresh=1"><b>Eat</b><span>Restaurant: kitchen, tabs, floor plan</span></a>
+      <a class="card" href="./desk-harness.html?type=RETAIL&fresh=1"><b>Shop</b><span>Retail: shelves, stock, till</span></a>
+      <a class="card" href="./desk-harness.html?type=HOTEL&fresh=1"><b>Stay</b><span>Hotel: front desk, rooms, building</span></a>
+      <a class="card" href="./desk-harness.html?type=TRANSIT&fresh=1"><b>Ride</b><span>Transit: trips, fleet, route board</span></a>
+      <a class="card" href="./desk-harness.html?type=FUEL&fresh=1"><b>Fuel</b><span>Station: forecourt, pumps, tanks</span></a>
+    </div>
+
+    <h2>Change how it looks</h2>
+    <div class="row" id="looks">
+      <a href="./desk-harness.html?type=RESTAURANT&look=atlantic">Atlantic blue</a>
+      <a href="./desk-harness.html?type=RESTAURANT&look=kakum">Kakum green</a>
+      <a href="./desk-harness.html?type=RESTAURANT&look=hibiscus">Hibiscus red</a>
+      <a href="./desk-harness.html?type=RESTAURANT&look=gold-coast">Gold Coast</a>
+      <a href="./desk-harness.html?type=RESTAURANT&theme=dark">Dark</a>
+      <a href="./desk-harness.html?type=RESTAURANT&tier=lite">Lite motion</a>
+      <a href="./desk-harness.html?type=RESTAURANT&tier=still">Still</a>
+    </div>
+
+    <h2>Other people</h2>
+    <div class="row" id="people">
+      <a href="./desk-harness.html?type=RESTAURANT&as=staff">Staff with a few rights</a>
+      <a href="./desk-harness.html?type=RESTAURANT&as=admin">An Azaman admin looking in</a>
+      <a href="./desk-harness.html?type=RESTAURANT&empty=1">A new business with nothing yet</a>
+      <a href="./desk-harness.html?type=RESTAURANT&fail=money,orders">Some things failing</a>
+    </div>
+
+    <h2>The admin portal</h2>
+    <p>Run <code>npm run demo</code> in the admin portal (port 5192), then open <a href="http://localhost:5192/e2e/demo.html">its demo page</a>.</p>
+  </body>
+</html>

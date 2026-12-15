@@ -8,6 +8,7 @@
     "build": "vite build",
     "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview",
+    "demo": "vite --mode demo --port 5191 --strictPort --open /e2e/demo.html",
     "test": "vitest run",
     "test:real": "vitest run --config vitest.real.config.js",
     "test:rendered": "playwright test"
