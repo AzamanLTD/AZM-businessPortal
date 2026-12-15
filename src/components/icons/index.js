@@ -195,6 +195,7 @@ import ZapIcon from '@hugeicons/core-free-icons/ZapIcon';
 import ChartBarLineIcon from '@hugeicons/core-free-icons/ChartBarLineIcon';
 import DoorOpenIcon from '@hugeicons/core-free-icons/DoorOpenIcon';
 import Navigation02Icon from '@hugeicons/core-free-icons/Navigation02Icon';
+import Invoice02Icon from '@hugeicons/core-free-icons/Invoice02Icon';
 
 export const AlertCircle = createIcon('AlertCircle', AlertCircleIcon);
 export const AlertTriangle = createIcon('AlertTriangle', Alert02Icon);
@@ -393,3 +394,4 @@ export const Zap = createIcon('Zap', ZapIcon);
 export const BarChart3 = createIcon('BarChart3', ChartBarLineIcon);
 export const DoorOpen = createIcon('DoorOpen', DoorOpenIcon);
 export const Navigation = createIcon('Navigation', Navigation02Icon);
+export const ReceiptText = createIcon('ReceiptText', Invoice02Icon);
