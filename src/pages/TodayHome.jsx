@@ -29,6 +29,7 @@ import { askUpcomingTrips, frontDeskToday, housekeepingToday, itemsToday, kitche
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
+import { hasWidget, todayFeedsFor } from '@/lib/capabilities';
 import { toNumber } from '@/lib/commerceMoney';
 import { useCedi } from '@/lib/CediRate';
 import { ORDER_READ, readStats } from '@/lib/ordersModel';
@@ -58,7 +59,7 @@ const off = { state: 'off', data: null };
 
 export default function TodayHome() {
   const { isAdminView, bizProfile } = useAuth();
-  const typeConfig = getTypeConfig(bizProfile?.business_type);
+  const typeConfig = getTypeConfig(bizProfile);
   const type = typeConfig.type;
   const [tier] = useAzTier();
   const cedi = useCedi();
@@ -75,19 +76,11 @@ export default function TodayHome() {
   const canSeeMoney = isOwner || hasPermission('finance.view');
   const canSeeOrders = !isAdminView && may(ORDER_READ);
   const canSeeInvoices = may('invoices.view');
-  const takesBookings = ['RESTAURANT', 'HOTEL', 'SERVICES'].includes(type) && typeConfig.navItems.includes('reservations');
+  const takesBookings = hasWidget(type, 'reservations-pending');
   const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
   const canSeeReviews = may(REVIEW_COUNTS);
   const canSeeAlerts = may('analytics.view');
-  const can = !isAdminView ? {
-    kitchen: type === 'RESTAURANT' && may('restaurant.kitchen.view'),
-    tabs: (type === 'RESTAURANT' || type === 'HOTEL') && may('restaurant.dinein.manage'),
-    soldOut: type === 'RESTAURANT' && may('restaurant.menu.view'),
-    frontDesk: type === 'HOTEL' && may(FRONT_DESK),
-    housekeeping: type === 'HOTEL' && may('hotel.housekeeping.manage'),
-    trips: type === 'TRANSIT' && may(TRIPS_READ),
-    lowStock: type === 'RETAIL' && may('retail.view'),
-  } : {};
+  const can = !isAdminView ? todayFeedsFor(type, may) : {};
 
   // ── What the server is asked (the classic page's keys, so the cache is shared) ──
   const statsQ = useQuery({ queryKey: ['biz-stats'], queryFn: () => ordersApi.stats(), refetchInterval: 60_000, enabled: canSeeOrders });
@@ -147,7 +140,7 @@ export default function TodayHome() {
   const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
   const heroActions = [
-    ['RESTAURANT', 'HOTEL'].includes(type) && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
+    hasWidget(type, 'open-the-counter') && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
@@ -200,8 +193,8 @@ export default function TodayHome() {
 
       <div className="td-lower">
         {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
-        {!isAdminView && type === 'RESTAURANT' && <FloorPreview />}
-        {!isAdminView && type === 'FUEL' && <ForecourtCard />}
+        {!isAdminView && hasWidget(type, 'floor-preview') && <FloorPreview />}
+        {!isAdminView && hasWidget(type, 'forecourt') && <ForecourtCard />}
         {!isAdminView && <TwinDoors type={type} may={may} />}
         <div className="td-cols">
           {(isAdminView || canSeeOrders) && <RecentOrders feed={recent} adminView={isAdminView} />}

@@ -11,6 +11,7 @@ import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';
 import { runtimeAdapterIsContainer, studioDocumentToRuntimeDraft } from '@/lib/storefrontStudioRuntimeAdapter';
 import { useStorefrontStudio } from '@/hooks/useStorefrontStudio';
 import { usePaneActive } from '@/lib/paneActive';
+import { businessTypeOf } from '@/lib/capabilities';
 
 const LABELS = { page:'Page', section:'Section', stack:'Stack', row:'Row', column:'Column', grid:'Grid', overlay:'Overlay', hero:'Hero', 'product-grid':'Product grid', 'product-carousel':'Product carousel', 'product-card':'Product card', 'category-rail':'Category rail', button:'Button', 'icon-button':'Icon button', text:'Text', image:'Image', video:'Video', rating:'Rating', reviews:'Reviews', contact:'Contact', location:'Location', promo:'Promotion', social:'Social', spacer:'Spacer', divider:'Divider' };
 const VIEWPORTS = [
@@ -79,7 +80,7 @@ function StudioStage({ draft, business, document, selection, viewport, onDrop, o
                 theme={theme}
                 widgets={[]}
                 business={business}
-                businessType={business?.businessType || business?.type || 'GENERAL'}
+                businessType={businessTypeOf(business)}
                 selectedTileId={selection[0] || null}
                 onSelectTile={onSelect}
                 editorMode

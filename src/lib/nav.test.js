@@ -33,8 +33,9 @@ describe('the map, for each kind of business', () => {
 
   it("operations are the business's own", () => {
     expect(sectionIds(owner('RESTAURANT'), 'operations')).toEqual(['till', 'orders', 'floor', 'kitchen', 'stock']);
-    expect(sectionIds(owner('HOTEL'), 'operations')).toEqual(['front-desk', 'stays', 'rooms', 'dining', 'orders', 'products']);
-    expect(sectionIds(owner('TRANSIT'), 'operations')).toEqual(['trips', 'fleet', 'cargo', 'orders', 'products']);
+    // A hotel and a ride business sell rooms and seats, not shelves: no Products section.
+    expect(sectionIds(owner('HOTEL'), 'operations')).toEqual(['front-desk', 'stays', 'rooms', 'dining', 'orders']);
+    expect(sectionIds(owner('TRANSIT'), 'operations')).toEqual(['trips', 'fleet', 'cargo', 'orders']);
     // A shop rings up its stock at the till, as a restaurant does its takeaway.
     expect(sectionIds(owner('RETAIL'), 'operations')).toEqual(['till', 'orders', 'products']);
     for (const kind of ['SERVICES', 'GENERAL']) {
@@ -117,8 +118,9 @@ describe('where an address is on the map', () => {
     expect(at('/dine-in?table=4')).toEqual(['operations', 'floor', '/dine-in']);
   });
 
-  it('nothing for an address on no bar', () => {
-    expect(at('/products')).toBe(null);
+  it('a page of the bar, and nothing for an address on no bar', () => {
+    // The menu is a page of a restaurant's bar, in its Stock section.
+    expect(at('/products')).toEqual(['operations', 'stock', '/products']);
     expect(at('/nowhere')).toBe(null);
   });
 });

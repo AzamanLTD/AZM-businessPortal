@@ -9,10 +9,13 @@ import { ROUTE_GATES, gateFor } from '@/lib/routeGates';
 export { ROUTE_GATES, gateFor };
 
 function GatedRoute({ route, gate, children }) {
-  if (!gate) return children;
+  // Which kind of business has the page (src/lib/capabilities.js) comes first:
+  // a page that is another kind's is not drawn, whatever this person's rights.
+  const guarded = <BusinessPageGuard route={route}>{children}</BusinessPageGuard>;
+  if (!gate) return guarded;
   return (
     <PermissionGate permission={gate.permission} ownerOnly={gate.ownerOnly} area={route}>
-      {children}
+      {guarded}
     </PermissionGate>
   );
 }
@@ -78,7 +81,7 @@ import { CediRateProvider } from '@/lib/CediRate';
 import { ThemeProvider } from '@/lib/theme';
 import ErrorBoundary, { SectionBoundary } from '@/components/ErrorBoundary';
 import { Layout } from '@/components/instrument';
-import { TypeGuardedRoute } from './components/TypeGuardedRoute';
+import { BusinessPageGuard } from './components/TypeGuardedRoute';
 
 /** What a sheet shows while its page's code is still arriving. */
 function SheetLoading() {
@@ -117,12 +120,12 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/notifications" element={<GatedRoute route="/notifications" gate={gateFor("/notifications")}>{<Notifications />}</GatedRoute>} />
         <Route path="/messages" element={<GatedRoute route="/messages" gate={gateFor("/messages")}>{<Messages />}</GatedRoute>} />
         <Route path="/settings" element={<GatedRoute route="/settings" gate={gateFor("/settings")}>{<Settings />}</GatedRoute>} />
-        <Route path="/transit" element={<GatedRoute route="/transit" gate={gateFor("/transit")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitTrips />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/transit" element={<GatedRoute route="/transit" gate={gateFor("/transit")}>{<TransitTrips />}</GatedRoute>} />
         <Route path="/reservations" element={<GatedRoute route="/reservations" gate={gateFor("/reservations")}>{<Reservations />}</GatedRoute>} />
         <Route path="/checkin" element={<GatedRoute route="/checkin" gate={gateFor("/checkin")}>{<CheckIn />}</GatedRoute>} />
         <Route path="/reviews" element={<GatedRoute route="/reviews" gate={gateFor("/reviews")}>{<Reviews />}</GatedRoute>} />
-        <Route path="/dine-in" element={<GatedRoute route="/dine-in" gate={gateFor("/dine-in")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<DineIn />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/guests" element={<GatedRoute route="/guests" gate={gateFor("/guests")}>{<TypeGuardedRoute types={['HOTEL', 'RESTAURANT']}>{<Guests />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/dine-in" element={<GatedRoute route="/dine-in" gate={gateFor("/dine-in")}>{<DineIn />}</GatedRoute>} />
+        <Route path="/guests" element={<GatedRoute route="/guests" gate={gateFor("/guests")}>{<Guests />}</GatedRoute>} />
         <Route path="/marketing" element={<GatedRoute route="/marketing" gate={gateFor("/marketing")}>{<Marketing />}</GatedRoute>} />
         <Route path="/finance" element={<GatedRoute route="/finance" gate={gateFor("/finance")}>{<FinanceV2 />}</GatedRoute>} />
         <Route path="/finance/pnl" element={<GatedRoute route="/finance/pnl" gate={gateFor("/finance/pnl")}>{<FinanceV2 />}</GatedRoute>} />
@@ -134,25 +137,25 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/scheduling" element={<GatedRoute route="/scheduling" gate={gateFor("/scheduling")}>{<Scheduling />}</GatedRoute>} />
         <Route path="/payroll" element={<GatedRoute route="/payroll" gate={gateFor("/payroll")}>{<Payroll />}</GatedRoute>} />
         <Route path="/time-off" element={<GatedRoute route="/time-off" gate={gateFor("/time-off")}>{<TimeOff />}</GatedRoute>} />
-        <Route path="/hotel-rooms" element={<GatedRoute route="/hotel-rooms" gate={gateFor("/hotel-rooms")}>{<TypeGuardedRoute types={['HOTEL', 'RESTAURANT']}>{<HotelRooms />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/hotel-housekeeping" element={<GatedRoute route="/hotel-housekeeping" gate={gateFor("/hotel-housekeeping")}>{<TypeGuardedRoute types={['HOTEL', 'RESTAURANT']}>{<HotelHousekeeping />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/hotel-front-desk" element={<GatedRoute route="/hotel-front-desk" gate={gateFor("/hotel-front-desk")}>{<TypeGuardedRoute types={['HOTEL', 'RESTAURANT']}>{<HotelFrontDesk />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/restaurant-kitchen" element={<GatedRoute route="/restaurant-kitchen" gate={gateFor("/restaurant-kitchen")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantKitchen />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/restaurant-tables" element={<GatedRoute route="/restaurant-tables" gate={gateFor("/restaurant-tables")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantTables />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/restaurant-table-codes" element={<GatedRoute route="/restaurant-table-codes" gate={gateFor("/restaurant-table-codes")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantTableCodes />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/restaurant-reports" element={<GatedRoute route="/restaurant-reports" gate={gateFor("/restaurant-reports")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantReports />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/transit-fleet" element={<GatedRoute route="/transit-fleet" gate={gateFor("/transit-fleet")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitFleet />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/transit-drivers" element={<GatedRoute route="/transit-drivers" gate={gateFor("/transit-drivers")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitDrivers />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/transit-manifests" element={<GatedRoute route="/transit-manifests" gate={gateFor("/transit-manifests")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitManifests />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/transit-cargo" element={<GatedRoute route="/transit-cargo" gate={gateFor("/transit-cargo")}>{<TypeGuardedRoute types={['TRANSIT']}>{<TransitCargo />}</TypeGuardedRoute>}</GatedRoute>} />
-        <Route path="/restaurant-inventory" element={<GatedRoute route="/restaurant-inventory" gate={gateFor("/restaurant-inventory")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL']}>{<RestaurantInventory />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/hotel-rooms" element={<GatedRoute route="/hotel-rooms" gate={gateFor("/hotel-rooms")}>{<HotelRooms />}</GatedRoute>} />
+        <Route path="/hotel-housekeeping" element={<GatedRoute route="/hotel-housekeeping" gate={gateFor("/hotel-housekeeping")}>{<HotelHousekeeping />}</GatedRoute>} />
+        <Route path="/hotel-front-desk" element={<GatedRoute route="/hotel-front-desk" gate={gateFor("/hotel-front-desk")}>{<HotelFrontDesk />}</GatedRoute>} />
+        <Route path="/restaurant-kitchen" element={<GatedRoute route="/restaurant-kitchen" gate={gateFor("/restaurant-kitchen")}>{<RestaurantKitchen />}</GatedRoute>} />
+        <Route path="/restaurant-tables" element={<GatedRoute route="/restaurant-tables" gate={gateFor("/restaurant-tables")}>{<RestaurantTables />}</GatedRoute>} />
+        <Route path="/restaurant-table-codes" element={<GatedRoute route="/restaurant-table-codes" gate={gateFor("/restaurant-table-codes")}>{<RestaurantTableCodes />}</GatedRoute>} />
+        <Route path="/restaurant-reports" element={<GatedRoute route="/restaurant-reports" gate={gateFor("/restaurant-reports")}>{<RestaurantReports />}</GatedRoute>} />
+        <Route path="/transit-fleet" element={<GatedRoute route="/transit-fleet" gate={gateFor("/transit-fleet")}>{<TransitFleet />}</GatedRoute>} />
+        <Route path="/transit-drivers" element={<GatedRoute route="/transit-drivers" gate={gateFor("/transit-drivers")}>{<TransitDrivers />}</GatedRoute>} />
+        <Route path="/transit-manifests" element={<GatedRoute route="/transit-manifests" gate={gateFor("/transit-manifests")}>{<TransitManifests />}</GatedRoute>} />
+        <Route path="/transit-cargo" element={<GatedRoute route="/transit-cargo" gate={gateFor("/transit-cargo")}>{<TransitCargo />}</GatedRoute>} />
+        <Route path="/restaurant-inventory" element={<GatedRoute route="/restaurant-inventory" gate={gateFor("/restaurant-inventory")}>{<RestaurantInventory />}</GatedRoute>} />
         <Route path="/retail-inventory" element={<GatedRoute route="/retail-inventory" gate={gateFor("/retail-inventory")}>{<RetailInventory />}</GatedRoute>} />
         <Route path="/analytics" element={<GatedRoute route="/analytics" gate={gateFor("/analytics")}>{<Analytics />}</GatedRoute>} />
-        <Route path="/pos" element={<GatedRoute route="/pos" gate={gateFor("/pos")}>{<TypeGuardedRoute types={['RESTAURANT', 'HOTEL', 'RETAIL']}>{<POS />}</TypeGuardedRoute>}</GatedRoute>} />
+        <Route path="/pos" element={<GatedRoute route="/pos" gate={gateFor("/pos")}>{<POS />}</GatedRoute>} />
         <Route path="/settings/developer" element={<GatedRoute route="/settings/developer" gate={gateFor("/settings/developer")}>{<Developer />}</GatedRoute>} />
         <Route path="/groups" element={<GatedRoute route="/groups" gate={gateFor("/groups")}>{<BusinessGroups />}</GatedRoute>} />
         <Route path="/settings/messaging" element={<GatedRoute route="/settings/messaging" gate={gateFor("/settings/messaging")}>{<MessagingChannels />}</GatedRoute>} />
-        <Route path="/settings/appearance" element={<Appearance />} />
+        <Route path="/settings/appearance" element={<GatedRoute route="/settings/appearance" gate={gateFor("/settings/appearance")}>{<Appearance />}</GatedRoute>} />
         <Route path="/settings/devices" element={<GatedRoute route="/settings/devices" gate={gateFor("/settings/devices")}>{<PairedPhones />}</GatedRoute>} />
         <Route path="/settings/stays" element={<GatedRoute route="/settings/stays" gate={gateFor("/settings/stays")}>{<StayTerms />}</GatedRoute>} />
         <Route path="/marketing/web-ordering" element={<GatedRoute route="/marketing/web-ordering" gate={gateFor("/marketing/web-ordering")}>{<WebOrdering />}</GatedRoute>} />

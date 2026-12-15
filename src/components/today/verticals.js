@@ -10,6 +10,7 @@
  */
 import { fmtCount, toNumber } from '@/lib/commerceMoney';
 import { ORDER_READ } from '@/lib/ordersModel';
+import { hasWidget } from '@/lib/capabilities';
 
 export const VERTICALS = {
   RESTAURANT: { key: 'eat', label: 'Eat', heading: 'Kitchen and floor, right now' },
@@ -40,6 +41,8 @@ const ready = (feed) => Boolean(feed) && feed.state === 'ready';
 export function needsYouItems(type, feeds) {
   const items = [];
   const add = (id, label, hint, to, feed, read, extra = {}) => {
+    // A kind of business is only told about what it has (src/lib/capabilities.js).
+    if (!hasWidget(type, extra.widget || id)) return;
     if (!feed || feed.state === 'off') return;
     const value = ready(feed) ? read(feed.data) : null;
     items.push({
@@ -66,7 +69,7 @@ export function needsYouItems(type, feeds) {
     add('low-stock', 'Running low', 'At or under the reorder level', '/retail-inventory', feeds.lowStock, (d) => d.count, { right: 'retail.view' });
   } else if (feeds.alerts && feeds.alerts.state !== 'off') {
     add('low-stock', 'Running low', 'Stock alerts the server listed', '/restaurant-inventory', feeds.alerts,
-      (list) => list.filter((i) => i.type === 'LOW_STOCK').length, { right: 'analytics.view' });
+      (list) => list.filter((i) => i.type === 'LOW_STOCK').length, { right: 'analytics.view', widget: 'low-stock-alerts' });
   }
   return items;
 }

@@ -14,9 +14,13 @@
  * (components/desk/pages.js) read.
  *
  * `perm` is the exact key the server's requirePermission() checks for that
- * page; `ownerOnly` marks pages the server answers for the owner only;
- * `vertical` lists the kinds of business that have the page. Hiding a page
- * here only spares a person a refusal: the server decides either way.
+ * page; `ownerOnly` marks pages the server answers for the owner only.
+ * Which kinds of business have a page is src/lib/capabilities.js, the one
+ * list: a page it does not give a kind is never in that kind's bars, however
+ * it is placed here. `vertical` on a section or page is only where it is
+ * drawn (so a hotel's dining and a restaurant's floor are not listed twice);
+ * the nav test fails when it names a kind that does not have the page.
+ * Hiding a page here only spares a person a refusal: the server decides either way.
  */
 
 import {
@@ -26,15 +30,20 @@ import {
   Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from '@/components/icons';
+import { pageAvailable } from '@/lib/capabilities';
 
 const RESERVATIONS_READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
 const ORDERS_READ = ['orders.view', 'orders.manage'];
-/** Every kind of business but a hotel, which keeps its reservations at the front desk. */
-const NOT_HOTEL = ['RESTAURANT', 'TRANSIT', 'RETAIL', 'SERVICES', 'GENERAL'];
+/** Where a hotel's reservations are drawn: at the front desk, not under Orders. */
+const NOT_HOTEL = ['RESTAURANT', 'SERVICES'];
 
 const reservations = { to: '/reservations', label: 'Reservations', icon: CalendarCheck, perm: RESERVATIONS_READ };
 const orders = { to: '/orders', label: 'Orders', icon: Receipt, perm: ORDERS_READ };
-const products = { to: '/retail-inventory', label: 'Products', icon: Package, perm: 'retail.view' };
+const stockLevels = { to: '/retail-inventory', label: 'Stock', icon: Boxes, perm: 'retail.view', vertical: ['RETAIL', 'GENERAL'] };
+const CATALOGUE_READ = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'];
+/** What a restaurant sells is its menu; what anyone else sells is its products. */
+const menu = { to: '/products', label: 'Menu', icon: UtensilsCrossed, perm: CATALOGUE_READ };
+const catalogue = { to: '/products', label: 'Products', icon: Package, perm: CATALOGUE_READ };
 const stock = { to: '/restaurant-inventory', label: 'Stock', icon: Boxes, perm: 'restaurant.inventory.view' };
 const tabs = { to: '/dine-in', label: 'Tabs', icon: ChefHat, perm: 'restaurant.dinein.manage' };
 
@@ -102,8 +111,8 @@ export const DOMAINS = [
       { id: 'kitchen', label: 'Kitchen', icon: ChefHat, vertical: ['RESTAURANT'], items: [
         { to: '/restaurant-kitchen', label: 'Kitchen', icon: ChefHat, perm: 'restaurant.kitchen.view' },
       ] },
-      { id: 'stock', label: 'Stock', icon: Boxes, vertical: ['RESTAURANT'], items: [stock, products] },
-      { id: 'products', label: 'Products', icon: Package, vertical: ['HOTEL', 'TRANSIT', 'RETAIL', 'SERVICES', 'GENERAL'], items: [products] },
+      { id: 'stock', label: 'Stock', icon: Boxes, vertical: ['RESTAURANT'], items: [stock, menu] },
+      { id: 'products', label: 'Products', icon: Package, vertical: ['RETAIL', 'SERVICES', 'GENERAL'], items: [catalogue, stockLevels] },
     ],
   },
   {
@@ -143,8 +152,8 @@ export const DOMAINS = [
       { id: 'payroll', label: 'Payroll', icon: Banknote, items: [
         { to: '/payroll', label: 'Payroll', icon: Banknote, perm: 'payroll.view' },
       ] },
-      // The guest book's route admits hotels and restaurants only (App.jsx).
-      { id: 'guests', label: 'Guests', icon: Users, vertical: ['HOTEL', 'RESTAURANT'], items: [
+      // The guest book is the dining room's: capabilities.js gives it to hotels and restaurants only.
+      { id: 'guests', label: 'Guests', icon: Users, items: [
         { to: '/guests', label: 'Guest book', icon: Users, perm: 'restaurant.dinein.manage' },
       ] },
     ],
@@ -184,7 +193,7 @@ export const DOMAINS = [
         { to: '/groups', label: 'Business groups', icon: Building2 },
       ] },
       { id: 'platform', label: 'Platform', icon: Webhook, items: [
-        { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, vertical: ['HOTEL'], perm: 'settings.manage' },
+        { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, perm: 'settings.manage' },
         { to: '/settings/devices', label: 'Paired phones', icon: Smartphone, perm: 'devices.manage' },
         { to: '/settings/messaging', label: 'Messaging', icon: MessageSquare, perm: 'settings.manage' },
         { to: '/settings/developer', label: 'Developer', icon: Webhook, perm: 'settings.manage' },
@@ -206,6 +215,7 @@ export const DOMAINS = [
 export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {} }) {
   const allow = (n) =>
     (!n.vertical || n.vertical.includes(businessType)) &&
+    (!n.to || pageAvailable(businessType, n.to)) &&
     (n.ownerOnly ? (isOwner || isAdminView) : true) &&
     (!n.perm || isOwner || isAdminView || hasPermission(n.perm));
 

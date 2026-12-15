@@ -289,21 +289,17 @@ function TemplateCard({ template, themes, widgets, onApply }) {
   );
 }
 
+/**
+ * The templates a kind of business may start from: its own, and nobody else's.
+ * A kind with none of its own (fuel, general) starts from the plain services ones.
+ */
+export function templatesFor(businessType) {
+  const own = TEMPLATES.filter((t) => t.businessType === businessType);
+  return own.length > 0 ? own : TEMPLATES.filter((t) => t.businessType === 'SERVICES');
+}
+
 export default function TemplateGallery({ businessType, widgets, themes, onApply, onClose }) {
-  const [filter, setFilter] = useState(businessType || 'ALL');
-
-  // Show templates matching the business type first, then all others
-  const allTypes = ['ALL', 'RESTAURANT', 'HOTEL', 'TRANSIT', 'RETAIL', 'SERVICES'];
-  const filteredTemplates = filter === 'ALL'
-    ? TEMPLATES
-    : TEMPLATES.filter(t => t.businessType === filter);
-
-  // Sort: current business type first
-  const sortedTemplates = [...filteredTemplates].sort((a, b) => {
-    if (a.businessType === businessType && b.businessType !== businessType) return -1;
-    if (b.businessType === businessType && a.businessType !== businessType) return 1;
-    return 0;
-  });
+  const sortedTemplates = templatesFor(businessType);
 
   return (
     <>
@@ -324,29 +320,8 @@ export default function TemplateGallery({ businessType, widgets, themes, onApply
           <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Close" onClick={onClose} />
         </div>
 
-        {/* Filter Tabs */}
-        <div className="px-5 pb-4 overflow-x-auto" style={{ borderBottom: '1px solid var(--line)' }}>
-          <Tabs
-            value={filter}
-            onValueChange={setFilter}
-            label="Business type"
-            options={allTypes.map(type => ({
-              value: type,
-              label: type === 'ALL' ? 'All templates' : type.charAt(0) + type.slice(1).toLowerCase(),
-            }))}
-          />
-        </div>
-
         {/* Templates Grid */}
         <div className="flex-1 overflow-y-auto p-5">
-          {filter === 'ALL' && businessType && (
-            <div className="i-banner mb-4">
-              <LayoutTemplate size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
-              <div className="i-banner__body">
-                Showing templates for your business type first. Use Magic layout for an instant optimized setup.
-              </div>
-            </div>
-          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {sortedTemplates.map(template => (
               <TemplateCard

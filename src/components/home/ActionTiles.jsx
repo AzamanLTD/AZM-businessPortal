@@ -7,6 +7,7 @@
  */
 import { Link } from 'react-router-dom';
 import { gateFor } from '@/lib/routeGates';
+import { pageAvailable } from '@/lib/capabilities';
 import {
   Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
   Package, CalendarPlus, UserPlus, Megaphone, Receipt,
@@ -74,7 +75,7 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
     if (seen.has(path)) continue;
     if (tile.ownerOnly ? !isOwner : !(isOwner || can(tile.perm))) continue;
     if (!gateLetsIn(path, can, isOwner)) continue;
-    if (!available(path)) continue;
+    if (!available(path) || !pageAvailable(type, path)) continue;
     seen.add(path);
     out.push(tile);
     if (out.length >= limit) break;
