@@ -16,7 +16,8 @@ const UNLISTED = [
 ];
 
 /** What a sheet is called when the bar's word reads oddly on a tab. */
-const TAB_LABEL = { '/': 'Home', '/finance': 'Money', '/storefront': 'Storefront editor', '/transit-fleet': 'Fleet' };
+// /products is the restaurant's Menu in its bar and everyone else's Products; the page is titled Products.
+const TAB_LABEL = { '/': 'Home', '/finance': 'Money', '/storefront': 'Storefront editor', '/transit-fleet': 'Fleet', '/products': 'Products' };
 
 const MONEY = '/finance';
 const isMoney = (path) => path === MONEY || path.startsWith(`${MONEY}/`);
