@@ -24,6 +24,7 @@ import { alertPage } from '@/lib/statsShapes';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { countText, nextDepartures } from '@/lib/todayFeeds';
 import { cediByDay, todayFigure } from '@/components/home/homeFigures';
+import { FUEL_3D_ENABLED } from '@/components/fuel3d/fuelSupport';
 import Figure from './Figure';
 import { needsYouSummary, verticalOf } from './verticals';
 
@@ -173,7 +174,7 @@ export function TodayPane({ type, feeds, tier, cedi }) {
         </div>
       )}
       {type === 'TRANSIT' && <Departures feed={feeds.trips} capped={feeds.tripsCapped} />}
-      {type === 'FUEL' && (
+      {type === 'FUEL' && !FUEL_3D_ENABLED && (
         <div className="td-note" data-testid="td-fuel-note">
           <Fuel size={18} strokeWidth={1.75} aria-hidden />
           <div>
