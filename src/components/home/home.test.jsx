@@ -201,7 +201,9 @@ describe('the tiles', () => {
     expect(tilesFor('TRANSIT', only('transit.trips.manage'), false, undefined, 20).map((t) => t.to)).toContain('/transit');
     expect(tilesFor('TRANSIT', only('transit.fleet.view'), false, undefined, 20).map((t) => t.to)).not.toContain('/transit');
     // Every tile shown to anyone with every right passes its page's gate.
-    expect(tilesFor('HOTEL', only('restaurant.dinein.manage'), false, undefined, 20).map((t) => t.to)).toContain('/guests');
+    // The guest book is Eat's only: a hotel has no dining pages (a hotel with a restaurant is a second Eat business).
+    expect(tilesFor('RESTAURANT', only('restaurant.dinein.manage'), false, undefined, 20).map((t) => t.to)).toContain('/dine-in');
+    expect(tilesFor('HOTEL', only('restaurant.dinein.manage'), false, undefined, 20).map((t) => t.to)).toEqual([]);
   });
 
   it('keeps owner-only pages from staff whatever else they hold', () => {

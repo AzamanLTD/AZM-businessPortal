@@ -77,10 +77,12 @@ describe('the bars show only what the map gives the kind', () => {
   const LEAKS = {
     RESTAURANT: ['/transit', '/transit-fleet', '/transit-cargo', '/hotel-rooms', '/hotel-housekeeping', '/hotel-front-desk', '/settings/stays', '/retail-inventory', '/checkin'],
     RETAIL: ['/transit', '/hotel-rooms', '/settings/stays', '/restaurant-kitchen', '/restaurant-tables', '/dine-in', '/guests', '/reservations', '/checkin'],
-    HOTEL: ['/transit', '/pos', '/products', '/retail-inventory'],
+    // A hotel has no dining room of its own: a hotel that also runs a restaurant is a second business of kind Eat.
+    HOTEL: ['/transit', '/pos', '/products', '/retail-inventory', '/dine-in', '/guests', '/restaurant-kitchen', '/restaurant-tables', '/restaurant-table-codes', '/restaurant-reports', '/restaurant-inventory'],
     TRANSIT: ['/hotel-rooms', '/settings/stays', '/restaurant-kitchen', '/dine-in', '/guests', '/pos', '/products', '/retail-inventory', '/reservations'],
-    FUEL: ['/transit', '/hotel-rooms', '/restaurant-kitchen', '/dine-in', '/pos', '/products', '/retail-inventory', '/reservations', '/checkin', '/guests'],
-    SERVICES: ['/transit', '/hotel-rooms', '/restaurant-kitchen', '/dine-in', '/pos', '/retail-inventory', '/guests'],
+    // A station has the till and nothing else of the shelf or the kitchen for now.
+    FUEL: ['/transit', '/hotel-rooms', '/restaurant-kitchen', '/dine-in', '/products', '/retail-inventory', '/reservations', '/checkin', '/guests'],
+    SERVICES: ['/transit', '/hotel-rooms', '/restaurant-kitchen', '/dine-in', '/pos', '/retail-inventory', '/guests', '/checkin'],
     GENERAL: ['/transit', '/hotel-rooms', '/restaurant-kitchen', '/dine-in', '/pos', '/reservations', '/checkin', '/guests'],
   };
   for (const [kind, gone] of Object.entries(LEAKS)) {
@@ -97,7 +99,10 @@ describe('the bars show only what the map gives the kind', () => {
     const has = (kind) => pagesInNav(owner(kind));
     expect(has('RESTAURANT')).toEqual(expect.arrayContaining(['/pos', '/restaurant-kitchen', '/restaurant-tables', '/dine-in', '/products', '/reservations', '/guests', '/restaurant-inventory']));
     expect(has('RETAIL')).toEqual(expect.arrayContaining(['/pos', '/products', '/retail-inventory']));
-    expect(has('HOTEL')).toEqual(expect.arrayContaining(['/hotel-front-desk', '/hotel-rooms', '/hotel-housekeeping', '/checkin', '/reservations', '/settings/stays', '/dine-in']));
+    expect(has('HOTEL')).toEqual(expect.arrayContaining(['/hotel-front-desk', '/hotel-rooms', '/hotel-housekeeping', '/checkin', '/reservations', '/settings/stays']));
+    expect(has('FUEL')).toContain('/pos');
+    expect(pageAvailable('TRANSIT', '/checkin')).toBe(true); // reached by address, not from the bar
+    expect(has('RESTAURANT')).toContain('/reservations');
     expect(has('TRANSIT')).toEqual(expect.arrayContaining(['/transit', '/transit-fleet', '/transit-drivers', '/transit-manifests', '/transit-cargo']));
   });
 
@@ -176,7 +181,7 @@ describe('Today, for each kind of business', () => {
 
   const NEEDS = {
     RESTAURANT: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'tabs-to-pay', 'reservations-pending', 'low-stock'],
-    HOTEL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'tabs-to-pay', 'reservations-pending', 'low-stock'],
+    HOTEL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'reservations-pending'],
     SERVICES: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'reservations-pending'],
     RETAIL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'low-stock'],
     TRANSIT: ['orders-waiting', 'orders-disputed', 'invoices-unpaid'],
@@ -196,7 +201,7 @@ describe('Today, for each kind of business', () => {
     const all = () => true;
     const asked = (kind) => Object.entries(todayFeedsFor(kind, all)).filter(([, on]) => on).map(([id]) => id).sort();
     expect(asked('RESTAURANT')).toEqual(['kitchen', 'soldOut', 'tabs']);
-    expect(asked('HOTEL')).toEqual(['frontDesk', 'housekeeping', 'tabs']);
+    expect(asked('HOTEL')).toEqual(['frontDesk', 'housekeeping']);
     expect(asked('RETAIL')).toEqual(['lowStock']);
     expect(asked('TRANSIT')).toEqual(['trips']);
     for (const kind of ['FUEL', 'SERVICES', 'GENERAL']) expect(asked(kind)).toEqual([]);
@@ -212,7 +217,8 @@ describe('Today, for each kind of business', () => {
     expect(hasWidget('RESTAURANT', 'forecourt')).toBe(false);
     expect(hasWidget('FUEL', 'floor-preview')).toBe(false);
     expect(hasWidget('RETAIL', 'open-the-counter')).toBe(false);
-    expect(hasWidget('HOTEL', 'open-the-counter')).toBe(true);
+    expect(hasWidget('HOTEL', 'open-the-counter')).toBe(false);
+    expect(hasWidget('RESTAURANT', 'open-the-counter')).toBe(true);
     expect(hasWidget('RESTAURANT', 'a-widget-nobody-listed')).toBe(false);
   });
 
