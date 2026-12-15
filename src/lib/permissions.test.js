@@ -38,6 +38,8 @@ const BACKEND_CATALOG = [
   'reservations.view', 'restaurant.dinein.manage', 'restaurant.inventory.manage',
   'restaurant.inventory.view', 'restaurant.kitchen.manage',
   'restaurant.kitchen.view', 'restaurant.menu.manage', 'restaurant.menu.view',
+  // AZM-backend #466 (waiter floor) and #469 (restaurant reports).
+  'restaurant.floor.serve', 'restaurant.floor.assign', 'restaurant.reports.view',
   'restaurant.tables.manage', 'retail.manage', 'retail.view', 'reviews.respond',
   'reviews.view', 'settings.manage', 'shifts.approve_swap',
   'shifts.approve_timeoff', 'shifts.create', 'shifts.delete', 'shifts.publish',
