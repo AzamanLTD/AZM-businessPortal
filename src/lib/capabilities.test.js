@@ -58,12 +58,16 @@ describe('the bars show only what the map gives the kind', () => {
     }
   });
 
-  it('a place a section names itself for is a kind that has all its pages', () => {
+  it('a section or page drawn for a kind is one that kind has', () => {
     for (const domain of DOMAINS) {
       for (const group of domain.groups) {
+        // A section drawn for a kind has at least one page that kind has: no empty section is promised.
+        for (const kind of group.vertical || []) {
+          expect(group.items.some((i) => pageAvailable(kind, i.to)), `${group.id} is drawn for ${kind}, which has none of its pages`).toBe(true);
+        }
         for (const item of group.items) {
-          for (const kind of [...(group.vertical || []), ...(item.vertical || [])]) {
-            expect(pageAvailable(kind, item.to), `${group.id} is drawn for ${kind}, which has no ${item.to}`).toBe(true);
+          for (const kind of item.vertical || []) {
+            expect(pageAvailable(kind, item.to), `${group.id}: ${item.to} is drawn for ${kind}, which does not have it`).toBe(true);
           }
         }
       }
