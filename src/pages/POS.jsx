@@ -23,6 +23,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDeviceScans } from '@/hooks/useDeviceScans';
 import { products as productsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { request } from '@/lib/apiCore';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
@@ -279,7 +280,7 @@ export default function POS() {
   const qc = useQueryClient();
   const online = useOnlineStatus();
   const [frame, room] = useRoom();
-  const retail = String(bizProfile?.business_type || bizProfile?.businessType || bizProfile?.category || '').toUpperCase() === 'RETAIL';
+  const retail = businessTypeOf(bizProfile) === 'RETAIL';
   // The offline queue of this business and this person only.
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);

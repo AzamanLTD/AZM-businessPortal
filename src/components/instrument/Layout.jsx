@@ -5,7 +5,7 @@ import { TooltipProvider } from './TooltipProvider';
 import { BusinessDesk } from '@/components/desk/BusinessDesk';
 import { CommandProvider } from '@/lib/command';
 import { useAuth } from '@/lib/AuthContext';
-import { getBusinessType } from '@/lib/businessTypes';
+import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import AdminContractGate from '@/components/AdminContractGate';
@@ -50,7 +50,7 @@ export function Layout({ renderPage, home = '/', only }) {
   }, [tourName]);
 
   const navProps = useMemo(() => ({
-    businessType: getBusinessType(bizProfile?.category || bizProfile?.businessType || bizProfile?.business_type || 'GENERAL'),
+    businessType: businessTypeOf(bizProfile),
     hasPermission,
     isOwner,
     isAdmin,

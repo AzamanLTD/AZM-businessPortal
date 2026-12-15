@@ -29,7 +29,6 @@ const CATEGORIES = [
   { value: 'LOGISTICS', label: 'Transit and transport' },
   { value: 'FOOD_BEVERAGE', label: 'Restaurants' },
   { value: 'HOSPITALITY', label: 'Hotels and stays' },
-  { value: 'REAL_ESTATE', label: 'Real estate' },
   { value: 'RETAIL', label: 'Retail' },
   { value: 'HEALTH_WELLNESS', label: 'Health and wellness' },
   { value: 'EDUCATION', label: 'Education' },

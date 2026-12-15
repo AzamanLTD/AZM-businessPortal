@@ -121,8 +121,9 @@ describe('Three bars, one level each', () => {
       return out;
     };
     expect(sections('RESTAURANT')).toEqual(['Till', 'Orders', 'Floor', 'Kitchen', 'Stock']);
-    expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Dining', 'Orders', 'Products']);
-    expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders', 'Products']);
+    // A hotel and a ride business sell rooms and seats, not shelves: no Products section (capabilities.js).
+    expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Dining', 'Orders']);
+    expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders']);
     expect(sections('RETAIL')).toEqual(['Till', 'Orders', 'Products']);
   });
 

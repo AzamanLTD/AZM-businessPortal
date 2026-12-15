@@ -28,7 +28,7 @@ export default function AdminContextBanner() {
   const navigate = useNavigate();
   if (!isAdminView) return null;
 
-  const cfg = getTypeConfig(bizProfile?.category);
+  const cfg = getTypeConfig(bizProfile);
   const category = asWords(bizProfile?.category || 'OTHER');
   // The portal's name for the kind, and the server's category when it says something more.
   const kind = cfg.label.toLowerCase() === category.toLowerCase() ? cfg.label : `${cfg.label} · ${category}`;

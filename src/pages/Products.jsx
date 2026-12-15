@@ -27,6 +27,7 @@ import { products as productsApi, locations as locationsApi, request } from '@/l
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
+import { businessTypeOf, sellingWords } from '@/lib/capabilities';
 import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import {
@@ -45,7 +46,6 @@ import ProductConfirm from '@/components/commerce/ProductConfirm';
 import MenuGuestPreview from '@/components/commerce/MenuGuestPreview';
 
 const TITLE = 'Products';
-const LEDE = 'What you sell: the menu’s sections, each item with its price, and what is sold out.';
 /** The catalogue routes refuse someone who acts for no business with these rights as 404 'Business profile not found.' */
 const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.test(error?.message || '')
   ? { statusCode: 403, message: error.message }
@@ -53,7 +53,9 @@ const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.t
 
 export default function Products() {
   const qc = useQueryClient();
-  const { isAdminView } = useAuth() || {};
+  const { isAdminView, bizProfile } = useAuth() || {};
+  // A restaurant sells a menu; a shop, a catalogue (src/lib/capabilities.js).
+  const words = sellingWords(bizProfile ? businessTypeOf(bizProfile) : null);
   const { hasPermission, status: rightsStatus } = usePermission();
   const resolving = rightsStatus === 'unresolved';
   // 'unavailable' is "not known": the page asks, and the server's answer is shown as it comes.
@@ -193,7 +195,7 @@ export default function Products() {
   if (isAdminView) {
     return (
       <div data-testid="products-page">
-        <PageHead title={TITLE} lede={LEDE} />
+        <PageHead title={TITLE} lede={words.lede} />
         <OwnerOnlyRefusal label="The product catalog" testId="products-owner-only" />
       </div>
     );
@@ -202,7 +204,7 @@ export default function Products() {
   if (!resolving && !can.read) {
     return (
       <div data-testid="products-page">
-        <PageHead title={TITLE} lede={LEDE} />
+        <PageHead title={TITLE} lede={words.lede} />
         <Card><QueryFailed error={{ statusCode: 403 }} what="the products" right={MENU_READ} testId="products-refused" /></Card>
       </div>
     );
@@ -211,7 +213,7 @@ export default function Products() {
   const loading = resolving || catalog.isLoading;
   const sectionsLoading = resolving || sectionsQuery.isLoading;
   const soldOutFigure = can.soldOutRead
-    ? { loading: resolving || soldOutQuery.isLoading, failed: soldOutQuery.isError, value: soldOutQuery.data?.length, hint: 'Marked sold out on the menu' }
+    ? { loading: resolving || soldOutQuery.isLoading, failed: soldOutQuery.isError, value: soldOutQuery.data?.length, hint: `Marked sold out on the ${words.place}` }
     : { loading, failed: catalog.isError, value: products.filter((p) => p.isAvailable === false).length, hint: 'From the items loaded' };
   const sectionsReady = !sectionsLoading && !sectionsQuery.isError;
   const nextOrder = allSections.reduce((max, s) => Math.max(max, s.displayOrder || 0), 0) + 1;
@@ -223,7 +225,7 @@ export default function Products() {
     <div data-testid="products-page">
       <PageHead
         title={TITLE}
-        lede={LEDE}
+        lede={words.lede}
         actions={can.work && (
           <>
             <Button icon={FolderPlus} onClick={() => openSection()} disabled={!sectionsReady}>Add a section</Button>
@@ -238,7 +240,7 @@ export default function Products() {
           label="Products" icon={Package} testId="figure-products" loading={loading} failed={catalog.isError}
           value={`${fmtCount(products.length)}${complete ? '' : '+'}`}
           hint={!complete ? `The first ${fmtCount(products.length)} loaded; there are more`
-            : tally.inactive ? `${fmtCount(tally.inactive)} off the menu` : products.length ? 'All on the menu' : undefined}
+            : tally.inactive ? `${fmtCount(tally.inactive)} ${words.offLabel}` : products.length ? words.allOn : undefined}
         />
         <StatCard
           label="Sold out" icon={PackageX} testId="figure-sold-out" loading={soldOutFigure.loading} failed={soldOutFigure.failed}
@@ -269,8 +271,8 @@ export default function Products() {
 
         <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 16 }}>
           <Tabs
-            label="Menu view" value={pane} onValueChange={setPane}
-            options={[{ value: 'items', label: 'Items' }, { value: 'guest', label: 'Guest view' }]}
+            label={words.view} value={pane} onValueChange={setPane}
+            options={[{ value: 'items', label: 'Items' }, { value: 'guest', label: words.guest }]}
           />
           {pane === 'guest' ? (
             catalog.isError ? (
@@ -291,7 +293,7 @@ export default function Products() {
                 { value: 'all', label: 'All' },
                 { value: 'onsale', label: 'On sale', count: catalog.data ? tally.onsale : null },
                 { value: 'soldout', label: 'Sold out', count: catalog.data ? tally.soldout : null },
-                { value: 'inactive', label: 'Off the menu', count: catalog.data ? tally.inactive : null },
+                { value: 'inactive', label: words.off, count: catalog.data ? tally.inactive : null },
               ]}
             />
             <div style={{ flex: '1 1 180px', minWidth: 150 }}>
@@ -383,7 +385,7 @@ export default function Products() {
       )}
       {confirm?.kind === 'product' && (
         <ProductConfirm
-          title={`Take ${confirm.row.name} off the menu?`} confirmLabel="Take off the menu"
+          title={`Take ${confirm.row.name} off the ${words.place}?`} confirmLabel={`Take off the ${words.place}`}
           busy={deactivate.isPending} error={confirm.error}
           onConfirm={() => deactivate.mutate(confirm.row)} onClose={() => setConfirm(null)}
         >

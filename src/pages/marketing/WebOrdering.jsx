@@ -16,7 +16,7 @@ import { request } from '@/lib/apiCore';
 import { business as businessApi } from '@/lib/api';
 import { storefrontApi } from '@/services/storefrontApi';
 import { useAuth } from '@/lib/AuthContext';
-import { getBusinessType } from '@/lib/businessTypes';
+import { businessTypeOf } from '@/lib/capabilities';
 import { toast } from '@/lib/toast';
 import { Card, CardHead, CardBody, PageHead, Button, Skel, Tabs, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -81,7 +81,7 @@ export default function WebOrdering() {
   const { ready, may } = useMay();
   const [tab, setTab] = useState('setup');
   const bizId = bizProfile?.id;
-  const type = getBusinessType(bizProfile?.businessType || bizProfile?.category);
+  const type = businessTypeOf(bizProfile);
   const list = LISTS[type] || null;
   const mayList = list ? may(list.right) : false;
   const canBrand = may('settings.manage') && !isAdminView;

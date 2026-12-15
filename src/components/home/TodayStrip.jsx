@@ -23,6 +23,7 @@ import {
   askUpcomingTrips, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, nextDepartures, tabsToday,
 } from '@/lib/todayFeeds';
 import { refusalWords } from '@/lib/refusal';
+import { todayFeedsFor } from '@/lib/capabilities';
 
 // One small figure in the strip (kit.css .i-stat--sm); as a link its ground
 // darkens under the mouse.
@@ -147,15 +148,7 @@ export default function TodayStrip({ type, may, lead = null }) {
   // The exact rights the server checks (routes/businessOSRoutes.js:855, 891,
   // 1033, 1189, 5165; dineInRoutes.js:18). A manage right alone does not open
   // the kitchen queue, the sold-out list or low stock there.
-  const can = {
-    kitchen: type === 'RESTAURANT' && may('restaurant.kitchen.view'),
-    tabs: (type === 'RESTAURANT' || type === 'HOTEL') && may('restaurant.dinein.manage'),
-    soldOut: type === 'RESTAURANT' && may('restaurant.menu.view'),
-    frontDesk: type === 'HOTEL' && may(FRONT_DESK),
-    housekeeping: type === 'HOTEL' && may('hotel.housekeeping.manage'),
-    trips: type === 'TRANSIT' && may(['transit.trips.view', 'transit.trips.manage']),
-    lowStock: type === 'RETAIL' && may('retail.view'),
-  };
+  const can = todayFeedsFor(type, may);
 
   const kitchen = useQuery(feed('kitchen', () => restaurantOpsApi.kitchenOrders({}), can.kitchen));
   const tabs = useQuery(feed('tabs', () => marketplaceApi.getOpenTabs(), can.tabs));

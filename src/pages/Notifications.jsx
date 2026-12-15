@@ -17,6 +17,7 @@ import {
 } from '@/components/icons';
 import { notifications as notifApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { businessTypeOf, pageAvailable } from '@/lib/capabilities';
 import { Button, Card, Empty, Failed, PageHead, Skel, Tabs, Tag } from '@/components/instrument';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import { relativeTime } from '@/lib/utils';
@@ -70,7 +71,11 @@ const dayOf = (iso) => new Date(iso).toDateString();
 export default function Notifications() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { isOwner, isAdminView } = useAuth();
+  const { isOwner, isAdminView, bizProfile } = useAuth();
+  const kind = bizProfile ? businessTypeOf(bizProfile) : null;
+  // A filter for a kind of notice this business never gets is not offered (src/lib/capabilities.js).
+  const offered = (f) => !kind || (f.value === 'tables' ? pageAvailable(kind, '/dine-in')
+    : f.value === 'bookings' ? pageAvailable(kind, '/reservations') || pageAvailable(kind, '/transit') : true);
   // The server answers the business's owner only; nobody else is asked.
   const owner = Boolean(isOwner) && !isAdminView;
   const [filter, setFilter] = useState('all');
@@ -120,7 +125,7 @@ export default function Notifications() {
     const m = n.metadata || {};
     const meta = TYPE_META[n.type] || FALLBACK;
     if (m.orderId) navigate(`/orders/${m.orderId}`);
-    else if (meta.go) navigate(meta.go);
+    else if (meta.go && (!kind || pageAvailable(kind, meta.go))) navigate(meta.go);
   };
 
   if (!owner) {
@@ -149,7 +154,7 @@ export default function Notifications() {
           </>
         )}
       >
-        <Tabs value={filter} onValueChange={setFilter} label="Show" options={FILTERS.map((f) => (f.value === 'unread' && unread ? { ...f, count: unread } : f))} />
+        <Tabs value={filter} onValueChange={setFilter} label="Show" options={FILTERS.filter(offered).map((f) => (f.value === 'unread' && unread ? { ...f, count: unread } : f))} />
       </PageHead>
 
       {list.isLoading ? (

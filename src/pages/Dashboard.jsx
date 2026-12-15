@@ -48,6 +48,7 @@ import { sumKnown, totalText } from '@/lib/transitView';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
+import { hasWidget } from '@/lib/capabilities';
 import { fmtCount, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
 import { RATE_UNAVAILABLE, fmtGhs, showCedi } from '@/lib/cedi';
 import { useCedi } from '@/lib/CediRate';
@@ -273,7 +274,7 @@ function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, 
 // ── Main Dashboard ──────────────────────────────────────────────────────────
 export default function Dashboard() {
   const { isAdminView, bizProfile } = useAuth();
-  const typeConfig = getTypeConfig(bizProfile?.business_type);
+  const typeConfig = getTypeConfig(bizProfile);
 
   // ── Who is looking, and what they may be shown ─────────────────────────
   // The owner sees every figure. Staff are asked a figure only with the right
@@ -294,10 +295,10 @@ export default function Dashboard() {
   const canSeeInvoices = may('invoices.view');
   const canSeeTrips = !isAdminView && may(['transit.trips.view', 'transit.trips.manage']);
   // The reservation row is for the kinds of business that take bookings.
-  const takesBookings = ['RESTAURANT', 'HOTEL', 'SERVICES'].includes(typeConfig.type) && typeConfig.navItems.includes('reservations');
+  const takesBookings = hasWidget(typeConfig.type, 'reservations-pending');
   const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
   // The check-in count is of reservations checked in (not transit passengers).
-  const canSeeCheckIns = canSeeReservations && typeConfig.navItems.includes('checkin');
+  const canSeeCheckIns = canSeeReservations && hasWidget(typeConfig.type, 'check-ins');
   const canSeeReviews = may(REVIEW_COUNTS);
   const canSeeTeam = may('analytics.view');
   const canSeeAlerts = may('analytics.view');
@@ -316,7 +317,7 @@ export default function Dashboard() {
   const tripsQ = useQuery({
     // The same key as the "today" strip's departures, so the trips are asked for once.
     queryKey: ['home-today', 'trips'], queryFn: () => askUpcomingTrips(transitApi.list),
-    enabled: canSeeTrips && typeConfig.type === 'TRANSIT',
+    enabled: canSeeTrips && hasWidget(typeConfig.type, 'trip-figures'),
   });
 
   // ── Money (the first card) ──────────────────────────────────────────────
@@ -345,7 +346,7 @@ export default function Dashboard() {
   const checkIns = feedOf(checkInQ, checkInFigures, canSeeCheckIns);
   const reviews = feedOf(reviewQ, reviewFigures, canSeeReviews);
   const team = feedOf(teamQ, teamFigures, canSeeTeam);
-  const trips = feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null), canSeeTrips && typeConfig.type === 'TRANSIT');
+  const trips = feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null), canSeeTrips && hasWidget(typeConfig.type, 'trip-figures'));
   const tripsCapped = Boolean(tripsQ.data?.capped);
 
   const stats = orders.data;
@@ -362,7 +363,7 @@ export default function Dashboard() {
     // card does not lead with a payment that cannot be taken. Where there
     // is a counter (table tabs, closed with cash or paid in the app), that
     // is the first thing to do.
-    ['RESTAURANT', 'HOTEL'].includes(typeConfig.type) && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
+    hasWidget(typeConfig.type, 'open-the-counter') && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
@@ -398,7 +399,7 @@ export default function Dashboard() {
     subtitle: 'A customer opened a dispute on the payment',
   }] : [];
 
-  const showTrips = typeConfig.type === 'TRANSIT';
+  const showTrips = hasWidget(typeConfig.type, 'trip-figures');
   const showTotals = isAdminView || canSeeOrders || canSeeInvoices || canSeeReservations || canSeeTrips;
   const ready = (feed) => feed.state === 'loading' || feed.state === 'ready';
 

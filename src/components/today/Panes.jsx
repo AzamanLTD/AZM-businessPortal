@@ -23,6 +23,7 @@ import { refusalWords } from '@/lib/refusal';
 import { alertPage } from '@/lib/statsShapes';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { countText, nextDepartures } from '@/lib/todayFeeds';
+import { hasWidget } from '@/lib/capabilities';
 import { sumKnown, totalText } from '@/lib/transitView';
 import { cediByDay, todayFigure } from '@/components/home/homeFigures';
 import { FUEL_3D_ENABLED } from '@/components/fuel3d/fuelSupport';
@@ -72,33 +73,33 @@ export function todayTiles({ type, feeds, cedi }) {
     tiles.push({ id: 'money-today', to: '/finance', label: 'Money in today', icon: Wallet, state: stateOf(orders), value: f.value, hint: f.hint, error: orders.error, right: ORDER_READ });
   }
 
-  if (type === 'RESTAURANT') {
+  if (hasWidget(type, 'kitchen')) {
     if (kitchen.state !== 'off') {
       tiles.push({ id: 'kitchen', to: '/restaurant-kitchen', label: 'In the kitchen', icon: Utensils, state: stateOf(kitchen), error: kitchen.error, right: 'restaurant.kitchen.view',
         value: kitchen.data && fmtCount(kitchen.data.cooking),
         tone: kitchen.data && kitchen.data.longestWait != null && kitchen.data.longestWait >= 20 ? 'stop' : null,
         hint: kitchen.data && (kitchen.data.cooking === 0 ? 'No tickets waiting.' : `Ticket${kitchen.data.cooking === 1 ? '' : 's'} cooking. Longest wait ${kitchen.data.longestWait} min.`) });
     }
-    if (tabs.state !== 'off') {
+    if (hasWidget(type, 'tabs') && tabs.state !== 'off') {
       tiles.push({ id: 'tabs', to: '/dine-in', label: 'Open tabs', icon: ConciergeBell, state: stateOf(tabs), error: tabs.error, right: 'restaurant.dinein.manage',
         value: tabs.data && fmtCount(tabs.data.open),
         tone: tabs.data && tabs.data.askedForBill > 0 ? 'hold' : null,
         hint: tabs.data && (tabs.data.open === 0 ? 'No one is being served.' : tabs.data.askedForBill > 0 ? `${tabs.data.askedForBill} asked for the bill.` : 'Being served.') });
     }
-    if (soldOut.state !== 'off') {
+    if (hasWidget(type, 'sold-out') && soldOut.state !== 'off') {
       tiles.push({ id: 'sold-out', to: '/restaurant-kitchen', label: 'Sold out', icon: Package, state: stateOf(soldOut), error: soldOut.error, right: 'restaurant.menu.view',
         value: soldOut.data && fmtCount(soldOut.data.count),
         hint: soldOut.data && (soldOut.data.count === 0 ? 'Everything on the menu is available.' : `${names(soldOut.data)}.`) });
     }
   }
 
-  if (type === 'RETAIL' && lowStock.state !== 'off') {
+  if (hasWidget(type, 'shelf-low') && lowStock.state !== 'off') {
     tiles.push({ id: 'shelf-low', to: '/retail-inventory', label: 'Shelves running low', icon: Package, state: stateOf(lowStock), error: lowStock.error, right: 'retail.view',
       value: lowStock.data && fmtCount(lowStock.data.count), tone: lowStock.data && lowStock.data.count > 0 ? 'hold' : null,
       hint: lowStock.data && (lowStock.data.count === 0 ? 'Nothing is at or under its reorder level.' : `${names(lowStock.data)}.`) });
   }
 
-  if (type === 'HOTEL') {
+  if (hasWidget(type, 'arrivals')) {
     if (frontDesk.state !== 'off') {
       const d = frontDesk.data;
       tiles.push(
@@ -118,7 +119,7 @@ export function todayTiles({ type, feeds, cedi }) {
     }
   }
 
-  if (type === 'TRANSIT' && trips.state !== 'off') {
+  if (hasWidget(type, 'active-trips') && trips.state !== 'off') {
     const list = trips.data || [];
     const capped = Boolean(feeds.tripsCapped);
     tiles.push(
@@ -162,7 +163,7 @@ function Departures({ feed, capped }) {
 export function TodayPane({ type, feeds, tier, cedi }) {
   const vertical = verticalOf(type);
   const tiles = todayTiles({ type, feeds, cedi });
-  if (tiles.length === 0 && type !== 'FUEL') return null;
+  if (tiles.length === 0 && !hasWidget(type, 'forecourt')) return null;
   return (
     <section className="td-pane-section" aria-label={vertical ? `${vertical.label} today` : 'Today'} data-testid="td-today" data-vertical={vertical?.key}>
       <h2 className="td-cap">
@@ -174,8 +175,8 @@ export function TodayPane({ type, feeds, tier, cedi }) {
           {tiles.map((t, i) => <Figure key={t.id} {...t} tier={tier} index={i} />)}
         </div>
       )}
-      {type === 'TRANSIT' && <Departures feed={feeds.trips} capped={feeds.tripsCapped} />}
-      {type === 'FUEL' && !FUEL_3D_ENABLED && (
+      {hasWidget(type, 'next-departures') && <Departures feed={feeds.trips} capped={feeds.tripsCapped} />}
+      {hasWidget(type, 'forecourt') && !FUEL_3D_ENABLED && (
         <div className="td-note" data-testid="td-fuel-note">
           <Fuel size={18} strokeWidth={1.75} aria-hidden />
           <div>
