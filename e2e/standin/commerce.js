@@ -1122,18 +1122,19 @@ export function commerceStandIn(q, who) {
     Object.assign(count, { status: 'RECONCILED', reconciledAt: nowIso(), updatedAt: nowIso() });
     return ok({ success: true, stockCount: count });
   }));
-  // routes/businessOSRoutes.js PATCH /retail/products/:id/barcode — retail.manage; sku, barcode, costPrice, costPriceGhs (exact 2dp string or null; 400 INVALID_COST_GHS), stockQty, lowStockThreshold, supplierId; { success, product: { id, name, sku, barcode, costPrice, costPriceGhs, stockQty, lowStockThreshold, supplierId } }
+  // routes/businessOSRoutes.js PATCH /retail/products/:id/barcode — retail.manage; sku, barcode, costPrice, costPriceGhs (exact 2dp string or null; 400 INVALID_COST_GHS), stockQty, outOfStockDisplay (SHOW_SOLD_OUT | HIDE), lowStockThreshold, supplierId; { success, product: { id, name, sku, barcode, costPrice, costPriceGhs, stockQty, outOfStockDisplay, lowStockThreshold, supplierId } }
   route('PATCH', /^\/api\/business-os\/retail\/products\/([^/]+)\/barcode$/, 'barcode-act', permitted(['retail.manage'], (m, body) => {
     const p = findProduct(m[1]);
     if (!p) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nAn operation failed because it depends on one or more records that were required but not found. Record to update not found.');
     if (body.sku && products.some((o) => o.id !== p.id && o.sku === body.sku)) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nUnique constraint failed on the fields: (`sku`)');
+    if (body.outOfStockDisplay !== undefined && !['SHOW_SOLD_OUT', 'HIDE'].includes(body.outOfStockDisplay)) return invalid('outOfStockDisplay must be one of: SHOW_SOLD_OUT, HIDE.');
     if (body.costPriceGhs !== undefined && body.costPriceGhs !== null && (typeof body.costPriceGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(body.costPriceGhs))) {
       return reply(400, { success: false, code: 'INVALID_COST_GHS', message: 'Cost price must be an amount in cedis of 0 or more, sent as text with at most two decimal places (for example "12.50").' });
     }
-    for (const key of ['sku', 'barcode', 'costPrice', 'stockQty', 'lowStockThreshold', 'supplierId']) if (body[key] !== undefined) p[key] = body[key];
+    for (const key of ['sku', 'barcode', 'costPrice', 'stockQty', 'outOfStockDisplay', 'lowStockThreshold', 'supplierId']) if (body[key] !== undefined) p[key] = body[key];
     if (body.costPriceGhs !== undefined) p.costPriceGhs = body.costPriceGhs === null ? null : Number(body.costPriceGhs);
     p.updatedAt = nowIso();
-    return ok({ success: true, product: { id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, costPrice: p.costPrice, costPriceGhs: p.costPriceGhs, stockQty: p.stockQty, lowStockThreshold: p.lowStockThreshold, supplierId: p.supplierId } });
+    return ok({ success: true, product: { id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, costPrice: p.costPrice, costPriceGhs: p.costPriceGhs, stockQty: p.stockQty, outOfStockDisplay: p.outOfStockDisplay, lowStockThreshold: p.lowStockThreshold, supplierId: p.supplierId } });
   }));
 
   // ── Reviews ─────────────────────────────────────────────────────────────────

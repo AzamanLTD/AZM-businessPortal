@@ -16,7 +16,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, Barcode, Pencil, Search } from '@/components/icons';
 
 import { retailApi } from '@/lib/marketplaceApi';
-import { Button, Card, Dialog, Empty, Input, Skel, Tag } from '@/components/instrument';
+import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
@@ -38,11 +38,19 @@ function CostCell({ product }) {
   return '—';
 }
 
+/** What a counted product does at zero (BusinessProduct.outOfStockDisplay). */
+export const OUT_OF_STOCK_CHOICES = [
+  { value: 'SHOW_SOLD_OUT', label: 'Keep it on the shelf, marked sold out' },
+  { value: 'HIDE', label: 'Hide it until stock comes back' },
+];
+const outOfStockDisplayOf = (p) => (p.outOfStockDisplay === 'HIDE' ? 'HIDE' : 'SHOW_SOLD_OUT');
+
 function ProductForm({ product, onClose }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => ({
     sku: text(product.sku), barcode: text(product.barcode), costPriceGhs: cediFieldText(product.costPriceGhs),
     stockQty: text(product.stockQty), lowStockThreshold: text(product.lowStockThreshold),
+    outOfStockDisplay: outOfStockDisplayOf(product),
   }));
   const [problem, setProblem] = useState(null);
   const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }));
@@ -96,6 +104,7 @@ function ProductForm({ product, onClose }) {
       if (n === null || n < 1) return setProblem('The alert level must be a whole number of 1 or more.');
       body.lowStockThreshold = n;
     }
+    if (form.outOfStockDisplay !== outOfStockDisplayOf(product)) body.outOfStockDisplay = form.outOfStockDisplay;
     if (Object.keys(body).length === 0) return onClose();
     return save.mutate(body);
   };
@@ -119,6 +128,16 @@ function ProductForm({ product, onClose }) {
         />
         <Input label="Alert at or below" inputMode="numeric" value={form.lowStockThreshold} onChange={set('lowStockThreshold')} placeholder="5" />
       </div>
+      <Select
+        label="When it runs out"
+        value={form.outOfStockDisplay}
+        onChange={set('outOfStockDisplay')}
+        options={OUT_OF_STOCK_CHOICES}
+        data-testid="product-out-of-stock-display"
+        hint={form.stockQty.trim() === ''
+          ? 'Applies once you count it. A product you do not count never runs out.'
+          : 'Customers see "Only 3 left" when 5 or fewer remain.'}
+      />
       {problem && (
         <div className="i-banner i-banner--stop" role="alert" data-testid="product-stock-error">
           <AlertCircle size={16} strokeWidth={1.75} />
@@ -193,7 +212,9 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                       <td style={{ color: 'var(--text)', fontWeight: 500, paddingTop: 10, paddingBottom: 10 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
                           {p.name}
-                          {(() => { const chipFor = stockChip(p); return chipFor && <span data-testid={`stock-chip-${p.id}`}><Tag tone={chipFor.tone}>{chipFor.label}</Tag></span>; })()}
+                          {(() => { const chipFor = stockChip(p); if (!chipFor) return null;
+                            const hidden = chipFor.key === 'out' && outOfStockDisplayOf(p) === 'HIDE';
+                            return <span data-testid={`stock-chip-${p.id}`}><Tag tone={hidden ? 'neutral' : chipFor.tone}>{hidden ? 'Sold out, hidden' : chipFor.label}</Tag></span>; })()}
                           {p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
                         </span>
                       </td>
