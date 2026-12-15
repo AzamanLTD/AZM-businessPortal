@@ -30,7 +30,12 @@ export const RAILS = { ink: 'Ink', tint: 'Tinted', paper: 'Paper' };
 export const SHAPES = { crisp: 'Crisp', soft: 'Soft', round: 'Round' };
 export const BACKDROPS = { plain: 'Plain', glow: 'Glow', weave: 'Weave', grain: 'Grain' };
 export const MODES = { light: 'Light', dark: 'Dark', auto: 'Device' };
-export const MOTIONS = { full: 'Full', calm: 'Calm' };
+// Full and Lite move; Calm is the Still tier (nothing moves). The same three
+// tiers as the visual quality in the app (src/stage/tier.js).
+export const MOTIONS = { full: 'Full', lite: 'Lite', calm: 'Calm' };
+
+/** The visual tier a movement choice stands for: Full, Lite or Still. */
+export const tierOfMotion = (motion) => (motion === 'calm' ? 'still' : motion === 'lite' ? 'lite' : 'full');
 
 /** Ready-made looks. A business starts from one and changes what it likes. */
 export const PRESETS = [

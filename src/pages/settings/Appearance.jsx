@@ -257,6 +257,9 @@ export default function Appearance() {
           <Choice label="Movement" options={MOTIONS} value={comfort.motion} onPick={(motion) => setComfort({ motion })} />
           <Choice label="Side bar" options={SIDENAV} value={comfort.sidenav} onPick={(sidenav) => setComfort({ sidenav })} />
         </div>
+        <p data-testid="motion-note" style={{ margin: '12px 0 0', color: 'var(--text-3)', font: '400 var(--t-xs)/var(--lh-xs) var(--font)' }}>
+          Movement: Full moves figures and pictures smoothly, Lite only fades them in, Calm keeps everything still. A device that asks for reduced motion is always calm.
+        </p>
       </section>
     </div>
   );
