@@ -63,7 +63,7 @@ let asked;
  * scoped to the business. `failing` feeds answer 500; `odd` feeds answer 200 in
  * a shape the route never sends.
  */
-function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [] } = {}) {
+function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [], uncounted = false } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   // resolveBusinessActor: the owner or staff with the right; an admin is not an actor.
@@ -152,7 +152,8 @@ function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips
           { id: 'tr0', origin: 'Accra', destination: 'Tema', routeName: 'Accra-Tema', departureAt: new Date(Date.now() - 26 * 3600_000).toISOString(), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
         ];
       const status = new URLSearchParams(path.split('?')[1] || '').get('status');
-      const trips = (status ? all.filter((t) => t.status === status) : all).sort((a, b) => a.departureAt.localeCompare(b.departureAt)).slice(0, 100);
+      const counted = uncounted ? all.map((t) => (t.id === 'tr2' ? { ...t, _count: { bookings: 4 } } : t)) : all;
+      const trips = (status ? counted.filter((t) => t.status === status) : counted).sort((a, b) => a.departureAt.localeCompare(b.departureAt)).slice(0, 100);
       return json(200, { success: true, trips });
     }],
     // requirePermission('retail.view') only
@@ -587,6 +588,16 @@ describe('today, by the kind of business', () => {
     expect(tripAsks.filter((p) => p.endsWith('?status=BOARDING'))).toHaveLength(1);
     expect(tripAsks).toHaveLength(2);
     expect(screen.getByTestId('home-active-trips').textContent).toMatch(/Active trips\s*2Scheduled \+ boarding/);
+  });
+
+  it('a trip the server did not count seats for shows seats taken as a dash, on the figure and on its own row', async () => {
+    serve({ uncounted: true });
+    open({ type: 'TRANSIT' });
+    const second = await screen.findByTestId('departure-tr2');
+    expect(second.textContent).toContain('Seats taken: —');
+    expect(second.textContent).not.toMatch(/0 seats? taken/);
+    await waitFor(() => expect(screen.getByTestId('home-seats-taken').textContent).toContain('—'));
+    expect(screen.getByTestId('home-seats-taken').textContent).not.toMatch(/\b37\b|\b31\b/);
   });
 
   it('a full answer from the server (100 trips) is "100+" and "at least", never an exact count', async () => {

@@ -46,6 +46,27 @@ export function cediFare(text) {
 /** A sum of the numbers that are there. */
 export const sumOf = (list, pick) => list.reduce((s, x) => s + (toNum(pick(x)) || 0), 0);
 
+/**
+ * A total of a figure the server sends on every row, or null when any row
+ * left it out: a total with a hole in it is not a total, and a missing
+ * figure is never counted as 0. An empty list sums to 0 (nothing to count).
+ */
+export function sumKnown(list, pick) {
+  let total = 0;
+  for (const x of list) {
+    const n = toNum(pick(x));
+    if (n === null) return null;
+    total += n;
+  }
+  return total;
+}
+
+/** A sumKnown total as text: "—" when unknown, "At least …" when the list may be cut short. */
+export function totalText(total, capped = false) {
+  if (total === null || total === undefined) return '—';
+  return `${capped ? 'At least ' : ''}${total.toLocaleString('en-US')}`;
+}
+
 // ── dates ───────────────────────────────────────────────────────────────────
 
 const p2 = (n) => String(n).padStart(2, '0');

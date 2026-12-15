@@ -23,6 +23,7 @@ import { refusalWords } from '@/lib/refusal';
 import { alertPage } from '@/lib/statsShapes';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { countText, nextDepartures } from '@/lib/todayFeeds';
+import { sumKnown, totalText } from '@/lib/transitView';
 import { cediByDay, todayFigure } from '@/components/home/homeFigures';
 import { FUEL_3D_ENABLED } from '@/components/fuel3d/fuelSupport';
 import Figure from './Figure';
@@ -124,7 +125,7 @@ export function todayTiles({ type, feeds, cedi }) {
       { id: 'active-trips', to: '/transit', label: 'Active trips', icon: Bus, state: stateOf(trips), error: trips.error, right: ['transit.trips.view', 'transit.trips.manage'],
         value: trips.data && countText(list.length, capped), hint: trips.data && (capped ? 'Scheduled and boarding. At least: the server sent 100.' : 'Scheduled and boarding.') },
       { id: 'seats-taken', to: '/transit', label: 'Seats taken', icon: Users, state: stateOf(trips), error: trips.error, right: ['transit.trips.view', 'transit.trips.manage'],
-        value: trips.data && `${capped ? 'At least ' : ''}${fmtCount(list.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))}`, hint: trips.data && 'On scheduled and boarding trips.' },
+        value: trips.data && totalText(sumKnown(list, (t) => t._count?.seats), capped), hint: trips.data && 'On scheduled and boarding trips.' },
     );
   }
 

@@ -145,7 +145,9 @@ export function nextDepartures(response, now = Date.now(), limit = 3) {
     .sort((a, b) => a.at - b.at)
     .slice(0, limit)
     .map(({ t, at }) => {
-      const taken = Number(t._count?.seats) || 0;
+      // Seats the server did not count are unknown (null), never 0 taken.
+      const raw = t._count?.seats;
+      const taken = raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw);
       const capacity = Number(t.vehicle?.capacity) > 0 ? Number(t.vehicle.capacity) : null;
       return {
         id: t.id,
@@ -155,7 +157,7 @@ export function nextDepartures(response, now = Date.now(), limit = 3) {
         late: t.status === 'SCHEDULED' && at < now,
         taken,
         capacity,
-        fill: capacity ? Math.min(1, taken / capacity) : null,
+        fill: capacity && taken !== null ? Math.min(1, taken / capacity) : null,
       };
     });
 }

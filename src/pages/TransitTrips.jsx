@@ -40,7 +40,7 @@ import RideRouteBoard from '@/components/ride3d/RideRouteBoard';
 import { RIDE_3D_ENABLED } from '@/components/ride3d/rideSupport';
 import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import {
-  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumOf, toLocalInput, toNum, tripStatus, ghs, cediFare, useRights, vehicleName, when,
+  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumKnown, toLocalInput, toNum, totalText, tripStatus, ghs, cediFare, useRights, vehicleName, when,
 } from '@/lib/transitView';
 import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
 
@@ -360,15 +360,14 @@ export default function TransitTrips() {
     const failed = tripsQ.isError;
     const openLoading = loading || (listCapped && openQ.isLoading);
     const openFailed = failed || (listCapped && (openQ.isError || openUnreadable));
-    const atLeast = openCapped ? 'At least ' : '';
     return (
       <div className="i-stat-row">
         <StatCard label="Trips" icon={Bus} testId="trips-count" value={countText(trips.length, listCapped)}
           hint={listCapped ? 'The server sends 100 at most; there are more' : 'On the list below'} loading={loading} failed={failed} />
         <StatCard label="Open" icon={Clock} testId="trips-open" value={countText(open.length, openCapped)}
           hint={openCapped ? 'Scheduled, boarding or delayed · at least: the server sent 100 of a status' : 'Scheduled, boarding or delayed'} loading={openLoading} failed={openFailed} />
-        <StatCard label="Seats taken" icon={Users} testId="trips-seats-taken" value={`${atLeast}${sumOf(open, (t) => t._count?.seats)}`} hint="On open trips" loading={openLoading} failed={openFailed} />
-        <StatCard label="Seats left" icon={Armchair} testId="trips-seats-left" value={`${atLeast}${sumOf(open, (t) => t.availableSeats)}`} hint="On open trips, as the server counts them" loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats taken" icon={Users} testId="trips-seats-taken" value={totalText(sumKnown(open, (t) => t._count?.seats), openCapped)} hint="On open trips" loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats left" icon={Armchair} testId="trips-seats-left" value={totalText(sumKnown(open, (t) => t.availableSeats), openCapped)} hint="On open trips, as the server counts them" loading={openLoading} failed={openFailed} />
       </div>
     );
   };
@@ -622,7 +621,7 @@ export default function TransitTrips() {
         onConfirm={() => tapTrip.mutate(tapFor)}
       >
         <p style={{ margin: 0 }}>
-          <span className="i-strong">{tapFor?.trip.routeName}</span>: every passenger with a booking ({toNum(tapFor?.trip._count?.bookings) || 0}) is told {tapFor ? TAPS[tapFor.status].tells : ''}. This cannot be taken back.
+          <span className="i-strong">{tapFor?.trip.routeName}</span>: every passenger with a booking{toNum(tapFor?.trip._count?.bookings) === null ? '' : ` (${toNum(tapFor.trip._count.bookings)})`} is told {tapFor ? TAPS[tapFor.status].tells : ''}. This cannot be taken back.
         </p>
       </ConfirmDialog>
 
@@ -761,14 +760,14 @@ function TripReport({ report, loading, failed, trip, maySettle, mayExport, settl
     <div style={{ display: 'grid', gap: 14 }} data-testid="trip-report">
       <div style={grid}>
         <StatCard size="sm" label="Seats sold" icon={Armchair} loading={loading} testId="report-seats"
-          value={seats.capacity ? `${seats.sold ?? 0} / ${seats.capacity}` : String(seats.sold ?? 0)} />
+          value={seats.capacity ? `${count(seats.sold)} / ${seats.capacity}` : count(seats.sold)} />
         <StatCard size="sm" label="App · counter" icon={Users} loading={loading} testId="report-channels"
           value={`${count(seats.app)} · ${count(seats.counter)}`}
           hint={seats.counter == null ? 'Counter sales are not recorded yet' : undefined} />
         <StatCard size="sm" label="Boarded" icon={DoorOpen} loading={loading} testId="report-boarded"
-          value={String(seats.boarded ?? 0)} />
+          value={count(seats.boarded)} />
         <StatCard size="sm" label="Not boarded" icon={AlertTriangle} loading={loading} testId="report-not-boarded"
-          value={String(seats.notBoarded ?? 0)} hint={seats.cancelled ? `${seats.cancelled} cancelled` : undefined} />
+          value={count(seats.notBoarded)} hint={seats.cancelled ? `${seats.cancelled} cancelled` : undefined} />
       </div>
       <div style={grid}>
         <StatCard size="sm" label="Sold" loading={loading} testId="report-sold" value={cedi(money.sold)} />

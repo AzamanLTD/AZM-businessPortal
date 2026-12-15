@@ -143,6 +143,58 @@ describe('Trips', () => {
     expect(askedFor('/marketplace/business/trips?status=BOARDING')).toBe(true);
   }, T);
 
+  it('a figure the server left off is a dash, never a 0: no availableSeats is "Seats left —", a trip with no seat count is "Seats taken —"', async () => {
+    const trip = (id, extra) => ({
+      id, routeName: `Route ${id}`, origin: 'Accra', destination: 'Kumasi', departureAt: new Date(Date.now() + 3600_000).toISOString(),
+      status: 'SCHEDULED', fareGhs: '50.00', vehicle: null, ...extra,
+    });
+    // t1 is counted in full; t2 sends no availableSeats; t3 sends no _count.
+    const sent = [
+      trip('t1', { availableSeats: 10, _count: { bookings: 1, seats: 2 } }),
+      trip('t2', { _count: { bookings: 1, seats: 3 } }),
+      trip('t3', { availableSeats: 4 }),
+    ];
+    const list = () => [{
+      verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+      answer: () => ({ status: 200, body: { success: true, trips: sent } }),
+    }];
+    open(TransitTrips, '', { route: '/transit', extraRoutes: list });
+    await waitFor(() => expect(within(figure('Open')).getByText('3')).toBeTruthy());
+    expect(within(figure('Seats left')).getByText('—')).toBeTruthy();
+    expect(within(figure('Seats left')).queryByText('0')).toBeNull();
+    expect(within(figure('Seats taken')).getByText('—')).toBeTruthy();
+    expect(within(figure('Seats taken')).queryByText('0')).toBeNull();
+  }, T);
+
+  it('when every open trip sends its seats the two figures are the sums, and no trips is a true 0', async () => {
+    const trip = (id, seats, left) => ({
+      id, routeName: `Route ${id}`, origin: 'Accra', destination: 'Kumasi', departureAt: new Date(Date.now() + 3600_000).toISOString(),
+      status: 'SCHEDULED', fareGhs: '50.00', vehicle: null, availableSeats: left, _count: { bookings: 1, seats },
+    });
+    const list = () => [{
+      verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+      answer: () => ({ status: 200, body: { success: true, trips: [trip('a', 2, 10), trip('b', 3, 5)] } }),
+    }];
+    open(TransitTrips, '', { route: '/transit', extraRoutes: list });
+    await waitFor(() => expect(within(figure('Seats left')).getByText('15')).toBeTruthy());
+    expect(within(figure('Seats taken')).getByText('5')).toBeTruthy();
+  }, T);
+
+  it('a trip report with no seat counts shows dashes for sold, boarded and not boarded', async () => {
+    const bare = () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/, feed: 'trips-report',
+      answer: (m) => ({ status: 200, body: { success: true, report: { trip: { id: m[1], status: 'DEPARTED' }, seats: {}, money: {} } } }),
+    }];
+    open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [...bare(), tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    const report = await screen.findByTestId('trip-report');
+    await waitFor(() => expect(within(report).getByTestId('report-seats').getAttribute('data-state')).toBe('ready'));
+    for (const id of ['report-seats', 'report-boarded', 'report-not-boarded']) {
+      expect(within(report).getByTestId(id).textContent).toContain('—');
+      expect(within(report).getByTestId(id).textContent).not.toMatch(/\b0\b/);
+    }
+  }, T);
+
   it('shows a dash for a trip the server priced only in dollars, never a conversion or 0', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
     const row = (await screen.findByText('Accra - Takoradi Daily')).closest('tr');
@@ -385,6 +437,18 @@ describe('Fleet', () => {
     // the cost in cedis is the server's `costGhs`, shown as sent; a record with only a dollar cost shows a dash, never a conversion
     expect(screen.getByText('GH₵ 6,400.00')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/≈|USDC|\$\d/);
+  }, T);
+
+  it('a vehicle that sends no seat count shows a dash for its seats, never 0', async () => {
+    const bare = () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/fleet$/, feed: 'fleet',
+      answer: () => ({ status: 200, body: { success: true, fleet: [{ id: 'v-bare', make: 'Toyota', model: 'Hiace', licensePlate: 'GR-1-26', isActive: true, status: 'ACTIVE', maintenance: [] }] } }),
+    }];
+    open(TransitFleet, '', { route: '/transit-fleet', extraRoutes: bare });
+    expect(await screen.findByText(/Hiace/)).toBeTruthy();
+    const seats = screen.getByText('Seats').closest('dl');
+    expect(seats.textContent).toContain('—, no seat grid yet');
+    expect(seats.textContent).not.toMatch(/\b0, no seat grid/);
   }, T);
 
   it('marks the overdue record done by the RECORD id, not the vehicle id', async () => {
