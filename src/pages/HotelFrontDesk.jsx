@@ -327,6 +327,8 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
       <div style={ACTIONS}>
         {pending ? (
           <span className="i-small">Confirm this booking on Reservations before check-in.</span>
+        ) : stay.room?.status && stay.room.status !== 'AVAILABLE' ? (
+          <span className="i-small">Check-in opens when this room is available.</span>
         ) : paid ? (
           <Link to="/checkin" className="i-btn i-btn--sm">Check in by QR or ID</Link>
         ) : (

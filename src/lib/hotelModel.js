@@ -23,6 +23,7 @@
  * portal never converts a dollar figure.
  */
 import { usePermission } from '@/hooks/usePermission';
+import { isSentBack } from './housekeepingState';
 import { businessRefusal } from './refusal';
 
 export const DAY = 86_400_000;
@@ -196,14 +197,20 @@ export function readBoard(answer) {
 
 // ── Housekeeping ─────────────────────────────────────────────────────────────
 
-/** Columns, in the order the work moves. The server's statuses: PENDING, IN_PROGRESS, COMPLETED, INSPECTED, FAILED. */
+/**
+ * Columns: cleans an inspector sent back first, then the order the work moves.
+ * The keys are the server's statuses, but a sent-back clean is IN_PROGRESS
+ * there (see isSentBack), so ask columnOf where a task belongs.
+ */
 export const TASK_COLUMNS = [
+  { key: 'FAILED', label: 'Sent back', tone: 'stop' },
   { key: 'PENDING', label: 'To do', tone: 'neutral' },
   { key: 'IN_PROGRESS', label: 'In progress', tone: 'cool' },
   { key: 'COMPLETED', label: 'Done, to inspect', tone: 'hold' },
   { key: 'INSPECTED', label: 'Inspected', tone: 'go' },
-  { key: 'FAILED', label: 'Failed', tone: 'stop' },
 ];
+/** The column a task is shown in; every task is in exactly one. */
+export const columnOf = (task) => (isSentBack(task) ? 'FAILED' : task.status);
 
 /** Target minutes for each kind of task (the portal's own working targets; the server has none). */
 export const TASK_TYPES = {

@@ -12,7 +12,8 @@
  *     offered while the room still shows as being cleaned;
  *   - assigning a housekeeper starts the task (status IN_PROGRESS);
  *   - "complete" marks it COMPLETED; an inspector then passes it (INSPECTED) or
- *     fails it, which sends it back to IN_PROGRESS with the inspector's note;
+ *     fails it, which sends it back to IN_PROGRESS with the inspector's note.
+ *     Those have their own column, "Sent back", with the reason on the card;
  *   - assigning needs the employees list (employees.view), inspecting needs
  *     hotel.housekeeping.inspect; a housekeeper without the first can take a
  *     task for themselves.
@@ -22,6 +23,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from '@/components/icons';
 
 import { employeeApi, hotelOpsApi } from '@/lib/marketplaceApi';
+import { isSentBack, sentBackReason } from '@/lib/housekeepingState';
 import { usePaneActive } from '@/lib/paneActive';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { toast } from '@/lib/toast';
@@ -29,7 +31,7 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tag, Textarea,
 } from '@/components/instrument';
 import {
-  ASSIGNABLE_ROLES, STAFF_TASK_TYPES, TASK_COLUMNS, TASK_TYPES, assignable, checklistOf, employeeName, floorLabel, isOverdue, loadFailure, minutesOpen,
+  ASSIGNABLE_ROLES, STAFF_TASK_TYPES, TASK_COLUMNS, TASK_TYPES, assignable, checklistOf, columnOf, employeeName, floorLabel, isOverdue, loadFailure, minutesOpen,
   openFor, priorityOf, readBoard, readEmployees, readRooms, readTemplates, roomStatus, roomTypeLabel, taskTypeLabel, useRights, whenLabel,
 } from '@/lib/hotelModel';
 
@@ -174,7 +176,7 @@ export default function HotelHousekeeping() {
     && (!assigneeFilter || t.employeeId === assigneeFilter)
   ));
   const filtering = floorFilter !== '' || typeFilter || assigneeFilter;
-  const count = (status) => tasks.filter((t) => t.status === status).length;
+  const count = (column) => tasks.filter((t) => columnOf(t) === column).length;
 
   return (
     <div data-testid="housekeeping">
@@ -188,6 +190,7 @@ export default function HotelHousekeeping() {
 
         {can.board && (
         <div className="i-stat-row">
+          <StatCard label="Sent back" icon={RotateCcw} tone={count('FAILED') > 0 ? 'stop' : undefined} value={count('FAILED')} hint="failed inspection, to clean again" loading={loading} failed={failedFigures} />
           <StatCard label="To do" icon={Sparkles} value={count('PENDING')} loading={loading} failed={failedFigures} />
           <StatCard label="In progress" icon={Clock} value={count('IN_PROGRESS')} loading={loading} failed={failedFigures} />
           <StatCard label="Done, to inspect" icon={ClipboardList} tone={count('COMPLETED') > 0 ? 'hold' : undefined} value={count('COMPLETED')} loading={loading} failed={failedFigures} />
@@ -225,7 +228,7 @@ export default function HotelHousekeeping() {
           <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(230px, 1fr))', gap: 12, alignItems: 'start', minWidth: 1180 }}>
               {TASK_COLUMNS.map((column) => {
-                const inColumn = shown.filter((t) => t.status === column.key);
+                const inColumn = shown.filter((t) => columnOf(t) === column.key);
                 return (
                   <Card key={column.key} data-testid={`column-${column.key}`} style={{ background: 'var(--surface-sunk)' }}>
                     <CardHead>
@@ -274,7 +277,7 @@ function TaskCard({ task, now, employees, onOpen }) {
   const overdue = isOverdue(task, now);
   const open = minutesOpen(task, now);
   const who = assigneeName(task, employees);
-  const sentBack = task.status === 'IN_PROGRESS' && task.inspectionPassed === false;
+  const sentBack = isSentBack(task);
   return (
     <button
       type="button" onClick={onOpen} data-testid="task-card" className="i-card"
@@ -292,6 +295,14 @@ function TaskCard({ task, now, employees, onOpen }) {
         {sentBack && <Tag tone="stop">Sent back</Tag>}
         {overdue && <Tag tone="stop">Overdue</Tag>}
       </div>
+      {sentBack && (
+        <div
+          className="i-small" data-testid="sent-back-reason"
+          style={{ color: 'var(--text)', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden' }}
+        >
+          {sentBackReason(task) || 'No reason was written.'}
+        </div>
+      )}
       {items.length > 0 && (
         <div style={{ display: 'grid', gap: 4 }}>
           <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between' }}><span>Checklist</span><span className="i-num">{done}/{items.length}</span></div>
@@ -322,7 +333,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   const priority = priorityOf(task.priority);
   const room = task.room ? roomStatus(task.room.status) : null;
   const who = assigneeName(task, employees);
-  const sentBack = inProgress && task.inspectionPassed === false;
+  const sentBack = isSentBack(task);
 
   return (
     <Dialog open onClose={onClose} title={`Room ${task.room?.roomNumber ?? ''} · ${taskTypeLabel(task.taskType)}`} width={600}>
@@ -337,13 +348,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
         {sentBack && (
           <div role="status" className="i-banner i-banner--stop">
             <AlertTriangle size={16} strokeWidth={1.75} />
-            <div className="i-banner__body">Sent back after an inspection{task.inspectionNote ? `: ${task.inspectionNote}` : '.'}</div>
-          </div>
-        )}
-        {task.status === 'FAILED' && task.inspectionNote && (
-          <div role="status" className="i-banner i-banner--stop">
-            <AlertTriangle size={16} strokeWidth={1.75} />
-            <div className="i-banner__body">Failed inspection: {task.inspectionNote}</div>
+            <div className="i-banner__body">Sent back after an inspection{sentBackReason(task) ? `: ${sentBackReason(task)}` : '. No reason was written.'}</div>
           </div>
         )}
 

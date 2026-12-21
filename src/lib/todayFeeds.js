@@ -12,6 +12,7 @@
  */
 
 import { openTabsFrom } from './counterModel';
+import { isSentBack } from './housekeepingState';
 import { kitchenSummary, ticketsFrom } from './kitchenBoard';
 
 /** Today's date where the business is being run, as the server's `date` parameter: YYYY-MM-DD. */
@@ -60,8 +61,9 @@ export function frontDeskToday(response) {
 }
 
 // GET /api/business-os/hotel/housekeeping → { success, board: { pending, inProgress, completed, inspected, failed } } (each a list of tasks)
-// `failed` here is the board's own list: tasks that FAILED INSPECTION and are
-// to be cleaned again. It is a count of rooms, not a sign that the feed failed;
+// `failed` here counts the tasks that FAILED INSPECTION and are to be cleaned
+// again. The server reopens those as in progress, so they are looked for there
+// as well as in the board's own `failed` list. It is a count of rooms, not a sign that the feed failed;
 // a feed that failed (an error, or a board without its lists) is null, as with
 // every reader in this file.
 export function housekeepingToday(response) {
@@ -69,7 +71,7 @@ export function housekeepingToday(response) {
   if (!b || typeof b !== 'object') return null;
   const lists = ['pending', 'inProgress', 'completed', 'failed'];
   if (!lists.every((k) => Array.isArray(b[k]))) return null;
-  return { toClean: b.pending.length + b.inProgress.length, toInspect: b.completed.length, failed: b.failed.length };
+  return { toClean: b.pending.length + b.inProgress.length, toInspect: b.completed.length, failed: b.failed.length + b.inProgress.filter(isSentBack).length };
 }
 
 /**
