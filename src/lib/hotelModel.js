@@ -290,6 +290,55 @@ export function rackCell(room, dayStart, { today }) {
   return { kind: 'free', stay: null };
 }
 
+// ── Walk-ins ─────────────────────────────────────────────────────────────────
+
+/**
+ * When a walk-in booked now ends. The server's createWalkIn starts the stay
+ * at the moment of booking and ends it the same time of day `nights` days
+ * later, not at a checkout hour.
+ */
+export const walkInEnd = (nights, now = Date.now()) => now + Math.max(1, parseInt(nights, 10) || 1) * DAY;
+
+/**
+ * Whether a walk-in of `nights` in `roomId`, booked at `now`, meets another
+ * stay, read from the rack days starting today (`days[i]` is the rack for
+ * today + i, or undefined while it is not loaded). The server refuses a
+ * walk-in that overlaps any pending, confirmed or checked-in stay
+ * (hotelRoomAvailability.findOverlappingStay: start < end and end > start),
+ * so the same test is made here, on the stays' exact times.
+ *
+ * Returns one of:
+ *   { state: 'clash', from, status, maxNights } the earliest stay met, and how
+ *        many whole nights fit before it (0: the room is not free now);
+ *   { state: 'beyond', checkedNights } no stay in the days the rack covers,
+ *        but the stay runs past them (the server checks the rest);
+ *   { state: 'unknown' } a day it runs through is not loaded yet;
+ *   { state: 'clear' } no stay in any day it runs through.
+ * A closure (room block) is not on the rack: the server answers for those.
+ */
+export function walkInClash(days, roomId, nights, now = Date.now()) {
+  if (!roomId) return { state: 'clear' };
+  const end = walkInEnd(nights, now);
+  const firstDay = Date.parse(`${new Date(now).toISOString().split('T')[0]}T00:00:00Z`);
+  let clash = null;
+  let unknown = false;
+  let beyond = false;
+  for (let i = 0; firstDay + i * DAY < end; i += 1) {
+    if (i >= days.length) { beyond = true; break; }
+    const rack = days[i];
+    if (!Array.isArray(rack)) { unknown = true; continue; }
+    const stay = rack.find((r) => r.id === roomId)?.reservation;
+    if (!stay) continue;
+    const start = Date.parse(stay.startDatetime);
+    const finish = Date.parse(stay.endDatetime);
+    if (start < end && finish > now && (!clash || start < clash.from)) clash = { from: start, status: stay.status };
+  }
+  if (clash) return { state: 'clash', ...clash, maxNights: Math.max(0, Math.floor((clash.from - now) / DAY)) };
+  if (unknown) return { state: 'unknown' };
+  if (beyond) return { state: 'beyond', checkedNights: days.length };
+  return { state: 'clear' };
+}
+
 // ── Rates ────────────────────────────────────────────────────────────────────
 
 /**
