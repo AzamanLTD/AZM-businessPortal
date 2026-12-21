@@ -27,7 +27,7 @@ import {
 } from '@/components/instrument';
 import {
   RACK_KINDS, RESERVATION_WORK, addDays, cediAmount, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
-  rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, useRights, weekdayLabel, whenLabel,
+  rackCell, readOverview, readRack, roomLine, roomStatus, roomTypeLabel, stayLine, todayUtc, useRights, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
 import { fmtGhs } from '@/lib/cedi';
 import RoomBillDialog from '@/components/hotel/RoomBillDialog';
@@ -309,6 +309,7 @@ function StayMoney({ stay }) {
 function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
   const paid = isPaidInApp(stay);
   const pending = stay.status === 'PENDING';
+  const readiness = stay.room && roomStatus(stay.room.status);
   return (
     <div className="i-row" style={ROW} data-testid="arrival-row">
       <div className="i-row__main">
@@ -317,6 +318,7 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
         <div className="i-row__meta">{stayLine(stay)}</div>
       </div>
       <div style={TAGS}>
+        {readiness && <Tag tone={readiness.tone}>Room now: {stay.room.status ? readiness.label : '\u2014'}</Tag>}
         {paid && <Tag tone="go">Paid in the app</Tag>}
         {pending && <Tag tone="hold">Awaiting confirmation</Tag>}
         <StayMoney stay={stay} />

@@ -155,6 +155,7 @@ describe('front desk', () => {
     expect(within(paid).getByText('Check in by QR or ID').getAttribute('href')).toBe('/checkin');
     expect(within(paid).queryByRole('button', { name: /^Check in$/ })).toBeNull();
     const unpaid = screen.getAllByTestId('arrival-row').find((row) => within(row).queryByText('kojo.appiah'));
+    expect(within(unpaid).getByText(/^Room now:/).textContent).toMatch(/Available|Occupied|Dirty|Cleaning|Reserved|Maintenance|Out of service/);
     fireEvent.click(within(unpaid).getByRole('button', { name: /^Check in$/ }));
     await waitFor(() => expect(asked('PATCH', /\/api\/reservations\/[^/]+\/checkin$/)).toHaveLength(1));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('kojo.appiah is checked in'));
