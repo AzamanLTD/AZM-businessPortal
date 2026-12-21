@@ -1,3 +1,10 @@
+import { cleanHex, contrast } from '@/lib/look/color';
+
+function labelInk(background) {
+  const hex = cleanHex(background);
+  return hex && contrast(hex, '#000000') > contrast(hex, '#ffffff') ? '#000000' : '#ffffff';
+}
+
 // src/components/storefront/StorefrontPhonePreview.jsx
 // Real, per-widget preview that mirrors how Flutter renders each tile.
 // Every widget type has its own mini-renderer that uses the tile's actual props.
@@ -180,11 +187,11 @@ function ActionButtons({ props, tokens }) {
   const accent = tokens.accent || '#6C4FD1';
   const customLabel = typeof props.customLabel === 'string' && props.customLabel.trim() ? props.customLabel.trim() : null;
   const btns = [];
-  if (props.showOrder)  btns.push({ label: customLabel || 'Order Now', bg: accent, color: '#fff' });
-  if (props.showBook)   btns.push({ label: 'Book', bg: accent, color: '#fff' });
+  if (props.showOrder)  btns.push({ label: customLabel || 'Order Now', bg: accent, color: labelInk(accent) });
+  if (props.showBook)   btns.push({ label: 'Book', bg: accent, color: labelInk(accent) });
   if (props.showFollow) btns.push({ label: 'Follow', bg: `${accent}20`, color: accent });
   if (props.showShare)  btns.push({ label: 'Share', bg: '#f0f0f0', color: '#555' });
-  if (btns.length === 0) btns.push({ label: customLabel || 'Order Now', bg: accent, color: '#fff' });
+  if (btns.length === 0) btns.push({ label: customLabel || 'Order Now', bg: accent, color: labelInk(accent) });
   return (
     <div style={{ paddingLeft: actionPx('horizontalPaddingDp'), paddingRight: actionPx('horizontalPaddingDp'), paddingTop: actionPx('topPaddingDp'), paddingBottom: actionPx('bottomPaddingDp'), display: 'flex', gap: actionPx('itemGapDp'), flexWrap: 'wrap' }}>
       {btns.map(({ label, bg, color }, i) => (
@@ -413,7 +420,9 @@ function getNavTabs(businessType) {
 
 export default function StorefrontPhonePreview({ draft, theme, widgets, business, businessType, selectedTileId, onSelectTile, editorMode = false, onDropTile }) {
   const [dropTarget, setDropTarget] = useState(null);
-  const tokens  = theme?.tokenSet || {};
+  // Mirror the public renderer. A saved accent overrides the page theme.
+  const savedAccent = /^#[0-9a-f]{6}$/i.test(business?.brandAccentColor) ? business.brandAccentColor : null;
+  const tokens = savedAccent ? { ...theme?.tokenSet, accent: savedAccent } : theme?.tokenSet || {};
   const accent  = tokens.accent    || 'var(--f-tint-color)';
   const bg      = tokens.background || '#ffffff';
   const surface = tokens.surface    || '#f8f8f8';
@@ -468,7 +477,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
   >
     {/* Status bar */}
     <div className="flex justify-between items-center"
-      style={{ paddingLeft: chromePx('statusBarHorizontalPaddingDp'), paddingRight: chromePx('statusBarHorizontalPaddingDp'), paddingTop: chromePx('statusBarVerticalPaddingDp'), paddingBottom: chromePx('statusBarVerticalPaddingDp'), fontSize: chromePx('statusBarFontSizeDp'), background: accent, color: '#fff' }}>
+      style={{ paddingLeft: chromePx('statusBarHorizontalPaddingDp'), paddingRight: chromePx('statusBarHorizontalPaddingDp'), paddingTop: chromePx('statusBarVerticalPaddingDp'), paddingBottom: chromePx('statusBarVerticalPaddingDp'), fontSize: chromePx('statusBarFontSizeDp'), background: accent, color: labelInk(accent) }}>
       <span className="font-semibold">9:41</span>
       <div style={{ display: 'flex', gap: chromePx('statusBarIconGapDp') }}>
         <span>●●●</span><span>WiFi</span><span>100%</span>
@@ -481,7 +490,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
         <img src={safeImageUrl(businessInfo.logoUrl)} alt="" style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', objectFit: 'cover', margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px` }} />
       ) : (
         <div style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', background: accent, margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: '#fff' }}>
+          <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: labelInk(accent) }}>
             {(businessInfo.name || 'B').charAt(0).toUpperCase()}
           </span>
         </div>
@@ -532,7 +541,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
                 }}
               >
                 {selected && (
-                  <div style={{ position: 'absolute', top: selectionPx('badgeTopDp'), right: selectionPx('badgeRightDp'), zIndex: 5, fontSize: fallbackPx('titleFontSizeDp'), fontWeight: 800, color: '#fff', background: accent, borderRadius: selectionPx('badgeRadiusDp'), paddingTop: selectionPx('badgeVerticalPaddingDp'), paddingRight: selectionPx('badgeHorizontalPaddingDp'), paddingBottom: selectionPx('badgeVerticalPaddingDp'), paddingLeft: selectionPx('badgeHorizontalPaddingDp'), pointerEvents: 'none' }}>Editing</div>
+                  <div style={{ position: 'absolute', top: selectionPx('badgeTopDp'), right: selectionPx('badgeRightDp'), zIndex: 5, fontSize: fallbackPx('titleFontSizeDp'), fontWeight: 800, color: labelInk(accent), background: accent, borderRadius: selectionPx('badgeRadiusDp'), paddingTop: selectionPx('badgeVerticalPaddingDp'), paddingRight: selectionPx('badgeHorizontalPaddingDp'), paddingBottom: selectionPx('badgeVerticalPaddingDp'), paddingLeft: selectionPx('badgeHorizontalPaddingDp'), pointerEvents: 'none' }}>Editing</div>
                 )}
                 <Renderer props={tile.props || {}} business={businessInfo} tokens={tokens} />
               </div>
