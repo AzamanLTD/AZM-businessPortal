@@ -20,7 +20,7 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
-import { STAFF_TASK_TYPES, cediAmount, columnOf, rackCell, readBoard, readOverview, readRack, settableStatuses, taskTypeLabel, weekendJobsFor } from '@/lib/hotelModel';
+import { DAY, STAFF_TASK_TYPES, cediAmount, columnOf, rackCell, readBoard, readOverview, readRack, settableStatuses, taskTypeLabel, walkInClash, weekendJobsFor } from '@/lib/hotelModel';
 import { sentBackReason } from '@/lib/housekeepingState';
 import { CediRateProvider } from '@/lib/CediRate';
 
@@ -192,7 +192,9 @@ describe('front desk', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find guest' }));
     await screen.findByTestId('walk-in-guest');
     await waitFor(() => expect(screen.getByLabelText('Room').querySelectorAll('option').length).toBeGreaterThan(1));
-    const room = [...screen.getByLabelText('Room').querySelectorAll('option')].find((o) => /Room 101/.test(o.textContent));
+    // Room 305 has no stay this week. (Room 101 has a booking from the day
+    // after tomorrow, which a two-night walk-in from now runs into: see below.)
+    const room = [...screen.getByLabelText('Room').querySelectorAll('option')].find((o) => /Room 305/.test(o.textContent));
     fireEvent.change(screen.getByLabelText('Room'), { target: { value: room.value } });
     fireEvent.change(screen.getByLabelText('Nights'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Book and check in' }));
@@ -207,6 +209,178 @@ describe('front desk', () => {
     await screen.findByText('kojo.appiah');
     expect(screen.getByTestId('admin-front-desk-note')).toBeTruthy();
     screen.getAllByRole('button', { name: /^Check (in|out)$/ }).forEach((b) => expect(b.disabled).toBe(true));
+  });
+});
+
+// ── Front desk: walk-ins, moves and what the server's answers lead to ────────
+
+/** Answer one route with a refusal, leaving every other request to the stand-in. */
+function refuse(method, pattern, status, body) {
+  const base = window.fetch;
+  vi.stubGlobal('fetch', async (input, init = {}) => {
+    const path = String(input.url || input);
+    if ((init.method || 'GET').toUpperCase() === method && pattern.test(path)) {
+      sent.push({ method, path: path.replace(/^https?:\/\/[^/]+/, ''), body: init.body ? JSON.parse(init.body) : undefined });
+      return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    }
+    return base(input, init);
+  });
+}
+
+async function openWalkIn(azamanId = 'AZM-000000301') {
+  fireEvent.click(screen.getByTestId('walk-in-open'));
+  fireEvent.change(await screen.findByLabelText("Guest's AZM-ID"), { target: { value: azamanId } });
+  fireEvent.click(screen.getByRole('button', { name: 'Find guest' }));
+  await screen.findByTestId('walk-in-guest');
+  await waitFor(() => expect(screen.getByLabelText('Room').querySelectorAll('option').length).toBeGreaterThan(1));
+}
+const roomOption = (number) => [...screen.getByLabelText('Room').querySelectorAll('option')].find((o) => new RegExp(`Room ${number}\\b`).test(o.textContent));
+const todayText = () => new Date().toISOString().split('T')[0];
+
+describe('walk-in nights against the rack', () => {
+  // 15:00 on a day, and the rack days from that day.
+  const now = Date.parse('2026-12-21T15:00:00Z');
+  const midnight = (n) => new Date(Date.parse('2026-12-21T00:00:00Z') + n * DAY).toISOString();
+  const rackWith = (stay) => [{ id: 'r1', reservation: stay }, { id: 'r2', reservation: null }];
+  const week = (stayOnDay) => Array.from({ length: 7 }, (_, i) => rackWith(stayOnDay(i)));
+
+  it('a walk-in ends at this time on its last day, so a stay arriving that midnight is met', () => {
+    const arriving = { startDatetime: midnight(2), endDatetime: midnight(4), status: 'CONFIRMED' };
+    const days = week((i) => (i >= 2 && i < 4 ? arriving : null));
+    expect(walkInClash(days, 'r1', 1, now)).toEqual({ state: 'clear' });
+    expect(walkInClash(days, 'r1', 2, now)).toMatchObject({ state: 'clash', from: Date.parse(midnight(2)), status: 'CONFIRMED', maxNights: 1 });
+    expect(walkInClash(days, 'r2', 3, now)).toEqual({ state: 'clear' });
+  });
+
+  it('counts a booking awaiting confirmation, as the server does, and says when the room is not free now', () => {
+    const pending = { startDatetime: midnight(0), endDatetime: midnight(1), status: 'PENDING' };
+    const days = week((i) => (i === 0 ? pending : null));
+    expect(walkInClash(days, 'r1', 1, now)).toMatchObject({ state: 'clash', status: 'PENDING', maxNights: 0 });
+  });
+
+  it('says what it could not check: a day not loaded, or nights past the week', () => {
+    const days = week(() => null);
+    days[1] = undefined;
+    expect(walkInClash(days, 'r1', 2, now)).toEqual({ state: 'unknown' });
+    expect(walkInClash(week(() => null), 'r1', 9, now)).toEqual({ state: 'beyond', checkedNights: 7 });
+  });
+});
+
+describe('front desk handoffs', () => {
+  it('a walk-in that runs into the next booking says so, offers the nights that fit, and sends nothing', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    await openWalkIn();
+    fireEvent.change(screen.getByLabelText('Room'), { target: { value: roomOption('101').value } });
+    fireEvent.change(screen.getByLabelText('Nights'), { target: { value: '3' } });
+    const clash = await screen.findByTestId('walk-in-clash');
+    expect(clash.textContent).toMatch(/Room 101 has a confirmed booking from/);
+    expect(screen.getByRole('button', { name: 'Book and check in' }).disabled).toBe(true);
+    fireEvent.click(within(clash).getByRole('button', { name: /^Book 1 night$/ }));
+    expect(screen.getByLabelText('Nights').value).toBe('1');
+    await waitFor(() => expect(screen.queryByTestId('walk-in-clash')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Book and check in' }).disabled).toBe(false);
+    expect(asked('POST', /front-desk\/walk-in$/)).toHaveLength(0);
+  });
+
+  it('a refused walk-in keeps the dialog open with the reason beside it, and reads the rooms again', async () => {
+    const home = startServer();
+    refuse('POST', /front-desk\/walk-in$/, 400, { success: false, message: 'Room is closed for part of those nights (Plumbing).' });
+    mount(<HotelFrontDesk />, home);
+    await screen.findByText('kojo.appiah');
+    await openWalkIn();
+    fireEvent.change(screen.getByLabelText('Room'), { target: { value: roomOption('305').value } });
+    const racksBefore = asked('GET', /room-rack/).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Book and check in' }));
+    expect((await screen.findByTestId('walk-in-error')).textContent).toBe('Room is closed for part of those nights (Plumbing).');
+    expect(toast.stop).toHaveBeenCalledWith('Room is closed for part of those nights (Plumbing).');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByTestId('walk-in-booked')).toBeNull();
+    await waitFor(() => expect(asked('GET', /room-rack/).length).toBeGreaterThan(racksBefore));
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it('a booked walk-in shows what the server confirmed, then hands over to the room bill', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    await openWalkIn();
+    fireEvent.change(screen.getByLabelText('Room'), { target: { value: roomOption('305').value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Book and check in' }));
+    const booked = await screen.findByTestId('walk-in-booked');
+    expect(booked.textContent).toMatch(/is checked in to room 305/);
+    expect(booked.textContent).toMatch(/RES-[0-9A-F]+/);
+    fireEvent.click(within(booked).getByTestId('walk-in-open-bill'));
+    expect(asked('POST', /front-desk\/walk-in$/)).toHaveLength(1);
+    await waitFor(() => expect(asked('GET', /\/hotel\/stays\/[^/]+\/bill$/).length).toBeGreaterThan(0));
+    expect(await screen.findByText(/Room bill · room 305/)).toBeTruthy();
+  });
+
+  it('on another day, a walk-in still picks from the rooms free now', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    const tomorrow = new Date(Date.now() + DAY).toISOString().split('T')[0];
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: tomorrow } });
+    await waitFor(() => expect(asked('GET', new RegExp(`room-rack\\?date=${tomorrow}`)).length).toBeGreaterThan(0));
+    await openWalkIn();
+    expect(asked('GET', new RegExp(`room-rack\\?date=${todayText()}`)).length).toBeGreaterThan(0);
+    // free now, though the rack for tomorrow counts the stay arriving the day after as on it
+    expect(roomOption('101')).toBeTruthy();
+  });
+
+  it('an arrival the server says is paid in the app is sent to the QR or ID check', async () => {
+    const home = startServer();
+    refuse('PATCH', /\/api\/reservations\/[^/]+\/checkin$/, 409, { success: false, code: 'QR_CHECKIN_REQUIRED', message: 'This stay is paid in Azaman.' });
+    mount(<HotelFrontDesk />, home);
+    await screen.findByText('kojo.appiah');
+    const row = () => screen.getAllByTestId('arrival-row').find((node) => within(node).queryByText('kojo.appiah'));
+    fireEvent.click(within(row()).getByRole('button', { name: /^Check in$/ }));
+    await waitFor(() => expect(within(row()).getByText('Check in by QR or ID').getAttribute('href')).toBe('/checkin'));
+    expect(within(row()).queryByRole('button', { name: /^Check in$/ })).toBeNull();
+    expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/QR or an ID check/));
+  });
+
+  it('a check-in refused because the stay changed reads the day again', async () => {
+    const home = startServer();
+    refuse('PATCH', /\/api\/reservations\/[^/]+\/checkin$/, 409, { success: false, code: 'RESERVATION_NOT_CHECKIN_READY', message: 'Reservation is CANCELLED_CUSTOMER, cannot check in.' });
+    mount(<HotelFrontDesk />, home);
+    await screen.findByText('kojo.appiah');
+    const before = asked('GET', /front-desk\?date=/).length;
+    const row = screen.getAllByTestId('arrival-row').find((node) => within(node).queryByText('kojo.appiah'));
+    fireEvent.click(within(row).getByRole('button', { name: /^Check in$/ }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Reservation is CANCELLED_CUSTOMER, cannot check in.'));
+    await waitFor(() => expect(asked('GET', /front-desk\?date=/).length).toBeGreaterThan(before));
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it('a refused room move keeps the dialog open with the reason, and a move that goes through names the new room', async () => {
+    const home = startServer();
+    mount(<HotelFrontDesk />, home);
+    await screen.findByText('kojo.appiah');
+    const house = () => screen.getAllByTestId('house-row').find((node) => within(node).queryByText(/^Room 102 ·/));
+    fireEvent.click(within(house()).getByRole('button', { name: 'Move room' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText('New room').querySelectorAll('option').length).toBeGreaterThan(1));
+    const target = [...within(dialog).getByLabelText('New room').querySelectorAll('option')].find((o) => /Room 305/.test(o.textContent));
+    fireEvent.change(within(dialog).getByLabelText('New room'), { target: { value: target.value } });
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'AC fault' } });
+
+    const base = window.fetch;
+    let refuseOnce = true;
+    vi.stubGlobal('fetch', async (input, init = {}) => {
+      if (refuseOnce && /move-room$/.test(String(input.url || input))) {
+        refuseOnce = false;
+        sent.push({ method: 'POST', path: String(input.url || input), body: JSON.parse(init.body) });
+        return new Response(JSON.stringify({ success: false, message: 'New room is not available' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      }
+      return base(input, init);
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move guest' }));
+    expect((await within(dialog).findByTestId('move-error')).textContent).toBe('New room is not available');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move guest' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/is moved to room 305$/)));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 
