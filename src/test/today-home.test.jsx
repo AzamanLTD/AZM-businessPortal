@@ -69,8 +69,8 @@ function serve({ rights = null, admin = false, failing = [], quiet = false, unco
       ...(quiet ? [] : [{ id: 't3', status: 'FINALIZED', billRequestedAt: null, items: [] }]),
     ] }) : refused())],
     [/\/business-os\/restaurant\/86ed-items/, 'soldout', () => (holds('restaurant.menu.view') ? json(200, { success: true, items: [{ id: 'p6', name: 'Goat light soup' }] }) : need('restaurant.menu.view'))],
-    [/\/business-os\/hotel\/front-desk/, 'frontdesk', () => (holds('hotel.front_desk.manage') ? json(200, { success: true, overview: { arrivals: 5, departures: 3, inHouse: 12, availableRooms: 4 } }) : refused())],
-    [/\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage') ? json(200, { success: true, board: { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [], failed: [] } }) : refused())],
+    [/\/business-os\/hotel\/front-desk/, 'frontdesk', () => (holds('hotel.front_desk.manage') ? json(200, { success: true, overview: { arrivals: 5, departures: 3, inHouse: 12, availableRooms: 4, arrivalList: ['AVAILABLE', 'CLEANING', 'AVAILABLE', 'MAINTENANCE', null].map(status => ({ room: status ? { status } : null })) } }) : refused())],
+    [/\/business-os\/hotel\/housekeeping(\?|$)/, 'housekeeping', () => (holds('hotel.housekeeping.manage') ? json(200, { success: true, board: { pending: [{}, {}], inProgress: [{ status: 'IN_PROGRESS', inspectionPassed: false }], completed: [{}], inspected: [], failed: [] } }) : refused())],
     [/\/marketplace\/business\/trips/, 'trips', (path) => {
       if (!actsFor('transit.trips.view', 'transit.trips.manage')) return json(404, { success: false, message: 'Business profile not found.' });
       const all = [
@@ -186,6 +186,12 @@ describe('a figure that did not arrive', () => {
 });
 
 describe('the other four verticals', () => {
+  it.each(['HOTEL','RETAIL','TRANSIT'])('%s puts daily actions before money', async type => {
+    serve();
+    open({ type });
+    await screen.findByTestId('money-hero');
+    expect(screen.getByTestId('td-needs').compareDocumentPosition(screen.getByTestId('money-hero')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
   it('Stay: arrivals, departures, in house and rooms to clean', async () => {
     serve();
     open({ type: 'HOTEL' });
@@ -194,6 +200,11 @@ describe('the other four verticals', () => {
     expect(value('departures')).toBe('3');
     expect(value('in-house')).toBe('12');
     expect(value('housekeeping')).toBe('3');
+    expect(value('rooms-to-check')).toBe('3');
+    expect(value('returned-cleans')).toBe('1');
+    expect(value('inspect-cleans')).toBe('1');
+    expect(screen.getByTestId('td-returned-cleans').getAttribute('href')).toBe('/hotel-housekeeping');
+    expect(screen.getByTestId('td-rooms-to-check').getAttribute('href')).toBe('/hotel-front-desk');
     expect(askedFor('/restaurant/kds')).toBe(false);
   });
 

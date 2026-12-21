@@ -181,10 +181,10 @@ describe('Today, for each kind of business', () => {
 
   const NEEDS = {
     RESTAURANT: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'tabs-to-pay', 'reservations-pending', 'low-stock'],
-    HOTEL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'reservations-pending'],
+    HOTEL: ['rooms-to-check', 'returned-cleans', 'inspect-cleans', 'orders-waiting', 'orders-disputed', 'invoices-unpaid', 'reservations-pending'],
     SERVICES: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'reservations-pending'],
     RETAIL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid', 'low-stock'],
-    TRANSIT: ['orders-waiting', 'orders-disputed', 'invoices-unpaid'],
+    TRANSIT: ['boarding-now', 'orders-waiting', 'orders-disputed', 'invoices-unpaid'],
     FUEL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid'],
     GENERAL: ['orders-waiting', 'orders-disputed', 'invoices-unpaid'],
   };

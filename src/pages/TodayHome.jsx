@@ -129,7 +129,7 @@ export default function TodayHome() {
   const today = useMemo(() => (stats ? takenToday(stats) : null), [stats]);
   const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
 
-  const needs = needsYouItems(type, { orders, invoices, tabs, lowStock, reservations, alerts });
+  const needs = needsYouItems(type, { orders, invoices, tabs, lowStock, reservations, alerts, housekeeping, frontDesk, trips, tripsCapped: Boolean(tripsQ.data?.capped) });
   const todayFeeds = {
     orders, today, reviews, kitchen, tabs, soldOut, frontDesk, housekeeping, trips, lowStock,
     tripsCapped: Boolean(tripsQ.data?.capped),
@@ -152,7 +152,7 @@ export default function TodayHome() {
   const vertical = verticalOf(type);
   const verticalStyle = useVerticalStyle(vertical?.key);
 
-  const serviceFirst = !isAdminView && hasWidget(type, 'floor-preview');
+  const serviceFirst = !isAdminView && Boolean(vertical) && type !== 'FUEL';
   const needsPanel = (
         <NeedsYou items={needs} tier={tier}
           note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so the server does not answer them in admin view.</p> : null} />

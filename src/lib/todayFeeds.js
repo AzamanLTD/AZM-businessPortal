@@ -57,7 +57,11 @@ export function frontDeskToday(response) {
   const o = response?.overview;
   if (!o || typeof o !== 'object') return null;
   const out = { arrivals: countOf(o.arrivals), departures: countOf(o.departures), inHouse: countOf(o.inHouse), availableRooms: countOf(o.availableRooms) };
-  return Object.values(out).some((v) => v === null) ? null : out;
+  if (Object.values(out).some((v) => v === null)) return null;
+  if (Array.isArray(o.arrivalList) && o.arrivalList.length === out.arrivals) {
+    out.roomsToCheck = o.arrivalList.filter((stay) => stay?.room?.status !== 'AVAILABLE').length;
+  }
+  return out;
 }
 
 // GET /api/business-os/hotel/housekeeping → { success, board: { pending, inProgress, completed, inspected, failed } } (each a list of tasks)
