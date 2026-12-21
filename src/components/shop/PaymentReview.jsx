@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react';
+import { request } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import './PaymentReview.css';
+
+const root = '/api/external-payments/shop/';
+const send = (method, body) => ({method, body: JSON.stringify(body)});
+const fields = event => Object.fromEntries(new FormData(event.currentTarget));
+const options = rows => rows.map(row => <option key={row.id} value={row.id}>{row.label || row.username}</option>);
+
+export default function PaymentReview() {
+  const { bizProfile, isAdminView, user } = useAuth() || {};
+  if (!bizProfile?.id || isAdminView) return null;
+  return <ReviewDisclosure key={user?.id + '-' + bizProfile.id} business={bizProfile.id} />;
+}
+
+function ReviewDisclosure({business}) {
+  const [open,setOpen] = useState(false);
+  return <details className="shop-review" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>Shop payments and receipts</summary>
+    {open && <Panel business={business} />}
+  </details>;
+}
+
+function Panel({business}) {
+  const url = root + 'business/' + encodeURIComponent(business);
+  const [page,setPage] = useState(0);
+  const [data,setData] = useState(null);
+  const [detail,setDetail] = useState(null);
+  const [message,setMessage] = useState('');
+  const [busy,setBusy] = useState(true);
+  const [reason,setReason] = useState('');
+  useEffect(() => {
+    let active = true;
+    request(url+'?page=0').then(result => {
+      if (active) setData(result);
+    }).catch(() => {
+      if (active) setMessage('Could not load receipts. Try refreshing.');
+    }).finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [url]);
+  async function run(fn,nextPage=0) {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    setDetail(null);
+    try {
+      const result = await fn();
+      if (result?.record && result.file && result.history) setDetail(result);
+      else {
+        setData(await request(url+'?page='+nextPage));
+        setPage(nextPage);
+        if (result) setMessage('Saved. Check the updated status below.');
+      }
+    } catch {
+      setData(null);
+      setMessage('Could not verify the latest status. Refresh before trying again.');
+    } finally { setBusy(false); }
+  }
+  const refresh = () => run(async () => null);
+  const orderPath = id => root + 'orders/' + encodeURIComponent(id);
+  const save = (path, body) => run(() => request(url + path,send('PUT',body)));
+  function inspect(id) {
+    setReason('');
+    run(async () => {
+      const path = orderPath(id);
+      const {record} = await request(path);
+      const {file} = await request(path + '/proof',{headers:{Accept:'application/json'}});
+      const {history} = await request(path + '/history');
+      return {record,file,history};
+    });
+  }
+  return <>
+    <p>Customers pay outside Azaman. Check your bank or mobile money account before confirming any payment.</p>
+    <button disabled={busy} onClick={refresh}>{busy ? 'Checking…' : 'Refresh'}</button>
+    <p role="status">{message}</p>
+    <fieldset disabled={busy}>
+      {data?.owner && <>
+        <h3>Receiving account</h3>
+        <p>{data.account?.approved ? 'Approved' : data.account ? 'Awaiting Azaman approval. Payment details are hidden.' : 'Complete setup to receive payments.'}</p>
+        <form onSubmit={e => {e.preventDefault();save('/method',fields(e));}}>
+          <label>Method<select name="channel"><option value="MOMO">Mobile money</option><option value="BANK">Bank</option></select></label>
+          <label>Provider or bank<input required name="provider"/></label>
+          <label>Account holder<input required name="accountName"/></label>
+          <label>Receiving number<input required name="accountNumber" inputMode="tel"/></label>
+          <label><input type="checkbox" required/> I authorise this account. Changes hide payment details until reviewed.</label>
+          <button>Submit for approval</button>
+        </form>
+        <h3>Outlet receipt reviewers</h3>
+        <form onSubmit={e=>{e.preventDefault();save('/grant',{...fields(e),grant:true});}}>
+          <label>Outlet<select name="outlet" required defaultValue=""><option value="">Choose outlet</option>{options(data.outlets)}</select></label>
+          <label>Employee<select name="employee" required defaultValue=""><option value="">Choose employee</option>{options(data.employees)}</select></label>
+          <button>Grant receipt review only</button>
+        </form>
+        {data.grants.map(g=><p key={g.outlet+g.employee}>
+          {data.outlets.find(o=>o.id===g.outlet)?.label || g.outlet} · {data.employees.find(e=>e.id===g.employee)?.username || g.employee}
+          <button onClick={()=>save('/grant',{...g,grant:false})}>Revoke</button></p>)}
+      </>}
+      {data && <div>
+        {page>0 && <button onClick={()=>run(async()=>null,page-1)}>Previous orders</button>}
+        {data.more && <button onClick={()=>run(async()=>null,page+1)}>Next orders</button>}
+      </div>}
+      {data && !data.orders.length && <p>No orders available to review.</p>}
+      {data?.orders.map(o=><section key={o.id}>
+        <strong>{o.orderRef} · GHS {o.amount}</strong>
+        {o.outlet && <span>Outlet {data.outlets?.find(item => item.id === o.outlet)?.label || o.outlet}</span>}
+        {!o.version && data.owner && <form onSubmit={e=>{
+          e.preventDefault();
+          const body = fields(e);
+          run(()=>request(orderPath(o.id)+'/accept',send('POST',body)));
+        }}>
+          <label>Fulfilling outlet<select name="outlet" required defaultValue=""><option value="">Choose outlet</option>{options(data.outlets)}</select></label>
+          <label>Confirm final GHS amount<input name="amount" inputMode="decimal" required/></label>
+          <button>Accept order and confirm total</button>
+        </form>}
+        {o.version===1 && <p>{o.paused ? 'Account changed. Do not request another payment.' :
+          data.owner && !data.account?.approved ? 'Payment details are hidden until the receiving account is approved.' :
+          'Awaiting payment evidence'}</p>}
+        {o.version>=2 && <button onClick={()=>inspect(o.id)}>{o.version===2?'Review receipt':'View decision'}</button>}
+        {detail?.record.id===o.id && <article>
+          <p>{detail.record.proof.sender} · GHS {detail.record.proof.amount} · {detail.record.proof.reference} · {detail.record.proof.paidAt}</p>
+          <img alt="Customer payment evidence" src={'data:'+detail.file.mime+';base64,'+detail.file.bytes}/>
+          {detail.record.version===2 && <form onSubmit={e=>{
+            e.preventDefault();
+            const values=fields(e);
+            const decision=reason ? {type:'DISPUTE',reason,...values} : {type:'CONFIRM',checkedExternally:values.verified==='on',received:values.received};
+            run(()=>request(orderPath(o.id)+'/review',send('POST',{version:2,...decision})));
+          }}>
+            <label>Decision<select value={reason} onChange={e=>setReason(e.target.value)}>
+              <option value="">Confirm receipt</option><option value="NOT_RECEIVED">Nothing received</option>
+              <option value="LESS">Received less</option><option value="MORE">Received more</option><option value="OTHER">Other issue</option>
+            </select></label>
+            {!reason && <label><input required type="checkbox" name="verified"/> I checked the external account and received this payment.</label>}
+            {['','LESS','MORE'].includes(reason) && <label>Actual GHS received<input required name="received" inputMode="decimal"/></label>}
+            {reason==='OTHER' && <label>Reason<input name="note" required maxLength={500}/></label>}
+            <button>{reason?'Dispute payment':'Confirm receipt'}</button>
+          </form>}
+          {detail.record.status === 'RECIPIENT_CONFIRMED' && <p>Confirmed received &middot; GHS {detail.record.received}</p>}
+          {detail.record.dispute && <p>Disputed &middot; {detail.record.dispute.note || ({
+            LESS:'Received less', MORE:'Received more', NOT_RECEIVED:'Nothing received'
+          })[detail.record.dispute.reason] || detail.record.dispute.reason}
+          {detail.record.dispute.received && ' \u00b7 Received GHS '+detail.record.dispute.received}</p>}
+          {detail.history.map((h,i)=><p key={i}>{h.action} · {h.created} · Outlet {h.outlet} · User {h.actor} {h.employee} · {h.amount || '—'}</p>)}
+        </article>}
+      </section>)}
+    </fieldset>
+  </>;
+}
