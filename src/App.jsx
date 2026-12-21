@@ -59,6 +59,7 @@ const BusinessGroups = lazy(() => import('@/pages/BusinessGroups'));
 const MessagingChannels = lazy(() => import('@/pages/settings/MessagingChannels'));
 const StayTerms = lazy(() => import('@/pages/settings/StayTerms'));
 const Appearance = lazy(() => import('@/pages/settings/Appearance'));
+const PairedPhones = lazy(() => import('@/pages/settings/PairedPhones'));
 const WebOrdering = lazy(() => import('@/pages/marketing/WebOrdering'));
 const StorefrontEditor = lazy(() => import('@/pages/StorefrontEditor'));
 const StorefrontAnalytics = lazy(() => import('@/pages/StorefrontAnalytics'));
@@ -146,6 +147,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/groups" element={<GatedRoute route="/groups" gate={gateFor("/groups")}>{<BusinessGroups />}</GatedRoute>} />
         <Route path="/settings/messaging" element={<GatedRoute route="/settings/messaging" gate={gateFor("/settings/messaging")}>{<MessagingChannels />}</GatedRoute>} />
         <Route path="/settings/appearance" element={<Appearance />} />
+        <Route path="/settings/devices" element={<GatedRoute route="/settings/devices" gate={gateFor("/settings/devices")}>{<PairedPhones />}</GatedRoute>} />
         <Route path="/settings/stays" element={<GatedRoute route="/settings/stays" gate={gateFor("/settings/stays")}>{<StayTerms />}</GatedRoute>} />
         <Route path="/marketing/web-ordering" element={<GatedRoute route="/marketing/web-ordering" gate={gateFor("/marketing/web-ordering")}>{<WebOrdering />}</GatedRoute>} />
         <Route path="/storefront" element={<GatedRoute route="/storefront" gate={gateFor("/storefront")}>{<StorefrontEditor />}</GatedRoute>} />
