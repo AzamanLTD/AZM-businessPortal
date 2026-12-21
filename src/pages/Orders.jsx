@@ -37,6 +37,7 @@ import {
 } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import PaymentReview from '@/components/shop/PaymentReview';
 import ShopOrdersPanel from '@/components/shop/ShopOrdersPanel';
 
 const VIEWS = [{ value: 'kanban', label: 'Kanban', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }];
@@ -340,6 +341,7 @@ export default function Orders() {
           {mayRead && figures()}
 
           {/* Pickup and delivery: the steps after checkout, live. */}
+          <PaymentReview />
           {asks && <ShopOrdersPanel can={can} />}
 
           <section className="i-section" style={{ marginTop: 32 }}>

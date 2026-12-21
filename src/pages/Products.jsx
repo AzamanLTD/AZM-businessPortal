@@ -43,6 +43,7 @@ import ProductEditor from '@/components/commerce/ProductEditor';
 import ProductSectionDialog from '@/components/commerce/ProductSectionDialog';
 import ProductBulkPriceDialog from '@/components/commerce/ProductBulkPriceDialog';
 import ProductConfirm from '@/components/commerce/ProductConfirm';
+import ShopShelfPreview from '@/components/commerce/ShopShelfPreview';
 import MenuGuestPreview from '@/components/commerce/MenuGuestPreview';
 
 const TITLE = 'Products';
@@ -55,7 +56,9 @@ export default function Products() {
   const qc = useQueryClient();
   const { isAdminView, bizProfile } = useAuth() || {};
   // A restaurant sells a menu; a shop, a catalogue (src/lib/capabilities.js).
-  const words = sellingWords(bizProfile ? businessTypeOf(bizProfile) : null);
+  const kind = bizProfile ? businessTypeOf(bizProfile) : null;
+  const words = sellingWords(kind);
+  const CustomerPreview = kind === 'RETAIL' ? ShopShelfPreview : MenuGuestPreview;
   const { hasPermission, status: rightsStatus } = usePermission();
   const resolving = rightsStatus === 'unresolved';
   // 'unavailable' is "not known": the page asks, and the server's answer is shown as it comes.
@@ -280,7 +283,7 @@ export default function Products() {
             ) : loading || sectionsLoading ? (
               <Skel h={320} style={{ borderRadius: 'var(--r5)' }} />
             ) : (
-              <MenuGuestPreview
+              <CustomerPreview
                 sections={sections} products={products} ids={ids}
                 branchName={branch ? locations.find((l) => l.id === branch)?.label : null}
               />
