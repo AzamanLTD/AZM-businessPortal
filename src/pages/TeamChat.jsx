@@ -19,7 +19,7 @@
  * Nothing private outlives its place: the page is remade for another business or person, answers
  * are dropped as soon as nothing shows them (gcTime 0), and a refusal replaces what was read.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, MessageCircle, Send } from '@/components/icons';
 import { Avatar, Button, Card, CardHead, Empty, Failed, Input, PageHead, Skel, Tag } from '@/components/instrument';
@@ -99,7 +99,30 @@ function TeamConversations({ businessId, userId }) {
   const [drafts, setDrafts] = useState({});   // memberId → text not sent yet
   const [failures, setFailures] = useState({}); // memberId → why the last send is not confirmed
   const attempts = useRef(new Map());         // memberId → { text, requestId } until confirmed
-  const end = useRef(null);
+  const log = useRef(null);
+  const incoming = useRef(null);
+  const follow = useRef(true);
+  const sentHere = useRef(null);
+  const [away, setAway] = useState(false);
+  const [hasNew, setHasNew] = useState(false);
+  const trackPosition = () => {
+    const el = log.current;
+    if (!el) return;
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
+    if (follow.current === atEnd) return;
+    follow.current = atEnd;
+    setAway(!follow.current);
+    if (follow.current) setHasNew(false);
+  };
+  const jump = () => {
+    const el = log.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollTop = el.scrollHeight;
+    follow.current = true;
+    setAway(false);
+    setHasNew(false);
+  };
   const acknowledged = useRef(new Map());     // memberId → the message last said to be read
   const visible = useWindowVisible();
 
@@ -170,6 +193,7 @@ function TeamConversations({ businessId, userId }) {
       return message;
     },
     onSuccess: (message, { memberId, text }) => {
+      sentHere.current = { memberId, id: message.id };
       attempts.current.delete(memberId);
       setFailures((prev) => ({ ...prev, [memberId]: null }));
       setDrafts((prev) => (prev[memberId]?.trim() === text ? { ...prev, [memberId]: '' } : prev));
@@ -220,16 +244,63 @@ function TeamConversations({ businessId, userId }) {
     },
   });
 
-  // The newest incoming message is on screen: say so, once.
-  const newestIncoming = messages.filter((m) => m.mine === false).pop()?.id;
+  // Follow the conversation only while the reader is at its end. Scrolling
+  // the log directly avoids moving the entire page on smaller screens.
+  const newest = messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    follow.current = true;
+    setAway(false);
+    setHasNew(false);
+  }, [openId]);
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el || !newest) return;
+    const own = sentHere.current;
+    sentHere.current = null;
+    if (follow.current || (own?.id === newest && own.memberId === openId)) {
+      el.scrollTop = el.scrollHeight;
+      follow.current = true;
+      setAway(false);
+      setHasNew(false);
+    } else setHasNew(true);
+  }, [openId, newest]);
+
+  // The end of the newest incoming bubble must be visible in both the
+  // conversation and the browser viewport. An outgoing reply is not proof.
+  const newestIncoming = messages.findLast((m) => m.mine === false)?.id;
   const waitingHere = openId && selected?.unreadCount > 0;
   const { mutate: sayRead } = markRead;
   useEffect(() => {
-    if (!active || !visible || !waitingHere || !newestIncoming) return;
-    if (acknowledged.current.get(openId) === newestIncoming) return;
-    acknowledged.current.set(openId, newestIncoming);
-    sayRead({ memberId: openId, messageId: newestIncoming });
-  }, [active, visible, waitingHere, openId, newestIncoming, team.dataUpdatedAt, sayRead]);
+    const marker = incoming.current;
+    if (away || !active || !visible || !waitingHere || !newestIncoming || !marker) return;
+    const confirm = () => {
+      if (!follow.current || incoming.current !== marker || document.visibilityState === 'hidden') return;
+      if (acknowledged.current.get(openId) === newestIncoming) return;
+      acknowledged.current.set(openId, newestIncoming);
+      sayRead({ memberId: openId, messageId: newestIncoming });
+    };
+    if (typeof IntersectionObserver === 'undefined') {
+      const check = () => {
+        const row = marker.getBoundingClientRect();
+        const panel = log.current?.getBoundingClientRect();
+        if (panel && row.top >= Math.max(0, panel.top) && row.bottom <= Math.min(innerHeight, panel.bottom)) confirm();
+      };
+      check();
+      window.addEventListener('scroll', check, true);
+      window.addEventListener('resize', check);
+      return () => {
+        window.removeEventListener('scroll', check, true);
+        window.removeEventListener('resize', check);
+      };
+    }
+    let observing = true;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries.at(-1);
+      if (observing && entry?.isIntersecting && entry.intersectionRatio === 1) confirm();
+    }, { threshold: 1 });
+    observer.observe(marker);
+    return () => { observing = false; observer.disconnect(); };
+  }, [away, active, visible, waitingHere, openId, newestIncoming, team.dataUpdatedAt, sayRead]);
 
   // Clocked out: the menu's figure is asked for again now, so it does not go on calling.
   useEffect(() => {
@@ -252,12 +323,6 @@ function TeamConversations({ businessId, userId }) {
     attempts.current.delete(goneId);
     setDrafts((prev) => ({ ...prev, [goneId]: '' }));
   }, [goneId]);
-
-  // The newest message, not the count: a full page stays at 50 as new ones arrive.
-  const newest = messages[messages.length - 1]?.id;
-  useEffect(() => {
-    if (newest) end.current?.scrollIntoView?.({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth' });
-  }, [newest, selectedId]);
 
   if (refused) {
     const business = businessRefusal(refused);
@@ -370,8 +435,8 @@ function TeamConversations({ businessId, userId }) {
                 </div>
               </CardHead>
 
-              <div role="log" aria-label={`Messages with ${selected.name || 'this person'}`}
-                style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div key={selected.id} ref={log} onScroll={trackPosition} tabIndex={0} role="log" aria-relevant="additions" aria-label={`Messages with ${selected.name || 'this person'}`}
+                style={{ flex: 1, minHeight: 0, outlineOffset: -3, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {offDuty ? (
                   <Empty icon={MessageCircle} title="Messages open when you clock in" body="You can still see who is on the team." />
                 ) : threadRefused ? (
@@ -389,6 +454,7 @@ function TeamConversations({ businessId, userId }) {
                         }}>
                           <div>{m.text}</div>
                           <div className="i-num" style={{ marginTop: 4, textAlign: 'right', fontSize: 13, lineHeight: 1.2, opacity: 0.7 }}>{whenOf(m.createdAt)}</div>
+                          {m.id === newestIncoming && <span ref={incoming} aria-hidden="true" style={{ display: 'block', height: 1 }} />}
                         </div>
                       </div>
                     ))}
@@ -396,13 +462,15 @@ function TeamConversations({ businessId, userId }) {
                       <Failed testId="team-thread-failed" inline onRetry={() => thread.refetch()}
                         title={thread.data ? 'New messages could not be checked just now.' : 'This conversation could not be loaded just now.'} />
                     )}
-                    <div ref={end} />
                   </>
                 )}
               </div>
 
               {!offDuty && !threadRefused && (
                 <form style={{ padding: 16, borderTop: '1px solid var(--line)', display: 'grid', gap: 10 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+                  {away && <Button type="button" onClick={jump} style={{ minHeight: 48 }}>
+                    {hasNew ? 'Jump to new messages' : 'Jump to latest'}
+                  </Button>}
                   {failure && <div role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{failure}</div>}
                   {selected.onDuty === false && selected.id !== 'owner' && (
                     <div className="i-small">{selected.name || 'This person'} is off duty and will see this when they are back.</div>

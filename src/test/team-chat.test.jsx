@@ -401,6 +401,67 @@ describe('unread messages', () => {
     await waitFor(() => expect(screen.queryByTestId('unread-emp-ama')).toBeNull());
   });
 
+  it('keeps the reader in place until they jump to a new message', async () => {
+    teamWith(0);
+    open();
+    await openAma();
+    const log = screen.getByRole('log');
+    expect(log.tabIndex).toBe(0);
+    Object.defineProperties(log, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    log.scrollTop = 120;
+    fireEvent.scroll(log);
+    answers.thread = { status: 200, body: { success: true, messages: [msg('m9', 'Can you help at the till?')] } };
+    await refetch('thread');
+    teamWith(1);
+    await refetch('members');
+    const jump = await screen.findByRole('button', { name: 'Jump to new messages' });
+    expect(log.scrollTop).toBe(120);
+    expect(reads()).toHaveLength(0);
+    fireEvent.click(jump);
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    expect(reads()[0].body.messageId).toBe('m9');
+    expect(log.scrollTop).toBe(900);
+    expect(document.activeElement).toBe(log);
+    expect(jump.isConnected).toBe(false);
+  });
+
+  it('requires the incoming bubble to appear in the viewport even at the bottom', async () => {
+    const callbacks = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { callbacks.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      teamWith(1);
+      open();
+      await openAma();
+      await waitFor(() => expect(callbacks.length).toBeGreaterThan(0));
+      act(() => callbacks.at(-1)([{ isIntersecting: false, intersectionRatio: 0 }]));
+      expect(reads()).toHaveLength(0);
+      act(() => callbacks.at(-1)([{ isIntersecting: true, intersectionRatio: 1 }]));
+      await waitFor(() => expect(reads()).toHaveLength(1));
+      expect(reads()[0].body.messageId).toBe('m1');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('resumes following at the end and resets position when switching colleagues', async () => {
+    open();
+    await openAma();
+    const log = screen.getByRole('log');
+    Object.defineProperties(log, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    fireEvent.scroll(log);
+    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeTruthy();
+    log.scrollTop = 599.5;
+    fireEvent.scroll(log);
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+    log.scrollTop = 25;
+    fireEvent.scroll(log);
+    fireEvent.click(screen.getByTestId('member-owner'));
+    expect(screen.getByRole('log')).not.toBe(log);
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+  });
+
   it('a hidden window has read nothing until it is seen', async () => {
     teamWith(1);
     windowIs('hidden');
