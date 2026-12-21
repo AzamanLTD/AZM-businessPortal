@@ -112,6 +112,8 @@ export function TopNav({ category, sectionId, pathname, refusal }) {
         {category.groups.map((section) => {
           const on = section.id === sectionId;
           const to = sectionHref(section, refusal);
+          // Only a section that names what waits (lib/nav.js) says so here.
+          const waiting = section.waitingNoun ? section.items.reduce((n, i) => n + (i.badge > 0 ? i.badge : 0), 0) : 0;
           return (
             <BarLink
               key={section.id}
@@ -122,6 +124,12 @@ export function TopNav({ category, sectionId, pathname, refusal }) {
               data-on={on ? 'true' : undefined}
             >
               {section.label}
+              {waiting > 0 ? (
+                <>
+                  <span className="az-topnav__count i-num" aria-hidden>{waiting > 99 ? '99+' : waiting}</span>
+                  <span className="sr-only">, {waiting} {section.waitingNoun}</span>
+                </>
+              ) : null}
             </BarLink>
           );
         })}

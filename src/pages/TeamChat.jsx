@@ -4,10 +4,13 @@
  *
  * Read as the server sends it (routes/businessOSTeamChatRoutes.js):
  *   - the team is { canChat, members: [{ id, name, username, azamanId, avatarUrl, role, onDuty,
- *     lastMessageAt }] }, without the caller;
+ *     lastMessageAt, unreadCount }] }, without the caller; unreadCount is null off duty;
  *   - a conversation is { messages: [{ id, text, mine, createdAt }] }, the newest 50, oldest first;
  *   - sending is { text, requestId } and answers { message }. The same requestId sent again
  *     answers the message already stored, so a retry never sends it twice.
+ *   - reading a conversation marks nothing. Once the newest incoming message is on a page the
+ *     person can see, { messageId } is sent to .../read, which answers the { unreadCount } left.
+ *     The figure goes only on that answer. The colleague is never told.
  * No right is asked for: the server answers the owner and active staff, and nobody else.
  * Staff read and write only while clocked in at this business (canChat; a message asked for
  * off duty is refused with NOT_ON_DUTY). The team stays on screen, the messages go, and what
@@ -52,6 +55,17 @@ const newRequestId = () => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+/** Whether the window can be seen at all: a message in a hidden tab has not been read. */
+function useWindowVisible() {
+  const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const look = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, []);
+  return visible;
+}
+
 /** The person may not be here at all (403), or may not reach this colleague (404). */
 const isOffDuty = (error) => error?.statusCode === 403 && error.code === 'NOT_ON_DUTY';
 const isShutOut = (error) => error?.statusCode === 403 && !isOffDuty(error);
@@ -86,6 +100,8 @@ function TeamConversations({ businessId, userId }) {
   const [failures, setFailures] = useState({}); // memberId → why the last send is not confirmed
   const attempts = useRef(new Map());         // memberId → { text, requestId } until confirmed
   const end = useRef(null);
+  const acknowledged = useRef(new Map());     // memberId → the message last said to be read
+  const visible = useWindowVisible();
 
   const membersKey = qk.teamChat.members(businessId, userId);
   const threadKey = (memberId) => qk.teamChat.thread(businessId, userId, memberId);
@@ -183,6 +199,42 @@ function TeamConversations({ businessId, userId }) {
       qc.invalidateQueries({ queryKey: threadKey(memberId) });
     },
   });
+
+  const markRead = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ memberId, messageId }) => {
+      const answer = await teamChat.read(businessId, memberId, messageId);
+      if (answer?.success !== true || !Number.isInteger(answer.unreadCount)) throw new Error('The server did not confirm this.');
+      return answer.unreadCount;
+    },
+    onSuccess: (unreadCount, { memberId }) => {
+      qc.setQueryData(membersKey, (old) => (old?.members
+        ? { ...old, members: old.members.map((m) => (m.id === memberId ? { ...m, unreadCount } : m)) } : old));
+      qc.invalidateQueries({ queryKey: qk.teamChat.unread(userId) });
+    },
+    onError: (error, { memberId, messageId }) => {
+      // Not confirmed: the figure stays, and it is said again after the next look at the team.
+      if (acknowledged.current.get(memberId) === messageId) acknowledged.current.delete(memberId);
+      if (isShutOut(error)) shutOut(error);
+      if (isOffDuty(error)) closeMessages();
+    },
+  });
+
+  // The newest incoming message is on screen: say so, once.
+  const newestIncoming = messages.filter((m) => m.mine === false).pop()?.id;
+  const waitingHere = openId && selected?.unreadCount > 0;
+  const { mutate: sayRead } = markRead;
+  useEffect(() => {
+    if (!active || !visible || !waitingHere || !newestIncoming) return;
+    if (acknowledged.current.get(openId) === newestIncoming) return;
+    acknowledged.current.set(openId, newestIncoming);
+    sayRead({ memberId: openId, messageId: newestIncoming });
+  }, [active, visible, waitingHere, openId, newestIncoming, team.dataUpdatedAt, sayRead]);
+
+  // Clocked out: the menu's figure is asked for again now, so it does not go on calling.
+  useEffect(() => {
+    if (offDuty) qc.invalidateQueries({ queryKey: qk.teamChat.unread(userId) });
+  }, [offDuty, qc, userId]);
 
   // Shut out: what was typed and chosen goes too.
   useEffect(() => {
@@ -286,7 +338,14 @@ function TeamConversations({ businessId, userId }) {
                     </span>
                     <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <span className="i-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[member.role || '—', member.username && `@${member.username}`].filter(Boolean).join(' · ')}</span>
-                      {member.onDuty === true ? <Tag tone="go">On duty</Tag> : <Tag>{member.onDuty === false ? 'Off duty' : 'Duty unknown'}</Tag>}
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+                        {!offDuty && member.unreadCount > 0 && (
+                          <span className="i-count" data-testid={`unread-${member.id}`}>
+                            {member.unreadCount}<span className="sr-only"> unread</span>
+                          </span>
+                        )}
+                        {member.onDuty === true ? <Tag tone="go">On duty</Tag> : <Tag>{member.onDuty === false ? 'Off duty' : 'Duty unknown'}</Tag>}
+                      </span>
                     </span>
                   </span>
                 </button>

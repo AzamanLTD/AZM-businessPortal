@@ -264,6 +264,8 @@ export function peopleStandIn(q, who) {
   const teamOffDuty = !isOwner && q.get('duty') === 'off';
   const notOnDuty = () => ({ status: 403, body: { success: false, code: 'NOT_ON_DUTY', message: 'Clock in at this business to use team chat.' } });
   const teamSent = new Map(); // requestId → message
+  const teamRead = new Set(); // ids of incoming messages said to be read
+  const teamWaiting = (id) => (teamThreads.get(id) || []).filter((m) => !m.mine && !teamRead.has(m.id)).length;
   const teamPeople = () => [
     ...(isOwner ? [] : [{ id: 'owner', name: 'Abena Owusu', username: 'abena.owusu', azamanId: 'AZM-100000001', avatarUrl: null, role: 'Owner', onDuty: false }]),
     ...employees.filter((e) => e.status === 'ACTIVE' && e.userId !== user.id).map((e, i) => ({
@@ -848,13 +850,31 @@ export function peopleStandIn(q, who) {
       employeeTemplates: Object.fromEntries(ASSIGNABLE_ROLES.map((r) => [r, EMPLOYEE_ROLE_TEMPLATES[r].permissions])),
       permissionKeys: PERMISSION_KEYS, allKeys: ALL_KEYS,
     })),
-    // routes/businessOSTeamChatRoutes.js GET /employees/team — any active staff or the owner, no permission key; an admin looking in is refused; { success, canChat, members: [{ id, name, username, azamanId, avatarUrl, role, onDuty, lastMessageAt }] } without the caller (the owner's id is 'owner'); canChat is false for staff who are not clocked in; ?duty=off shows that
+    // routes/businessOSTeamChatRoutes.js GET /employees/team — any active staff or the owner, no permission key; an admin looking in is refused; { success, canChat, members: [{ id, name, username, azamanId, avatarUrl, role, onDuty, lastMessageAt, unreadCount }] } without the caller (the owner's id is 'owner'); canChat is false for staff who are not clocked in; ?duty=off shows that
     R('GET', at(`${B}/employees/team`), 'team-chat', () => (who.isAdmin ? teamPrivate() : ok({
       success: true,
       canChat: !teamOffDuty,
-      members: teamPeople().map((p) => ({ ...p, lastMessageAt: teamThreads.get(p.id)?.at(-1)?.createdAt ?? null }))
+      members: teamPeople().map((p) => ({ ...p, lastMessageAt: teamThreads.get(p.id)?.at(-1)?.createdAt ?? null, unreadCount: teamOffDuty ? null : teamWaiting(p.id) }))
         .sort((a, c) => (c.lastMessageAt || '').localeCompare(a.lastMessageAt || '') || a.name.localeCompare(c.name)),
     }))),
+    // GET /employees/team/unread — { success, canChat, unreadCount, businesses: [{ businessId, unreadCount }] } where the caller may write now; off duty: false, null and none
+    R('GET', at(`${B}/employees/team/unread`), 'team-chat', () => {
+      if (who.isAdmin) return teamPrivate();
+      if (teamOffDuty) return ok({ success: true, canChat: false, unreadCount: null, businesses: [] });
+      const unreadCount = teamPeople().reduce((n, p) => n + teamWaiting(p.id), 0);
+      return ok({ success: true, canChat: true, unreadCount, businesses: [{ businessId: bizId, unreadCount }] });
+    }),
+    // POST /employees/team/:memberId/read — { messageId }, an incoming one; { success, unreadCount } still waiting in this conversation
+    R('POST', at(`${B}/employees/team/:id/read`), 'team-chat-write', (m, body) => {
+      if (who.isAdmin) return teamPrivate();
+      if (teamOffDuty) return notOnDuty();
+      if (!teamPeople().some((p) => p.id === m[1])) return fail('That team member is not available.', 404);
+      const incoming = (teamThreads.get(m[1]) || []).filter((x) => !x.mine);
+      const upTo = incoming.findIndex((x) => x.id === body.messageId);
+      if (upTo < 0) return fail('That message is not in this conversation.', 404);
+      incoming.slice(0, upTo + 1).forEach((x) => teamRead.add(x.id));
+      return ok({ success: true, unreadCount: teamWaiting(m[1]) });
+    }),
     // GET /employees/team/:memberId/messages — { success, messages: [{ id, text, mine, createdAt }] }, the newest 50, oldest first
     R('GET', at(`${B}/employees/team/:id/messages`), 'team-chat', (m) => {
       if (who.isAdmin) return teamPrivate();

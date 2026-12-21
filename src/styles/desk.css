@@ -84,6 +84,10 @@
   transition: color 150ms var(--ease);
 }
 .az-topnav__link[data-on] { color: var(--surface); }
+.az-topnav__count {
+  min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; display: inline-grid; place-items: center;
+  border-radius: var(--rp); background: var(--surface-sunk); color: var(--text); font: 500 12px/1 var(--font);
+}
 .az-topnav__link.is-disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ── Header tools ────────────────────────────────────────────────────────── */

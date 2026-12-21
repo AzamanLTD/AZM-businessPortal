@@ -13,6 +13,9 @@ import { PaneActiveContext } from '@/lib/paneActive';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { peopleStandIn } from '../../e2e/standin/people.js';
 import { serve } from '../../e2e/standin/serve.js';
+import { TopNav } from '@/components/desk/Bars';
+import { useTeamUnread } from '@/hooks/useTeamUnread';
+import { resolveNav } from '@/lib/nav';
 import TeamChat from '@/pages/TeamChat';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -34,6 +37,8 @@ beforeEach(() => {
     team: { status: 200, body: { success: true, canChat: true, members: [AMA, OWNER] } },
     thread: { status: 200, body: { success: true, messages: [msg('m1', 'Can you cover Friday?'), msg('m2', 'Yes', true)] } },
     send: (r) => ({ status: 200, body: { success: true, message: msg('m3', r.body.text, true) } }),
+    read: { status: 200, body: { success: true, unreadCount: 0 } },
+    unread: { status: 200, body: { success: true, canChat: true, unreadCount: 5, businesses: [{ businessId: 'biz-a', unreadCount: 2 }, { businessId: 'biz-b', unreadCount: 3 }] } },
   };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const r = {
@@ -43,7 +48,7 @@ beforeEach(() => {
       body: init.body ? JSON.parse(init.body) : undefined,
     };
     sent.push(r);
-    const kind = r.method === 'POST' ? 'send' : r.path.endsWith('/messages') ? 'thread' : 'team';
+    const kind = r.path.endsWith('/read') ? 'read' : r.path.endsWith('/unread') ? 'unread' : r.method === 'POST' ? 'send' : r.path.endsWith('/messages') ? 'thread' : 'team';
     const answer = typeof answers[kind] === 'function' ? await answers[kind](r) : answers[kind];
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -333,6 +338,142 @@ describe('nothing private outlives its place', () => {
     expect(screen.queryByText('inside')).toBeNull();
     expect(screen.getByText(/private to the people in them/)).toBeTruthy();
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('unread messages', () => {
+  const reads = () => sent.filter((r) => r.path.endsWith('/read'));
+  const teamWith = (unreadCount, canChat = true) => { answers.team = { status: 200, body: { success: true, canChat, members: [{ ...AMA, unreadCount }, OWNER] } }; };
+  const refetch = (part) => act(async () => { await client.refetchQueries({ predicate: (q) => q.queryKey.includes(part) }); });
+  const windowIs = (state) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  };
+  afterEach(() => { delete document.visibilityState; });
+
+  it('are counted beside a colleague, and a conversation nobody opened is never said to be read', async () => {
+    teamWith(3);
+    open();
+    expect(await screen.findByTestId('unread-emp-ama')).toHaveTextContent('3 unread');
+    expect(screen.queryByTestId('unread-owner')).toBeNull();
+    expect(reads()).toHaveLength(0);
+  });
+
+  it('opening the conversation names the newest incoming message once, and the figure goes only on the answer', async () => {
+    teamWith(1);
+    let answer;
+    answers.read = () => new Promise((resolve) => { answer = resolve; });
+    open();
+    await openAma();
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    // 'm2' is the person's own: it is not theirs to have read.
+    expect(reads()[0]).toMatchObject({ method: 'POST', business: 'biz-a', path: '/api/business-os/employees/team/emp-ama/read', body: { messageId: 'm1' } });
+    expect(screen.getByTestId('unread-emp-ama')).toBeTruthy();
+    await act(async () => { answer({ status: 200, body: { success: true, unreadCount: 0 } }); });
+    await waitFor(() => expect(screen.queryByTestId('unread-emp-ama')).toBeNull());
+    await refetch('thread');
+    expect(reads()).toHaveLength(1);
+  });
+
+  it('an answer that still counts some does not ask again until a newer message is shown', async () => {
+    teamWith(2);
+    answers.read = { status: 200, body: { success: true, unreadCount: 1 } };
+    open();
+    await openAma();
+    await waitFor(() => expect(screen.getByTestId('unread-emp-ama')).toHaveTextContent('1 unread'));
+    expect(reads()).toHaveLength(1);
+    answers.thread = { status: 200, body: { success: true, messages: [msg('m1', 'Can you cover Friday?'), msg('m9', 'Thank you!')] } };
+    await refetch('thread');
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1].body).toEqual({ messageId: 'm9' });
+  });
+
+  it('a refused or unconfirmed one keeps the figure and is tried again after the next look at the team', async () => {
+    teamWith(1);
+    answers.read = { status: 200, body: { success: true } };
+    open();
+    await openAma();
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    expect(screen.getByTestId('unread-emp-ama')).toBeTruthy();
+    answers.read = { status: 200, body: { success: true, unreadCount: 0 } };
+    await refetch('members');
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('unread-emp-ama')).toBeNull());
+  });
+
+  it('a hidden window has read nothing until it is seen', async () => {
+    teamWith(1);
+    windowIs('hidden');
+    open();
+    await openAma();
+    expect(reads()).toHaveLength(0);
+    windowIs('visible');
+    await waitFor(() => expect(reads()).toHaveLength(1));
+  });
+
+  it('off duty shows no figure and says nothing', async () => {
+    teamWith(4, false);
+    open();
+    fireEvent.click(await screen.findByTestId('member-emp-ama'));
+    expect(screen.queryByTestId('unread-emp-ama')).toBeNull();
+    expect(reads()).toHaveLength(0);
+  });
+
+  it('clocking out, learned from the acknowledgement, closes the messages', async () => {
+    teamWith(1);
+    answers.read = refusal(403, 'NOT_ON_DUTY', 'Clock in at this business to use team chat.');
+    open();
+    await openAma();
+    expect(await screen.findByTestId('team-chat-off-duty')).toBeTruthy();
+    expect(screen.queryByText('Can you cover Friday?')).toBeNull();
+  });
+});
+
+describe('the figure in the menu', () => {
+  const Figure = (props) => <output>{String(useTeamUnread(props))}</output>;
+  const show = (props = {}) => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, placeholderData: keepPreviousData } } });
+    render(<QueryClientProvider client={client}><Figure businessId="biz-a" userId={7} {...props} /></QueryClientProvider>);
+  };
+  const figure = () => screen.getByRole('status').textContent;
+
+  it('is the count for the business on screen, not of all of them', async () => {
+    show();
+    await waitFor(() => expect(figure()).toBe('2'));
+  });
+
+  it('goes when the person clocks out, and when it can no longer be checked', async () => {
+    show();
+    await waitFor(() => expect(figure()).toBe('2'));
+    const ok = answers.unread;
+    answers.unread = { status: 200, body: { success: true, canChat: false, unreadCount: null, businesses: [] } };
+    await act(async () => { await client.refetchQueries(); });
+    await waitFor(() => expect(figure()).toBe('undefined'));
+    answers.unread = ok;
+    await act(async () => { await client.refetchQueries(); });
+    await waitFor(() => expect(figure()).toBe('2'));
+    answers.unread = { status: 500, body: { success: false } };
+    await act(async () => { await client.refetchQueries(); });
+    await waitFor(() => expect(figure()).toBe('undefined'));
+  });
+
+  it('is not asked for when switched off, as for an admin looking in', async () => {
+    show({ enabled: false });
+    expect(figure()).toBe('undefined');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('stands beside Team chat in the top bar, in words for a screen reader', () => {
+    const nav = (teamCount) => resolveNav({ businessType: 'GENERAL', hasPermission: () => false, isOwner: false, counts: { teamChat: teamCount } });
+    const bar = (n) => (
+      <MemoryRouter><TopNav category={nav(n).find((c) => c.id === 'home')} sectionId="today" pathname="/" /></MemoryRouter>
+    );
+    const view = render(bar(2));
+    expect(screen.getByRole('link', { name: /Team chat\s*, 2 unread/ })).toBeTruthy();
+    for (const none of [0, undefined]) {
+      view.rerender(bar(none));
+      expect(screen.getByRole('link', { name: 'Team chat' })).toBeTruthy();
+    }
   });
 });
 

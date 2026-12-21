@@ -174,11 +174,18 @@ export const businessOSEmployees = {
 // Private messages between two people of one business (routes/businessOSTeamChatRoutes.js).
 // The business is named on every request, so the server never picks another of the person's businesses.
 const teamHeaders = (businessId) => ({ 'x-azaman-business': businessId });
-const teamThread = (memberId) => `/api/business-os/employees/team/${encodeURIComponent(memberId)}/messages`;
+const teamMember = (memberId) => `/api/business-os/employees/team/${encodeURIComponent(memberId)}`;
+const teamThread = (memberId) => `${teamMember(memberId)}/messages`;
 export const teamChat = {
   members: (businessId) => request('/api/business-os/employees/team', { headers: teamHeaders(businessId) }),
   messages: (businessId, memberId) => request(teamThread(memberId), { headers: teamHeaders(businessId) }),
   send: (businessId, memberId, { text, requestId }) => request(teamThread(memberId), {
     method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ text, requestId }),
   }),
+  // messageId: the newest incoming message shown. It and those before it are read.
+  read: (businessId, memberId, messageId) => request(`${teamMember(memberId)}/read`, {
+    method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ messageId }),
+  }),
+  // Covers every business the person may write at now, so it names none.
+  unread: () => request('/api/business-os/employees/team/unread'),
 };

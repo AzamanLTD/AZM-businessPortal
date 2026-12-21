@@ -29,6 +29,7 @@ export const qk = {
   teamChat: {
     members: (businessId, userId) => ['team-chat', businessId, userId, 'members'],
     thread:  (businessId, userId, memberId) => ['team-chat', businessId, userId, 'thread', memberId],
+    unread:  (userId) => ['team-unread', userId],
   },
   products:      { all: (businessId) => ['products', businessId] },
 };

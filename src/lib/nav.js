@@ -59,8 +59,8 @@ export const DOMAINS = [
       ] },
       // Private messages between colleagues, apart from the customers' chats. No
       // right is needed: working at the business is enough (businessOSTeamChatRoutes).
-      { id: 'team-chat', label: 'Team chat', icon: MessageCircle, items: [
-        { to: '/team-chat', label: 'Team chat', icon: MessageCircle },
+      { id: 'team-chat', label: 'Team chat', icon: MessageCircle, waitingNoun: 'unread', items: [
+        { to: '/team-chat', label: 'Team chat', icon: MessageCircle, count: 'teamChat' },
       ] },
       // Owner-only on main (bizNotificationController.js:21).
       { id: 'notifications', label: 'Notifications', icon: Bell, items: [

@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
+import { useTeamUnread } from '@/hooks/useTeamUnread';
 import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
 import BusinessMovedNotice from '@/components/BusinessMovedNotice';
@@ -29,6 +30,10 @@ export function Layout({ renderPage, home = '/', only }) {
   // The unread count is the owner's: staff and an admin looking in are refused
   // it, so it is not asked for them.
   const { data: notifData } = useBizNotifications({ count: !!isOwner && !isAdminView });
+  // Team messages waiting here, for the owner and for staff who are clocked in.
+  const teamUnread = useTeamUnread({
+    businessId: bizProfile?.id, userId: user?.id, enabled: !isAdmin && !isAdminView && !only,
+  });
   const location = useLocation();
 
   // ── Guided product tour ──────────────────────────────────────────
@@ -56,14 +61,15 @@ export function Layout({ renderPage, home = '/', only }) {
     isAdmin,
     isAdminView,
     bizProfile,
-    // The menu shows one count: unread alerts, the only one the server sends
-    // (GET /api/business/notifications/unread-count). The figures for right now
+    // The menu shows two counts: unread alerts (GET /api/business/notifications/
+    // unread-count) and, on duty only, unread team messages. The figures for right now
     // (tickets cooking, arrivals, rooms to clean, trips) are on the pages'
     // spines, from the pages' own feeds.
     counts: {
       notifications: notifData?.count,
+      teamChat: teamUnread,
     },
-  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData]);
+  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData, teamUnread]);
 
   // A page as it lies in a sheet: admin view's honesty about what the server
   // will answer, and a crash in one page that stays in that page.
