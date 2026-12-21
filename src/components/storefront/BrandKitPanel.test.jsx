@@ -132,6 +132,80 @@ it.each([true, false])('requires all three brand colours to match on readback (%
   if (!matches) expect(screen.queryByTestId('brand-saved')).toBeNull();
 });
 
+describe('Ride vehicle livery', () => {
+  it('keeps vehicle settings out of the restaurant brand kit', () => {
+    mocks.auth.bizProfile = { category: 'FOOD_BEVERAGE', businessName: 'The Kitchen' };
+    render(<BrandKitPanel onClose={() => {}} />);
+    expect(screen.queryByTestId('livery')).toBeNull();
+  });
+  it('previews the saved brand accent and the business name, and follows the typed name', () => {
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun', brandAccentColor: '#126495' };
+    render(<BrandKitPanel onClose={() => {}} />);
+    expect(screen.getByTestId('livery-color')).toHaveTextContent('#126495');
+    expect(screen.getByTestId('livery-printed-name')).toHaveTextContent('VIP JEOUN');
+    fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: 'Jeoun' } });
+    expect(screen.getByTestId('livery-printed-name')).toHaveTextContent('JEOUN');
+    expect(screen.getByTestId('livery-count')).toHaveTextContent('5/24');
+  });
+
+  it('shows no livery colour when neither brand accent nor ad tint is set', () => {
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun' };
+    render(<BrandKitPanel onClose={() => {}} />);
+    expect(screen.getByTestId('livery-color')).toHaveTextContent('—');
+  });
+
+  it('saves the livery name and says saved once the server confirms it', async () => {
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun', brandAccentColor: '#126495' };
+    mocks.update.mockResolvedValue({});
+    mocks.refreshProfile.mockResolvedValue({ business: { rideLiveryName: 'Jeoun' } });
+    render(<BrandKitPanel onClose={() => {}} />);
+    fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: 'Jeoun' } });
+    fireEvent.click(screen.getByTestId('livery-save'));
+    await screen.findByTestId('livery-saved');
+    expect(mocks.update).toHaveBeenCalledWith({ rideLiveryName: 'Jeoun' });
+  });
+
+  it('clears the name by sending null when the field is emptied', async () => {
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun', brandAccentColor: '#126495', rideLiveryName: 'Old' };
+    mocks.update.mockResolvedValue({});
+    mocks.refreshProfile.mockResolvedValue({ business: { rideLiveryName: null } });
+    render(<BrandKitPanel onClose={() => {}} />);
+    expect(screen.getByTestId('livery-name-input')).toHaveValue('Old');
+    fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('livery-save'));
+    await screen.findByTestId('livery-saved');
+    expect(mocks.update).toHaveBeenCalledWith({ rideLiveryName: null });
+  });
+
+  it('does not say saved when the server does not confirm the name', async () => {
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun', brandAccentColor: '#126495' };
+    mocks.update.mockResolvedValue({});
+    mocks.refreshProfile.mockResolvedValue({ business: { rideLiveryName: 'something else' } });
+    render(<BrandKitPanel onClose={() => {}} />);
+    fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: 'Jeoun' } });
+    fireEvent.click(screen.getByTestId('livery-save'));
+    await screen.findByTestId('livery-error');
+    expect(screen.queryByTestId('livery-saved')).toBeNull();
+  });
+
+  it('cannot save the livery name without the right to manage settings', () => {
+    mocks.may.mockReturnValue(false);
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun', brandAccentColor: '#126495' };
+    render(<BrandKitPanel onClose={() => {}} />);
+    fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: 'Jeoun' } });
+    expect(screen.getByTestId('livery-name-input')).toBeDisabled();
+    expect(screen.getByTestId('livery-save')).toBeDisabled();
+  });
+
+  it('disables save until the name actually changes', () => {
+    mocks.auth.bizProfile = { category: 'LOGISTICS', businessName: 'VIP Jeoun', brandAccentColor: '#126495', rideLiveryName: 'Jeoun' };
+    render(<BrandKitPanel onClose={() => {}} />);
+    expect(screen.getByTestId('livery-save')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: 'Jeoun Lines' } });
+    expect(screen.getByTestId('livery-save')).not.toBeDisabled();
+  });
+});
+
 it('lets a shop edit an existing palette without uploading a logo', async () => {
   mocks.auth.bizProfile = { adAccentColor: '#003948', brandAccentColor: '#248055', brandNeutralColor: '#ffeedd' };
   render(<BrandKitPanel onClose={() => {}} />);
