@@ -1,0 +1,73 @@
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const stockMovements = vi.fn();
+vi.mock('@/lib/marketplaceApi', () => ({ retailApi: { stockMovements: (...a) => stockMovements(...a) } }));
+
+import RetailStockMovements, { stockNote, unitsText } from './RetailStockMovements';
+
+const line = (extra) => ({ productId: 'p1', name: 'Rice 5kg', photoUrl: null, change: -2, before: null, after: null, effect: 'APPLIED', ...extra });
+const move = (id, extra) => ({ id, kind: 'SALE_TILL', at: '2026-12-21T09:00:00.000Z', ref: `REF-${id}`, held: false, supplier: null, by: null, lineCount: 1, lines: [line()], ...extra });
+const page = (movements, nextCursor = null) => ({ success: true, movements, hasMore: Boolean(nextCursor), nextCursor });
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><RetailStockMovements /></QueryClientProvider>);
+}
+afterEach(() => { cleanup(); stockMovements.mockReset(); });
+
+describe('the words', () => {
+  it('counts in units, and an unknown change is a dash, never 0', () => {
+    expect([unitsText(24), unitsText(-1), unitsText(0), unitsText(null)]).toEqual(['+24 units', '−1 unit', 'No change', '—']);
+  });
+  it('never claims a stock change the server did not prove', () => {
+    expect(stockNote(line({ before: 3, after: 27 }))).toBe('Stock 3 → 27');
+    expect(stockNote(line({ after: 4 }))).toBe('Stock — → 4');
+    expect(stockNote(line({ before: 4 }))).toBe('Stock 4 → no longer counted');
+    expect(stockNote(line())).toBeNull();
+    expect(stockNote(line({ effect: 'NOT_TRACKED' }))).toMatch(/Not counted/);
+    expect(stockNote(line({ effect: 'NOT_LINKED' }))).toMatch(/Not tied to a product/);
+    expect(stockNote(line({ effect: 'UNKNOWN' }))).toMatch(/not recorded/);
+  });
+});
+
+describe('the History tab', () => {
+  it('shows a delivery with its supplier, who received it, the picture and the rest of its lines', async () => {
+    stockMovements.mockResolvedValue(page([move('a', {
+      kind: 'RECEIPT', supplier: 'Makola', by: 'ama', lineCount: 3,
+      lines: [line({ change: 24, before: 3, after: 27, photoUrl: 'https://res.cloudinary.com/x/rice.jpg' })],
+    })]));
+    const { container } = mount();
+    const row = await screen.findByTestId('stock-movement');
+    for (const words of ['Received from supplier', 'REF-a · Makola · by ama', '+24 units', 'Stock 3 → 27', 'and 2 more lines']) expect(row.textContent).toContain(words);
+    expect(container.querySelector('img').getAttribute('src')).toBe('https://res.cloudinary.com/x/rice.jpg');
+  });
+
+  it('an unpaid app order is held, not sold', async () => {
+    stockMovements.mockResolvedValue(page([move('a', { kind: 'SALE_APP', held: true })]));
+    mount();
+    const row = await screen.findByTestId('stock-movement');
+    expect(row.textContent).toContain('Held for an app order');
+    expect(row.textContent).not.toContain('Sold');
+  });
+
+  it('filters on the server and walks its cursor', async () => {
+    stockMovements.mockImplementation(async ({ type, cursor }) => (type ? page([]) : cursor ? page([move('b')]) : page([move('a')], 'c1')));
+    mount();
+    fireEvent.click(await screen.findByText('Show older'));
+    await waitFor(() => expect(screen.getAllByTestId('stock-movement')).toHaveLength(2));
+    expect(stockMovements).toHaveBeenLastCalledWith({ cursor: 'c1' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Received' }));
+    expect(await screen.findByText('Nothing has moved yet')).toBeTruthy();
+    expect(stockMovements).toHaveBeenLastCalledWith({ type: 'RECEIPT' });
+  });
+
+  it('a refusal or a failure is never an empty history', async () => {
+    stockMovements.mockRejectedValue(Object.assign(new Error('no'), { statusCode: 403 }));
+    mount();
+    expect((await screen.findByTestId('stock-history-failed')).textContent).toContain('retail.view');
+    expect(screen.queryByText('Nothing has moved yet')).toBeNull();
+  });
+});

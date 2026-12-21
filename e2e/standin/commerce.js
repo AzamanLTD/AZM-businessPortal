@@ -1190,6 +1190,25 @@ export function commerceStandIn(q, who) {
     po.updatedAt = nowIso();
     return ok({ success: true, purchaseOrder: { ...po, supplier: suppliers.find((s) => s.id === po.supplierId) || null } });
   }));
+  // routes/businessOSRoutes.js GET /retail/stock-movements?type=SALE|RECEIPT|COUNT&productId=&limit=&cursor= — retail.view;
+  // { success, movements: [{ id, kind, at, ref, held, supplier, by, lineCount, lines: [{ productId, name, photoUrl, change, before, after, effect }] }], hasMore, nextCursor }.
+  // Here: the received orders and reconciled counts above, as rows with no record of who or what the figure was before.
+  route('GET', /^\/api\/business-os\/retail\/stock-movements$/, 'stock-movements', permitted(['retail.view'], (m, b, url) => {
+    const type = queryOf(url).get('type');
+    const line = (productId, name, extra) => ({ productId: productId || null, name, photoUrl: findProduct(productId)?.imageUrls?.[0] || null, change: null, before: null, after: null, effect: 'UNKNOWN', ...extra });
+    const base = { held: false, supplier: null, by: null };
+    const rows = [
+      ...(type && type !== 'RECEIPT' ? [] : purchaseOrders.filter((po) => po.status === 'RECEIVED' && po.receivedDate).map((po) => ({
+        ...base, id: `receipt:${po.id}`, kind: 'RECEIPT', at: po.receivedDate, ref: po.poNumber, supplier: suppliers.find((s) => s.id === po.supplierId)?.name || null,
+        lineCount: po.items.length, lines: po.items.map((it) => line(it.productId, it.productName, { change: it.quantity, ...(it.productId ? {} : { effect: 'NOT_LINKED' }) })),
+      }))),
+      ...(type && type !== 'COUNT' ? [] : stockCounts.filter((c) => c.status === 'RECONCILED' && c.reconciledAt).map((c) => {
+        const counted = c.items.filter((it) => it.countedQty !== null && it.countedQty !== undefined);
+        return { ...base, id: `count:${c.id}`, kind: 'COUNT', at: c.reconciledAt, ref: c.countNumber, lineCount: counted.length, lines: counted.map((it) => line(it.productId, findProduct(it.productId)?.name || null, { after: it.countedQty, effect: 'APPLIED' })) };
+      })),
+    ].sort((a, c) => (a.at < c.at ? 1 : -1));
+    return ok({ success: true, movements: rows, hasMore: false, nextCursor: null });
+  }));
   // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }
   route('GET', /^\/api\/business-os\/retail\/stock-counts$/, 'stock-counts', permitted(['retail.view'], () => ok({
     success: true, stockCounts: stockCounts.slice().sort((a, c) => (a.createdAt < c.createdAt ? 1 : -1)).slice(0, 50),

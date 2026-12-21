@@ -662,6 +662,12 @@ export const retailApi = {
   updateStockCountItem: (countId, itemId, data) => request(`/api/business-os/retail/stock-counts/${countId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(data) }),
   reconcileStockCount: (id) => request(`/api/business-os/retail/stock-counts/${id}/reconcile`, { method: 'POST' }),
 
+  // Stock history: { type: SALE | RECEIPT | COUNT, productId, limit, cursor }
+  stockMovements: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/business-os/retail/stock-movements${qs ? `?${qs}` : ''}`);
+  },
+
   // Low Stock
   lowStock: () => request('/api/business-os/retail/low-stock'),
 

@@ -1,0 +1,148 @@
+/**
+ * The History tab of the Products page: what went out of stock and what came
+ * in, newest first (GET /retail/stock-movements, retail.view).
+ *
+ * Each row is one sale, returned order, delivery, count or correction, with
+ * its products, their pictures and how many units moved. `effect` is what the
+ * server can prove about the product's own figure: a product nobody counts
+ * still sells, so its units are shown with a note that no figure changed.
+ * Nothing here is money, and no customer is named.
+ */
+import { useState } from 'react';
+import {
+  AlertTriangle, ClipboardCheck, History, Package, Pencil, RotateCcw, ShoppingBag, Truck,
+} from '@/components/icons';
+
+import { Button, Card, Empty, Segmented, Skel, Tag } from '@/components/instrument';
+import { fmtCount } from '@/lib/commerceMoney';
+import { safeImageUrl } from '@/lib/safeUrl';
+import QueryFailed from './QueryFailed';
+import { asList, dateText } from './retailModel';
+import { useStockMovements } from './retailQueries';
+
+const FILTERS = [
+  { value: 'ALL', label: 'Everything' },
+  { value: 'SALE', label: 'Sales' },
+  { value: 'RECEIPT', label: 'Received' },
+  { value: 'COUNT', label: 'Counts' },
+];
+
+const KINDS = {
+  SALE_TILL: { label: 'Sold at the till', icon: ShoppingBag },
+  SALE_APP: { label: 'Sold in the app', icon: ShoppingBag },
+  ORDER_RETURN: { label: 'App order ended, units released', icon: RotateCcw },
+  RECEIPT: { label: 'Received from supplier', icon: Truck },
+  COUNT: { label: 'Stock count', icon: ClipboardCheck },
+  ADJUST: { label: 'Figure corrected', icon: Pencil },
+};
+
+/** "+24 units", "−1 unit", "No change"; "—" when the server does not know. */
+export function unitsText(change) {
+  if (change === null || change === undefined) return '—';
+  if (change === 0) return 'No change';
+  const n = Math.abs(change);
+  return `${change > 0 ? '+' : '−'}${fmtCount(n)} ${n === 1 ? 'unit' : 'units'}`;
+}
+
+/** What the line did to the product's own figure, in words; null when the units say it all. */
+export function stockNote({ effect, before, after }) {
+  if (effect === 'NOT_TRACKED') return 'Not counted, so no stock figure changed';
+  if (effect === 'NOT_LINKED') return 'Not tied to a product, so no stock figure changed';
+  if (effect === 'UNKNOWN') return 'Effect on the stock figure not recorded';
+  if (after !== null && after !== undefined) return `Stock ${before === null || before === undefined ? '—' : fmtCount(before)} → ${fmtCount(after)}`;
+  // A correction to nothing: the product stopped being counted.
+  if (before !== null && before !== undefined) return `Stock ${fmtCount(before)} → no longer counted`;
+  return null;
+}
+
+function Photo({ url }) {
+  const src = safeImageUrl(url);
+  return (
+    <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r2)', overflow: 'hidden', background: 'var(--surface-sunk)', display: 'grid', placeItems: 'center' }}>
+      {src
+        ? <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        : <Package size={16} strokeWidth={1.75} color="var(--text-2)" />}
+    </span>
+  );
+}
+
+function Movement({ row }) {
+  const { label, icon: Icon } = KINDS[row.kind] || { label: row.kind, icon: History };
+  const lines = asList(row.lines);
+  const more = (row.lineCount || 0) - lines.length;
+  const facts = [row.ref, row.supplier, row.by && `by ${row.by}`].filter(Boolean).join(' · ');
+  return (
+    <li data-testid="stock-movement" style={{ display: 'grid', gap: 10, padding: '14px 20px', borderTop: '1px solid var(--line)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 10px' }}>
+        <Icon size={16} strokeWidth={1.75} color="var(--text-2)" />
+        <span style={{ color: 'var(--text)', fontWeight: 600 }}>{row.held ? 'Held for an app order' : label}</span>
+        {row.held && <Tag tone="hold">Not paid yet</Tag>}
+        {facts && <span className="i-small">{facts}</span>}
+        <time className="i-small" dateTime={row.at} style={{ marginLeft: 'auto' }}>{dateText(row.at, { time: true })}</time>
+      </div>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+        {lines.map((l, i) => {
+          const note = stockNote(l);
+          return (
+            <li key={`${l.productId || l.name}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+              <Photo url={l.photoUrl} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', color: 'var(--text)', overflowWrap: 'anywhere' }}>{l.name || 'Product no longer listed'}</span>
+                {note && <span className="i-small">{note}</span>}
+              </span>
+              <span className="i-num" style={{ color: 'var(--text)', fontWeight: 600, whiteSpace: 'nowrap' }}>{unitsText(l.change)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {more > 0 && <span className="i-small">and {fmtCount(more)} more {more === 1 ? 'line' : 'lines'}</span>}
+    </li>
+  );
+}
+
+export default function RetailStockMovements({ enabled = true }) {
+  const [filter, setFilter] = useState('ALL');
+  const query = useStockMovements(enabled, filter === 'ALL' ? undefined : filter);
+  const rows = asList(query.data?.pages).flatMap((p) => asList(p.movements));
+
+  let body;
+  if (query.isPending) {
+    body = <Card><div style={{ display: 'grid', gap: 10, padding: 20 }}><Skel h={14} /><Skel h={40} /><Skel h={40} /></div></Card>;
+  } else if (query.isError && rows.length === 0) {
+    body = <Card><QueryFailed query={query} what="the stock history" right="retail.view" testId="stock-history-failed" /></Card>;
+  } else if (rows.length === 0) {
+    body = <Card><Empty icon={History} title="Nothing has moved yet" body="Sales, deliveries and counts appear here as they happen." /></Card>;
+  } else {
+    body = (
+      <>
+        <Card style={{ minWidth: 0 }}>
+          <ul data-testid="stock-movements" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {rows.map((row) => <Movement key={row.id} row={row} />)}
+          </ul>
+        </Card>
+        {query.isFetchNextPageError && (
+          <div className="i-banner i-banner--hold" role="alert">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            <div className="i-banner__body">Older movements could not be loaded just now.</div>
+          </div>
+        )}
+        {query.hasNextPage && (
+          <div><Button size="sm" busy={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>Show older</Button></div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <section className="i-section" aria-label="Stock history">
+      <div className="i-section__head">
+        <div>
+          <h2 className="i-h2">Stock history</h2>
+          <p className="i-section__lede">What was sold, delivered and counted, newest first. Quantities are single units, not packs.</p>
+        </div>
+        <Segmented value={filter} onValueChange={setFilter} options={FILTERS} label="Kind of movement" />
+      </div>
+      {body}
+    </section>
+  );
+}
