@@ -26,7 +26,7 @@
 import {
   BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
-  Megaphone, MessageSquare, Package, Palette, Plane, QrCode, Receipt, Route, Scale,
+  Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Receipt, Route, Scale,
   Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from '@/components/icons';
@@ -56,6 +56,11 @@ export const DOMAINS = [
       ] },
       { id: 'messages', label: 'Messages', icon: MessageSquare, items: [
         { to: '/messages', label: 'Messages', icon: MessageSquare, perm: 'customers.messages' },
+      ] },
+      // Private messages between colleagues, apart from the customers' chats. No
+      // right is needed: working at the business is enough (businessOSTeamChatRoutes).
+      { id: 'team-chat', label: 'Team chat', icon: MessageCircle, waitingNoun: 'unread', items: [
+        { to: '/team-chat', label: 'Team chat', icon: MessageCircle, count: 'teamChat' },
       ] },
       // Owner-only on main (bizNotificationController.js:21).
       { id: 'notifications', label: 'Notifications', icon: Bell, items: [
@@ -98,6 +103,7 @@ export const DOMAINS = [
 
       { id: 'orders', label: 'Orders', icon: Receipt, items: [
         orders,
+        { to: '/order-report', label: 'Daily report', icon: BarChart3, perm: ORDERS_READ },
         { ...reservations, vertical: NOT_HOTEL },
       ] },
 

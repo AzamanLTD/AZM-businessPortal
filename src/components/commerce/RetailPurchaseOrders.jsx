@@ -8,6 +8,10 @@
  * the business's products, and receiving says plainly how many lines will and
  * will not change stock.
  *
+ * A line may be ordered in packs (`unitsPerPack`): its quantity is then packs
+ * and its cost is the cost of one pack, and the form and the receive step say
+ * how many units that is, because stock is kept in units.
+ *
  * Costs are entered and shown in cedis and sent as exact 2dp strings
  * (`unitCostGhs`); totals are added up in whole pesewas. An order made before
  * costs were kept in cedis has only USDC figures: it says it has no cedi cost
@@ -23,12 +27,18 @@ import { toast } from '@/lib/toast';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import {
-  asList, cediFieldText, dateText, hasFigure, NO_CEDI_COST, pesewasOf, pesewasText, plainMessage, PO_OPEN, PO_STATUS,
-  statusOf, wholeNumber,
+  asList, cediFieldText, dateText, hasFigure, MAX_PACK_LINE_UNITS, NO_CEDI_COST, packsText, pesewasOf, pesewasText, plainMessage, PO_OPEN, PO_STATUS,
+  statusOf, unitCountText, unitsOfLine, wholeNumber,
 } from './retailModel';
 
-const BLANK_LINE = { productId: '', name: '', sku: '', quantity: '1', unitCost: '' };
+const BLANK_LINE = { productId: '', name: '', sku: '', quantity: '1', inPacks: false, packSize: '', unitCost: '', costTyped: false };
 const CODE = { color: 'var(--text-2)' };
+
+/** How many units the line's pack holds: a whole number of 2 or more, or null. */
+const packSizeOf = (line) => {
+  const size = wholeNumber(line.packSize);
+  return size !== null && size >= 2 && size <= MAX_PACK_LINE_UNITS ? size : null;
+};
 
 /** A refusal from the server, on the form that was refused. */
 function Problem({ children }) {
@@ -78,13 +88,26 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
   });
 
   const touch = (i, patch) => setLines((all) => all.map((l, at) => (at === i ? { ...l, ...patch } : l)));
+  /**
+   * The line with the product's own cedi cost for what it orders: one unit, or
+   * one pack once its size is known. A cost someone typed is left alone, and an
+   * older USDC cost is never brought in.
+   */
+  const withOwnCost = (line) => {
+    const each = pesewasOf(cediFieldText(products.find((p) => p.id === line.productId)?.costPriceGhs));
+    if (line.costTyped || each === null) return line;
+    const units = line.inPacks ? packSizeOf(line) : 1;
+    return { ...line, unitCost: units === null ? '' : pesewasText(each * units) };
+  };
+  const retouch = (i, patch) => setLines((all) => all.map((l, at) => (at === i ? withOwnCost({ ...l, ...patch }) : l)));
+  // The cost field changes meaning with this choice, so a cost is never carried across it.
+  const pickPacks = (i, inPacks) => retouch(i, { inPacks, packSize: '', unitCost: '', costTyped: false });
   const pickProduct = (i, id) => {
     const product = products.find((p) => p.id === id);
     if (!product) return touch(i, { productId: '' });
-    return touch(i, {
+    return retouch(i, {
       productId: id, name: product.name, sku: product.sku || '',
-      // The product's own cedi cost, when it has one; an older USDC cost is never brought in.
-      unitCost: hasFigure(product.costPriceGhs) ? cediFieldText(product.costPriceGhs) : lines[i].unitCost,
+      ...(hasFigure(product.costPriceGhs) ? { costTyped: false } : {}),
     });
   };
 
@@ -93,8 +116,11 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
   const checked = used.map((l) => {
     const quantity = wholeNumber(l.quantity);
     const unitPesewas = pesewasOf(l.unitCost);
-    const ok = l.name.trim() && quantity !== null && quantity >= 1 && unitPesewas !== null;
-    return { l, quantity, unitPesewas, ok: Boolean(ok) };
+    const unitsPerPack = l.inPacks ? packSizeOf(l) : null;
+    const units = quantity !== null && quantity >= 1 && (!l.inPacks || unitsPerPack) ? unitsOfLine({ quantity, unitsPerPack }) : null;
+    const tooMany = l.inPacks && units !== null && units > MAX_PACK_LINE_UNITS;
+    const ok = l.name.trim() && units !== null && !tooMany && unitPesewas !== null;
+    return { l, quantity, unitsPerPack, units, tooMany, unitPesewas, ok: Boolean(ok) };
   });
   const lineMoney = (line) => {
     const c = checked.find((x) => x.l === line);
@@ -111,9 +137,10 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
       supplierId,
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       ...(expectedDate ? { expectedDate } : {}),
-      items: checked.map(({ l, quantity, unitPesewas }) => ({
+      items: checked.map(({ l, quantity, unitsPerPack, unitPesewas }) => ({
         ...(l.productId ? { productId: l.productId } : {}),
-        productName: l.name.trim(), ...(l.sku.trim() ? { sku: l.sku.trim() } : {}), quantity, unitCostGhs: pesewasText(unitPesewas),
+        productName: l.name.trim(), ...(l.sku.trim() ? { sku: l.sku.trim() } : {}), quantity,
+        ...(unitsPerPack ? { unitsPerPack } : {}), unitCostGhs: pesewasText(unitPesewas),
       })),
     });
   };
@@ -136,6 +163,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
         {productsNote && <div className="i-small">{productsNote}</div>}
         {lines.map((line, i) => {
           const tied = Boolean(line.productId);
+          const check = checked.find((c) => c.l === line);
           return (
             <div key={i} data-testid="po-line" className="i-well" style={{ display: 'grid', gap: 8, padding: 12 }}>
               {products.length > 0 && (
@@ -148,14 +176,31 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
                 <Input aria-label={`Name for line ${i + 1}`} placeholder="Product name" value={line.name} readOnly={tied} maxLength={200} onChange={(e) => touch(i, { name: e.target.value })} />
                 <Input aria-label={`SKU for line ${i + 1}`} placeholder="SKU" value={line.sku} readOnly={tied} maxLength={50} onChange={(e) => touch(i, { sku: e.target.value })} />
               </div>
+              <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+                <Select aria-label={`How line ${i + 1} is ordered`} value={line.inPacks ? 'PACKS' : 'UNITS'} onChange={(e) => pickPacks(i, e.target.value === 'PACKS')}>
+                  <option value="UNITS">In single units</option>
+                  <option value="PACKS">In packs or cartons</option>
+                </Select>
+                {line.inPacks && <Input aria-label={`Units in one pack for line ${i + 1}`} placeholder="Units in one pack" inputMode="numeric" value={line.packSize} onChange={(e) => retouch(i, { packSize: e.target.value })} />}
+              </div>
               <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto auto', alignItems: 'center' }}>
-                <Input aria-label={`Quantity for line ${i + 1}`} placeholder="Quantity" inputMode="numeric" value={line.quantity} onChange={(e) => touch(i, { quantity: e.target.value })} />
-                <Input aria-label={`Unit cost in cedis for line ${i + 1}`} placeholder="Unit cost (GH₵)" inputMode="decimal" value={line.unitCost} onChange={(e) => touch(i, { unitCost: e.target.value })} />
+                <Input aria-label={line.inPacks ? `Number of packs for line ${i + 1}` : `Quantity for line ${i + 1}`} placeholder={line.inPacks ? 'Packs' : 'Quantity'} inputMode="numeric" value={line.quantity} onChange={(e) => touch(i, { quantity: e.target.value })} />
+                <Input aria-label={line.inPacks ? `Cost of one pack in cedis for line ${i + 1}` : `Unit cost in cedis for line ${i + 1}`} placeholder={line.inPacks ? 'Cost of one pack (GH₵)' : 'Unit cost (GH₵)'} inputMode="decimal" value={line.unitCost} onChange={(e) => touch(i, { unitCost: e.target.value, costTyped: true })} />
                 <span className="i-num" style={{ minWidth: 76, textAlign: 'right', color: 'var(--text-2)' }}>{lineMoney(line)}</span>
                 <Button type="button" size="sm" variant="ghost" iconOnly icon={X} aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((_, at) => at !== i))} />
               </div>
               {line.unitCost.trim() && pesewasOf(line.unitCost) === null && (
-                <div className="i-small" data-testid="po-line-cost-problem">The unit cost is an amount in cedis of 0 or more, with at most two decimal places.</div>
+                <div className="i-small" data-testid="po-line-cost-problem">{line.inPacks ? 'The cost of one pack' : 'The unit cost'} is an amount in cedis of 0 or more, with at most two decimal places.</div>
+              )}
+              {line.inPacks && line.packSize.trim() && packSizeOf(line) === null && (
+                <div className="i-small" data-testid="po-line-pack-problem">A pack holds a whole number of units, 2 or more.</div>
+              )}
+              {line.inPacks && check?.units && (
+                <div className="i-small" data-testid="po-line-units">
+                  {check.tooMany
+                    ? `One line can bring in at most ${unitCountText(MAX_PACK_LINE_UNITS)}. Check the packs and the pack size.`
+                    : `${packsText(check.quantity, check.unitsPerPack)} is ${unitCountText(check.units)}.`}
+                </div>
               )}
               {!tied && line.name.trim() && <div className="i-small">Not tied to a product: receiving this line will not change any stock.</div>}
             </div>
@@ -184,12 +229,14 @@ function OrderDetail({ order, start, canManage, onClose }) {
   const [problem, setProblem] = useState(null);
   const lines = asList(order.items);
   const tied = lines.filter((l) => l.productId).length;
+  const packed = lines.filter((l) => l.productId && l.unitsPerPack);
   const open = PO_OPEN.includes(order.status);
 
   const change = useMutation({
     mutationFn: (status) => retailApi.updatePurchaseOrder(order.id, { status }),
     onSuccess: (_, status) => {
       queryClient.invalidateQueries({ queryKey: ['retail'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       toast.go(status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
       onClose();
     },
@@ -221,8 +268,8 @@ function OrderDetail({ order, start, canManage, onClose }) {
                 <tr key={l.id}>
                   <td style={{ color: 'var(--text)', paddingTop: 10, paddingBottom: 10 }}>{l.productName}{!l.productId && <div className="i-small">Not tied to a product</div>}</td>
                   <td>{l.sku ? <span className="i-code" style={CODE}>{l.sku}</span> : '—'}</td>
-                  <td data-numeric>{fmtCount(l.quantity)}</td>
-                  <td data-numeric>{inCedis && hasFigure(l.unitCostGhs) ? fmtCedi(l.unitCostGhs) : '—'}</td>
+                  <td data-numeric>{l.unitsPerPack ? <>{packsText(l.quantity, l.unitsPerPack)}<div className="i-small">{unitCountText(unitsOfLine(l))}</div></> : fmtCount(l.quantity)}</td>
+                  <td data-numeric>{inCedis && hasFigure(l.unitCostGhs) ? fmtCedi(l.unitCostGhs) : '—'}{l.unitsPerPack && <div className="i-small">per pack</div>}</td>
                   <td data-numeric>{inCedis && hasFigure(l.lineTotalGhs) ? fmtCedi(l.lineTotalGhs) : '—'}</td>
                 </tr>
               ))}
@@ -246,7 +293,9 @@ function OrderDetail({ order, start, canManage, onClose }) {
             {tied > 0
               ? `${tied} of ${lines.length} line${lines.length === 1 ? '' : 's'} ${tied === 1 ? 'is' : 'are'} tied to a product and will add ${tied === 1 ? 'its' : 'their'} quantity to stock.`
               : 'None of its lines is tied to a product, so no stock will change.'}
+            {packed.length > 0 && ` Packs are added as single units: ${packed.map((l) => `${l.productName}, ${packsText(l.quantity, l.unitsPerPack)} = ${unitCountText(unitsOfLine(l))}`).join('; ')}.`}
             {tied > 0 && tied < lines.length && ` The other ${lines.length - tied} will not change any stock.`}
+            {tied > 0 && ' A product you do not count stays uncounted.'}
             {' '}A received order cannot be changed.
           </div>
           </div>

@@ -163,7 +163,7 @@ export default function ProductEditor({
             <Input label="Delivery terms" hint="Optional, for items that are delivered." value={form.deliveryTerms} onChange={set('deliveryTerms')} maxLength={1000} />
             <Input label="Estimated delivery" hint="Optional, for example 2 to 3 days." value={form.estimatedDelivery} onChange={set('estimatedDelivery')} maxLength={120} />
           </div>
-          <VariantRows rows={form.variants} onChange={(variants) => setForm((f) => ({ ...f, variants }))} />
+          <VariantRows retail={form.category === 'RETAIL'} rows={form.variants} onChange={(variants) => setForm((f) => ({ ...f, variants }))} />
           <ModifierGroupRows groups={form.modifierGroups} onChange={(modifierGroups) => setForm((f) => ({ ...f, modifierGroups }))} />
           {can.stockRead && (
             <ProductIngredients rows={rows} onRows={setRows} stock={stock} canLink={can.stockWork} forProduct={Boolean(product)} />

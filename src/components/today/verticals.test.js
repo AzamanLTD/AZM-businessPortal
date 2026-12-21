@@ -23,6 +23,17 @@ describe('the five verticals', () => {
 });
 
 describe('what needs you now', () => {
+  it('keeps the two Stay stations separate and refuses to guess readiness', () => {
+    const items = needsYouItems('HOTEL', {frontDesk: ready({arrivals:2}), housekeeping: off});
+    expect(items).toMatchObject([{id:'rooms-to-check', state:'failed', value:null}]);
+    expect(needsYouSummary(items).kind).toBe('unknown');
+  });
+  it('counts boarding trips only on complete lists', () => {
+    const trips = ready([{status:'BOARDING'}, {status:'SCHEDULED'}]);
+    expect(needsYouItems('TRANSIT', {trips})).toMatchObject([{value:1, to:'/transit'}]);
+    expect(needsYouItems('TRANSIT', {trips, tripsCapped:true})).toMatchObject([{value:null}]);
+    expect(needsYouItems('HOTEL', {trips})).toEqual([]);
+  });
   it('has an item only for what was asked, and counts only the server\'s numbers', () => {
     const items = needsYouItems('RESTAURANT', { ...quiet, orders: ready({ pendingOrders: 6, disputedOrders: 1 }) });
     expect(items.map((i) => i.id)).toEqual(['orders-waiting', 'orders-disputed', 'invoices-unpaid']);

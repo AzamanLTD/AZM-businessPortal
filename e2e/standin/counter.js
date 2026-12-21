@@ -38,7 +38,8 @@ export function counterStandIn(q, who = null) {
   const products = who?.products || buildProductRows({ empty: q.has('empty'), bizId: bizProfile.id, bizName: bizProfile.businessName });
   // ?branches=2: a second branch, East Legon, and two menu items sold only there.
   const twoBranches = q.get('branches') === '2';
-  if (twoBranches && !who?.products) {
+  // The shared catalogue and a standalone counter use the same branch assignments.
+  if (twoBranches) {
     for (const p of products) if (p.id === 'p5' || p.id === 'p6') p.locationId = 'loc-2';
   }
   // ?stock=untracked: the menu's stock is not counted (stockQty null, as an owner can set it); ?stock=N:

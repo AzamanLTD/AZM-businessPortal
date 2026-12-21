@@ -24,6 +24,7 @@ const Login = lazy(() => import('@/pages/Login'));
 const Home = lazy(() => import('@/pages/Home'));
 const Orders = lazy(() => import('@/pages/Orders'));
 const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
+const OrderReport = lazy(() => import('@/pages/OrderReport'));
 const Products = lazy(() => import('@/pages/Products'));
 const Invoices = lazy(() => import('@/pages/Invoices'));
 const Locations = lazy(() => import('@/pages/Locations'));
@@ -58,6 +59,7 @@ const TransitCargo = lazy(() => import('@/pages/TransitCargo'));
 const RestaurantInventory = lazy(() => import('@/pages/RestaurantInventory'));
 const RetailInventory = lazy(() => import('@/pages/RetailInventory'));
 const Messages = lazy(() => import('@/pages/Messages'));
+const TeamChat = lazy(() => import('@/pages/TeamChat'));
 const Analytics = lazy(() => import('@/pages/Analytics'));
 const Developer = lazy(() => import('@/pages/settings/Developer'));
 const BusinessGroups = lazy(() => import('@/pages/BusinessGroups'));
@@ -113,12 +115,14 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/" element={<GatedRoute route="/" gate={gateFor("/")}>{<Home />}</GatedRoute>} />
         <Route path="/orders" element={<GatedRoute route="/orders" gate={gateFor("/orders")}>{<Orders />}</GatedRoute>} />
         <Route path="/orders/:id" element={<GatedRoute route="/orders/:id" gate={gateFor("/orders/:id")}>{<OrderDetail />}</GatedRoute>} />
+        <Route path="/order-report" element={<GatedRoute route="/order-report" gate={gateFor("/order-report")}>{<OrderReport />}</GatedRoute>} />
         <Route path="/products" element={<GatedRoute route="/products" gate={gateFor("/products")}>{<Products />}</GatedRoute>} />
         <Route path="/invoices" element={<GatedRoute route="/invoices" gate={gateFor("/invoices")}>{<Invoices />}</GatedRoute>} />
         <Route path="/locations" element={<GatedRoute route="/locations" gate={gateFor("/locations")}>{<Locations />}</GatedRoute>} />
         <Route path="/kyb" element={<GatedRoute route="/kyb" gate={gateFor("/kyb")}>{<KYB />}</GatedRoute>} />
         <Route path="/notifications" element={<GatedRoute route="/notifications" gate={gateFor("/notifications")}>{<Notifications />}</GatedRoute>} />
         <Route path="/messages" element={<GatedRoute route="/messages" gate={gateFor("/messages")}>{<Messages />}</GatedRoute>} />
+        <Route path="/team-chat" element={<GatedRoute route="/team-chat" gate={gateFor("/team-chat")}>{<TeamChat />}</GatedRoute>} />
         <Route path="/settings" element={<GatedRoute route="/settings" gate={gateFor("/settings")}>{<Settings />}</GatedRoute>} />
         <Route path="/transit" element={<GatedRoute route="/transit" gate={gateFor("/transit")}>{<TransitTrips />}</GatedRoute>} />
         <Route path="/reservations" element={<GatedRoute route="/reservations" gate={gateFor("/reservations")}>{<Reservations />}</GatedRoute>} />

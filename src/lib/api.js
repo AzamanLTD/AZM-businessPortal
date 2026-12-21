@@ -94,6 +94,11 @@ export const escrow = {
   dispute: (escrowId, reason) => request('/api/escrow/dispute', { method: 'POST', body: JSON.stringify({ escrowId, reason }) }),
 };
 
+/** One day's orders beside the same day last month. No date is today, chosen by the server. */
+export const orderReport = {
+  get: (date) => request(`/api/business/order-report${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+};
+
 export const analytics = {
   summary: () => request('/api/business/orders/stats'),
   predictive: () => request('/api/business-os/analytics/predictive'),
@@ -164,4 +169,23 @@ export const businessOSEmployees = {
   // A role change reseeds the permission set, so it has its own authority
   // (employees.permissions); the generic PATCH refuses `role`.
   updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+};
+
+// Private messages between two people of one business (routes/businessOSTeamChatRoutes.js).
+// The business is named on every request, so the server never picks another of the person's businesses.
+const teamHeaders = (businessId) => ({ 'x-azaman-business': businessId });
+const teamMember = (memberId) => `/api/business-os/employees/team/${encodeURIComponent(memberId)}`;
+const teamThread = (memberId) => `${teamMember(memberId)}/messages`;
+export const teamChat = {
+  members: (businessId) => request('/api/business-os/employees/team', { headers: teamHeaders(businessId) }),
+  messages: (businessId, memberId) => request(teamThread(memberId), { headers: teamHeaders(businessId) }),
+  send: (businessId, memberId, { text, requestId }) => request(teamThread(memberId), {
+    method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ text, requestId }),
+  }),
+  // messageId: the newest incoming message shown. It and those before it are read.
+  read: (businessId, memberId, messageId) => request(`${teamMember(memberId)}/read`, {
+    method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ messageId }),
+  }),
+  // Covers every business the person may write at now, so it names none.
+  unread: () => request('/api/business-os/employees/team/unread'),
 };

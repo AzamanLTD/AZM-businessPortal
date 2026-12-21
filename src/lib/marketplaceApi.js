@@ -457,8 +457,8 @@ export const roomBillApi = {
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
-  // The server takes ONE status, or none for the tickets being cooked
-  // (NEW and PREPARING). It has no "all": that is asked for status by status
+  // The server takes ONE status, or none for the live board (PENDING, HELD,
+  // NEW, PREPARING and READY). It has no "all": that is asked for status by status
   // and put together here. The old code dropped the status altogether, so the
   // Served and All tabs showed the cooking queue again. `station` is not a
   // server filter and is not sent.
@@ -550,6 +550,28 @@ export const transitOpsApi = {
   },
   createMaintenance: (data) => request('/api/business-os/transit/fleet/maintenance', { method: 'POST', body: JSON.stringify(data) }),
   updateMaintenance: (id, data) => request(`/api/business-os/transit/fleet/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // One record's quotes, decisions and actual cost: both answer { success, journal }. A step is
+  // { version, action: QUOTE | APPROVE | DECLINE | COMPLETE, amountGhs?, workshop?, note? }.
+  maintenanceJournal: (id) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`),
+  addToMaintenanceJournal: (id, step) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`, { method: 'POST', body: JSON.stringify(step) }),
+  // The private receipt of one QUOTE or COMPLETE entry. It is attached once and never replaced:
+  // POST (multipart, one `receipt`) answers { success, revision, hasReceipt: true }, GET answers
+  // { success, revision, mime, image } with the picture as base64. Neither belongs in any cache.
+  // Without a version, the current receipt. An earlier version is answered to the owner only.
+  maintenanceReceipt: (id, revision, version = null) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt${version === null ? '' : `?version=${version}`}`, { cache: 'no-store' }),
+  attachMaintenanceReceipt: (id, revision, file) => {
+    const body = new FormData();
+    body.append('receipt', file, 'receipt'); // the name the file has on this device stays here
+    return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
+  // Owner only. expectedVersion is the version of the receipt that was on the screen; it stays stored.
+  correctMaintenanceReceipt: (id, revision, { file, expectedVersion, reason }) => {
+    const body = new FormData();
+    body.append('receipt', file, 'receipt');
+    body.append('expectedVersion', String(expectedVersion));
+    body.append('reason', reason);
+    return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt/correction`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
 
   // Drivers
   // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the
@@ -661,6 +683,15 @@ export const retailApi = {
   createStockCount: (data) => request('/api/business-os/retail/stock-counts', { method: 'POST', body: JSON.stringify(data) }),
   updateStockCountItem: (countId, itemId, data) => request(`/api/business-os/retail/stock-counts/${countId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(data) }),
   reconcileStockCount: (id) => request(`/api/business-os/retail/stock-counts/${id}/reconcile`, { method: 'POST' }),
+
+  // Stock history: { type: SALE | RECEIPT | COUNT, productId, limit, cursor }
+  stockMovements: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/business-os/retail/stock-movements${qs ? `?${qs}` : ''}`);
+  },
+
+  // Units set aside for orders awaiting handover: { items: [{ id, stockQty, reservedQty }] }
+  reservedStock: () => request('/api/business-os/retail/reserved-stock'),
 
   // Low Stock
   lowStock: () => request('/api/business-os/retail/low-stock'),

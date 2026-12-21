@@ -15,7 +15,7 @@ import QueryFailed from './QueryFailed';
 import RetailProductTable from './RetailProductTable';
 import { asList } from './retailModel';
 
-export default function RetailOverview({ lowStock, catalogue, adminView, canEdit }) {
+export default function RetailOverview({ lowStock, catalogue, reserved, adminView, canEdit }) {
   const items = asList(lowStock.data?.items);
 
   // Pending covers "not asked yet" (the rights are still being found out) as
@@ -37,7 +37,7 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
         <div className="i-table-wrap">
           <table className="i-table" data-testid="retail-low-stock">
             <thead>
-              <tr><th>Product</th><th>SKU</th><th data-numeric>On hand</th><th data-numeric>Alert at</th></tr>
+              <tr><th>Product</th><th>SKU</th><th data-numeric>On hand</th><th data-numeric>Alert at</th><th data-numeric>Set aside</th></tr>
             </thead>
             <tbody>
               {items.map((item) => (
@@ -46,6 +46,7 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
                   <td>{item.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{item.sku}</span> : '—'}</td>
                   <td data-numeric>{fmtCount(item.stockQty)}</td>
                   <td data-numeric>{fmtCount(item.lowStockThreshold || 5)}</td>
+                  <td data-numeric>{fmtCount(item.reservedQty)}</td>
                 </tr>
               ))}
             </tbody>
@@ -61,12 +62,12 @@ export default function RetailOverview({ lowStock, catalogue, adminView, canEdit
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Low stock</h2>
-            <p className="i-section__lede">Products at or below their alert level. A product with no stock figure entered counts as 0 on hand until you set it.</p>
+            <p className="i-section__lede">Products at or below their alert level. A product with no stock figure entered counts as 0 on hand until you set it. Set aside is held for orders not yet handed over, and is already taken off the figure on hand.</p>
           </div>
         </div>
         {body}
       </section>
-      <RetailProductTable query={catalogue} adminView={adminView} canEdit={canEdit} />
+      <RetailProductTable query={catalogue} reserved={reserved} adminView={adminView} canEdit={canEdit} />
     </>
   );
 }

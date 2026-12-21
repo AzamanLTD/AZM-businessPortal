@@ -101,6 +101,8 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/restaurant-reports': { level: 'supported' },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
+  // GET /api/business/order-report resolves the scoped business (services/businessActor).
+  '/order-report': { level: 'supported' },
   '/orders': { level: 'mixed', ownerOnly: ['legacy order feed'] },
   '/orders/:id': { level: 'mixed', ownerOnly: ['legacy order feed'] },
   '/invoices': { level: 'mixed', ownerOnly: ['legacy invoice feed', 'customer lookup', 'locations'] },
@@ -127,6 +129,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   // an admin looking in has no phone to pair.
   '/settings/devices': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
+  // Team messages belong to the two people in them: the server refuses an admin
+  // looking in (routes/businessOSTeamChatRoutes.js, TEAM_CHAT_PRIVATE).
+  '/team-chat': { level: 'owner-only', reason: 'Team messages are private to the people in them. An admin looking in cannot read or send them.' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
   '/kyb': { level: 'owner-only' },

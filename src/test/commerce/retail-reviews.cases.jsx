@@ -363,6 +363,42 @@ export function registerRetailTests() {
         await waitFor(() => expect(within(table).getByText('GH₵ 151.50')).toBeTruthy());
       });
 
+      it('orders in packs: the pack cost comes from the unit cost, the units are spelled out, and receiving adds units', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const sent = watchBodies();
+        openTab(/Purchase orders/);
+        await screen.findByTestId('retail-purchase-orders');
+        fireEvent.click(screen.getByRole('button', { name: 'Make purchase order' }));
+        await screen.findByText('What you are ordering (cost in cedis)');
+        fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'sup-1' } });
+        fireEvent.change(screen.getByLabelText('Product for line 1'), { target: { value: 'r1' } });
+        fireEvent.change(screen.getByLabelText('How line 1 is ordered'), { target: { value: 'PACKS' } });
+        // The unit cost is not left standing as the cost of a pack.
+        expect(screen.getByLabelText('Cost of one pack in cedis for line 1')).toHaveValue('');
+        const make = () => screen.getAllByRole('button', { name: 'Make purchase order' }).find((b) => b.getAttribute('type') === 'submit');
+        fireEvent.change(screen.getByLabelText('Units in one pack for line 1'), { target: { value: '1' } });
+        expect(screen.getByTestId('po-line-pack-problem')).toBeTruthy();
+        expect(make()).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Units in one pack for line 1'), { target: { value: '24' } });
+        expect(screen.getByLabelText('Cost of one pack in cedis for line 1')).toHaveValue('1209.60');
+        fireEvent.change(screen.getByLabelText('Cost of one pack in cedis for line 1'), { target: { value: '1000' } });
+        fireEvent.change(screen.getByLabelText('Number of packs for line 1'), { target: { value: '5' } });
+        expect(screen.getByTestId('po-line-units').textContent).toBe('5 packs of 24 is 120 units.');
+        expect(screen.getByTestId('po-form-total').textContent).toBe('GH₵ 5,000.00');
+        fireEvent.click(make());
+        await waitFor(() => expect(sent.some((s) => s.call === 'POST /api/business-os/retail/purchase-orders')).toBe(true));
+        expect(sent.find((s) => s.call === 'POST /api/business-os/retail/purchase-orders').body.items).toEqual([
+          { productId: 'r1', productName: 'Shea butter 250g', sku: 'SB-250', quantity: 5, unitsPerPack: 24, unitCostGhs: '1000.00' },
+        ]);
+        fireEvent.click(await screen.findByRole('button', { name: 'Receive PO-00009' }));
+        expect(await screen.findByText(/Shea butter 250g, 5 packs of 24 = 120 units/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Receive and add to stock' }));
+        await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/business-os\/retail\/purchase-orders\//.test(l))).toBe(true));
+        openTab(/History/);
+        const packed = (await screen.findByText(/Ordered as 5 packs of 24/)).closest('li');
+        expect(packed.textContent).toContain('+120 units');
+      });
+
       it('a USDC-only product brings in no cost, and a cost finer than a pesewa holds the order back', async () => {
         mountPage(RetailInventory, RETAIL);
         openTab(/Purchase orders/);

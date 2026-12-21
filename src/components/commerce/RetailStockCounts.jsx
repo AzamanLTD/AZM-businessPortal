@@ -9,10 +9,16 @@
  *
  * A counted figure is saved when the field is left, not on every keystroke, and
  * a refusal is shown on that row.
+ *
+ * A counted figure only ever replaces the stock it was counted against. When a
+ * sale or a delivery moves a product after it was counted, its row says so and
+ * asks for a new count; the old one is not carried over. Every save sends the
+ * figure the person had in front of them, and the server refuses one that is
+ * no longer true.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from '@/components/icons';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, AlertTriangle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from '@/components/icons';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';
@@ -20,7 +26,7 @@ import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import {
-  asList, COUNT_STATUS, dateText, idTail, plainMessage, statusOf, wholeNumber,
+  asList, COUNT_STATUS, countLine, dateText, idTail, plainMessage, statusOf, wholeNumber,
 } from './retailModel';
 
 const CODE = { color: 'var(--text-2)' };
@@ -31,34 +37,66 @@ function StatusTag({ status }) {
   return <Tag tone={tone}>{label}</Tag>;
 }
 
-function CountRow({ countId, item, index, name, editable }) {
+function CountRow({ countId, item, index, name, open, editable }) {
   const queryClient = useQueryClient();
-  const saved = item.countedQty === null || item.countedQty === undefined ? '' : String(item.countedQty);
+  const { counted, now, moved, recount, unusable } = countLine(item);
+  // A count that no longer stands is not offered as the starting figure.
+  const saved = counted === null || recount ? '' : String(counted);
   const [draft, setDraft] = useState(saved);
   const [problem, setProblem] = useState(null);
+  const [again, setAgain] = useState(false);
   const editing = useRef(false);
+  const seen = useRef(now);
 
   // What the server holds replaces the field, unless the person is in it.
   useEffect(() => { if (!editing.current) setDraft(saved); }, [saved]);
 
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['retail', 'stock-counts'] });
   const save = useMutation({
-    mutationFn: (countedQty) => retailApi.updateStockCountItem(countId, item.id, { countedQty }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['retail', 'stock-counts'] }),
-    onError: (error) => setProblem(`Not saved. ${plainMessage(error, 'The server did not accept it.')}`),
+    mutationKey: ['retail', 'count-line', countId],
+    mutationFn: (figures) => retailApi.updateStockCountItem(countId, item.id, figures),
+    onSuccess: async () => { await refresh(); setAgain(false); },
+    onError: (error) => {
+      setProblem(`Not saved. ${plainMessage(error, 'The server did not accept it.')}`);
+      // Stock moved: the typed figure is of an older shelf, so it goes, and the row reads the new one.
+      if (error?.statusCode === 409) { setDraft(''); setAgain(false); refresh(); }
+    },
   });
 
+  const enter = () => { editing.current = true; seen.current = now; };
   const leave = () => {
     editing.current = false;
     const typed = draft.trim();
-    if (typed === saved) { setProblem(null); return; }
+    if (typed === saved) { setProblem(null); setAgain(false); return; }
     const n = typed === '' ? null : wholeNumber(typed);
     if (typed !== '' && (n === null || n < 0)) { setProblem('Whole numbers of 0 or more only.'); return; }
     setProblem(null);
-    save.mutate(n);
+    save.mutate(n === null ? { countedQty: null } : { countedQty: n, systemQty: seen.current });
   };
 
-  const counted = item.countedQty === null || item.countedQty === undefined ? null : item.countedQty;
-  const gap = item.discrepancy ?? (counted === null ? null : counted - item.systemQty);
+  const gap = counted === null || recount || unusable ? null : item.discrepancy ?? counted - item.systemQty;
+  const label = name || 'this product';
+
+  let cell;
+  if (!editable) cell = counted === null ? '—' : fmtCount(counted);
+  else if (unusable) {
+    cell = counted === null ? '—' : (
+      <Button size="sm" busy={save.isPending} aria-label={`Take ${label} out of the count`} onClick={() => { setProblem(null); save.mutate({ countedQty: null }); }}>Take out</Button>
+    );
+  } else if (recount && !again) {
+    cell = <Button size="sm" aria-label={`Count ${label} again`} onClick={() => { setProblem(null); setAgain(true); }}>Count again</Button>;
+  } else {
+    cell = (
+      <Input
+        autoFocus={again} aria-label={`Counted quantity for ${label}`} inputMode="numeric" placeholder="—"
+        value={draft} style={{ width: 84, textAlign: 'right', display: 'block', marginLeft: 'auto' }}
+        onFocus={enter}
+        onChange={(e) => setDraft(e.target.value)} onBlur={leave}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        disabled={save.isPending}
+      />
+    );
+  }
 
   return (
     <tr data-testid="count-row">
@@ -67,21 +105,19 @@ function CountRow({ countId, item, index, name, editable }) {
         {name
           ? <span style={{ color: 'var(--text)' }}>{name}</span>
           : <span style={{ color: 'var(--text-2)' }} data-testid="count-row-unnamed">Name not loaded <span className="i-small">(product <span className="i-code" style={CODE}>…{idTail(item.productId)}</span>)</span></span>}
+        {(recount || unusable) && (
+          <div data-testid="count-row-stale" className="i-small" style={{ color: 'var(--text-2)', marginTop: 2 }}>
+            {unusable || `Stock moved after you counted ${fmtCount(counted)}.`}
+          </div>
+        )}
         {problem && <div role="alert" data-testid="count-row-error" className="i-small" style={{ color: 'var(--stop)', fontWeight: 500, marginTop: 2 }}>{problem}</div>}
       </td>
-      <td data-numeric>{fmtCount(item.systemQty)}</td>
       <td data-numeric>
-        {editable ? (
-          <Input
-            aria-label={`Counted quantity for ${name || 'this product'}`} inputMode="numeric" placeholder="—"
-            value={draft} style={{ width: 84, textAlign: 'right', display: 'block', marginLeft: 'auto' }}
-            onFocus={() => { editing.current = true; }}
-            onChange={(e) => setDraft(e.target.value)} onBlur={leave}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-            disabled={save.isPending}
-          />
-        ) : (counted === null ? '—' : fmtCount(counted))}
+        {unusable ? '—' : fmtCount(now)}
+        {moved && <div className="i-small" style={{ color: 'var(--text-3)' }}>was {fmtCount(item.systemQty)}</div>}
       </td>
+      {open && <td data-numeric data-testid="count-row-reserved">{fmtCount(item.reservedQty)}</td>}
+      <td data-numeric>{cell}</td>
       <td data-numeric style={{ color: gap === null || gap === 0 ? 'var(--text-3)' : 'var(--text)' }}>
         {gap === null ? '—' : `${gap > 0 ? '+' : ''}${fmtCount(gap)}`}
       </td>
@@ -97,15 +133,25 @@ function CountSheet({ count, names, canManage, onBack }) {
   const counted = countedOf(items);
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState(null);
+  const saving = useIsMutating({ mutationKey: ['retail', 'count-line', count.id] }) > 0;
+  const lines = open ? items.map(countLine) : [];
+  const recounts = lines.filter((l) => l.recount).length;
+  const unusable = lines.filter((l) => l.unusable && l.counted !== null).length;
+  const blocked = recounts + unusable > 0;
 
   const reconcile = useMutation({
     mutationFn: () => retailApi.reconcileStockCount(count.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['retail'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       toast.go(`${count.countNumber} reconciled: stock updated`);
       setConfirm(false);
     },
-    onError: (error) => setProblem(plainMessage(error, 'The count was not reconciled.')),
+    onError: (error) => {
+      setProblem(plainMessage(error, 'The count was not reconciled.'));
+      // The rows then say which products moved, or that the count is already closed.
+      queryClient.invalidateQueries({ queryKey: ['retail'] });
+    },
   });
 
   return (
@@ -117,18 +163,30 @@ function CountSheet({ count, names, canManage, onBack }) {
           <StatusTag status={count.status} />
         </div>
         {canManage && open && (
-          <Button variant="primary" icon={CheckCircle2} disabled={counted === 0} onClick={() => { setProblem(null); setConfirm(true); }}>
+          <Button variant="primary" icon={CheckCircle2} disabled={counted === 0 || blocked} onClick={() => { setProblem(null); setConfirm(true); }}>
             Reconcile and apply
           </Button>
         )}
       </div>
       <p className="i-section__lede" style={{ marginTop: 0 }}>
         {open
-          ? `${counted} of ${items.length} counted. Type what is on the shelf; it is saved when you leave the field. Reconciling writes the counted figures to your stock, and products you did not count are left as they are.`
+          ? `${counted} of ${items.length} counted. Type what is on the shelf; it is saved when you leave the field. Reconciling writes the counted figures to your stock, and products you did not count are left as they are. Leave out goods set aside for orders not yet handed over: the system has already taken them off.`
           : count.status === 'RECONCILED'
             ? `Reconciled ${dateText(count.reconciledAt, { time: true })}. The counted figures were written to your stock.`
             : `${counted} of ${items.length} counted.`}
       </p>
+
+      {blocked && (
+        <div className="i-banner i-banner--hold" role="status" data-testid="count-stale" style={{ marginBottom: 12 }}>
+          <AlertTriangle size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            <div className="i-banner__title">{recounts > 0 ? 'Stock moved while you were counting' : 'Some products can no longer be counted'}</div>
+            {recounts > 0 && `${recounts} product${recounts === 1 ? ' was' : 's were'} sold, delivered or corrected after being counted. Count ${recounts === 1 ? 'it' : 'them'} again before reconciling. `}
+            {unusable > 0 && `Take ${unusable} product${unusable === 1 ? '' : 's'} that can no longer be counted out of this count. `}
+            Your other counts are kept.
+          </div>
+        </div>
+      )}
 
       {items.length === 0 ? (
         <Card><Empty icon={ClipboardCheck} title="Nothing to count" body="No product had its stock tracked when this count was started." /></Card>
@@ -138,12 +196,12 @@ function CountSheet({ count, names, canManage, onBack }) {
             <table className="i-table" data-testid="retail-count-items">
               <thead>
                 <tr>
-                  <th data-numeric>#</th><th>Product</th><th data-numeric>In the system</th><th data-numeric>Counted</th><th data-numeric>Difference</th><th>Notes</th>
+                  <th data-numeric>#</th><th>Product</th><th data-numeric>In the system</th>{open && <th data-numeric>Set aside for orders</th>}<th data-numeric>Counted</th><th data-numeric>Difference</th><th>Notes</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((item, i) => (
-                  <CountRow key={item.id} countId={count.id} item={item} index={i} name={names.get(item.productId)} editable={canManage && open} />
+                  <CountRow key={item.id} countId={count.id} item={item} index={i} name={names.get(item.productId)} open={open} editable={canManage && open} />
                 ))}
               </tbody>
             </table>
@@ -166,7 +224,7 @@ function CountSheet({ count, names, canManage, onBack }) {
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={() => setConfirm(false)}>Not yet</Button>
-            <Button variant="primary" busy={reconcile.isPending} onClick={() => reconcile.mutate()}>Reconcile and apply</Button>
+            <Button variant="primary" busy={reconcile.isPending || saving} disabled={blocked || !open} onClick={() => reconcile.mutate()}>Reconcile and apply</Button>
           </div>
         </div>
       </Dialog>

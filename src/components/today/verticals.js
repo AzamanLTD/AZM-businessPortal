@@ -55,12 +55,22 @@ export function needsYouItems(type, feeds) {
     });
   };
 
+  add('rooms-to-check', 'Check room readiness', 'Arrivals without a confirmed ready room', '/hotel-front-desk', feeds.frontDesk,
+    (d) => d.roomsToCheck ?? null, { widget: 'arrivals', right: ['hotel.front_desk.manage', 'hotel.guests.view'] });
+  add('returned-cleans', 'Sent back', 'Review or reassign these cleans', '/hotel-housekeeping', feeds.housekeeping,
+    (d) => d.failed, { widget: 'housekeeping', tone: 'stop', right: 'hotel.housekeeping.manage' });
+  add('inspect-cleans', 'Awaiting inspection', 'Check the completed work', '/hotel-housekeeping', feeds.housekeeping,
+    (d) => d.toInspect, { widget: 'housekeeping', right: 'hotel.housekeeping.manage' });
+  add('boarding-now', 'Boarding now', 'Open departures', '/transit', feeds.trips,
+    (rows) => feeds.tripsCapped || rows.some((t) => !t?.status) ? null : rows.filter((t) => t.status === 'BOARDING').length,
+    { widget: 'active-trips', right: ['transit.trips.view', 'transit.trips.manage'] });
+
   add('orders-waiting', 'Orders waiting', 'Awaiting payment, hand-over or the buyer', '/orders', feeds.orders,
     (s) => toNumber(s.pendingOrders), { right: ORDER_READ });
   add('orders-disputed', 'Disputed orders', 'A customer opened a dispute on the payment', '/orders?status=DISPUTED', feeds.orders,
     (s) => toNumber(s.disputedOrders), { tone: 'stop', right: ORDER_READ });
   add('invoices-unpaid', 'Invoices unpaid', 'Sent, and not paid yet', '/invoices', feeds.invoices, (d) => d.sent, { right: 'invoices.view' });
-  add('tabs-to-pay', 'Tabs to be paid', 'Closed, waiting to be paid in the app', '/dine-in', feeds.tabs, (d) => d.awaitingPayment, { right: 'restaurant.dinein.manage' });
+  add('tabs-to-pay', 'Tabs to be paid', 'Closed, awaiting external payment confirmation', '/dine-in', feeds.tabs, (d) => d.awaitingPayment, { right: 'restaurant.dinein.manage' });
   add('reservations-pending', 'Bookings to confirm', 'Waiting for a yes', '/reservations', feeds.reservations, (d) => d.pending);
 
   // Low stock: a shop asks the stock list itself; every other kind reads it

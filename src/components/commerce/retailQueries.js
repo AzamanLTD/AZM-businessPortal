@@ -1,14 +1,14 @@
 /**
- * The five things the Products (retail stock) page asks the server for, as
+ * What the Products (retail stock) page asks the server for, as
  * shared queries: the overview, each tab and the figures along the top read the
  * same answer, so a number is never asked twice and never disagrees with the
  * list under it.
  *
  * Each takes `enabled`: the page asks only for what the person may read
- * (retail.view for the four retail feeds; a menu or retail right for the
+ * (retail.view for the retail feeds; a menu or retail right for the
  * products), and never for the owner-only product catalogue in admin view.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
 import { retailApi } from '@/lib/marketplaceApi';
 import { products as productsApi } from '@/lib/api';
@@ -20,6 +20,10 @@ const MAX_PRODUCT_PAGES = 12;
 export const useLowStock = (enabled) => useQuery({
   queryKey: ['retail', 'low-stock'], queryFn: () => retailApi.lowStock(), staleTime: STALE, enabled,
 });
+/** Units set aside for orders awaiting handover, for every tracked product. */
+export const useReservedStock = (enabled) => useQuery({
+  queryKey: ['retail', 'reserved-stock'], queryFn: () => retailApi.reservedStock(), staleTime: STALE, enabled,
+});
 export const useSuppliers = (enabled) => useQuery({
   queryKey: ['retail', 'suppliers'], queryFn: () => retailApi.listSuppliers(), staleTime: STALE, enabled,
 });
@@ -28,6 +32,16 @@ export const usePurchaseOrders = (enabled) => useQuery({
 });
 export const useStockCounts = (enabled) => useQuery({
   queryKey: ['retail', 'stock-counts'], queryFn: () => retailApi.listStockCounts(), staleTime: STALE, enabled,
+});
+
+/** Stock history, newest first, a page at a time. Sales elsewhere add to it, so it is asked again on every visit. */
+export const useStockMovements = (enabled, type) => useInfiniteQuery({
+  queryKey: ['retail', 'stock-movements', type || 'ALL'],
+  queryFn: ({ pageParam }) => retailApi.stockMovements({ ...(type ? { type } : {}), ...(pageParam ? { cursor: pageParam } : {}) }),
+  initialPageParam: undefined,
+  getNextPageParam: (last) => (last?.hasMore && last.nextCursor ? last.nextCursor : undefined),
+  staleTime: 0,
+  enabled,
 });
 
 /**

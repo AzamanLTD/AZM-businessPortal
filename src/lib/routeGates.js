@@ -13,6 +13,7 @@ export const ROUTE_GATES = [
   // Staff holding a read right are answered (businessOrderController
   // ORDER_READ, businessProductController PRODUCT_READ).
   { path: '/orders',              permission: ['orders.view', 'orders.manage'] },
+  { path: '/order-report',        permission: ['orders.view', 'orders.manage'] },
   { path: '/products',            permission: ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'] },
   // Staff with reservation or front-desk rights act for the business
   // (backend services/businessActor): the list is answered to any of

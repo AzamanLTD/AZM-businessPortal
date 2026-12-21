@@ -21,8 +21,6 @@ export const ALLOW = [
   { file: 'pages/TransitCargo.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitFleet.jsx', line: 'an amount in USDC', why: `VehicleMaintenance.cost (costGhs exists but no route writes it). ${SCHEMA}` },
-  { file: 'pages/TransitFleet.jsx', line: 'label="Cost (USDC, optional)"', why: `VehicleMaintenance.cost (costGhs exists but no route writes it). ${SCHEMA}` },
 
   { file: 'pages/Marketing.jsx', line: "'Fixed amount off (USDC)'", why: `BusinessPromotion.discountValue. ${SCHEMA}` },
   { file: 'pages/Marketing.jsx', line: "'Amount off (USDC)'", why: `BusinessPromotion.discountValue. ${SCHEMA}` },

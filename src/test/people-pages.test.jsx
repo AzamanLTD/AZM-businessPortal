@@ -427,4 +427,53 @@ describe('Time off', () => {
     expect(given.body).not.toHaveProperty('fromEmployeeId');
     expect(given.body).toMatchObject({ rating: 5, comment: 'Calm on a busy night.' });
   });
+
+  const openReviews = async () => {
+    mount(<TimeOff />, startServer('as=staff&rights=shifts.view,employees.view,feedback.view,feedback.give'), '/time-off');
+    fireEvent.click(await screen.findByRole('tab', { name: /Feedback/ }));
+    await screen.findAllByTestId('rating-row');
+  };
+  const choose = (name) => fireEvent.click(screen.getAllByTestId('rating-row').find((r) => r.textContent.includes(name)));
+  const review = async (text) => (await screen.findByText(new RegExp(text))).closest('[data-testid="review"]');
+
+  it('anonymous feedback asks the server to hide the name, says so once it is kept, and shows no name', async () => {
+    await openReviews();
+    choose('ama.owusu');
+    fireEvent.click(await screen.findByRole('button', { name: 'Give feedback' }));
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Shares tips fairly.' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Give this anonymously' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Feedback sent anonymously'));
+    expect(asked('POST', /\/business-os\/feedback$/)[0].body).toMatchObject({ isAnonymous: true });
+    expect(within(await review('Shares tips fairly')).getByText('Anonymous')).toBeTruthy();
+  });
+
+  it('a server that does not confirm the choice is never reported as anonymous', async () => {
+    await openReviews();
+    const inner = window.fetch;
+    window.fetch = async (input, init = {}) => (init.method === 'POST'
+      ? new Response(JSON.stringify({ success: true, feedback: { id: 'x' } }), { status: 201, headers: { 'content-type': 'application/json' } })
+      : inner(input, init));
+    vi.stubGlobal('fetch', window.fetch);
+    choose('ama.owusu');
+    fireEvent.click(await screen.findByRole('button', { name: 'Give feedback' }));
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Shares tips fairly.' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Give this anonymously' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/did not confirm/)));
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it('an older review whose choice was never recorded is not called anonymous and names no one', async () => {
+    await openReviews();
+    const rows = screen.getAllByTestId('rating-row');
+    let older;
+    for (const row of rows) {
+      fireEvent.click(row);
+      await waitFor(() => expect(screen.queryAllByTestId('review').length + screen.queryAllByText('No reviews yet', { selector: 'h3, .i-empty *' }).length).toBeGreaterThan(0));
+      older = screen.queryByText(/Carried the Saturday lunch rush/);
+      if (older) break;
+    }
+    expect(within(older.closest('[data-testid="review"]')).getByText('Name not shown')).toBeTruthy();
+  });
 });

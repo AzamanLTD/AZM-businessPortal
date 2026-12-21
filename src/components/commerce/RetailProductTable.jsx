@@ -22,7 +22,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import {
-  asList, cediFieldText, hasFigure, NO_CEDI_COST, pesewasOf, pesewasText, plainMessage, wholeNumber,
+  asList, cediFieldText, hasFigure, NO_CEDI_COST, pesewasOf, pesewasText, plainMessage, reservedUnits, unitCountText, wholeNumber,
 } from './retailModel';
 import { serverAlert, stockChip } from '@/components/shelves/shelfModel';
 
@@ -45,8 +45,9 @@ export const OUT_OF_STOCK_CHOICES = [
 ];
 const outOfStockDisplayOf = (p) => (p.outOfStockDisplay === 'HIDE' ? 'HIDE' : 'SHOW_SOLD_OUT');
 
-function ProductForm({ product, onClose }) {
+function ProductForm({ product, reservedQty = null, onClose }) {
   const queryClient = useQueryClient();
+  const [originalStock] = useState(() => product.stockQty ?? null);
   const [form, setForm] = useState(() => ({
     sku: text(product.sku), barcode: text(product.barcode), costPriceGhs: cediFieldText(product.costPriceGhs),
     stockQty: text(product.stockQty), lowStockThreshold: text(product.lowStockThreshold),
@@ -65,7 +66,13 @@ function ProductForm({ product, onClose }) {
     },
     // The server keeps SKUs unique across every business on Azaman, not per
     // business, so a SKU may be refused because another business uses it.
-    onError: (error) => setProblem(plainMessage(error, 'The server did not accept these details. A SKU can belong to one product only, and it may already be in use.')),
+    onError: (error) => {
+      if (error?.code === 'STOCK_COUNT_CHANGED' || error?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: ['retail'] });
+        queryClient.invalidateQueries({ queryKey: ['products'] });
+      }
+      setProblem(plainMessage(error, 'The server did not accept these details. A SKU can belong to one product only, and it may already be in use.'));
+    },
   });
 
   // Only what changed is sent, so a field left alone is never rewritten.
@@ -90,7 +97,8 @@ function ProductForm({ product, onClose }) {
       }
     }
     const stock = form.stockQty.trim();
-    if (stock !== text(product.stockQty)) {
+    if (stock !== text(originalStock)) {
+      body.expectedStockQty = originalStock;
       if (stock === '') body.stockQty = null;
       else {
         const n = wholeNumber(stock);
@@ -124,7 +132,9 @@ function ProductForm({ product, onClose }) {
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
         <Input
           label="Stock on hand" inputMode="numeric" value={form.stockQty} onChange={set('stockQty')} placeholder="Not tracked"
-          hint="Leave empty to stop tracking this product."
+          hint={reservedQty > 0
+            ? `Leave out the ${unitCountText(reservedQty)} set aside for orders: already taken off. Leave empty to stop tracking this product.`
+            : 'Leave out goods set aside for orders. Leave empty to stop tracking this product.'}
         />
         <Input label="Alert at or below" inputMode="numeric" value={form.lowStockThreshold} onChange={set('lowStockThreshold')} placeholder="5" />
       </div>
@@ -153,15 +163,15 @@ function ProductForm({ product, onClose }) {
 }
 
 /** The dialog that changes one product's stock details, for any page that opens a product. */
-export function StockDetailsDialog({ product, onClose }) {
+export function StockDetailsDialog({ product, reservedQty, onClose }) {
   return (
     <Dialog open={!!product} onClose={onClose} title={product ? `Stock details: ${product.name}` : 'Stock details'} width={460}>
-      {product && <ProductForm key={product.id} product={product} onClose={onClose} />}
+      {product && <ProductForm key={product.id} product={product} reservedQty={reservedQty} onClose={onClose} />}
     </Dialog>
   );
 }
 
-export default function RetailProductTable({ query, adminView, canEdit }) {
+export default function RetailProductTable({ query, reserved, adminView, canEdit }) {
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [editing, setEditing] = useState(null);
@@ -202,7 +212,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                 <thead>
                   <tr>
                     <th>Product</th><th>SKU</th><th>Barcode</th>
-                    <th data-numeric>Cost</th><th data-numeric>On hand</th><th data-numeric>Alert at</th>
+                    <th data-numeric>Cost</th><th data-numeric>On hand</th><th data-numeric>Alert at</th><th data-numeric>Set aside</th>
                     {canEdit && <th data-numeric><span className="sr-only">Actions</span></th>}
                   </tr>
                 </thead>
@@ -225,6 +235,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                         {p.stockQty === null || p.stockQty === undefined ? 'Not tracked' : fmtCount(p.stockQty)}
                       </td>
                       <td data-numeric>{serverAlert(p) === null ? '—' : fmtCount(serverAlert(p))}</td>
+                      <td data-numeric>{fmtCount(reservedUnits(p, reserved?.data))}</td>
                       {canEdit && (
                         <td data-numeric>
                           <Button size="sm" icon={Pencil} onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}>Edit</Button>
@@ -252,13 +263,11 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Barcodes and SKUs</h2>
-          <p className="i-section__lede">Each product's SKU, barcode, cost and stock. A SKU can belong to one product only.</p>
+          <p className="i-section__lede">Each product's SKU, barcode, cost and stock. A SKU can belong to one product only. Set aside is held for orders not yet handed over, and is already taken off the figure on hand.</p>
         </div>
       </div>
       {body}
-      <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing ? `Stock details: ${editing.name}` : 'Stock details'} width={460}>
-        {editing && <ProductForm key={editing.id} product={editing} onClose={() => setEditing(null)} />}
-      </Dialog>
+      <StockDetailsDialog product={editing} reservedQty={reservedUnits(editing, reserved?.data)} onClose={() => setEditing(null)} />
     </section>
   );
 }

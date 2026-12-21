@@ -20,7 +20,8 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
-import { STAFF_TASK_TYPES, cediAmount, rackCell, readBoard, readOverview, readRack, settableStatuses, taskTypeLabel, weekendJobsFor } from '@/lib/hotelModel';
+import { STAFF_TASK_TYPES, cediAmount, columnOf, rackCell, readBoard, readOverview, readRack, settableStatuses, taskTypeLabel, weekendJobsFor } from '@/lib/hotelModel';
+import { sentBackReason } from '@/lib/housekeepingState';
 import { CediRateProvider } from '@/lib/CediRate';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
@@ -148,6 +149,28 @@ describe('front desk', () => {
     expect(asked('GET', /room-rack/)).toHaveLength(0);
   });
 
+  it('waits for an available room before offering check-in at either desk entry', async () => {
+    const home = startServer();
+    const base = window.fetch;
+    vi.stubGlobal('fetch', async (input, init) => {
+      const reply = await base(input, init);
+      if (!String(input.url || input).includes('/hotel/front-desk')) return reply;
+      const body = await reply.json();
+      for (const arrival of body.overview.arrivalList) {
+        if (arrival.room) arrival.room.status = 'CLEANING';
+      }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    mount(<HotelFrontDesk />, home);
+    await screen.findByText('kojo.appiah');
+    for (const guest of ['kojo.appiah', 'adwoa.sarpong']) {
+      const row = screen.getAllByTestId('arrival-row').find(node => within(node).queryByText(guest));
+      expect(within(row).getByText(/Check-in opens/)).toBeTruthy();
+      expect(within(row).queryByRole('button', { name: /^Check in$/ })).toBeNull();
+      expect(within(row).queryByRole('link', { name: /Check in by QR/ })).toBeNull();
+    }
+  });
+
   it('checks an unpaid arrival in by hand, and sends a paid one to the QR', async () => {
     mount(<HotelFrontDesk />, startServer());
     await screen.findByText('kojo.appiah');
@@ -155,6 +178,7 @@ describe('front desk', () => {
     expect(within(paid).getByText('Check in by QR or ID').getAttribute('href')).toBe('/checkin');
     expect(within(paid).queryByRole('button', { name: /^Check in$/ })).toBeNull();
     const unpaid = screen.getAllByTestId('arrival-row').find((row) => within(row).queryByText('kojo.appiah'));
+    expect(within(unpaid).getByText(/^Room now:/).textContent).toMatch(/Available|Occupied|Dirty|Cleaning|Reserved|Maintenance|Out of service/);
     fireEvent.click(within(unpaid).getByRole('button', { name: /^Check in$/ }));
     await waitFor(() => expect(asked('PATCH', /\/api\/reservations\/[^/]+\/checkin$/)).toHaveLength(1));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('kojo.appiah is checked in'));
@@ -345,9 +369,70 @@ describe('housekeeping', () => {
     expect(within(inProgress).getByText('Room 204')).toBeTruthy();
     expect(within(inProgress).getAllByText('gifty.acquah').length).toBeGreaterThan(0);
     expect(within(inProgress).getByText('4/7')).toBeTruthy();
-    expect(within(inProgress).getByText('Sent back')).toBeTruthy();         // the failed inspection that reopened Room 105
     expect(within(screen.getByTestId('column-FAILED')).getByText('Room 206')).toBeTruthy();
     expect(screen.queryByText('No housekeeping tasks')).toBeNull();
+  });
+
+  const cardOf = async (room) => (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText(room));
+  const statOf = (label) => screen.getAllByText(label).map((e) => e.closest('.i-stat')).find(Boolean);
+
+  it('puts a clean the server reopened after a failed inspection first, in "Sent back", with the reason', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    const card = await cardOf('Room 105');                                 // IN_PROGRESS, inspectionPassed false
+    const column = screen.getByTestId('column-FAILED');
+    expect(column.contains(card)).toBe(true);
+    expect(screen.getAllByTestId(/^column-/)[0]).toBe(column);
+    expect(within(column).getAllByTestId('task-card')).toHaveLength(2);
+    expect(within(card).getByText('Sent back')).toBeTruthy();
+    expect(within(card).getByText('Mould behind the bathroom mirror. Redo.')).toBeTruthy();
+    // Shown and counted once: not in progress as well.
+    expect(within(screen.getByTestId('column-IN_PROGRESS')).queryByText('Room 105')).toBeNull();
+    expect(within(statOf('Sent back')).getByText('2')).toBeTruthy();
+    expect(within(statOf('In progress')).getByText('2')).toBeTruthy();
+  });
+
+  it('a sent-back clean keeps its actions; done again, it waits for an inspector', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    fireEvent.click(await cardOf('Room 105'));
+    const dialog = await screen.findByTestId('task-dialog');
+    expect(within(dialog).getByText('Sent back after an inspection: Mould behind the bathroom mirror. Redo.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Reassign' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /Descale shower and taps/ }).disabled).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(within(screen.getByTestId('column-COMPLETED')).queryByText('Room 105')).toBeTruthy());
+    expect(within(screen.getByTestId('column-FAILED')).queryByText('Room 105')).toBeNull();
+  });
+
+  it('failing an inspection moves the clean to "Sent back" with the reason just written', async () => {
+    mount(<HotelHousekeeping />, startServer());
+    fireEvent.click(await cardOf('Room 303'));
+    const dialog = await screen.findByTestId('task-dialog');
+    expect(within(dialog).getByRole('button', { name: 'Fail inspection' }).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Inspection note (needed to fail)'), { target: { value: 'Bins not emptied' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fail inspection' }));
+    expect(await within(screen.getByTestId('column-FAILED')).findByText('Bins not emptied')).toBeTruthy();
+  });
+
+  it('someone without the inspect right sees the reason but gets no inspecting', async () => {
+    mount(<HotelHousekeeping />, startServer('as=staff&rights=hotel.housekeeping.manage,hotel.rooms.view'));
+    fireEvent.click(await cardOf('Room 105'));
+    const dialog = await screen.findByTestId('task-dialog');
+    expect(within(dialog).getByText(/Mould behind the bathroom mirror/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Mark done' })).toBeTruthy();
+    expect(within(dialog).queryByText('Complete and inspect it myself')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Reassign' })).toBeNull();
+  });
+
+  it('only a reopened or failed task is sent back, and a blank reason is no reason', () => {
+    const task = (status, inspectionPassed, inspectionNote = null) => ({ status, inspectionPassed, inspectionNote });
+    expect(columnOf(task('IN_PROGRESS', false))).toBe('FAILED');
+    expect(columnOf(task('FAILED', false))).toBe('FAILED');
+    expect(columnOf(task('IN_PROGRESS', null))).toBe('IN_PROGRESS');
+    expect(columnOf(task('COMPLETED', false))).toBe('COMPLETED');          // cleaned again, not yet inspected again
+    expect(columnOf(task('INSPECTED', true))).toBe('INSPECTED');
+    expect(sentBackReason(task('IN_PROGRESS', false, ' Hair in the shower '))).toBe('Hair in the shower');
+    expect(sentBackReason(task('IN_PROGRESS', false, '  '))).toBeNull();
+    expect(sentBackReason(task('INSPECTED', true, 'All good.'))).toBeNull();
   });
 
   it('says so when the board cannot be loaded, not "all clear"', async () => {

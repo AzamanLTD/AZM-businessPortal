@@ -75,7 +75,7 @@ export function restaurantStandIn(q, who) {
   // KITCHEN: tickets (KitchenOrder + KitchenOrderItem)
   // ═══════════════════════════════════════════════════════════════════════════
   const KDS_FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];            // RestaurantOpsService.ORDER_FLOW
-  const KDS_STATUSES = [...KDS_FLOW, 'CANCELLED'];                       // enum KitchenOrderStatus
+  const KDS_STATUSES = ['PENDING', 'HELD', ...KDS_FLOW, 'CANCELLED'];                     // enum KitchenOrderStatus
   const KDS_ACTIVE = ['NEW', 'PREPARING'];                               // the board with no status asked for
   const ticket = (spec) => {
     const sent = spec.sent;
@@ -449,7 +449,7 @@ export function restaurantStandIn(q, who) {
   const routes = [
     // ── Kitchen display ─────────────────────────────────────────────────────
     // routes/businessOSRoutes.js GET /api/business-os/restaurant/kds?status=… — requirePermission('restaurant.kitchen.view');
-    // { success, board:{ allOrders, byStation, totalActive, rushCount } }. ONE status (NEW|PREPARING|READY|SERVED|CANCELLED) or none.
+    // { success, board:{ allOrders, byStation, totalActive, rushCount } }. ONE status (PENDING|HELD|NEW|PREPARING|READY|SERVED|CANCELLED) or none.
     // home.js also matches this path WITH a query (its pattern ends in `(\?|$)`), so this is not reached while home.js is asked first.
     { verb: 'GET', pattern: /^\/api\/business-os\/restaurant\/kds\?(?:[^#]*&)?status=/, full: true, feed: 'kitchen',
       answer: when(['restaurant.kitchen.view'], (m, body, url) => kdsBoard(url)) },

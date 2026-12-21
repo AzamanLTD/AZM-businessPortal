@@ -87,6 +87,10 @@ describe('the front desk and housekeeping', () => {
     // `failed` is the board's list of rooms that failed inspection, not a failed feed.
     expect(housekeepingToday({ success: true, board: { pending: [{}, {}], inProgress: [{}], completed: [{}], inspected: [{}, {}], failed: [{}] } }))
       .toEqual({ toClean: 3, toInspect: 1, failed: 1 });
+    // The server reopens a failed clean as in progress: still one to clean, and still failed.
+    const inProgress = [{ status: 'IN_PROGRESS', inspectionPassed: false }, { status: 'IN_PROGRESS', inspectionPassed: null }];
+    expect(housekeepingToday({ success: true, board: { pending: [], inProgress, completed: [{ status: 'COMPLETED', inspectionPassed: false }], inspected: [], failed: [] } }))
+      .toEqual({ toClean: 2, toInspect: 1, failed: 1 });
     // A real empty board is a real nothing.
     expect(housekeepingToday({ success: true, board: { pending: [], inProgress: [], completed: [], inspected: [], failed: [] } }))
       .toEqual({ toClean: 0, toInspect: 0, failed: 0 });

@@ -87,10 +87,10 @@ describe('who sees what', () => {
     expect(pages(nav)).not.toContain('/kyb');
   });
 
-  it('staff with no rights at all have Today and the settings anyone may open', () => {
+  it('staff with no rights at all have Today, the team chat and the settings anyone may open', () => {
     const nav = staff('HOTEL', []);
     expect(barCategories(nav).map((c) => c.id)).toEqual(['home']);
-    expect(pages(nav)).toEqual(['/', '/settings', '/settings/appearance', '/groups']);
+    expect(pages(nav)).toEqual(['/', '/team-chat', '/settings', '/settings/appearance', '/groups']);
   });
 
   it('an admin looking in is shown every page of the business, to be switched off where refused', () => {
