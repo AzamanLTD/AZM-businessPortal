@@ -194,6 +194,7 @@ export const DOMAINS = [
       { id: 'business', label: 'Business', icon: Building2, items: [
         { to: '/settings', label: 'Profile and brand', icon: Settings },
         { to: '/settings/appearance', label: 'Appearance', icon: Palette },
+        { to: '/onboarding', label: 'Business setup', icon: ClipboardList, ownerOnly: true },
         { to: '/locations', label: 'Locations', icon: Building2, perm: 'locations.manage' },
         { to: '/groups', label: 'Business groups', icon: Building2 },
       ] },

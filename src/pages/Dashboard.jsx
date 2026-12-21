@@ -1,3 +1,4 @@
+import { DailyTools, useDailyTools } from '@/components/home/DailyTools';
 /**
  * Home: the business today, in the figures the server really sends.
  *
@@ -358,6 +359,7 @@ export default function Dashboard() {
 
   // ── Jump to: this person's places, by business type and by right ───────
   const tiles = tilesFor(typeConfig.type, hasPermission, isTheOwner);
+  const shortcuts = useDailyTools(typeConfig.type);
   const heroActions = [
     // Not the till: the server refuses every new till sale today, so the
     // card does not lead with a payment that cannot be taken. Where there
@@ -370,7 +372,7 @@ export default function Dashboard() {
   ].filter(Boolean);
   // Someone on the team whose rights are known and open nothing on this page.
   const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
-    && tiles.length === 0 && heroActions.length === 0
+    && shortcuts.length === 0 && tiles.length === 0 && heroActions.length === 0
     && !canSeeOrders && !canSeeInvoices && !canSeeTrips && !canSeeTeam && !canSeeReservations && !canSeeReviews;
 
   const tripList = trips.data || [];
@@ -411,6 +413,7 @@ export default function Dashboard() {
           <Link to="/orders" className="i-btn i-btn--sm">View all orders</Link>
         )}
       >
+        <DailyTools shortcuts={shortcuts} />
         {/* Jump to: quick actions, as small chips */}
         {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
       </PageHead>

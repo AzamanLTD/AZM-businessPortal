@@ -106,12 +106,19 @@ function SheetLoading() {
  * a page folded to its spine keeps what was on it. A page whose code has not
  * arrived yet holds up its own sheet only, never the desk.
  */
+// A new account has a separate registration route below. Only a confirmed
+// owner can return to the setup form for an existing business.
+function BusinessSetup() {
+  const { isOwner, isAdminView } = useAuth();
+  return isOwner && !isAdminView ? <Onboarding /> : <Navigate to="/" replace />;
+}
+
 const BusinessPages = memo(function BusinessPages({ location }) {
   return (
     <Suspense fallback={<SheetLoading />}>
       <Routes location={location}>
         <Route path="/admin-marketplace" element={<AdminMarketplace />} />
-        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/onboarding" element={<GatedRoute route="/onboarding" gate={gateFor("/onboarding")}><BusinessSetup /></GatedRoute>} />
         <Route path="/" element={<GatedRoute route="/" gate={gateFor("/")}>{<Home />}</GatedRoute>} />
         <Route path="/orders" element={<GatedRoute route="/orders" gate={gateFor("/orders")}>{<Orders />}</GatedRoute>} />
         <Route path="/orders/:id" element={<GatedRoute route="/orders/:id" gate={gateFor("/orders/:id")}>{<OrderDetail />}</GatedRoute>} />
@@ -235,7 +242,7 @@ export function AppRoutes() {
     return (
       <Suspense fallback={<div className="flex items-center justify-center h-screen" style={{ background: 'var(--bg)' }}><div className="text-sm" role="status" style={{ color: 'var(--text-3)' }}>Loading…</div></div>}>
       <Routes>
-        <Route path="/onboarding" element={<GatedRoute route="/onboarding" gate={gateFor("/onboarding")}>{<Onboarding />}</GatedRoute>} />
+        <Route path="/onboarding" element={<Onboarding />} />
         <Route path="*" element={<GatedRoute route="*" gate={gateFor("*")}>{<Navigate to="/onboarding" replace />}</GatedRoute>} />
       </Routes>
       </Suspense>

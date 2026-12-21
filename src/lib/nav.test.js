@@ -76,6 +76,7 @@ describe('who sees what', () => {
     const nav = owner('RESTAURANT');
     expect(pages(nav)).toContain('/notifications');
     expect(pages(nav)).toContain('/kyb');
+    expect(pages(nav)).toContain('/onboarding');
   });
 
   it('staff see what their rights open, and a category with nothing open is not shown', () => {
@@ -85,6 +86,7 @@ describe('who sees what', () => {
     expect(sectionIds(nav, 'money')).toEqual(['disputes']);
     expect(pages(nav)).not.toContain('/notifications'); // the owner's alone
     expect(pages(nav)).not.toContain('/kyb');
+    expect(pages(nav)).not.toContain('/onboarding');
   });
 
   it('staff with no rights at all have Today, the team chat and the settings anyone may open', () => {
