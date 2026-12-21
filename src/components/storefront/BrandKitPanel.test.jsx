@@ -118,3 +118,16 @@ describe('BrandKitPanel', () => {
     expect(await screen.findByText('That picture could not be opened.')).toBeInTheDocument();
   });
 });
+
+it.each([true, false])('requires all three brand colours to match on readback (%s)', async matches => {
+  mocks.pixels.mockResolvedValue(picture([['#ffffff', 700], ['#1f5fd0', 300]]));
+  let submitted;
+  mocks.update.mockImplementation(async patch => { submitted = patch; });
+  mocks.refreshProfile.mockImplementation(async () => ({ business: matches ? submitted : { ...submitted, brandNeutralColor: null } }));
+  render(<BrandKitPanel onClose={() => {}} />);
+  await choose();
+  fireEvent.click(screen.getByTestId('brand-save-all'));
+  await screen.findByTestId(matches ? 'brand-saved' : 'brand-save-error');
+  expect(submitted).toEqual({ adAccentColor: '#1f5fd0', brandAccentColor: expect.stringMatching(/^#[a-f0-9]{6}$/), brandNeutralColor: expect.stringMatching(/^#[a-f0-9]{6}$/) });
+  if (!matches) expect(screen.queryByTestId('brand-saved')).toBeNull();
+});

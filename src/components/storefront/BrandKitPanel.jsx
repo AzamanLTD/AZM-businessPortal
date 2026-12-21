@@ -6,10 +6,7 @@
  * text-on-paper pair is checked for light and dark. A colour that cannot be
  * read is flagged with what to use instead.
  *
- * What can be saved: the business's one brand colour (adAccentColor on the
- * business profile, PATCH /api/business/profile, right settings.manage). The
- * accent and the neutral have no field on the server yet; they are shown as a
- * proposal and are not stored. The panel says so rather than pretending.
+ * The primary can be changed alone, or the owner can save the whole palette.
  * "Saved" appears only after the server has answered and the profile read back.
  */
 import { useMemo, useRef, useState } from 'react';
@@ -104,6 +101,7 @@ export default function BrandKitPanel({ onClose }) {
   };
 
   const pick = (role, hex) => {
+    if (saving) return;
     const clean = cleanHex(hex);
     if (!clean) return;
     setSavedAs(null); setSaveError(null);
@@ -111,17 +109,23 @@ export default function BrandKitPanel({ onClose }) {
     setDerived((d) => ({ ...d, [role]: false }));
   };
 
-  const save = async () => {
+  const save = async (whole = false) => {
     if (!verdict.ok || !maySave || saving) return;
     const sent = cleanHex(brand.primary);
+    const patch = { adAccentColor: sent };
+    if (whole) {
+      patch.brandAccentColor = cleanHex(brand.accent);
+      patch.brandNeutralColor = cleanHex(brand.neutral);
+      if (!patch.brandAccentColor || !patch.brandNeutralColor) return;
+    }
     setSaving(true); setSaveError(null); setSavedAs(null);
     try {
-      await businessApi.update({ adAccentColor: sent });
+      await businessApi.update(patch);
       // Read the profile back: "saved" is what the server now holds.
       let fresh = null;
       try { fresh = (await refreshProfile?.())?.business; } catch { fresh = null; }
-      const held = cleanHex(fresh?.adAccentColor);
-      if (held === sent) { setSavedAs(held); toast.go('Brand colour saved'); }
+      const confirmed = Object.entries(patch).every(([field, hex]) => cleanHex(fresh?.[field]) === hex);
+      if (confirmed) { setSavedAs(Object.values(patch).join(' / ')); toast.go(whole ? 'Palette saved' : 'Brand colour saved'); }
       else setSaveError('The server answered, but the saved colour could not be confirmed. Reload before trusting it.');
     } catch (err) {
       setSaveError(plainError(err, 'The brand colour could not be saved. Nothing was changed.'));
@@ -139,7 +143,7 @@ export default function BrandKitPanel({ onClose }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={onFile} data-testid="brand-logo-input" hidden />
-          <Button size="sm" onClick={() => fileRef.current?.click()} disabled={reading}>{reading ? 'Reading…' : brand ? 'Choose another logo' : 'Choose logo'}</Button>
+          <Button size="sm" onClick={() => fileRef.current?.click()} disabled={reading || saving}>{reading ? 'Reading…' : brand ? 'Choose another logo' : 'Choose logo'}</Button>
           <span className="i-small">Saved brand colour: <span className="i-code" data-testid="brand-current">{current || '—'}</span></span>
         </div>
 
@@ -196,19 +200,20 @@ export default function BrandKitPanel({ onClose }) {
             )}
 
             <p className="i-small" style={{ margin: 0 }}>
-              Only the primary is kept on your business today. The accent and the neutral are a proposal for your own use; they are not saved.
+              Save the full palette to update the primary, accent and neutral together. Saving only the primary keeps the other colours unchanged.
             </p>
           </>
         )}
 
         {saveError && <div className="i-banner i-banner--stop" role="alert" data-testid="brand-save-error"><div className="i-banner__body">{saveError}</div></div>}
-        {savedAs && <div className="i-banner i-banner--go" role="status" data-testid="brand-saved"><div className="i-banner__body">Saved. The server now holds {savedAs} as your brand colour.</div></div>}
+        {savedAs && <div className="i-banner i-banner--go" role="status" data-testid="brand-saved"><div className="i-banner__body">Saved. The server confirmed {savedAs}.</div></div>}
         {!maySave && ready && <p className="i-small" style={{ margin: 0 }} data-testid="brand-locked">Your brand colour is set by the owner, or by someone who may manage settings.</p>}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Close</Button>
-          <Button variant="primary" onClick={save} disabled={!brand || !verdict.ok || !maySave || saving} data-testid="brand-save">
-            {saving ? 'Saving…' : 'Save primary as brand colour'}
+          <Button variant="primary" onClick={() => save(true)} disabled={!brand || !cleanHex(brand.accent) || !cleanHex(brand.neutral) || !verdict.ok || !maySave || saving || reading} data-testid="brand-save-all">Save palette</Button>
+          <Button onClick={() => save(false)} disabled={!brand || !verdict.ok || !maySave || saving || reading} data-testid="brand-save">
+            {saving ? 'Saving…' : 'Save primary only'}
           </Button>
         </div>
       </div>
