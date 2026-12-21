@@ -395,6 +395,22 @@ export const hotelOpsApi = {
   createTask: (data) => request('/api/business-os/hotel/housekeeping', { method: 'POST', body: JSON.stringify(data) }),
 };
 
+// ── The till ────────────────────────────────────────────────────────────────
+// A sale with no tab: the customer pays cash at the counter and it is recorded
+// as a cedi order. The server prices every line from the product's confirmed
+// cedi price, adds the business's tax, checks the cash and records the order,
+// its lines, the stock and the business's income together or not at all.
+//   GET  /api/business-os/pos/settlement  { success, available, currency, methods }
+//   POST /api/business-os/pos/order       { success, order, duplicate, currency, computedSubtotal,
+//                                           computedTax, computedGrand, change, lines }
+//   GET  /api/business-os/retail/products/lookup?barcode=|sku=   the bare product, with priceGhs
+// All need orders.manage (the lookup: orders.view).
+export const tillApi = {
+  settlement: () => request('/api/business-os/pos/settlement'),
+  sell: (sale) => request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(sale) }),
+  lookup: (by, code) => request(`/api/business-os/retail/products/lookup?${by}=${encodeURIComponent(code)}`),
+};
+
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),

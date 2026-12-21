@@ -145,6 +145,10 @@ export async function request(path, options = {}) {
     // generic failures.
     err.statusCode = res.status;
     if (data.code) err.code = data.code;
+    // The refusal's own fields, for a caller that can say more than the
+    // message does: a till told its cash is short is also told by how much
+    // (required, shortBy), and which products have no price (products).
+    err.body = data;
     // A 403 from the permission authority proves the cached permission view
     // is stale (revoked role/permission, suspended employment). Invalidate
     // the client cache so usePermission refetches the real server set —
