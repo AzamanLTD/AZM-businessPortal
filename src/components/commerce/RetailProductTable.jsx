@@ -47,6 +47,7 @@ const outOfStockDisplayOf = (p) => (p.outOfStockDisplay === 'HIDE' ? 'HIDE' : 'S
 
 function ProductForm({ product, onClose }) {
   const queryClient = useQueryClient();
+  const [originalStock] = useState(() => product.stockQty ?? null);
   const [form, setForm] = useState(() => ({
     sku: text(product.sku), barcode: text(product.barcode), costPriceGhs: cediFieldText(product.costPriceGhs),
     stockQty: text(product.stockQty), lowStockThreshold: text(product.lowStockThreshold),
@@ -65,7 +66,13 @@ function ProductForm({ product, onClose }) {
     },
     // The server keeps SKUs unique across every business on Azaman, not per
     // business, so a SKU may be refused because another business uses it.
-    onError: (error) => setProblem(plainMessage(error, 'The server did not accept these details. A SKU can belong to one product only, and it may already be in use.')),
+    onError: (error) => {
+      if (error?.code === 'STOCK_COUNT_CHANGED' || error?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: ['retail'] });
+        queryClient.invalidateQueries({ queryKey: ['products'] });
+      }
+      setProblem(plainMessage(error, 'The server did not accept these details. A SKU can belong to one product only, and it may already be in use.'));
+    },
   });
 
   // Only what changed is sent, so a field left alone is never rewritten.
@@ -90,7 +97,8 @@ function ProductForm({ product, onClose }) {
       }
     }
     const stock = form.stockQty.trim();
-    if (stock !== text(product.stockQty)) {
+    if (stock !== text(originalStock)) {
+      body.expectedStockQty = originalStock;
       if (stock === '') body.stockQty = null;
       else {
         const n = wholeNumber(stock);

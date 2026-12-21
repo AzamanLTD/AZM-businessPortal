@@ -1213,9 +1213,11 @@ export function commerceStandIn(q, who) {
     ].sort((a, c) => (a.at < c.at ? 1 : -1));
     return ok({ success: true, movements: rows, hasMore: false, nextCursor: null });
   }));
-  // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }
+  // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }; an open count's items also carry { currentQty, stockState: SAME | CHANGED | NOT_TRACKED | MISSING }
+  const lineState = (p, against) => (!p ? 'MISSING' : p.stockQty === null ? 'NOT_TRACKED' : p.stockQty === against ? 'SAME' : 'CHANGED');
+  const liveCount = (count) => (count.status === 'RECONCILED' ? count : { ...count, items: count.items.map((it) => ({ ...it, currentQty: findProduct(it.productId)?.stockQty ?? null, stockState: lineState(findProduct(it.productId), it.systemQty) })) });
   route('GET', /^\/api\/business-os\/retail\/stock-counts$/, 'stock-counts', permitted(['retail.view'], () => ok({
-    success: true, stockCounts: stockCounts.slice().sort((a, c) => (a.createdAt < c.createdAt ? 1 : -1)).slice(0, 50),
+    success: true, stockCounts: stockCounts.slice().sort((a, c) => (a.createdAt < c.createdAt ? 1 : -1)).slice(0, 50).map(liveCount),
   })));
   // routes/businessOSRoutes.js POST /retail/stock-counts — retail.manage; opens a count of every active product whose stock is tracked; { success, stockCount }
   route('POST', /^\/api\/business-os\/retail\/stock-counts$/, 'stock-count-act', permitted(['retail.manage'], (m, body) => {
@@ -1231,19 +1233,30 @@ export function commerceStandIn(q, who) {
     stockCounts.unshift(count);
     return ok({ success: true, stockCount: count });
   }));
-  // routes/businessOSRoutes.js PATCH /retail/stock-counts/:id/items/:itemId — retail.manage; 404 'Stock count item not found.'; 400 once reconciled; { success, item }
+  // routes/businessOSRoutes.js PATCH /retail/stock-counts/:id/items/:itemId — retail.manage; { countedQty, systemQty? (the figure shown) }; 404 'Stock count item not found.'; 400 once reconciled; 409 STOCK_COUNT_CHANGED | STOCK_COUNT_NOT_TRACKED | STOCK_COUNT_PRODUCT_MISSING; { success, item }
   route('PATCH', /^\/api\/business-os\/retail\/stock-counts\/([^/]+)\/items\/([^/]+)$/, 'stock-count-act', permitted(['retail.manage'], (m, body) => {
     const count = stockCounts.find((c) => c.id === m[1]);
     const item = count && count.items.find((it) => it.id === m[2]);
     if (!item) return notFound('Stock count item not found.');
     if (count.status === 'RECONCILED') return invalid('This stock count has already been reconciled.');
     const has = body.countedQty !== null && body.countedQty !== undefined;
+    if (has) {
+      const against = body.systemQty ?? item.systemQty;
+      const p = findProduct(item.productId);
+      const moved = {
+        MISSING: ['STOCK_COUNT_PRODUCT_MISSING', 'This product is no longer in your shop. Take it out of the count.'],
+        NOT_TRACKED: ['STOCK_COUNT_NOT_TRACKED', 'The stock of this product is no longer tracked. Take it out of the count.'],
+        CHANGED: ['STOCK_COUNT_CHANGED', `Stock moved while this product was being counted: the system had ${against} and now has ${p?.stockQty}. Count it again.`],
+      }[lineState(p, against)];
+      if (moved) return reply(409, { success: false, code: moved[0], message: moved[1] });
+      item.systemQty = against;
+    }
     item.countedQty = has ? parseInt(body.countedQty, 10) : null;
     item.discrepancy = has ? item.countedQty - item.systemQty : null;
     if (body.notes !== undefined) item.notes = body.notes;
     return ok({ success: true, item });
   }));
-  // routes/businessOSRoutes.js POST /retail/stock-counts/:id/reconcile — retail.manage; writes the counted figures to the products and closes the count; 404 / 400 'Already reconciled.'; { success, stockCount }
+  // routes/businessOSRoutes.js POST /retail/stock-counts/:id/reconcile — retail.manage; writes the counted figures to the products and closes the count; 404 / 400 'Already reconciled.' / 409 STOCK_COUNT_CHANGED when stock moved after a line was counted; { success, stockCount }
   route('POST', /^\/api\/business-os\/retail\/stock-counts\/([^/]+)\/reconcile$/, 'stock-count-act', permitted(['retail.manage'], (m) => {
     const count = stockCounts.find((c) => c.id === m[1]);
     if (!count) return notFound('Stock count not found.');
@@ -1253,6 +1266,8 @@ export function commerceStandIn(q, who) {
       const p = findProduct(it.productId);
       if (!p) return reply(400, { success: false, message: `Product ${it.productId} no longer belongs to this business — reconciliation aborted with no stock changes applied.` });
     }
+    const stale = count.items.filter((it) => it.countedQty !== null && it.countedQty !== undefined && lineState(findProduct(it.productId), it.systemQty) !== 'SAME');
+    if (stale.length > 0) return reply(409, { success: false, code: 'STOCK_COUNT_CHANGED', message: `Stock moved after ${stale.length === 1 ? 'this product was' : 'these products were'} counted: ${stale.map((it) => findProduct(it.productId).name).join(', ')}. Count again before reconciling. No quantities were changed.` });
     count.items.forEach((it) => { if (it.countedQty !== null && it.countedQty !== undefined) findProduct(it.productId).stockQty = it.countedQty; });
     Object.assign(count, { status: 'RECONCILED', reconciledAt: nowIso(), updatedAt: nowIso() });
     return ok({ success: true, stockCount: count });
@@ -1261,6 +1276,9 @@ export function commerceStandIn(q, who) {
   route('PATCH', /^\/api\/business-os\/retail\/products\/([^/]+)\/barcode$/, 'barcode-act', permitted(['retail.manage'], (m, body) => {
     const p = findProduct(m[1]);
     if (!p) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nAn operation failed because it depends on one or more records that were required but not found. Record to update not found.');
+    if ('expectedStockQty' in body && body.expectedStockQty !== (p.stockQty ?? null)) {
+      return reply(409, { success: false, code: 'STOCK_COUNT_CHANGED', message: 'Stock changed. Reopen the product and count it again.' });
+    }
     if (body.sku && products.some((o) => o.id !== p.id && o.sku === body.sku)) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nUnique constraint failed on the fields: (`sku`)');
     if (body.outOfStockDisplay !== undefined && !['SHOW_SOLD_OUT', 'HIDE'].includes(body.outOfStockDisplay)) return invalid('outOfStockDisplay must be one of: SHOW_SOLD_OUT, HIDE.');
     if (body.costPriceGhs !== undefined && body.costPriceGhs !== null && (typeof body.costPriceGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(body.costPriceGhs))) {

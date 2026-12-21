@@ -41,6 +41,28 @@ export const COUNT_STATUS = {
   RECONCILED: { label: 'Reconciled', tone: 'go' },
 };
 
+/**
+ * A stock count line against what the product has now. An open count's lines
+ * carry `currentQty` and `stockState` (SAME | CHANGED | NOT_TRACKED | MISSING);
+ * a closed count's do not, and stand as they were recorded.
+ *   counted   the figure entered, or null
+ *   now       the figure to count against
+ *   moved     the product's figure is not the one on the line
+ *   recount   it was counted, then its stock moved: count it again
+ *   unusable  why it cannot be counted at all, or null
+ */
+export function countLine(item) {
+  const counted = item.countedQty ?? null;
+  const moved = item.stockState === 'CHANGED';
+  return {
+    counted,
+    now: moved ? item.currentQty : item.systemQty,
+    moved,
+    recount: moved && counted !== null,
+    unusable: { NOT_TRACKED: 'Its stock is no longer tracked.', MISSING: 'It is no longer in your shop.' }[item.stockState] || null,
+  };
+}
+
 /** A status as words and a tone; a status this page does not know is shown as the server sent it. */
 export const statusOf = (table, status) => table[status] || { label: status || '—', tone: 'neutral' };
 
