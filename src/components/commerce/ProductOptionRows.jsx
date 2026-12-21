@@ -21,12 +21,19 @@ function Head({ title, hint, action }) {
   );
 }
 
-/** Sizes and types: a name and a change to the base price. */
+const arms = { shoulder: 'Shoulder breadth', arm: 'Arm length', upperArm: 'Upper arm' };
 const guides = {
-  shirts: { chest: 'Bust or chest', waist: 'Waist' },
-  trousers: { waist: 'Waist', hips: 'Hips', inseam: 'Inside leg' },
+  shirts: { chest: 'Bust or chest', waist: 'Waist', ...arms },
+  trousers: { waist: 'Waist', hips: 'Hips', inseam: 'Inside leg', thigh: 'Thigh' },
   shoes: { length: 'Longer foot length', width: 'Foot width' },
-  dresses: { chest: 'Bust or chest', waist: 'Waist', hips: 'Hips' },
+  dresses: { chest: 'Bust or chest', waist: 'Waist', hips: 'Hips', ...arms },
+};
+/** The app gives customers the same directions, so both sides measure alike. */
+const directions = {
+  shoulder: 'Across the back, from one shoulder point to the other.',
+  arm: 'From the shoulder point, over the bent elbow, to the wrist.',
+  upperArm: 'Around the fullest part of the relaxed upper arm.',
+  thigh: 'Around the fullest part of the thigh.',
 };
 
 function BodyRanges({ row, onChange }) {
@@ -44,6 +51,7 @@ function BodyRanges({ row, onChange }) {
       </label>
       {Object.entries(guides[kind] || {}).map(([point, title]) => (
         <div key={point} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 8 }}>
+          {directions[point] && <p className="i-small" style={{ gridColumn: '1 / -1', margin: 0 }}>{title}: {directions[point]}</p>}
           {['min', 'max'].map((side, i) => (
             <Input key={side} label={title + ' ' + side + ' (cm)'} type="text" inputMode="decimal"
               value={measurements[point]?.[i] ?? ''} onChange={e => {
@@ -58,6 +66,7 @@ function BodyRanges({ row, onChange }) {
   );
 }
 
+/** Sizes and types: a name and a change to the base price. */
 export function VariantRows({ rows, onChange, retail }) {
   return (
     <Well style={{ display: 'grid', gap: 12, padding: 16 }} data-testid="variant-rows">

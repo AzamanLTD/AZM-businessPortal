@@ -24,3 +24,20 @@ test('footwear has foot ranges and switching kinds clears incompatible measureme
   fireEvent.change(category, { target: { value: 'shoes' } });
   expect(length().value).toBe('');
 });
+
+test('each clothing category offers only the measurements that suit it', () => {
+  render(<Harness retail />);
+  const choose = (value) => fireEvent.change(screen.getByLabelText('Sizing category'), { target: { value } });
+  const arms = ['Shoulder breadth', 'Arm length', 'Upper arm'];
+  for (const kind of ['shirts', 'dresses']) {
+    choose(kind);
+    for (const name of arms) expect(screen.getByLabelText(name + ' max (cm)')).toBeTruthy();
+    expect(screen.getByText(/over the bent elbow, to the wrist/)).toBeTruthy();
+    expect(screen.queryByLabelText('Thigh min (cm)')).toBeNull();
+  }
+  choose('trousers');
+  expect(screen.getByLabelText('Thigh min (cm)')).toBeTruthy();
+  for (const name of arms) expect(screen.queryByLabelText(name + ' min (cm)')).toBeNull();
+  choose('shoes');
+  for (const name of [...arms, 'Thigh']) expect(screen.queryByLabelText(name + ' min (cm)')).toBeNull();
+});
