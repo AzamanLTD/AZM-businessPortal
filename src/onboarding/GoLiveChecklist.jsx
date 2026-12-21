@@ -14,7 +14,9 @@ const GROUPS = [
  * and nothing says Done unless the server's own copy says so.
  */
 export default function GoLiveChecklist({ profile, locations, products, onGo }) {
+  const fuel = profile?.category === 'FUEL';
   const list = goLiveChecklist({ profile, locations, products });
+  const groups = fuel ? [{ id: 'orders', title: 'Station account checks' }, GROUPS[1]] : GROUPS;
   return (
     <div style={{ display: 'grid', gap: 18 }} data-testid="golive-checklist">
       <p className="i-muted" style={{ margin: 0 }} role="status">
@@ -22,7 +24,7 @@ export default function GoLiveChecklist({ profile, locations, products, onGo }) 
           : list.readyOverall ? 'Everything on the list is done.'
             : `${list.remaining} thing${list.remaining === 1 ? '' : 's'} left.`}
       </p>
-      {GROUPS.map((g) => (
+      {groups.map((g) => (
         <section key={g.id} style={{ display: 'grid', gap: 8 }} aria-label={g.title}>
           <h3 className="i-caption" style={{ margin: 0 }}>{g.title}</h3>
           {list.items.filter((i) => i.group === g.id).map((i) => (
@@ -34,14 +36,14 @@ export default function GoLiveChecklist({ profile, locations, products, onGo }) 
               </div>
               <Tag tone={TONES[i.state]}>{WORDS[i.state]}</Tag>
               {(i.state === 'todo' || i.state === 'blocked') && i.to && (
-                <Button size="sm" onClick={() => onGo(i.to)} aria-label={`Open: ${i.label}`}>Open</Button>
+                <Button style={{ minHeight: 48 }} onClick={() => onGo(i.to)} aria-label={`Open: ${i.label}`}>Open</Button>
               )}
             </div>
           ))}
         </section>
       ))}
       <p className="i-small" style={{ margin: 0 }}>
-        {list.readyForOrders ? 'Nothing is holding up real orders.' : 'Until the first group is done you can look around and set up, but you will not take real orders.'}
+        {fuel ? 'Customers can find directions. Fuel purchases are unavailable.' : list.readyForOrders ? 'Account checks passed. Confirm your listings and availability before taking orders.' : 'Until the first group is done you can look around and set up, but you will not take real orders.'}
       </p>
     </div>
   );

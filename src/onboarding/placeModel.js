@@ -20,6 +20,29 @@ const VERTICAL_WORDS = {
 
 export const VERTICALS = ONBOARDING_CATEGORIES.map((c) => ({ ...c, ...VERTICAL_WORDS[c.value] }));
 
+// The saved category selects the records the owner can actually manage.
+export function setupTool(category) {
+  switch (category) {
+    case 'HOSPITALITY': return {
+      title: 'Your first room', label: 'Rooms saved', to: '/hotel-rooms', action: 'Open Rooms',
+      help: 'Add a room number, room type and nightly rate. Check the room status before a guest arrives.',
+    };
+    case 'LOGISTICS': return {
+      title: 'Your first vehicle', label: 'Vehicles saved', to: '/transit-fleet', action: 'Open Vehicles',
+      help: 'Add a vehicle and its seat layout. Then open Trips to set up a route and departure.',
+    };
+    case 'FUEL': return {
+      title: 'Station directions', label: 'Active stations with coordinates', to: '/locations', action: 'Open Locations',
+      help: 'Check your station address, map pin and opening hours. Customers can get directions. Fuel purchases are unavailable.',
+    };
+    case 'FOOD_BEVERAGE': return {
+      title: 'Your first dish', label: 'Dishes saved', to: '/products', action: 'Open Menu',
+      help: 'Add a dish to a menu section, set its price and add a photo. Check availability before taking orders.',
+    };
+    default: return null;
+  }
+}
+
 export function verticalFor(value) {
   return VERTICALS.find((v) => v.value === value) || null;
 }
@@ -210,13 +233,13 @@ export function goLiveChecklist({ profile, locations, products }) {
   });
   items.push({
     id: 'not-suspended', group: 'orders', label: 'Your business is not suspended',
-    state: !profile ? 'unknown' : profile.isSuspended ? 'blocked' : 'done',
-    detail: !profile ? '—' : profile.isSuspended ? (profile.suspendReason || 'Azaman has suspended this business.') : 'Not suspended',
+    state: !profile || !known(profile.isSuspended) ? 'unknown' : profile.isSuspended ? 'blocked' : 'done',
+    detail: !profile || !known(profile.isSuspended) ? '—' : profile.isSuspended ? (profile.suspendReason || 'Azaman has suspended this business.') : 'Not suspended',
   });
   items.push({
     id: 'not-paused', group: 'orders', label: 'Orders are not paused',
-    state: !profile ? 'unknown' : profile.isPausedByOwner ? 'todo' : 'done',
-    detail: !profile ? '—' : profile.isPausedByOwner ? 'You paused new orders. Turn them back on in Settings.' : 'Taking orders',
+    state: !profile || !known(profile.isPausedByOwner) ? 'unknown' : profile.isPausedByOwner ? 'todo' : 'done',
+    detail: !profile || !known(profile.isPausedByOwner) ? '—' : profile.isPausedByOwner ? 'You paused new orders. Turn them back on in Settings.' : 'Orders enabled',
     to: '/settings',
   });
 
@@ -229,7 +252,9 @@ export function goLiveChecklist({ profile, locations, products }) {
   place('logo', 'A logo', confirmed.logo, 'Logo saved', 'Add your logo', '/onboarding');
   place('outlet', 'A first outlet', confirmed.outlet, 'Outlet saved', 'Add where customers find you', '/locations');
   place('hours', 'Opening hours', confirmed.hours, 'Hours saved', 'Set your opening hours', '/locations');
-  place('items', 'At least one item', confirmed.items, 'On your menu', 'Add what you sell, with its price', '/products');
+  const tool = setupTool(profile?.category);
+  if (tool) place('items', tool.title, confirmed.items, tool.label, tool.help, tool.to);
+  else place('items', 'At least one item', confirmed.items, 'Product saved', 'Add what you sell, with its price', '/products');
   place('phone', 'A phone number customers can reach', profile ? Boolean(String(profile.phoneNumber || '').trim()) : null, 'Phone number saved', 'Add a phone number', '/settings');
 
   const open = items.filter((i) => i.state !== 'done');

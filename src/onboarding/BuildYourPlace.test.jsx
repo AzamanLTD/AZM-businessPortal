@@ -41,6 +41,10 @@ vi.mock('@/lib/api', () => ({
   },
   products: { list: vi.fn(async () => ({ success: true, products: server.products })) },
 }));
+vi.mock('@/lib/marketplaceApi', () => ({
+  hotelOpsApi: { getRooms: vi.fn(async () => ({ success: true, rooms: [] })) },
+  transitOpsApi: { fleet: vi.fn(async () => ({ success: true, fleet: [] })) },
+}));
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
 vi.mock('@/lib/cloudinary', () => ({
   uploadImageToCloudinary: vi.fn(async () => 'https://res.cloudinary.com/x/logo.png'),
@@ -234,14 +238,51 @@ describe('Build your place', () => {
       return screen.findByLabelText('Item name');
     };
 
+    it.each([
+      ['HOSPITALITY', 'Open Rooms', '/hotel-rooms'],
+      ['LOGISTICS', 'Open Vehicles', '/transit-fleet'],
+      ['FUEL', 'Open Locations', '/locations'],
+      ['FOOD_BEVERAGE', 'Open Menu', '/products'],
+    ])('uses the saved %s setup tool and ignores unrelated products', async (category, action, route) => {
+      server.profile = { ...profile, category };
+      server.locations = [{ id: 'l1', isActive: true, operatingHours: { mon: '08:00-22:00' } }];
+      const { products } = await import('@/lib/api');
+      products.list.mockClear();
+      mount();
+      const button = await screen.findByRole('button', { name: action });
+      expect(screen.getByTestId('server-item-count')).toHaveTextContent(/: 0$/);
+      if (category !== 'FOOD_BEVERAGE') expect(products.list).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      expect(navigate).toHaveBeenCalledWith(route);
+    });
+
+    it('counts saved rooms even when there is no shop catalogue', async () => {
+      server.profile = { ...profile, category: 'HOSPITALITY' };
+      server.locations = [{ id: 'l1', isActive: true, operatingHours: { mon: '08:00-22:00' } }];
+      const { hotelOpsApi } = await import('@/lib/marketplaceApi');
+      hotelOpsApi.getRooms.mockResolvedValueOnce({ success: true, rooms: [{ id: '101' }] });
+      mount();
+      expect(await screen.findByTestId('check-items')).toHaveAttribute('data-state', 'done');
+      expect(screen.getByTestId('check-items')).toHaveTextContent('Rooms saved');
+    });
+
+    it('offers retry instead of re-registering a business after a connection failure', async () => {
+      server.profile = profile;
+      const { business } = await import('@/lib/api');
+      business.me.mockRejectedValueOnce(Object.assign(new Error('offline'), { statusCode: 503 }));
+      mount();
+      fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('Opening hours', { selector: 'h2' })).toBeTruthy();
+      expect(server.calls).toEqual([]);
+    });
     it('keeps typed names as drafts and never calls them on the menu', async () => {
       server.profile = profile;
       const input = await open();
       fireEvent.change(input, { target: { value: 'Rice bag' } });
       fireEvent.click(screen.getByText('Add'));
       expect(within(screen.getByTestId('draft-items')).getByText('Rice bag')).toBeInTheDocument();
-      expect(screen.getByText(/They are not on your menu until/)).toBeInTheDocument();
-      expect(screen.getByTestId('server-item-count')).toHaveTextContent('On your menu now: 0');
+      expect(screen.getByText(/They are not on your shelf until/)).toBeInTheDocument();
+      expect(screen.getByTestId('server-item-count')).toHaveTextContent('Products saved: 0');
     });
 
     it('says "—" when the products list could not be read', async () => {
@@ -249,7 +290,7 @@ describe('Build your place', () => {
       const { products } = await import('@/lib/api');
       products.list.mockRejectedValueOnce(new Error('no right'));
       await open();
-      await waitFor(() => expect(screen.getByTestId('server-item-count')).toHaveTextContent('On your menu now: —'));
+      await waitFor(() => expect(screen.getByTestId('server-item-count')).toHaveTextContent('Products saved: —'));
     });
 
     it('asks for prices in Products, shows no money, and creates no product itself', async () => {

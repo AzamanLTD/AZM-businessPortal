@@ -34,7 +34,7 @@ import { PLACE_KEYS, usePlaceData } from './usePlaceData';
 import { clearDraft, readDraft, writeDraft } from './placeDraft';
 import {
   COLOUR_CHOICES, DAYS, DAY_LABELS, INK, STEPS, VERTICALS, colourConfirmed, confirmedSteps, firstOpenStep, hoursProblem,
-  hoursSummary, normalizeHex, outletBody, outletProblem, profileOf, readability, verticalFor,
+  hoursSummary, normalizeHex, outletBody, outletProblem, profileOf, readability, setupTool, verticalFor,
 } from './placeModel';
 
 // The 3D stage loads only when this page is open and 3D will be shown.
@@ -142,7 +142,7 @@ export default function BuildYourPlace() {
     mutationFn: async () => {
       const answer = await locationsApi.create(outletBody({ ...draft.outlet, hours: draft.hours }));
       const list = await locationsApi.list();
-      qc.setQueryData(PLACE_KEYS.locations, list);
+      qc.setQueryData(PLACE_KEYS.locations(profile?.id), list);
       const made = answer?.location;
       const rows = Array.isArray(list?.locations) ? list.locations : [];
       const found = rows.find((l) => (made?.id ? l.id === made.id : l.label === draft.outlet.label.trim()));
@@ -185,6 +185,7 @@ export default function BuildYourPlace() {
     itemCount: products ? products.length : undefined,
   };
   const vertical = verticalFor(draft.vertical);
+  const tool = setupTool(profile?.category);
   const stepSaved = { kind: confirmed.kind, name: confirmed.name && scene.saved.name, colours: scene.saved.colours, hours: confirmed.hours, outlet: confirmed.outlet, items: confirmed.items };
   const reachable = (id) => id === 'kind' || id === 'name' || Boolean(profile);
 
@@ -210,6 +211,13 @@ export default function BuildYourPlace() {
     setItemInput('');
     setError('');
   };
+
+  if (data.readFailed) return (
+    <div role="alert" style={{ padding: 24 }}>
+      <p>We could not load your business. Check your connection and try again.</p>
+      <Button busy={data.me.isFetching} onClick={() => data.me.refetch()}>Try again</Button>
+    </div>
+  );
 
   const flatScene = <PlaceScene2D {...scene} />;
   const outletSaved = confirmed.outlet === true;
@@ -256,7 +264,7 @@ export default function BuildYourPlace() {
                       background: stepSaved[s.id] === true ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-2)',
                     }}
                   >
-                    {i + 1}. {s.title}
+                    {i + 1}. {s.id === 'items' && tool ? tool.title : s.title}
                   </button>
                 </li>
               ))}
@@ -422,12 +430,20 @@ export default function BuildYourPlace() {
                       </>
                     )}
 
-                    {stepId === 'items' && (
+                    {stepId === 'items' && tool && profile.category !== 'FOOD_BEVERAGE' && (
+                      <>
+                        <h2 style={TITLE}>{tool.title}</h2>
+                        <p className="i-muted" style={{ margin: 0 }}>{tool.help}</p>
+                        <p data-testid="server-item-count">{tool.label}: {products?.length ?? "\u2014"}</p>
+                        <div><Button style={{ minHeight: 48 }} onClick={() => navigate(tool.to)}>{tool.action}</Button></div>
+                      </>
+                    )}
+                    {stepId === 'items' && (!tool || profile.category === 'FOOD_BEVERAGE') && (
                       <>
                         <div>
-                          <h2 style={TITLE}>First items</h2>
+                          <h2 style={TITLE}>{tool?.title ?? 'First items'}</h2>
                           <p className="i-muted" style={{ margin: '4px 0 0' }}>
-                            Jot down what you will {vertical?.value === 'HOSPITALITY' ? 'offer' : 'sell'} so you can see it on your {vertical?.scene || 'place'}. Each item gets its price in Products.
+                            {tool?.help ?? 'Plan your first products here. Add prices and photos in Products.'}
                           </p>
                         </div>
                         <div style={{ display: 'flex', gap: 8 }}>
@@ -445,11 +461,11 @@ export default function BuildYourPlace() {
                             </li>
                           ))}
                         </ul>
-                        {draft.itemNames.length > 0 && <p className="i-small" style={{ margin: 0 }}>These are drafts. They are not on your menu until you add them, with prices, in Products.</p>}
+                        {draft.itemNames.length > 0 && <p className="i-small" style={{ margin: 0 }}>These are drafts. They are not on your {tool ? 'menu' : 'shelf'} until you add them, with prices, in {tool ? 'Menu' : 'Products'}.</p>}
                         <p className="i-small" style={{ margin: 0 }} data-testid="server-item-count">
-                          On your menu now: {Array.isArray(products) ? products.length : '—'}
+                          {tool?.label ?? 'Products saved'}: {Array.isArray(products) ? products.length : '—'}
                         </p>
-                        <div><Button onClick={() => navigate('/products')}>Add them with prices in Products</Button></div>
+                        <div><Button onClick={() => navigate(tool?.to ?? '/products')}>{tool?.action ?? 'Add them with prices in Products'}</Button></div>
                       </>
                     )}
 
