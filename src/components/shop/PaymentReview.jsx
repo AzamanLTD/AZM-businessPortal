@@ -1,12 +1,36 @@
 import { useEffect, useState } from 'react';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import { minorToString, toMinor } from '@/lib/counterModel';
 import './PaymentReview.css';
 
 const root = '/api/external-payments/shop/';
 const send = (method, body) => ({method, body: JSON.stringify(body)});
 const fields = event => Object.fromEntries(new FormData(event.currentTarget));
 const options = rows => rows.map(row => <option key={row.id} value={row.id}>{row.label || row.username}</option>);
+
+function QuoteForm({order, outlets, submit}) {
+  const [price, setPrice] = useState(order.quote?.total ?? '');
+  const original = toMinor(order.amount, 'GHS');
+  const total = /^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$/.test(price.trim()) ? toMinor(price.trim(), 'GHS') : null;
+  const valid = original != null && total != null && total > 0n && total < original;
+  const action = order.quote?.status === 'SENT' ? 'Revise quote' : order.quote ? 'Replace quote' : 'Send quote';
+  return <form className="shop-quote-form" onSubmit={event => {
+    event.preventDefault();
+    if (!valid) return;
+    submit({outlet: fields(event).outlet, amount: order.amount, total: minorToString(total, 'GHS'), version: order.quote?.version ?? 0});
+  }}>
+    <p>Offer a discount for this order only. Sending confirms availability and the new price for 24 hours. The buyer must accept before paying externally.</p>
+    <label>Discount outlet<select name="outlet" required defaultValue={order.quote?.outlet || ''}>
+      <option value="">Choose outlet</option>{options(outlets)}
+    </select></label>
+    <label>New total GHS (was {order.amount})<input name="total" inputMode="decimal" required value={price}
+      onChange={event => setPrice(event.target.value)} aria-invalid={price !== '' && !valid} /></label>
+    <button disabled={!valid}>{action}</button>
+    <p aria-live="polite">{valid ? 'Buyer saves GHS ' + minorToString(original - total, 'GHS')
+      : price !== '' ? 'Enter a positive total below the original price with at most two decimal places.' : null}</p>
+  </form>;
+}
 
 export default function PaymentReview() {
   const { bizProfile, isAdminView, user } = useAuth() || {};
@@ -123,16 +147,8 @@ function Panel({business}) {
             {o.quote.outlet && ' · Outlet '+(data.outlets?.find(item=>item.id===o.quote.outlet)?.label || o.quote.outlet)}
             {o.quote.status==='SENT' && o.quote.expiresAt && <time dateTime={o.quote.expiresAt}>Valid until {new Date(o.quote.expiresAt).toLocaleString()}</time>}
           </p>}
-          {(!o.quote || ['SENT','DECLINED','EXPIRED'].includes(o.quote.status)) && <form className="shop-quote-form" key={o.quote?.version??0} onSubmit={e=>{
-            e.preventDefault();
-            const values = fields(e);
-            run(()=>request(orderPath(o.id)+'/quote',send('POST',{outlet:values.outlet,amount:o.amount,total:values.total,version:o.quote?.version??0})));
-          }}>
-            <p>Offer a discount for this order only. Sending confirms availability and the new price for 24 hours. The buyer must accept before paying externally.</p>
-            <label>Discount outlet<select name="outlet" required defaultValue={o.quote?.outlet||''}><option value="">Choose outlet</option>{options(data.outlets)}</select></label>
-            <label>New total GHS (was {o.amount})<input name="total" inputMode="decimal" required defaultValue={o.quote?.total||''}/></label>
-            <button>{o.quote?.status==='SENT'?'Revise quote':o.quote?'Replace quote':'Send quote'}</button>
-          </form>}
+          {(!o.quote || ['SENT','DECLINED','EXPIRED'].includes(o.quote.status)) && <QuoteForm key={o.quote?.version??0} order={o} outlets={data.outlets}
+            submit={body=>run(()=>request(orderPath(o.id)+'/quote',send('POST',body)),page)} />}
         </>}
         {o.version===1 && <p>{o.paused ? 'Account changed. Do not request another payment.' :
           data.owner && !data.account?.approved ? 'Payment details are hidden until the receiving account is approved.' :

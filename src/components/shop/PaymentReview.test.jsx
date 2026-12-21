@@ -159,3 +159,20 @@ it('revokes only the grant shown on the selected outlet',async ()=>{
   await waitFor(()=>expect(screen.queryByText('Revoke')).toBeNull());
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({employee:'staff',outlet:'south',grant:false});
 });
+
+it('previews the exact saving and refuses an invalid discount before submission',async()=>{
+  request.mockResolvedValue({owner:true,account:{approved:true},outlets:[{id:'north',label:'North'}],employees:[],grants:[],
+    orders:[{id:'order',orderRef:'A6',amount:'50.00'}]});
+  render(<PaymentReview/>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  const input=await screen.findByLabelText(/New total GHS/);
+  fireEvent.change(screen.getByLabelText('Discount outlet'),{target:{value:'north'}});
+  for (const value of ['50','50.10','0','49.999','-10','2e1']) {
+    fireEvent.change(input,{target:{value}});
+    expect(screen.getByText('Send quote').disabled).toBe(true);
+  }
+  fireEvent.change(input,{target:{value:'49.99'}});
+  expect(screen.getByText('Buyer saves GHS 0.01')).toBeTruthy();
+  expect(screen.getByText('Send quote').disabled).toBe(false);
+  expect(quotePosts()).toHaveLength(0);
+});
