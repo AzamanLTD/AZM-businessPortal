@@ -690,6 +690,9 @@ export const retailApi = {
     return request(`/api/business-os/retail/stock-movements${qs ? `?${qs}` : ''}`);
   },
 
+  // Units set aside for orders awaiting handover: { items: [{ id, stockQty, reservedQty }] }
+  reservedStock: () => request('/api/business-os/retail/reserved-stock'),
+
   // Low Stock
   lowStock: () => request('/api/business-os/retail/low-stock'),
 

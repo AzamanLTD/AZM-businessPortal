@@ -12,6 +12,9 @@
  *     quantity x unitsPerPack. Without it, quantity is single units;
  *   - stock counts are OPEN | COUNTED | RECONCILED; a count's items carry only
  *     `productId`, never the product's name;
+ *   - `stockQty` is what can still be sold. `reservedQty` is the units set aside
+ *     for app orders awaiting handover: they are ALREADY off `stockQty` and must
+ *     never be subtracted again. null means not known (or not tracked);
  *   - cost is kept in cedis: a product's `costPriceGhs`, a purchase order line's
  *     `unitCostGhs` and `lineTotalGhs`, an order's `totalCostGhs` (exact pesewas;
  *     JSON numbers or 2dp strings). They are sent as exact 2dp strings. Older
@@ -61,6 +64,17 @@ export function countLine(item) {
     recount: moved && counted !== null,
     unusable: { NOT_TRACKED: 'Its stock is no longer tracked.', MISSING: 'It is no longer in your shop.' }[item.stockState] || null,
   };
+}
+
+/**
+ * Units of a product set aside for orders awaiting handover, from the
+ * reserved-stock feed, or null when not known. The feed says which stock figure
+ * its own belongs to; when the product on the page has another one, stock moved
+ * between the two reads and the pair would not add up, so nothing is claimed.
+ */
+export function reservedUnits(product, feed) {
+  const row = asList(feed?.items).find((r) => r.id === product?.id);
+  return row && row.stockQty === product.stockQty ? row.reservedQty ?? null : null;
 }
 
 /** A status as words and a tone; a status this page does not know is shown as the server sent it. */

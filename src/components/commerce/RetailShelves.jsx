@@ -31,7 +31,7 @@ import { layoutAisles, serverAlert, shelfCounts, stockChip, stockDepth } from '@
 import { SHELF_3D_ENABLED, readShelfView, saveShelfView, sceneShelves } from '@/components/shelves/shelvesSupport';
 import QueryFailed from './QueryFailed';
 import { StockDetailsDialog } from './RetailProductTable';
-import { asList } from './retailModel';
+import { asList, reservedUnits } from './retailModel';
 
 const ShelfTwin = lazy(() => import('@/components/shelves/ShelfTwin'));
 
@@ -41,13 +41,14 @@ const chip = (on) => ({
   background: on ? 'var(--accent-soft)' : 'var(--surface)', color: on ? 'var(--accent-ink)' : 'var(--text-2)',
 });
 
-function Detail({ product, canEdit, onEdit }) {
+function Detail({ product, reservedQty, canEdit, onEdit }) {
   const depth = stockDepth(product);
   const chipFor = stockChip(product);
   const rows = [
     ['Price', product.priceGhs != null ? fmtCedi(product.priceGhs) : '—'],
     ['SKU', product.sku || '—'],
     ['On hand', depth.qty === null ? 'Not tracked' : fmtCount(depth.qty)],
+    ['Set aside for orders', fmtCount(reservedQty)],
     ['Alert at', serverAlert(product) === null ? '—' : fmtCount(serverAlert(product))],
   ];
   return (
@@ -80,7 +81,7 @@ function Detail({ product, canEdit, onEdit }) {
   );
 }
 
-export default function RetailShelves({ catalogue, adminView, canEdit, canProducts = true }) {
+export default function RetailShelves({ catalogue, reserved, adminView, canEdit, canProducts = true }) {
   const [selectedId, setSelectedId] = useState(null);
   const [editing, setEditing] = useState(null);
   const { user } = useAuth() || {};
@@ -170,13 +171,13 @@ export default function RetailShelves({ catalogue, adminView, canEdit, canProduc
         </div>
         <div style={{ flex: '1 1 260px', minWidth: 0 }}>
           {selected ? (
-            <Detail product={selected} canEdit={canEdit} onEdit={() => setEditing(selected)} />
+            <Detail product={selected} reservedQty={reservedUnits(selected, reserved?.data)} canEdit={canEdit} onEdit={() => setEditing(selected)} />
           ) : (
             <Card><Empty icon={Package} title="Pick a slot" body="Tap a product on a shelf to see its stock and price." /></Card>
           )}
         </div>
       </div>
-      <StockDetailsDialog product={editing} onClose={() => setEditing(null)} />
+      <StockDetailsDialog product={editing} reservedQty={reservedUnits(editing, reserved?.data)} onClose={() => setEditing(null)} />
     </section>
   );
 }

@@ -5,7 +5,7 @@
  * list under it.
  *
  * Each takes `enabled`: the page asks only for what the person may read
- * (retail.view for the four retail feeds; a menu or retail right for the
+ * (retail.view for the retail feeds; a menu or retail right for the
  * products), and never for the owner-only product catalogue in admin view.
  */
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -19,6 +19,10 @@ const MAX_PRODUCT_PAGES = 12;
 
 export const useLowStock = (enabled) => useQuery({
   queryKey: ['retail', 'low-stock'], queryFn: () => retailApi.lowStock(), staleTime: STALE, enabled,
+});
+/** Units set aside for orders awaiting handover, for every tracked product. */
+export const useReservedStock = (enabled) => useQuery({
+  queryKey: ['retail', 'reserved-stock'], queryFn: () => retailApi.reservedStock(), staleTime: STALE, enabled,
 });
 export const useSuppliers = (enabled) => useQuery({
   queryKey: ['retail', 'suppliers'], queryFn: () => retailApi.listSuppliers(), staleTime: STALE, enabled,

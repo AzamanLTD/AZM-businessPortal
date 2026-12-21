@@ -37,7 +37,7 @@ function StatusTag({ status }) {
   return <Tag tone={tone}>{label}</Tag>;
 }
 
-function CountRow({ countId, item, index, name, editable }) {
+function CountRow({ countId, item, index, name, open, editable }) {
   const queryClient = useQueryClient();
   const { counted, now, moved, recount, unusable } = countLine(item);
   // A count that no longer stands is not offered as the starting figure.
@@ -116,6 +116,7 @@ function CountRow({ countId, item, index, name, editable }) {
         {unusable ? '—' : fmtCount(now)}
         {moved && <div className="i-small" style={{ color: 'var(--text-3)' }}>was {fmtCount(item.systemQty)}</div>}
       </td>
+      {open && <td data-numeric data-testid="count-row-reserved">{fmtCount(item.reservedQty)}</td>}
       <td data-numeric>{cell}</td>
       <td data-numeric style={{ color: gap === null || gap === 0 ? 'var(--text-3)' : 'var(--text)' }}>
         {gap === null ? '—' : `${gap > 0 ? '+' : ''}${fmtCount(gap)}`}
@@ -142,6 +143,7 @@ function CountSheet({ count, names, canManage, onBack }) {
     mutationFn: () => retailApi.reconcileStockCount(count.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['retail'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       toast.go(`${count.countNumber} reconciled: stock updated`);
       setConfirm(false);
     },
@@ -168,7 +170,7 @@ function CountSheet({ count, names, canManage, onBack }) {
       </div>
       <p className="i-section__lede" style={{ marginTop: 0 }}>
         {open
-          ? `${counted} of ${items.length} counted. Type what is on the shelf; it is saved when you leave the field. Reconciling writes the counted figures to your stock, and products you did not count are left as they are. Leave out goods set aside for orders already placed: the system has taken them off.`
+          ? `${counted} of ${items.length} counted. Type what is on the shelf; it is saved when you leave the field. Reconciling writes the counted figures to your stock, and products you did not count are left as they are. Leave out goods set aside for orders not yet handed over: the system has already taken them off.`
           : count.status === 'RECONCILED'
             ? `Reconciled ${dateText(count.reconciledAt, { time: true })}. The counted figures were written to your stock.`
             : `${counted} of ${items.length} counted.`}
@@ -194,12 +196,12 @@ function CountSheet({ count, names, canManage, onBack }) {
             <table className="i-table" data-testid="retail-count-items">
               <thead>
                 <tr>
-                  <th data-numeric>#</th><th>Product</th><th data-numeric>In the system</th><th data-numeric>Counted</th><th data-numeric>Difference</th><th>Notes</th>
+                  <th data-numeric>#</th><th>Product</th><th data-numeric>In the system</th>{open && <th data-numeric>Set aside for orders</th>}<th data-numeric>Counted</th><th data-numeric>Difference</th><th>Notes</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((item, i) => (
-                  <CountRow key={item.id} countId={count.id} item={item} index={i} name={names.get(item.productId)} editable={canManage && open} />
+                  <CountRow key={item.id} countId={count.id} item={item} index={i} name={names.get(item.productId)} open={open} editable={canManage && open} />
                 ))}
               </tbody>
             </table>

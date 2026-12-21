@@ -33,7 +33,7 @@
 
 import { ok, created, notFound, invalid, broken, daysAgo, inDays, PLACES, uid } from './kit.js';
 import { buildOrderRows } from './orderRows.js';
-import { CEDI_PRICES, buildProductRows, buildTaxPresets, productFactory } from './catalogRows.js';
+import { CEDI_PRICES, buildProductRows, buildTaxPresets, productFactory, reservedQtyOf, reservedStock } from './catalogRows.js';
 import { INV_SPECS, invoiceBook } from './invoiceRows.js';
 
 export function commerceStandIn(q, who) {
@@ -1213,9 +1213,11 @@ export function commerceStandIn(q, who) {
     ].sort((a, c) => (a.at < c.at ? 1 : -1));
     return ok({ success: true, movements: rows, hasMore: false, nextCursor: null });
   }));
-  // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }; an open count's items also carry { currentQty, stockState: SAME | CHANGED | NOT_TRACKED | MISSING }
+  // routes/businessOSRoutes.js GET /retail/reserved-stock — retail.view; { success, items: [{ id, stockQty, reservedQty }] }, every tracked product
+  route('GET', /^\/api\/business-os\/retail\/reserved-stock$/, 'reserved-stock', permitted(['retail.view'], () => ok({ success: true, items: reservedStock(products) })));
+  // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }; an open count's items also carry { currentQty, reservedQty, stockState: SAME | CHANGED | NOT_TRACKED | MISSING }
   const lineState = (p, against) => (!p ? 'MISSING' : p.stockQty === null ? 'NOT_TRACKED' : p.stockQty === against ? 'SAME' : 'CHANGED');
-  const liveCount = (count) => (count.status === 'RECONCILED' ? count : { ...count, items: count.items.map((it) => ({ ...it, currentQty: findProduct(it.productId)?.stockQty ?? null, stockState: lineState(findProduct(it.productId), it.systemQty) })) });
+  const liveCount = (count) => (count.status === 'RECONCILED' ? count : { ...count, items: count.items.map((it) => ({ ...it, currentQty: findProduct(it.productId)?.stockQty ?? null, reservedQty: reservedQtyOf(findProduct(it.productId)), stockState: lineState(findProduct(it.productId), it.systemQty) })) });
   route('GET', /^\/api\/business-os\/retail\/stock-counts$/, 'stock-counts', permitted(['retail.view'], () => ok({
     success: true, stockCounts: stockCounts.slice().sort((a, c) => (a.createdAt < c.createdAt ? 1 : -1)).slice(0, 50).map(liveCount),
   })));

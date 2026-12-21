@@ -129,6 +129,14 @@ export function listProducts(rows, p) {
   return { products, hasMore, nextCursor: hasMore ? products[products.length - 1].id : null };
 }
 
+/** Units set aside for app orders awaiting handover: already off stockQty, null for a product nobody counts. */
+const SET_ASIDE = { r1: 3, r4: 12 };
+export const reservedQtyOf = (row) => (!row || row.stockQty === null ? null : SET_ASIDE[row.id] ?? 0);
+
+/** GET /api/business-os/retail/reserved-stock: every tracked product, with the stock figure the units belong to. */
+export const reservedStock = (rows) => rows.filter((r) => r.stockQty !== null)
+  .map((r) => ({ id: r.id, stockQty: r.stockQty, reservedQty: reservedQtyOf(r) }));
+
 /**
  * GET /api/business-os/retail/low-stock (routes/businessOSRoutes.js:5165-5181):
  * active products with a stock count at or under their threshold (a threshold
@@ -136,7 +144,7 @@ export function listProducts(rows, p) {
  */
 export const lowStock = (rows) => rows
   .filter((r) => r.isActive && r.stockQty !== null && (r.stockQty || 0) <= (r.lowStockThreshold || 5))
-  .map(({ id, name, sku, stockQty, lowStockThreshold, priceUsdc }) => ({ id, name, sku, stockQty, lowStockThreshold, priceUsdc }));
+  .map(({ id, name, sku, stockQty, lowStockThreshold, priceUsdc }) => ({ id, name, sku, stockQty, lowStockThreshold, priceUsdc, reservedQty: reservedQtyOf({ id, stockQty }) }));
 
 /**
  * The business's tax presets (BusinessTaxPreset rows: `value` is a Decimal, so

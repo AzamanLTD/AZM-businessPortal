@@ -236,6 +236,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
     mutationFn: (status) => retailApi.updatePurchaseOrder(order.id, { status }),
     onSuccess: (_, status) => {
       queryClient.invalidateQueries({ queryKey: ['retail'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       toast.go(status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
       onClose();
     },
