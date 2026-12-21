@@ -557,11 +557,20 @@ export const transitOpsApi = {
   // The private receipt of one QUOTE or COMPLETE entry. It is attached once and never replaced:
   // POST (multipart, one `receipt`) answers { success, revision, hasReceipt: true }, GET answers
   // { success, revision, mime, image } with the picture as base64. Neither belongs in any cache.
-  maintenanceReceipt: (id, revision) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt`, { cache: 'no-store' }),
+  // Without a version, the current receipt. An earlier version is answered to the owner only.
+  maintenanceReceipt: (id, revision, version = null) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt${version === null ? '' : `?version=${version}`}`, { cache: 'no-store' }),
   attachMaintenanceReceipt: (id, revision, file) => {
     const body = new FormData();
     body.append('receipt', file, 'receipt'); // the name the file has on this device stays here
     return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
+  // Owner only. expectedVersion is the version of the receipt that was on the screen; it stays stored.
+  correctMaintenanceReceipt: (id, revision, { file, expectedVersion, reason }) => {
+    const body = new FormData();
+    body.append('receipt', file, 'receipt');
+    body.append('expectedVersion', String(expectedVersion));
+    body.append('reason', reason);
+    return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt/correction`, { method: 'POST', body, timeoutMs: 120_000 });
   },
 
   // Drivers

@@ -826,6 +826,119 @@ describe('Fleet', () => {
     expect(within(dialog).queryByRole('button', { name: /receipt/i })).toBeNull();
   }, T);
 
+  // ── a receipt attached to the wrong entry ─────────────────────────────────
+  const CORRECTION = /\/journal\/([^/]+)\/receipt\/correction$/;
+  const corrections = () => asked.filter((r) => CORRECTION.test(r.path));
+  const chooseRight = async (dialog) => {
+    await press(dialog, /^View receipt/);
+    await within(dialog).findByAltText(/^Receipt: quote recorded/);
+    await press(dialog, /^Correct receipt/);
+    fireEvent.change(within(dialog).getByLabelText('Receipt picture'), { target: { files: [png()] } });
+    await within(dialog).findByAltText('The receipt you chose');
+  };
+
+  it('the owner corrects the receipt that is open, with a reason, and the first one can still be opened', async () => {
+    withPreview();
+    open(TransitFleet, '', { route: '/transit-fleet' });
+    const dialog = await openJournal();
+    await press(dialog, 'Record a quote');
+    fill(dialog, 'Quote (GH₵)', '300');
+    fill(dialog, 'Workshop', 'Madina Garage');
+    await press(dialog, 'Save quote');
+    await choosePicture(dialog, png());
+    await press(dialog, 'Attach this receipt');
+    await press(dialog, 'Approve quote');
+    await press(dialog, 'Confirm approval');
+    expect(await within(dialog).findAllByText('Quote approved')).toHaveLength(2);
+    // Not offered until the receipt itself has been opened.
+    await within(dialog).findByRole('button', { name: /^View receipt/ });
+    expect(within(dialog).queryByRole('button', { name: /^Correct receipt/ })).toBeNull();
+
+    await chooseRight(dialog);
+    expect(within(dialog).getByText(/The amount and any approval do not change/)).toBeTruthy();
+    await press(dialog, 'Save correction');
+    expect(await within(dialog).findByText('Say why this receipt is being corrected.')).toBeTruthy();
+    expect(corrections()).toHaveLength(0);
+    expect(within(dialog).getByLabelText('Reason for the correction').maxLength).toBe(300);
+    fill(dialog, 'Reason for the correction', ' Belongs to the other bus ');
+    await press(dialog, 'Save correction');
+
+    expect(await within(dialog).findByText('Belongs to the other bus')).toBeTruthy();
+    expect(within(dialog).getByText(/^Receipt corrected by Owner/)).toBeTruthy();
+    expect(toast.go).toHaveBeenCalledWith('Receipt corrected');
+    const [sent] = corrections();
+    expect(sent.path).toMatch(/\/journal\/1\/receipt\/correction$/);
+    expect(sent.body.get('expectedVersion')).toBe('1');
+    expect(sent.body.get('reason')).toBe('Belongs to the other bus');
+    expect(sent.body.get('receipt').name).toBe('receipt');
+    // The decision and the amount are as they were.
+    expect(within(dialog).getAllByText('Quote approved')).toHaveLength(2);
+    expect(within(dialog).getByText('GH₵ 300.00, Madina Garage')).toBeTruthy();
+
+    await press(dialog, /^View earlier receipt 1/);
+    expect(await within(dialog).findByAltText(/^Earlier receipt 1:/)).toBeTruthy();
+    expect(asked.at(-1).path).toMatch(/\/receipt\?version=1$/);
+    // An earlier picture is evidence: it is never what gets corrected.
+    expect(within(dialog).queryByRole('button', { name: /^Correct receipt/ })).toBeNull();
+  }, T);
+
+  const corrected = { hasReceipt: true, receiptVersion: 2, receiptCorrections: [{ version: 2, actor: 'Owner', at: '2026-12-02T10:00:00.000Z', reason: 'Wrong bus' }] };
+  const picture = (version) => () => ({ status: 200, body: { success: true, revision: 3, version, mime: 'image/png', image: PNG64 } });
+
+  it('staff read that a receipt was corrected, but cannot correct it or open the earlier one', async () => {
+    open(TransitFleet, 'as=staff&rights=transit.fleet.view,transit.maintenance.manage', {
+      route: '/transit-fleet',
+      extraRoutes: () => [
+        { verb: 'GET', pattern: RECEIPT, feed: null, answer: picture(2) },
+        { ...quoted(corrected)()[0], answer: (m) => { const a = quoted(corrected)()[0].answer(m); a.body.journal.owner = false; return a; } },
+      ],
+    });
+    const dialog = await openJournal();
+    expect(await within(dialog).findByText('Wrong bus')).toBeTruthy();
+    await press(dialog, /^View receipt/);
+    await within(dialog).findByAltText(/^Receipt: quote recorded/);
+    expect(within(dialog).queryByRole('button', { name: /^Correct receipt|earlier receipt/ })).toBeNull();
+  }, T);
+
+  it('a server that does not say which version it sent offers no correction', async () => {
+    open(TransitFleet, '', {
+      route: '/transit-fleet',
+      extraRoutes: () => [{ verb: 'GET', pattern: RECEIPT, feed: null, answer: picture(undefined) }, ...quoted({ hasReceipt: true })()],
+    });
+    const dialog = await openJournal();
+    await press(dialog, /^View receipt/);
+    await within(dialog).findByAltText(/^Receipt: quote recorded/);
+    expect(within(dialog).queryByRole('button', { name: /^Correct receipt/ })).toBeNull();
+  }, T);
+
+  it.each([
+    ['a refusal because someone corrected it first', true, () => ({ status: 409, body: { success: false, code: 'RECEIPT_CHANGED', message: 'This receipt was corrected meanwhile.' } }), 'This receipt was corrected meanwhile.'],
+    ['a lost answer that had been kept', true, () => { throw new TypeError('Failed to fetch'); }, /The answer was lost, but this receipt has been corrected now/],
+    ['a lost answer that was not kept', false, () => { throw new TypeError('Failed to fetch'); }, /the journal does not show it. You can try again/],
+    ['an OK answer with another version', false, () => ({ status: 200, body: { success: true, revision: 3, version: 5, hasReceipt: true } }), /the journal does not show it. You can try again/],
+  ])('%s is never said to be a saved correction', async (_, moved, post, said) => {
+    withPreview();
+    let now = { hasReceipt: true, receiptVersion: 1, receiptCorrections: [] };
+    open(TransitFleet, '', {
+      route: '/transit-fleet',
+      extraRoutes: () => [
+        { verb: 'POST', pattern: CORRECTION, feed: null, answer: () => { if (moved) now = corrected; return post(); } },
+        { verb: 'GET', pattern: RECEIPT, feed: null, answer: picture(1) },
+        { verb: 'GET', pattern: JOURNAL, feed: null, answer: (m) => quoted(now)()[0].answer(m) },
+      ],
+    });
+    const dialog = await openJournal();
+    await chooseRight(dialog);
+    fill(dialog, 'Reason for the correction', 'Wrong bus');
+    await press(dialog, 'Save correction');
+    expect(await within(dialog).findByText(said)).toBeTruthy();
+    expect(toast.go).not.toHaveBeenCalled();
+    // Kept for another try only while it still corrects the receipt that was opened.
+    const again = within(dialog).queryByRole('button', { name: 'Save correction' });
+    if (moved) expect(again).toBeNull();
+    else expect(within(dialog).getByLabelText('Reason for the correction').value).toBe('Wrong bus');
+  }, T);
+
   it('"Mark done" on a service that has a journal shows the refusal of the server', async () => {
     const refused = () => [{
       verb: 'PATCH', pattern: /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)$/, feed: null,

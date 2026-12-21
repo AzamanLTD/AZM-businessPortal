@@ -625,12 +625,18 @@ export function transitStandIn(q, who) {
 
   // GET and POST /api/business-os/transit/fleet/maintenance/:id/journal — requirePermission('transit.maintenance.manage'); { success, journal }. Approve and decline are the owner's; a step made on an older version is refused.
   const journals = new Map(); // record id -> { version, status, events, actualGhs }, once there is an entry
-  const receipts = new Map(); // 'record id:revision' -> { mime, image }, in memory only
+  const receipts = new Map(); // 'record id:revision' -> [{ mime, image, actor, at, reason }], the first receipt and then each correction, in memory only
   const journalOf = (r) => {
     const kept = journals.get(r.id) || { version: 0, status: r.status === 'COMPLETED' ? 'COMPLETED' : 'OPEN', events: [], actualGhs: null };
     return {
       recordId: r.id, owner: Boolean(isOwner), ...kept,
-      events: kept.events.map((e) => ({ ...e, hasReceipt: receipts.has(`${r.id}:${e.revision}`) })),
+      events: kept.events.map((e) => {
+        const all = receipts.get(`${r.id}:${e.revision}`) || [];
+        return {
+          ...e, hasReceipt: all.length > 0, receiptVersion: all.length || null,
+          receiptCorrections: all.slice(1).map(({ actor, at, reason }, i) => ({ version: i + 2, actor, at, reason })),
+        };
+      }),
     };
   };
   const JOURNAL_STEPS = {
@@ -659,12 +665,13 @@ export function transitStandIn(q, who) {
     return ok({ success: true, journal: journalOf(r) });
   }));
 
-  // routes/repairReceiptRoutes.js GET and POST /api/business-os/transit/fleet/maintenance/:id/journal/:revision/receipt — an admin looking in is refused, then requirePermission('transit.maintenance.manage'). One receipt for a QUOTE or COMPLETE entry, never replaced. The server also decodes and re-encodes the picture; here only its first bytes are checked.
+  // routes/repairReceiptRoutes.js GET and POST /api/business-os/transit/fleet/maintenance/:id/journal/:revision/receipt — an admin looking in is refused, then requirePermission('transit.maintenance.manage'). One receipt for a QUOTE or COMPLETE entry; POST .../receipt/correction is the owner's, adds the right one with a reason and keeps the earlier ones, which only the owner can open (?version=). The server also decodes and re-encodes the picture; here only its first bytes are checked.
   const RECEIPT = /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal\/([^/]+)\/receipt$/;
+  const CORRECTION = /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal\/([^/]+)\/receipt\/correction$/;
   const receiptRefusal = (status, code, message) => ({ status, body: { success: false, code, message } });
-  const workplaceOnly = (fn) => (m, b) => (isAdmin
+  const workplaceOnly = (fn) => (m, b, url) => (isAdmin
     ? { status: 403, body: { success: false, message: 'Use a workplace account.' } }
-    : gated(['transit.maintenance.manage'], fn)(m, b));
+    : gated(['transit.maintenance.manage'], fn)(m, b, url));
   const receiptEntry = (m) => {
     if (!/^[1-9]\d{0,9}$/.test(m[2])) return { refusal: receiptRefusal(400, 'INVALID_REVISION', 'Choose a service entry.') };
     const event = journals.get(m[1])?.events.find((e) => e.revision === Number(m[2]) && ['QUOTE', 'COMPLETE'].includes(e.action));
@@ -676,13 +683,19 @@ export function transitStandIn(q, who) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-  add('GET', RECEIPT, 'maintenance-receipt', workplaceOnly((m) => {
+  add('GET', RECEIPT, 'maintenance-receipt', workplaceOnly((m, b, url) => {
     const { key, refusal } = receiptEntry(m);
     if (refusal) return refusal;
-    const kept = receipts.get(key);
-    return kept ? ok({ success: true, revision: Number(m[2]), ...kept }) : receiptRefusal(404, 'RECEIPT_UNAVAILABLE', 'This receipt is unavailable.');
+    const all = receipts.get(key) || [];
+    const asked = search(url).get('version');
+    if (asked !== null && !/^[1-9]\d{0,9}$/.test(asked)) return receiptRefusal(400, 'INVALID_VERSION', 'Choose a receipt version.');
+    const version = asked === null ? all.length : Number(asked);
+    const kept = all[version - 1];
+    if (!kept) return receiptRefusal(404, 'RECEIPT_UNAVAILABLE', 'This receipt is unavailable.');
+    if (version < all.length && !isOwner) return receiptRefusal(403, 'OWNER_REQUIRED', 'Only the business owner can open a corrected receipt.');
+    return ok({ success: true, revision: Number(m[2]), version, mime: kept.mime, image: kept.image });
   }));
-  add('POST', RECEIPT, 'maintenance-receipt-write', workplaceOnly(async (m, b) => {
+  const receiptWrite = (keep) => workplaceOnly(async (m, b) => {
     const files = b instanceof FormData ? b.getAll('receipt') : [];
     const file = files.length === 1 && typeof files[0] !== 'string' ? files[0] : null;
     const bad = (status) => receiptRefusal(status, 'INVALID_RECEIPT', 'Choose a JPEG or PNG receipt up to 3 MB.');
@@ -692,9 +705,24 @@ export function transitStandIn(q, who) {
     if (!starts || !image.startsWith(starts)) return bad(400);
     const { key, refusal } = receiptEntry(m);
     if (refusal) return refusal;
+    return keep(key, { mime: file.type, image, actor: isOwner ? 'Owner' : 'Staff', at: nowIso() }, Number(m[2]), b);
+  });
+  add('POST', RECEIPT, 'maintenance-receipt-write', receiptWrite((key, picture, revision) => {
     if (receipts.has(key)) return receiptRefusal(409, 'RECEIPT_EXISTS', 'This entry already has a receipt. Refresh the journal.');
-    receipts.set(key, { mime: file.type, image });
-    return ok({ success: true, revision: Number(m[2]), hasReceipt: true });
+    receipts.set(key, [picture]);
+    return ok({ success: true, revision, hasReceipt: true });
+  }));
+  add('POST', CORRECTION, 'maintenance-receipt-correction', receiptWrite((key, picture, revision, b) => {
+    const all = receipts.get(key) || [];
+    const expected = String(b.get('expectedVersion') ?? '');
+    const reason = String(b.get('reason') ?? '').trim();
+    if (!isOwner) return receiptRefusal(403, 'OWNER_REQUIRED', 'Only the business owner can correct a receipt.');
+    if (!/^[1-9]\d{0,9}$/.test(expected)) return receiptRefusal(400, 'INVALID_VERSION', 'Open the current receipt before correcting it.');
+    if (!reason || reason.length > 300) return receiptRefusal(400, 'INVALID_REASON', 'Say why this receipt is being corrected, in at most 300 characters.');
+    if (!all.length) return receiptRefusal(404, 'RECEIPT_UNAVAILABLE', 'This receipt is unavailable.');
+    if (Number(expected) !== all.length) return receiptRefusal(409, 'RECEIPT_CHANGED', 'This receipt was corrected meanwhile. Refresh the journal and open it again.');
+    receipts.set(key, [...all, { ...picture, reason }]);
+    return ok({ success: true, revision, version: all.length + 1, hasReceipt: true });
   }));
 
   // routes/businessOSRoutes.js GET /api/business-os/transit/maintenance/overdue — requirePermission('transit.maintenance.manage'); { success, overdue: [{ id (the VEHICLE's id), make, model, licensePlate, overdueSince }] }; active vehicles with a SCHEDULED record dated in the past

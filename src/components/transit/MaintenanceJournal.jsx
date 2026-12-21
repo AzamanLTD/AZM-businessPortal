@@ -10,8 +10,11 @@
  *   - every step carries the version that was on the screen; if someone else moved first the server
  *     refuses, and the journal is read again before anything more can be decided
  * A quote or a completion can carry one private receipt picture, attached after the entry is written
- * and never replaced, so the picture is shown and confirmed before it is sent
+ * and never overwritten, so the picture is shown and confirmed before it is sent
  * (.../journal/:revision/receipt, the same right; the server refuses an admin looking in).
+ *   - a receipt attached to the wrong entry is corrected by the owner (.../receipt/correction): the
+ *     right picture and a reason are added, bound to the version that was open on the screen. The
+ *     earlier pictures stay, for the owner to open, and no amount, decision or journal version moves
  *   - the picture lives only in this dialog's state while it is on the screen: never in the query
  *     cache, storage, a log or a web address
  *   - "attached" is said only on the server's word; when its answer is lost the journal is read again
@@ -66,7 +69,10 @@ function readReceipt(answer, revision) {
   const known = answer?.success === true && answer.revision === revision && RECEIPT_TYPES.includes(answer.mime)
     && typeof answer.image === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(answer.image);
   if (!known) throw new Error('unknown receipt shape');
-  return `data:${answer.mime};base64,${answer.image}`;
+  return {
+    revision, src: `data:${answer.mime};base64,${answer.image}`,
+    version: Number.isInteger(answer.version) && answer.version > 0 ? answer.version : null, // null: a server without corrections
+  };
 }
 const mayCarryReceipt = (ev) => (ev.action === 'QUOTE' || ev.action === 'COMPLETE') && Number.isInteger(ev.revision) && ev.revision > 0;
 
@@ -79,10 +85,11 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
   const [busy, setBusy] = useState(false);
   const { isAdminView } = useAuth() || {};
   const picker = useRef(null);
-  const pickFor = useRef(null);                               // the revision the file picker was opened for
-  const [picked, setPicked] = useState(null);                 // { revision, file, src }: chosen, not sent
-  const [opening, setOpening] = useState(null);               // the revision whose receipt is being fetched
-  const [shown, setShown] = useState(null);                   // { revision, src }: the receipt on the screen
+  const pickFor = useRef(null);                               // { revision, corrects } the file picker was opened for
+  const [picked, setPicked] = useState(null);                 // { revision, corrects, file, src }: chosen, not sent. corrects: the version that was open, or null for a first receipt
+  const [reason, setReason] = useState('');                   // why the receipt is corrected
+  const [opening, setOpening] = useState(null);               // { revision, version } being fetched, version null for the current one
+  const [shown, setShown] = useState(null);                   // { revision, version, src }: the receipt on the screen
   const [receiptProblem, setReceiptProblem] = useState(null); // { revision, text }
   useEffect(() => () => { if (picked) URL.revokeObjectURL(picked.src); }, [picked]);
 
@@ -98,8 +105,9 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
   const open = steps.includes(step) ? step : null;
   const lastQuote = journal?.events.findLast((e) => e.action === 'QUOTE');
 
-  // A receipt waiting to be sent, unless the entry has one by now (someone else attached it).
-  const draft = picked && journal?.events.some((e) => e.revision === picked.revision && e.hasReceipt === false) ? picked : null;
+  // A picture waiting to be sent, unless someone else attached or corrected the receipt by now.
+  const draft = picked && journal?.events.some((e) => e.revision === picked.revision
+    && (picked.corrects === null ? e.hasReceipt === false : journal.owner && e.receiptVersion === picked.corrects)) ? picked : null;
 
   const choose = (next) => { setStep(next); setForm(BLANK); setProblem(''); setReceiptProblem(null); };
   const type = (field) => (e) => setForm({ ...form, [field]: e.target.value });
@@ -144,49 +152,72 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
   const pick = (e) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // the same file can be chosen again
-    const revision = pickFor.current;
-    if (!file || revision === null) return;
+    if (!file || pickFor.current === null) return;
+    const { revision, corrects } = pickFor.current;
     const refuse = (text) => { setPicked(null); setReceiptProblem({ revision, text }); };
     if (!RECEIPT_TYPES.includes(file.type)) { refuse('Choose a JPEG or PNG picture of the receipt.'); return; }
     if (file.size === 0) { refuse('This file is empty.'); return; }
     if (file.size > RECEIPT_MAX) { refuse('This picture is larger than 3 MB. Choose a smaller one.'); return; }
     setReceiptProblem(null);
-    setPicked({ revision, file, src: URL.createObjectURL(file) });
+    setReason('');
+    setPicked({ revision, corrects, file, src: URL.createObjectURL(file) });
   };
+  const askForPicture = (revision, corrects) => { pickFor.current = { revision, corrects }; picker.current?.click(); };
 
   const attach = async () => {
     if (busy || !draft) return;
-    const { revision, file } = draft;
+    const { revision, corrects, file } = draft;
+    const correcting = corrects !== null;
+    if (correcting && !reason.trim()) { setReceiptProblem({ revision, text: 'Say why this receipt is being corrected.' }); return; }
     setBusy(true);
     setReceiptProblem(null);
     let refusal = null;
     let confirmed = false;
     try {
-      const answer = await transitOpsApi.attachMaintenanceReceipt(record.id, revision, file);
-      confirmed = answer?.success === true && answer.revision === revision && answer.hasReceipt === true;
+      const answer = correcting
+        ? await transitOpsApi.correctMaintenanceReceipt(record.id, revision, { file, expectedVersion: corrects, reason: reason.trim() })
+        : await transitOpsApi.attachMaintenanceReceipt(record.id, revision, file);
+      confirmed = answer?.success === true && answer.revision === revision && answer.hasReceipt === true
+        && (!correcting || answer.version === corrects + 1);
     } catch (err) {
       // Only a 4xx is a decision. After anything else the receipt may or may not have been kept.
       if (err?.statusCode >= 400 && err.statusCode < 500) refusal = serverSaid(err, 'The receipt was refused.');
     }
-    if (confirmed) { toast.go('Receipt attached'); setPicked(null); }
+    if (confirmed) {
+      toast.go(correcting ? 'Receipt corrected' : 'Receipt attached');
+      setPicked(null);
+      if (correcting) setShown(null); // what was open is no longer the current receipt
+    }
     const read = await journalQ.refetch();
     if (!confirmed) {
-      const there = read.data?.events.some((e) => e.revision === revision && e.hasReceipt === true);
-      let text = 'The receipt could not be confirmed, and the journal does not show one here. You can try again.';
+      const there = read.data?.events.some((e) => e.revision === revision
+        && (correcting ? e.receiptVersion > corrects : e.hasReceipt === true));
+      let text = correcting
+        ? 'The correction could not be confirmed, and the journal does not show it. You can try again.'
+        : 'The receipt could not be confirmed, and the journal does not show one here. You can try again.';
       if (refusal) text = refusal;
-      else if (read.isError) text = 'It is not known whether the receipt was attached. Read the journal again before you try once more.';
-      else if (there) text = 'The answer was lost, but this entry has a receipt now. View it to check that it is the right one.';
+      else if (read.isError) text = `It is not known whether the receipt was ${correcting ? 'corrected' : 'attached'}. Read the journal again before you try once more.`;
+      else if (there) {
+        text = correcting
+          ? 'The answer was lost, but this receipt has been corrected now. View it to check that it is the right one.'
+          : 'The answer was lost, but this entry has a receipt now. View it to check that it is the right one.';
+      }
       setReceiptProblem({ revision, text });
     }
     setBusy(false);
   };
 
-  const view = async (revision) => {
+  const view = async (ev, version = null) => {
+    const { revision } = ev;
     setShown(null);
     setReceiptProblem(null);
-    setOpening(revision);
+    setOpening({ revision, version });
     try {
-      setShown({ revision, src: readReceipt(await transitOpsApi.maintenanceReceipt(record.id, revision), revision) });
+      const receipt = readReceipt(await transitOpsApi.maintenanceReceipt(record.id, revision, version), revision);
+      if (version !== null && receipt.version !== version) throw new Error('another version was answered');
+      // Corrected since the journal was read: read it again, so the picture stands beside its own history.
+      if (version === null && receipt.version !== null && receipt.version !== ev.receiptVersion) await journalQ.refetch();
+      setShown(receipt);
     } catch (err) {
       setReceiptProblem({ revision, text: err?.statusCode ? serverSaid(err, 'The receipt could not be opened.') : 'The receipt could not be opened just now.' });
     }
@@ -197,14 +228,18 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
     if (isAdminView || !mayCarryReceipt(ev)) return null;
     const { revision } = ev;
     const what = `${EVENT[ev.action].toLowerCase()} ${when(ev.at)}, ${ghs(ev.amountGhs)}`;
-    const isShown = ev.hasReceipt === true && shown?.revision === revision;
+    const onScreen = ev.hasReceipt === true && shown?.revision === revision ? shown : null;
+    const earlier = onScreen !== null && onScreen.version !== null && onScreen.version < ev.receiptVersion;
+    const isShown = onScreen !== null && !earlier;
+    const corrections = Array.isArray(ev.receiptCorrections) ? ev.receiptCorrections : [];
+    const correcting = draft?.revision === revision && draft.corrects !== null;
     return (
       <div style={{ display: 'grid', justifyItems: 'start', gap: 8, marginTop: 8 }}>
         {ev.hasReceipt === true && (
           <Button
-            size="sm" variant="ghost" icon={ReceiptText} busy={opening === revision} disabled={busy || opening !== null}
+            size="sm" variant="ghost" icon={ReceiptText} busy={opening?.revision === revision && opening.version === null} disabled={busy || opening !== null}
             aria-expanded={isShown} aria-label={`${isShown ? 'Hide' : 'View'} receipt: ${what}`}
-            onClick={() => (isShown ? setShown(null) : view(revision))}
+            onClick={() => (isShown ? setShown(null) : view(ev))}
           >
             {isShown ? 'Hide receipt' : 'View receipt'}
           </Button>
@@ -212,27 +247,58 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
         {ev.hasReceipt === false && !open && !draft && (
           <Button
             size="sm" variant="ghost" icon={Upload} disabled={busy || journalQ.isFetching} aria-label={`Attach receipt: ${what}`}
-            onClick={() => { pickFor.current = revision; picker.current?.click(); }}
+            onClick={() => askForPicture(revision, null)}
           >
             Attach receipt
           </Button>
         )}
         {receiptProblem?.revision === revision && <FormProblem>{receiptProblem.text}</FormProblem>}
-        {isShown && (
+        {onScreen && (
           <img
-            src={shown.src} alt={`Receipt: ${what}`} style={PICTURE}
+            src={shown.src} alt={`${earlier ? `Earlier receipt ${shown.version}` : 'Receipt'}: ${what}`} style={PICTURE}
             onError={() => { setShown(null); setReceiptProblem({ revision, text: 'The receipt was received but this browser could not show it.' }); }}
           />
         )}
+        {/* Offered only beside the current receipt itself, and bound to the version of that picture. */}
+        {isShown && journal.owner && shown.version !== null && shown.version === ev.receiptVersion && !open && !draft && (
+          <Button
+            size="sm" variant="ghost" icon={Upload} disabled={busy || journalQ.isFetching} aria-label={`Correct receipt: ${what}`}
+            onClick={() => askForPicture(revision, shown.version)}
+          >
+            Correct this receipt
+          </Button>
+        )}
+        {corrections.map((c) => (
+          <div key={c.version} style={{ display: 'grid', justifyItems: 'start', gap: 4 }}>
+            <div className="i-row__meta">Receipt corrected by {c.actor || 'Unknown person'}, {when(c.at)}</div>
+            <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{c.reason}</div>
+            {journal.owner && (
+              <Button
+                size="sm" variant="ghost" icon={ReceiptText} disabled={busy || opening !== null}
+                busy={opening?.revision === revision && opening.version === c.version - 1}
+                aria-expanded={earlier && shown.version === c.version - 1}
+                aria-label={`${earlier && shown.version === c.version - 1 ? 'Hide' : 'View'} earlier receipt ${c.version - 1}: ${what}`}
+                onClick={() => (earlier && shown.version === c.version - 1 ? setShown(null) : view(ev, c.version - 1))}
+              >
+                {earlier && shown.version === c.version - 1 ? 'Hide earlier receipt' : 'View earlier receipt'}
+              </Button>
+            )}
+          </div>
+        ))}
         {draft?.revision === revision && (
           <>
             <img
               src={draft.src} alt="The receipt you chose" style={{ ...PICTURE, maxHeight: 320 }}
               onError={() => { setPicked(null); setReceiptProblem({ revision, text: 'This file could not be read as a picture. Choose another.' }); }}
             />
-            <p className="i-small" style={{ margin: 0 }}>Check that it can be read. Once attached, a receipt cannot be replaced or removed.</p>
+            <p className="i-small" style={{ margin: 0 }}>
+              {correcting
+                ? 'Check that it can be read. The earlier receipt, your name and the reason stay in the journal. The amount and any approval do not change.'
+                : 'Check that it can be read. Once attached, a receipt cannot be replaced or removed. If it is the wrong one, only the owner can add a correction.'}
+            </p>
+            {correcting && <Textarea label="Reason for the correction" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />}
             <div style={{ ...FOOT, justifyContent: 'flex-start' }}>
-              <Button size="sm" variant="primary" busy={busy} disabled={journalQ.isFetching} onClick={attach}>Attach this receipt</Button>
+              <Button size="sm" variant="primary" busy={busy} disabled={journalQ.isFetching} onClick={attach}>{correcting ? 'Save correction' : 'Attach this receipt'}</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setPicked(null); setReceiptProblem(null); }}>Discard</Button>
             </div>
           </>
