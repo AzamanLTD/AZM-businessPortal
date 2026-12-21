@@ -95,6 +95,80 @@ export const mostOf = (product) => {
   return left === null ? MOST : Math.max(0, Math.min(MOST, left));
 };
 
+/**
+ * Cash is counted in whole pesewas, as the server counts it (an exact
+ * decimal, at most two places): adding cedi floats can make GH₵ 0.30 handed
+ * over for a GH₵ 0.30 sale look short.
+ */
+const toPesewas = (n) => { const v = toNumber(n); return v === null ? null : Math.round(v * 100); };
+
+/**
+ * What the cashier typed as cash given, in pesewas. Null for an empty field
+ * or for anything that is not a cedi amount the server takes (negative, more
+ * than two decimal places, a word).
+ */
+export function cashPesewas(text) {
+  const typed = String(text ?? '').trim().replace(/,/g, '');
+  if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(typed)) return null;
+  return Math.round(parseFloat(typed) * 100);
+}
+
+/**
+ * The cash check of a sale: what is due and given, in pesewas, and the change
+ * or the shortfall. `given` is null while nothing usable is typed, and
+ * `invalid` says something was typed that is not a cedi amount.
+ */
+export function cashCheck(text, total) {
+  const due = toPesewas(total);
+  const given = cashPesewas(text);
+  const invalid = String(text ?? '').trim() !== '' && given === null;
+  if (due === null || given === null) return { due, given, invalid, enough: false, change: null, short: null };
+  const enough = given >= due;
+  return { due, given, invalid, enough, change: enough ? given - due : null, short: enough ? null : due - given };
+}
+
+/**
+ * Quick amounts for the cash field: the exact sum, then the next round sums
+ * a customer usually hands over (the next 5, 10, 50 and 100 cedis above it),
+ * each sum once, at most four in all, in pesewas.
+ */
+export function cashSuggestions(due) {
+  if (!Number.isInteger(due) || due <= 0) return [];
+  const out = [due];
+  for (const step of [500, 1000, 5000, 10000]) {
+    const next = Math.ceil(due / step) * step;
+    const above = next === due ? next + step : next;
+    if (!out.includes(above)) out.push(above);
+  }
+  return out.slice(0, 4);
+}
+
+/**
+ * The cart checked against the catalogue as the server last sent it: a line
+ * whose product is gone or can no longer be sold here is taken off, a price
+ * or the stock left is brought up to date. Returns the new cart and, in
+ * words, what changed (empty when nothing did).
+ */
+export function reconcileCart(cart, catalog) {
+  const byId = new Map((catalog || []).map((p) => [p.id, p]));
+  const notes = [];
+  const next = [];
+  for (const line of cart || []) {
+    const product = byId.get(line.id);
+    const why = product ? tillSellable(product) : 'No longer listed';
+    if (why) { notes.push(`${line.name} was taken off: ${why.toLowerCase()}`); continue; }
+    const price = cediPrice(product);
+    const most = mostOf(product);
+    const qty = Math.min(line.qty, most);
+    if (price !== line.price) notes.push(`${product.name} is now ${fmt(price)} each`);
+    if (qty < line.qty) notes.push(`Only ${most} ${product.name} left`);
+    const same = price === line.price && most === line.most && qty === line.qty && product.name === line.name;
+    next.push(same ? line : { ...line, name: product.name, price, most, qty });
+  }
+  const changed = next.length !== (cart || []).length || next.some((line, i) => line !== cart[i]);
+  return { cart: changed ? next : cart, notes };
+}
+
 /** Every active product of the business: the server gives 50 at a time, newest first. */
 async function wholeCatalog() {
   const all = [];
@@ -124,7 +198,9 @@ function useOnlineStatus() {
 }
 
 export function ReceiptModal({ order, bizName, onClose }) {
-  const now = new Date().toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
+  // The time of the sale, not of each redraw: a receipt open for a minute keeps its time.
+  const [openedAt] = useState(() => Date.now());
+  const now = when(order.at ?? openedAt);
   // The server's figures are in the server's currency. Its own lines are shown
   // when it sent them; otherwise the till's cedi prices, said to be the till's.
   const currency = order.amounts?.currency ?? null;
@@ -137,6 +213,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
         <div style={{ textAlign: 'center', paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
           <div className="i-h2">{bizName || 'AZM POS'}</div>
           <div className="i-small" style={{ marginTop: 4 }}>{now}</div>
+          {order.reference && <div className="i-num">Receipt {order.reference}</div>}
         </div>
         <div style={{ display: 'grid', gap: 8 }} data-testid="receipt-lines">
           {serverLines
@@ -202,21 +279,21 @@ export function ReceiptModal({ order, bizName, onClose }) {
   );
 }
 
-function PaymentModal({ total, onClose, onConfirm, isLoading }) {
+export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, isLoading }) {
   const [method, setMethod] = useState('CASH');
   const [cashInput, setCashInput] = useState('');
-  const [azmInput, setAzmInput] = useState('');
-  const cashAmt = parseFloat(cashInput) || 0;
-  const azmAmt = method === 'SPLIT' ? (parseFloat(azmInput) || 0) : (method === 'AZM' ? total : 0);
-  const cashRequired = method === 'SPLIT' ? Math.max(0, total - azmAmt) : total;
-  const change = (method === 'CASH' || method === 'SPLIT') ? Math.max(0, cashAmt - cashRequired) : 0;
-  const canConfirm = method === 'AZM' || (method === 'CASH' && cashAmt >= total) || (method === 'SPLIT' && (cashAmt + azmAmt) >= total);
   // The server takes cash only: AZM is loyalty value, not money it can settle
   // a sale in, so "AZM Balance" and "Split" are refused every time
-  // (services/businessOS/posOrderService.js). They are not offered.
+  // (services/businessOS/posOrderService.js). They are not offered, and
+  // nothing but cash is ever sent.
   const METHODS = [
     { id: 'CASH', label: 'Cash', icon: Banknote },
   ];
+  // Counted in pesewas, as the server counts it: never short by a float's rounding.
+  const check = cashCheck(cashInput, total);
+  const canConfirm = method === 'CASH' && check.enough && !isLoading;
+  const quick = cashSuggestions(check.due);
+  const confirm = () => { if (canConfirm) onConfirm({ method, cashGiven: check.given / 100 }); };
   const amountField = { height: 'var(--h-xl)', fontSize: 20, fontWeight: 600 };
   const chip = (on) => ({
     display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none', height: 'var(--h-lg)', padding: '0 16px',
@@ -230,42 +307,54 @@ function PaymentModal({ total, onClose, onConfirm, isLoading }) {
         <div style={{ textAlign: 'center', padding: '12px 0', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
           <div className="i-small">Amount due</div>
           <div className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--text)', marginTop: 2 }}>{fmt(total)}</div>
-          <div className="i-small" style={{ marginTop: 2 }}>The server works out the final total, with tax, when it records the sale.</div>
+          <div className="i-small" style={{ marginTop: 2 }}>
+            {taxUnknown
+              ? 'Tax is not shown to you here: the server adds it when it records the sale, and refuses the sale if the cash does not cover the total with tax.'
+              : 'The server works out the final total, with tax, when it records the sale.'}
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div role="group" aria-label="Way to pay" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {METHODS.map((opt) => {
             const Icon = opt.icon;
             return (
-              <button key={opt.id} type="button" onClick={() => setMethod(opt.id)} style={chip(method === opt.id)}>
+              <button key={opt.id} type="button" aria-pressed={method === opt.id} onClick={() => setMethod(opt.id)} style={chip(method === opt.id)}>
                 <Icon size={16} strokeWidth={1.75} />{opt.label}
               </button>
             );
           })}
         </div>
-        {(method === 'CASH' || method === 'SPLIT') && (
-          <div className="i-field">
-            <label className="i-label" htmlFor="pos-cash-given">{method === 'SPLIT' ? 'Cash amount' : 'Cash given'}</label>
-            <input id="pos-cash-given" className="i-input i-num" type="number" value={cashInput} onChange={e => setCashInput(e.target.value)}
-              placeholder={cashRequired.toFixed(2)} style={amountField} />
-            {change > 0 && (
+        <form className="i-field" onSubmit={(e) => { e.preventDefault(); confirm(); }}>
+          <label className="i-label" htmlFor="pos-cash-given">Cash given</label>
+          <input id="pos-cash-given" className="i-input i-num" type="number" inputMode="decimal" min="0" step="0.01"
+            value={cashInput} onChange={e => setCashInput(e.target.value)} autoFocus
+            aria-invalid={check.invalid || (check.short != null) ? true : undefined} aria-describedby="pos-cash-state"
+            placeholder={check.due == null ? '' : (check.due / 100).toFixed(2)} style={amountField} />
+          {quick.length > 0 && (
+            <div role="group" aria-label="Quick cash amounts" className="pos-pay__quick">
+              {quick.map((p, i) => (
+                <button key={p} type="button" className="pos-pay__amount i-num" aria-pressed={check.given === p}
+                  onClick={() => setCashInput((p / 100).toFixed(2))}>
+                  {i === 0 ? `Exact ${fmt(p / 100)}` : fmt(p / 100)}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* What the cash comes to, said as it changes. */}
+          <div id="pos-cash-state" role="status" aria-live="polite" data-testid="pos-cash-state">
+            {check.invalid && <p className="i-small" style={{ margin: '4px 0 0', color: 'var(--stop)' }}>Type the cash in cedis, with at most two decimal places.</p>}
+            {check.short != null && <p className="i-small" style={{ margin: '4px 0 0', color: 'var(--stop)' }}>Short by {fmt(check.short / 100)}</p>}
+            {check.change != null && (
               <div style={{ ...row, marginTop: 4, padding: '12px 14px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
-                <span className="i-text">Change, estimated</span>
-                <span className="i-num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{fmt(change)}</span>
+                <span className="i-text">{taxUnknown ? 'Change, before tax' : 'Change, estimated'}</span>
+                <span className="i-num" data-testid="pos-change-estimate" style={{ fontSize: 20, fontWeight: 600, color: 'var(--text)' }}>{fmt(check.change / 100)}</span>
               </div>
             )}
           </div>
-        )}
-        {method === 'SPLIT' && (
-          <div className="i-field">
-            <label className="i-label" htmlFor="pos-azm-amount">AZM amount</label>
-            <input id="pos-azm-amount" className="i-input i-num" type="number" value={azmInput} onChange={e => setAzmInput(e.target.value)}
-              placeholder="0.00" style={amountField} />
-          </div>
-        )}
+        </form>
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button variant="ghost" size="lg" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" size="lg" onClick={onClose} disabled={isLoading}>Cancel</Button>
           <Button variant="primary" size="lg" icon={CheckCircle2} busy={isLoading} disabled={!canConfirm}
-            onClick={() => onConfirm({ method, cashGiven: cashAmt, azmAmount: azmAmt })} style={{ flex: 1 }}>
+            onClick={confirm} style={{ flex: 1 }}>
             Confirm payment
           </Button>
         </div>
@@ -280,7 +369,11 @@ export default function POS() {
   const qc = useQueryClient();
   const online = useOnlineStatus();
   const [frame, room] = useRoom();
-  const retail = businessTypeOf(bizProfile) === 'RETAIL';
+  const retail = ['RETAIL', 'FUEL'].includes(businessTypeOf(bizProfile));
+  // A shop rings up a cart of products; a restaurant takes an order from its menu.
+  const say = retail
+    ? { basket: 'Cart', clear: 'Clear the cart', counted: 'in the cart', find: 'Scan a barcode, or find by name or SKU', emptyBody: 'Tap an item, or scan its barcode, to add it here.', noItems: 'Add products, with a cedi price, to sell them here.' }
+    : { basket: 'Order', clear: 'Clear the order', counted: 'on the order', find: 'Search the menu', emptyBody: 'Tap a dish to add it here.', noItems: 'Add dishes, with a cedi price, to the menu to sell them here.' };
   // The offline queue of this business and this person only.
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
@@ -299,6 +392,23 @@ export default function POS() {
   // Backend POS charge routes (pos/order, pos/cash-sale, pos/cash-close-tab)
   // all require orders.manage — the canonical key the server enforces.
   const canRing = hasPermission('orders.manage');
+  // A lost answer can follow a committed sale. Keep the same key for retries,
+  // both at the till and when replaying a queued sale.
+  const recordSale = async (payload) => {
+    let answer;
+    try {
+      answer = await request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) });
+    } catch (err) {
+      if (err?.statusCode >= 500 || err?.statusCode === 408) throw new Error('Sale not confirmed');
+      throw err;
+    }
+    const order = answer?.order;
+    if (answer?.success !== true || !order?.id || order.status !== 'COMPLETED'
+        || order.businessProfileId !== bizProfile?.id || order.idempotencyKey !== payload.idempotencyKey) {
+      throw new Error('Sale not confirmed');
+    }
+    return answer;
+  };
   const { isAdminView } = useAuth();
 
   const refreshOutbox = useCallback(() => {
@@ -309,7 +419,8 @@ export default function POS() {
   useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
   const { data: productsData = [], isLoading: loadingProducts, error: productsError } = useQuery({
-    queryKey: ['pos-products'],
+    // One business's catalogue: a person who switches business never sees the last one's.
+    queryKey: ['pos-products', bizProfile?.id],
     queryFn: wholeCatalog,
     enabled: !isAdminView, // product catalog is owner-only — refused in admin view
     staleTime: 5 * 60_000,
@@ -319,7 +430,7 @@ export default function POS() {
   // records a till sale at all. Unknown (not asked, failed, or an older server
   // without the route) blocks nothing; a plain "no" does.
   const settlementQuery = useQuery({
-    queryKey: ['pos-settlement'],
+    queryKey: ['pos-settlement', bizProfile?.id],
     queryFn: () => request('/api/business-os/pos/settlement'),
     enabled: canRing && !isAdminView,
     staleTime: 60_000,
@@ -341,9 +452,15 @@ export default function POS() {
     return inCat && inSearch;
   });
 
+  // While the payment is open the cart is what is being paid for: nothing is
+  // added or taken away (a paired phone's scan included) until it is done.
+  const locked = showPayment;
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+
   const addToCart = (product) => {
     const price = cediPrice(product);
-    if (price === null || tillSellable(product)) return; // not sold at the till
+    if (locked || price === null || tillSellable(product)) return; // not sold at the till
     const most = mostOf(product);
     setCart(prev => {
       const existing = prev.find(i => i.id === product.id);
@@ -352,8 +469,28 @@ export default function POS() {
     });
   };
 
-  const updateQty = (id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, Math.min(i.most ?? MOST, i.qty + delta)) } : i).filter(i => i.qty > 0));
+  const updateQty = (id, delta) => !locked && setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, Math.min(i.most ?? MOST, i.qty + delta)) } : i).filter(i => i.qty > 0));
   const clearCart = () => setCart([]);
+
+  // The cart kept up with the catalogue: when the server sends the items
+  // again (after a sale, or a refresh), a line that can no longer be sold
+  // comes off and a changed price or stock count is taken in, and the
+  // cashier is told, so the charge is never for a stale basket.
+  useEffect(() => {
+    if (locked || loadingProducts || productsError || cartRef.current.length === 0) return;
+    const { cart: next, notes } = reconcileCart(cartRef.current, productsData);
+    if (next !== cartRef.current) setCart(next);
+    if (notes.length > 0) toast.stop(`The ${say.basket.toLowerCase()} changed`, { description: notes.join('. ') + '.' });
+  }, [productsData, locked, loadingProducts, productsError]);
+
+  // Another business: its till starts empty.
+  const bizId = bizProfile?.id;
+  const lastBiz = useRef(bizId);
+  useEffect(() => {
+    if (lastBiz.current === bizId) return;
+    lastBiz.current = bizId;
+    setCart([]); setShowPayment(false); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
+  }, [bizId]);
 
   // A barcode scanner types the code and presses Enter: the one product whose
   // barcode or SKU it is goes in the cart, and the field is ready for the next.
@@ -377,6 +514,7 @@ export default function POS() {
     const who = scan.staffName ? `${scan.staffName}'s phone` : 'the paired phone';
     const exact = productsData.filter((p) => String(p.barcode || '').toLowerCase() === code || String(p.sku || '').toLowerCase() === code);
     if (exact.length === 1) {
+      if (locked) { toast.stop(`${exact[0].name} was not added: finish the payment first (from ${who}).`); return; }
       const why = tillSellable(exact[0]);
       if (why) { toast.stop(`${exact[0].name}: ${why.toLowerCase()}`); return; }
       addToCart(exact[0]);
@@ -414,7 +552,10 @@ export default function POS() {
   const checkoutIntentRef = useRef(null);
 
   const placeOrderMutation = useMutation({
-    mutationFn: async ({ method, cashGiven, azmAmount }) => {
+    // `sold` is the cart as it was when the payment was confirmed: what is
+    // sent, queued and printed is that, never a cart that moved meanwhile.
+    mutationFn: async ({ method, cashGiven, azmAmount, sold: cart, estimate }) => {
+      const { total } = estimate;
       // The intent fingerprint covers EVERY client-controlled economic input
       // the backend folds into its POS idempotency fingerprint. The exact same
       // intent retries with the SAME key, replaying the original order safely.
@@ -445,17 +586,15 @@ export default function POS() {
         refreshOutbox();
         return { offline: true };
       }
-      return request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) });
+      return recordSale(payload);
     },
     onSuccess: (data, vars) => {
       // The intent is settled (order created or safely enqueued offline with
       // its key). The next checkout mints a fresh identity.
       checkoutIntentRef.current = null;
-      const amounts = receiptAmounts(data?.offline ? null : data, {
-        subtotal, tax: taxEstimate ?? 0, total, cashGiven: vars.cashGiven,
-      });
+      const amounts = receiptAmounts(data?.offline ? null : data, { ...vars.estimate, cashGiven: vars.cashGiven });
       setCompletedOrder({
-        items: cart, lines: data?.offline ? null : data?.lines, amounts,
+        at: data?.order?.completedAt ?? Date.now(), reference: data?.order?.orderRef, items: vars.sold, lines: data?.offline ? null : data?.lines, amounts,
         paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
       });
       clearCart(); setShowPayment(false); setCartOpen(false);
@@ -470,7 +609,7 @@ export default function POS() {
       // the order may exist. The intent key is kept so a re-charge of the
       // same cart replays the original order instead of duplicating it.
       if (isUnknownOutcome(err)) {
-        toast.stop('Connection lost — this order may have gone through', {
+        toast.stop('Sale not confirmed. This order may have gone through', {
           description: 'Check Orders before charging the customer again. Retrying the same cart reuses the same checkout ID, so the backend blocks a duplicate charge.',
         });
       } else {
@@ -484,7 +623,7 @@ export default function POS() {
     const syncOutbox = async () => {
       setSyncing(true);
       const { synced, kept, voided } = await outbox.sync(
-        (payload) => request('/api/business-os/pos/order', { method: 'POST', body: JSON.stringify(payload) }),
+        recordSale,
       );
       refreshOutbox(); setSyncing(false);
       if (synced > 0) { toast.go(`${synced} offline order(s) synced!`); qc.invalidateQueries({ queryKey: ['orders'] }); }
@@ -525,7 +664,7 @@ export default function POS() {
       </div>
     );
   } else if (visibleProducts.length === 0) {
-    items = <Empty icon={ShoppingCart} title="No items found" body={productsData.length ? 'Try another word, code or category.' : 'Add products, with a cedi price, to sell them here.'} />;
+    items = <Empty icon={ShoppingCart} title="No items found" body={productsData.length ? 'Try another word, code or category.' : say.noItems} />;
   } else {
     items = (
       <div className="pos-grid">
@@ -538,7 +677,7 @@ export default function POS() {
             <ItemTile key={product.id} product={product} hitTestId="pos-item" inertButton
               category={retail ? (product.sku ? `SKU ${product.sku}` : null) : categoryWords(product.category)}
               price={price === null ? '' : fmt(price)} quantity={cartItem?.qty || 0} why={why} most={mostOf(product)}
-              counted="in the cart"
+              counted={say.counted} locked={locked}
               note={left !== null && left > 0 ? (
                 <span className="pos-item__stock i-num" data-low={left <= lowAt(product) ? '' : undefined}>{left} in stock</span>
               ) : null}
@@ -557,7 +696,7 @@ export default function POS() {
       <div className="pos-tillbar">
         <div className="pos-menu__find pos-tillbar__find">
           <Input icon={retail ? ScanBarcode : Search} value={searchQ} onChange={e => setSearchQ(e.target.value)} onKeyDown={onSearchKey}
-            placeholder={retail ? 'Scan a barcode, or find by name or SKU' : 'Search items…'} aria-label="Search items"
+            placeholder={say.find} aria-label="Search items"
             style={{ height: 'var(--h-lg)', paddingRight: searchQ ? 44 : undefined }} />
           {searchQ && (
             <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear the search" onClick={() => setSearchQ('')}
@@ -640,13 +779,13 @@ export default function POS() {
         </section>
 
         {/* The cart: a ticket that fills the height beside the items, or is held at the bottom on a phone. */}
-        <aside aria-label="Cart" className="i-card pos-ticket" data-held={room === 'narrow' && cart.length > 0 ? '' : undefined}>
+        <aside aria-label={say.basket} className="i-card pos-ticket" data-held={room === 'narrow' && cart.length > 0 ? '' : undefined}>
           <header className="pos-ticket__head">
             <div className="pos-ticket__title" style={{ alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <ShoppingCart size={18} strokeWidth={1.75} style={{ color: 'var(--text-2)' }} />
-                <h2 className="i-h3">Cart</h2>
-                {cart.length > 0 && <span className="i-count">{itemCount}</span>}
+                <h2 className="i-h3">{say.basket}</h2>
+                {cart.length > 0 && <span className="i-count" aria-label={`${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}>{itemCount}</span>}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 {cart.length > 0 && room === 'narrow' && (
@@ -655,7 +794,7 @@ export default function POS() {
                   </Button>
                 )}
                 {cart.length > 0 && (
-                  <Button variant="ghost" size="sm" icon={Trash2} onClick={clearCart}>Clear the cart</Button>
+                  <Button variant="ghost" size="sm" icon={Trash2} onClick={clearCart} disabled={locked}>{say.clear}</Button>
                 )}
               </div>
             </div>
@@ -664,8 +803,8 @@ export default function POS() {
           <div className="pos-ticket__scroll" hidden={folded}>
             {cart.length === 0 ? (
               room === 'narrow'
-                ? <p className="i-small" style={{ margin: 0 }}>Nothing in the cart yet. Tap an item to add it here.</p>
-                : <div style={{ margin: 'auto 0' }}><Empty icon={ShoppingCart} title="Nothing in the cart yet" body={retail ? 'Tap an item, or scan its barcode, to add it here.' : 'Tap an item to add it here.'} /></div>
+                ? <p className="i-small" style={{ margin: 0 }}>Nothing {say.counted} yet. {say.emptyBody}</p>
+                : <div style={{ margin: 'auto 0' }}><Empty icon={ShoppingCart} title={`Nothing ${say.counted} yet`} body={say.emptyBody} /></div>
             ) : (
               <div className="pos-ticket__lines" style={{ gap: 14 }}>
                 {cart.map(item => (
@@ -701,7 +840,7 @@ export default function POS() {
               <div className="pos-ticket__row"><span className="i-text">{taxRow}</span><span className="pos-ticket__fig i-num">{taxEstimate == null ? 'at checkout' : fmt(taxEstimate)}</span></div>
               <div className="pos-ticket__due">
                 <span className="i-h3">Total</span>
-                <span className="pos-ticket__due-fig i-num">{fmt(total)}</span>
+                <span className="pos-ticket__due-fig i-num" aria-live="polite" data-testid="pos-total">{fmt(total)}</span>
               </div>
               <Button variant="primary" size="lg" icon={Banknote} onClick={() => setShowPayment(true)} disabled={!canRing || tillClosed} style={{ width: '100%' }}>
                 Charge {fmt(total)}
@@ -718,8 +857,11 @@ export default function POS() {
       </div>
 
       {showPayment && (
-        <PaymentModal total={total} onClose={() => setShowPayment(false)}
-          onConfirm={(payData) => placeOrderMutation.mutate(payData)} isLoading={placeOrderMutation.isPending} />
+        <PaymentModal total={total} taxUnknown={taxEstimate == null}
+          onClose={() => { if (!placeOrderMutation.isPending) setShowPayment(false); }}
+          onConfirm={(payData) => placeOrderMutation.mutate({
+            ...payData, sold: cart, estimate: { subtotal, tax: taxEstimate ?? 0, total },
+          })} isLoading={placeOrderMutation.isPending} />
       )}
       {completedOrder && (
         <ReceiptModal order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)} />
