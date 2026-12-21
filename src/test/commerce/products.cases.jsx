@@ -293,6 +293,10 @@ export function registerProductsTests() {
         expect(sent.some((r) => r.method === 'PATCH' && /\/api\/business\/products\/p\d+$/.test(r.url))).toBe(false);
         // It is said to be done only once the server has answered, and the list then shows the server's price.
         await waitFor(() => expect(done).toHaveBeenCalled());
+        // Osu must still hide the East Legon item after a successful change.
+        expect(screen.queryByTestId('product-p6')).toBeNull();
+        fireEvent.change(screen.getByRole('combobox', { name: 'Branch' }), { target: { value: 'loc-2' } });
+        await waitFor(() => expect(asked('/api/business/products?limit=50&locationId=loc-2')).toBe(true));
         await waitFor(() => expect(within(card('p6')).getByTestId('product-p6-ghs').textContent).toBe('GH₵ 115.50'));
         done.mockRestore();
       });
