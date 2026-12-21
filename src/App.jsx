@@ -54,6 +54,7 @@ const RestaurantTableCodes = lazy(() => import('@/pages/RestaurantTableCodes'));
 const RestaurantReports = lazy(() => import('@/pages/RestaurantReports'));
 const TransitFleet = lazy(() => import('@/pages/TransitFleet'));
 const TransitDrivers = lazy(() => import('@/pages/TransitDrivers'));
+const TransitCounter = lazy(() => import('@/pages/TransitCounter'));
 const TransitManifests = lazy(() => import('@/pages/TransitManifests'));
 const TransitCargo = lazy(() => import('@/pages/TransitCargo'));
 const RestaurantInventory = lazy(() => import('@/pages/RestaurantInventory'));
@@ -157,6 +158,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/restaurant-reports" element={<GatedRoute route="/restaurant-reports" gate={gateFor("/restaurant-reports")}>{<RestaurantReports />}</GatedRoute>} />
         <Route path="/transit-fleet" element={<GatedRoute route="/transit-fleet" gate={gateFor("/transit-fleet")}>{<TransitFleet />}</GatedRoute>} />
         <Route path="/transit-drivers" element={<GatedRoute route="/transit-drivers" gate={gateFor("/transit-drivers")}>{<TransitDrivers />}</GatedRoute>} />
+        <Route path="/transit-counter" element={<GatedRoute route="/transit-counter" gate={gateFor("/transit-counter")}><TransitCounter /></GatedRoute>} />
         <Route path="/transit-manifests" element={<GatedRoute route="/transit-manifests" gate={gateFor("/transit-manifests")}>{<TransitManifests />}</GatedRoute>} />
         <Route path="/transit-cargo" element={<GatedRoute route="/transit-cargo" gate={gateFor("/transit-cargo")}>{<TransitCargo />}</GatedRoute>} />
         <Route path="/restaurant-inventory" element={<GatedRoute route="/restaurant-inventory" gate={gateFor("/restaurant-inventory")}>{<RestaurantInventory />}</GatedRoute>} />

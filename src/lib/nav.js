@@ -91,6 +91,7 @@ export const DOMAINS = [
 
       { id: 'trips', label: 'Trips', icon: Route, vertical: ['TRANSIT'], items: [
         { to: '/transit', label: 'Trips', icon: Route, perm: ['transit.trips.view', 'transit.trips.manage'] },
+        { to: '/transit-counter', label: 'Ticket counter', icon: Bus, perm: 'transit.counter.sell' },
         { to: '/transit-manifests', label: 'Manifests', icon: ClipboardList, perm: 'transit.manifests.view' },
       ] },
       { id: 'fleet', label: 'Fleet', icon: Bus, vertical: ['TRANSIT'], items: [

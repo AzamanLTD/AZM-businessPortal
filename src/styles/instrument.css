@@ -465,6 +465,12 @@ body {
   16. PRINT — dockets, invoices and manifests get printed.
    ========================================================================== */
 @media print {
+  /* Keep the passenger list, the surrounding desk and its controls off paper. */
+  body:has([data-counter-print]) > :not(:has([data-counter-print])),
+  body :has([data-counter-print]) > :not([data-counter-print], :has([data-counter-print])),
+  [data-counter-print] button { display: none !important; }
+  body :has([data-counter-print]) { display: contents !important; }
+  [data-counter-print], [data-counter-print] * { color: black !important; background: white !important; }
   [data-print='hide'] { display: none !important; }
   .i-card { box-shadow: none; border: 1px solid #000; break-inside: avoid; }
   body { background: #fff; color: #000; font-size: 10pt; }
