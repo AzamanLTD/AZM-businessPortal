@@ -134,6 +134,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/team-chat': { level: 'owner-only', reason: 'Team messages are private to the people in them. An admin looking in cannot read or send them.' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
+  '/onboarding': { level: 'owner-only' },
   '/kyb': { level: 'owner-only' },
   '/locations': { level: 'owner-only' },
   // The review feed, its counts and replies are on /api/business-os and

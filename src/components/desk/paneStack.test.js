@@ -10,6 +10,7 @@ const start = (key = '/', remembered = []) => initStack({ home: '/', key, locati
 
 describe('which page an address belongs to', () => {
   it('an address inside a page is that page, not a new one', () => {
+    expect(pageFor('/onboarding').key).toBe('/onboarding');
     expect(pageFor('/orders').key).toBe('/orders');
     expect(pageFor('/orders/abc123').key).toBe('/orders');
     expect(pageFor('/orders/').key).toBe('/orders');

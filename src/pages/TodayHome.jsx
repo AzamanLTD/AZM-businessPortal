@@ -1,3 +1,4 @@
+import { DailyTools, useDailyTools } from '@/components/home/DailyTools';
 /**
  * Today: the new home page. A stack of panes, calm and two-tone.
  *
@@ -139,6 +140,7 @@ export default function TodayHome() {
 
   const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
+  const shortcuts = useDailyTools(type);
   const heroActions = [
     hasWidget(type, 'open-the-counter') && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
@@ -146,7 +148,7 @@ export default function TodayHome() {
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
   ].filter(Boolean);
   const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
-    && heroActions.length === 0 && !canSeeOrders && !canSeeInvoices && !canSeeReservations && !canSeeReviews && !canSeeAlerts
+    && shortcuts.length === 0 && heroActions.length === 0 && !canSeeOrders && !canSeeInvoices && !canSeeReservations && !canSeeReviews && !canSeeAlerts
     && !Object.values(can).some(Boolean);
   const name = bizProfile?.businessName || bizProfile?.business_name;
   const vertical = verticalOf(type);
@@ -163,6 +165,7 @@ export default function TodayHome() {
         <VerticalHero vertical={vertical}
           title={name ? `Welcome, ${name}` : 'Today'} lede={`${typeConfig.label}. ${dayText.format(new Date())}.`} />
 
+        <DailyTools shortcuts={shortcuts} />
         {needsKyb && isTheOwner && (
           <Link to="/kyb" className="td-kyb" data-testid="td-kyb">
             <FileCheck size={18} strokeWidth={1.75} aria-hidden />

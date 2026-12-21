@@ -24,6 +24,7 @@ export const ROUTE_GATES = [
   { path: '/locations',          permission: 'locations.manage' },
   { path: '/notifications',      ownerOnly: true },
   { path: '/checkin',            permission: 'reservations.manage' },
+  { path: '/onboarding',         ownerOnly: true },
   { path: '/kyb',                ownerOnly: true },
   { path: '/employees',          permission: 'employees.view' },
   { path: '/scheduling',        permission: 'shifts.view' },

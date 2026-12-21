@@ -63,7 +63,7 @@ let asked;
  * scoped to the business. `failing` feeds answer 500; `odd` feeds answer 200 in
  * a shape the route never sends.
  */
-function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [], uncounted = false } = {}) {
+function serve({ till = false, rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [], uncounted = false } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   // resolveBusinessActor: the owner or staff with the right; an admin is not an actor.
@@ -72,6 +72,7 @@ function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips
   const refused = (message = 'You do not have permission for this.') => json(403, { success: false, message });
   const need = (key) => json(403, { success: false, message: `You do not have permission to perform this action. Required: ${key}`, requiredPermission: key });
   const routes = [
+    [/\/business-os\/pos\/settlement/, 'settlement', () => json(200, {success: true, available: till, methods: till ? ['CASH'] : [], currency: till ? 'GHS' : null})],
     // requirePermission('finance.view') (a scoped admin passes)
     [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : need('finance.view'))],
     // routes/businessOSRoutes.js GET /finance/escrow-held — finance.view; the business's SmartEscrows still held,
@@ -683,4 +684,26 @@ describe('today, by the kind of business', () => {
     // The others are unaffected.
     await waitFor(() => expect(screen.getByTestId('today-tabs').textContent).toMatch(/Open tabs\s*3/));
   }, 10_000);
+});
+
+describe('Daily tools on Today', () => {
+  it.each([['RETAIL','Open point of sale'],['RESTAURANT','Takeaway till']])('opens the confirmed %s cash till', async (type, name) => {
+    serve({ till: true });
+    open({ type });
+    expect(await screen.findByRole('link', { name })).toHaveAttribute('href', '/pos');
+    expect(screen.getByRole('link', { name: 'Business setup' })).toHaveAttribute('href', '/onboarding');
+  });
+  it.each([['HOTEL','Open front desk','/hotel-front-desk'],['TRANSIT','Open trips','/transit'],['FUEL','Station details and hours','/locations']])('uses %s operations without requesting shop settlement', async (type, name, to) => {
+    serve({ till: true });
+    open({ type });
+    expect(await screen.findByRole('link', { name })).toHaveAttribute('href', to);
+    expect(askedFor('pos/settlement')).toBe(false);
+  });
+  it('keeps owner setup and the till out of the stock clerk view', async () => {
+    serve({rights: ['retail.view'], till: true});
+    open({type:'RETAIL', as:'staff'});
+    expect(await screen.findByRole('link', {name:'Products and stock'})).toHaveAttribute('href','/products');
+    expect(screen.queryByText('Business setup')).toBeNull();
+    expect(askedFor('pos/settlement')).toBe(false);
+  });
 });
