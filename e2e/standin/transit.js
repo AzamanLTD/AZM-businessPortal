@@ -612,6 +612,7 @@ export function transitStandIn(q, who) {
     if (b.status !== undefined && !['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE'].includes(b.status)) {
       return prismaInvalid('vehicleMaintenance.update', 'Invalid value for argument `status`. Expected MaintenanceStatus.');
     }
+    if (journals.has(r.id)) return { status: 409, body: { success: false, message: 'This service has a journal. Complete it from the journal.' } };
     if (b.status !== undefined) r.status = b.status;
     if (b.status === 'COMPLETED') {
       r.completedDate = b.completedDate ? iso(b.completedDate) : nowIso();
@@ -620,6 +621,37 @@ export function transitStandIn(q, who) {
     if (b.notes) r.description = b.notes;
     r.updatedAt = nowIso();
     return ok({ success: true, record: r });
+  }));
+
+  // GET and POST /api/business-os/transit/fleet/maintenance/:id/journal — requirePermission('transit.maintenance.manage'); { success, journal }. Approve and decline are the owner's; a step made on an older version is refused.
+  const journals = new Map(); // record id -> { version, status, events, actualGhs }, once there is an entry
+  const journalOf = (r) => ({
+    recordId: r.id, owner: Boolean(isOwner),
+    ...(journals.get(r.id) || { version: 0, status: r.status === 'COMPLETED' ? 'COMPLETED' : 'OPEN', events: [], actualGhs: null }),
+  });
+  const JOURNAL_STEPS = {
+    QUOTE: { from: ['OPEN', 'QUOTED', 'DECLINED'], to: 'QUOTED' }, APPROVE: { from: ['QUOTED'], to: 'APPROVED' },
+    DECLINE: { from: ['QUOTED'], to: 'DECLINED' }, COMPLETE: { from: ['OPEN', 'APPROVED'], to: 'COMPLETED' },
+  };
+  add('GET', /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal$/, 'maintenance-journal', gated(['transit.maintenance.manage'], (m) => {
+    const r = maint.find((x) => x.id === m[1]);
+    return r ? ok({ success: true, journal: journalOf(r) }) : invalid('Maintenance record not found.');
+  }));
+  add('POST', /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal$/, 'maintenance-journal-write', gated(['transit.maintenance.manage'], (m, b) => {
+    const r = maint.find((x) => x.id === m[1]);
+    if (!r) return invalid('Maintenance record not found.');
+    const now = journalOf(r);
+    const step = JOURNAL_STEPS[b.action];
+    if (!step) return invalid('Unknown journal action.');
+    if (['APPROVE', 'DECLINE'].includes(b.action) && !isOwner) return { status: 403, body: { success: false, message: 'Only the owner can decide on a quote.' } };
+    if (b.version !== now.version || !step.from.includes(now.status)) return { status: 409, body: { success: false, message: 'The journal changed. Read it again.' } };
+    const priced = ['QUOTE', 'COMPLETE'].includes(b.action);
+    if (priced && (!/^\d+(\.\d{1,2})?$/.test(b.amountGhs) || (b.action === 'QUOTE' && !(Number(b.amountGhs) > 0)))) return invalid('The amount is not valid.');
+    if (b.action === 'QUOTE' && !b.workshop) return invalid('The workshop is required.');
+    const event = { action: b.action, actor: isOwner ? 'Owner' : 'Staff', at: nowIso(), amountGhs: priced ? b.amountGhs : null, workshop: b.workshop ?? null, note: b.note ?? null };
+    journals.set(r.id, { version: now.version + 1, status: step.to, events: [...now.events, event], actualGhs: b.action === 'COMPLETE' ? b.amountGhs : null });
+    if (b.action === 'COMPLETE') Object.assign(r, { status: 'COMPLETED', completedDate: nowIso(), costGhs: b.amountGhs, updatedAt: nowIso() });
+    return ok({ success: true, journal: journalOf(r) });
   }));
 
   // routes/businessOSRoutes.js GET /api/business-os/transit/maintenance/overdue — requirePermission('transit.maintenance.manage'); { success, overdue: [{ id (the VEHICLE's id), make, model, licensePlate, overdueSince }] }; active vehicles with a SCHEDULED record dated in the past

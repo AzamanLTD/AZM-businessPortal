@@ -43,6 +43,13 @@ export function cediFare(text) {
   return Number(t) > 0 ? t : null;
 }
 
+/** A cedi amount typed into a cost box: as `cediFare`, but 0 is taken when `allowZero`. The exact text, or null. */
+export function cediAmount(text, { allowZero = false } = {}) {
+  const t = String(text ?? '').trim();
+  if (!allowZero) return cediFare(t);
+  return /^\d+(\.\d{1,2})?$/.test(t) ? t : null;
+}
+
 /** A sum of the numbers that are there. */
 export const sumOf = (list, pick) => list.reduce((s, x) => s + (toNum(pick(x)) || 0), 0);
 

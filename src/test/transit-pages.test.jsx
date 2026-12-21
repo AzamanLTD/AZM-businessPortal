@@ -462,7 +462,7 @@ describe('Fleet', () => {
     expect(sent.body).toEqual({ status: 'COMPLETED' });
   }, T);
 
-  it('schedules service with the kinds the server knows and the cost as `cost`', async () => {
+  it('schedules service with the kinds the server knows and an exact cedi cost', async () => {
     open(TransitFleet, '', { route: '/transit-fleet' });
     await screen.findByText('Yutong ZK6122H9');
     fireEvent.click(await screen.findByRole('button', { name: /Schedule a service/ }));
@@ -471,11 +471,13 @@ describe('Fleet', () => {
     fireEvent.change(screen.getByLabelText('Vehicle'), { target: { value: vehicleId } });
     fireEvent.change(screen.getByLabelText('When'), { target: { value: '2030-01-15T09:00' } });
     fireEvent.change(screen.getByLabelText('What is to be done'), { target: { value: 'Brake pads' } });
-    fireEvent.change(screen.getByLabelText('Cost (USDC, optional)'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('Cost (GHS, optional)'), { target: { value: '150.20' } });
     fireEvent.click(dialog);
     await waitFor(() => expect(askedFor('/fleet/maintenance', 'POST')).toBe(true));
     const sent = asked.find((r) => r.method === 'POST' && r.path.endsWith('/fleet/maintenance'));
-    expect(sent.body).toMatchObject({ vehicleId, type: 'SCHEDULED', description: 'Brake pads', cost: 150 });
+    expect(sent.body).toMatchObject({ vehicleId, type: 'SCHEDULED', description: 'Brake pads', costGhs: '150.20' });
+    expect(sent.body.cost).toBeUndefined();
+    expect(document.body.textContent).not.toMatch(/USDC/);
     expect(sent.body.costUsdc).toBeUndefined();
     expect(sent.body.status).toBeUndefined();
   }, T);
@@ -494,6 +496,8 @@ describe('Fleet', () => {
     expect(askedFor('/maintenance/overdue')).toBe(false);
     expect(screen.queryByRole('button', { name: /Schedule a service/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Add a vehicle/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Journal for/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show closed services' })).toBeNull();
     // the page still shows what is due, because the fleet answer carries it
     expect(await screen.findByTestId('fleet-overdue')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Mark done' })).toBeNull();
@@ -504,6 +508,146 @@ describe('Fleet', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'Take out of service' }))[0]);
     await waitFor(() => expect(askedFor('/vehicles/', 'PATCH')).toBe(true));
     expect(asked.find((r) => r.method === 'PATCH' && r.path.endsWith('/status')).body).toEqual({ status: 'INACTIVE' });
+  }, T);
+
+  // ── the service journal ───────────────────────────────────────────────────
+  const JOURNAL = /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal$/;
+  const openJournal = async (name = /^Journal for GT-2208-21/) => {
+    fireEvent.click(await screen.findByRole('button', { name }));
+    return screen.findByRole('dialog', { name: 'Service journal' });
+  };
+  const fill = (dialog, label, value) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+  // The steps wait for the journal to be read, so wait for the button to be live.
+  const press = async (dialog, name) => {
+    await waitFor(() => expect(within(dialog).getByRole('button', { name }).disabled).toBe(false));
+    fireEvent.click(within(dialog).getByRole('button', { name }));
+  };
+  const steps = () => asked.filter((r) => r.method === 'POST' && r.path.endsWith('/journal')).map((r) => r.body);
+  /** A journal as another moment of the server would send it. */
+  const journalAs = (over) => () => [{
+    verb: 'GET', pattern: JOURNAL, feed: 'journal',
+    answer: (m) => ({ status: 200, body: { success: true, journal: { recordId: m[1], version: 3, owner: true, status: 'OPEN', events: [], actualGhs: null, ...over } } }),
+  }];
+
+  it('the owner takes a service from quote to approval to its actual cost, each step on the version shown', async () => {
+    open(TransitFleet, '', { route: '/transit-fleet' });
+    const dialog = await openJournal();
+    expect(await within(dialog).findByText('Nothing is written in this journal.')).toBeTruthy();
+    // No quote and no cost yet: dashes, never 0, and nothing borrowed from the record's own cost.
+    expect(dialog.textContent).not.toMatch(/GH₵/);
+    await press(dialog, 'Record a quote');
+    fill(dialog, 'Quote (GH₵)', '1250.50');
+    fill(dialog, 'Workshop', ' Anamon Auto Works ');
+    fill(dialog, 'Note (optional)', 'Parts included');
+    await press(dialog, 'Save quote');
+    expect(await within(dialog).findByText('Waiting for approval')).toBeTruthy();
+    await press(dialog, 'Approve quote');
+    expect(steps()).toHaveLength(1);
+    await press(dialog, 'Confirm approval');
+    // The actual cost is asked for, never filled in from the quote.
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Complete service' })).toBeTruthy());
+    await press(dialog, 'Complete service');
+    expect(within(dialog).getByLabelText('Actual cost (GH₵)').value).toBe('');
+    fill(dialog, 'Actual cost (GH₵)', '0');
+    await press(dialog, 'Save and complete');
+    await waitFor(() => expect(within(dialog).getAllByText('GH₵ 0.00').length).toBe(2));
+    expect(within(dialog).queryByRole('button', { name: 'Record a quote' })).toBeNull();
+    expect(steps()).toEqual([
+      { version: 0, action: 'QUOTE', amountGhs: '1250.50', workshop: 'Anamon Auto Works', note: 'Parts included' },
+      { version: 1, action: 'APPROVE' },
+      { version: 2, action: 'COMPLETE', amountGhs: '0' },
+    ]);
+    // Completed: it leaves the schedule.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Journal for GT-2208-21/ })).toBeNull());
+  }, T);
+
+  it('a declined quote can be replaced, but not completed or approved', async () => {
+    open(TransitFleet, '', { route: '/transit-fleet', extraRoutes: journalAs({ status: 'DECLINED' }) });
+    const dialog = await openJournal();
+    expect(await within(dialog).findByRole('button', { name: 'Record a quote' })).toBeTruthy();
+    for (const name of ['Approve quote', 'Decline quote', 'Complete service']) expect(within(dialog).queryByRole('button', { name })).toBeNull();
+  }, T);
+
+  it('staff who manage service can quote but never approve or decline', async () => {
+    open(TransitFleet, 'as=staff&rights=transit.fleet.view,transit.maintenance.manage', { route: '/transit-fleet' });
+    const dialog = await openJournal();
+    await within(dialog).findByRole('button', { name: 'Record a quote' });
+    await press(dialog, 'Record a quote');
+    fill(dialog, 'Quote (GH₵)', '300');
+    fill(dialog, 'Workshop', 'Madina Garage');
+    await press(dialog, 'Save quote');
+    expect(await within(dialog).findByText('Only the owner can approve or decline this quote.')).toBeTruthy();
+    expect(await within(dialog).findByRole('button', { name: 'Record a quote' })).toBeTruthy();
+    for (const name of ['Approve quote', 'Decline quote', 'Complete service']) expect(within(dialog).queryByRole('button', { name })).toBeNull();
+  }, T);
+
+  it('refuses a quote of 0, a quote with no workshop and an empty actual cost, and sends nothing', async () => {
+    open(TransitFleet, '', { route: '/transit-fleet' });
+    const dialog = await openJournal();
+    await press(dialog, 'Record a quote');
+    fill(dialog, 'Quote (GH₵)', '0');
+    await press(dialog, 'Save quote');
+    expect(await within(dialog).findByText(/more than 0, with at most two decimals/)).toBeTruthy();
+    fill(dialog, 'Quote (GH₵)', '10');
+    fill(dialog, 'Workshop', '   ');
+    await press(dialog, 'Save quote');
+    expect(await within(dialog).findByText('Name the workshop that gave the quote.')).toBeTruthy();
+    expect(within(dialog).getByLabelText('Workshop').maxLength).toBe(120);
+    expect(within(dialog).getByLabelText('Note (optional)').maxLength).toBe(300);
+    await press(dialog, 'Back');
+    await press(dialog, 'Complete service');
+    await press(dialog, 'Save and complete');
+    expect(await within(dialog).findByText(/^The actual cost is an amount in cedis/)).toBeTruthy();
+    expect(steps()).toEqual([]);
+  }, T);
+
+  it('when someone else moved first it says so, reads the journal again and claims nothing', async () => {
+    let status = 'QUOTED';
+    const moved = () => [{
+      verb: 'POST', pattern: JOURNAL, feed: 'journal-write',
+      answer: () => { status = 'DECLINED'; return { status: 409, body: { success: false, message: 'The journal changed. Read it again.' } }; },
+    }, {
+      verb: 'GET', pattern: JOURNAL, feed: 'journal',
+      answer: (m) => ({ status: 200, body: { success: true, journal: { recordId: m[1], version: 1, owner: true, status, events: [], actualGhs: null } } }),
+    }];
+    open(TransitFleet, '', { route: '/transit-fleet', extraRoutes: moved });
+    const dialog = await openJournal();
+    await press(dialog, 'Approve quote');
+    await press(dialog, 'Confirm approval');
+    expect(await within(dialog).findByText('The journal changed. Read it again.')).toBeTruthy();
+    expect(await within(dialog).findByText('Quote declined')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Confirm approval' })).toBeNull();
+    expect(steps()).toHaveLength(1);
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
+
+  it('a journal that failed is said as a failure and offers no step', async () => {
+    open(TransitFleet, 'fail=maintenance-journal', { route: '/transit-fleet' });
+    const dialog = await openJournal();
+    expect(await within(dialog).findByText('The journal could not be loaded just now.')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Record a quote' })).toBeNull();
+  }, T);
+
+  it('closed services are read only when asked for, and their journal can only be read', async () => {
+    open(TransitFleet, '', { route: '/transit-fleet' });
+    const show = await screen.findByRole('button', { name: 'Show closed services' });
+    expect(askedFor('/fleet/maintenance')).toBe(false);
+    fireEvent.click(show);
+    const dialog = await openJournal(/^Journal for .*Tyre rotation and alignment/);
+    expect(asked.find((r) => r.path.includes('/fleet/maintenance')).path).toBe('/api/business-os/transit/fleet/maintenance?status=COMPLETED');
+    expect(await within(dialog).findByText('Completed')).toBeTruthy();
+    for (const name of ['Record a quote', 'Approve quote', 'Decline quote', 'Complete service']) expect(within(dialog).queryByRole('button', { name })).toBeNull();
+  }, T);
+
+  it('"Mark done" on a service that has a journal shows the refusal of the server', async () => {
+    const refused = () => [{
+      verb: 'PATCH', pattern: /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)$/, feed: null,
+      answer: () => ({ status: 409, body: { success: false, message: 'Complete it from the journal.' } }),
+    }];
+    open(TransitFleet, '', { route: '/transit-fleet', extraRoutes: refused });
+    fireEvent.click(within(await screen.findByTestId('fleet-overdue')).getAllByRole('button', { name: 'Mark done' })[0]);
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Complete it from the journal.'));
+    expect(toast.go).not.toHaveBeenCalled();
   }, T);
 });
 

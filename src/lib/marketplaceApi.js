@@ -550,6 +550,10 @@ export const transitOpsApi = {
   },
   createMaintenance: (data) => request('/api/business-os/transit/fleet/maintenance', { method: 'POST', body: JSON.stringify(data) }),
   updateMaintenance: (id, data) => request(`/api/business-os/transit/fleet/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // One record's quotes, decisions and actual cost: both answer { success, journal }. A step is
+  // { version, action: QUOTE | APPROVE | DECLINE | COMPLETE, amountGhs?, workshop?, note? }.
+  maintenanceJournal: (id) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`),
+  addToMaintenanceJournal: (id, step) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`, { method: 'POST', body: JSON.stringify(step) }),
 
   // Drivers
   // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the
