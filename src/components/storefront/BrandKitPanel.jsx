@@ -31,21 +31,48 @@ function Swatch({ hex, size = 36 }) {
   );
 }
 
-function ColourRow({ role, hex, derived, onPick }) {
+function ColourRow({ role, hex, derived, onPick, raw, disabled }) {
+  const invalid = raw != null && !cleanHex(raw);
+  const name = ROLE_LABEL[role];
   return (
     <div className="flex items-center gap-3" data-testid={`brand-${role}`}>
       <Swatch hex={hex} />
       <div className="min-w-0 flex-1">
         <div style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>{ROLE_LABEL[role]}</div>
+        <input className="i-code" aria-label={name + ' hex code'} placeholder="#123456"
+          value={raw ?? hex ?? ''} disabled={disabled} autoComplete="off" spellCheck={false}
+          style={{ width: '100%', maxWidth: 144, minHeight: 48, borderRadius: 10, padding: 8, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--line)' }}
+          aria-invalid={invalid} aria-describedby={invalid ? 'error-' + role : undefined}
+          onChange={(e) => onPick(role, e.target.value, true)} />
+        {invalid && <div id={'error-' + role} className="i-small">Enter three or six hex digits, such as #126495.</div>}
         <div className="i-small i-code">{hex || '—'}{derived ? ' · worked out from your other colours' : ''}</div>
       </div>
       <input
-        type="color"
+        type="color" disabled={disabled}
         aria-label={`${ROLE_LABEL[role]} colour`}
         value={hex || '#000000'}
         onChange={(e) => onPick(role, e.target.value)}
         style={{ width: 48, height: 48, border: 0, background: 'transparent', cursor: 'pointer' }}
       />
+    </div>
+  );
+}
+
+function IdentitySample({ name, label, colour }) {
+  if (!colour) return null;
+  const ink = contrast(colour, '#ffffff') >= 4.5 ? '#ffffff' : '#000000';
+  return (
+    <div className="grid gap-1" style={{ minWidth: 0 }}>
+      <span className="i-small">{label}</span>
+      <div className="flex items-center gap-2" style={{ minWidth: 0 }}>
+        <span aria-hidden="true" style={{ background: colour, color: ink, borderRadius: 15, width: 48, height: 48, flex: 'none', display: 'grid', placeItems: 'center', fontWeight: 800 }}>
+          {name.split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join('').toUpperCase()}
+        </span>
+        <div style={{ overflowWrap: 'anywhere' }}>
+          <strong>{name}</strong>
+          <div className="i-small i-code">{colour}</div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -100,7 +127,9 @@ export default function BrandKitPanel({ onClose }) {
   // The business's own colour is the owner's, or staff's who may manage settings.
   const maySave = !isAdminView && ready && may('settings.manage');
 
+  const [confirmClose, setConfirmClose] = useState(false);
   const [brand, setBrand] = useState(null); // { primary, accent, neutral }
+  const [codes, setCodes] = useState({});
   const [derived, setDerived] = useState({ accent: false, neutral: false });
   const [palette, setPalette] = useState([]);
   const [note, setNote] = useState(null);
@@ -126,16 +155,16 @@ export default function BrandKitPanel({ onClose }) {
     if (!maySave || liverySaving) return;
     const value = liveryName.trim();
     const patch = { rideLiveryName: value === '' ? null : value };
-    setLiverySaving(true); setLiveryError(null); setLiverySaved(false);
+    setConfirmClose(false); setLiverySaving(true); setLiveryError(null); setLiverySaved(false);
     try {
       await businessApi.update(patch);
       let fresh = null;
       try { fresh = (await refreshProfile?.())?.business; } catch { fresh = null; }
       const confirmed = String(fresh?.rideLiveryName ?? fresh?.businessMeta?.rideLivery?.name ?? '');
-      if (confirmed === value) { setLiverySaved(true); toast.go(value ? 'Livery name saved' : 'Livery name cleared'); }
+      if (fresh && (!bizProfile?.id || fresh.id === bizProfile.id) && confirmed === value) { setLiverySaved(true); toast.go(value ? 'Livery name saved' : 'Livery name cleared'); }
       else setLiveryError('The server answered, but the livery name could not be confirmed. Reload before trusting it.');
     } catch (err) {
-      setLiveryError(plainError(err, 'The livery name could not be saved. Nothing was changed.'));
+      setLiveryError(plainError(err, 'Could not confirm the livery name. Reload to check before saving again.'));
     } finally {
       setLiverySaving(false);
     }
@@ -148,6 +177,8 @@ export default function BrandKitPanel({ onClose }) {
   const current = cleanHex(bizProfile?.adAccentColor);
 
   const editColours = () => {
+    setConfirmClose(false);
+    setCodes({});
     setBrand({
       primary: current,
       accent: cleanHex(bizProfile?.brandAccentColor),
@@ -169,6 +200,7 @@ export default function BrandKitPanel({ onClose }) {
       const pixels = await readLogoPixels(file);
       const found = extractPalette(pixels);
       const proposal = proposeBrand(found);
+      setCodes({});
       setPalette(found);
       if (!proposal) {
         setBrand(null);
@@ -188,10 +220,10 @@ export default function BrandKitPanel({ onClose }) {
     }
   };
 
-  const pick = (role, hex) => {
+  const pick = (role, hex, typed = false) => {
     if (saving || reading) return;
     const clean = cleanHex(hex);
-    if (!clean) return;
+    setCodes((prev) => ({ ...prev, [role]: typed ? hex : null }));
     setSavedAs(null); setSaveError(null);
     setBrand((b) => ({ primary: null, accent: null, neutral: null, ...b, [role]: clean }));
     setDerived((d) => ({ ...d, [role]: false }));
@@ -206,25 +238,44 @@ export default function BrandKitPanel({ onClose }) {
       patch.brandNeutralColor = cleanHex(brand.neutral);
       if (!patch.brandAccentColor || !patch.brandNeutralColor) return;
     }
-    setSaving(true); setSaveError(null); setSavedAs(null);
+    setConfirmClose(false); setSaving(true); setSaveError(null); setSavedAs(null);
     try {
       await businessApi.update(patch);
       // Read the profile back: "saved" is what the server now holds.
       let fresh = null;
       try { fresh = (await refreshProfile?.())?.business; } catch { fresh = null; }
-      const confirmed = Object.entries(patch).every(([field, hex]) => cleanHex(fresh?.[field]) === hex);
+      const confirmed = fresh && (!bizProfile?.id || fresh.id === bizProfile.id) && Object.entries(patch).every(([field, hex]) => cleanHex(fresh?.[field]) === hex);
       if (confirmed) { setSavedAs(Object.values(patch).join(' / ')); toast.go(whole ? 'Palette saved' : 'Brand colour saved'); }
       else setSaveError('The server answered, but the saved colour could not be confirmed. Reload before trusting it.');
     } catch (err) {
-      setSaveError(plainError(err, 'The brand colour could not be saved. Nothing was changed.'));
+      setSaveError(plainError(err, 'Could not confirm the colour. Reload to check before saving again.'));
     } finally {
       setSaving(false);
     }
   };
 
+  const edited = (brand && (
+    brand.primary !== current ||
+    brand.accent !== cleanHex(bizProfile?.brandAccentColor) ||
+    brand.neutral !== cleanHex(bizProfile?.brandNeutralColor) ||
+    Object.values(codes).some((v) => v != null && !cleanHex(v))
+  )) || liveryName.trim() !== savedLivery.trim();
+  const close = () => {
+    if (saving || liverySaving) return;
+    if (edited) setConfirmClose(true);
+    else onClose();
+  };
+
   return (
-    <Dialog open onClose={onClose} title="Brand kit" width={560}>
+    <Dialog open onClose={close} containFocus title="Brand kit" width={560}>
       <div className="grid gap-4" data-testid="brand-kit">
+        {confirmClose && <div role="alert" className="grid gap-2">
+          <strong>Discard unsaved brand changes?</strong>
+          <div className="flex flex-wrap gap-2">
+            <Button autoFocus onClick={() => setConfirmClose(false)}>Keep editing</Button>
+            <Button onClick={onClose}>Discard changes</Button>
+          </div>
+        </div>}
         <p className="i-muted" style={{ margin: 0 }}>
           Choose colours by hand or start with your logo. The image stays on this device.
         </p>
@@ -241,7 +292,7 @@ export default function BrandKitPanel({ onClose }) {
         {palette.length > 0 && (
           <div className="flex flex-wrap items-center gap-2" aria-label="Colours found in the logo" data-testid="brand-palette">
             {palette.map((c) => (
-              <button key={c.hex} type="button" title={c.hex} aria-label={`Use ${c.hex} as the primary colour`} onClick={() => pick('primary', c.hex)} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }}>
+              <button key={c.hex} type="button" title={c.hex} aria-label={`Use ${c.hex} as the primary colour`} onClick={() => pick('primary', c.hex)} style={{ background: 'none', border: 0, padding: 0, width: 48, height: 48, cursor: 'pointer' }}>
                 <Swatch hex={c.hex} size={28} />
               </button>
             ))}
@@ -252,10 +303,17 @@ export default function BrandKitPanel({ onClose }) {
           <>
             <div className="grid gap-3">
               {['primary', 'accent', 'neutral'].map((role) => (
-                <ColourRow key={role} role={role} hex={brand[role]} derived={derived[role]} onPick={pick} />
+                <ColourRow key={role} role={role} hex={brand[role]} derived={derived[role]} onPick={pick} raw={codes[role]} disabled={saving || reading} />
               ))}
             </div>
 
+            <div className="grid gap-3" role="group" aria-label="Brand colour preview" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' }}>
+              <IdentitySample label="Primary only" name={bizProfile?.businessName?.trim() || 'Your business'} colour={cleanHex(bizProfile?.brandAccentColor) || brand.primary} />
+              <IdentitySample label="Full palette" name={bizProfile?.businessName?.trim() || 'Your business'} colour={brand.accent} />
+            </div>
+            <p className="i-small" style={{ margin: 0 }}>
+              These samples show the accent beside your name. Saving only the primary keeps any existing accent. Saving colours updates your profile immediately, independently of publishing a page.
+            </p>
             <div className="grid gap-2" data-testid="brand-checks" aria-label="Readability checks">
               <div style={{ font: '600 14px/1.3 var(--font)', color: 'var(--text)' }}>Readability (needs 4.5 to 1)</div>
               {rows.map((r) => (
@@ -339,7 +397,7 @@ export default function BrandKitPanel({ onClose }) {
         {!maySave && ready && <p className="i-small" style={{ margin: 0 }} data-testid="brand-locked">Your brand colour is set by the owner, or by someone who may manage settings.</p>}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={onClose}>Close</Button>
+          <Button disabled={saving || liverySaving} onClick={close}>Close</Button>
           <Button variant="primary" onClick={() => save(true)} disabled={!brand || !cleanHex(brand.accent) || !cleanHex(brand.neutral) || !verdict.ok || !maySave || saving || reading} data-testid="brand-save-all">Save palette</Button>
           <Button onClick={() => save(false)} disabled={!brand || !verdict.ok || !maySave || saving || reading} data-testid="brand-save">
             {saving ? 'Saving…' : 'Save primary only'}

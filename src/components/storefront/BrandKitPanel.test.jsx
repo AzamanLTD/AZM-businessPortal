@@ -219,3 +219,48 @@ it('lets a shop edit an existing palette without uploading a logo', async () => 
   expect(mocks.pixels).not.toHaveBeenCalled();
   expect(mocks.update).not.toHaveBeenCalled();
 });
+
+it('previews the retained accent and the proposed accent separately before saving exact colours', async () => {
+  mocks.auth.bizProfile = { id: 'shop', businessName: 'Accra Market', adAccentColor: '#003948', brandAccentColor: '#248055', brandNeutralColor: '#ffeedd' };
+  render(<BrandKitPanel onClose={() => {}} />);
+  fireEvent.click(screen.getByTestId('brand-manual'));
+  const accent = screen.getByLabelText('Accent hex code');
+  fireEvent.change(accent, { target: { value: '#FF' } });
+  expect(accent).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByTestId('brand-save-all')).toBeDisabled();
+  fireEvent.change(accent, { target: { value: 'Fc0' } });
+  const preview = screen.getByRole('group', { name: 'Brand colour preview' });
+  expect(preview).toHaveTextContent('#248055');
+  expect(preview).toHaveTextContent('#ffcc00');
+  expect(screen.getByLabelText('Accent colour')).toHaveValue('#ffcc00');
+  expect(mocks.update).not.toHaveBeenCalled();
+  const patch = { adAccentColor: '#003948', brandAccentColor: '#ffcc00', brandNeutralColor: '#ffeedd' };
+  mocks.update.mockResolvedValueOnce({});
+  mocks.refreshProfile.mockResolvedValueOnce({ business: { id: 'other', ...patch } });
+  fireEvent.click(screen.getByTestId('brand-save-all'));
+  await screen.findByTestId('brand-save-error');
+  expect(mocks.update).toHaveBeenCalledWith(patch);
+  expect(screen.queryByTestId('brand-saved')).toBeNull();
+});
+
+it('never confirms a cleared vehicle name when the profile read failed', async () => {
+  mocks.auth.bizProfile = { category: 'LOGISTICS', rideLiveryName: 'A Line' };
+  mocks.update.mockResolvedValueOnce({});
+  mocks.refreshProfile.mockRejectedValueOnce(new Error('offline'));
+  render(<BrandKitPanel onClose={() => {}} />);
+  fireEvent.change(screen.getByTestId('livery-name-input'), { target: { value: '' } });
+  fireEvent.click(screen.getByTestId('livery-save'));
+  await screen.findByText(/could not be confirmed/);
+  expect(screen.queryByTestId('livery-saved')).toBeNull();
+});
+
+it('matches the public renderer when a saved accent overrides the draft theme', async () => {
+  const { default: Preview } = await import('./StorefrontPhonePreview');
+  const theme = { tokenSet: { accent: '#003948' } };
+  const preview = (hex) => <Preview editorMode theme={theme} draft={{ layoutJson: { tiles: [] } }} widgets={[]} business={{ businessName: 'Fresh', brandAccentColor: hex }} />;
+  const { rerender } = render(preview('#ffcc00'));
+  expect(screen.getByText('9:41').parentElement).toHaveStyle({ background: '#ffcc00', color: '#000000' });
+  rerender(preview('bad colour'));
+  expect(screen.getByText('9:41').parentElement).toHaveStyle({ background: '#003948', color: '#ffffff' });
+  expect(theme.tokenSet.accent).toBe('#003948');
+});
