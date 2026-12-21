@@ -863,8 +863,10 @@ describe('Fleet', () => {
     fill(dialog, 'Reason for the correction', ' Belongs to the other bus ');
     await press(dialog, 'Save correction');
 
-    expect(await within(dialog).findByText('Belongs to the other bus')).toBeTruthy();
-    expect(within(dialog).getByText(/^Receipt corrected by Owner/)).toBeTruthy();
+    // The textarea also contains the reason while the journal is refreshing.
+    // Wait for the saved entry before checking the reason on it.
+    expect(await within(dialog).findByText(/^Receipt corrected by Owner/)).toBeTruthy();
+    expect(within(dialog).getByText('Belongs to the other bus')).toBeTruthy();
     expect(toast.go).toHaveBeenCalledWith('Receipt corrected');
     const [sent] = corrections();
     expect(sent.path).toMatch(/\/journal\/1\/receipt\/correction$/);
