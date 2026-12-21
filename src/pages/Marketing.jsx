@@ -110,7 +110,7 @@ export default function Marketing() {
   // owner is offered "Remove".
   const qc = useQueryClient();
   const bizId = bizProfile?.id;
-  const [tab, setTab] = useState('promotions');
+  const [chosenTab, setTab] = useState(null);
 
   const canSeePromos = may(PROMO_READ);
   const canSeeFollowers = may(FOLLOWER_READ);
@@ -118,15 +118,22 @@ export default function Marketing() {
   const canBroadcast = may(BROADCAST_WRITE);
   const canPostAds = may('marketing.publish');
   const canBrand = may('settings.manage');
-  const canOpen = canSeePromos || canSeeFollowers;
+  const canOpen = canSeePromos || canSeeFollowers || canPostAds;
+  const tabs = [
+    canSeePromos && { value: 'promotions', label: 'Promotions' },
+    (canPostAds || canSeePromos) && { value: 'ads', label: 'Ads' },
+    canSeeFollowers && { value: 'broadcasts', label: 'Broadcasts' },
+    (canBrand || may('marketing.view')) && { value: 'brand', label: 'Brand colour' },
+  ].filter(Boolean);
+  const tab = tabs.find((item) => item.value === chosenTab)?.value ?? tabs[0]?.value;
 
-  const promosQ = useQuery({ queryKey: ['marketing-promotions'], queryFn: () => marketingApi.getPromotions(), enabled: ready && canSeePromos });
-  const followersQ = useQuery({ queryKey: ['marketing-followers'], queryFn: () => marketingApi.getFollowers(), enabled: ready && canSeeFollowers });
-  const historyQ = useQuery({ queryKey: ['marketing-broadcasts'], queryFn: () => marketingApi.broadcastHistory(), enabled: ready && canSeeFollowers && tab === 'broadcasts', retry: false });
+  const promosQ = useQuery({ queryKey: ['marketing-promotions', bizId], queryFn: () => marketingApi.getPromotions(), enabled: ready && canSeePromos });
+  const followersQ = useQuery({ queryKey: ['marketing-followers', bizId], queryFn: () => marketingApi.getFollowers(), enabled: ready && canSeeFollowers });
+  const historyQ = useQuery({ queryKey: ['marketing-broadcasts', bizId], queryFn: () => marketingApi.broadcastHistory(), enabled: ready && canSeeFollowers && tab === 'broadcasts', retry: false });
   const adsQ = useQuery({ queryKey: ['marketing-ads', bizId], queryFn: () => marketplaceApi.getAdPosts(bizId), enabled: ready && !!bizId && tab === 'ads' });
 
-  const promos = Array.isArray(promosQ.data?.data) ? promosQ.data.data : [];
-  const followers = followersQ.data?.data || null;
+  const promos = canSeePromos && Array.isArray(promosQ.data?.data) ? promosQ.data.data : [];
+  const followers = canSeeFollowers ? followersQ.data?.data || null : null;
   const ads = adsQ.data?.ads || [];
 
   // ── Promotions ──
@@ -246,43 +253,38 @@ export default function Marketing() {
   if (ready && !canOpen) {
     return (
       <div style={PAGE_STYLE}>
-        <PageHead title="Campaigns" lede="Promotions, ads and broadcasts that bring customers in." />
-        <NoRight what="campaigns" right={['marketing.view', 'marketing.promotions.manage', 'followers.broadcast']} inline={false} testId="campaigns-no-right" />
+        <PageHead title="Campaigns" lede={tabs.length > 1 ? 'Promotions, ads and broadcasts that bring customers in.' : tab === 'ads' ? 'Post an ad for your followers and check what is running.' : 'Send a message to your followers.'} />
+        <NoRight what="campaigns" right={['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish']} inline={false} testId="campaigns-no-right" />
       </div>
     );
   }
 
-  const tabs = [
-    { value: 'promotions', label: 'Promotions' },
-    { value: 'ads', label: 'Ads' },
-    { value: 'broadcasts', label: 'Broadcasts' },
-    { value: 'brand', label: 'Brand colour' },
-  ];
+
 
   return (
     <div style={PAGE_STYLE}>
       <PageHead
         title="Campaigns"
         lede="Promotions, ads and broadcasts that bring customers in."
-        actions={tab === 'promotions' && canManagePromos
+        actions={tab === 'promotions' && canSeePromos && canManagePromos
           ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate} data-testid="new-promotion">Add a promotion</Button>
           : null}
       >
         <Tabs value={tab} onValueChange={setTab} options={tabs} label="Campaign sections" />
       </PageHead>
 
-      <div className="i-stat-row">
-        <StatCard
+      {(canSeeFollowers || canSeePromos) && <div className="i-stat-row">
+        {canSeeFollowers && <StatCard
           label="Followers" icon={Users} testId="followers-stat"
           loading={!ready || followersQ.isLoading} failed={followersQ.isError || (ready && !canSeeFollowers)}
           value={count(followers?.total)} hint={followers ? `${count(followers.newThisMonth)} new in the last 30 days` : undefined}
-        />
-        <StatCard
+        />}
+        {canSeePromos && <StatCard
           label="Live promotions" icon={TagIcon}
           loading={!ready || promosQ.isLoading} failed={promosQ.isError || (ready && !canSeePromos)}
           value={count(promos.filter((p) => stateOf(p)[0] === 'Live').length)}
-        />
-      </div>
+        />}
+      </div>}
 
       {tab === 'promotions' && (
         <Card>
