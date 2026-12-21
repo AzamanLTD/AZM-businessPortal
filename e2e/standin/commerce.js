@@ -788,6 +788,29 @@ export function commerceStandIn(q, who) {
     section.updatedAt = nowIso();
     return ok({ success: true, section });
   });
+  // routes/businessOSRoutes.js PATCH /api/business-os/catalog/sections/reorder { orderedIds } — restaurant.menu.manage,
+  // retail.manage or restaurant.tables.manage; every id the business's else 404 SECTION_NOT_FOUND (nothing moves);
+  // sections left out follow in their order; { success, orderedIds }
+  route('PATCH', /^\/api\/business-os\/catalog\/sections\/reorder$/, 'section-act', permitted(['restaurant.menu.manage', 'retail.manage', 'restaurant.tables.manage'], (m, body) => {
+    const ids = body.orderedIds;
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) return invalid('orderedIds must be a list of section ids.', { code: 'INVALID_ORDER' });
+    const foreign = ids.filter((id) => !sections.some((s) => s.id === id));
+    if (foreign.length) return reply(404, { success: false, code: 'SECTION_NOT_FOUND', message: "A section in the list is not one of this business's.", sectionIds: foreign });
+    const rest = [...sections].sort((a, c) => a.displayOrder - c.displayOrder).map((s) => s.id).filter((id) => !ids.includes(id));
+    const final = [...ids, ...rest];
+    final.forEach((id, i) => { sections.find((s) => s.id === id).displayOrder = i; });
+    return ok({ success: true, orderedIds: final });
+  }));
+  // routes/businessOSRoutes.js PATCH /api/business-os/catalog/sections/:id/featured { featured } — restaurant.menu.manage,
+  // retail.manage or storefront.manage; at most one featured; { success, featuredSectionId }
+  route('PATCH', /^\/api\/business-os\/catalog\/sections\/([^/]+)\/featured$/, 'section-act', permitted(['restaurant.menu.manage', 'retail.manage', 'storefront.manage'], (m, body) => {
+    if (typeof body.featured !== 'boolean') return invalid('featured must be true or false.', { code: 'INVALID_FEATURED' });
+    const section = sections.find((s) => s.id === m[1]);
+    if (!section) return notFound('Section not found.');
+    sections.forEach((s) => { s.isFeatured = false; });
+    if (body.featured) section.isFeatured = true;
+    return ok({ success: true, featuredSectionId: body.featured ? section.id : null });
+  }));
   // controllers/catalogSectionController.js deleteSection — DELETE /api/business/catalog/sections/:sectionId — same right; its products are un-sectioned and the section is switched off; { success, message: 'Section removed.' }
   route('DELETE', /^\/api\/business\/catalog\/sections\/([^/]+)$/, 'section-act', (m) => {
     if (!actsFor(...SECTION_WORK)) return notFound('Business profile not found.');

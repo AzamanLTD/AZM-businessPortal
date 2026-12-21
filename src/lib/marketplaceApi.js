@@ -494,6 +494,11 @@ export const restaurantOpsApi = {
   updateSection: (id, data) => request(`/api/business/catalog/sections/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteSection: (id) => request(`/api/business/catalog/sections/${id}`, { method: 'DELETE' }),
   reorderSections: (orderedIds) => request('/api/business-os/restaurant/sections/reorder', { method: 'PATCH', body: JSON.stringify({ orderedIds }) }),
+  // The order of every section in one go (the server checks each is the
+  // business's and writes them in one transaction): menu or retail right.
+  arrangeSections: (orderedIds) => request('/api/business-os/catalog/sections/reorder', { method: 'PATCH', body: JSON.stringify({ orderedIds }) }),
+  // The shop's featured shelf, shown first on the store page; at most one.
+  featureSection: (id, featured) => request(`/api/business-os/catalog/sections/${id}/featured`, { method: 'PATCH', body: JSON.stringify({ featured }) }),
 };
 
 export const transitOpsApi = {
