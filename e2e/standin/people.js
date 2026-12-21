@@ -98,6 +98,7 @@ const EMPLOYEE_ROLE_TEMPLATES = {
   STAFF: tpl('Staff', 'Self-service worker surfaces.', ['shifts.view', 'feedback.give', 'feedback.view', 'notifications.view']),
   DRIVER: tpl('Driver', 'Transit crew: view trips and manifests, scan boarding.', ['shifts.view', 'transit.trips.view', 'transit.manifests.view', 'transit.manifests.manage', 'feedback.give', 'feedback.view']),
   HOUSEKEEPER: tpl('Housekeeper', 'Hotel housekeeping execution surface.', ['shifts.view', 'hotel.rooms.view', 'hotel.housekeeping.manage', 'feedback.give', 'feedback.view']),
+  CASHIER: tpl('Cashier', 'Restaurant till', ['shifts.view', 'restaurant.menu.view', 'restaurant.dinein.manage', 'restaurant.kitchen.view', 'orders.view', 'orders.manage', 'invoices.view', 'notifications.view', 'feedback.give', 'feedback.view', 'hotel.folio.post']),
   WAITER: tpl('Waiter', 'Restaurant floor: tables, menu, order entry.', ['shifts.view', 'restaurant.menu.view', 'orders.view', 'orders.manage', 'restaurant.dinein.manage', 'restaurant.tables.manage', 'feedback.give', 'feedback.view']),
   CHEF: tpl('Chef', 'Kitchen display and kitchen order management.', ['shifts.view', 'restaurant.kitchen.view', 'restaurant.kitchen.manage', 'restaurant.inventory.view', 'feedback.give', 'feedback.view']),
   RECEPTIONIST: tpl('Receptionist', 'Front desk: reservations, check-in, guest view.', ['shifts.view', 'reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view', 'customers.messages', 'feedback.give', 'feedback.view']),

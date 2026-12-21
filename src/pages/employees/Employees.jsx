@@ -31,6 +31,7 @@ import { toast } from '@/lib/toast';
 import { dateOnly, failure, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
 import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
+import { businessTypeOf } from '@/lib/capabilities';
 import { mayManage } from '@/lib/teamAuthority';
 
 // The EmployeeRole enum minus OWNER, which is never assignable (employeeService.js:23-31).
@@ -38,7 +39,7 @@ const ROLES = [
   { value: 'MANAGER', label: 'Manager' }, { value: 'SUPERVISOR', label: 'Supervisor' }, { value: 'STAFF', label: 'Staff' },
   { value: 'DRIVER', label: 'Driver' }, { value: 'HOUSEKEEPER', label: 'Housekeeper' }, { value: 'WAITER', label: 'Waiter' },
   { value: 'CHEF', label: 'Chef' }, { value: 'RECEPTIONIST', label: 'Receptionist' }, { value: 'CONCIERGE', label: 'Concierge' },
-  { value: 'SECURITY', label: 'Security' },
+  { value: 'SECURITY', label: 'Security' }, { value: 'CASHIER', label: 'Cashier' },
 ];
 const roleLabel = (r) => ROLES.find((x) => x.value === r)?.label || (r === 'OWNER' ? 'Owner' : r);
 
@@ -80,7 +81,8 @@ const exactAmount = (s) => /^\d+(\.\d{1,8})?$/.test(String(s).trim());
 export default function Employees() {
   const queryClient = useQueryClient();
   const { rate } = useCediRate();
-  const { user } = useAuth() || {};
+  const { user, bizProfile } = useAuth() || {};
+  const kind = businessTypeOf(bizProfile);
   const { permissions } = usePermission();
   const { can, unresolved, unknown } = useRights();
   // Owners and admins hold '*'; with the rights unknown the server decides what may be granted.
@@ -122,8 +124,12 @@ export default function Employees() {
   const delegable = useMemo(() => new Set(catalog.filter((k) => unlimited || permissions?.includes(k.key)).map((k) => k.key)), [catalog, unlimited, permissions]);
   // A role is offered when its default rights sit within the person's own (the server refuses the rest).
   const assignableRoles = useMemo(() => {
-    if (unlimited || !templates.data) return ROLES;
-    return ROLES.filter(({ value }) => (templates.data.roles[value] || []).every((p) => permissions?.includes(p)));
+    return ROLES.filter(({ value }) => {
+      const defaults = templates.data?.roles?.[value];
+      // Old servers have no cashier role. Never infer empty rights for a missing template.
+      if (value === 'CASHIER' && !Array.isArray(defaults)) return false;
+      return unlimited || (Array.isArray(defaults) && defaults.every((p) => permissions?.includes(p)));
+    });
   }, [unlimited, templates.data, permissions]);
 
   const employees = list.data || [];
@@ -226,6 +232,22 @@ export default function Employees() {
     };
   })() : { locked: [], dropped: [] };
 
+  // Describe incomplete tool access without granting anything automatically.
+  const proposed = new Set([...grantForm, ...rightsState.locked]);
+  const advice = [];
+  if (kind === 'TRANSIT' && proposed.has('transit.manifests.view') && !proposed.has('transit.trips.view')) {
+    advice.push('To choose a trip in Manifests, also give View trips (transit.trips.view).');
+  }
+  if (['RETAIL', 'RESTAURANT', 'FUEL'].includes(kind) && proposed.has('orders.manage') &&
+      !['retail.view', 'retail.manage', 'restaurant.menu.view', 'restaurant.menu.manage'].some((key) => proposed.has(key))) {
+    advice.push(kind === 'RESTAURANT'
+      ? 'To load dishes at the till, also give View menu (restaurant.menu.view).'
+      : 'To load products at the till, also give View retail (retail.view). This includes stock and supplier information.');
+  }
+  if (kind === 'HOTEL' && proposed.has('hotel.front_desk.manage') && !proposed.has('hotel.rooms.view')) {
+    advice.push('To load rooms at the front desk, also give View rooms (hotel.rooms.view).');
+  }
+
   const submitAdd = (ev) => {
     ev.preventDefault();
     if (!addForm.azmId.trim()) { toast.stop('Type their Azaman username or email.'); return; }
@@ -267,7 +289,7 @@ export default function Employees() {
     <PageHead
       title="Employees"
       lede="Everyone who works here: their role, their pay, and what they may do in the portal."
-      actions={may.read && may.create ? <Button variant="primary" icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null}
+      actions={may.read && may.create ? <Button variant="primary" style={{ minHeight: 48 }} icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null}
     />
   );
   if (unresolved) return <div data-testid="employees">{head}<Skel style={{ height: 160 }} /></div>;
@@ -320,7 +342,7 @@ export default function Employees() {
                   <div className="i-table-wrap">
                     <table className="i-table" data-testid="employees-table">
                       <thead>
-                        <tr><th>Person</th><th>Role</th><th>Status</th><th data-numeric>Pay (USDC)</th><th data-numeric>Rating</th><th data-numeric>Worked</th><th /></tr>
+                        <tr><th>Person</th><th>Role</th><th>Status</th><th data-numeric>Pay</th><th data-numeric>Rating</th><th data-numeric>Worked</th><th style={{ right: 0, zIndex: 3 }}>Actions</th></tr>
                       </thead>
                       <tbody>
                         {shown.map((e) => {
@@ -345,9 +367,9 @@ export default function Employees() {
                               <td data-numeric>{payOf(e, rate)}</td>
                               <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{`${num(e.totalShifts) ?? '—'} shifts · ${num(e.totalHours) ?? '—'} h`}</td>
-                              <td style={{ textAlign: 'right', width: 1 }} onClick={(ev) => ev.stopPropagation()}>
+                              <td style={{ textAlign: 'right', width: 1, position: 'sticky', right: 0, background: 'var(--surface)' }} onClick={(ev) => ev.stopPropagation()}>
                                 {items.length > 0 && (
-                                  <DropdownMenu trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
+                                  <DropdownMenu trigger={<Button size="sm" variant="ghost" iconOnly style={{ width: 48, height: 48 }} icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
                                     {items}
                                   </DropdownMenu>
                                 )}
@@ -410,7 +432,7 @@ export default function Employees() {
         <form onSubmit={submitAdd} className="i-stack" style={{ gap: 14 }}>
           <Input label="Azaman username or email" placeholder="e.g. ama.owusu" value={addForm.azmId} onChange={(e) => setAddForm({ ...addForm, azmId: e.target.value })} />
           <div style={pair}>
-            <Select label="Role" value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} options={assignableRoles} hint="Sets their starting rights" />
+            <Select label="Role" value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} options={assignableRoles} hint={addForm.role === 'CASHIER' ? 'Restaurant till rights include menu, kitchen and room charges. Check Rights before assigning shop stock duties.' : 'Sets their starting rights'} />
             <Input label="Job title" placeholder="e.g. Head chef" value={addForm.title} onChange={(e) => setAddForm({ ...addForm, title: e.target.value })} />
           </div>
           <div style={pair}>
@@ -469,6 +491,7 @@ export default function Employees() {
       <Dialog open={Boolean(granting)} onClose={() => setGranting(null)} title={granting ? `Rights for ${personName(granting.user)}` : ''} width={620}>
         {granting && (
           <div className="i-stack">
+            <div role="status">{advice.map((hint) => <p className="i-small" key={hint}>{hint}</p>)}</div>
             {!unlimited && <p className="i-muted">You can only give rights you hold yourself.</p>}
             <div style={{ display: 'grid', gap: 12, maxHeight: '52vh', overflowY: 'auto', paddingRight: 4 }}>
               {Object.entries(templates.data?.keys || {}).map(([group, keys]) => {
@@ -486,7 +509,7 @@ export default function Employees() {
                               <span className="i-code" style={{ color: 'var(--text-2)' }}>{k.key}</span>
                             </span>
                             <span className="i-row__end">
-                              <Switch checked={grantForm.includes(k.key)} onChange={(on) => setGrantForm((f) => (on ? [...new Set([...f, k.key])] : f.filter((x) => x !== k.key)))} />
+                              <Switch label={k.label} checked={grantForm.includes(k.key)} onChange={(on) => setGrantForm((f) => (on ? [...new Set([...f, k.key])] : f.filter((x) => x !== k.key)))} />
                             </span>
                           </label>
                         ))}

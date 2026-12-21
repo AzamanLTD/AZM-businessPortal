@@ -47,12 +47,13 @@ export function Layout({ renderPage, home = '/', only }) {
       : location.pathname.startsWith('/employees')
         ? 'employees'
         : null;
+  const scope = `${selectedBusinessId || bizProfile?.id || bizProfile?.bizId || 'none'}:${user?.id ?? 'me'}`;
   const [tourRun, setTourRun] = useState(false);
   useEffect(() => {
-    if (!tourName || !shouldShowTour(tourName)) return undefined;
+    if (!tourName || !shouldShowTour(tourName, scope)) return undefined;
     const t = setTimeout(() => setTourRun(true), 1200);
     return () => { clearTimeout(t); setTourRun(false); };
-  }, [tourName]);
+  }, [tourName, scope]);
 
   const navProps = useMemo(() => ({
     businessType: businessTypeOf(bizProfile),
@@ -83,9 +84,6 @@ export function Layout({ renderPage, home = '/', only }) {
     </SectionBoundary>
   ), [renderPage]);
 
-  // Whose desk: one business, one person. Another business is another desk,
-  // so no sheet of one business is ever left lying under another's name.
-  const scope = `${selectedBusinessId || bizProfile?.id || bizProfile?.bizId || 'none'}:${user?.id ?? 'me'}`;
 
   return (
     <CommandProvider>
@@ -103,6 +101,8 @@ export function Layout({ renderPage, home = '/', only }) {
           renderPage={renderSheet}
         />
         <ProductTour
+          key={scope}
+          scope={scope}
           tourName={tourName}
           run={tourRun}
           onClose={() => setTourRun(false)}

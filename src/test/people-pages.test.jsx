@@ -216,6 +216,32 @@ describe('Money', () => {
 
 // ── Employees ────────────────────────────────────────────────────────────────
 describe('Employees', () => {
+  it('offers the server cashier template and explains its starting rights', async () => {
+    mount(<Employees />, startServer());
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getByRole('button', { name: 'Add employee' }));
+    const role = within(await screen.findByRole('dialog')).getByLabelText('Role');
+    expect(await within(role).findByRole('option', { name: 'Cashier' })).toBeTruthy();
+    fireEvent.change(role, { target: { value: 'CASHIER' } });
+    expect(screen.getByText(/Restaurant till rights include/)).toBeTruthy();
+    expect(within(role).queryByRole('option', { name: 'Owner' })).toBeNull();
+  });
+
+  it('explains the missing trip right without silently granting it', async () => {
+    mount(<Employees />, startServer('type=TRANSIT'));
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
+    fireEvent.click(await screen.findByText('Rights'));
+    const trips = await screen.findByRole('switch', { name: 'View trips' });
+    const manifests = screen.getByRole('switch', { name: 'View manifests' });
+    if (trips.getAttribute('aria-checked') === 'true') fireEvent.click(trips);
+    if (manifests.getAttribute('aria-checked') === 'false') fireEvent.click(manifests);
+    expect(await screen.findByText(/To choose a trip/)).toBeTruthy();
+    expect(trips.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(trips);
+    expect(screen.queryByText(/To choose a trip/)).toBeNull();
+    expect(asked('PATCH', /employees/)).toHaveLength(0);
+  });
   it('lists the people by username, with their pay in cedis', async () => {
     mount(<Employees />, startServer());
     const table = await screen.findByTestId('employees-table');
