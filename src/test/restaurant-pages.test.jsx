@@ -643,6 +643,18 @@ describe('Guest book', () => {
 });
 
 describe('Messages', () => {
+  it('keeps an unsent answer with the customer who asked the question', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'We have the blue shirt in medium.' } });
+    fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+    expect(screen.getByLabelText('Message').value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(hit('POST', '/api/direct-messages/send')).toBe(false);
+    fireEvent.click(screen.getByTestId('chat-301'));
+    expect(screen.getByLabelText('Message').value).toBe('We have the blue shirt in medium.');
+  });
+
   it('lists the chats with their last message and time, from the fields the server sends', async () => {
     mount(Messages);
     const chat = await screen.findByTestId('chat-301');
