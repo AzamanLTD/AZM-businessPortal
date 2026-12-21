@@ -163,11 +163,12 @@ describe('the till', () => {
   });
 
   it('offers no item the server would refuse: out of stock, sold at one branch, sold out, no cedi price', async () => {
-    // Every menu item keeps the column default, 0 tracked (catalogRows.js): the server refuses each at the till.
+    // A menu item nobody counts (stockQty null, catalogRows.js) is sold; counted stock at 0 is refused.
     mount();
     await waitFor(() => expect(item('Kelewele')).toBeTruthy());
-    expect(item('Kelewele').disabled).toBe(true);
-    expect(item('Kelewele').textContent).toContain('Out of stock');
+    expect(item('Kelewele').disabled).toBe(false);
+    expect(item('Kelewele').textContent).not.toContain('Out of stock');
+    expect(item('Black soap').disabled).toBe(true);
     expect(item('Black soap').textContent).toContain('Out of stock');
     // Counted stock is shown, and the cart holds no more than is left.
     expect(item('Shea butter 250g').textContent).toContain('2 in stock');

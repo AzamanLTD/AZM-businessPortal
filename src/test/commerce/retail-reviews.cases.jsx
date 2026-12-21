@@ -25,8 +25,8 @@ const openTab = (name) => fireEvent.click(screen.getByRole('tab', { name }));
 // (PO-00001: 40 Shea butter at $4.20 + 60 Black soap at $1.40 = $252.00);
 // stock counts SC-00001, SC-00002 (reconciled) and SC-00003 (open, 3 of 8 counted).
 // home.js: low stock is every active product at or under its threshold (e2e/standin/catalogRows.js):
-// Shea butter 250g (2 on hand), Black soap (0), Palm oil 1L (6 of 8), and the ten menu items,
-// which the server keeps at stock 0 (createProduct never sets it): 13 in all.
+// Shea butter 250g (2 on hand), Black soap (0), Palm oil 1L (6 of 8): 3 in all. The menu items
+// are not counted (stockQty null, the column has no default), so they are never "low".
 
 export function registerRetailTests() {
   describe('Products / retail stock (commerce)', () => {
@@ -43,13 +43,37 @@ export function registerRetailTests() {
         const soap = within(table).getByText('Black soap').closest('tr');
         expect(within(soap).getAllByRole('cell')[2].textContent).toBe('0');
         await waitFor(() => expect(screen.getByTestId('retail-stat-low')).toHaveAttribute('data-state', 'ready'));
-        expect(within(screen.getByTestId('retail-stat-low')).getByText('13')).toBeTruthy();
-        // A menu item the server lists at stock 0 is on the list too.
-        expect(within(table).getByText('Kelewele')).toBeTruthy();
+        expect(within(screen.getByTestId('retail-stat-low')).getByText('3')).toBeTruthy();
+        // A menu item nobody counts is never on the list.
+        expect(within(table).queryByText('Kelewele')).toBeNull();
         // The barcodes table is the product list, read in full (the server gives 50 a page).
         const products = await screen.findByTestId('retail-product-table');
         expect(within(products).getByText('Jollof rice with grilled chicken')).toBeTruthy();
         expect(askedWith('GET', '/api/business/products?limit=50')).toBe(true);
+      });
+
+      it('marks a counted product at 0 sold out, as the shop chose to show it', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const products = await screen.findByTestId('retail-product-table');
+        const soap = within(products).getByText('Black soap').closest('tr');
+        expect(within(soap).getByText('Sold out')).toBeTruthy();
+        const kelewele = within(products).getByText('Kelewele').closest('tr');
+        expect(within(kelewele).getByText('Not tracked')).toBeTruthy();
+        expect(within(kelewele).queryByText(/Sold out|Low stock/)).toBeNull();
+      });
+
+      it('lets the owner choose to hide a sold-out product, sending only that', async () => {
+        mountPage(RetailInventory, RETAIL);
+        await screen.findByTestId('retail-product-table');
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Black soap' }));
+        const choice = await screen.findByTestId('product-out-of-stock-display');
+        const select = choice.tagName === 'SELECT' ? choice : within(choice).getByRole('combobox');
+        expect(select).toHaveValue('SHOW_SOLD_OUT');
+        fireEvent.change(select, { target: { value: 'HIDE' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/business-os\/retail\/products\/[^/]+\/barcode$/.test(l))).toBe(true));
+        // The table reads the product list again and shows the new choice.
+        await waitFor(() => expect(within(screen.getByTestId('retail-product-table')).getByText('Black soap').closest('tr').textContent).toContain('Sold out, hidden'));
       });
 
       it('names a supplier', async () => {

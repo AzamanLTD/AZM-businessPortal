@@ -42,7 +42,7 @@ export function counterStandIn(q, who = null) {
     for (const p of products) if (p.id === 'p5' || p.id === 'p6') p.locationId = 'loc-2';
   }
   // ?stock=untracked: the menu's stock is not counted (stockQty null, as an owner can set it); ?stock=N:
-  // N of each menu item left. Without it every menu item keeps the column default, 0 (see catalogRows.js).
+  // N of each menu item left. Without it no menu item is counted (stockQty null, see catalogRows.js).
   const stock = q.get('stock');
   if (stock != null) {
     for (const p of products) if (p.category !== 'RETAIL') p.stockQty = stock === 'untracked' ? null : Number(stock);
