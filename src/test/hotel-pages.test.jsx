@@ -41,7 +41,7 @@ function startServer(search = '') {
   const q = new URLSearchParams(search);
   const home = homeStandIn(q);
   const hotel = hotelStandIn(q, home.who);
-  serve([...hotel.shadowed, ...home.routes, ...hotel.routes], { failing: home.failing });
+  serve([...hotel.shadowed, ...hotel.tables, ...home.routes, ...hotel.routes], { failing: home.failing });
   const inner = window.fetch;
   sent = [];
   const spy = vi.fn(async (input, init = {}) => {
@@ -174,6 +174,107 @@ describe('front desk', () => {
     await screen.findByText('kojo.appiah');
     expect(screen.getByTestId('admin-front-desk-note')).toBeTruthy();
     screen.getAllByRole('button', { name: /^Check (in|out)$/ }).forEach((b) => expect(b.disabled).toBe(true));
+  });
+});
+
+// ── Room bill ────────────────────────────────────────────────────────────────
+
+describe('room bill', () => {
+  const room205 = () => screen.getAllByTestId('house-row').find((row) => within(row).queryByText('akosua.asante'));
+
+  it('shows the bill of a stay in the house, line by line, in cedis', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    const dialog = await screen.findByTestId('room-bill-lines');
+    expect(screen.getAllByTestId('room-bill-line')).toHaveLength(3);
+    expect(within(dialog).getByText('Room 205 · 5 nights')).toBeTruthy();
+    expect(within(dialog).getByText('2 × Jollof with chicken')).toBeTruthy();
+    expect(within(dialog).getByText('Room service · akosua.asante')).toBeTruthy();
+    expect(screen.getByTestId('room-bill-total').textContent).toMatch(/GH₵ 7,715\.00/);
+    expect(document.body.textContent).not.toMatch(/USDC/);
+    expect(asked('GET', /\/hotel\/stays\/[^/]+\/bill$/)).toHaveLength(1);
+  });
+
+  it('charges the room an exact cedi amount, then brings the bill', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    await screen.findByTestId('room-bill-lines');
+    fireEvent.click(screen.getByRole('button', { name: 'Charge to the room' }));
+    fireEvent.change(screen.getByLabelText('Charge for'), { target: { value: 'Laundry' } });
+    fireEvent.change(screen.getByLabelText('Amount (GH₵)'), { target: { value: '30.5' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.click(within(screen.getByTestId('room-bill-charge-form')).getByRole('button', { name: 'Charge to the room' }));
+    await waitFor(() => expect(asked('POST', /\/charges$/)).toHaveLength(1));
+    expect(asked('POST', /\/charges$/)[0].body).toEqual({ name: 'Laundry', priceGhs: '30.50', quantity: 2 });
+    await waitFor(() => expect(screen.getAllByTestId('room-bill-line')).toHaveLength(4));
+    expect(screen.getByTestId('room-bill-total').textContent).toMatch(/GH₵ 7,776\.00/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bring the bill' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('The bill is brought: the guests can pay it in the app'));
+    expect(screen.getByText(/Brought: waiting for the guests to pay/)).toBeTruthy();
+    // Brought: no more charges, no cash at the desk
+    expect(screen.queryByRole('button', { name: 'Charge to the room' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Paid in cash' })).toBeNull();
+  });
+
+  it('charges an open restaurant table to the room', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    await screen.findByTestId('room-bill-lines');
+    fireEvent.click(screen.getByRole('button', { name: 'Charge a table' }));
+    await waitFor(() => expect(screen.getByLabelText('Table').querySelectorAll('option').length).toBe(2));
+    fireEvent.change(screen.getByLabelText('Table'), { target: { value: 'tab-t3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Charge the table to the room' }));
+    await waitFor(() => expect(asked('POST', /\/charge-table$/)).toHaveLength(1));
+    expect(asked('POST', /\/charge-table$/)[0].body).toEqual({ tabId: 'tab-t3' });
+    await waitFor(() => expect(screen.getByText('Lunch at the Pool Bar')).toBeTruthy());
+  });
+
+  it('takes cash at the desk, and refuses less than the bill before asking', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    await screen.findByTestId('room-bill-lines');
+    fireEvent.click(screen.getByRole('button', { name: 'Paid in cash' }));
+    fireEvent.change(screen.getByLabelText('Cash received (GH₵)'), { target: { value: '7000' } });
+    expect(screen.getByText('That is less than the bill.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Take the cash' }).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Cash received (GH₵)'), { target: { value: '7720' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Take the cash' }));
+    await waitFor(() => expect(asked('POST', /\/settle-cash$/)).toHaveLength(1));
+    expect(asked('POST', /\/settle-cash$/)[0].body).toMatchObject({ cashReceived: '7720' });
+    expect(asked('POST', /\/settle-cash$/)[0].body.idempotencyKey).toBeTruthy();
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Paid in cash. Change: GH₵ 5.00.'));
+    expect(screen.getByText('Paid in cash')).toBeTruthy();
+  });
+
+  it('a checkout held by an unpaid bill says so and opens the bill', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByRole('button', { name: /^Check out$/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Check out$/ }));
+    await waitFor(() => expect(asked('PATCH', /\/checkout$/)).toHaveLength(1));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/room bill is not paid/)));
+    expect(await screen.findByTestId('room-bill-lines')).toBeTruthy();
+  });
+
+  it('staff without the folio rights get no Room bill button; a cashier can charge but not settle', async () => {
+    mount(<HotelFrontDesk />, startServer('as=staff&rights=hotel.front_desk.manage'));
+    await screen.findByText('kojo.appiah');
+    expect(screen.queryByTestId('room-bill-open')).toBeNull();
+    cleanup();
+    invalidatePermissionCache();
+    mount(<HotelFrontDesk />, startServer('as=staff&rights=hotel.front_desk.manage,hotel.folio.view,hotel.folio.post'));
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    await screen.findByTestId('room-bill-lines');
+    expect(screen.getByRole('button', { name: 'Charge to the room' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Bring the bill' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Paid in cash' })).toBeNull();
   });
 });
 
