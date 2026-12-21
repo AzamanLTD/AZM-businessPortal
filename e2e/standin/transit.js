@@ -649,6 +649,7 @@ export function transitStandIn(q, who) {
     if (priced && (!/^\d+(\.\d{1,2})?$/.test(b.amountGhs) || (b.action === 'QUOTE' && !(Number(b.amountGhs) > 0)))) return invalid('The amount is not valid.');
     if (b.action === 'QUOTE' && !b.workshop) return invalid('The workshop is required.');
     const event = { action: b.action, actor: isOwner ? 'Owner' : 'Staff', at: nowIso(), amountGhs: priced ? b.amountGhs : null, workshop: b.workshop ?? null, note: b.note ?? null };
+    r.journalVersion = now.version + 1;
     journals.set(r.id, { version: now.version + 1, status: step.to, events: [...now.events, event], actualGhs: b.action === 'COMPLETE' ? b.amountGhs : null });
     if (b.action === 'COMPLETE') Object.assign(r, { status: 'COMPLETED', completedDate: nowIso(), costGhs: b.amountGhs, updatedAt: nowIso() });
     return ok({ success: true, journal: journalOf(r) });

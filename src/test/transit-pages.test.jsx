@@ -541,6 +541,10 @@ describe('Fleet', () => {
     fill(dialog, 'Note (optional)', 'Parts included');
     await press(dialog, 'Save quote');
     expect(await within(dialog).findByText('Waiting for approval')).toBeTruthy();
+    await waitFor(() => {
+      const row = screen.getByRole('button', { name: /^Journal for GT-2208-21/, hidden: true }).closest('.i-row');
+      expect(within(row).queryByText('Mark done')).toBeNull();
+    });
     await press(dialog, 'Approve quote');
     expect(steps()).toHaveLength(1);
     await press(dialog, 'Confirm approval');

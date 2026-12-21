@@ -317,7 +317,9 @@ export default function TransitFleet() {
               {mayMaintain && (
                 <div className="i-row__end">
                   {journalButton(r)}
-                  <Button size="sm" icon={CheckCircle2} busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>
+                  {!(r.journalVersion > 0) && (
+                    <Button size="sm" icon={CheckCircle2} busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>
+                  )}
                 </div>
               )}
             </div>
