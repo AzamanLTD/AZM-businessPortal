@@ -415,16 +415,22 @@ export function peopleStandIn(q, who) {
 
   // ── Feedback ──────────────────────────────────────────────────────────────
   const feedback = [];
+  // employeeFeedbackService withoutHiddenGiver: only isAnonymous false names the giver
+  const withoutHiddenGiver = (f) => {
+    if (f.isAnonymous === false) return f;
+    const { giverEmployeeId: _e, givenByUserId: _u, ...rest } = f;
+    return { ...rest, giverEmployee: null };
+  };
   if (!empty) {
-    const fb = (giver, receiver, rating, tags, comment, daysBack) => feedback.push({
+    const fb = (giver, receiver, rating, tags, comment, daysBack, isAnonymous = false) => feedback.push({
       id: uid(8, feedback.length + 1), businessProfileId: bizId, giverEmployeeId: empBySlot(giver).id, receiverEmployeeId: empBySlot(receiver).id,
-      givenByUserId: empBySlot(giver).userId, receivedByUserId: empBySlot(receiver).userId, rating, tags, comment,
+      givenByUserId: empBySlot(giver).userId, receivedByUserId: empBySlot(receiver).userId, rating, tags, comment, isAnonymous,
       periodStart: daysAgo(daysBack + 30, 0), periodEnd: daysAgo(daysBack, 0), createdAt: daysAgo(daysBack, 11), businessResponse: null, businessResponseAt: null,
     });
     fb(0, 1, 5, ['PUNCTUAL', 'TEAM_PLAYER'], 'Always early, and the regulars ask for him by name.', 4);
-    fb(0, 1, 4, ['HARD_WORKING'], 'Carried the Saturday lunch rush on his own.', 36);
+    fb(0, 1, 4, ['HARD_WORKING'], 'Carried the Saturday lunch rush on his own.', 36, null); // given before the choice was stored
     fb(0, 2, 5, ['LEADERSHIP', 'RELIABLE'], 'Runs the kitchen calmly even on a full house.', 8);
-    fb(6, 3, 4, ['HARD_WORKING', 'RELIABLE'], 'Great on the grill; needs to label stock better.', 12);
+    fb(6, 3, 4, ['HARD_WORKING', 'RELIABLE'], 'Great on the grill; needs to label stock better.', 12, true);
     fb(0, 4, 3, ['LATE', 'NEEDS_IMPROVEMENT'], 'Three late arrivals this month. We spoke about it.', 15);
     fb(6, 4, 4, ['TEAM_PLAYER'], 'Better since our chat; helped train the new starter.', 3);
     fb(0, 9, 5, ['RELIABLE'], 'Never missed a night watch.', 20);
@@ -1176,35 +1182,38 @@ export function peopleStandIn(q, who) {
         employees: employees.filter((e) => e.ratingCount > 0).sort((a, c) => Number(c.rating) - Number(a.rating)).map((e) => ({ id: e.id, role: e.role, rating: e.rating, ratingCount: e.ratingCount, user: { username: userById(e.userId).username } })),
       } });
     })),
-    // routes/businessOSRoutes.js GET /feedback/for/:employeeId — feedback.view; { success, feedback } about that person, each with giverEmployee { user { username } } (the page never asks)
+    // routes/businessOSRoutes.js GET /feedback/for/:employeeId — feedback.view; { success, feedback } about that person, each with giverEmployee { user { username } } when isAnonymous is false, else giverEmployee null and no giver ids
     R('GET', at(`${B}/feedback/for/:id`), 'feedback', need(['feedback.view'], (m) => {
       if (!empById(m[1])) return invalid('Employee not found.');
-      return ok({ success: true, feedback: feedback.filter((f) => f.receiverEmployeeId === m[1]).sort((a, c) => ms(c.createdAt) - ms(a.createdAt)).map((f) => ({ ...f, giverEmployee: nameOnly(empById(f.giverEmployeeId)) })) });
+      return ok({ success: true, feedback: feedback.filter((f) => f.receiverEmployeeId === m[1]).sort((a, c) => ms(c.createdAt) - ms(a.createdAt)).map((f) => withoutHiddenGiver({ ...f, giverEmployee: nameOnly(empById(f.giverEmployeeId)) })) });
     })),
-    // routes/businessOSRoutes.js GET /feedback/by/:employeeId — feedback.view; { success, feedback } given by that person, each with receiverEmployee { user { username } }
+    // routes/businessOSRoutes.js GET /feedback/by/:employeeId — feedback.view; { success, feedback } given by that person, each with receiverEmployee { user { username } }; anyone but the giver gets only isAnonymous false
     R('GET', at(`${B}/feedback/by/:id`), 'feedback', need(['feedback.view'], (m) => {
       if (!empById(m[1])) return invalid('Employee not found.');
-      return ok({ success: true, feedback: feedback.filter((f) => f.giverEmployeeId === m[1]).sort((a, c) => ms(c.createdAt) - ms(a.createdAt)).map((f) => ({ ...f, receiverEmployee: nameOnly(empById(f.receiverEmployeeId)) })) });
+      return ok({ success: true, feedback: feedback.filter((f) => f.giverEmployeeId === m[1] && (f.isAnonymous === false || f.givenByUserId === actorId)).sort((a, c) => ms(c.createdAt) - ms(a.createdAt)).map((f) => ({ ...f, receiverEmployee: nameOnly(empById(f.receiverEmployeeId)) })) });
     })),
     // routes/businessOSRoutes.js POST /feedback (fix/portal-integration-faults) — requirePermission('feedback.give'); the giver is the
     // caller's own ACTIVE staff record in this business (none: 403 FEEDBACK_GIVER_NOT_STAFF); a body naming another giver in
-    // fromEmployeeId is 403 FEEDBACK_GIVER_NOT_YOU. employeeFeedbackService.createFeedback then reads { toEmployeeId, rating, tags, comment }
-    // with fromEmployeeId set to that record: 400 'Cannot give feedback to yourself.' when it is also the receiver.
+    // fromEmployeeId is 403 FEEDBACK_GIVER_NOT_YOU. employeeFeedbackService.createFeedback then reads { toEmployeeId, rating, tags, comment, isAnonymous }
+    // with fromEmployeeId set to that record: 400 'Cannot give feedback to yourself.' when it is also the receiver,
+    // 400 when isAnonymous is neither true nor false (left out is false).
     R('POST', at(`${B}/feedback`), 'feedback-write', need(['feedback.give'], (m, body) => {
       const { toEmployeeId, rating, comment } = body; const tags = body.tags || [];
       const own = employees.find((e) => e.userId === actorId && e.status === 'ACTIVE');
       if (!own) return fail('Feedback is given in your own name as a member of staff, and you have no active staff record in this business.', 403, { code: 'FEEDBACK_GIVER_NOT_STAFF' });
       if (body.fromEmployeeId && String(body.fromEmployeeId) !== own.id) return fail('You can only give feedback as yourself.', 403, { code: 'FEEDBACK_GIVER_NOT_YOU' });
+      const { isAnonymous = false } = body;
+      if (typeof isAnonymous !== 'boolean') return invalid('isAnonymous must be true or false.');
       if (own.id === toEmployeeId) return invalid('Cannot give feedback to yourself.');
       const from = own; const to = empById(toEmployeeId);
       if (!to) return invalid('Employee not found.');
       const badTag = tags.find((t) => !FEEDBACK_TAGS.includes(t));
       if (badTag) return prismaInvalid('tx.employeeFeedback.create()', `Invalid value for argument \`tags\`. Expected FeedbackTag (${FEEDBACK_TAGS.join(', ')}), provided ${badTag}.`);
-      const row = { id: uid(8, 100 + feedback.length), businessProfileId: bizId, giverEmployeeId: from.id, receiverEmployeeId: to.id, givenByUserId: from.userId, receivedByUserId: to.userId, rating, tags, comment, periodStart: daysAgo(30, 0), periodEnd: new Date().toISOString(), createdAt: new Date().toISOString(), businessResponse: null, businessResponseAt: null };
+      const row = { id: uid(8, 100 + feedback.length), businessProfileId: bizId, giverEmployeeId: from.id, receiverEmployeeId: to.id, givenByUserId: from.userId, receivedByUserId: to.userId, rating, tags, comment, isAnonymous, periodStart: daysAgo(30, 0), periodEnd: new Date().toISOString(), createdAt: new Date().toISOString(), businessResponse: null, businessResponseAt: null };
       feedback.push(row);
       const mine = feedback.filter((f) => f.receiverEmployeeId === to.id);
       to.rating = Math.round((mine.reduce((a, f) => a + f.rating, 0) / mine.length) * 100) / 100; to.ratingCount = mine.length;
-      return created({ success: true, feedback: row });
+      return created({ success: true, feedback: withoutHiddenGiver(row) });
     })),
 
     // ── Payroll and EWA ───────────────────────────────────────────────────────
