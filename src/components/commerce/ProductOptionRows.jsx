@@ -22,7 +22,43 @@ function Head({ title, hint, action }) {
 }
 
 /** Sizes and types: a name and a change to the base price. */
-export function VariantRows({ rows, onChange }) {
+const guides = {
+  shirts: { chest: 'Bust or chest', waist: 'Waist' },
+  trousers: { waist: 'Waist', hips: 'Hips', inseam: 'Inside leg' },
+  shoes: { length: 'Longer foot length', width: 'Foot width' },
+  dresses: { chest: 'Bust or chest', waist: 'Waist', hips: 'Hips' },
+};
+
+function BodyRanges({ row, onChange }) {
+  const kind = row.bodyKind || '';
+  const measurements = row.measurements || {};
+  return (
+    <details style={{ flexBasis: '100%', paddingBottom: 8 }} open={Boolean(kind) || undefined}>
+      <summary className="i-small" style={{ cursor: 'pointer' }}>Body size guide for {row.name || 'this option'}</summary>
+      <p className="i-small">Use customer measurements in centimetres, not garment dimensions. Leave both ends blank to skip a measurement. Use the same category for all sizes.</p>
+      <label className="i-label">Sizing category
+        <select className="i-input" value={kind} onChange={e => onChange({ bodyKind: e.target.value, measurements: {} })}>
+          <option value="">No guide</option>
+          {Object.keys(guides).map(k => <option value={k} key={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}
+        </select>
+      </label>
+      {Object.entries(guides[kind] || {}).map(([point, title]) => (
+        <div key={point} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 8 }}>
+          {['min', 'max'].map((side, i) => (
+            <Input key={side} label={title + ' ' + side + ' (cm)'} type="text" inputMode="decimal"
+              value={measurements[point]?.[i] ?? ''} onChange={e => {
+                const pair = [...(measurements[point] || ['', ''])];
+                pair[i] = e.target.value;
+                onChange({ measurements: { ...measurements, [point]: pair } });
+              }} />
+          ))}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+export function VariantRows({ rows, onChange, retail }) {
   return (
     <Well style={{ display: 'grid', gap: 12, padding: 16 }} data-testid="variant-rows">
       <Head
@@ -30,7 +66,7 @@ export function VariantRows({ rows, onChange }) {
         action={<Button size="sm" icon={Plus} onClick={() => onChange([...rows, { name: '', priceDelta: '0' }])}>Add a size or type</Button>}
       />
       {rows.map((row, i) => (
-        <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div key={i} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: '1 1 160px', minWidth: 0 }}>
             <Input aria-label={`Size or type ${i + 1} name`} placeholder="Name" value={row.name} maxLength={100} onChange={(e) => onChange(swap(rows, i, { name: e.target.value }))} />
           </div>
@@ -38,6 +74,7 @@ export function VariantRows({ rows, onChange }) {
             <Input aria-label={`Size or type ${i + 1} price change`} type="text" inputMode="decimal" placeholder="+0.00" value={row.priceDelta} onChange={(e) => onChange(swap(rows, i, { priceDelta: e.target.value }))} />
           </div>
           <Button iconOnly variant="ghost" size="sm" icon={Trash2} aria-label={`Remove size or type ${i + 1}`} onClick={() => onChange(drop(rows, i))} />
+          {(retail || row.bodyKind) && <BodyRanges row={row} onChange={patch => onChange(swap(rows, i, patch))} />}
         </div>
       ))}
     </Well>

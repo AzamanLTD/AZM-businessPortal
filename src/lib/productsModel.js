@@ -301,7 +301,13 @@ export function formFrom(product, { locationId = '' } = {}) {
     preparationMins: text(product.preparationMins), calorieCount: text(product.calorieCount),
     tags: asList(product.tags).map(String), deliveryTerms: text(product.deliveryTerms), estimatedDelivery: text(product.estimatedDelivery),
     imageUrls: asList(product.imageUrls).filter((u) => typeof u === 'string'),
-    variants: asList(product.variants).map((v) => optionRow(v, text(v?.name ?? v?.label))),
+    variants: asList(product.variants).map((v) => ({
+      ...optionRow(v, text(v?.name ?? v?.label)),
+      ...(v?.bodySize?.mm ? {
+        bodyKind: v.bodySize.kind,
+        measurements: Object.fromEntries(Object.entries(v.bodySize.mm).map(([k, pair]) => [k, pair.map(n => String(n / 10))])),
+      } : {}),
+    })),
     modifierGroups: asList(product.modifierGroups).map((g) => ({
       name: text(g?.name), maxSelection: text(g?.maxSelection ?? g?.max ?? 1),
       options: asList(g?.options).map((o) => optionRow(o, text(o?.name))),
@@ -352,6 +358,20 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
     if (label.length > 100) return { error: `Size or type ${i + 1} has a name over 100 characters.` };
     const built = optionBody(label, row);
     if (built.error) return { error: `Size or type ${i + 1}: ${built.error}.` };
+    if (row.bodyKind) {
+      const mm = {};
+      for (const [key, pair] of Object.entries(row.measurements || {})) {
+        if (pair.every(x => !String(x).trim())) continue;
+        const values = pair.map(x => String(x).trim().replace(',', '.'));
+        if (values.some(x => !/^\d{1,3}(\.\d)?$/.test(x)) || +values[0] <= 0 || +values[0] > +values[1]) {
+          return { error: 'Check the minimum and maximum in centimetres for ' + label + '.' };
+        }
+        mm[key] = values.map(x => Math.round(Number(x) * 10));
+      }
+      if (!Object.keys(mm).length) return { error: 'Add a measurement range for ' + label + ' or choose No guide.' };
+      if (variants.some(v => v.bodySize && v.bodySize.kind !== row.bodyKind)) return { error: 'Use one sizing category per product.' };
+      built.ok.bodySize = { kind: row.bodyKind, mm };
+    }
     variants.push(built.ok);
   }
   if (variants.length > 30) return { error: 'An item can have 30 sizes or types at most.' };
