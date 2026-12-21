@@ -281,7 +281,7 @@ export function commerceStandIn(q, who) {
   // totalCostGhs, exact pesewas; the USDC columns stay 0. An older order (usdc)
   // has only the USDC columns and null cedi ones. Decimals are JSON numbers.
   const poItem = (poId, productId, name, sku, quantity, cost, received = 0, usdc = false) => ({
-    id: uid(9, ++seq), purchaseOrderId: poId, productId, productName: name, sku, quantity,
+    id: uid(9, ++seq), purchaseOrderId: poId, productId, productName: name, sku, quantity, unitsPerPack: null,
     unitCost: usdc ? cost : 0, lineTotal: usdc ? r8(quantity * cost) : 0,
     unitCostGhs: usdc ? null : cost, lineTotalGhs: usdc ? null : r2(quantity * cost),
     receivedQty: received, createdAt: daysAgo(10),
@@ -1144,11 +1144,15 @@ export function commerceStandIn(q, who) {
     if (ids.some((id) => !findProduct(id))) return invalid('One or more products do not belong to this business.');
     // A line with unitCostGhs makes it a cedi order: every line then needs a
     // name, a whole quantity of 1 or more and an exact 2dp cedi string (400 INVALID_COST_GHS / INVALID_PO_LINE).
-    const cedi = body.items.some((it) => it && it.unitCostGhs !== undefined);
+    // unitsPerPack (whole, 2 or more) makes quantity packs and unitCostGhs the cost of one (400 INVALID_PO_PACK).
+    const cedi = body.items.some((it) => it && (it.unitCostGhs !== undefined || (it.unitsPerPack ?? null) !== null));
     if (cedi) {
       for (const [i, it] of body.items.entries()) {
         if (!String(it.productName || '').trim()) return reply(400, { success: false, code: 'INVALID_PO_LINE', message: `Line ${i + 1} needs a product name.` });
         if (!Number.isInteger(Number(it.quantity)) || Number(it.quantity) < 1) return reply(400, { success: false, code: 'INVALID_PO_LINE', message: `Line ${i + 1} needs a whole quantity of 1 or more.` });
+        const size = it.unitsPerPack ?? null;
+        if (size !== null && (!Number.isInteger(size) || size < 2)) return reply(400, { success: false, code: 'INVALID_PO_PACK', message: `Line ${i + 1} needs a pack size that is a whole number of 2 or more.` });
+        if (size !== null && Number(it.quantity) * size > 1000000) return reply(400, { success: false, code: 'INVALID_PO_PACK', message: `Line ${i + 1} is more than 1,000,000 units. Check the packs and the pack size.` });
         if (typeof it.unitCostGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(it.unitCostGhs)) return reply(400, { success: false, code: 'INVALID_COST_GHS', message: `Line ${i + 1}'s unit cost must be an amount in cedis of 0 or more, sent as text with at most two decimal places (for example "12.50").` });
       }
     }
@@ -1159,7 +1163,7 @@ export function commerceStandIn(q, who) {
       const unitCost = cedi ? 0 : parseFloat(it.unitCost) || 0;
       const unitCostGhs = cedi ? Number(it.unitCostGhs) : null;
       return {
-        id: uid(9, ++seq), purchaseOrderId: id, productId: it.productId || null, productName: cedi ? it.productName.trim() : it.productName, sku: it.sku || null, quantity,
+        id: uid(9, ++seq), purchaseOrderId: id, productId: it.productId || null, productName: cedi ? it.productName.trim() : it.productName, sku: it.sku || null, quantity, unitsPerPack: it.unitsPerPack ?? null,
         unitCost, lineTotal: r8(quantity * unitCost), unitCostGhs, lineTotalGhs: cedi ? r2(quantity * unitCostGhs) : null, receivedQty: 0, createdAt: nowIso(),
       };
     });
@@ -1181,7 +1185,7 @@ export function commerceStandIn(q, who) {
     if (body.status !== undefined && body.status !== po.status && !transitions[po.status].includes(body.status)) return invalid(`Cannot move purchase order from ${po.status} to ${body.status}.`);
     if (body.status === 'RECEIVED') {
       if (po.status === 'RECEIVED') return invalid('Purchase order already received.');
-      po.items.forEach((it) => { const p = it.productId && findProduct(it.productId); if (p) p.stockQty = (p.stockQty || 0) + it.quantity; });
+      po.items.forEach((it) => { const p = it.productId && findProduct(it.productId); if (p) p.stockQty = p.stockQty === null ? null : p.stockQty + it.quantity * (it.unitsPerPack || 1); });
       po.receivedDate = nowIso();
     }
     if (body.status !== undefined) po.status = body.status;
@@ -1191,16 +1195,16 @@ export function commerceStandIn(q, who) {
     return ok({ success: true, purchaseOrder: { ...po, supplier: suppliers.find((s) => s.id === po.supplierId) || null } });
   }));
   // routes/businessOSRoutes.js GET /retail/stock-movements?type=SALE|RECEIPT|COUNT&productId=&limit=&cursor= — retail.view;
-  // { success, movements: [{ id, kind, at, ref, held, supplier, by, lineCount, lines: [{ productId, name, photoUrl, change, before, after, effect }] }], hasMore, nextCursor }.
+  // { success, movements: [{ id, kind, at, ref, held, supplier, by, lineCount, lines: [{ productId, name, photoUrl, change, before, after, packs, effect }] }], hasMore, nextCursor }.
   // Here: the received orders and reconciled counts above, as rows with no record of who or what the figure was before.
   route('GET', /^\/api\/business-os\/retail\/stock-movements$/, 'stock-movements', permitted(['retail.view'], (m, b, url) => {
     const type = queryOf(url).get('type');
-    const line = (productId, name, extra) => ({ productId: productId || null, name, photoUrl: findProduct(productId)?.imageUrls?.[0] || null, change: null, before: null, after: null, effect: 'UNKNOWN', ...extra });
+    const line = (productId, name, extra) => ({ productId: productId || null, name, photoUrl: findProduct(productId)?.imageUrls?.[0] || null, change: null, before: null, after: null, packs: null, effect: 'UNKNOWN', ...extra });
     const base = { held: false, supplier: null, by: null };
     const rows = [
       ...(type && type !== 'RECEIPT' ? [] : purchaseOrders.filter((po) => po.status === 'RECEIVED' && po.receivedDate).map((po) => ({
         ...base, id: `receipt:${po.id}`, kind: 'RECEIPT', at: po.receivedDate, ref: po.poNumber, supplier: suppliers.find((s) => s.id === po.supplierId)?.name || null,
-        lineCount: po.items.length, lines: po.items.map((it) => line(it.productId, it.productName, { change: it.quantity, ...(it.productId ? {} : { effect: 'NOT_LINKED' }) })),
+        lineCount: po.items.length, lines: po.items.map((it) => line(it.productId, it.productName, { change: it.quantity * (it.unitsPerPack || 1), packs: it.unitsPerPack ? { count: it.quantity, size: it.unitsPerPack } : null, ...(it.productId ? {} : { effect: 'NOT_LINKED' }) })),
       }))),
       ...(type && type !== 'COUNT' ? [] : stockCounts.filter((c) => c.status === 'RECONCILED' && c.reconciledAt).map((c) => {
         const counted = c.items.filter((it) => it.countedQty !== null && it.countedQty !== undefined);

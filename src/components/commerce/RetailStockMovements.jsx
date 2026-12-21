@@ -6,6 +6,7 @@
  * its products, their pictures and how many units moved. `effect` is what the
  * server can prove about the product's own figure: a product nobody counts
  * still sells, so its units are shown with a note that no figure changed.
+ * `change` is always single units; `packs` only says how a delivery was ordered.
  * Nothing here is money, and no customer is named.
  */
 import { useState } from 'react';
@@ -17,7 +18,7 @@ import { Button, Card, Empty, Segmented, Skel, Tag } from '@/components/instrume
 import { fmtCount } from '@/lib/commerceMoney';
 import { safeImageUrl } from '@/lib/safeUrl';
 import QueryFailed from './QueryFailed';
-import { asList, dateText } from './retailModel';
+import { asList, dateText, packsText } from './retailModel';
 import { useStockMovements } from './retailQueries';
 
 const FILTERS = [
@@ -82,7 +83,7 @@ function Movement({ row }) {
       </div>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
         {lines.map((l, i) => {
-          const note = stockNote(l);
+          const note = [l.packs && `Ordered as ${packsText(l.packs.count, l.packs.size)}`, stockNote(l)].filter(Boolean).join(' · ');
           return (
             <li key={`${l.productId || l.name}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <Photo url={l.photoUrl} />
@@ -138,7 +139,7 @@ export default function RetailStockMovements({ enabled = true }) {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Stock history</h2>
-          <p className="i-section__lede">What was sold, delivered and counted, newest first. Quantities are single units, not packs.</p>
+          <p className="i-section__lede">What was sold, delivered and counted, newest first. Quantities are single units; a delivery ordered in packs says so.</p>
         </div>
         <Segmented value={filter} onValueChange={setFilter} options={FILTERS} label="Kind of movement" />
       </div>

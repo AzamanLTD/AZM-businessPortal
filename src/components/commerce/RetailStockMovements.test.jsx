@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const stockMovements = vi.fn();
@@ -43,6 +43,18 @@ describe('the History tab', () => {
     const row = await screen.findByTestId('stock-movement');
     for (const words of ['Received from supplier', 'REF-a · Makola · by ama', '+24 units', 'Stock 3 → 27', 'and 2 more lines']) expect(row.textContent).toContain(words);
     expect(container.querySelector('img').getAttribute('src')).toBe('https://res.cloudinary.com/x/rice.jpg');
+  });
+
+  it('a delivery ordered in packs shows its units and how it was ordered; a missing packs field changes nothing', async () => {
+    stockMovements.mockResolvedValue(page([move('a', { kind: 'RECEIPT', lineCount: 2, lines: [
+      line({ change: 120, before: 3, after: 123, packs: { count: 5, size: 24 } }),
+      line({ name: 'Oil', change: 6, before: 0, after: 6 }),
+    ] })]));
+    mount();
+    const [packed, single] = within(await screen.findByTestId('stock-movement')).getAllByRole('listitem');
+    expect(packed.textContent).toContain('Ordered as 5 packs of 24 · Stock 3 → 123');
+    expect(packed.textContent).toContain('+120 units');
+    expect(single.textContent).not.toMatch(/pack/i);
   });
 
   it('an unpaid app order is held, not sold', async () => {

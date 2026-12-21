@@ -7,6 +7,9 @@
  *     SUBMITTED; RECEIVED and CANCELLED are final; receiving adds each line's
  *     quantity to its product's stock, and only for a line tied to a product
  *     (`productId`); a line typed in by name alone changes no stock;
+ *   - a line with `unitsPerPack` was ordered in packs: its `quantity` is packs
+ *     and its `unitCostGhs` is the cost of one pack; stock moves by
+ *     quantity x unitsPerPack. Without it, quantity is single units;
  *   - stock counts are OPEN | COUNTED | RECONCILED; a count's items carry only
  *     `productId`, never the product's name;
  *   - cost is kept in cedis: a product's `costPriceGhs`, a purchase order line's
@@ -16,6 +19,8 @@
  *     those are never shown, and never converted; the row says it has no cedi
  *     cost yet.
  */
+
+import { fmtCount } from '@/lib/commerceMoney';
 
 /** A server list, or an empty one when the answer is not the list we asked for. */
 export const asList = (value) => (Array.isArray(value) ? value : []);
@@ -82,6 +87,18 @@ export function wholeNumber(text) {
   if (!/^-?\d+$/.test(t)) return null;
   return Number.parseInt(t, 10);
 }
+
+/** The most units the server takes on one line ordered in packs. */
+export const MAX_PACK_LINE_UNITS = 1_000_000;
+
+/** "5 packs of 24"; one pack is "1 pack of 24". */
+export const packsText = (count, size) => `${fmtCount(count)} ${count === 1 ? 'pack' : 'packs'} of ${fmtCount(size)}`;
+
+/** "120 units"; one is "1 unit". */
+export const unitCountText = (n) => `${fmtCount(n)} ${n === 1 ? 'unit' : 'units'}`;
+
+/** How many single units a purchase order line is, whether it was ordered in packs or not. */
+export const unitsOfLine = (line) => line.quantity * (line.unitsPerPack || 1);
 
 /** An amount typed into a field: the number, or null when it is blank or not a number. */
 export function amountNumber(text) {
