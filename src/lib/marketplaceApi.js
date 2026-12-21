@@ -554,6 +554,15 @@ export const transitOpsApi = {
   // { version, action: QUOTE | APPROVE | DECLINE | COMPLETE, amountGhs?, workshop?, note? }.
   maintenanceJournal: (id) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`),
   addToMaintenanceJournal: (id, step) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`, { method: 'POST', body: JSON.stringify(step) }),
+  // The private receipt of one QUOTE or COMPLETE entry. It is attached once and never replaced:
+  // POST (multipart, one `receipt`) answers { success, revision, hasReceipt: true }, GET answers
+  // { success, revision, mime, image } with the picture as base64. Neither belongs in any cache.
+  maintenanceReceipt: (id, revision) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt`, { cache: 'no-store' }),
+  attachMaintenanceReceipt: (id, revision, file) => {
+    const body = new FormData();
+    body.append('receipt', file, 'receipt'); // the name the file has on this device stays here
+    return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
 
   // Drivers
   // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the

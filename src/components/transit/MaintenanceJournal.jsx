@@ -9,12 +9,20 @@
  *   - it is completed from open or approved, with the actual cost (0 is a real answer)
  *   - every step carries the version that was on the screen; if someone else moved first the server
  *     refuses, and the journal is read again before anything more can be decided
+ * A quote or a completion can carry one private receipt picture, attached after the entry is written
+ * and never replaced, so the picture is shown and confirmed before it is sent
+ * (.../journal/:revision/receipt, the same right; the server refuses an admin looking in).
+ *   - the picture lives only in this dialog's state while it is on the screen: never in the query
+ *     cache, storage, a log or a web address
+ *   - "attached" is said only on the server's word; when its answer is lost the journal is read again
  * Every amount is cedis exactly as typed or as sent. A missing amount is a dash, never 0.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/lib/AuthContext';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Dialog, Input, Skel, Tag, Textarea } from '@/components/instrument';
+import { ReceiptText, Upload } from '@/components/icons';
 import { toast } from '@/lib/toast';
 import { FormProblem, LoadFailed } from '@/components/transit/TransitBits';
 import { cediAmount, ghs, humanize, serverSaid, vehicleName, when } from '@/lib/transitView';
@@ -39,6 +47,9 @@ const stepsFor = (journal) => Object.keys(STEPS)
   .filter((k) => STEPS[k].from.includes(journal.status) && (!STEPS[k].ownerOnly || journal.owner));
 
 const BLANK = { amountGhs: '', workshop: '', note: '' };
+const RECEIPT_TYPES = ['image/jpeg', 'image/png'];
+const RECEIPT_MAX = 3 * 1024 * 1024;
+const PICTURE = { display: 'block', maxWidth: '100%', height: 'auto', borderRadius: 12, border: '1px solid var(--line)' };
 const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 };
 
 /** The journal in an answer, or an error when it is not this record's journal in the known shape. */
@@ -50,6 +61,15 @@ function readJournal(answer, recordId) {
   return j;
 }
 
+/** The picture in an answer as a data address, or an error when it is not this entry's receipt. */
+function readReceipt(answer, revision) {
+  const known = answer?.success === true && answer.revision === revision && RECEIPT_TYPES.includes(answer.mime)
+    && typeof answer.image === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(answer.image);
+  if (!known) throw new Error('unknown receipt shape');
+  return `data:${answer.mime};base64,${answer.image}`;
+}
+const mayCarryReceipt = (ev) => (ev.action === 'QUOTE' || ev.action === 'COMPLETE') && Number.isInteger(ev.revision) && ev.revision > 0;
+
 export default function MaintenanceJournal({ record, onClose, onChanged }) {
   const qc = useQueryClient();
   const queryKey = ['transit-maintenance-journal', record.id];
@@ -57,6 +77,14 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
   const [form, setForm] = useState(BLANK);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const { isAdminView } = useAuth() || {};
+  const picker = useRef(null);
+  const pickFor = useRef(null);                               // the revision the file picker was opened for
+  const [picked, setPicked] = useState(null);                 // { revision, file, src }: chosen, not sent
+  const [opening, setOpening] = useState(null);               // the revision whose receipt is being fetched
+  const [shown, setShown] = useState(null);                   // { revision, src }: the receipt on the screen
+  const [receiptProblem, setReceiptProblem] = useState(null); // { revision, text }
+  useEffect(() => () => { if (picked) URL.revokeObjectURL(picked.src); }, [picked]);
 
   const journalQ = useQuery({
     queryKey,
@@ -70,7 +98,10 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
   const open = steps.includes(step) ? step : null;
   const lastQuote = journal?.events.findLast((e) => e.action === 'QUOTE');
 
-  const choose = (next) => { setStep(next); setForm(BLANK); setProblem(''); };
+  // A receipt waiting to be sent, unless the entry has one by now (someone else attached it).
+  const draft = picked && journal?.events.some((e) => e.revision === picked.revision && e.hasReceipt === false) ? picked : null;
+
+  const choose = (next) => { setStep(next); setForm(BLANK); setProblem(''); setReceiptProblem(null); };
   const type = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
   const submit = async (e) => {
@@ -110,10 +141,117 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
     setBusy(false);
   };
 
+  const pick = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // the same file can be chosen again
+    const revision = pickFor.current;
+    if (!file || revision === null) return;
+    const refuse = (text) => { setPicked(null); setReceiptProblem({ revision, text }); };
+    if (!RECEIPT_TYPES.includes(file.type)) { refuse('Choose a JPEG or PNG picture of the receipt.'); return; }
+    if (file.size === 0) { refuse('This file is empty.'); return; }
+    if (file.size > RECEIPT_MAX) { refuse('This picture is larger than 3 MB. Choose a smaller one.'); return; }
+    setReceiptProblem(null);
+    setPicked({ revision, file, src: URL.createObjectURL(file) });
+  };
+
+  const attach = async () => {
+    if (busy || !draft) return;
+    const { revision, file } = draft;
+    setBusy(true);
+    setReceiptProblem(null);
+    let refusal = null;
+    let confirmed = false;
+    try {
+      const answer = await transitOpsApi.attachMaintenanceReceipt(record.id, revision, file);
+      confirmed = answer?.success === true && answer.revision === revision && answer.hasReceipt === true;
+    } catch (err) {
+      // Only a 4xx is a decision. After anything else the receipt may or may not have been kept.
+      if (err?.statusCode >= 400 && err.statusCode < 500) refusal = serverSaid(err, 'The receipt was refused.');
+    }
+    if (confirmed) { toast.go('Receipt attached'); setPicked(null); }
+    const read = await journalQ.refetch();
+    if (!confirmed) {
+      const there = read.data?.events.some((e) => e.revision === revision && e.hasReceipt === true);
+      let text = 'The receipt could not be confirmed, and the journal does not show one here. You can try again.';
+      if (refusal) text = refusal;
+      else if (read.isError) text = 'It is not known whether the receipt was attached. Read the journal again before you try once more.';
+      else if (there) text = 'The answer was lost, but this entry has a receipt now. View it to check that it is the right one.';
+      setReceiptProblem({ revision, text });
+    }
+    setBusy(false);
+  };
+
+  const view = async (revision) => {
+    setShown(null);
+    setReceiptProblem(null);
+    setOpening(revision);
+    try {
+      setShown({ revision, src: readReceipt(await transitOpsApi.maintenanceReceipt(record.id, revision), revision) });
+    } catch (err) {
+      setReceiptProblem({ revision, text: err?.statusCode ? serverSaid(err, 'The receipt could not be opened.') : 'The receipt could not be opened just now.' });
+    }
+    setOpening(null);
+  };
+
+  const receiptOf = (ev) => {
+    if (isAdminView || !mayCarryReceipt(ev)) return null;
+    const { revision } = ev;
+    const what = `${EVENT[ev.action].toLowerCase()} ${when(ev.at)}, ${ghs(ev.amountGhs)}`;
+    const isShown = ev.hasReceipt === true && shown?.revision === revision;
+    return (
+      <div style={{ display: 'grid', justifyItems: 'start', gap: 8, marginTop: 8 }}>
+        {ev.hasReceipt === true && (
+          <Button
+            size="sm" variant="ghost" icon={ReceiptText} busy={opening === revision} disabled={busy || opening !== null}
+            aria-expanded={isShown} aria-label={`${isShown ? 'Hide' : 'View'} receipt: ${what}`}
+            onClick={() => (isShown ? setShown(null) : view(revision))}
+          >
+            {isShown ? 'Hide receipt' : 'View receipt'}
+          </Button>
+        )}
+        {ev.hasReceipt === false && !open && !draft && (
+          <Button
+            size="sm" variant="ghost" icon={Upload} disabled={busy || journalQ.isFetching} aria-label={`Attach receipt: ${what}`}
+            onClick={() => { pickFor.current = revision; picker.current?.click(); }}
+          >
+            Attach receipt
+          </Button>
+        )}
+        {receiptProblem?.revision === revision && <FormProblem>{receiptProblem.text}</FormProblem>}
+        {isShown && (
+          <img
+            src={shown.src} alt={`Receipt: ${what}`} style={PICTURE}
+            onError={() => { setShown(null); setReceiptProblem({ revision, text: 'The receipt was received but this browser could not show it.' }); }}
+          />
+        )}
+        {draft?.revision === revision && (
+          <>
+            <img
+              src={draft.src} alt="The receipt you chose" style={{ ...PICTURE, maxHeight: 320 }}
+              onError={() => { setPicked(null); setReceiptProblem({ revision, text: 'This file could not be read as a picture. Choose another.' }); }}
+            />
+            <p className="i-small" style={{ margin: 0 }}>Check that it can be read. Once attached, a receipt cannot be replaced or removed.</p>
+            <div style={{ ...FOOT, justifyContent: 'flex-start' }}>
+              <Button size="sm" variant="primary" busy={busy} disabled={journalQ.isFetching} onClick={attach}>Attach this receipt</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setPicked(null); setReceiptProblem(null); }}>Discard</Button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   const content = () => {
     if (journalQ.isLoading) return <Skel style={{ height: 160 }} />;
     // Nothing is decided on a journal that could not be read again.
-    if (journalQ.isError) return <LoadFailed query={journalQ} subject="the journal" inline unavailable />;
+    if (journalQ.isError) {
+      return (
+        <>
+          {receiptProblem && <FormProblem>{receiptProblem.text}</FormProblem>}
+          <LoadFailed query={journalQ} subject="the journal" inline unavailable />
+        </>
+      );
+    }
     const status = STATUS[journal.status];
     return (
       <>
@@ -137,6 +275,7 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
                     <div className="i-row__meta">{ev.actor || 'Unknown person'}, {when(ev.at)}</div>
                     {ev.workshop && <div className="i-row__meta">{ev.workshop}</div>}
                     {ev.note && <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{ev.note}</div>}
+                    {receiptOf(ev)}
                   </div>
                   {(ev.action === 'QUOTE' || ev.action === 'COMPLETE') && <div className="i-row__end i-num">{ghs(ev.amountGhs)}</div>}
                 </div>
@@ -166,10 +305,10 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
               <Button type="submit" variant={open === 'DECLINE' ? 'danger' : 'primary'} busy={busy}>{STEPS[open].submit}</Button>
             </div>
           </form>
-        ) : (
+        ) : !draft && (
           <div style={FOOT}>
             {steps.map((k) => (
-              <Button key={k} variant={k === 'APPROVE' ? 'primary' : undefined} disabled={journalQ.isFetching} onClick={() => choose(k)}>{STEPS[k].label}</Button>
+              <Button key={k} variant={k === 'APPROVE' ? 'primary' : undefined} disabled={busy || journalQ.isFetching} onClick={() => choose(k)}>{STEPS[k].label}</Button>
             ))}
           </div>
         )}
@@ -178,13 +317,14 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
   };
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} title="Service journal" width={520}>
+    <Dialog open onClose={busy ? undefined : onClose} title="Service journal" width={shown ? 860 : 520}>
       <div style={{ display: 'grid', gap: 16, maxHeight: '72vh', overflowY: 'auto' }}>
         <div>
           <div className="i-row__title">{record.description}</div>
           <div className="i-row__meta">{[vehicleName(record.vehicle), record.vehicle?.licensePlate].filter(Boolean).join(', ')}</div>
         </div>
         {content()}
+        <input ref={picker} type="file" accept={RECEIPT_TYPES.join(',')} onChange={pick} aria-label="Receipt picture" hidden />
         <div style={FOOT}><Button variant="ghost" disabled={busy} onClick={onClose}>Close</Button></div>
       </div>
     </Dialog>

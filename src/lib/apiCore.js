@@ -21,9 +21,10 @@ export function clearAccessToken() {
   disconnectSocket();
 }
 
-async function fetchWithTimeout(url, options) {
+// options.timeoutMs: a longer wait for a call that sends a file over a slow connection.
+async function fetchWithTimeout(url, { timeoutMs = REQUEST_TIMEOUT_MS, ...options }) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try { return await fetch(url, { ...options, signal: controller.signal }); }
   finally { clearTimeout(timer); }
 }

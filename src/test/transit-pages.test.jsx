@@ -43,7 +43,7 @@ function install(search = '', extraRoutes = []) {
   const inner = globalThis.fetch;
   globalThis.fetch = vi.fn(async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
-    asked.push({ method: (init.method || 'GET').toUpperCase(), path: url.replace(/^https?:\/\/[^/]+/, ''), body: init.body ? JSON.parse(init.body) : null });
+    asked.push({ method: (init.method || 'GET').toUpperCase(), path: url.replace(/^https?:\/\/[^/]+/, ''), body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body) : null });
     return inner(input, init);
   });
   return home;
@@ -641,6 +641,189 @@ describe('Fleet', () => {
     expect(asked.find((r) => r.path.includes('/fleet/maintenance')).path).toBe('/api/business-os/transit/fleet/maintenance?status=COMPLETED');
     expect(await within(dialog).findByText('Completed')).toBeTruthy();
     for (const name of ['Record a quote', 'Approve quote', 'Decline quote', 'Complete service']) expect(within(dialog).queryByRole('button', { name })).toBeNull();
+  }, T);
+
+  // ── the receipt of one entry ──────────────────────────────────────────────
+  const RECEIPT = /\/journal\/([^/]+)\/receipt$/;
+  const PNG64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const png = () => new File([Uint8Array.from(atob(PNG64), (c) => c.charCodeAt(0))], 'IMG 0412 Madina.png', { type: 'image/png' });
+  const quoted = (over) => journalAs({ status: 'QUOTED', events: [{ revision: 3, hasReceipt: false, action: 'QUOTE', actor: 'Owner', at: '2026-12-01T10:00:00.000Z', amountGhs: '300.00', workshop: 'Madina Garage', note: null, ...over }] });
+  const receiptCalls = (method) => asked.filter((r) => RECEIPT.test(r.path) && r.method === method);
+  const journalReads = () => asked.filter((r) => r.method === 'GET' && r.path.endsWith('/journal')).length;
+  const choosePicture = async (dialog, file) => {
+    await within(dialog).findByRole('button', { name: /^Attach receipt/ });
+    await press(dialog, /^Attach receipt/);
+    fireEvent.change(within(dialog).getByLabelText('Receipt picture'), { target: { files: [file] } });
+  };
+  const withPreview = () => {
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:chosen'), revokeObjectURL });
+    return revokeObjectURL;
+  };
+
+  it('a receipt is attached to a written quote after a check, then opened, and is kept nowhere', async () => {
+    const revoked = withPreview();
+    const built = vi.spyOn(QueryClient.prototype, 'mount');
+    open(TransitFleet, 'as=staff&rights=transit.fleet.view,transit.maintenance.manage', { route: '/transit-fleet' });
+    const client = built.mock.contexts[0];
+    built.mockRestore();
+    const cached = [];
+    client.getQueryCache().subscribe(() => cached.push(JSON.stringify(client.getQueryCache().getAll().map((x) => x.state.data))));
+    const dialog = await openJournal();
+    await within(dialog).findByRole('button', { name: 'Record a quote' });
+    await press(dialog, 'Record a quote');
+    fill(dialog, 'Quote (GH₵)', '300');
+    fill(dialog, 'Workshop', 'Madina Garage');
+    await press(dialog, 'Save quote');
+    await choosePicture(dialog, png());
+    // Chosen is not sent: it is shown first, with the warning, and no other step can be taken.
+    expect((await within(dialog).findByAltText('The receipt you chose')).getAttribute('src')).toBe('blob:chosen');
+    expect(within(dialog).getByText(/cannot be replaced or removed/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Record a quote' })).toBeNull();
+    expect(receiptCalls('POST')).toHaveLength(0);
+    const before = journalReads();
+    await press(dialog, 'Attach this receipt');
+    await within(dialog).findByRole('button', { name: /^View receipt/ });
+    expect(toast.go).toHaveBeenCalledWith('Receipt attached');
+    expect(journalReads()).toBe(before + 1);
+    expect(revoked).toHaveBeenCalledWith('blob:chosen');
+    const [sent] = receiptCalls('POST');
+    expect(sent.path).toMatch(/\/fleet\/maintenance\/[^/]+\/journal\/1\/receipt$/);
+    expect([...sent.body.keys()]).toEqual(['receipt']);
+    expect(sent.body.get('receipt').name).toBe('receipt'); // not the name it has on the device
+    expect(within(dialog).queryByRole('button', { name: /^Attach receipt/ })).toBeNull();
+
+    await press(dialog, /^View receipt/);
+    const picture = await within(dialog).findByAltText(/^Receipt: quote recorded/);
+    expect(picture.getAttribute('src')).toBe(`data:image/png;base64,${PNG64}`);
+    // The cache was watched all along, and never held the picture; storage does not either.
+    expect(cached.some((c) => c.includes('Madina Garage'))).toBe(true);
+    expect(cached.join()).not.toContain('iVBORw0KGgo');
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('iVBORw0KGgo');
+    await press(dialog, /^Hide receipt/);
+    expect(within(dialog).queryByAltText(/^Receipt:/)).toBeNull();
+    // Opened again, it is asked for again.
+    await press(dialog, /^View receipt/);
+    await within(dialog).findByAltText(/^Receipt: quote recorded/);
+    expect(receiptCalls('GET')).toHaveLength(2);
+  }, T);
+
+  it('only a quote or a completion can carry a receipt, and only when the server speaks of receipts', async () => {
+    const base = { actor: 'Owner', at: '2026-12-01T10:00:00.000Z', amountGhs: null, workshop: null, note: null };
+    open(TransitFleet, '', {
+      route: '/transit-fleet',
+      extraRoutes: journalAs({
+        status: 'COMPLETED',
+        events: [
+          { ...base, action: 'QUOTE', amountGhs: '10.00' }, // an older server: no revision, no hasReceipt
+          { ...base, revision: 2, hasReceipt: false, action: 'APPROVE' },
+          { ...base, revision: 3, hasReceipt: false, action: 'COMPLETE', amountGhs: '10.00' },
+        ],
+      }),
+    });
+    const dialog = await openJournal();
+    const offers = await within(dialog).findAllByRole('button', { name: /^Attach receipt/ });
+    expect(offers.map((b) => b.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Attach receipt: completed/)]);
+  }, T);
+
+  it('a file of the wrong kind, an empty one or one over 3 MB is refused here and never sent', async () => {
+    withPreview();
+    open(TransitFleet, '', { route: '/transit-fleet', extraRoutes: quoted() });
+    const dialog = await openJournal();
+    await choosePicture(dialog, new File(['%PDF'], 'r.pdf', { type: 'application/pdf' }));
+    expect(await within(dialog).findByText('Choose a JPEG or PNG picture of the receipt.')).toBeTruthy();
+    await choosePicture(dialog, new File([], 'r.png', { type: 'image/png' }));
+    expect(await within(dialog).findByText('This file is empty.')).toBeTruthy();
+    await choosePicture(dialog, new File([new Uint8Array(3 * 1024 * 1024 + 1)], 'r.jpg', { type: 'image/jpeg' }));
+    expect(await within(dialog).findByText(/larger than 3 MB/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Attach this receipt' })).toBeNull();
+    // Exactly 3 MB is within the limit, and what was chosen can still be discarded.
+    await choosePicture(dialog, new File([new Uint8Array(3 * 1024 * 1024)], 'r.jpg', { type: 'image/jpeg' }));
+    await press(dialog, 'Discard');
+    expect(await within(dialog).findByRole('button', { name: /^Attach receipt/ })).toBeTruthy();
+    expect(receiptCalls('POST')).toHaveLength(0);
+  }, T);
+
+  /** Sends one receipt to a server where `post` decides what happens to it. */
+  const sendOne = async (post) => {
+    withPreview();
+    const state = { hasReceipt: false, journalDown: false };
+    open(TransitFleet, '', {
+      route: '/transit-fleet',
+      extraRoutes: () => [
+        { verb: 'POST', pattern: RECEIPT, feed: null, answer: () => post(state) },
+        {
+          verb: 'GET', pattern: JOURNAL, feed: null,
+          answer: (m) => (state.journalDown
+            ? { status: 500, body: { success: false, message: 'Internal error' } }
+            : quoted({ hasReceipt: state.hasReceipt })()[0].answer(m)),
+        },
+      ],
+    });
+    const dialog = await openJournal();
+    await choosePicture(dialog, png());
+    const before = journalReads();
+    await press(dialog, 'Attach this receipt');
+    await waitFor(() => expect(journalReads()).toBe(before + 1));
+    return dialog;
+  };
+
+  it('when someone else attached one first the refusal is shown and theirs can be viewed', async () => {
+    const dialog = await sendOne((s) => {
+      s.hasReceipt = true;
+      return { status: 409, body: { success: false, code: 'RECEIPT_EXISTS', message: 'This entry already has a receipt. Refresh the journal.' } };
+    });
+    expect(await within(dialog).findByText('This entry already has a receipt. Refresh the journal.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /^View receipt/ })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Attach this receipt' })).toBeNull();
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
+
+  it('a lost answer claims nothing: the journal is read again and says what it holds', async () => {
+    const dialog = await sendOne((s) => { s.hasReceipt = true; throw new TypeError('Failed to fetch'); });
+    expect(await within(dialog).findByText(/The answer was lost, but this entry has a receipt now/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /^View receipt/ })).toBeTruthy();
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
+
+  it.each([
+    ['a server failure', { status: 500, body: { success: false, message: 'Internal error' } }],
+    ['an OK answer about another entry', { status: 200, body: { success: true, revision: 9, hasReceipt: true } }],
+  ])('%s that left no receipt is not taken as attached, and the picture is kept for another try', async (_, answer) => {
+    const dialog = await sendOne(() => answer);
+    expect(await within(dialog).findByText(/the journal does not show one here/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Attach this receipt' }).disabled).toBe(false);
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
+
+  it('when neither the receipt nor the journal answers, it says the outcome is not known', async () => {
+    const dialog = await sendOne((s) => { s.journalDown = true; return { status: 500, body: { success: false, message: 'Internal error' } }; });
+    expect(await within(dialog).findByText(/It is not known whether the receipt was attached/)).toBeTruthy();
+    expect(within(dialog).getByText('The journal could not be loaded just now.')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Attach this receipt' })).toBeNull();
+  }, T);
+
+  it.each([
+    ['a receipt that is not there', { status: 404, body: { success: false, message: 'This receipt is unavailable.' } }, 'This receipt is unavailable.'],
+    ['the receipt of another entry', { status: 200, body: { success: true, revision: 4, mime: 'image/png', image: PNG64 } }, 'The receipt could not be opened just now.'],
+    ['a kind of file that is not allowed', { status: 200, body: { success: true, revision: 3, mime: 'image/svg+xml', image: 'PHN2Zz4=' } }, 'The receipt could not be opened just now.'],
+  ])('%s is said as a failure and shows no picture', async (_, answer, said) => {
+    open(TransitFleet, '', {
+      route: '/transit-fleet',
+      extraRoutes: () => [{ verb: 'GET', pattern: RECEIPT, feed: null, answer: () => answer }, ...quoted({ hasReceipt: true })()],
+    });
+    const dialog = await openJournal();
+    await within(dialog).findByRole('button', { name: /^View receipt/ });
+    await press(dialog, /^View receipt/);
+    expect(await within(dialog).findByText(said)).toBeTruthy();
+    expect(within(dialog).queryByAltText(/^Receipt:/)).toBeNull();
+  }, T);
+
+  it('an admin looking in is offered no receipt: the server keeps them to workplace accounts', async () => {
+    open(TransitFleet, 'as=admin', { route: '/transit-fleet', extraRoutes: quoted({ hasReceipt: true }) });
+    const dialog = await openJournal();
+    expect(await within(dialog).findByText('Quote recorded')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: /receipt/i })).toBeNull();
   }, T);
 
   it('"Mark done" on a service that has a journal shows the refusal of the server', async () => {
