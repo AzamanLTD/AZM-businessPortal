@@ -139,7 +139,7 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
         {atStore && (
           <label style={{ display: 'flex', gap: 10, alignItems: 'center' }} className="i-text">
             <input type="checkbox" checked={collected} onChange={(e) => setCollected(e.target.checked)} data-testid="handover-collected" />
-            I took the payment{moneyWord(order) ? ` of ${moneyWord(order)}` : ''}.
+            {order.externalReceiptRequired ? 'I checked that a reviewer confirmed receipt.' : 'I took the payment.'}
           </label>
         )}
         {problem && <p role="alert" className="i-text" style={{ margin: 0, color: 'var(--stop)' }}>{problem}</p>}
@@ -170,7 +170,7 @@ function OrderTile({ order, mayWork, onStep, stepping, onHandOver, isNew }) {
       <div style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)' }}>{itemsLine(order)}</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <Tag tone={order.fulfilment === 'DELIVERY' ? 'cool' : 'neutral'}>{order.fulfilment === 'DELIVERY' ? 'Delivery' : 'Pickup'}</Tag>
-        <Tag tone={order.payment === 'PAID' ? 'go' : order.payment === 'AT_STORE' ? 'hold' : 'stop'}>{paymentWord(order)}</Tag>
+        <Tag tone={order.payment === 'PAID' ? 'go' : order.payment === 'AT_STORE' ? 'hold' : 'stop'}>{order.externalReceiptRequired ? 'External payment' : paymentWord(order)}</Tag>
         {order.stage && <Tag tone="flux">{stageWord(order.stage)}</Tag>}
       </div>
       {where && (
