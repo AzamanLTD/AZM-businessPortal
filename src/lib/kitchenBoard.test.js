@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { KITCHEN_STATUSES, kitchenSummary, moreHandedOver, ticketAge, ticketsFrom } from './kitchenBoard';
+import { KITCHEN_STATUSES, kitchenSummary, moreHandedOver, railColumns, ticketAge, ticketsFrom, waitingTickets } from './kitchenBoard';
 
 const ticket = (over) => ({
   id: 'k1', ticketNumber: 1, status: 'NEW', station: 'HOT', isRush: false, sentAt: '2026-11-28T20:00:00Z',
@@ -36,8 +36,14 @@ describe('the figures over the board', () => {
       ticket({ id: 'c', status: 'SERVED', sentAt: '2026-11-28T19:00:00Z' }),                                   // not being cooked
     ];
     expect(kitchenSummary(stats, tickets, now)).toEqual({
-      avgTicketTime: 14, activeCount: 2, queueCount: { GRILL: 2, BAR: 1 }, longestWait: 25,
+      avgTicketTime: 14, activeCount: 2, queueCount: { GRILL: 2, BAR: 1 }, rushCount: 0, longestWait: 25,
     });
+  });
+
+  it('leaves tickets that are not in the kitchen, or already on the pass, out of the cooking figures', () => {
+    const tickets = ['PENDING', 'HELD', 'READY'].map((status) => ticket({ id: status, status, isRush: true }));
+    expect(kitchenSummary(stats, tickets, now)).toMatchObject({ activeCount: 0, queueCount: {}, rushCount: 0, longestWait: null });
+    expect(kitchenSummary(stats, [...tickets, ticket({ isRush: true })], now).rushCount).toBe(1);
   });
 
   it('says nothing is waiting, not "0 minutes", when nothing is', () => {
@@ -50,6 +56,24 @@ describe('the figures over the board', () => {
   it('has no average when the server has none', () => {
     expect(kitchenSummary({ success: true, stats: { avgPrepTimeMinutes: 0 } }, [], now).avgTicketTime).toBeNull();
     expect(kitchenSummary(undefined, [], now).avgTicketTime).toBeNull();
+  });
+});
+
+describe('the order on the rail', () => {
+  const at = (id, status, minute, isRush = false) => ticket({ id, status, isRush, sentAt: `2026-11-28T20:${minute}:00Z` });
+  const ids = (list) => list.map((t) => t.id);
+
+  it('puts rush tickets first in every working column, then the oldest', () => {
+    const three = (status) => [at('new', status, '20'), at('old', status, '05'), at('rush', status, '25', true)];
+    const cols = railColumns({ cooking: [...three('NEW'), ...three('PREPARING')], ready: three('READY') });
+    for (const col of cols.slice(0, 3)) expect(ids(col.tickets)).toEqual(['rush', 'old', 'new']);
+  });
+
+  it('keeps PENDING and HELD tickets out of the working columns and lists them as waiting, rush first', () => {
+    const live = [at('p', 'PENDING', '01'), at('h', 'HELD', '09', true), at('n', 'NEW', '02')];
+    expect(railColumns({ cooking: live }).flatMap((c) => ids(c.tickets))).toEqual(['n']);
+    expect(ids(waitingTickets(live))).toEqual(['h', 'p']);
+    expect(waitingTickets(undefined)).toEqual([]);
   });
 });
 

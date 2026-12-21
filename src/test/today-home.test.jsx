@@ -124,6 +124,7 @@ describe('the owner of an Eat business', () => {
     serve();
     open();
     await waitFor(() => expect(value('orders-waiting')).toBe('6'));
+    expect(screen.getByTestId('td-needs').compareDocumentPosition(screen.getByTestId('money-hero')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(value('orders-disputed')).toBe('1');
     expect(value('invoices-unpaid')).toBe('2');
     expect(value('tabs-to-pay')).toBe('1');

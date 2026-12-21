@@ -38,7 +38,7 @@ const hit = (verb, path) => lines().some((l) => { const [, v, p] = l.split(' ');
 const touched = (fragment) => lines().some((l) => l.split(' ')[2]?.includes(fragment));
 const bodyOf = (verb, path) => sent.find((s) => s.method === verb && s.url.split('?')[0].endsWith(path))?.body;
 
-function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', extra = '' } = {}) {
+function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', extra = '', first = [] } = {}) {
   invalidatePermissionCache();
   try { window.localStorage.removeItem('admin_selected_biz'); } catch { /* none */ }
   const q = new URLSearchParams(extra);
@@ -53,7 +53,7 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', e
   // The harness's own unread count: the owner's only.
   const unread = { verb: 'GET', pattern: /\/api\/business\/notifications\/unread-count$/, feed: 'unread',
     answer: () => (home.isOwner ? { status: 200, body: { success: true, count: 3 } } : { status: 403, body: { success: false, message: 'You do not own a business profile.' } }) };
-  serve([unread, ...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });
+  serve([...first, unread, ...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });
 
   sent = [];
   const served = window.fetch;
@@ -365,6 +365,64 @@ describe('Kitchen rail: target time, stage time and the handed-over list', () =>
     expect(screen.getByTestId('rail-target-k3').textContent).toBe('/ —');
     expect(screen.getByTestId('rail-stage-k2')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
+});
+
+describe('Kitchen tickets that are not in the kitchen yet', () => {
+  const row = (id, n, status, over = {}) => ({
+    id, ticketNumber: n, status, tableNumber: `Table ${n}`, serverName: null, station: 'HOT', isRush: false, allergyAlerts: [],
+    sentAt: new Date(Date.now() - 30 * 60_000).toISOString(), targetPrepMinutes: 10, employeeId: null,
+    items: [{ id: `${id}-1`, name: 'Kelewele', quantity: 1, station: 'FRY', status, modifiers: [], productId: null }], ...over,
+  });
+  // The live board as getKDSBoard sends it: rush first, then ticket number, PENDING and HELD among the rest.
+  const live = [row('h', 23, 'HELD', { isRush: true }), row('p', 21, 'PENDING'), row('n', 22, 'NEW')];
+  const first = [{ verb: 'GET', pattern: /\/restaurant\/kds$/, feed: 'kitchen',
+    answer: () => ({ status: 200, body: { success: true, board: { allOrders: live, byStation: {}, totalActive: 3, rushCount: 1 } } }) }];
+
+  it('hangs them on a Waiting rail, rush first, with the reason and no button', async () => {
+    mount(RestaurantKitchen, { first });
+    const rail = await screen.findByTestId('rail-WAITING');
+    expect(within(rail).getAllByTestId(/^rail-ticket-/).map((el) => el.dataset.testid)).toEqual(['rail-ticket-h', 'rail-ticket-p']);
+    expect(within(rail).getByTestId('rail-ticket-h').textContent).toMatch(/On hold.*Queued by a kitchen hold until it is released/);
+    expect(within(rail).getByTestId('rail-ticket-p').textContent).toMatch(/To confirm.*Waiting for a waiter to confirm it/);
+    expect(within(rail).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Start cooking, ticket 22' })).toBeTruthy();
+  });
+
+  it('has no Waiting rail when nothing waits', async () => {
+    mount(RestaurantKitchen);
+    await screen.findByTestId('rail-ticket-k1');
+    expect(screen.queryByTestId('rail-WAITING')).toBeNull();
+  });
+
+  it('shows them among the tickets with the reason, no step, no chef and no overtime', async () => {
+    mount(RestaurantKitchen, { first });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const held = await screen.findByTestId('ticket-23');
+    const pending = screen.getByTestId('ticket-21');
+    expect(within(held).getByText('On hold')).toBeTruthy();
+    expect(within(held).getByTestId('ticket-reason-23').textContent).toMatch(/until it is released/);
+    expect(within(pending).getByText('To confirm')).toBeTruthy();
+    expect(within(pending).getByTestId('ticket-reason-21').textContent).toMatch(/waiter to confirm/);
+    // Once the chef list is in, the ticket being cooked has a chef to pick and a step; these have neither.
+    expect(await screen.findByLabelText('Chef for ticket 22')).toBeTruthy();
+    for (const card of [held, pending]) {
+      expect(within(card).queryAllByRole('button')).toHaveLength(0);
+      expect(within(card).queryByRole('combobox')).toBeNull();
+      expect(card.textContent).not.toMatch(/\/ 10m/);
+    }
+    expect(within(screen.getByTestId('ticket-22')).getByRole('button', { name: 'Start cooking' })).toBeTruthy();
+    // Rush first, as the server sent them.
+    expect(screen.getAllByTestId(/^ticket-\d+$/).map((el) => el.dataset.testid)).toEqual(['ticket-23', 'ticket-21', 'ticket-22']);
+    expect(screen.getByRole('tab', { name: /Active/ }).textContent).toMatch(/3/);
+  });
+
+  it('puts the tickets before the figures in both views', async () => {
+    mount(RestaurantKitchen, { first });
+    const before = (el) => Boolean(el.compareDocumentPosition(tile('Cooking now')) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(await screen.findByRole('button', { name: 'Start cooking, ticket 22' }))).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+    expect(before(await screen.findByTestId('ticket-22'))).toBe(true);
   });
 });
 

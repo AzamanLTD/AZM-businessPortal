@@ -152,6 +152,11 @@ export default function TodayHome() {
   const vertical = verticalOf(type);
   const verticalStyle = useVerticalStyle(vertical?.key);
 
+  const serviceFirst = !isAdminView && hasWidget(type, 'floor-preview');
+  const needsPanel = (
+        <NeedsYou items={needs} tier={tier}
+          note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so the server does not answer them in admin view.</p> : null} />
+  );
   return (
     <div className="td" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type} style={verticalStyle}>
       <div className="td-upper">
@@ -176,6 +181,7 @@ export default function TodayHome() {
           </Link>
         )}
 
+        {serviceFirst && needsPanel}
         <MoneyHero
           view={canSeeMoney ? 'figures' : 'staff'}
           loading={moneyLoading}
@@ -187,8 +193,7 @@ export default function TodayHome() {
           nothingOpen={nothingOpen}
         />
 
-        <NeedsYou items={needs} tier={tier}
-          note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so the server does not answer them in admin view.</p> : null} />
+        {!serviceFirst && needsPanel}
       </div>
 
       <div className="td-lower">

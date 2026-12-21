@@ -457,8 +457,8 @@ export const roomBillApi = {
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
-  // The server takes ONE status, or none for the tickets being cooked
-  // (NEW and PREPARING). It has no "all": that is asked for status by status
+  // The server takes ONE status, or none for the live board (PENDING, HELD,
+  // NEW, PREPARING and READY). It has no "all": that is asked for status by status
   // and put together here. The old code dropped the status altogether, so the
   // Served and All tabs showed the cooking queue again. `station` is not a
   // server filter and is not sent.

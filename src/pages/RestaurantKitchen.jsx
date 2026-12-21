@@ -5,8 +5,11 @@
  *
  * Read as the server sends it (routes/businessOSRoutes.js, restaurant/kds*):
  *   - the board is { board: { allOrders, byStation, totalActive, rushCount } }, ONE status
- *     at a time (or the cooking tickets, NEW and PREPARING, when none is asked for);
+ *     at a time (or the live board, PENDING, HELD, NEW, PREPARING and READY, when none is asked for),
+ *     rush tickets first;
  *   - a ticket and its items only move forward: NEW, PREPARING, READY, SERVED;
+ *   - a PENDING ticket (a waiter has not confirmed it) or a HELD one (queued by a kitchen hold) is not
+ *     in the kitchen: it is shown with its reason and no step, because the server refuses to move it;
  *   - a chef is a CHEF or MANAGER, listed by GET /employees (employees.view);
  *   - selling a dish out is POST /restaurant/toggle-86 { productId, is86ed } (restaurant.menu.manage).
  */
@@ -19,13 +22,13 @@ import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplac
 import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { getSocket } from '@/lib/socket';
-import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, kitchenSummary, moreHandedOver, ticketsFrom } from '@/lib/kitchenBoard';
+import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenRail from '@/components/kitchen/KitchenRail';
 
 const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
-const STATUS_TONE = { NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
-const STATUS_WORD = { NEW: 'New', PREPARING: 'Cooking', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancelled' };
+const STATUS_TONE = { PENDING: WAITING.PENDING.tone, HELD: WAITING.HELD.tone, NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
+const STATUS_WORD = { PENDING: WAITING.PENDING.word, HELD: WAITING.HELD.word, NEW: 'New', PREPARING: 'Cooking', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancelled' };
 /** The server's capitals (GRILL, PEANUT, NO PEPPER) as words; anything with lower case is left as it was written. */
 const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
 /** A station chip: a pill, the chosen one on the business's soft tint. Tall enough for a finger. */
@@ -70,7 +73,9 @@ const playAlertSound = (type = 'new-order') => {
 /**
  * How long a ticket has been in the kitchen. A ticket still being cooked (or
  * waiting to be served) runs against its target when the server has one; a
- * finished one shows how long it took.
+ * finished one shows how long it took. One that is not in the kitchen yet shows
+ * how long it has waited, with no target and no alert: the server starts its
+ * clock again when it is confirmed or released.
  */
 export function TicketTimer({ ticket, onThreshold }) {
   const finished = ticket.status === 'SERVED' || ticket.status === 'CANCELLED';
@@ -85,7 +90,8 @@ export function TicketTimer({ ticket, onThreshold }) {
   const end = ticket.status === 'SERVED' ? ticket.servedAt : ticket.status === 'CANCELLED' ? null : now;
   const seconds = end ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : 0;
   const mins = Math.floor(seconds / 60);
-  const target = ticket.targetPrepMinutes || ticket.prepTimeMinutes || null;
+  const waiting = isWaiting(ticket);
+  const target = waiting ? null : ticket.targetPrepMinutes || ticket.prepTimeMinutes || null;
   const late = Boolean(end) && !finished && target != null && mins >= target;
   const warning = Boolean(end) && !finished && !late && target != null && mins >= target * 0.75;
 
@@ -100,7 +106,7 @@ export function TicketTimer({ ticket, onThreshold }) {
 
   if (!end) return null;
 
-  const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished ? 'var(--text-3)' : 'var(--go)';
+  const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished || waiting ? 'var(--text-3)' : 'var(--go)';
   return (
     <span
       className="i-num"
@@ -131,7 +137,7 @@ export default function RestaurantKitchen() {
   // How many handed-over tickets are asked for (the server trims the list; an older one sends them all).
   const [servedLimit, setServedLimit] = useState(HANDED_OVER_SHOWN);
 
-  // The tickets being cooked: asked on every tab, because the figures above the board are about
+  // The live board: asked on every tab, because the figures below the board are about
   // them whichever tab is open.
   const cooking = useQuery({
     queryKey: ['kitchenOrders', 'cooking'],
@@ -299,7 +305,7 @@ export default function RestaurantKitchen() {
               onValueChange={setTab}
               label="Which tickets"
               options={[
-                { value: 'active', label: 'Cooking', count: counts ? counts.newCount + counts.preparingCount : undefined },
+                { value: 'active', label: 'Active', count: cooking.isError || !cooking.data ? undefined : ticketsFrom(cooking.data).length },
                 { value: 'served', label: 'Served' },
                 { value: 'all', label: 'All tickets' },
               ]}
@@ -307,42 +313,6 @@ export default function RestaurantKitchen() {
           </div>
         )}
       </PageHead>
-
-      <div className="i-stat-row" style={{ marginBottom: 16 }}>
-        <StatCard
-          label="Cooking now" icon={ChefHat}
-          value={counts ? counts.newCount + counts.preparingCount : null}
-          hint={counts ? `${counts.readyCount} ready to serve` : undefined}
-          loading={stats.isLoading || view.pending} failed={stats.isError}
-        />
-        <StatCard
-          label="Longest wait" icon={Clock}
-          value={summary.longestWait == null ? '—' : `${summary.longestWait} min`}
-          hint={summary.longestWait == null ? 'Nothing is waiting' : 'Oldest ticket still cooking'}
-          tone={summary.longestWait != null && summary.longestWait >= 20 ? 'hold' : 'neutral'}
-          loading={cooking.isLoading || view.pending} failed={cooking.isError}
-        />
-        <StatCard
-          label="Rush tickets" icon={Flame}
-          value={cooking.data?.board?.rushCount ?? '—'}
-          tone={(cooking.data?.board?.rushCount ?? 0) > 0 ? 'stop' : 'neutral'}
-          hint="Among the tickets cooking"
-          loading={cooking.isLoading || view.pending} failed={cooking.isError}
-        />
-        <StatCard
-          label="Average prep time" icon={Clock}
-          value={summary.avgTicketTime == null ? '—' : `${summary.avgTicketTime} min`}
-          hint={summary.avgTicketTime == null ? 'No ticket has been finished yet' : 'From sent to ready, every ticket'}
-          loading={stats.isLoading || view.pending} failed={stats.isError}
-        />
-      </div>
-
-      {Object.keys(summary.queueCount).length > 0 && !cooking.isError && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }} aria-label="Tickets cooking at each station">
-          <span className="i-caption" style={{ marginRight: 4 }}>At each station</span>
-          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{asWords(name)}: <span className="i-num">{count}</span></Tag>))}
-        </div>
-      )}
 
       {mode === 'rail' ? (
         <KitchenRail
@@ -414,6 +384,11 @@ export default function RestaurantKitchen() {
                   </div>
                 </CardHead>
 
+                {isWaiting(order) && (
+                  <div className="i-small" data-testid={`ticket-reason-${order.ticketNumber}`} style={{ padding: '10px 20px', borderBottom: '1px solid var(--line)' }}>
+                    {WAITING[order.status].reason}
+                  </div>
+                )}
                 {order.allergyAlerts?.length > 0 && (
                   <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--stop-bg)', borderBottom: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '600 14px/1.35 var(--font)' }}>
                     <AlertTriangle size={16} strokeWidth={1.75} style={{ flex: 'none' }} />
@@ -503,6 +478,43 @@ export default function RestaurantKitchen() {
         </div>
       )}
       </>
+      )}
+
+      {/* The figures come after the tickets, so the work is what the kitchen reaches first. */}
+      <div className="i-stat-row" style={{ marginTop: 20 }}>
+        <StatCard
+          label="Cooking now" icon={ChefHat}
+          value={counts ? counts.newCount + counts.preparingCount : null}
+          hint={counts ? `${counts.readyCount} ready to serve` : undefined}
+          loading={stats.isLoading || view.pending} failed={stats.isError}
+        />
+        <StatCard
+          label="Longest wait" icon={Clock}
+          value={summary.longestWait == null ? '—' : `${summary.longestWait} min`}
+          hint={summary.longestWait == null ? 'Nothing is cooking' : 'Oldest ticket still cooking'}
+          tone={summary.longestWait != null && summary.longestWait >= 20 ? 'hold' : 'neutral'}
+          loading={cooking.isLoading || view.pending} failed={cooking.isError}
+        />
+        <StatCard
+          label="Rush tickets" icon={Flame}
+          value={cooking.data ? summary.rushCount : '—'}
+          tone={summary.rushCount > 0 ? 'stop' : 'neutral'}
+          hint="Among the tickets cooking"
+          loading={cooking.isLoading || view.pending} failed={cooking.isError}
+        />
+        <StatCard
+          label="Average prep time" icon={Clock}
+          value={summary.avgTicketTime == null ? '—' : `${summary.avgTicketTime} min`}
+          hint={summary.avgTicketTime == null ? 'No ticket has been finished yet' : 'From sent to ready, every ticket'}
+          loading={stats.isLoading || view.pending} failed={stats.isError}
+        />
+      </div>
+
+      {Object.keys(summary.queueCount).length > 0 && !cooking.isError && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 12 }} aria-label="Tickets cooking at each station">
+          <span className="i-caption" style={{ marginRight: 4 }}>At each station</span>
+          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{asWords(name)}: <span className="i-num">{count}</span></Tag>))}
+        </div>
       )}
     </div>
   );

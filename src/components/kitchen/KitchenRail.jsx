@@ -4,6 +4,10 @@
  * its target time, amber when it is at or past it. Nothing flashes, nothing
  * moves by itself (so there is no motion to switch off).
  *
+ * Tickets that are not in the kitchen yet (waiting for a waiter, or queued by
+ * a hold) hang on a Waiting rail of their own, shown only when there are any.
+ * Each says why it waits and has no button: the server refuses to move it on.
+ *
  * The rail draws what the server answered and nothing else. A button asks the
  * server to move the ticket on; the ticket changes column when the answer
  * comes back and the board is read again, not before. A time the server did not
@@ -13,7 +17,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Clock } from '@/components/icons';
 
 import { Button, Skel, Tag } from '@/components/instrument';
-import { HANDED_OVER_MAX, moreHandedOver, railColumns, ticketAge } from '@/lib/kitchenBoard';
+import { HANDED_OVER_MAX, moreHandedOver, railColumns, ticketAge, waitingTickets, WAITING } from '@/lib/kitchenBoard';
 
 const PAPER = {
   fresh: { background: 'var(--surface)', border: 'var(--line)' },
@@ -27,6 +31,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
   const age = ticketAge(ticket, now);
   const paper = PAPER[age.tone];
   const items = ticket.items || [];
+  const waiting = WAITING[ticket.status];
   const cooking = ticket.status === 'NEW' || ticket.status === 'PREPARING';
   return (
     <li
@@ -39,6 +44,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
             <span className="i-num" style={{ font: '600 16px/1.2 var(--font)', color: 'var(--text-2)' }}>#{ticket.ticketNumber ?? '—'}</span>
             <span style={{ font: '600 16px/1.2 var(--font)', color: 'var(--text)' }}>{ticket.tableNumber || 'Bar / counter'}</span>
             {ticket.isRush && <Tag tone="stop">Rush</Tag>}
+            {waiting && <Tag tone={waiting.tone}>{waiting.word}</Tag>}
           </div>
           {ticket.serverName && <div className="i-small" style={{ marginTop: 2 }}>{ticket.serverName}</div>}
         </div>
@@ -48,6 +54,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
           {cooking && <span data-testid={`rail-target-${ticket.id}`} style={{ color: 'var(--text-3)', fontWeight: 500 }}>/ {age.target ?? '—'}</span>}
         </span>
       </div>
+      {waiting && <div className="i-small" data-testid={`rail-reason-${ticket.id}`} style={{ padding: '0 14px 6px' }}>{waiting.reason}</div>}
       {TONE_WORD[age.tone] && (
         <div className="i-small" data-testid={`rail-over-${ticket.id}`} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 14px 6px', fontWeight: age.over ? 600 : 400, color: age.over ? 'var(--hold)' : 'var(--text-2)' }}>
           {age.over && <AlertTriangle size={13} strokeWidth={1.75} aria-hidden />}
@@ -97,8 +104,11 @@ export default function KitchenRail({ sources, canMove, movingId, onMove, served
     return () => clearInterval(id);
   }, []);
   const columns = railColumns({ cooking: sources.cooking?.tickets, ready: sources.ready?.tickets, served: sources.served?.tickets }, servedShown);
+  // Beside the rails the kitchen works from, before the handed-over list.
+  const waiting = sources.cooking?.failed ? [] : waitingTickets(sources.cooking?.tickets);
+  if (waiting.length > 0) columns.splice(-1, 0, { status: 'WAITING', label: 'Waiting', step: null, tickets: waiting });
   // Which answer feeds which column.
-  const sourceOf = { NEW: sources.cooking, PREPARING: sources.cooking, READY: sources.ready, SERVED: sources.served };
+  const sourceOf = { WAITING: sources.cooking, NEW: sources.cooking, PREPARING: sources.cooking, READY: sources.ready, SERVED: sources.served };
 
   return (
     <div
