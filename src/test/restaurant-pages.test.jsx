@@ -655,6 +655,35 @@ describe('Messages', () => {
     expect(screen.getByLabelText('Message').value).toBe('We have the blue shirt in medium.');
   });
 
+  it('a delayed acknowledgement clears only the customer draft that was sent', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    await screen.findByText('Hello, is the restaurant open on Sunday?');
+    const served = window.fetch;
+    let release;
+    const wait = new Promise((resolve) => { release = resolve; });
+    window.fetch = async (input, init) => {
+      const response = await served(input, init);
+      if (String(input?.url ?? input).endsWith('/direct-messages/send')) await wait;
+      return response;
+    };
+    try {
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'The medium is available.' } });
+      fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+      await waitFor(() => expect(hit('POST', '/api/direct-messages/send')).toBe(true));
+      fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'A separate answer' } });
+      release();
+      await waitFor(() => expect((screen.getByTestId('chat-301')).textContent).toContain('The medium is available.'));
+      expect(screen.getByLabelText('Message').value).toBe('A separate answer');
+      fireEvent.click(screen.getByTestId('chat-301'));
+      expect(screen.getByLabelText('Message').value).toBe('');
+    } finally {
+      release();
+      window.fetch = served;
+    }
+  });
+
   it('lists the chats with their last message and time, from the fields the server sends', async () => {
     mount(Messages);
     const chat = await screen.findByTestId('chat-301');
