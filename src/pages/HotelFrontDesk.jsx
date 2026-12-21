@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, RefreshCw, Search } from 'lucide-react';
+import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, ReceiptText, RefreshCw, Search } from 'lucide-react';
 
 import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
@@ -34,6 +34,8 @@ import {
   depositOf, ghsRateError, rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, stayPrice, todayUtc, useRights, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
 import { Cedi } from '@/lib/CediRate';
+import RoomBillDialog from '@/components/hotel/RoomBillDialog';
+import { isRoomBillOpen } from '@/lib/roomBillModel';
 
 // A guest in one of the day's lists: who, where, when, then what can be done.
 const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 20px' };
@@ -64,6 +66,7 @@ export default function HotelFrontDesk() {
   const [walkInFor, setWalkInFor] = useState(null);     // null closed; '' or a room id when open
   const [moving, setMoving] = useState(null);           // the stay being moved
   const [leaving, setLeaving] = useState(null);         // the stay being checked out
+  const [billFor, setBillFor] = useState(null);         // the stay whose room bill is open
 
   const can = {
     read: allowed(['hotel.front_desk.manage', 'hotel.guests.view']),
@@ -73,6 +76,13 @@ export default function HotelFrontDesk() {
     move: allowed('hotel.front_desk.manage'),
     // a walk-in needs the front-desk right, and the guest's account id, which the check-in search gives to the owner and reservations.manage
     walkIn: allowed('hotel.front_desk.manage') && allowed('reservations.manage') && !isAdminView,
+    // The room bill (AzamanLTD/AZM-backend#474): each right on its own, so a
+    // member of staff can be given only what their job needs.
+    folio: {
+      view: allowed('hotel.folio.view'),
+      post: allowed('hotel.folio.post') && !isAdminView,
+      settle: allowed('hotel.folio.settle') && !isAdminView,
+    },
   };
 
   // ── What the server holds ────────────────────────────────────────────────
@@ -130,7 +140,17 @@ export default function HotelFrontDesk() {
   const checkOutMutation = useMutation({
     mutationFn: (stay) => reservationsApi.checkOut(stay.id),
     onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked out`); setLeaving(null); refresh(); },
-    onError: (error) => toast.stop(error.message || 'The check-out was refused.'),
+    onError: (error, stay) => {
+      // The server holds checkout while the room bill is unpaid: say so and
+      // open the bill, so the desk can bring it or take cash.
+      if (isRoomBillOpen(error)) {
+        toast.stop('The room bill is not paid yet. Bring the bill for the app, or take cash, then check out.');
+        setLeaving(null);
+        if (can.folio.view) setBillFor(stay);
+        return;
+      }
+      toast.stop(error.message || 'The check-out was refused.');
+    },
   });
   const checkIn = (stay) => { if (!legacyMutationRefused()) checkInMutation.mutate(stay); };
   const checkOut = (stay) => { if (!legacyMutationRefused()) checkOutMutation.mutate(stay); };
@@ -190,6 +210,7 @@ export default function HotelFrontDesk() {
             noRight={!can.read} onRetry={() => overviewQuery.refetch()}
             busy={checkInMutation.isPending || checkOutMutation.isPending}
             onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
+            onBill={can.folio.view ? (stay) => setBillFor(stay) : null}
           />
         )}
 
@@ -227,13 +248,14 @@ export default function HotelFrontDesk() {
         onMoved={() => { setMoving(null); refresh(); }}
       />
       <CheckOutDialog stay={leaving} busy={checkOutMutation.isPending} onClose={() => setLeaving(null)} onConfirm={() => checkOut(leaving)} />
+      <RoomBillDialog stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
     </div>
   );
 }
 
 // ── Today ────────────────────────────────────────────────────────────────────
 
-function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onRetry, busy, onCheckIn, onCheckOut, onMove }) {
+function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onRetry, busy, onCheckIn, onCheckOut, onMove, onBill }) {
   if (noRight) {
     return <Card><CardBody><Failed title="You do not have access to today's front desk." body="It needs the front desk right (Front desk operations or View guests). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>;
   }
@@ -255,9 +277,9 @@ function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onR
         <GuestColumn title="Arrivals" icon={LogIn} count={stats?.arrivals} loading={loading} stays={stats?.arrivalList} empty={{ title: 'No arrivals', body: 'Nobody is expected on this day.' }}
           render={(stay) => <ArrivalRow key={stay.id} stay={stay} can={can} adminView={isAdminView} busy={busy} onCheckIn={onCheckIn} />} />
         <GuestColumn title="In the house" icon={BedDouble} count={stats?.inHouse} loading={loading} stays={stats?.inHouseList} empty={{ title: 'Nobody in the house', body: 'No guest is checked in right now.' }}
-          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={onMove} />} />
+          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={onMove} onBill={onBill} />} />
         <GuestColumn title="Departures" icon={LogOut} count={stats?.departures} loading={loading} stays={stats?.departureList} empty={{ title: 'No departures', body: 'Nobody is due out on this day.' }}
-          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={null} due />} />
+          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={null} onBill={onBill} due />} />
       </div>
     </>
   );
@@ -321,7 +343,7 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
   );
 }
 
-function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
+function HouseRow({ stay, can, adminView, onCheckOut, onMove, onBill, due = false }) {
   const overdue = new Date(stay.endDatetime).getTime() < Date.parse(`${todayUtc()}T00:00:00Z`);
   return (
     <div className="i-row" style={ROW} data-testid={due ? 'departure-row' : 'house-row'}>
@@ -341,6 +363,7 @@ function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
           Check out
         </Button>
         {onMove && can.move && <Button size="sm" variant="ghost" icon={Move} onClick={() => onMove(stay)}>Move room</Button>}
+        {onBill && <Button size="sm" variant="ghost" icon={ReceiptText} onClick={() => onBill(stay)} data-testid="room-bill-open">Room bill</Button>}
       </div>
     </div>
   );
@@ -548,6 +571,7 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
           </dl>
           <p className="i-small">
             Checking out closes the stay, marks the room as needing cleaning and gives housekeeping a checkout clean.
+            If the guest has an unpaid room bill, checkout waits until it is paid.
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>

@@ -1,0 +1,234 @@
+/**
+ * The room bill of one checked-in stay, at the front desk.
+ *
+ * A checked-in stay runs one bill in cedis (AzamanLTD/AZM-backend#474). Here
+ * the desk sees every line and who it came from, and, by right:
+ *   • posts a charge to the room (hotel.folio.post): a name and a cedi amount;
+ *   • charges a restaurant table to the room (hotel.folio.post, and the
+ *     tables list needs restaurant.dinein.manage): its lines move onto the
+ *     room bill and the table's tab closes;
+ *   • brings the bill (hotel.folio.settle): the guests then pay it in the
+ *     app, together or split;
+ *   • settles it in cash at the desk (hotel.folio.settle), before it is
+ *     brought for the app.
+ * Checkout waits until the bill is paid; the server refuses it otherwise.
+ */
+import { useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banknote, Plus, ReceiptText, Utensils } from 'lucide-react';
+
+import { Button, Dialog, Failed, Input, Select, Skel, Tag } from '@/components/instrument';
+import { marketplaceApi, roomBillApi } from '@/lib/marketplaceApi';
+import { openTabsFrom } from '@/lib/counterModel';
+import { Cedi } from '@/lib/CediRate';
+import { toast } from '@/lib/toast';
+import {
+  billStatus, cashBody, chargeBody, lineSource, readRoomBill, tableTabLabel, tablesToCharge,
+} from '@/lib/roomBillModel';
+
+const COL = { display: 'flex', flexDirection: 'column', gap: 14 };
+const ROW = { display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline' };
+const ACTIONS = { display: 'flex', flexWrap: 'wrap', gap: 8 };
+
+const newKey = () => `room-cash-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+export default function RoomBillDialog({ stay, can, onClose, onChanged, guestName }) {
+  const open = Boolean(stay);
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState(null); // null | 'charge' | 'table' | 'cash'
+  const [charge, setCharge] = useState({ name: '', amount: '', quantity: '1' });
+  const [tableId, setTableId] = useState('');
+  const [cash, setCash] = useState('');
+  // One key per cash settle: a retry after a lost answer is the same settle.
+  const cashKey = useRef(newKey());
+
+  const key = ['roomBill', stay?.id];
+  const billQuery = useQuery({
+    queryKey: key,
+    queryFn: async () => readRoomBill(await roomBillApi.get(stay.id)),
+    enabled: open && can.view,
+  });
+  const bill = billQuery.data;
+
+  const tablesQuery = useQuery({
+    queryKey: ['roomBillTables'],
+    queryFn: async () => tablesToCharge(openTabsFrom(await marketplaceApi.getOpenTabs())),
+    enabled: open && mode === 'table',
+    retry: false,
+  });
+
+  const reset = () => { setMode(null); setCharge({ name: '', amount: '', quantity: '1' }); setTableId(''); setCash(''); };
+  const close = () => { reset(); onClose(); };
+  const changed = (answer, message) => {
+    const next = readRoomBill(answer);
+    if (next) queryClient.setQueryData(key, next);
+    else queryClient.invalidateQueries({ queryKey: key });
+    toast.go(message);
+    reset();
+    onChanged?.();
+  };
+  const refused = (fallback) => (error) => toast.stop(error.message || fallback);
+
+  const chargeMut = useMutation({
+    mutationFn: (body) => roomBillApi.charge(stay.id, body),
+    onSuccess: (a) => changed(a, 'Charged to the room'),
+    onError: refused('The charge was refused.'),
+  });
+  const tableMut = useMutation({
+    mutationFn: () => roomBillApi.chargeTable(stay.id, tableId),
+    onSuccess: (a) => { queryClient.invalidateQueries({ queryKey: ['roomBillTables'] }); changed(a, 'The table is charged to the room'); },
+    onError: refused('The table could not be charged to the room.'),
+  });
+  const finalizeMut = useMutation({
+    mutationFn: () => roomBillApi.finalize(stay.id),
+    onSuccess: (a) => changed(a, 'The bill is brought: the guests can pay it in the app'),
+    onError: refused('The bill could not be brought.'),
+  });
+  const cashMut = useMutation({
+    mutationFn: (body) => roomBillApi.settleCash(stay.id, body),
+    onSuccess: (a) => {
+      cashKey.current = newKey();
+      const change = a && a.change != null && Number(a.change) > 0 ? ` Change: GH₵ ${Number(a.change).toFixed(2)}.` : '';
+      changed(a, `Paid in cash.${change}`);
+    },
+    onError: refused('The cash payment was refused.'),
+  });
+
+  const chargeCheck = useMemo(() => (mode === 'charge' ? chargeBody(charge) : null), [mode, charge]);
+  const cashCheck = useMemo(
+    () => (mode === 'cash' && cash.trim() ? cashBody({ cash, totalGhs: bill?.totalGhs, key: cashKey.current }) : null),
+    [mode, cash, bill],
+  );
+
+  const isOpen = bill?.status === 'OPEN';
+  const hasLines = (bill?.lines.length || 0) > 0;
+  const status = bill ? billStatus(bill.status) : null;
+  const people = bill ? [bill.host, ...bill.companions].filter(Boolean).map((p) => p.username).filter(Boolean) : [];
+
+  return (
+    <Dialog open={open} onClose={close} title={`Room bill${stay?.room ? ` · room ${stay.room.roomNumber}` : ''}`} width={520}>
+      {open && (
+        <div style={COL} data-testid="room-bill-dialog">
+          {!can.view ? (
+            <p className="i-text">Seeing room bills needs the right to view them (hotel.folio.view).</p>
+          ) : billQuery.isLoading ? (
+            <Skel h={120} />
+          ) : billQuery.isError || !bill ? (
+            <Failed title="The room bill did not load" body={billQuery.error?.message} onRetry={() => billQuery.refetch()} />
+          ) : (
+            <>
+              <div style={ROW}>
+                <span className="i-text">
+                  <strong className="i-strong">{guestName || 'The guest'}</strong>
+                  {people.length > 1 && <span className="i-small"> · shared by {people.join(', ')}</span>}
+                </span>
+                <Tag tone={status.tone}>{status.label}</Tag>
+              </div>
+              {!bill.enabled && bill.status === 'NONE' && (
+                <p className="i-small">Room bills are switched off for now: nothing can be charged to a room.</p>
+              )}
+              {bill.status === 'NONE' && bill.enabled && (
+                <p className="i-small">No bill yet. It opens with the first charge or room-service order.</p>
+              )}
+              {hasLines && (
+                <div data-testid="room-bill-lines" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {bill.lines.map((l) => (
+                    <div key={l.id} style={ROW} data-testid="room-bill-line">
+                      <span>
+                        <span className="i-text">{l.quantity > 1 ? `${l.quantity} × ` : ''}{l.name}</span>
+                        <span className="i-small" style={{ display: 'block' }}>{lineSource(l)}</span>
+                      </span>
+                      <span className="i-num">{l.lineTotalGhs != null ? <Cedi ghs={l.lineTotalGhs} /> : 'No price set'}</span>
+                    </div>
+                  ))}
+                  <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '4px 0' }} />
+                  {bill.taxGhs && (
+                    <>
+                      <div style={ROW}><span className="i-small">Subtotal</span><span className="i-num">{bill.subtotalGhs != null ? <Cedi ghs={bill.subtotalGhs} /> : '—'}</span></div>
+                      <div style={ROW}><span className="i-small">Tax</span><span className="i-num"><Cedi ghs={bill.taxGhs} /></span></div>
+                    </>
+                  )}
+                  <div style={ROW} data-testid="room-bill-total">
+                    <span className="i-strong">{bill.settled ? 'Paid' : 'Total'}</span>
+                    <span className="i-num i-strong">
+                      {bill.totalsKnown && bill.totalGhs != null ? <Cedi ghs={bill.totalGhs} /> : 'Some prices are not set'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {mode === 'charge' && (
+                <form onSubmit={(e) => { e.preventDefault(); if (chargeCheck?.body) chargeMut.mutate(chargeCheck.body); }} style={COL} data-testid="room-bill-charge-form">
+                  <Input label="Charge for" placeholder="e.g. Minibar, laundry" value={charge.name} onChange={(e) => setCharge((c) => ({ ...c, name: e.target.value }))} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
+                    <Input label="Amount (GH₵)" inputMode="decimal" value={charge.amount} onChange={(e) => setCharge((c) => ({ ...c, amount: e.target.value }))}
+                      hint={charge.amount.trim() && chargeCheck?.error ? chargeCheck.error : 'Each, in cedis.'} aria-invalid={Boolean(charge.amount.trim() && chargeCheck?.error)} />
+                    <Input label="Quantity" type="number" min={1} max={99} value={charge.quantity} onChange={(e) => setCharge((c) => ({ ...c, quantity: e.target.value }))} />
+                  </div>
+                  <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
+                    <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
+                    <Button type="submit" variant="primary" busy={chargeMut.isPending} disabled={!chargeCheck?.body}>Charge to the room</Button>
+                  </div>
+                </form>
+              )}
+
+              {mode === 'table' && (
+                <form onSubmit={(e) => { e.preventDefault(); if (tableId) tableMut.mutate(); }} style={COL} data-testid="room-bill-table-form">
+                  {tablesQuery.isLoading ? <Skel h={40} /> : tablesQuery.isError ? (
+                    <p className="i-small" role="alert">
+                      {tablesQuery.error?.requiredPermission ? 'Seeing the restaurant\'s tables needs the dine-in right (restaurant.dinein.manage).' : (tablesQuery.error?.message || 'The tables did not load.')}
+                    </p>
+                  ) : (tablesQuery.data || []).length === 0 ? (
+                    <p className="i-small">No open table in cedis to charge to this room.</p>
+                  ) : (
+                    <Select label="Table" value={tableId} onChange={(e) => setTableId(e.target.value)}
+                      options={[{ value: '', label: 'Choose a table' }, ...tablesQuery.data.map((t) => ({ value: t.id, label: tableTabLabel(t) }))]} />
+                  )}
+                  <p className="i-small">The table&apos;s lines move onto this room bill and the table&apos;s tab closes.</p>
+                  <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
+                    <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
+                    <Button type="submit" variant="primary" busy={tableMut.isPending} disabled={!tableId}>Charge the table to the room</Button>
+                  </div>
+                </form>
+              )}
+
+              {mode === 'cash' && (
+                <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
+                  <Input label="Cash received (GH₵)" inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value)}
+                    hint={cashCheck?.error || 'The change is worked out by the server.'} aria-invalid={Boolean(cashCheck?.error)} />
+                  <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
+                    <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
+                    <Button type="submit" variant="primary" icon={Banknote} busy={cashMut.isPending} disabled={!cashCheck?.body}>Take the cash</Button>
+                  </div>
+                </form>
+              )}
+
+              {mode === null && (
+                <div style={ACTIONS} data-testid="room-bill-actions">
+                  {can.post && bill.enabled && (isOpen || bill.status === 'NONE') && (
+                    <>
+                      <Button size="sm" icon={Plus} onClick={() => setMode('charge')}>Charge to the room</Button>
+                      <Button size="sm" variant="ghost" icon={Utensils} onClick={() => setMode('table')}>Charge a table</Button>
+                    </>
+                  )}
+                  {can.settle && isOpen && hasLines && (
+                    <>
+                      <Button size="sm" variant="primary" icon={ReceiptText} busy={finalizeMut.isPending} onClick={() => finalizeMut.mutate()}>Bring the bill</Button>
+                      <Button size="sm" variant="ghost" icon={Banknote} onClick={() => setMode('cash')}>Paid in cash</Button>
+                    </>
+                  )}
+                </div>
+              )}
+              {bill.status === 'FINALIZED' && (
+                <p className="i-small">The guests pay it in the Azaman app, together or split. Checkout waits until it is paid.</p>
+              )}
+              {isOpen && hasLines && (
+                <p className="i-small">Checkout waits until the bill is paid: bring it for the app, or take cash.</p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}

@@ -225,7 +225,15 @@ export const TASK_TYPES = {
   DAILY_REFRESH: { label: 'Daily refresh', minutes: 30 },
   DEEP_CLEAN: { label: 'Deep clean', minutes: 90 },
   INSPECTION: { label: 'Inspection', minutes: 20 },
+  // Asked for by a guest in the app (services/stayRequestService): the task
+  // carries the stay, and its description the guest's own words.
+  GUEST_TOWELS: { label: 'Guest: fresh towels', minutes: 15, guest: true },
+  GUEST_HOUSEKEEPING: { label: 'Guest: clean the room', minutes: 30, guest: true },
+  GUEST_AMENITY: { label: 'Guest: something for the room', minutes: 20, guest: true },
+  MAINTENANCE: { label: 'Repair', minutes: 60, guest: true },
 };
+/** The kinds staff create on the board themselves (guests ask for the others). */
+export const STAFF_TASK_TYPES = Object.fromEntries(Object.entries(TASK_TYPES).filter(([, t]) => !t.guest));
 export const taskTypeLabel = (type) => TASK_TYPES[type]?.label || roomTypeLabel(type);
 
 /** 1 is urgent, 5 is normal (the column's own comment). */
