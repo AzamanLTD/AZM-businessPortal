@@ -701,6 +701,36 @@ describe('Guest book', () => {
 });
 
 describe('Messages', () => {
+  it('removes the previous chat and holds Send until the selected thread loads', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    const earlier = 'Hello, is the restaurant open on Sunday?';
+    await screen.findByText(earlier);
+    const served = window.fetch;
+    let release;
+    const wait = new Promise((resolve) => { release = resolve; });
+    window.fetch = async (url, init) => {
+      if (String(url?.url ?? url).includes('/direct-messages/thread')) await wait;
+      return served(url, init);
+    };
+    try {
+      fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+      expect(screen.queryByText(earlier)).toBeNull();
+      expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('true');
+      const input = screen.getByLabelText('Message');
+      fireEvent.change(input, { target: { value: 'Please confirm' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true);
+      expect(hit('POST', '/api/direct-messages/send')).toBe(false);
+      release();
+      await screen.findByText(/This chat could not be opened/);
+      expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true);
+    } finally {
+      release();
+      window.fetch = served;
+    }
+  });
+
   it('keeps an unsent answer with the customer who asked the question', async () => {
     mount(Messages);
     fireEvent.click(await screen.findByTestId('chat-301'));

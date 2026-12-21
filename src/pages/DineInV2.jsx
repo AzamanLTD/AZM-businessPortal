@@ -109,6 +109,7 @@ export default function DineInV2() {
 
   const tabQuery = useQuery({
     queryKey: ['dineInTab', selectedTabId],
+    placeholderData: () => undefined,
     queryFn: async () => tabFrom(await marketplaceApi.getDineInTab(selectedTabId)),
     enabled: can.manage && !!selectedTabId,
   });
