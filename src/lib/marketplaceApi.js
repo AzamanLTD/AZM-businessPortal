@@ -471,6 +471,16 @@ export const restaurantOpsApi = {
   getTables: (params) => request(`/api/business-os/restaurant/tables${params?.locationId ? '?locationId=' + params.locationId : ''}`),
   tables: () => restaurantOpsApi.getTables(),  // alias
   updateTableStatus: (id, status) => request(`/api/business-os/restaurant/tables/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  // Table codes (AZM-backend routes/businessOSRoutes.js): { qr: { tableId, label, token, url } }.
+  // Replacing a code retires the printed one at once.
+  getTableQr: (id) => request(`/api/business-os/restaurant/tables/${encodeURIComponent(id)}/qr`),
+  rotateTableQr: (id) => request(`/api/business-os/restaurant/tables/${encodeURIComponent(id)}/qr/rotate`, { method: 'POST', body: '{}' }),
+  // Restaurant reports (AZM-backend services/restaurantReportService.js): paid
+  // cedi bills only; { report: { covers, turns, sellers, waiters, ... } }.
+  getRestaurantReport: ({ from, to, locationId } = {}) => {
+    const qs = new URLSearchParams(Object.entries({ from, to, locationId }).filter(([, v]) => v)).toString();
+    return request(`/api/dine-in/reports${qs ? `?${qs}` : ''}`);
+  },
 
   // 86'd Items
   get86edItems: () => request('/api/business-os/restaurant/86ed-items'),
