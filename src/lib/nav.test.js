@@ -143,3 +143,11 @@ describe('the map and the routes agree', () => {
     }
   });
 });
+
+it('opens the counter for Ride sellers without granting trip management', () => {
+  const nav = staff('TRANSIT', ['transit.counter.sell']);
+  expect(pages(nav)).toContain('/transit-counter');
+  expect(pages(nav)).not.toContain('/transit');
+  expect(pages(staff('TRANSIT', ['transit.trips.manage']))).not.toContain('/transit-counter');
+  expect(pages(owner('RETAIL'))).not.toContain('/transit-counter');
+});

@@ -88,6 +88,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   // looking in is answered (checked 30 Nov against main).
   '/transit-fleet': { level: 'supported' },
   '/transit-drivers': { level: 'supported' },
+  '/transit-counter': { level: 'owner-only' },
   '/transit-manifests': { level: 'supported' },
   '/transit-cargo': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
   '/transit': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },

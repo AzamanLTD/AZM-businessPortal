@@ -104,6 +104,7 @@ export const PAGES = {
   '/transit': RIDE,
   '/transit-fleet': RIDE,
   '/transit-drivers': RIDE,
+  '/transit-counter': RIDE,
   '/transit-manifests': RIDE,
   '/transit-cargo': RIDE,
 };

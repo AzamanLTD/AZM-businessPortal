@@ -47,6 +47,7 @@ export const ROUTE_GATES = [
   { path: '/transit',             permission: ['transit.trips.view', 'transit.trips.manage'] },
   { path: '/transit-fleet',       permission: 'transit.fleet.view' },
   { path: '/transit-drivers',     permission: 'transit.drivers.manage' },
+  { path: '/transit-counter',     permission: 'transit.counter.sell' },
   { path: '/transit-manifests',   permission: 'transit.manifests.view' },
   { path: '/transit-cargo',       permission: 'transit.cargo.view' },
   // Web ordering reads marketing.view only (the longer path wins over /marketing).

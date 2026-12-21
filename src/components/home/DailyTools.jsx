@@ -26,6 +26,7 @@ export function useDailyTools(type) {
     type === 'RETAIL' && canUse(['retail.view', 'retail.manage']) && { to: '/products', label: 'Products and stock' },
     type === 'HOTEL' && canUse(FRONT_DESK) && { to: '/hotel-front-desk', label: 'Open front desk' },
     type === 'HOTEL' && canUse('hotel.housekeeping.manage') && { to: '/hotel-housekeeping', label: 'Housekeeping' },
+    type === 'TRANSIT' && canUse('transit.counter.sell') && { to: '/transit-counter', label: 'Ticket counter' },
     type === 'TRANSIT' && canUse(TRIPS_READ) && { to: '/transit', label: 'Open trips' },
     type === 'TRANSIT' && canUse(TRIPS_READ) && canUse('transit.manifests.view') && { to: '/transit-manifests', label: 'Passenger lists' },
     type === 'FUEL' && canUse('locations.manage') && { to: '/locations', label: 'Station details and hours' },

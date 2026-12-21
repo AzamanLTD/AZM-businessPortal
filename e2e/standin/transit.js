@@ -536,6 +536,46 @@ export function transitStandIn(q, who) {
   const routes = [];
   const add = (verb, pattern, feed, answer) => routes.push({ verb, pattern, feed, answer });
 
+  // The browser harness uses a small, isolated departure so cash and reprints
+  // can be exercised without a payment provider or a real passenger.
+  const tickets = [];
+  const station = (verb, path, fn) => add(verb, new RegExp('^/api/business-os/transit/counter/' + path + '$'), 'counter', gated(['transit.counter.sell'], fn));
+  const departure = { id: 'desk-trip', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra Express',
+    status: 'SCHEDULED', fareGhs: '30.00', capacity: 8, vehicle: { licensePlate: 'GR-1234-20', type: 'BUS' }, sellable: true };
+  const counterSeats = () => Array.from({length: 8}, (_, i) => {
+    const row = Math.floor(i / 2) + 1;
+    const seatId = row + (i % 2 ? 'B' : 'A');
+    const sold = tickets.some(t => t.seats.some(s => s.seatId === seatId));
+    return {seatId, row, col: 1 + i % 2, type: i % 2 ? 'AISLE' : 'WINDOW', fareGhs: '30.00', status: sold ? 'OCCUPIED' : 'AVAILABLE'};
+  });
+  station('GET', 'setup', () => ok({success:true, currency:'GHS', paidBy:['CASH'], sms:{available:false}}));
+  station('GET', 'trips', (m,b,url) => {
+    const day = search(url).get('date');
+    departure.departureAt = day + 'T23:59:00.000Z';
+    return ok({success:true, trips:empty || day !== nowIso().slice(0,10) ? [] : [{...departure, availableSeats:counterSeats().filter(s=>s.status==='AVAILABLE').length}]});
+  });
+  station('GET', 'trips/desk-trip/seats', () => {
+    const seats = counterSeats();
+    return ok({success:true, tripId:departure.id, seats, totalSeats:8, availableCount:seats.filter(s=>s.status==='AVAILABLE').length});
+  });
+  station('POST', 'sales', (m,b) => {
+    const free = counterSeats().filter(s => s.status === 'AVAILABLE');
+    if (b.tripId !== departure.id || !b.seatIds.length || b.seatIds.some(id => !free.some(s => s.seatId === id))) return conflict('Read the seats again.', {code:'SEATS_TAKEN'});
+    const totalGhs = (30*b.seatIds.length).toFixed(2);
+    if (b.expectedTotalGhs !== totalGhs) return conflict('The fare changed.', {code:'PRICE_CHANGED'});
+    const bookingRef = 'TRN-' + hex(seq,8).toUpperCase();
+    const ticket = {...departure, bookingId:fresh(40), bookingRef, code:'ABC234', qr:'AZT1.' + bookingRef + '.ABC234',
+      seats:b.seatIds.map(seatId => ({seatId})), buyerName:b.buyerName, status:'CONFIRMED', currency:'GHS', totalGhs, paidBy:'CASH', soldAt:nowIso(), businessName:who.bizProfile.businessName};
+    tickets.push(ticket);
+    return {status:201,body:{success:true,booking:{id:ticket.bookingId,bookingRef,status:ticket.status},ticket,sms:{status:'NOT_ASKED'}}};
+  });
+  station('GET', 'sales/([^/]+)/ticket', m => {
+    const ticket = tickets.find(t => t.bookingId === m[1]);
+    return ticket ? ok({success:true,ticket}) : notFound('Ticket not found.');
+  });
+  add('GET', /^\/api\/business-os\/transit\/manifests\/desk-trip$/, 'manifest', gated(['transit.manifests.view'], () =>
+    ok({success:true,manifest:{passengers:tickets.map(t=>({id:t.bookingId,bookingRef:t.bookingRef,buyerName:t.buyerName,status:t.status,seats:t.seats,channel:'COUNTER'}))}})));
+
   // ═══ Fleet ═══
   // routes/businessOSRoutes.js GET /api/business-os/transit/fleet — requirePermission('transit.fleet.view'); { success, fleet: [...] } (TransitOpsService.getFleetOverview)
   add('GET', /^\/api\/business-os\/transit\/fleet$/, 'fleet', gated(['transit.fleet.view'], () => ok({ success: true, fleet: vehicles.map(fleetCard) })));
