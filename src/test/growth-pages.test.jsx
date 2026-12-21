@@ -222,6 +222,24 @@ describe('Campaigns', () => {
     await waitFor(() => expect(screen.getByText('Jollof and chicken, GH₵ 60 until 3pm')).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
+  it('opens Ads for a publisher without requesting private lists', async () => {
+    mount(Marketing, { as: 'staff', rights: 'marketing.publish' });
+    expect(await screen.findByRole('button', { name: 'Post the ad' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Brand colour' })).toBeNull();
+    expect(screen.queryByTestId('followers-stat')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Broadcasts' })).toBeNull();
+    expect(screen.queryByTestId('new-promotion')).toBeNull();
+    expect(asked('/api/business-os/marketing/promotions')).toBe(false);
+    expect(asked('/api/business-os/marketing/followers')).toBe(false);
+    expect(asked('/api/business-os/marketing/broadcast/history')).toBe(false);
+  });
+  it('lands a broadcast-only worker on the message composer', async () => {
+    mount(Marketing, { as: 'staff', rights: 'followers.broadcast' });
+    expect(await screen.findByText('Message your followers')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
+    expect(screen.queryByTestId('new-promotion')).toBeNull();
+  });
   it('staff without a marketing right are not asked for anything', async () => {
     mount(Marketing, { as: 'staff', rights: 'orders.view' });
     await waitFor(() => expect(screen.getByTestId('campaigns-no-right')).toBeTruthy());

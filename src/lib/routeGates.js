@@ -53,7 +53,7 @@ export const ROUTE_GATES = [
   // Rewards: the program is read with marketing.view or promotions.manage, the till
   // also answers orders.manage (routes/storeRewardsRoutes.js), so any of the three opens the page.
   { path: '/marketing/rewards', permission: ['marketing.view', 'marketing.promotions.manage', 'orders.manage'] },
-  { path: '/marketing', permission: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },
+  { path: '/marketing', permission: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish'] },
   { path: '/showcase', permission: ['marketing.view', 'marketing.publish', 'showcase.manage', 'storefront.manage'] },
   // Reviews: the list, replies and disputes are on /api/business-os (staff with
   // a review right); sharing a review as a story stays with the owner.
