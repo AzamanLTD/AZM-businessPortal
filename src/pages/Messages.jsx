@@ -70,10 +70,13 @@ function ShopMessages({ businessId }) {
 
   const thread = useQuery({
     queryKey: ['chat-thread', selected?.id, businessId],
+    placeholderData: () => undefined,
     queryFn: () => request(`/api/direct-messages/thread?userId=${encodeURIComponent(selected.id)}&businessId=${encodeURIComponent(businessId)}`),
     enabled: right.ask && Boolean(businessId) && Boolean(selected?.id),
   });
-  const messages = thread.data?.messages || [];
+  const ready = thread.isSuccess && !thread.isPlaceholderData && Array.isArray(thread.data?.messages)
+    && (thread.data.messages.length > 0 || !current?.lastMessagePreview);
+  const messages = ready ? thread.data.messages : [];
 
   const send = useMutation({
     mutationFn: async (body) => {
@@ -117,7 +120,7 @@ function ShopMessages({ businessId }) {
 
   const submit = () => {
     const body = text.trim();
-    if (!body || !selected || send.isPending) return;
+    if (!body || !selected || !ready || send.isPending) return;
     send.mutate({ businessId, userId: selected.id, text: body });
   };
 
@@ -195,7 +198,8 @@ function ShopMessages({ businessId }) {
                 <Button size="sm" variant="ghost" icon={SettingsIcon} onClick={() => setEditing(true)}>Edit quick replies</Button>
               </CardHead>
 
-              <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div key={selected.id} role="log" tabIndex={0} aria-label={`Messages with ${selected.name || 'customer'}`} aria-busy={thread.isLoading}
+                style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {thread.isLoading ? (
                   <Skel h={150} />
                 ) : threadFailure ? (
@@ -242,7 +246,7 @@ function ShopMessages({ businessId }) {
                   <div style={{ flex: 1 }}>
                     <Input aria-label="Message" maxLength={4000} placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(); }} />
                   </div>
-                  <Button variant="primary" icon={Send} aria-label="Send" busy={send.isPending} disabled={!text.trim()} onClick={submit}>Send</Button>
+                  <Button variant="primary" icon={Send} aria-label="Send" busy={send.isPending} disabled={!ready || !text.trim()} onClick={submit}>Send</Button>
                 </div>
               </div>
             </>
