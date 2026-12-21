@@ -277,28 +277,36 @@ export function commerceStandIn(q, who) {
   }));
   let poSeq = 0;
   let scSeq = 0;
-  const poItem = (poId, productId, name, sku, quantity, unitCost, received = 0) => ({
-    id: uid(9, ++seq), purchaseOrderId: poId, productId, productName: name, sku, quantity, unitCost, lineTotal: r8(quantity * unitCost), receivedQty: received, createdAt: daysAgo(10),
+  // A cedi order (2026-12-08): unitCostGhs x quantity = lineTotalGhs, summed into
+  // totalCostGhs, exact pesewas; the USDC columns stay 0. An older order (usdc)
+  // has only the USDC columns and null cedi ones. Decimals are JSON numbers.
+  const poItem = (poId, productId, name, sku, quantity, cost, received = 0, usdc = false) => ({
+    id: uid(9, ++seq), purchaseOrderId: poId, productId, productName: name, sku, quantity,
+    unitCost: usdc ? cost : 0, lineTotal: usdc ? r8(quantity * cost) : 0,
+    unitCostGhs: usdc ? null : cost, lineTotalGhs: usdc ? null : r2(quantity * cost),
+    receivedQty: received, createdAt: daysAgo(10),
   });
-  const mkPurchaseOrder = (supplierId, status, age, lineSpecs, notes) => {
+  const mkPurchaseOrder = (supplierId, status, age, lineSpecs, notes, { usdc = false } = {}) => {
     const id = uid(8, ++poSeq);
-    const items = lineSpecs.map(([pid, name, sku, qty, cost]) => poItem(id, pid, name, sku, qty, cost, status === 'RECEIVED' ? qty : 0));
+    const items = lineSpecs.map(([pid, name, sku, qty, cost]) => poItem(id, pid, name, sku, qty, cost, status === 'RECEIVED' ? qty : 0, usdc));
     return {
       id, businessProfileId: BIZ, poNumber: `PO-${String(poSeq).padStart(5, '0')}`, supplierId, status,
-      totalCost: r8(items.reduce((s, it) => s + it.lineTotal, 0)), notes: notes || null,
+      totalCost: usdc ? r8(items.reduce((s, it) => s + it.lineTotal, 0)) : 0,
+      totalCostGhs: usdc ? null : r2(items.reduce((s, it) => s + it.lineTotalGhs, 0)), notes: notes || null,
       expectedDate: status === 'SUBMITTED' ? inDays(5) : null, receivedDate: status === 'RECEIVED' ? daysAgo(age - 4) : null,
       createdById: OWNER, createdAt: daysAgo(age), updatedAt: daysAgo(Math.max(age - 4, 0)), items,
     };
   };
   const purchaseOrders = empty ? [] : [
-    mkPurchaseOrder('sup-1', 'SUBMITTED', 2, [['r1', 'Shea butter 250g', 'SB-250', 40, 4.2], ['r2', 'Black soap', 'BS-1', 60, 1.4]], 'Deliver to the Osu shop before Friday.'),
-    mkPurchaseOrder('sup-3', 'SUBMITTED', 4, [['r5', 'Palm oil 1L', 'PO-1L', 24, 2.1], ['r4', 'Cocoa powder 500g', 'CP-500', 30, 3.6]], null),
-    mkPurchaseOrder('sup-2', 'SUBMITTED', 6, [['r3', 'Kente strip scarf', 'KS-01', 12, 11], [null, 'Gift wrapping rolls', null, 4, 6.5]], 'Include a certificate of origin.'),
-    mkPurchaseOrder('sup-3', 'RECEIVED', 18, [['r8', 'Dried hibiscus (sobolo) 250g', 'DH-250', 50, 1.3]], null),
-    mkPurchaseOrder('sup-2', 'RECEIVED', 25, [['r6', 'Raffia market basket', 'RB-02', 10, 7], ['r7', 'Krobo bead necklace', 'BN-07', 25, 5.5]], null),
-    mkPurchaseOrder('sup-1', 'RECEIVED', 33, [['r1', 'Shea butter 250g', 'SB-250', 30, 4.2]], 'First order of the season.'),
-    mkPurchaseOrder('sup-5', 'CANCELLED', 40, [[null, 'Carrier bags (500)', null, 2, 45]], 'Cancelled: supplier stopped trading.'),
-    mkPurchaseOrder('sup-4', 'DRAFT', 1, [['r6', 'Raffia market basket', 'RB-02', 6, 7.5]], null),
+    mkPurchaseOrder('sup-1', 'SUBMITTED', 2, [['r1', 'Shea butter 250g', 'SB-250', 40, 50.4], ['r2', 'Black soap', 'BS-1', 60, 16.8]], 'Deliver to the Osu shop before Friday.'),
+    mkPurchaseOrder('sup-3', 'SUBMITTED', 4, [['r5', 'Palm oil 1L', 'PO-1L', 24, 25.2], ['r4', 'Cocoa powder 500g', 'CP-500', 30, 43.2]], null),
+    mkPurchaseOrder('sup-2', 'SUBMITTED', 6, [['r3', 'Kente strip scarf', 'KS-01', 12, 132], [null, 'Gift wrapping rolls', null, 4, 78]], 'Include a certificate of origin.'),
+    mkPurchaseOrder('sup-3', 'RECEIVED', 18, [['r8', 'Dried hibiscus (sobolo) 250g', 'DH-250', 50, 15.6]], null),
+    mkPurchaseOrder('sup-2', 'RECEIVED', 25, [['r6', 'Raffia market basket', 'RB-02', 10, 84], ['r7', 'Krobo bead necklace', 'BN-07', 25, 66]], null),
+    // Made before costs were kept in cedis: USDC only.
+    mkPurchaseOrder('sup-1', 'RECEIVED', 33, [['r1', 'Shea butter 250g', 'SB-250', 30, 4.2]], 'First order of the season.', { usdc: true }),
+    mkPurchaseOrder('sup-5', 'CANCELLED', 40, [[null, 'Carrier bags (500)', null, 2, 540]], 'Cancelled: supplier stopped trading.'),
+    mkPurchaseOrder('sup-4', 'DRAFT', 1, [['r6', 'Raffia market basket', 'RB-02', 6, 90]], null),
   ];
   const mkCount = (status, age, counted, notes) => {
     const id = uid(10, ++scSeq);
@@ -982,16 +990,31 @@ export function commerceStandIn(q, who) {
     if (!supplier) return invalid('Supplier not found.');
     const ids = [...new Set(body.items.map((i) => i.productId).filter(Boolean))];
     if (ids.some((id) => !findProduct(id))) return invalid('One or more products do not belong to this business.');
+    // A line with unitCostGhs makes it a cedi order: every line then needs a
+    // name, a whole quantity of 1 or more and an exact 2dp cedi string (400 INVALID_COST_GHS / INVALID_PO_LINE).
+    const cedi = body.items.some((it) => it && it.unitCostGhs !== undefined);
+    if (cedi) {
+      for (const [i, it] of body.items.entries()) {
+        if (!String(it.productName || '').trim()) return reply(400, { success: false, code: 'INVALID_PO_LINE', message: `Line ${i + 1} needs a product name.` });
+        if (!Number.isInteger(Number(it.quantity)) || Number(it.quantity) < 1) return reply(400, { success: false, code: 'INVALID_PO_LINE', message: `Line ${i + 1} needs a whole quantity of 1 or more.` });
+        if (typeof it.unitCostGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(it.unitCostGhs)) return reply(400, { success: false, code: 'INVALID_COST_GHS', message: `Line ${i + 1}'s unit cost must be an amount in cedis of 0 or more, sent as text with at most two decimal places (for example "12.50").` });
+      }
+    }
     const id = uid(8, ++seq);
     poSeq = Math.max(poSeq, purchaseOrders.length) + 1;
     const items = body.items.map((it) => {
       const quantity = parseInt(it.quantity, 10) || 1;
-      const unitCost = parseFloat(it.unitCost) || 0;
-      return { id: uid(9, ++seq), purchaseOrderId: id, productId: it.productId || null, productName: it.productName, sku: it.sku || null, quantity, unitCost, lineTotal: r8(quantity * unitCost), receivedQty: 0, createdAt: nowIso() };
+      const unitCost = cedi ? 0 : parseFloat(it.unitCost) || 0;
+      const unitCostGhs = cedi ? Number(it.unitCostGhs) : null;
+      return {
+        id: uid(9, ++seq), purchaseOrderId: id, productId: it.productId || null, productName: cedi ? it.productName.trim() : it.productName, sku: it.sku || null, quantity,
+        unitCost, lineTotal: r8(quantity * unitCost), unitCostGhs, lineTotalGhs: cedi ? r2(quantity * unitCostGhs) : null, receivedQty: 0, createdAt: nowIso(),
+      };
     });
     const po = {
       id, businessProfileId: BIZ, poNumber: `PO-${String(poSeq).padStart(5, '0')}`, supplierId: body.supplierId, status: 'SUBMITTED',
-      totalCost: r8(items.reduce((s, it) => s + it.lineTotal, 0)), notes: body.notes ?? null, expectedDate: body.expectedDate ? new Date(body.expectedDate).toISOString() : null,
+      totalCost: r8(items.reduce((s, it) => s + it.lineTotal, 0)),
+      totalCostGhs: cedi ? r2(items.reduce((s, it) => s + it.lineTotalGhs, 0)) : null, notes: body.notes ?? null, expectedDate: body.expectedDate ? new Date(body.expectedDate).toISOString() : null,
       receivedDate: null, createdById: user().id, createdAt: nowIso(), updatedAt: nowIso(), items,
     };
     purchaseOrders.unshift(po);
@@ -1059,14 +1082,18 @@ export function commerceStandIn(q, who) {
     Object.assign(count, { status: 'RECONCILED', reconciledAt: nowIso(), updatedAt: nowIso() });
     return ok({ success: true, stockCount: count });
   }));
-  // routes/businessOSRoutes.js PATCH /retail/products/:id/barcode — retail.manage; sku, barcode, costPrice, stockQty, lowStockThreshold, supplierId; { success, product: { id, name, sku, barcode, costPrice, stockQty, lowStockThreshold, supplierId } }
+  // routes/businessOSRoutes.js PATCH /retail/products/:id/barcode — retail.manage; sku, barcode, costPrice, costPriceGhs (exact 2dp string or null; 400 INVALID_COST_GHS), stockQty, lowStockThreshold, supplierId; { success, product: { id, name, sku, barcode, costPrice, costPriceGhs, stockQty, lowStockThreshold, supplierId } }
   route('PATCH', /^\/api\/business-os\/retail\/products\/([^/]+)\/barcode$/, 'barcode-act', permitted(['retail.manage'], (m, body) => {
     const p = findProduct(m[1]);
     if (!p) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nAn operation failed because it depends on one or more records that were required but not found. Record to update not found.');
     if (body.sku && products.some((o) => o.id !== p.id && o.sku === body.sku)) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nUnique constraint failed on the fields: (`sku`)');
+    if (body.costPriceGhs !== undefined && body.costPriceGhs !== null && (typeof body.costPriceGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(body.costPriceGhs))) {
+      return reply(400, { success: false, code: 'INVALID_COST_GHS', message: 'Cost price must be an amount in cedis of 0 or more, sent as text with at most two decimal places (for example "12.50").' });
+    }
     for (const key of ['sku', 'barcode', 'costPrice', 'stockQty', 'lowStockThreshold', 'supplierId']) if (body[key] !== undefined) p[key] = body[key];
+    if (body.costPriceGhs !== undefined) p.costPriceGhs = body.costPriceGhs === null ? null : Number(body.costPriceGhs);
     p.updatedAt = nowIso();
-    return ok({ success: true, product: { id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, costPrice: p.costPrice, stockQty: p.stockQty, lowStockThreshold: p.lowStockThreshold, supplierId: p.supplierId } });
+    return ok({ success: true, product: { id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, costPrice: p.costPrice, costPriceGhs: p.costPriceGhs, stockQty: p.stockQty, lowStockThreshold: p.lowStockThreshold, supplierId: p.supplierId } });
   }));
 
   // ── Reviews ─────────────────────────────────────────────────────────────────

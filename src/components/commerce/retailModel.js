@@ -9,7 +9,12 @@
  *     (`productId`); a line typed in by name alone changes no stock;
  *   - stock counts are OPEN | COUNTED | RECONCILED; a count's items carry only
  *     `productId`, never the product's name;
- *   - money on these rows (costPrice, unitCost, lineTotal, totalCost) is USDC.
+ *   - cost is kept in cedis: a product's `costPriceGhs`, a purchase order line's
+ *     `unitCostGhs` and `lineTotalGhs`, an order's `totalCostGhs` (exact pesewas;
+ *     JSON numbers or 2dp strings). They are sent as exact 2dp strings. Older
+ *     rows have only the USDC columns (costPrice, unitCost, lineTotal, totalCost):
+ *     those are never shown, and never converted; the row says it has no cedi
+ *     cost yet.
  */
 
 /** A server list, or an empty one when the answer is not the list we asked for. */
@@ -84,4 +89,31 @@ export function amountNumber(text) {
   if (!/^-?\d*\.?\d+$/.test(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/** What an older row, whose only cost is not in cedis, shows instead of a figure. */
+export const NO_CEDI_COST = 'No cedi cost yet';
+
+/** True when the server sent a figure in this field (0 is a figure; null and '' are not). */
+export const hasFigure = (value) => value !== null && value !== undefined && value !== '';
+
+/**
+ * A cedi amount typed into a field, in whole pesewas: "12.5" is 1250. null when
+ * it is blank, negative, not a number or finer than a pesewa (never rounded).
+ */
+export function pesewasOf(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(t)) return null;
+  const [whole, frac = ''] = t.split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+}
+
+/** Whole pesewas as the exact string the server takes: 1250 is "12.50". */
+export const pesewasText = (pesewas) => `${Math.floor(pesewas / 100)}.${String(pesewas % 100).padStart(2, '0')}`;
+
+/** A cedi figure from the server (number or exact string) as field text: 50.4 is "50.40"; '' when there is none. */
+export function cediFieldText(value) {
+  if (!hasFigure(value)) return '';
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? pesewasText(Math.round(n * 100)) : '';
 }

@@ -1,5 +1,5 @@
 /**
- * The Purchase orders tab: orders for stock, what they cost (USDC) and whether
+ * The Purchase orders tab: orders for stock, what they cost (in cedis) and whether
  * they have arrived. Seeing them needs retail.view; making, receiving and
  * cancelling them needs retail.manage.
  *
@@ -7,6 +7,11 @@
  * is tied to a product (`productId`). So the form lets a line be tied to one of
  * the business's products, and receiving says plainly how many lines will and
  * will not change stock.
+ *
+ * Costs are entered and shown in cedis and sent as exact 2dp strings
+ * (`unitCostGhs`); totals are added up in whole pesewas. An order made before
+ * costs were kept in cedis has only USDC figures: it says it has no cedi cost
+ * yet, and the USDC figures are never shown or converted.
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -15,11 +20,11 @@ import { AlertCircle, CheckCircle2, FileText, Plus, X } from 'lucide-react';
 import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { fmtCount, fmtUsdcAsCedi } from '@/lib/commerceMoney';
+import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
-import { useCediRate } from '@/lib/CediRate';
 import {
-  amountNumber, asList, dateText, plainMessage, PO_OPEN, PO_STATUS, statusOf, wholeNumber,
+  asList, cediFieldText, dateText, hasFigure, NO_CEDI_COST, pesewasOf, pesewasText, plainMessage, PO_OPEN, PO_STATUS,
+  statusOf, wholeNumber,
 } from './retailModel';
 
 const BLANK_LINE = { productId: '', name: '', sku: '', quantity: '1', unitCost: '' };
@@ -35,6 +40,18 @@ function Problem({ children }) {
   );
 }
 
+/** Whole pesewas as cedis: "GH₵ 1,250.00". */
+const cedisOf = (pesewas) => fmtCedi(pesewas / 100);
+
+/** An order made in cedis carries its cedi total; an older one has only USDC figures. */
+const isCediOrder = (order) => hasFigure(order?.totalCostGhs);
+
+/** An order's total in cedis, or "No cedi cost yet" for an older order. */
+function OrderTotal({ order }) {
+  if (isCediOrder(order)) return fmtCedi(order.totalCostGhs);
+  return <span className="i-small" data-testid="po-no-cedi-cost">{NO_CEDI_COST}</span>;
+}
+
 function StatusTag({ status }) {
   const { label, tone } = statusOf(PO_STATUS, status);
   return <Tag tone={tone}>{label}</Tag>;
@@ -42,7 +59,6 @@ function StatusTag({ status }) {
 
 // ── Make an order ────────────────────────────────────────────────────────────
 function OrderForm({ suppliers, products, productsNote, onClose }) {
-  const { rate } = useCediRate();
   const queryClient = useQueryClient();
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
@@ -67,7 +83,8 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
     if (!product) return touch(i, { productId: '' });
     return touch(i, {
       productId: id, name: product.name, sku: product.sku || '',
-      unitCost: product.costPrice === null || product.costPrice === undefined ? lines[i].unitCost : String(product.costPrice),
+      // The product's own cedi cost, when it has one; an older USDC cost is never brought in.
+      unitCost: hasFigure(product.costPriceGhs) ? cediFieldText(product.costPriceGhs) : lines[i].unitCost,
     });
   };
 
@@ -75,15 +92,15 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
   const used = lines.filter((l) => l.productId || l.name.trim() || l.unitCost.trim());
   const checked = used.map((l) => {
     const quantity = wholeNumber(l.quantity);
-    const unitCost = amountNumber(l.unitCost);
-    const ok = l.name.trim() && quantity !== null && quantity >= 1 && unitCost !== null && unitCost >= 0;
-    return { l, quantity, unitCost, ok: Boolean(ok) };
+    const unitPesewas = pesewasOf(l.unitCost);
+    const ok = l.name.trim() && quantity !== null && quantity >= 1 && unitPesewas !== null;
+    return { l, quantity, unitPesewas, ok: Boolean(ok) };
   });
   const lineMoney = (line) => {
     const c = checked.find((x) => x.l === line);
-    return c?.ok ? fmtUsdcAsCedi(c.quantity * c.unitCost, rate) : '—';
+    return c?.ok ? cedisOf(c.quantity * c.unitPesewas) : '—';
   };
-  const total = checked.reduce((sum, c) => (c.ok ? sum + c.quantity * c.unitCost : sum), 0);
+  const total = checked.reduce((sum, c) => (c.ok ? sum + c.quantity * c.unitPesewas : sum), 0);
   const ready = supplierId && checked.length > 0 && checked.every((c) => c.ok);
 
   const submit = (event) => {
@@ -94,9 +111,9 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
       supplierId,
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       ...(expectedDate ? { expectedDate } : {}),
-      items: checked.map(({ l, quantity, unitCost }) => ({
+      items: checked.map(({ l, quantity, unitPesewas }) => ({
         ...(l.productId ? { productId: l.productId } : {}),
-        productName: l.name.trim(), ...(l.sku.trim() ? { sku: l.sku.trim() } : {}), quantity, unitCost,
+        productName: l.name.trim(), ...(l.sku.trim() ? { sku: l.sku.trim() } : {}), quantity, unitCostGhs: pesewasText(unitPesewas),
       })),
     });
   };
@@ -113,7 +130,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
 
       <div style={{ display: 'grid', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-          <span className="i-label">What you are ordering (cost in USDC)</span>
+          <span className="i-label">What you are ordering (cost in cedis)</span>
           <Button type="button" size="sm" icon={Plus} onClick={() => setLines((all) => [...all, { ...BLANK_LINE }])}>Add a line</Button>
         </div>
         {productsNote && <div className="i-small">{productsNote}</div>}
@@ -133,16 +150,19 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
               </div>
               <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto auto', alignItems: 'center' }}>
                 <Input aria-label={`Quantity for line ${i + 1}`} placeholder="Quantity" inputMode="numeric" value={line.quantity} onChange={(e) => touch(i, { quantity: e.target.value })} />
-                <Input aria-label={`Unit cost for line ${i + 1}`} placeholder="Unit cost" inputMode="decimal" value={line.unitCost} onChange={(e) => touch(i, { unitCost: e.target.value })} />
+                <Input aria-label={`Unit cost in cedis for line ${i + 1}`} placeholder="Unit cost (GH₵)" inputMode="decimal" value={line.unitCost} onChange={(e) => touch(i, { unitCost: e.target.value })} />
                 <span className="i-num" style={{ minWidth: 76, textAlign: 'right', color: 'var(--text-2)' }}>{lineMoney(line)}</span>
                 <Button type="button" size="sm" variant="ghost" iconOnly icon={X} aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((_, at) => at !== i))} />
               </div>
+              {line.unitCost.trim() && pesewasOf(line.unitCost) === null && (
+                <div className="i-small" data-testid="po-line-cost-problem">The unit cost is an amount in cedis of 0 or more, with at most two decimal places.</div>
+              )}
               {!tied && line.name.trim() && <div className="i-small">Not tied to a product: receiving this line will not change any stock.</div>}
             </div>
           );
         })}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, font: '600 14px/1.4 var(--font)', color: 'var(--text)' }}>
-          Total <span className="i-num">{fmtUsdcAsCedi(total, rate)}</span>
+          Total <span className="i-num" data-testid="po-form-total">{cedisOf(total)}</span>
         </div>
       </div>
 
@@ -158,7 +178,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
 
 // ── Look at one order; receive or cancel it ──────────────────────────────────
 function OrderDetail({ order, start, canManage, onClose }) {
-  const { rate } = useCediRate();
+  const inCedis = isCediOrder(order);
   const queryClient = useQueryClient();
   const [step, setStep] = useState(start); // null | 'receive' | 'cancel'
   const [problem, setProblem] = useState(null);
@@ -186,6 +206,9 @@ function OrderDetail({ order, start, canManage, onClose }) {
         {order.receivedDate && <><dt>Received</dt><dd>{dateText(order.receivedDate, { time: true })}</dd></>}
       </dl>
       {order.notes && <div className="i-well i-text" style={{ padding: '12px 14px' }}>{order.notes}</div>}
+      {!inCedis && (
+        <div className="i-small" data-testid="po-older-order">This order was made before costs were kept in cedis, so it has no cedi cost yet.</div>
+      )}
 
       <Card style={{ minWidth: 0 }}>
         <div className="i-table-wrap">
@@ -199,15 +222,15 @@ function OrderDetail({ order, start, canManage, onClose }) {
                   <td style={{ color: 'var(--text)', paddingTop: 10, paddingBottom: 10 }}>{l.productName}{!l.productId && <div className="i-small">Not tied to a product</div>}</td>
                   <td>{l.sku ? <span className="i-code" style={CODE}>{l.sku}</span> : '—'}</td>
                   <td data-numeric>{fmtCount(l.quantity)}</td>
-                  <td data-numeric>{fmtUsdcAsCedi(l.unitCost, rate)}</td>
-                  <td data-numeric>{fmtUsdcAsCedi(l.lineTotal, rate)}</td>
+                  <td data-numeric>{inCedis && hasFigure(l.unitCostGhs) ? fmtCedi(l.unitCostGhs) : '—'}</td>
+                  <td data-numeric>{inCedis && hasFigure(l.lineTotalGhs) ? fmtCedi(l.lineTotalGhs) : '—'}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
                 <td colSpan={4} style={{ textAlign: 'right', padding: '12px 12px 12px 20px', borderTop: '1px solid var(--line)', color: 'var(--text-3)' }}>Total</td>
-                <td className="i-num" style={{ textAlign: 'right', padding: '12px 20px 12px 12px', borderTop: '1px solid var(--line)', fontWeight: 600, color: 'var(--text)' }}>{fmtUsdcAsCedi(order.totalCost, rate)}</td>
+                <td className="i-num" style={{ textAlign: 'right', padding: '12px 20px 12px 12px', borderTop: '1px solid var(--line)', fontWeight: 600, color: 'var(--text)' }}><OrderTotal order={order} /></td>
               </tr>
             </tfoot>
           </table>
@@ -268,7 +291,6 @@ function OrderDetail({ order, start, canManage, onClose }) {
 }
 
 export default function RetailPurchaseOrders({ query, suppliers, catalogue, adminView, canManage }) {
-  const { rate } = useCediRate();
   const [making, setMaking] = useState(false);
   const [look, setLook] = useState(null); // { id, start }
   const orders = useMemo(() => asList(query.data?.purchaseOrders), [query.data]);
@@ -311,7 +333,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
                   <td style={{ paddingLeft: 8 }}><Button size="sm" variant="ghost" onClick={() => setLook({ id: po.id, start: null })}><span className="i-code" style={CODE}>{po.poNumber}</span></Button></td>
                   <td style={{ color: 'var(--text)' }}>{po.supplier?.name || '—'}</td>
                   <td data-numeric>{fmtCount(asList(po.items).length)}</td>
-                  <td data-numeric>{fmtUsdcAsCedi(po.totalCost, rate)}</td>
+                  <td data-numeric><OrderTotal order={po} /></td>
                   <td style={{ whiteSpace: 'nowrap' }}>{dateText(po.createdAt)}</td>
                   <td><StatusTag status={po.status} /></td>
                   {canManage && (

@@ -2,6 +2,10 @@
  * Barcodes, SKUs, cost and stock for every product: the table, and the dialog
  * that changes one product's stock details.
  *
+ * Cost is in cedis (`costPriceGhs`), entered and shown as cedis. A product
+ * whose only cost is the older USDC one says it has no cedi cost yet; the USDC
+ * figure is never shown or converted.
+ *
  * The product catalogue is read with the person's own menu or retail right and
  * is refused to a scoped admin (it is the owner's, not the business's), so in
  * admin view this says so instead of asking. Changing a product's details
@@ -15,10 +19,11 @@ import { retailApi } from '@/lib/marketplaceApi';
 import { Button, Card, Dialog, Empty, Input, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
-import { fmtCount, fmtUsdcAsCedi } from '@/lib/commerceMoney';
+import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
-import { amountNumber, asList, plainMessage, wholeNumber } from './retailModel';
-import { useCediRate } from '@/lib/CediRate';
+import {
+  asList, cediFieldText, hasFigure, NO_CEDI_COST, pesewasOf, pesewasText, plainMessage, wholeNumber,
+} from './retailModel';
 
 const PAGE = 50;
 
@@ -27,10 +32,17 @@ const isLow = (p) => p.stockQty !== null && p.stockQty !== undefined && p.stockQ
 
 const text = (value) => (value === null || value === undefined ? '' : String(value));
 
+/** A product's cost in cedis; "No cedi cost yet" when its only cost is the older USDC one. */
+function CostCell({ product }) {
+  if (hasFigure(product.costPriceGhs)) return fmtCedi(product.costPriceGhs);
+  if (hasFigure(product.costPrice)) return <span className="i-small" data-testid="no-cedi-cost">{NO_CEDI_COST}</span>;
+  return '—';
+}
+
 function ProductForm({ product, onClose }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => ({
-    sku: text(product.sku), barcode: text(product.barcode), costPrice: text(product.costPrice),
+    sku: text(product.sku), barcode: text(product.barcode), costPriceGhs: cediFieldText(product.costPriceGhs),
     stockQty: text(product.stockQty), lowStockThreshold: text(product.lowStockThreshold),
   }));
   const [problem, setProblem] = useState(null);
@@ -59,13 +71,15 @@ function ProductForm({ product, onClose }) {
     const barcode = form.barcode.trim();
     if (barcode !== text(product.barcode)) body.barcode = barcode || null;
 
-    const cost = form.costPrice.trim();
-    if (cost !== text(product.costPrice)) {
-      if (cost === '') body.costPrice = null;
-      else {
-        const n = amountNumber(cost);
-        if (n === null || n < 0) return setProblem('Cost price must be an amount of 0 or more, in USDC.');
-        body.costPrice = n;
+    // Cost goes to the server as an exact cedi string ("12.50"), never a number.
+    const cost = form.costPriceGhs.trim();
+    if (cost !== cediFieldText(product.costPriceGhs)) {
+      if (cost === '') {
+        if (hasFigure(product.costPriceGhs)) body.costPriceGhs = null;
+      } else {
+        const pesewas = pesewasOf(cost);
+        if (pesewas === null) return setProblem('Cost price must be an amount in cedis of 0 or more, with at most two decimal places.');
+        body.costPriceGhs = pesewasText(pesewas);
       }
     }
     const stock = form.stockQty.trim();
@@ -94,8 +108,10 @@ function ProductForm({ product, onClose }) {
         <Input label="Barcode" value={form.barcode} onChange={set('barcode')} maxLength={100} placeholder="EAN or UPC" />
       </div>
       <Input
-        label="Cost price (USDC)" inputMode="decimal" value={form.costPrice} onChange={set('costPrice')} placeholder="0.00"
-        hint="What one unit costs you. Leave empty if you do not know."
+        label="Cost price (GH₵)" inputMode="decimal" value={form.costPriceGhs} onChange={set('costPriceGhs')} placeholder="0.00"
+        hint={!hasFigure(product.costPriceGhs) && hasFigure(product.costPrice)
+          ? 'No cedi cost yet. Enter what one unit costs you, in cedis.'
+          : 'What one unit costs you, in cedis. Leave empty if you do not know.'}
       />
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
         <Input
@@ -119,7 +135,6 @@ function ProductForm({ product, onClose }) {
 }
 
 export default function RetailProductTable({ query, adminView, canEdit }) {
-  const { rate } = useCediRate();
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [editing, setEditing] = useState(null);
@@ -176,7 +191,7 @@ export default function RetailProductTable({ query, adminView, canEdit }) {
                       </td>
                       <td>{p.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.sku}</span> : '—'}</td>
                       <td>{p.barcode ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.barcode}</span> : '—'}</td>
-                      <td data-numeric>{fmtUsdcAsCedi(p.costPrice, rate)}</td>
+                      <td data-numeric><CostCell product={p} /></td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>
                         {p.stockQty === null || p.stockQty === undefined ? 'Not tracked' : fmtCount(p.stockQty)}
                       </td>
