@@ -58,6 +58,7 @@ const TransitCargo = lazy(() => import('@/pages/TransitCargo'));
 const RestaurantInventory = lazy(() => import('@/pages/RestaurantInventory'));
 const RetailInventory = lazy(() => import('@/pages/RetailInventory'));
 const Messages = lazy(() => import('@/pages/Messages'));
+const TeamChat = lazy(() => import('@/pages/TeamChat'));
 const Analytics = lazy(() => import('@/pages/Analytics'));
 const Developer = lazy(() => import('@/pages/settings/Developer'));
 const BusinessGroups = lazy(() => import('@/pages/BusinessGroups'));
@@ -119,6 +120,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/kyb" element={<GatedRoute route="/kyb" gate={gateFor("/kyb")}>{<KYB />}</GatedRoute>} />
         <Route path="/notifications" element={<GatedRoute route="/notifications" gate={gateFor("/notifications")}>{<Notifications />}</GatedRoute>} />
         <Route path="/messages" element={<GatedRoute route="/messages" gate={gateFor("/messages")}>{<Messages />}</GatedRoute>} />
+        <Route path="/team-chat" element={<GatedRoute route="/team-chat" gate={gateFor("/team-chat")}>{<TeamChat />}</GatedRoute>} />
         <Route path="/settings" element={<GatedRoute route="/settings" gate={gateFor("/settings")}>{<Settings />}</GatedRoute>} />
         <Route path="/transit" element={<GatedRoute route="/transit" gate={gateFor("/transit")}>{<TransitTrips />}</GatedRoute>} />
         <Route path="/reservations" element={<GatedRoute route="/reservations" gate={gateFor("/reservations")}>{<Reservations />}</GatedRoute>} />

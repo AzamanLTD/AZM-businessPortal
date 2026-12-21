@@ -127,6 +127,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   // an admin looking in has no phone to pair.
   '/settings/devices': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
+  // Team messages belong to the two people in them: the server refuses an admin
+  // looking in (routes/businessOSTeamChatRoutes.js, TEAM_CHAT_PRIVATE).
+  '/team-chat': { level: 'owner-only', reason: 'Team messages are private to the people in them. An admin looking in cannot read or send them.' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
   '/kyb': { level: 'owner-only' },

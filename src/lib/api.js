@@ -165,3 +165,15 @@ export const businessOSEmployees = {
   // (employees.permissions); the generic PATCH refuses `role`.
   updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
 };
+
+// Private messages between two people of one business (routes/businessOSTeamChatRoutes.js).
+// The business is named on every request, so the server never picks another of the person's businesses.
+const teamHeaders = (businessId) => ({ 'x-azaman-business': businessId });
+const teamThread = (memberId) => `/api/business-os/employees/team/${encodeURIComponent(memberId)}/messages`;
+export const teamChat = {
+  members: (businessId) => request('/api/business-os/employees/team', { headers: teamHeaders(businessId) }),
+  messages: (businessId, memberId) => request(teamThread(memberId), { headers: teamHeaders(businessId) }),
+  send: (businessId, memberId, { text, requestId }) => request(teamThread(memberId), {
+    method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ text, requestId }),
+  }),
+};

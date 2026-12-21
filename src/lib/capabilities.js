@@ -41,6 +41,7 @@ export const PAGES = {
   // The platform: every business has these.
   '/': ALL,
   '/messages': ALL,
+  '/team-chat': ALL,
   '/notifications': ALL,
   '/orders': ALL,
   '/invoices': ALL,

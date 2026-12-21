@@ -259,6 +259,20 @@ export function peopleStandIn(q, who) {
   const nameOnly = (e) => { const u = userById(e.userId); return { ...e, user: { username: u.username } }; };
   const nameEmail = (e) => { const u = userById(e.userId); return { ...e, user: { username: u.username, email: u.email } }; };
 
+  // ── Team chat (services/businessOS/teamChatService.js) ────────────────────
+  const teamPrivate = () => ({ status: 403, body: { success: false, code: 'TEAM_CHAT_PRIVATE', message: 'Team messages are private to the people in them.' } });
+  const teamSent = new Map(); // requestId → message
+  const teamPeople = () => [
+    ...(isOwner ? [] : [{ id: 'owner', name: 'Abena Owusu', role: 'Owner', onDuty: false }]),
+    ...employees.filter((e) => e.status === 'ACTIVE' && e.userId !== user.id).map((e, i) => ({
+      id: e.id, name: userById(e.userId).username, role: e.title || e.role.charAt(0) + e.role.slice(1).toLowerCase(), onDuty: i % 3 === 0,
+    })),
+  ];
+  const teamThreads = new Map(teamPeople().slice(0, 1).map((p) => [p.id, [
+    { id: 'team-msg-a', text: 'Can you open tomorrow?', mine: false, createdAt: hoursAgo(3) },
+    { id: 'team-msg-b', text: 'Yes, I will be in at seven.', mine: true, createdAt: hoursAgo(2) },
+  ]]));
+
   // ── Shifts ────────────────────────────────────────────────────────────────
   let shiftSeq = 0;
   const shifts = [];
@@ -832,6 +846,32 @@ export function peopleStandIn(q, who) {
       employeeTemplates: Object.fromEntries(ASSIGNABLE_ROLES.map((r) => [r, EMPLOYEE_ROLE_TEMPLATES[r].permissions])),
       permissionKeys: PERMISSION_KEYS, allKeys: ALL_KEYS,
     })),
+    // routes/businessOSTeamChatRoutes.js GET /employees/team — any active staff or the owner, no permission key; an admin looking in is refused; { success, members: [{ id, name, role, onDuty, lastMessageAt }] } without the caller (the owner's id is 'owner')
+    R('GET', at(`${B}/employees/team`), 'team-chat', () => (who.isAdmin ? teamPrivate() : ok({
+      success: true,
+      members: teamPeople().map((p) => ({ ...p, lastMessageAt: teamThreads.get(p.id)?.at(-1)?.createdAt ?? null }))
+        .sort((a, c) => (c.lastMessageAt || '').localeCompare(a.lastMessageAt || '') || a.name.localeCompare(c.name)),
+    }))),
+    // GET /employees/team/:memberId/messages — { success, messages: [{ id, text, mine, createdAt }] }, the newest 50, oldest first
+    R('GET', at(`${B}/employees/team/:id/messages`), 'team-chat', (m) => {
+      if (who.isAdmin) return teamPrivate();
+      if (!teamPeople().some((p) => p.id === m[1])) return fail('That team member is not available.', 404);
+      return ok({ success: true, messages: (teamThreads.get(m[1]) || []).slice(-50) });
+    }),
+    // POST /employees/team/:memberId/messages — { text, requestId }; { success, message }; the same requestId answers the message already stored
+    R('POST', at(`${B}/employees/team/:id/messages`), 'team-chat-write', (m, body) => {
+      if (who.isAdmin) return teamPrivate();
+      if (!teamPeople().some((p) => p.id === m[1])) return fail('That team member is not available.', 404);
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text || text.length > 1000) return invalid('Write a message of 1 to 1000 characters.');
+      if (!body.requestId) return invalid('requestId must be 1 to 100 characters.');
+      if (!teamSent.has(body.requestId)) {
+        const message = { id: `team-msg-${teamSent.size + 1}`, text, mine: true, createdAt: new Date().toISOString() };
+        teamSent.set(body.requestId, message);
+        teamThreads.set(m[1], [...(teamThreads.get(m[1]) || []), message]);
+      }
+      return ok({ success: true, message: teamSent.get(body.requestId) });
+    }),
     // routes/businessOSRoutes.js GET /employees — requirePermission('employees.view'); { success, employees } each with user { id, username, email } (no fullName, no avatarUrl); ?role= ?status= filter; ACTIVE first, then role, newest hire
     R('GET', at(`${B}/employees`), 'employees', need(['employees.view'], (m, b, url) => {
       const p = qsOf(url);
