@@ -131,3 +131,17 @@ it.each([true, false])('requires all three brand colours to match on readback (%
   expect(submitted).toEqual({ adAccentColor: '#1f5fd0', brandAccentColor: expect.stringMatching(/^#[a-f0-9]{6}$/), brandNeutralColor: expect.stringMatching(/^#[a-f0-9]{6}$/) });
   if (!matches) expect(screen.queryByTestId('brand-saved')).toBeNull();
 });
+
+it('lets a shop edit an existing palette without uploading a logo', async () => {
+  mocks.auth.bizProfile = { adAccentColor: '#003948', brandAccentColor: '#248055', brandNeutralColor: '#ffeedd' };
+  render(<BrandKitPanel onClose={() => {}} />);
+  fireEvent.click(screen.getByTestId('brand-manual'));
+  expect(screen.getByLabelText('Neutral colour')).toHaveValue('#ffeedd');
+  expect(screen.getByLabelText('Primary colour')).toHaveValue('#003948');
+  fireEvent.change(screen.getByLabelText('Accent colour'), { target: { value: '#014327' } });
+  expect(screen.getByLabelText('Accent colour')).toHaveValue('#014327');
+  fireEvent.click(screen.getByTestId('brand-manual'));
+  expect(screen.getByLabelText('Accent colour')).toHaveValue('#248055');
+  expect(mocks.pixels).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+});

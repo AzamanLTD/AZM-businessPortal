@@ -44,7 +44,7 @@ function ColourRow({ role, hex, derived, onPick }) {
         aria-label={`${ROLE_LABEL[role]} colour`}
         value={hex || '#000000'}
         onChange={(e) => onPick(role, e.target.value)}
-        style={{ width: 40, height: 32, border: 0, background: 'transparent', cursor: 'pointer' }}
+        style={{ width: 48, height: 48, border: 0, background: 'transparent', cursor: 'pointer' }}
       />
     </div>
   );
@@ -63,7 +63,7 @@ export default function BrandKitPanel({ onClose }) {
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
-  const [savedAs, setSavedAs] = useState(null); // the colour the server confirmed
+  const [savedAs, setSavedAs] = useState(null);
   const fileRef = useRef(null);
 
   const rows = useMemo(() => (brand ? auditBrand(brand) : []), [brand]);
@@ -71,6 +71,19 @@ export default function BrandKitPanel({ onClose }) {
   const failing = rows.filter((r) => r.pass === false);
   const shade = brand ? readablePrimary(brand.primary) : null;
   const current = cleanHex(bizProfile?.adAccentColor);
+
+  const editColours = () => {
+    setBrand({
+      primary: current,
+      accent: cleanHex(bizProfile?.brandAccentColor),
+      neutral: cleanHex(bizProfile?.brandNeutralColor),
+    });
+    setPalette([]);
+    setDerived({ accent: false, neutral: false });
+    setNote(null);
+    setSaveError(null);
+    setSavedAs(null);
+  };
 
   const onFile = async (e) => {
     const file = e.target.files?.[0];
@@ -101,7 +114,7 @@ export default function BrandKitPanel({ onClose }) {
   };
 
   const pick = (role, hex) => {
-    if (saving) return;
+    if (saving || reading) return;
     const clean = cleanHex(hex);
     if (!clean) return;
     setSavedAs(null); setSaveError(null);
@@ -138,10 +151,11 @@ export default function BrandKitPanel({ onClose }) {
     <Dialog open onClose={onClose} title="Brand kit" width={560}>
       <div className="grid gap-4" data-testid="brand-kit">
         <p className="i-muted" style={{ margin: 0 }}>
-          Choose your logo. Its colours are read here, on this device, and the picture is not uploaded.
+          Choose colours by hand or start with your logo. The image stays on this device.
         </p>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={editColours} disabled={reading || saving} data-testid="brand-manual">{brand ? 'Reset to saved colours' : 'Choose colours'}</Button>
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={onFile} data-testid="brand-logo-input" hidden />
           <Button size="sm" onClick={() => fileRef.current?.click()} disabled={reading || saving}>{reading ? 'Reading…' : brand ? 'Choose another logo' : 'Choose logo'}</Button>
           <span className="i-small">Saved brand colour: <span className="i-code" data-testid="brand-current">{current || '—'}</span></span>
