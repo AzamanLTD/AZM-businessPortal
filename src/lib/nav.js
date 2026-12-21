@@ -103,6 +103,7 @@ export const DOMAINS = [
 
       { id: 'orders', label: 'Orders', icon: Receipt, items: [
         orders,
+        { to: '/order-report', label: 'Daily report', icon: BarChart3, perm: ORDERS_READ },
         { ...reservations, vertical: NOT_HOTEL },
       ] },
 

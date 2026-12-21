@@ -94,6 +94,11 @@ export const escrow = {
   dispute: (escrowId, reason) => request('/api/escrow/dispute', { method: 'POST', body: JSON.stringify({ escrowId, reason }) }),
 };
 
+/** One day's orders beside the same day last month. No date is today, chosen by the server. */
+export const orderReport = {
+  get: (date) => request(`/api/business/order-report${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+};
+
 export const analytics = {
   summary: () => request('/api/business/orders/stats'),
   predictive: () => request('/api/business-os/analytics/predictive'),

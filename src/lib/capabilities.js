@@ -44,6 +44,7 @@ export const PAGES = {
   '/team-chat': ALL,
   '/notifications': ALL,
   '/orders': ALL,
+  '/order-report': ALL,
   '/invoices': ALL,
   '/locations': ALL,
   '/kyb': ALL,

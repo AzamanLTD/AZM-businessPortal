@@ -101,6 +101,8 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/restaurant-reports': { level: 'supported' },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
+  // GET /api/business/order-report resolves the scoped business (services/businessActor).
+  '/order-report': { level: 'supported' },
   '/orders': { level: 'mixed', ownerOnly: ['legacy order feed'] },
   '/orders/:id': { level: 'mixed', ownerOnly: ['legacy order feed'] },
   '/invoices': { level: 'mixed', ownerOnly: ['legacy invoice feed', 'customer lookup', 'locations'] },
