@@ -201,6 +201,58 @@ describe('Campaigns', () => {
     expect(body.startDate).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(lines()).toContain(`200 POST /api/business-os/marketing/promotions`);
   });
+  it('previews the actual story picture and caption and posts the same picture', async () => {
+    const view = mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    const logoUrl = 'https://pictures.example/mark.png';
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, logoUrl } }));
+    expect(screen.getByAltText('Story picture').getAttribute('src')).toBe(logoUrl);
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: '  Lunch set ' } });
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'Rice and fish' } });
+    fireEvent.change(screen.getByLabelText('Button label'), { target: { value: 'See menu' } });
+    expect(screen.getByText('Lunch set \u2014 Rice and fish | See menu')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Post the ad' }));
+    await waitFor(() => expect(title.value).toBe(''));
+    expect(sent.find((r) => r.method === 'POST' && r.url.endsWith('/ad-posts')).body).toMatchObject({
+      title: 'Lunch set', bodyText: 'Rice and fish', mediaUrl: logoUrl, ctaLabel: 'See menu',
+    });
+  });
+
+  it('keeps the ad draft when a successful response cannot confirm a linked story', async () => {
+    const view = mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, logoUrl: 'https://images.example/logo.png' } }));
+    const serveRequest = window.fetch;
+    window.fetch = async (url, init) => {
+      const response = await serveRequest(url, init);
+      if (init?.method === 'POST' && String(url).endsWith('/ad-posts')) {
+        return Response.json({ ...await response.json(), storyId: null }, { status: 201 });
+      }
+      return response;
+    };
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'New menu' } });
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'See the specials' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post the ad' }));
+    expect(await screen.findByText(/Posting could not be confirmed/)).toBeTruthy();
+    expect(title.value).toBe('New menu');
+  });
+
+  it('needs a picture and clears the draft when the merchant changes', async () => {
+    const view = mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Private draft' } });
+    for (const logoUrl of [null, 'http://example.com/a.jpg', 'https://name@example.com/a.jpg']) {
+      view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, logoUrl } }));
+      expect(screen.getByRole('button', { name: 'Post the ad' }).disabled).toBe(true);
+      expect(screen.queryByAltText('Story picture')).toBeNull();
+    }
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, id: 'another-store' } }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    expect(screen.getByLabelText('Title').value).toBe('');
+  });
+
   it('the ads come from /api/ad-posts, and past broadcasts say they are not available', async () => {
     mount(Marketing);
     await waitFor(() => expect(screen.getByTestId('promotions-table')).toBeTruthy());
