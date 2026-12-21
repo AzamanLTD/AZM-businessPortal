@@ -16,8 +16,8 @@ import { serve } from '../../e2e/standin/serve.js';
 import TeamChat from '@/pages/TeamChat';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const AMA = { id: 'emp-ama', name: 'Ama Serwaa', role: 'Cashier', onDuty: true, lastMessageAt: '2026-12-20T09:00:00.000Z' };
-const OWNER = { id: 'owner', name: 'Yaw Darko', role: 'Owner', onDuty: false, lastMessageAt: null };
+const AMA = { id: 'emp-ama', name: 'Ama Serwaa', username: 'ama.s', azamanId: 'AZM-123456789', avatarUrl: 'https://img.example/ama.jpg', role: 'Cashier', onDuty: true, lastMessageAt: '2026-12-20T09:00:00.000Z' };
+const OWNER = { id: 'owner', name: 'Yaw Darko', username: 'yaw', azamanId: null, avatarUrl: null, role: 'Owner', onDuty: false, lastMessageAt: null };
 const msg = (id, text, mine = false) => ({ id, text, mine, createdAt: '2026-12-20T09:00:00.000Z' });
 
 let sent;
@@ -31,7 +31,7 @@ const GONE = refusal(404, 'TEAM_MEMBER_NOT_FOUND', 'That team member is not avai
 beforeEach(() => {
   sent = [];
   answers = {
-    team: { status: 200, body: { success: true, members: [AMA, OWNER] } },
+    team: { status: 200, body: { success: true, canChat: true, members: [AMA, OWNER] } },
     thread: { status: 200, body: { success: true, messages: [msg('m1', 'Can you cover Friday?'), msg('m2', 'Yes', true)] } },
     send: (r) => ({ status: 200, body: { success: true, message: msg('m3', r.body.text, true) } }),
   };
@@ -106,7 +106,7 @@ describe('reading', () => {
     open();
     expect(await screen.findByTestId('team-failed')).toHaveTextContent('could not be loaded');
     expect(screen.queryByText('Nobody to message yet')).toBeNull();
-    answers.team = { status: 200, body: { success: true, members: [] } };
+    answers.team = { status: 200, body: { success: true, canChat: true, members: [] } };
     fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
     expect(await screen.findByText('Nobody to message yet')).toBeTruthy();
   });
@@ -123,6 +123,82 @@ describe('reading', () => {
     const before = sent.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(sent.length).toBe(before);
+  });
+});
+
+describe('on duty', () => {
+  const OFF = refusal(403, 'NOT_ON_DUTY', 'Clock in at this business to use team chat.');
+  const KOFI = { id: 'emp-kofi', name: 'Kofi', username: 'kofi', azamanId: null, avatarUrl: null, role: 'Staff', onDuty: false, lastMessageAt: null };
+  const teamIs = (canChat) => { answers.team = { status: 200, body: { success: true, canChat, members: [AMA, KOFI, OWNER] } }; };
+  const checkAgain = () => fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+
+  it('shows who a colleague is: their picture, username and Azaman ID', async () => {
+    open();
+    const row = await screen.findByTestId('member-emp-ama');
+    expect(row).toHaveTextContent('Cashier · @ama.s');
+    expect(within(row).getByRole('img')).toHaveAttribute('src', 'https://img.example/ama.jpg');
+    await openAma();
+    expect(screen.getByText('AZM-123456789')).toBeTruthy();
+  });
+
+  it('off duty: the team is shown, no conversation is asked for and nothing can be written', async () => {
+    teamIs(false);
+    open();
+    fireEvent.click(await screen.findByTestId('member-emp-ama'));
+    expect(screen.getByTestId('team-chat-off-duty')).toHaveTextContent('You are off duty');
+    expect(screen.getByText('Messages open when you clock in')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(sent.some((r) => r.path.endsWith('/messages'))).toBe(false);
+
+    teamIs(true);
+    checkAgain();
+    expect(await screen.findByText('Can you cover Friday?')).toBeTruthy();
+    expect(screen.queryByTestId('team-chat-off-duty')).toBeNull();
+  });
+
+  it.each([
+    ['reading', async () => { answers.thread = OFF; await act(async () => { await client.refetchQueries({ predicate: (q) => q.queryKey.includes('thread') }); }); }],
+    ['the team list', async () => { await act(async () => { await client.refetchQueries({ predicate: (q) => q.queryKey.includes('members') }); }); }],
+  ])('clocking out, learned from %s, takes the messages off the screen and out of the cache', async (_, learn) => {
+    teamIs(true);
+    open();
+    await openAma();
+    write('Half a thought');
+    teamIs(false);
+    await learn();
+    expect(await screen.findByTestId('team-chat-off-duty')).toBeTruthy();
+    expect(screen.queryByText('Can you cover Friday?')).toBeNull();
+    expect(screen.getByTestId('member-emp-ama')).toBeTruthy();
+    expect(screen.queryByTestId('team-chat-refused')).toBeNull();
+    await waitFor(() => expect(cached()).not.toContain('Can you cover Friday'));
+  });
+
+  it('a send refused off duty keeps the words and their requestId for the next shift', async () => {
+    teamIs(true);
+    open();
+    await openAma();
+    answers.send = OFF;
+    write('Running late');
+    teamIs(false);
+    pressSend();
+    expect(await screen.findByTestId('team-chat-off-duty')).toBeTruthy();
+    teamIs(true);
+    checkAgain();
+    await waitFor(() => expect(box()).toHaveValue('Running late'));
+    answers.send = (r) => ({ status: 200, body: { success: true, message: msg('m3', r.body.text, true) } });
+    pressSend();
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1].body).toEqual(posts()[0].body);
+  });
+
+  it('says a colleague who is off duty will see it later, and never says so of the owner', async () => {
+    teamIs(true);
+    open();
+    fireEvent.click(await screen.findByTestId('member-emp-kofi'));
+    expect(screen.getByText(/Kofi is off duty and will see this when they are back/)).toBeTruthy();
+    expect(box()).toBeTruthy();
+    fireEvent.click(screen.getByTestId('member-owner'));
+    expect(screen.queryByText(/will see this when they are back/)).toBeNull();
   });
 });
 
@@ -204,7 +280,7 @@ describe('nothing private outlives its place', () => {
     const view = open();
     await openAma();
     write('Secret draft');
-    answers.team = { status: 200, body: { success: true, members: [OWNER] } };
+    answers.team = { status: 200, body: { success: true, canChat: true, members: [OWNER] } };
     view.rerender(tree({ ...staff, bizProfile: { id: 'biz-b', userId: 2 } }));
     expect(screen.queryByText('Can you cover Friday?')).toBeNull();
     expect(screen.queryByTestId('member-emp-ama')).toBeNull();

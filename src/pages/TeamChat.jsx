@@ -3,11 +3,15 @@
  * Apart from Messages, which is the customers' inbox.
  *
  * Read as the server sends it (routes/businessOSTeamChatRoutes.js):
- *   - the team is { members: [{ id, name, role, onDuty, lastMessageAt }] }, without the caller;
+ *   - the team is { canChat, members: [{ id, name, username, azamanId, avatarUrl, role, onDuty,
+ *     lastMessageAt }] }, without the caller;
  *   - a conversation is { messages: [{ id, text, mine, createdAt }] }, the newest 50, oldest first;
  *   - sending is { text, requestId } and answers { message }. The same requestId sent again
  *     answers the message already stored, so a retry never sends it twice.
  * No right is asked for: the server answers the owner and active staff, and nobody else.
+ * Staff read and write only while clocked in at this business (canChat; a message asked for
+ * off duty is refused with NOT_ON_DUTY). The team stays on screen, the messages go, and what
+ * was typed waits with its requestId. The owner is never clocked in and can always use it.
  *
  * Nothing private outlives its place: the page is remade for another business or person, answers
  * are dropped as soon as nothing shows them (gcTime 0), and a refusal replaces what was read.
@@ -49,7 +53,8 @@ const newRequestId = () => {
 };
 
 /** The person may not be here at all (403), or may not reach this colleague (404). */
-const isShutOut = (error) => error?.statusCode === 403;
+const isOffDuty = (error) => error?.statusCode === 403 && error.code === 'NOT_ON_DUTY';
+const isShutOut = (error) => error?.statusCode === 403 && !isOffDuty(error);
 const isGone = (error) => error?.statusCode === 404;
 
 const listFrom = (answer, key) => {
@@ -88,6 +93,9 @@ function TeamConversations({ businessId, userId }) {
   // A refusal takes the place of whatever was read before it, in the cache as on screen.
   const shutOut = (error) => qc.setQueryData(membersKey, (old) => (old ? { refused: error } : undefined));
 
+  // Clocked out since the team was read.
+  const closeMessages = () => qc.setQueryData(membersKey, (old) => (old?.members ? { ...old, canChat: false } : old));
+
   const live = {
     enabled: active,
     staleTime: 0,
@@ -99,7 +107,10 @@ function TeamConversations({ businessId, userId }) {
     ...live,
     queryKey: membersKey,
     queryFn: async () => {
-      try { return { members: listFrom(await teamChat.members(businessId), 'members') }; } catch (error) {
+      try {
+        const answer = await teamChat.members(businessId);
+        return { members: listFrom(answer, 'members'), canChat: answer.canChat };
+      } catch (error) {
         if (isShutOut(error)) return { refused: error };
         throw error;
       }
@@ -110,21 +121,27 @@ function TeamConversations({ businessId, userId }) {
   const members = team.data?.members || [];
   const selected = members.find((m) => m.id === selectedId) || null;
 
+  // Only a plain no closes the messages here; the server decides on every request anyway.
+  const offDuty = team.data?.canChat === false;
+  // Off duty nothing is open, so the messages leave the cache as well as the screen.
+  const openId = offDuty ? undefined : selected?.id;
+
   const thread = useQuery({
     ...live,
-    queryKey: threadKey(selected?.id),
-    enabled: active && Boolean(selected),
+    queryKey: threadKey(openId),
+    enabled: active && Boolean(openId),
     queryFn: async () => {
-      try { return { messages: listFrom(await teamChat.messages(businessId, selected.id), 'messages') }; } catch (error) {
+      try { return { messages: listFrom(await teamChat.messages(businessId, openId), 'messages') }; } catch (error) {
         if (isShutOut(error)) shutOut(error);
-        if (isShutOut(error) || isGone(error)) return { refused: error };
+        if (isOffDuty(error)) closeMessages();
+        if (isOffDuty(error) || isShutOut(error) || isGone(error)) return { refused: error };
         throw error;
       }
     },
     refetchInterval: (query) => (query.state.data?.refused ? false : THREAD_EVERY),
   });
   const messages = thread.data?.messages || [];
-  const threadRefused = thread.data?.refused || null;
+  const threadRefused = (!isOffDuty(thread.data?.refused) && thread.data?.refused) || null;
 
   const send = useMutation({
     gcTime: 0, // the words sent are not kept either
@@ -147,6 +164,7 @@ function TeamConversations({ businessId, userId }) {
     },
     onError: (error, { memberId }) => {
       if (isShutOut(error)) { shutOut(error); return; }
+      if (isOffDuty(error)) { closeMessages(); return; } // the words and their id wait for the next shift
       if (isGone(error)) {
         qc.setQueryData(threadKey(memberId), (old) => (old ? { refused: error } : undefined));
         qc.invalidateQueries({ queryKey: membersKey });
@@ -207,7 +225,7 @@ function TeamConversations({ businessId, userId }) {
   const failure = failures[selected?.id];
   const submit = () => {
     const text = draft.trim();
-    if (!selected || threadRefused || !text || text.length > MAX_TEXT || send.isPending) return;
+    if (!selected || offDuty || threadRefused || !text || text.length > MAX_TEXT || send.isPending) return;
     // The same words to the same person keep their id until the server confirms them.
     let attempt = attempts.current.get(selected.id);
     if (attempt?.text !== text) {
@@ -221,6 +239,14 @@ function TeamConversations({ businessId, userId }) {
   return (
     <div data-testid="team-chat">
       <Head />
+      {offDuty && (
+        <Card data-testid="team-chat-off-duty" role="status" style={{ marginBottom: 16, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ flex: '1 1 260px' }}>
+            <strong>You are off duty.</strong> Clock in to read and write messages. Anything sent to you is kept for when you are back.
+          </span>
+          <Button size="sm" busy={team.isFetching} onClick={() => team.refetch()}>Check again</Button>
+        </Card>
+      )}
 
       {/* The team beside the open conversation; on a phone the two stack. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, height: 'min(640px, calc(100vh - 230px))', minHeight: 420 }}>
@@ -252,14 +278,14 @@ function TeamConversations({ businessId, userId }) {
                     font: 'inherit',
                   }}
                 >
-                  <Avatar name={member.name} size={36} />
+                  <Avatar name={member.name} src={member.avatarUrl} size={36} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
                       <span style={{ font: '600 14px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{member.name || '—'}</span>
                       <span className="i-small i-num" style={{ flex: 'none' }}>{whenOf(member.lastMessageAt)}</span>
                     </span>
                     <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span className="i-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{member.role || '—'}</span>
+                      <span className="i-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[member.role || '—', member.username && `@${member.username}`].filter(Boolean).join(' · ')}</span>
                       {member.onDuty === true ? <Tag tone="go">On duty</Tag> : <Tag>{member.onDuty === false ? 'Off duty' : 'Duty unknown'}</Tag>}
                     </span>
                   </span>
@@ -277,14 +303,19 @@ function TeamConversations({ businessId, userId }) {
             <>
               <CardHead style={{ padding: '10px 16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                  <Avatar name={selected.name} size={32} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected.name || '—'}</span>
+                  <Avatar name={selected.name} src={selected.avatarUrl} size={32} />
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected.name || '—'}</span>
+                    {selected.azamanId && <span className="i-small i-num" style={{ display: 'block' }}>{selected.azamanId}</span>}
+                  </span>
                 </div>
               </CardHead>
 
               <div role="log" aria-label={`Messages with ${selected.name || 'this person'}`}
                 style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {threadRefused ? (
+                {offDuty ? (
+                  <Empty icon={MessageCircle} title="Messages open when you clock in" body="You can still see who is on the team." />
+                ) : threadRefused ? (
                   <Empty icon={Ban} title="This conversation is not available" body={threadRefused.message} />
                 ) : (
                   <>
@@ -311,9 +342,12 @@ function TeamConversations({ businessId, userId }) {
                 )}
               </div>
 
-              {!threadRefused && (
+              {!offDuty && !threadRefused && (
                 <form style={{ padding: 16, borderTop: '1px solid var(--line)', display: 'grid', gap: 10 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
                   {failure && <div role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{failure}</div>}
+                  {selected.onDuty === false && selected.id !== 'owner' && (
+                    <div className="i-small">{selected.name || 'This person'} is off duty and will see this when they are back.</div>
+                  )}
                   <div style={{ display: 'flex', gap: 8 }}>
                     <div style={{ flex: 1 }}>
                       <Input aria-label={`Message to ${selected.name || 'this person'}`} maxLength={MAX_TEXT} placeholder="Write a message" autoComplete="off"
