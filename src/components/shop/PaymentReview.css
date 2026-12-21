@@ -16,3 +16,10 @@
 @media (max-width: 600px) {
   .shop-review form > label, .shop-review form > button { width: 100%; margin-inline: 0; }
 }
+
+.shop-review .shop-order-title { flex: 1 1 100%; overflow-wrap: anywhere; font-weight: 600; }
+.shop-review .shop-quote, .shop-review .shop-quote-form { flex: 1 1 100%; margin: 0; }
+.shop-review .shop-quote { padding: 14px; background: var(--surface-sunk); border-radius: var(--r4); line-height: 1.6; font-variant-numeric: tabular-nums; }
+.shop-review .shop-quote time { display: block; font-size: 0.9em; }
+.shop-review .shop-quote-form p { flex-basis: 100%; margin: 0; }
+.shop-review .shop-quote-form button { color: var(--surface); background: var(--text); }

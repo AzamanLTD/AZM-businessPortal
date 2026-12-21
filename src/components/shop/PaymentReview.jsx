@@ -103,16 +103,37 @@ function Panel({business}) {
       {data && !data.orders.length && <p>No orders available to review.</p>}
       {data?.orders.map(o=><section key={o.id}>
         <strong>{o.orderRef} · GHS {o.amount}</strong>
+        {o.title && <span className="shop-order-title">{o.title}</span>}
         {o.outlet && <span>Outlet {data.outlets?.find(item => item.id === o.outlet)?.label || o.outlet}</span>}
-        {!o.version && data.owner && <form onSubmit={e=>{
-          e.preventDefault();
-          const body = fields(e);
-          run(()=>request(orderPath(o.id)+'/accept',send('POST',body)));
-        }}>
-          <label>Fulfilling outlet<select name="outlet" required defaultValue=""><option value="">Choose outlet</option>{options(data.outlets)}</select></label>
-          <label>Confirm final GHS amount<input name="amount" inputMode="decimal" required/></label>
-          <button>Accept order and confirm total</button>
-        </form>}
+        {!o.version && data.owner && <>
+          {!o.quote && <form onSubmit={e=>{
+            e.preventDefault();
+            const body = fields(e);
+            run(()=>request(orderPath(o.id)+'/accept',send('POST',body)));
+          }}>
+            <label>Fulfilling outlet<select name="outlet" required defaultValue=""><option value="">Choose outlet</option>{options(data.outlets)}</select></label>
+            <label>Confirm final GHS amount<input name="amount" inputMode="decimal" required/></label>
+            <button>Accept order and confirm total</button>
+          </form>}
+          {o.quote && <p className="shop-quote">
+            <strong>Version {o.quote.version} </strong>
+            {({SENT:'Quote sent',DECLINED:'Quote declined',EXPIRED:'Quote expired',ACCEPTED:'Quote accepted'})[o.quote.status] || o.quote.status}
+            {' · was GHS '+o.quote.original+' · now GHS '+o.quote.total}
+            {o.quote.discount && ' · saves GHS '+o.quote.discount}
+            {o.quote.outlet && ' · Outlet '+(data.outlets?.find(item=>item.id===o.quote.outlet)?.label || o.quote.outlet)}
+            {o.quote.status==='SENT' && o.quote.expiresAt && <time dateTime={o.quote.expiresAt}>Valid until {new Date(o.quote.expiresAt).toLocaleString()}</time>}
+          </p>}
+          {(!o.quote || ['SENT','DECLINED','EXPIRED'].includes(o.quote.status)) && <form className="shop-quote-form" key={o.quote?.version??0} onSubmit={e=>{
+            e.preventDefault();
+            const values = fields(e);
+            run(()=>request(orderPath(o.id)+'/quote',send('POST',{outlet:values.outlet,amount:o.amount,total:values.total,version:o.quote?.version??0})));
+          }}>
+            <p>Offer a discount for this order only. Sending confirms availability and the new price for 24 hours. The buyer must accept before paying externally.</p>
+            <label>Discount outlet<select name="outlet" required defaultValue={o.quote?.outlet||''}><option value="">Choose outlet</option>{options(data.outlets)}</select></label>
+            <label>New total GHS (was {o.amount})<input name="total" inputMode="decimal" required defaultValue={o.quote?.total||''}/></label>
+            <button>{o.quote?.status==='SENT'?'Revise quote':o.quote?'Replace quote':'Send quote'}</button>
+          </form>}
+        </>}
         {o.version===1 && <p>{o.paused ? 'Account changed. Do not request another payment.' :
           data.owner && !data.account?.approved ? 'Payment details are hidden until the receiving account is approved.' :
           'Awaiting payment evidence'}</p>}

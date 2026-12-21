@@ -94,6 +94,61 @@ it.each([['LESS','9.00'],['MORE','15.00']])('sends the actual amount for a %s di
   expect(JSON.parse(posts()[0][1].body)).toEqual({version:2,type:'DISPUTE',reason,received});
 });
 
+const quotePosts=()=>request.mock.calls.filter(([url,o])=>url.endsWith('/quote')&&o?.method==='POST');
+
+it('the owner can send an optional one-time quote while direct accept stays for orders without one',async ()=>{
+  request.mockResolvedValue({
+    owner:true, account:{approved:true}, outlets:[{id:'north',label:'North'}],
+    employees:[], grants:[],
+    orders:[{id:'order',orderRef:'A3',amount:'50.00'}],
+  });
+  render(<PaymentReview/>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  expect(await screen.findByText('Accept order and confirm total')).toBeTruthy();
+  const send=screen.getByText('Send quote');
+  fireEvent.click(send);
+  expect(quotePosts()).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Discount outlet'),{target:{value:'north'}});
+  fireEvent.change(screen.getByLabelText(/New total GHS/),{target:{value:'42.00'}});
+  fireEvent.click(send);
+  await waitFor(()=>expect(quotePosts()).toHaveLength(1));
+  expect(JSON.parse(quotePosts()[0][1].body)).toEqual({outlet:'north',amount:'50.00',total:'42.00',version:0});
+});
+
+it('a sent quote hides direct accept and revising reuses the quote version',async ()=>{
+  request.mockResolvedValue({
+    owner:true, account:{approved:true}, outlets:[{id:'north',label:'North'}],
+    employees:[], grants:[],
+    orders:[{id:'order',orderRef:'A4',amount:'50.00',quote:{version:1,status:'SENT',original:'50.00',total:'42.00',discount:'8.00',outlet:'north',expiresAt:'2026-12-22T00:00:00Z'}}],
+  });
+  render(<PaymentReview/>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  expect(await screen.findByText(/Quote sent/)).toBeTruthy();
+  expect(screen.queryByText('Accept order and confirm total')).toBeNull();
+  const revise=screen.getByText('Revise quote');
+  fireEvent.change(screen.getByLabelText(/New total GHS/),{target:{value:'40.00'}});
+  fireEvent.click(revise);
+  await waitFor(()=>expect(quotePosts()).toHaveLength(1));
+  expect(JSON.parse(quotePosts()[0][1].body)).toEqual({outlet:'north',amount:'50.00',total:'40.00',version:1});
+});
+
+it('a declined quote can be replaced through the same endpoint',async ()=>{
+  request.mockResolvedValue({
+    owner:true, account:{approved:true}, outlets:[{id:'north',label:'North'}],
+    employees:[], grants:[],
+    orders:[{id:'order',orderRef:'A5',amount:'50.00',quote:{version:2,status:'DECLINED',original:'50.00',total:'42.00',outlet:'north'}}],
+  });
+  render(<PaymentReview/>);
+  fireEvent.click(screen.getByText('Shop payments and receipts'));
+  expect(await screen.findByText(/Quote declined/)).toBeTruthy();
+  expect(screen.queryByText('Accept order and confirm total')).toBeNull();
+  const replace=screen.getByText('Replace quote');
+  fireEvent.change(screen.getByLabelText(/New total GHS/),{target:{value:'38.00'}});
+  fireEvent.click(replace);
+  await waitFor(()=>expect(quotePosts()).toHaveLength(1));
+  expect(JSON.parse(quotePosts()[0][1].body)).toEqual({outlet:'north',amount:'50.00',total:'38.00',version:2});
+});
+
 it('revokes only the grant shown on the selected outlet',async ()=>{
   const data = {owner:true,orders:[],outlets:[{id:'north',label:'North'},{id:'south',label:'South'}],
     employees:[{id:'staff',username:'Ama'}], grants:[{employee:'staff',outlet:'south'}]};
