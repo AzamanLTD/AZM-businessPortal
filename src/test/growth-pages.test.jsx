@@ -421,6 +421,17 @@ describe('Settings', () => {
 });
 
 describe('Locations', () => {
+  it('shows a station pin and special hours without asking for restaurant tables', async () => {
+    mount(Locations, { extra: 'type=FUEL' });
+    const pin = await screen.findByRole('link', { name: /Check Osu Branch in Google Maps/ });
+    expect(pin).toHaveAttribute('href', 'https://www.google.com/maps/search/?api=1&query=5.556,-0.1769');
+    expect(screen.getByText('Fuel stations')).toBeTruthy();
+    expect(screen.queryByText('Tables and holidays')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', {name:'Holiday hours'})[0]);
+    await screen.findByText('Holiday and special hours');
+    expect(screen.queryByText('Add a table')).toBeNull();
+    expect(lines().some((l) => l.includes('/tables'))).toBe(false);
+  });
   it('lists the branches with their labels and tables', async () => {
     mount(Locations);
     await waitFor(() => expect(screen.getByText('Osu Branch')).toBeTruthy());

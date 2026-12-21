@@ -236,7 +236,7 @@ export function goLiveChecklist({ profile, locations, products }) {
     state: !profile || !known(profile.isSuspended) ? 'unknown' : profile.isSuspended ? 'blocked' : 'done',
     detail: !profile || !known(profile.isSuspended) ? '—' : profile.isSuspended ? (profile.suspendReason || 'Azaman has suspended this business.') : 'Not suspended',
   });
-  items.push({
+  if (profile?.category !== 'FUEL') items.push({
     id: 'not-paused', group: 'orders', label: 'Orders are not paused',
     state: !profile || !known(profile.isPausedByOwner) ? 'unknown' : profile.isPausedByOwner ? 'todo' : 'done',
     detail: !profile || !known(profile.isPausedByOwner) ? '—' : profile.isPausedByOwner ? 'You paused new orders. Turn them back on in Settings.' : 'Orders enabled',
