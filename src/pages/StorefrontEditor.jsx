@@ -1,5 +1,5 @@
 // src/pages/StorefrontEditor.jsx
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig, getWidgetDefaults } from '@/lib/businessTypes';
 import { useStorefront } from '@/hooks/useStorefront';
@@ -23,14 +23,32 @@ import { Eye, EyeOff, History, Save, Rocket, AlertCircle, X, Layout, LayoutTempl
 import { usePaneActive } from '@/lib/paneActive';
 import { openSafe } from '@/lib/safeUrl';
 
+// Edits to the same tile fields closer together than this are one undo step.
+const TYPING_RUN_MS = 1500;
+
+// Ctrl+Z inside a text field undoes the typing, never the draft.
+function isTypingTarget(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (target.isContentEditable) return true;
+  const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag !== 'INPUT') return false;
+  const type = (target.getAttribute?.('type') || 'text').toLowerCase();
+  return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'submit', 'reset', 'image'].includes(type);
+}
+
 export default function StorefrontEditor() {
-  const inUse = usePaneActive();
   const { bizProfile } = useAuth();
+  return <BusinessEditor key={bizProfile?.id} bizProfile={bizProfile} />;
+}
+
+function BusinessEditor({ bizProfile }) {
+  const inUse = usePaneActive();
   const businessId = bizProfile?.id;
 
   const {
-    draft, published, themes, widgets, loading, saving, error, failures = {}, loadAll,
-    saveDraft, publish, changeTheme, addTile, updateTile, removeTile, reorderTiles,
+    draft, published, themes, widgets, loading, saving, dirty, error, failures = {}, loadAll,
+    saveDraft, saveNow, publish, changeTheme, addTile, updateTile, removeTile, reorderTiles,
     applyTemplate, revertToVersion, setError,
   } = useStorefront(businessId);
 
@@ -52,44 +70,68 @@ export default function StorefrontEditor() {
   const theme          = useMemo(() => themes.find(t => t.id === draft?.themeId) ?? null, [draft?.themeId, themes]);
   const bizType        = useMemo(() => bizProfile ? getTypeConfig(bizProfile).type : 'GENERAL', [bizProfile]);
 
-  // Wrapped mutations with undo/redo
-  const handleAddTile = useCallback((widgetType, defaultProps = {}) => {
-    if (draft) pushSnapshot(draft);
-    addTile(widgetType, defaultProps);
-  }, [draft, addTile, pushSnapshot]);
+  // Wrapped mutations with undo/redo. Typing into one tile setting is one
+  // step to undo, not one per keystroke: a run of edits to the same fields of
+  // the same tile, each within TYPING_RUN_MS of the last, shares a snapshot.
+  const typingRun = useRef(null);
+  useEffect(() => {
+    if (!loading) return;
+    typingRun.current = null;
+    clearHistory?.();
+    setSelectedTileId(null);
+  }, [loading, clearHistory]);
+  const snapshot = useCallback((runKey = null) => {
+    if (!draft) return;
+    const now = Date.now();
+    const run = typingRun.current;
+    const sameRun = runKey && run && run.key === runKey && now - run.at < TYPING_RUN_MS;
+    typingRun.current = runKey ? { key: runKey, at: now } : null;
+    if (!sameRun) pushSnapshot(draft);
+  }, [draft, pushSnapshot]);
 
-  const handleUpdateTile = useCallback((tileId, newProps) => {
-    if (draft) pushSnapshot(draft);
-    updateTile(tileId, newProps);
-  }, [draft, updateTile, pushSnapshot]);
+  const handleAddTile = useCallback((widgetType, defaultProps = {}) => {
+    snapshot();
+    addTile(widgetType, defaultProps);
+  }, [snapshot, addTile]);
+
+  const handleUpdateTile = useCallback((tileId, patch) => {
+    const onlyProps = patch && typeof patch === 'object' && Object.keys(patch).length === 1 && patch.props;
+    snapshot(onlyProps ? `${tileId}:${Object.keys(patch.props).sort().join(',')}` : null);
+    updateTile(tileId, patch);
+  }, [snapshot, updateTile]);
 
   const handleRemoveTile = useCallback((tileId) => {
-    if (draft) pushSnapshot(draft);
+    snapshot();
     removeTile(tileId);
-  }, [draft, removeTile, pushSnapshot]);
+  }, [snapshot, removeTile]);
 
   const handleReorderTiles = useCallback((newTiles) => {
-    if (draft) pushSnapshot(draft);
+    snapshot();
     reorderTiles(newTiles);
-  }, [draft, reorderTiles, pushSnapshot]);
+  }, [snapshot, reorderTiles]);
 
   const handleChangeTheme = useCallback((themeId) => {
-    if (draft) pushSnapshot(draft);
+    snapshot();
     changeTheme(themeId);
-  }, [draft, changeTheme, pushSnapshot]);
+  }, [snapshot, changeTheme]);
+
+  // A template or a magic layout brings a layout and a theme: they are one
+  // save (one PUT with the draft's version). They used to be two (a theme
+  // change saving the old layout, then the layout), sent side by side with
+  // the same updatedAt, so the second was refused as a conflict.
+  const replaceLayout = useCallback((layoutJson, themeId) => {
+    snapshot();
+    return saveDraft(layoutJson, themeId || draft?.themeId).catch(() => {});
+  }, [snapshot, saveDraft, draft?.themeId]);
 
   const handleMagicLayout = useCallback((layoutJson, themeId) => {
-    if (draft) pushSnapshot(draft);
-    if (themeId) changeTheme(themeId);
-    saveDraft(layoutJson, themeId).catch(() => {});
-  }, [saveDraft, changeTheme, draft, pushSnapshot]);
+    replaceLayout(layoutJson, themeId);
+  }, [replaceLayout]);
 
   const handleApplyTemplate = useCallback((layoutJson, themeId) => {
-    if (draft) pushSnapshot(draft);
-    if (themeId) changeTheme(themeId);
-    saveDraft(layoutJson, themeId).catch(() => {});
+    replaceLayout(layoutJson, themeId);
     setShowTemplates(false);
-  }, [saveDraft, changeTheme, draft, pushSnapshot]);
+  }, [replaceLayout]);
 
   // Restoring a published version replaces the draft on the server. The draft
   // as it was is kept for this visit (and on the undo stack), so it can be put back.
@@ -111,14 +153,17 @@ export default function StorefrontEditor() {
     if (!snapshot?.layoutJson) return;
     saveDraft(snapshot.layoutJson, snapshot.themeId ?? draft?.themeId).catch(() => {});
   }, [saveDraft, draft?.themeId]);
-  const handleUndo = useCallback(() => { if (draft) applySnapshot(undo(draft)); }, [draft, undo, applySnapshot]);
-  const handleRedo = useCallback(() => { if (draft) applySnapshot(redo(draft)); }, [draft, redo, applySnapshot]);
+  const handleUndo = useCallback(() => { typingRun.current = null; if (draft) applySnapshot(undo(draft)); }, [draft, undo, applySnapshot]);
+  const handleRedo = useCallback(() => { typingRun.current = null; if (draft) applySnapshot(redo(draft)); }, [draft, redo, applySnapshot]);
 
   // Keyboard shortcuts: Ctrl+Z (undo), Ctrl+Shift+Z / Ctrl+Y (redo). Declared
   // before the early returns below, so the hook order never changes when the
   // business profile arrives.
   useEffect(() => {
     const handler = (e) => {
+      // In a text field Ctrl+Z belongs to the field: it undoes the typing,
+      // not the whole draft (which would also save over what is being typed).
+      if (isTypingTarget(e.target)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
         if (canUndo) handleUndo();
@@ -178,13 +223,13 @@ export default function StorefrontEditor() {
       {/* ── Toolbar: the title and the two main actions, then the tools ── */}
       <div className="flex-shrink-0" style={{ borderBottom: '1px solid var(--line)' }}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
             <h1 className="i-h3">Storefront editor</h1>
             {published && <Tag tone="go">Published</Tag>}
-            {saving && <span className="i-small">Saving…</span>}
+            <span role="status" className="i-small">{saving ? 'Saving\u2026' : dirty ? 'Unsaved changes' : ''}</span>
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" icon={Save} onClick={() => saveDraft(draft?.layoutJson, draft?.themeId)} disabled={saving}>
+            <Button size="sm" icon={Save} onClick={() => (saveNow ? saveNow() : saveDraft(draft?.layoutJson, draft?.themeId)).catch(() => {})} disabled={saving}>
               Save draft
             </Button>
             <Button size="sm" variant="primary" icon={Rocket} onClick={() => setShowPublishModal(true)} disabled={saving}>
@@ -331,7 +376,11 @@ export default function StorefrontEditor() {
         <PublishConfirmModal
           draft={draft}
           published={published}
-          onConfirm={async () => { await publish(); setShowPublishModal(false); }}
+          // Pending edits are saved first; a refused save or publish keeps
+          // the dialog open with the reason in the banner.
+          onConfirm={async () => {
+            try { await publish(); setShowPublishModal(false); } catch { /* shown in the error banner */ }
+          }}
           onCancel={() => setShowPublishModal(false)}
         />
       )}
