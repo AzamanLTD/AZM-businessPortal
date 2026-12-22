@@ -504,12 +504,14 @@ export const restaurantOpsApi = {
   },
 
   // 86'd Items
-  get86edItems: () => request('/api/business-os/restaurant/86ed-items'),
-  async toggle86({ productId, is86ed }) {
+  get86edItems: (businessId) => request('/api/business-os/restaurant/86ed-items',
+    businessId ? { headers: { 'x-azaman-business': businessId } } : {}),
+  async toggle86({ productId, is86ed, businessId }) {
     if (typeof productId !== 'string' || !productId.trim() || typeof is86ed !== 'boolean') {
       throw new Error('Choose a dish and specify whether it is sold out.');
     }
     const result = await request('/api/business-os/restaurant/toggle-86', {
+      ...(businessId ? { headers: { 'x-azaman-business': businessId } } : {}),
       method: 'POST', body: JSON.stringify({ productId, is86ed }),
     });
     if (result?.success !== true || result.product?.id !== productId || result.product.isAvailable !== !is86ed) {

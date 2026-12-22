@@ -11,7 +11,8 @@
  *   - a PENDING ticket (a waiter has not confirmed it) or a HELD one (queued by a kitchen hold) is not
  *     in the kitchen: it is shown with its reason and no step, because the server refuses to move it;
  *   - a chef is a CHEF or MANAGER, listed by GET /employees (employees.view);
- *   - selling a dish out is POST /restaurant/toggle-86 { productId, is86ed } (restaurant.menu.manage).
+ *   - selling a dish out is POST /restaurant/toggle-86 { productId, is86ed } (restaurant.menu.manage);
+ *     a colleague's change is found by asking the list again (hooks/useKitchenSoldOut.js).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -22,9 +23,12 @@ import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplac
 import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { getSocket } from '@/lib/socket';
+import { qk } from '@/lib/queryKeys';
 import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenRail from '@/components/kitchen/KitchenRail';
+import { useAuth } from '@/lib/AuthContext';
+import { useKitchenSoldOut } from '@/hooks/useKitchenSoldOut';
 
 const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
 const STATUS_TONE = { PENDING: WAITING.PENDING.tone, HELD: WAITING.HELD.tone, NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
@@ -122,6 +126,7 @@ export function TicketTimer({ ticket, onThreshold }) {
 
 export default function RestaurantKitchen() {
   const queryClient = useQueryClient();
+  const businessId = useAuth()?.bizProfile?.id;
   const view = useRight('restaurant.kitchen.view');
   const manage = useRight('restaurant.kitchen.manage').can;
   const chefList = useRight('employees.view');
@@ -176,11 +181,6 @@ export default function RestaurantKitchen() {
     queryFn: () => employeeApi.getEmployees(),
     enabled: manage && chefList.can,
   });
-  const soldOut = useQuery({
-    queryKey: ['kitchen-86ed'],
-    queryFn: () => restaurantApi.get86edItems(),
-    enabled: sellOut && menuView.can,
-  });
 
   const chefs = useMemo(
     () => (staff.data?.employees || []).filter((e) => e.status === 'ACTIVE' && (e.role === 'CHEF' || e.role === 'MANAGER')),
@@ -190,7 +190,6 @@ export default function RestaurantKitchen() {
     const found = (staff.data?.employees || []).find((e) => e.id === id);
     return found ? (found.user?.username || found.title || 'Chef') : null;
   };
-  const soldOutIds = useMemo(() => new Set((soldOut.data?.items || []).map((p) => p.id)), [soldOut.data]);
 
   const board = tab === 'active' ? cooking : history;
   const shown = ticketsFrom(board.data);
@@ -233,16 +232,14 @@ export default function RestaurantKitchen() {
     onSuccess: () => { toast.go('Chef assigned'); refresh(); },
     onError: (err) => refused(err, 'assign this chef'),
   });
-  const sellOutMutation = useMutation({
-    mutationFn: ({ productId, is86ed }) => restaurantApi.toggle86({ productId, is86ed }),
-    onSuccess: (res, vars) => {
-      toast.go(vars.is86ed ? 'Dish sold out' : 'Dish back on the menu');
-      queryClient.invalidateQueries({ queryKey: ['kitchen-86ed'] });
-    },
-    onError: (err) => {
-      queryClient.invalidateQueries({ queryKey: ['kitchen-86ed'] });
-      refused(err, 'change this dish');
-    },
+  const dishes = useMemo(
+    () => new Map(shown.flatMap((t) => t.items || []).filter((i) => i.productId).map((i) => [i.productId, i.name || 'A dish'])),
+    [shown],
+  );
+  // The marks are on the ticket cards only, so the rail does not ask for them.
+  const soldOut = useKitchenSoldOut({
+    businessId, canRead: sellOut && menuView.can, showing: mode === 'tickets', dishes,
+    onRefused: (err) => refused(err, 'change this dish'),
   });
 
   const onThreshold = (type) => { if (sound) playAlertSound(type === 'overtime' ? 'rush' : 'warning'); };
@@ -288,7 +285,7 @@ export default function RestaurantKitchen() {
           <>
             <Button variant="ghost" size="sm" iconOnly icon={sound ? Volume2 : VolumeX} aria-label={sound ? 'Mute alerts' : 'Unmute alerts'} title={sound ? 'Mute alerts' : 'Unmute alerts'} onClick={() => setSound(!sound)} />
             <Button variant="ghost" size="sm" iconOnly icon={kiosk ? Minimize2 : Maximize2} aria-label={kiosk ? 'Leave full screen' : 'Full screen'} title={kiosk ? 'Leave full screen' : 'Full screen'} onClick={() => setKiosk(!kiosk)} />
-            <Button variant="default" size="sm" icon={RefreshCw} busy={board.isFetching} onClick={refresh}>Refresh</Button>
+            <Button variant="default" size="sm" icon={RefreshCw} busy={board.isFetching} onClick={() => { refresh(); queryClient.invalidateQueries({ queryKey: qk.kitchen.soldOut(businessId) }); }}>Refresh</Button>
           </>
         )}
       >
@@ -346,6 +343,16 @@ export default function RestaurantKitchen() {
           </div>
         )}
       </div>
+
+      {soldOut.failed && (
+        <div className="i-banner i-banner--hold" role="status" data-testid="kitchen-sold-out-failed" style={{ marginBottom: 16 }}>
+          <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+          <div className="i-banner__body">
+            {soldOut.known ? 'Sold-out dishes could not be checked just now, so the marks below may be out of date.' : 'Sold-out dishes could not be loaded, so none are marked below.'}
+          </div>
+          <Button size="sm" busy={soldOut.checking} onClick={soldOut.retry}>Try again</Button>
+        </div>
+      )}
 
       {view.pending || board.isLoading ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
@@ -407,7 +414,7 @@ export default function RestaurantKitchen() {
                 <CardBody style={{ padding: 0 }}>
                   {items.map((item) => {
                     const itemNext = nextOf(item.status);
-                    const isOut = item.productId && soldOutIds.has(item.productId);
+                    const isOut = item.productId && soldOut.ids.has(item.productId);
                     return (
                       <div key={item.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '12px 20px', borderBottom: '1px solid var(--line)', opacity: item.status === 'SERVED' || item.status === 'CANCELLED' ? 0.6 : 1 }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -429,9 +436,10 @@ export default function RestaurantKitchen() {
                             </Button>
                           )}
                           {sellOut && item.productId && (
-                            <Button size="sm" variant="ghost" busy={sellOutMutation.isPending && sellOutMutation.variables?.productId === item.productId}
+                            <Button size="sm" variant="ghost" busy={soldOut.isChanging(item.productId)}
                               title={isOut ? 'Put this dish back on the menu' : 'Sell this dish out'}
-                              onClick={() => sellOutMutation.mutate({ productId: item.productId, is86ed: !isOut })}>
+                              aria-label={isOut ? `Back on: put ${item.name} back on the menu` : `86: sell ${item.name} out`}
+                              onClick={() => soldOut.change(item.productId, item.name || 'The dish', !isOut)}>
                               {isOut ? 'Back on' : '86'}
                             </Button>
                           )}
