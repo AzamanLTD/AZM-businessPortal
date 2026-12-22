@@ -1,3 +1,4 @@
+import { workplaceRequest } from './workplaceRequest';
 /**
  * Azaman Business Portal — API layer.
  * Access JWTs are held in memory by apiCore; refresh tokens are kept in an
@@ -30,16 +31,24 @@ export const business = {
   getPublic:(bizId) => request(`/api/business/${bizId}`),
 };
 
-export const products = {
-  list:   (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/products${qs ? `?${qs}` : ''}`); },
-  get:    (id)   => request(`/api/business/products/${id}`),
-  create: (data) => request('/api/business/products', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id, data) => request(`/api/business/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-  remove: (id)   => request(`/api/business/products/${id}`, { method: 'DELETE' }),
-  // Cedi prices, exact 2dp text. `items` is [{ productId, priceGhs, expectedPriceGhs }], at most 200, all or nothing.
-  setPriceGhs: (id, data) => request(`/api/business-os/products/${id}/price-ghs`, { method: 'PUT', body: JSON.stringify(data) }),
-  bulkPriceGhs: (items) => request('/api/business-os/products/price-ghs/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
-};
+export function productsFor(businessId) {
+  return buildProducts(workplaceRequest(request, businessId));
+}
+
+function buildProducts(request) {
+  const products = {
+    list:   (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/products${qs ? `?${qs}` : ''}`); },
+    get:    (id)   => request(`/api/business/products/${id}`),
+    create: (data) => request('/api/business/products', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/business/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    remove: (id)   => request(`/api/business/products/${id}`, { method: 'DELETE' }),
+    // Cedi prices, exact 2dp text. `items` is [{ productId, priceGhs, expectedPriceGhs }], at most 200, all or nothing.
+    setPriceGhs: (id, data) => request(`/api/business-os/products/${id}/price-ghs`, { method: 'PUT', body: JSON.stringify(data) }),
+    bulkPriceGhs: (items) => request('/api/business-os/products/price-ghs/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
+  };
+  return products;
+}
+export const products = buildProducts((...args) => request(...args));
 
 export const orders = {
   list:         (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/orders${qs ? `?${qs}` : ''}`); },

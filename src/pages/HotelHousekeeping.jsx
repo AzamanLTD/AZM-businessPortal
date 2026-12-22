@@ -27,7 +27,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Sparkles, Square, UserCheck } from '@/components/icons';
 
-import { employeeApi, hotelOpsApi } from '@/lib/marketplaceApi';
+import { employeeApi, hotelOpsApiFor } from '@/lib/marketplaceApi';
 import { isSentBack, sentBackReason } from '@/lib/housekeepingState';
 import { useAuth } from '@/lib/AuthContext';
 import { usePaneActive } from '@/lib/paneActive';
@@ -43,9 +43,17 @@ import {
 
 
 export default function HotelHousekeeping() {
+  const auth = useAuth();
+  const businessId = auth?.bizProfile?.id;
+  const scope = JSON.stringify([businessId, auth?.user?.id]);
+  return <HotelHousekeepingBoard key={scope} businessId={businessId} />;
+}
+
+function HotelHousekeepingBoard({ businessId }) {
   const queryClient = useQueryClient();
   const { allowed, resolving } = useRights();
   const inUse = usePaneActive();
+  const hotelOpsApi = hotelOpsApiFor(businessId);
   const myUserId = useAuth()?.user?.id ?? null;
 
   const [floorFilter, setFloorFilter] = useState('');
@@ -71,7 +79,8 @@ export default function HotelHousekeeping() {
 
   // ── What the server holds ────────────────────────────────────────────────
   const boardQuery = useQuery({
-    queryKey: ['hotelBoard'],
+    queryKey: ['hotelBoard', businessId, myUserId],
+    placeholderData: () => undefined,
     queryFn: async () => readBoard(await hotelOpsApi.getHousekeepingTasks()),
     enabled: can.board && !resolving,
     refetchInterval: inUse ? 30_000 : false,
@@ -80,8 +89,9 @@ export default function HotelHousekeeping() {
 
   // Only people who may read the team are asked for it.
   const employeesQuery = useQuery({
-    queryKey: ['hotelEmployees'],
-    queryFn: async () => readEmployees(await employeeApi.list()),
+    queryKey: ['hotelEmployees', businessId, myUserId],
+    placeholderData: () => undefined,
+    queryFn: async () => readEmployees(await employeeApi.list({}, businessId)),
     enabled: can.employees && can.board && !resolving,
     staleTime: 60_000,
   });
@@ -90,8 +100,9 @@ export default function HotelHousekeeping() {
   // Someone who can be given tasks can also take one. The team list says which
   // row is theirs; without the right to read it, their own employment does.
   const meQuery = useQuery({
-    queryKey: ['hotelMyEmployment'],
-    queryFn: async () => (await employeeApi.me())?.employee || null,
+    queryKey: ['hotelMyEmployment', businessId, myUserId],
+    placeholderData: () => undefined,
+    queryFn: async () => (await employeeApi.me(businessId))?.employee || null,
     enabled: can.board && !resolving && !can.employees,
     staleTime: 5 * 60_000,
   });
@@ -100,13 +111,15 @@ export default function HotelHousekeeping() {
     : (meQuery.data && ASSIGNABLE_ROLES.includes(meQuery.data.role) ? meQuery.data : null);
 
   const roomsQuery = useQuery({
-    queryKey: ['hotelRooms'],
+    queryKey: ['hotelRooms', businessId, myUserId],
+    placeholderData: () => undefined,
     queryFn: async () => readRooms(await hotelOpsApi.getRooms()),
     enabled: creating && can.rooms,
     staleTime: 30_000,
   });
   const templatesQuery = useQuery({
-    queryKey: ['hotelTemplates'],
+    queryKey: ['hotelTemplates', businessId, myUserId],
+    placeholderData: () => undefined,
     queryFn: async () => readTemplates(await hotelOpsApi.getHousekeepingTemplates()),
     enabled: creating && can.board,
     staleTime: 60_000,
@@ -526,6 +539,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
 // ── A new task ───────────────────────────────────────────────────────────────
 
 function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onCreated }) {
+  const hotelOpsApi = hotelOpsApiFor(useAuth()?.bizProfile?.id);
   const blank = { roomId: '', taskType: 'CHECKOUT_CLEAN', priority: '5', notes: '', useTemplate: true, custom: '' };
   const [form, setForm] = useState(blank);
   const [problem, setProblem] = useState(null);

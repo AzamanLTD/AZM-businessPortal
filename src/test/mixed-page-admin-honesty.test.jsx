@@ -46,7 +46,8 @@ function renderWith(auth, ui, { route = '/' } = {}) {
 
 // ── Observable API mocks: owner-only fns reject (server would 403), and
 // every call is recorded so "never issued" is a hard assertion. ─────────────
-const { mockRequest, mockCoreRequest, OWNER_ONLY_ERR } = vi.hoisted(() => ({
+const { mockRequest, mockCoreRequest, OWNER_ONLY_ERR, listProducts } = vi.hoisted(() => ({
+  listProducts: vi.fn().mockRejectedValue(new Error('403 owner-only')),
   mockRequest: vi.fn(async () => ({})),
   mockCoreRequest: vi.fn(async () => ({})),
   OWNER_ONLY_ERR: new Error('403 owner-only'),
@@ -60,7 +61,8 @@ vi.mock('@/lib/api', () => ({
     stats: vi.fn().mockRejectedValue(OWNER_ONLY_ERR),
   },
   escrow: {},
-  products: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
+  products: { list: listProducts },
+  productsFor: () => ({ list: listProducts }),
   invoices: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
   locations: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
   reservations: { stats: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
@@ -95,12 +97,12 @@ vi.mock('@/lib/marketplaceApi', () => ({
   inventoryApi: {
     listItems: vi.fn().mockResolvedValue({ data: { items: [] } }),
   },
-  retailApi: {
+  retailApiFor: () => ({
     lowStock: vi.fn().mockResolvedValue({ data: { items: [] } }),
     listSuppliers: vi.fn().mockResolvedValue({ data: { suppliers: [] } }),
     listPurchaseOrders: vi.fn().mockResolvedValue({ data: { orders: [] } }),
     listStockCounts: vi.fn().mockResolvedValue({ data: { counts: [] } }),
-  },
+  }),
   checkIn: {},
   reservations: {
     checkIn: vi.fn().mockRejectedValue(OWNER_ONLY_ERR),
