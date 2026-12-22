@@ -38,6 +38,9 @@ function figureOf(item, category) {
   return price === '—' ? 'Price unavailable' : item.previewPrice ?? price;
 }
 
+/** A figure with its currency and amount held on one line. The words stay exactly as they are. */
+const held = (figure) => String(figure).split(/(GH₵ [\d.,]+)/).map((part, i) => (i % 2 ? <span key={i} className="sfl-sum">{part}</span> : part));
+
 const groupsOf = (items) => [...new Set(items.map((x) => x.group))].filter(Boolean);
 const inGroup = (items, group) => (group ? items.filter((x) => x.group === group) : items);
 
@@ -125,7 +128,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   );
   const photo = (x, className = '') => <Picture item={x} icon={Icon} className={className} />;
   const pic = (x, className = '') => (bare ? null : photo(x, className));
-  const priced = (x) => <span className="sfl-price">{cost(x)}{x.note === 'Sold out' && <em> · Sold out</em>}</span>;
+  const priced = (x) => <span className="sfl-price">{held(cost(x))}{x.note === 'Sold out' && <em> · Sold out</em>}</span>;
 
   // ── The same pieces with the merchant's own styling ───────────────────────
   // A figure is only moved, never reworded. One meant for the photo is under
@@ -148,6 +151,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
       {label(x, at)}
       <span className="sfl-name"><Name>{called}</Name>{place === 'aligned' && cost}</span>
       {place === 'under' && cost}
+      {place === 'photo' && <span className="sfl-price-fallback">{held(figureOf(x, category))}</span>}
       {place === 'photo' && x.note === 'Sold out' && <small>Sold out</small>}
       {sub && !(style.label === 'category' && sub === x.kind) && <small>{sub}</small>}
       {showDescription && x.description && x.description !== sub && <small className="sfl-about">{x.description}</small>}
@@ -216,7 +220,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
     </>,
     counter: () => <>
       {head('wash', tabs)}
-      <section className="sfl-pad"><Grow key={chosen} items={inChosen}>{(list) => list.map((x) => (style ? styledLine(x) : press(x, <>{pic(x)}<strong>{x.title}{showDescription && x.description && <small>{x.description}</small>}{x.note === 'Sold out' && <small>Sold out</small>}</strong><span className="sfl-chip">{cost(x)}</span></>, 'sfl-line sfl-line--till')))}</Grow><p className="sfl-meta">Select a dish for choices and quantity.</p></section>
+      <section className="sfl-pad"><Grow key={chosen} items={inChosen}>{(list) => list.map((x) => (style ? styledLine(x) : press(x, <>{pic(x)}<strong>{x.title}{showDescription && x.description && <small>{x.description}</small>}{x.note === 'Sold out' && <small>Sold out</small>}</strong><span className="sfl-chip">{held(cost(x))}</span></>, 'sfl-line sfl-line--till')))}</Grow><p className="sfl-meta">Select a dish for choices and quantity.</p></section>
     </>,
     tasting: () => <section className="sfl-paper">
       <header><span className="sfl-tag">{name}</span><h3 className="sfl-serif">{title}</h3></header>
@@ -265,7 +269,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
       const days = [...new Set(items.map((x) => x.day))];
       return <>
         <header className="sfl-pad sfl-tone">{from.length === 1 && <span className="sfl-tag">Leaving {from[0]}</span>}<h3 className="sfl-poster">{title}</h3></header>
-        <section className="sfl-pad"><Grow items={items}>{(list) => days.filter((d) => list.some((x) => x.day === d)).map((d) => <div key={d}><h4 className="sfl-day">{d}</h4>{list.filter((x) => x.day === d).map((x) => press(x, <><strong className="sfl-clock">{x.time}</strong>{style ? words(x, { name: from.length === 1 ? x.destination : x.title, sub: x.note }) : <span><b>{from.length === 1 ? x.destination : x.title}</b><small>{cost(x)}{x.note && ` · ${x.note}`}</small>{showDescription && x.description && <small>{x.description}</small>}</span>}<ChevronRight size={18} /></>, 'sfl-departure'))}</div>)}</Grow></section>
+        <section className="sfl-pad"><Grow items={items}>{(list) => days.filter((d) => list.some((x) => x.day === d)).map((d) => <div key={d}><h4 className="sfl-day">{d}</h4>{list.filter((x) => x.day === d).map((x) => press(x, <><strong className="sfl-clock">{x.time}</strong>{style ? words(x, { name: from.length === 1 ? x.destination : x.title, sub: x.note }) : <span><b>{from.length === 1 ? x.destination : x.title}</b><small>{held(cost(x))}{x.note && ` · ${x.note}`}</small>{showDescription && x.description && <small>{x.description}</small>}</span>}<ChevronRight size={18} /></>, 'sfl-departure'))}</div>)}</Grow></section>
       </>;
     },
     route: () => {

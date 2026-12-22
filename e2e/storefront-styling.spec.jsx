@@ -140,3 +140,22 @@ for (const [name, more, size] of [['narrow', '', { width: 390, height: 3600 }], 
     await shot(editor(page), `styling-editor-${name}`);
   });
 }
+
+test('narrow cards move the price below the photo and restore it when space returns', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await open(page, 'RETAIL');
+  await pick(page, 'Boutique');
+  await choose(page, 'Details', 'Style them myself');
+  await choose(page, 'Price', 'Paper tag');
+  const item = phone(page).locator('.sfl-board .sfl-item').first();
+  const fallback = item.locator('.sfl-price-fallback');
+  const tag = item.locator('.sfl-price-tag');
+  await expect(fallback).toBeVisible();
+  await expect(tag).toBeHidden();
+  await expect(fallback).toHaveText(await tag.textContent());
+  await expect(fallback.locator('.sfl-sum')).toHaveCSS('white-space', 'nowrap');
+  await shot(phone(page), 'boutique-320-fixed');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(tag).toBeVisible();
+  await expect(fallback).toBeHidden();
+});
