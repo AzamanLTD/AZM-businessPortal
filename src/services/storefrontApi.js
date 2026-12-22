@@ -2,20 +2,41 @@
 // All authenticated endpoints use /me/* — the backend resolves businessProfileId from the JWT.
 // Public endpoints use /:businessProfileId/* for unauthenticated access.
 import { request } from '@/lib/apiCore';
+import { workplaceRequest } from '@/lib/workplaceRequest';
 
 const BASE = '/api/storefront';
 
-async function sfRequest(path, options) {
+// Backend wraps responses in { success, data } — unwrap transparently
+const unwrapped = (send) => async (path, options) => {
+  const response = await send(path, options);
+  return response?.data !== undefined ? response.data : response;
+};
+
+// An admin acts on the business chosen in this browser: every request carries
+// that choice, over anything the caller names. If it changed (in another tab)
+// while a page was still open, that page's work must not go to the new one.
+function currentEditor() {
   try {
-    const response = await request(path, options);
-    // Backend wraps responses in { success, data } — unwrap transparently
-    return response?.data !== undefined ? response.data : response;
-  } catch (err) {
-    throw err;
+    const stored = localStorage.getItem('biz_user');
+    if (!stored) return null;
+    const id = JSON.parse(stored)?.id;
+    if (id != null) return String(id);
+  } catch { /* Unreadable identity must never match a previous session. */ }
+  return Symbol('unknown editor');
+}
+
+function stillChosen(businessId, editor) {
+  if (currentEditor() !== editor) {
+    throw new Error('Nothing was sent because the signed-in person changed. Open the editor again.');
+  }
+  let chosen = null;
+  try { chosen = localStorage.getItem('admin_selected_biz'); } catch { /* no storage: no choice to check */ }
+  if (chosen && chosen !== businessId) {
+    throw new Error('Nothing was sent: another business has since been chosen in this browser. Go back to this one to continue.');
   }
 }
 
-export const storefrontApi = {
+const endpoints = (sfRequest) => ({
   // ── PUBLIC (no auth — uses businessProfileId in URL) ──────────────────────
   /** Render the published storefront for a business (used by Flutter + public web) */
   getPublishedLayout: (businessProfileId) =>
@@ -115,5 +136,17 @@ export const storefrontApi = {
         ...(draft?.updatedAt ? { expectedUpdatedAt: draft.updatedAt } : {}),
       }),
     });
+  },
+});
+
+export const storefrontApi = {
+  ...endpoints(unwrapped(request)),
+
+  /** The same calls for one business, named on every request (x-azaman-business). */
+  at: (businessId) => {
+    if (!businessId) return storefrontApi;
+    const editor = currentEditor();
+    const send = workplaceRequest(request, businessId);
+    return endpoints(unwrapped((path, options) => { stillChosen(businessId, editor); return send(path, options); }));
   },
 };

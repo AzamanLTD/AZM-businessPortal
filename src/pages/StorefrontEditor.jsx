@@ -38,19 +38,19 @@ function isTypingTarget(target) {
 }
 
 export default function StorefrontEditor() {
-  const { bizProfile } = useAuth();
-  return <BusinessEditor key={bizProfile?.id} bizProfile={bizProfile} />;
+  const { bizProfile, user } = useAuth();
+  return <BusinessEditor key={JSON.stringify([user?.id, bizProfile?.id])} editorId={user?.id} bizProfile={bizProfile} />;
 }
 
-function BusinessEditor({ bizProfile }) {
+function BusinessEditor({ bizProfile, editorId }) {
   const inUse = usePaneActive();
   const businessId = bizProfile?.id;
 
   const {
-    draft, published, themes, widgets, loading, saving, dirty, error, failures = {}, loadAll,
+    draft, published, themes, widgets, loading, saving, dirty, saved, error, failures = {}, revision, loadAll, loadCatalog,
     saveDraft, saveNow, publish, changeTheme, addTile, updateTile, removeTile, reorderTiles,
-    applyTemplate, revertToVersion, setError,
-  } = useStorefront(businessId);
+    applyTemplate, revertToVersion, setError, setAside, restoreMine, dropMine,
+  } = useStorefront(businessId, editorId);
 
   const { pushSnapshot, undo, redo, canUndo, canRedo, clear: clearHistory } = useUndoRedo();
 
@@ -74,20 +74,25 @@ function BusinessEditor({ bizProfile }) {
   // step to undo, not one per keystroke: a run of edits to the same fields of
   // the same tile, each within TYPING_RUN_MS of the last, shares a snapshot.
   const typingRun = useRef(null);
+  // The draft as last rendered: an upload that finishes late calls back into
+  // an older render, whose draft must not become an undo step.
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  // Undo steps from before the server's draft took the screen would put an
+  // older page over it.
   useEffect(() => {
-    if (!loading) return;
     typingRun.current = null;
     clearHistory?.();
     setSelectedTileId(null);
-  }, [loading, clearHistory]);
+  }, [loading, revision, clearHistory]);
   const snapshot = useCallback((runKey = null) => {
-    if (!draft) return;
+    if (!draftNow.current) return;
     const now = Date.now();
     const run = typingRun.current;
     const sameRun = runKey && run && run.key === runKey && now - run.at < TYPING_RUN_MS;
     typingRun.current = runKey ? { key: runKey, at: now } : null;
-    if (!sameRun) pushSnapshot(draft);
-  }, [draft, pushSnapshot]);
+    if (!sameRun) pushSnapshot(draftNow.current);
+  }, [pushSnapshot]);
 
   const handleAddTile = useCallback((widgetType, defaultProps = {}) => {
     snapshot();
@@ -97,7 +102,7 @@ function BusinessEditor({ bizProfile }) {
   const handleUpdateTile = useCallback((tileId, patch) => {
     const onlyProps = patch && typeof patch === 'object' && Object.keys(patch).length === 1 && patch.props;
     snapshot(onlyProps ? `${tileId}:${Object.keys(patch.props).sort().join(',')}` : null);
-    updateTile(tileId, patch);
+    return updateTile(tileId, patch);
   }, [snapshot, updateTile]);
 
   const handleRemoveTile = useCallback((tileId) => {
@@ -119,19 +124,23 @@ function BusinessEditor({ bizProfile }) {
   // save (one PUT with the draft's version). They used to be two (a theme
   // change saving the old layout, then the layout), sent side by side with
   // the same updatedAt, so the second was refused as a conflict.
+  // Resolves whether the server took it; a refusal is told in the error banner.
   const replaceLayout = useCallback((layoutJson, themeId) => {
     snapshot();
-    return saveDraft(layoutJson, themeId || draft?.themeId).catch(() => {});
+    return saveDraft(layoutJson, themeId || draft?.themeId).then(() => true, () => false);
   }, [snapshot, saveDraft, draft?.themeId]);
 
-  const handleMagicLayout = useCallback((layoutJson, themeId) => {
-    replaceLayout(layoutJson, themeId);
+  const handleApplyTemplate = useCallback((layoutJson, themeId) => {
+    setShowTemplates(false);
+    return replaceLayout(layoutJson, themeId);
   }, [replaceLayout]);
 
-  const handleApplyTemplate = useCallback((layoutJson, themeId) => {
-    replaceLayout(layoutJson, themeId);
-    setShowTemplates(false);
-  }, [replaceLayout]);
+  // The version of mine that a newer draft replaced on screen: the newer one
+  // stays one undo away.
+  const handleRestoreMine = useCallback(() => {
+    snapshot();
+    restoreMine().catch(() => {});
+  }, [snapshot, restoreMine]);
 
   // Restoring a published version replaces the draft on the server. The draft
   // as it was is kept for this visit (and on the undo stack), so it can be put back.
@@ -144,9 +153,10 @@ function BusinessEditor({ bizProfile }) {
   }, [draft, revertToVersion, pushSnapshot]);
   const handlePutBack = useCallback(async () => {
     if (!draftBackup) return;
+    snapshot();
     await saveDraft(draftBackup.layoutJson, draftBackup.themeId);
     setDraftBackup(null);
-  }, [draftBackup, saveDraft]);
+  }, [draftBackup, saveDraft, snapshot]);
 
   // Undo/redo restore a snapshot by saving it as the draft.
   const applySnapshot = useCallback((snapshot) => {
@@ -211,7 +221,7 @@ function BusinessEditor({ bizProfile }) {
       <Failed
         testId="storefront-draft-failed"
         title="Your storefront could not be loaded"
-        body={`Nothing has been changed. Editing waits until it loads, so what you have saved is never written over. (${failures.draft})`}
+        body={`${setAside ? 'Your unsaved changes are kept. ' : ''}Editing waits until it loads, so what you have saved is never written over. (${failures.draft})`}
         onRetry={loadAll}
       />
     </Card>
@@ -226,7 +236,7 @@ function BusinessEditor({ bizProfile }) {
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <h1 className="i-h3">Storefront editor</h1>
             {published && <Tag tone="go">Published</Tag>}
-            <span role="status" className="i-small">{saving ? 'Saving\u2026' : dirty ? 'Unsaved changes' : ''}</span>
+            <span role="status" className="i-small">{saving ? 'Saving\u2026' : dirty ? 'Unsaved changes' : saved ? 'Draft saved' : ''}</span>
           </div>
           <div className="flex items-center gap-2">
             <Button size="sm" icon={Save} onClick={() => (saveNow ? saveNow() : saveDraft(draft?.layoutJson, draft?.themeId)).catch(() => {})} disabled={saving}>
@@ -300,15 +310,31 @@ function BusinessEditor({ bizProfile }) {
         </div>
       )}
 
+      {/* ── A version of this person's that a newer draft replaced ── */}
+      {setAside && (
+        <div className="px-4 pt-4">
+          <div className="i-banner i-banner--hold" role="status" data-testid="storefront-set-aside">
+            <AlertCircle size={18} strokeWidth={1.75} />
+            <div className="i-banner__body">
+              You are looking at the draft as it is saved now. A version of yours that was not saved is kept until this window is closed.
+              <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
+                <Button size="sm" onClick={handleRestoreMine} disabled={saving}>Use my version</Button>
+                <Button size="sm" variant="ghost" onClick={dropMine}>Discard my version</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Main Layout: three panes side by side; on a phone, one under another ── */}
       <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-y-auto md:overflow-hidden">
 
         {/* Left: Widget Palette */}
         <div className="w-full md:w-56 xl:w-64 flex-shrink-0 md:overflow-y-auto border-b md:border-b-0 md:border-r border-[color:var(--line)]">
           <div className="p-4" style={{ borderBottom: '1px solid var(--line)' }}>
-            <MagicLayout businessType={bizType} widgets={widgets} themes={themes} draft={draft} onApply={handleMagicLayout} disabled={loading} />
+            <MagicLayout businessType={bizType} widgets={widgets} themes={themes} draft={draft} onApply={replaceLayout} disabled={loading} />
           </div>
-          <WidgetPalette widgets={widgets} businessType={bizType} failed={failures.widgets || null} onRetry={loadAll} onAdd={(widgetType, defaultProps) => {
+          <WidgetPalette widgets={widgets} businessType={bizType} failed={failures.widgets || null} onRetry={loadCatalog} onAdd={(widgetType, defaultProps) => {
               const typeDefaults = getWidgetDefaults(widgetType, bizType);
               handleAddTile(widgetType, { ...defaultProps, ...typeDefaults });
             }} />
@@ -341,6 +367,8 @@ function BusinessEditor({ bizProfile }) {
         <div className="w-full md:w-72 xl:w-80 flex-shrink-0 md:overflow-y-auto border-t md:border-t-0 md:border-l border-[color:var(--line)]">
           {selectedTile && selectedWidget ? (
             <TileConfigPanel
+              key={selectedTile.id}
+              businessId={businessId}
               tile={selectedTile}
               widget={selectedWidget}
               // The panel sends changed fields ({ title: '…' }); they belong
@@ -353,7 +381,7 @@ function BusinessEditor({ bizProfile }) {
             <div className="p-4 space-y-6">
               <StorefrontHealthScore draft={draft} businessType={bizType} />
               {failures.themes
-                ? <Failed inline title="The themes could not be loaded just now." onRetry={loadAll} testId="themes-failed" />
+                ? <Failed inline title="The themes could not be loaded just now." onRetry={loadCatalog} testId="themes-failed" />
                 : <ThemePicker themes={themes} currentThemeId={draft?.themeId} onThemeChange={handleChangeTheme} businessType={bizType} />}
             </div>
           )}
@@ -376,10 +404,15 @@ function BusinessEditor({ bizProfile }) {
         <PublishConfirmModal
           draft={draft}
           published={published}
-          // Pending edits are saved first; a refused save or publish keeps
-          // the dialog open with the reason in the banner.
+          // Pending edits are saved first. A refusal keeps the dialog open and
+          // is told there, unless another draft has taken the screen: that one
+          // is looked at before it is published.
           onConfirm={async () => {
-            try { await publish(); setShowPublishModal(false); } catch { /* shown in the error banner */ }
+            try { await publish(); } catch (err) {
+              if (!err?.draftReplaced) return err?.message || 'The server did not accept it.';
+            }
+            setShowPublishModal(false);
+            return null;
           }}
           onCancel={() => setShowPublishModal(false)}
         />

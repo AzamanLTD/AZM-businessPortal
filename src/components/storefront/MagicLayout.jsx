@@ -5,6 +5,7 @@ import { Button, Dialog } from '@/components/instrument';
 import { Wand2, Check } from '@/components/icons';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
+import { layoutForServer, newTileId } from '@/lib/storefrontLayout';
 import { toast } from '@/lib/toast';
 
 // ── Magic Layout Presets ──────────────────────────────────────────────
@@ -184,7 +185,7 @@ export function generateMagicLayout(businessType, widgets, themes) {
     const defaultProps = { ...(widget.defaultProps || {}), ...typeDefaults };
 
     tiles.push({
-      id: `tile_${Math.random().toString(36).substring(2, 10)}`,
+      id: newTileId(),
       widgetType: tileSpec.widgetType,
       position: {
         row: currentRow,
@@ -202,7 +203,7 @@ export function generateMagicLayout(businessType, widgets, themes) {
   const theme = themes.find(t => t.key === resolveThemeKey(preset.themeKey)) || themes.find(t => t.tier === 'FREE') || themes[0];
 
   return {
-    layoutJson: { tiles },
+    layoutJson: layoutForServer({ tiles }),
     themeId: theme?.id || null,
     themeKey: theme?.key || preset.themeKey,
     presetName: preset.name,
@@ -222,11 +223,11 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
     setShowConfirm(true);
   };
 
-  const handleConfirm = () => {
-    onApply(generated.layoutJson, generated.themeId);
+  // Called applied only once the server has it; a refusal is told by the editor.
+  const handleConfirm = async () => {
     setShowConfirm(false);
-    setGenerated(null);
-    toast({
+    if (await onApply(generated.layoutJson, generated.themeId) === false) return;
+    toast.go({
       title: `${generated.presetName} applied`,
       description: `${generated.layoutJson.tiles.length} widgets added. Adjust as needed.`,
     });
@@ -247,7 +248,7 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
       </div>
 
       {/* Confirmation */}
-      <Dialog open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
+      <Dialog containFocus open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
         {generated && (
           <div className="grid gap-4">
             <p className="i-muted" style={{ margin: 0 }}>
