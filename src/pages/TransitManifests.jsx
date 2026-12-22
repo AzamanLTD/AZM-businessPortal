@@ -574,8 +574,8 @@ export default function TransitManifests() {
               </>
             )}
             <div style={FOOT}>
-              <Button variant="ghost" disabled={ticket.busy} onClick={closeTicket}>{ticket.state ? 'Close' : 'Cancel'}</Button>
-              {ticket.state === 'unknown' && <Button variant="primary" busy={ticket.busy} onClick={() => checkTicket(ticket)}>Check the manifest</Button>}
+              <Button type="button" variant="ghost" disabled={ticket.busy} onClick={closeTicket}>{ticket.state ? 'Close' : 'Cancel'}</Button>
+              {ticket.state === 'unknown' && <Button type="button" variant="primary" busy={ticket.busy} onClick={() => checkTicket(ticket)}>Check the manifest</Button>}
               {!ticket.state && <Button type="submit" variant="primary" busy={ticket.busy} disabled={!ticket.code.trim()}>Board passenger</Button>}
             </div>
           </form>

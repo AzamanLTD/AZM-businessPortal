@@ -1171,6 +1171,9 @@ describe('Manifests', () => {
     it('boards the chosen row with the code the passenger gives, which is never filled in', async () => {
       const input = await openTicket();
       expect(input.value).toBe('');
+      // Enter invokes the first submit button. It must never trigger Cancel.
+      expect([...input.form.querySelectorAll('button')].filter(b => b.type === 'submit'))
+        .toEqual([screen.getByRole('button', { name: 'Board passenger' })]);
       expect(document.body.textContent).not.toContain('ABC234');
       expect(askedFor('/counter/sales')).toBe(false); // the ticket, which holds the code, is not fetched
       expect(screen.getByRole('button', { name: 'Board passenger' }).disabled).toBe(true);
