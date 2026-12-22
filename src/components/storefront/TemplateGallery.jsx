@@ -1,11 +1,11 @@
 // src/components/storefront/TemplateGallery.jsx
 // Pre-designed storefront layouts per business type — businesses browse,
 // preview, and apply with one click.
-import { Button, Tabs } from '@/components/instrument';
-import { LayoutTemplate, X } from '@/components/icons';
-import { useState } from 'react';
+import { Button } from '@/components/instrument';
 import { getWidgetDefaults } from '@/lib/businessTypes';
+import { layoutForServer, newTileId } from '@/lib/storefrontLayout';
 import { toast } from '@/lib/toast';
+import StudioModal from './StudioModal';
 import { CALM_RETAIL_THEME_KEY, resolveThemeKey } from './MagicLayout';
 
 // ── Template Definitions ─────────────────────────────────────────────
@@ -215,7 +215,7 @@ function generateTemplateLayout(template, widgets) {
     const defaultProps = { ...(widget.defaultProps || {}), ...typeDefaults };
 
     tiles.push({
-      id: `tile_${Math.random().toString(36).substring(2, 10)}`,
+      id: newTileId(),
       widgetType: tileSpec.widgetType,
       position: { row: currentRow, col: 0, rowSpan: tileSpec.rowSpan, colSpan: 4 },
       props: defaultProps,
@@ -224,7 +224,7 @@ function generateTemplateLayout(template, widgets) {
     currentRow += tileSpec.rowSpan;
   }
 
-  return { tiles };
+  return layoutForServer({ tiles });
 }
 
 function TemplateCard({ template, themes, widgets, onApply }) {
@@ -233,11 +233,12 @@ function TemplateCard({ template, themes, widgets, onApply }) {
   const accent = theme?.tokenSet?.accent || '#6C4FD1';
   const bg = theme?.tokenSet?.background || '#F7F5F2';
 
-  const handleApply = () => {
+  // Called applied only once the server has it; a refusal is told by the editor.
+  const handleApply = async () => {
     const layoutJson = generateTemplateLayout(template, widgets);
     const themeId = theme?.id || null;
-    onApply(layoutJson, themeId);
-    toast({
+    if (await onApply(layoutJson, themeId) === false) return;
+    toast.go({
       title: `${template.name} applied`,
       description: `${layoutJson.tiles.length} widgets added. Customize as needed.`,
     });
@@ -302,24 +303,17 @@ export default function TemplateGallery({ businessType, widgets, themes, onApply
   const sortedTemplates = templatesFor(businessType);
 
   return (
-    <>
-      <div className="i-scrim" onClick={onClose} />
-      <div
-        role="dialog" aria-modal="true" aria-label="Template gallery"
+      <StudioModal
+        title="Template gallery" onClose={onClose}
         className="fixed flex flex-col overflow-hidden"
         style={{
-          top: '50%', left: '50%', translate: '-50% -50%', zIndex: 81,
+          top: '50%', left: '50%', translate: '-50% -50%',
           width: 'min(720px, 92vw)', maxHeight: '84vh',
           background: 'var(--surface-raise)', borderRadius: 20, border: '1px solid var(--line)',
           boxShadow: 'var(--shadow-float)',
         }}
+        headClassName="i-dialog__head" headStyle={{ paddingBottom: 16 }}
       >
-        {/* Header */}
-        <div className="i-dialog__head" style={{ paddingBottom: 16 }}>
-          <span>Template gallery</span>
-          <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Close" onClick={onClose} />
-        </div>
-
         {/* Templates Grid */}
         <div className="flex-1 overflow-y-auto p-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -334,7 +328,6 @@ export default function TemplateGallery({ businessType, widgets, themes, onApply
             ))}
           </div>
         </div>
-      </div>
-    </>
+      </StudioModal>
   );
 }
