@@ -156,6 +156,45 @@
 .sfl-wait i { height: 190px; border-radius: 16px; background: var(--wash); }
 .sfl-wait i + i { height: 70px; }
 
+/* ── A layout with its details styled ────────────────────────────────────── */
+.sfl-phone[data-heading='editorial'] :is(h3, .sfl-serif) { font: 500 32px/1.08 Georgia, serif; letter-spacing: 0; text-transform: none; }
+.sfl-phone[data-heading='clean'] :is(h3, .sfl-serif) { font: 600 26px/1.15 var(--font); letter-spacing: 0; text-transform: none; }
+.sfl-phone[data-heading='bold'] :is(h3, .sfl-serif) { font: 900 29px/1.08 var(--font); letter-spacing: -0.01em; text-transform: none; }
+/* Only the edges fade: a gradient, never a blur over the picture. */
+.sfl-phone[data-photo='soft'] .sfl-page > :not(.sfl-opened) img.sfl-pic, .sfl-phone[data-photo='soft'] .sfl-page > .sfl-cover > img { -webkit-mask-image: radial-gradient(ellipse, #000 65%, rgba(0,0,0,.64) 100%); mask-image: radial-gradient(ellipse, #000 65%, rgba(0,0,0,.64) 100%); }
+.sfl-phone[data-photo='soft'] .sfl-cover { background: var(--tone); }
+.sfl-shot { position: relative; display: block; overflow: hidden; }
+.sfl-shot.sfl-media { aspect-ratio: var(--ratio); border-radius: 14px; }
+.sfl-shot.sfl-opening { height: 340px; background: #faf9f6; }
+[data-media='portrait'] .sfl-shot.sfl-opening { height: 420px; }
+[data-media='landscape'] .sfl-shot.sfl-opening { height: 270px; }
+.sfl-price-tag, .sfl-price-overlay { position: absolute; bottom: 12px; left: 10px; max-width: calc(100% - 20px); padding: 7px 10px; font: 700 14px/1.25 var(--font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sfl-price-tag { border-radius: 2px 8px 8px 2px; background: #fffae9; color: #29261e; transform: rotate(-4deg); }
+.sfl-price-tag::before { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #a35630; vertical-align: middle; content: ''; }
+.sfl-price-overlay { border-radius: 12px; background: #20231f; color: #fff; }
+.sfl-words { display: grid; flex: 1; width: 100%; min-width: 0; gap: 4px; justify-items: start; align-content: start; }
+.sfl-name { display: flex; width: 100%; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.sfl-name > :is(b, strong, h3) { flex: 1 1 58%; min-width: 0; }
+.sfl-phone .sfl-name > b { display: block; margin: 0; font: 600 15px/1.35 var(--font); overflow-wrap: anywhere; }
+.sfl-cost { font: 650 14px/1.4 var(--font); font-variant-numeric: tabular-nums; }
+.sfl-name > .sfl-cost { margin-left: auto; text-align: right; }
+.sfl-phone .sfl-cost .sfl-price { display: inline; margin: 0; font: inherit; }
+.sfl-phone :is(.sfl-tone, .sfl-cta, .sfl-legend) .sfl-words :is(small, em) { color: #ffffffd9; }
+.sfl-label { padding: 3px 8px; border: 1px solid color-mix(in srgb, currentColor 50%, transparent); border-radius: 10px; font: 700 12px/1.35 var(--font); overflow-wrap: anywhere; }
+.sfl-phone .sfl-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.sfl-item > .sfl-shot + .sfl-words, .sfl-item + .sfl-words { margin-top: 10px; }
+.sfl-shelf .sfl-card > .sfl-words { text-align: left; }
+.sfl-shelf .sfl-shot.sfl-media { border-radius: 60px 60px 18px 18px; }
+.sfl-cover.sfl-cover--apart, [data-media] .sfl-cover.sfl-cover--apart { height: auto; }
+.sfl-cover--apart > .sfl-legend { position: static; padding: calc(var(--gap) + 4px) var(--gap); background: var(--tone); }
+.sfl-board[data-words] { gap: 10px; }
+.sfl-board[data-words] > .sfl-item { display: flex; flex-direction: column; aspect-ratio: auto; overflow: visible; border-radius: 0; }
+.sfl-board[data-words] .sfl-shot { width: 100%; flex: none; aspect-ratio: var(--ratio); border-radius: 6px; }
+.sfl-board[data-words][data-count='3'] > :first-child .sfl-shot { flex: 1; aspect-ratio: auto; }
+.sfl-board[data-words] .sfl-words { flex: none; }
+.sfl-phone p + .sfl-grid { margin-top: 14px; }
+.sfl-cta > span:has(> .sfl-words) { flex: 1; min-width: 0; }
+
 /* ── Choosing and shaping one ────────────────────────────────────────────── */
 .sfl-editor { display: grid; gap: 28px; align-items: start; }
 .sfl-editor > * { min-width: 0; }

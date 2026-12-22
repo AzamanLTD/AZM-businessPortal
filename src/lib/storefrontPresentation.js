@@ -10,7 +10,7 @@
 // and everything else follows, so choosing pieces never hides the others.
 import { stableJson } from '@/lib/storefrontVersions';
 import { toAmount, fmtGhs } from '@/lib/cedi';
-import { asList, isOutOfStock, sortedSections } from '@/lib/productsModel';
+import { asList, categoryLabel, isOutOfStock, sortedSections } from '@/lib/productsModel';
 import { clean, dayOf, dialled, directionsTo, stationHours } from '@/lib/stationHours';
 import { cleanHex, withContrast } from '@/lib/look/color';
 
@@ -71,7 +71,11 @@ export const layoutOf = (category, template) => layoutsFor(category).find((l) =>
 export const picksItems = (category) => ['RETAIL', 'FOOD_BEVERAGE'].includes(key(category));
 
 export const newPresentation = (template) => ({
-  version: 1, template, palette: 'brand', heading: '', selection: [], media: 'square', density: 'airy', showDescription: true,
+  version: 1, template, palette: 'brand', heading: '', selection: [],
+  media: ['lookbook', 'boutique'].includes(template) ? 'portrait'
+    : ['villas', 'retreat', 'fleet', 'tower'].includes(template) ? 'landscape' : 'square',
+  density: ['counter', 'catalogue', 'aisles', 'departures'].includes(template) ? 'compact' : 'airy',
+  showDescription: true,
 });
 
 // What the server refuses in a heading: control characters, line and paragraph
@@ -93,16 +97,21 @@ export function paletteColours(palette, business) {
 // ── The settings as saved ───────────────────────────────────────────────────
 
 const plain = (blueprint) => {
-  if (!blueprint || blueprint.presentation) return blueprint;
-  const { presentation, ...rest } = blueprint;
-  return rest;
+  if (!blueprint) return blueprint;
+  const { presentation, styling, ...rest } = blueprint;
+  // Styling belongs to a layout: with none there is nothing to style.
+  return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}) } : {}) };
 };
 /** Two saved settings are the same; a cleared layout and one never chosen are both "none". */
 export const sameExperience = (a, b) => stableJson(plain(a)) === stableJson(plain(b));
 
-/** What to send so that the server ends with `blueprint` over `stored`: leaving a layout out would keep the stored one. */
-export const experienceToSend = (blueprint, stored) => (
-  blueprint.presentation === undefined && stored?.presentation ? { ...blueprint, presentation: null } : blueprint);
+/** What to send so that the server ends with `blueprint` over `stored`: leaving a layout or its styling out would keep the stored one. */
+export function experienceToSend(blueprint, stored) {
+  const sent = { ...blueprint };
+  if (sent.presentation === undefined && stored?.presentation) sent.presentation = null;
+  if ((sent.styling && !sent.presentation) || (!sent.styling && stored?.styling)) sent.styling = null;
+  return sent;
+}
 
 const FIELDS = [
   ['palette', 'Layout colour', (v) => PALETTES[v]?.title],
@@ -125,7 +134,8 @@ export function presentationDifferences(mine, newer, category, nameOf = (id) => 
 }
 
 // ── What the business has, as the layouts draw it ───────────────────────────
-// Each item: { id, title, price, group, note, description, facts, images, icon }.
+// Each item: { id, title, price, group, kind, note, description, facts, images, icon }.
+// `kind` is what an item label calls it: its section, room type, vehicle or area.
 // A figure the server did not send is a dash; nothing is made up.
 
 const sentence = (value) => {
@@ -142,6 +152,16 @@ export function arrange(items, selection) {
 }
 
 /** Products a customer can see: on sale, or sold out and still shown. */
+function cataloguePrice(product) {
+  const amount = toAmount(product.priceGhs);
+  if (amount === null || amount <= 0) return '—';
+  const choices = [product.variants, product.modifierGroups].some(
+    (group) => group && typeof group === 'object' && Object.keys(group).length > 0,
+  );
+  // Required extras can make the cheapest payable amount higher than this value.
+  return choices ? 'Base ' + fmtGhs(amount) : fmtGhs(amount);
+}
+
 export function productItems(products, sections) {
   const order = sortedSections(sections).filter((s) => s.isActive !== false);
   const at = (p) => { const i = order.findIndex((s) => s.id === p.catalogSectionId); return i < 0 ? order.length : i; };
@@ -152,8 +172,9 @@ export function productItems(products, sections) {
     .map(({ p, place }) => ({
       id: p.id,
       title: p.name || 'Unnamed item',
-      price: fmtGhs(p.priceGhs),
+      price: cataloguePrice(p),
       group: order[place]?.name || (order.length ? 'More' : ''),
+      kind: order[place]?.name || categoryLabel(p.category),
       note: isOutOfStock(p) ? 'Sold out' : '',
       description: clean(p.description),
       facts: [
@@ -176,6 +197,7 @@ export function roomItems(rooms) {
       price: rate === null ? '—' : `${fmtGhs(rate)} / night`,
       group: floorOf(room),
       note: sentence(room.roomType),
+      kind: sentence(room.roomType),
       description: joined(sleeps, beds),
       facts: [['Type', sentence(room.roomType) || '—'], ['Floor', String(room.floor ?? '—')], ...(asList(room.amenities).length ? [['Amenities', asList(room.amenities).map(sentence).join(', ')]] : [])],
       images: pictures(room.imageUrls ?? room.images),
@@ -203,6 +225,7 @@ export function tripItems(trips, now = Date.now()) {
         origin: t.origin || '—', destination: t.destination || '—',
         time: clock(t.departureAt), arrives: t.arrivalAt ? clock(t.arrivalAt) : '', day: day(t.departureAt),
         vehicle,
+        kind: sentence(t.vehicle?.type || t.vehicleType) || (vehicle === '—' ? '' : vehicle),
         note: key(t.status) === 'DELAYED' ? 'Delayed' : key(t.status) === 'BOARDING' ? 'Boarding' : '',
         description: joined(t.routeName, vehicle === '—' ? '' : vehicle),
         facts: [['Departs', `${day(t.departureAt)}, ${clock(t.departureAt)}`], ['Vehicle', vehicle], ['Seats left', seats === null ? '—' : String(seats)]],
@@ -218,6 +241,7 @@ export function stationItems(stations, products = [], date = dayOf()) {
     title: clean(s.label) || 'Station',
     price: stationHours(s, date),
     group: clean(s.city) || clean(s.region) || 'Area not set',
+    kind: clean(s.city) || clean(s.region) || '',
     note: '',
     description: [s.address, s.city].map(clean).filter(Boolean).join(', '),
     facts: [['Hours today', stationHours(s, date)], ['Address', [s.address, s.city, s.region].map(clean).filter(Boolean).join(', ') || '—'], ['Phone', clean(s.phoneNumber) || '—']],

@@ -184,6 +184,16 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save expe
 const radio = (name) => screen.findByRole('radio', { name });
 
 describe('choosing one in Experience Studio', () => {
+  it('offers advice for different stock without selecting a design or writing a draft', async () => {
+    const server = studio();
+    const picker = await screen.findByRole('combobox', { name: /What do you mainly sell/ });
+    fireEvent.change(picker, { target: { value: 'RETAIL_GROCERIES' } });
+    expect(await screen.findByTestId('layout-fit')).toHaveTextContent('Aisles');
+    fireEvent.change(picker, { target: { value: 'RETAIL_PHONES' } });
+    expect(screen.getByTestId('layout-fit')).toHaveTextContent('Catalogue');
+    expect(await radio(/^No layout/)).toBeChecked();
+    expect(server.puts).toHaveLength(0);
+  });
   it('sends a complete layout, with the items put first, then clears it', async () => {
     const server = studio();
     fireEvent.click(await radio(/^Drop/));
