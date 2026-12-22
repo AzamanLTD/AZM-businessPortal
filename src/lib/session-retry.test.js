@@ -10,11 +10,17 @@ afterEach(() => {
 });
 
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 function delayedRefresh() {
   setAccessToken('first');
   localStorage.setItem('admin_selected_biz', 'one');
-  const refresh = Promise.withResolvers();
-  const started = Promise.withResolvers();
+  const refresh = deferred();
+  const started = deferred();
   const send = vi.fn(async (url, options) => {
     if (url.endsWith('/api/auth/business-session')) {
       started.resolve();
@@ -57,7 +63,7 @@ it('shares one refresh and keeps the same business on both retries', async () =>
 });
 
 it('does not refresh a late refusal under a new login', async () => {
-  const delayed = Promise.withResolvers();
+  const delayed = deferred();
   const send = vi.fn().mockReturnValueOnce(delayed.promise);
   vi.stubGlobal('fetch', send);
   setAccessToken('first');
@@ -73,7 +79,7 @@ it('retires a session before logout returns and leaves a later login alone', asy
   const lab = delayedRefresh();
   const pending = save();
   await lab.started;
-  const logout = Promise.withResolvers();
+  const logout = deferred();
   lab.send.mockReturnValueOnce(logout.promise);
   const leaving = logoutBusinessSession();
   lab.finish();
