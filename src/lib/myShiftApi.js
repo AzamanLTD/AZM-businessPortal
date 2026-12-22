@@ -21,7 +21,10 @@ const STATUSES = ['SCHEDULED', 'CLOCKED_IN', 'LATE', 'CLOCKED_OUT', 'NO_SHOW'];
 const same = (a, b) => a !== null && a !== undefined && a !== '' && String(a) === String(b);
 const isTime = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value));
 const at = (value) => Date.parse(value);
-const unreadable = () => new Error(SHIFT_UNREADABLE);
+const unreadable = () => Object.assign(new Error(SHIFT_UNREADABLE), { unreadable: true });
+
+/** Whether an earlier answer may no longer be acted on: the server said no, or what it sent cannot be trusted. */
+export const endsTrust = (error) => Boolean(error) && (error.unreadable === true || [401, 403].includes(error.statusCode));
 
 /** On duty: clocked in, whether on time or late, and not out yet. */
 export const isOpen = (shift) => (shift.status === 'CLOCKED_IN' || shift.status === 'LATE') && !shift.clockOutTime;

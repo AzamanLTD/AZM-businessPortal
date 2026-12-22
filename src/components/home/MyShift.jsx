@@ -8,23 +8,30 @@
  * Nothing shows as started or ended before the server says so. When a start or
  * an end gets no clear answer the schedule is read again, and that record
  * decides. If it cannot be read either, the card says so and offers neither
- * action until it can.
+ * action until it can. What is on its way and what is not known are kept with
+ * the person and the workplace, not with this card, so leaving the page and
+ * coming back never offers a second tap on something not yet settled.
  */
 import { qk } from '@/lib/queryKeys';
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, CardBody, CardHead, Dialog, Failed, Skel, Tag } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
-import { isEnded, isOpen, myShiftApi, shiftView } from '@/lib/myShiftApi';
+import { endsTrust, isEnded, isOpen, myShiftApi, shiftView } from '@/lib/myShiftApi';
 import { usePaneActive } from '@/lib/paneActive';
 import { refusalMessage } from '@/lib/refusal';
 
 const TICK = 30_000;
 const EVERY = 5 * 60_000;
 const TALL = { minHeight: 48 };
+// By what was sent, not by the button: the schedule can move on before the answer comes.
+const LABEL = { start: 'Starting shift', end: 'Ending shift' };
 // A phone that is offline must fail now: a clock-in kept back and sent hours later would be a false record.
 const NOW_OR_NEVER = { networkMode: 'always', retry: false };
+// 'always' turns off the refresh on reconnecting, so it is asked for. Never one workplace's answer while another's loads.
+const READ = { ...NOW_OR_NEVER, refetchOnReconnect: 'always', placeholderData: () => undefined };
+const worksHereKey = (who) => ['my-shift', who.businessId, who.userId, 'works-here'];
 
 const clockText = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 const dayText = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -35,26 +42,43 @@ const when = (iso, now) => (sameDay(iso, now) ? clock(iso) : `${clock(iso)} on $
 const span = (s) => `${clock(s.startTime)} to ${clock(s.endTime)}${sameDay(s.startTime, s.endTime) ? '' : ' the next day'}`;
 const lengthOf = (minutes) => (Number.isInteger(minutes) && minutes >= 0 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : '—');
 
-/** Whether the signed-in person is staff of the business on screen: 'off' | 'loading' | 'failed' | 'no' | 'staff'. */
-export function useMyWork() {
+/** Runs `then` each time a folded page is brought forward again, not when it first opens. */
+function useOnUnfold(active, then) {
+  const folded = useRef(false);
+  const latest = useRef(then);
+  latest.current = then;
+  useEffect(() => {
+    if (active && folded.current) latest.current();
+    folded.current = !active;
+  }, [active]);
+}
+
+/**
+ * Whether the signed-in person is staff of the business on screen: 'off' | 'loading' | 'failed' | 'no' | 'staff'.
+ * @param {{ every?: number|false }} [options]  how often to ask again, for the one card that watches it
+ */
+export function useMyWork({ every = false } = {}) {
   const { bizProfile, user, isAdmin, isAdminView } = useAuth() || {};
   const { isOwner } = usePermission();
   const who = { businessId: bizProfile?.id, userId: user?.id };
   const ask = Boolean(who.businessId && who.userId) && !isOwner && !isAdmin && !isAdminView
     && String(user?.role || '').toUpperCase() !== 'ADMIN';
   const query = useQuery({
-    queryKey: ['my-shift', who.businessId, who.userId, 'works-here'],
+    queryKey: worksHereKey(who),
     queryFn: () => myShiftApi.worksHere(who),
-    enabled: ask, ...NOW_OR_NEVER,
+    enabled: ask, refetchInterval: every, ...READ,
   });
   let state = 'off';
-  if (ask) state = query.data === undefined ? (query.isError ? 'failed' : 'loading') : query.data ? 'staff' : 'no';
+  if (ask) state = query.data === undefined || endsTrust(query.error) ? (query.isError ? 'failed' : 'loading') : query.data ? 'staff' : 'no';
   return { who, state, retry: query.refetch };
 }
 
 export default function MyShift() {
-  const { who, state, retry } = useMyWork();
+  const active = usePaneActive(); // a folded page asks for nothing
+  // Someone taken off the staff while the page is open must not keep the buttons.
+  const { who, state, retry } = useMyWork({ every: active ? EVERY : false });
   const { bizProfile } = useAuth() || {};
+  useOnUnfold(active, () => { if (state !== 'off') retry(); });
   if (state === 'staff') {
     // Remade for another person or business, so nothing of one is ever left under the other.
     return <Shift key={`${who.businessId}:${who.userId}`} who={who} place={bizProfile?.businessName || bizProfile?.business_name || 'this business'} />;
@@ -76,23 +100,57 @@ function Frame({ tag, children }) {
 
 function Shift({ who, place }) {
   const client = useQueryClient();
-  const active = usePaneActive(); // a folded page asks for nothing
+  const active = usePaneActive();
   const key = ['my-shift', who.businessId, who.userId, 'shifts'];
-  const read = { queryKey: key, queryFn: () => myShiftApi.list(who), ...NOW_OR_NEVER };
+  const read = { queryKey: key, queryFn: () => myShiftApi.list(who), ...READ };
+  const actKey = ['my-shift', who.businessId, who.userId, 'act'];
   const shiftsQ = useQuery({ ...read, refetchInterval: active ? EVERY : false });
   const [now, setNow] = useState(() => Date.now());
-  const [ending, setEnding] = useState(null);   // the shift the person is asked to confirm ending
-  const [said, setSaid] = useState(null);       // { tone, text, id, status } about the last tap
-  const [unsureAt, setUnsureAt] = useState(null); // the age of the schedule when an answer was lost
-  const busy = useRef(false);
+  const [ending, setEnding] = useState(null);   // the id of the shift the person is asked to confirm ending
+  const [said, setSaid] = useState(null);       // { tone, text, id, status, offline } about the last tap
+  const [silent, setSilent] = useState(false);  // a check after a lost answer got no answer either
+  const [landed, setLanded] = useState(false);  // an outcome is due the focus
   const line = useRef(null);
+  const alarm = useRef(null);
+  const heading = useRef(null);
+
+  // The last start or end for this person here, from whichever card sent it.
+  const last = useMutationState({ filters: { mutationKey: actKey } }).at(-1);
+  const sending = last?.status === 'pending' ? last.variables.kind : null;
+  // How often and when the schedule was last read: a lost answer stays unknown until it is read again.
+  const reading = () => {
+    const { dataUpdatedAt = 0, dataUpdateCount = 0 } = client.getQueryState(key) || {};
+    return `${dataUpdatedAt}:${dataUpdateCount}`;
+  };
+  const unsure = last?.status === 'success' && last.data.unsure === true && last.data.reading === reading();
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), TICK);
-    return () => window.clearInterval(timer);
+    const tick = () => setNow(Date.now());
+    const online = () => setSaid((s) => (s?.offline ? null : s));
+    const timer = window.setInterval(tick, TICK);
+    // A hidden tab's timers are held back, so the clock is read again when it is shown.
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('online', online);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('online', online);
+    };
   }, []);
-  // The button that was pressed may be gone, so the outcome takes the focus.
-  useEffect(() => { if (said) line.current?.focus({ preventScroll: true }); }, [said]);
+  useOnUnfold(active, () => { setNow(Date.now()); shiftsQ.refetch({ cancelRefetch: false }); });
+  // The question is drawn over the whole window: it does not stay up over another page.
+  useEffect(() => { if (!active) setEnding(null); }, [active]);
+  // The button that was pressed may be gone, so the outcome takes the focus, but
+  // never from someone who has since moved on to another field or page.
+  useEffect(() => {
+    if (!landed) return;
+    const target = line.current || alarm.current || (sending ? null : heading.current);
+    if (!target) return;
+    setLanded(false);
+    const at = document.activeElement;
+    const free = !at || at === document.body || target.closest('[data-testid="my-shift"]')?.contains(at);
+    if (active && free) target.focus({ preventScroll: true });
+  }, [landed, said, unsure, sending, active]);
 
   const settle = async ({ kind, shift }) => {
     let failure;
@@ -104,12 +162,14 @@ function Shift({ who, place }) {
       client.invalidateQueries({ queryKey: key });
       return { done: true, row };
     } catch (error) { failure = error; }
+    const refused = failure?.statusCode >= 400 && failure.statusCode < 500 && failure.statusCode !== 408;
+    // The server also refuses someone who has just stopped working here.
+    if (refused) client.invalidateQueries({ queryKey: worksHereKey(who) });
     await client.cancelQueries({ queryKey: key });
     let rows;
-    try { rows = await client.fetchQuery({ ...read, staleTime: 0 }); } catch { return { unsure: true }; }
+    try { rows = await client.fetchQuery({ ...read, staleTime: 0 }); } catch { return { unsure: true, reading: reading() }; }
     const row = rows.find((s) => s.id === shift.id);
     if (row && (isEnded(row) || (kind === 'start' && isOpen(row)))) return { done: true, row };
-    const refused = failure?.statusCode >= 400 && failure.statusCode < 500 && failure.statusCode !== 408;
     return {
       status: row?.status,
       text: refused
@@ -119,21 +179,19 @@ function Shift({ who, place }) {
   };
 
   const act = useMutation({
-    networkMode: 'always',
-    retry: false,
+    mutationKey: actKey,
+    ...NOW_OR_NEVER,
     mutationFn: settle,
     onSuccess: ({ done, unsure, row, status, text }, { kind, shift }) => {
       setNow(Date.now());
-      if (unsure) {
-        setUnsureAt(client.getQueryState(key)?.dataUpdatedAt ?? 0);
-        setSaid(null);
-      } else if (done) {
+      setLanded(true);
+      if (unsure) setSaid(null);
+      else if (done) {
         const ended = kind === 'end' || isEnded(row);
         setSaid({ id: shift.id, status: row.status, text: ended ? `Shift ended at ${clock(row.clockOutTime)}.` : `Shift started at ${clock(row.clockInTime)}.` });
       } else setSaid({ tone: 'stop', id: shift.id, status, text });
     },
     onSettled: async (result) => {
-      busy.current = false;
       const members = qk.teamChat.members(who.businessId, who.userId);
       const unread = qk.teamChat.unread(who.userId);
       if (result?.unsure || isEnded(result?.row || {})) {
@@ -149,14 +207,21 @@ function Shift({ who, place }) {
     },
   });
   const send = (kind, shift) => {
-    if (busy.current) return;
-    busy.current = true;
+    // Asked of the client, not of this card: another card, or this one before it was left, may have sent it.
+    if (client.isMutating({ mutationKey: actKey })) return;
+    setSilent(false);
+    if (navigator.onLine === false) {
+      setSaid({ tone: 'stop', offline: true, id: shift.id, status: shift.status,
+        text: `You are offline, so nothing was sent and your shift has not ${kind === 'start' ? 'started' : 'ended'}. Try again once you are connected.` });
+      setLanded(true);
+      return;
+    }
     setSaid(null);
     act.mutate({ kind, shift });
   };
 
-  const rows = shiftsQ.data;
-  if (!rows) {
+  const rows = endsTrust(shiftsQ.error) ? undefined : shiftsQ.data;
+  if (!rows && !unsure) {
     return (
       <Frame>
         {shiftsQ.isError
@@ -166,16 +231,15 @@ function Shift({ who, place }) {
     );
   }
 
-  const { open, startable, next, ended } = shiftView(rows, now);
-  const unsure = unsureAt !== null && shiftsQ.dataUpdatedAt === unsureAt;
-  const sending = act.isPending ? act.variables.kind : null;
+  const { open, startable, next, ended } = shiftView(rows || [], now);
   const shown = open || startable || next;
   // Said about a shift that has since moved on, it would contradict the card.
-  const note = said && rows.find((s) => s.id === said.id)?.status === said.status ? said : null;
+  const note = said && rows?.find((s) => s.id === said.id)?.status === said.status ? said : null;
 
   const check = async () => {
     const answer = await shiftsQ.refetch();
-    if (answer.isSuccess) setUnsureAt(null);
+    setSilent(!answer.isSuccess);
+    setLanded(true);
   };
   const start = (shift) => {
     // The page may have been left open past the end of the shift.
@@ -209,13 +273,13 @@ function Shift({ who, place }) {
     )}>
       <div style={{ display: 'grid', gap: 'calc(var(--u) * 3)' }}>
         {unsure ? (
-          <div role="alert" data-testid="my-shift-unsure">
+          <div ref={alarm} tabIndex={-1} role="alert" data-testid="my-shift-unsure">
             <div className="i-strong">We do not know if that was recorded</div>
-            <p className="i-text" style={{ margin: 0 }}>The server did not answer. Check your connection, then check your shift before trying again.</p>
+            <p className="i-text" style={{ margin: 0 }}>{silent ? 'There is still no answer.' : 'The server did not answer.'} Check your connection, then check your shift before trying again.</p>
           </div>
         ) : (
           <div>
-            <div className="i-strong" data-testid="my-shift-title">{title}</div>
+            <div ref={heading} tabIndex={-1} className="i-strong" data-testid="my-shift-title">{title}</div>
             <p className="i-text" style={{ margin: 0 }}>{shown?.shiftLabel ? `${shown.shiftLabel}. ` : ''}{body}</p>
             {ended && !open && (
               <p className="i-small" data-testid="my-shift-ended" style={{ margin: 0 }}>
@@ -233,20 +297,20 @@ function Shift({ who, place }) {
         )}
         {unsure && <div><Button style={TALL} busy={shiftsQ.isFetching} onClick={check}>Check my shift</Button></div>}
         {!unsure && open && (
-          <div><Button variant="danger" style={TALL} busy={Boolean(sending)} onClick={() => setEnding(open)}>{sending ? 'Ending shift' : 'End shift'}</Button></div>
+          <div><Button variant="danger" style={TALL} busy={Boolean(sending)} onClick={() => setEnding(open.id)}>{LABEL[sending] || 'End shift'}</Button></div>
         )}
         {!unsure && startable && (
-          <div><Button variant="primary" style={TALL} busy={Boolean(sending)} onClick={() => start(startable)}>{sending ? 'Starting shift' : 'Start shift'}</Button></div>
+          <div><Button variant="primary" style={TALL} busy={Boolean(sending)} onClick={() => start(startable)}>{LABEL[sending] || 'Start shift'}</Button></div>
         )}
       </div>
-      <Dialog containFocus open={Boolean(ending) && open?.id === ending.id} onClose={() => setEnding(null)} title="End your shift?">
+      <Dialog containFocus open={active && !unsure && Boolean(ending) && open?.id === ending} onClose={() => setEnding(null)} title="End your shift?">
         <p className="i-text" style={{ marginTop: 0 }}>
-          {ending && Date.parse(ending.endTime) > now ? `It is scheduled until ${when(ending.endTime, now)}. ` : ''}
+          {open && Date.parse(open.endTime) > now ? `It is scheduled until ${when(open.endTime, now)}. ` : ''}
           Once it ends you cannot start this shift again.
         </p>
         <div style={{ display: 'flex', gap: 'calc(var(--u) * 2)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <Button style={TALL} onClick={() => setEnding(null)}>Stay on shift</Button>
-          <Button variant="danger" style={TALL} onClick={() => { const shift = ending; setEnding(null); send('end', shift); }}>End shift now</Button>
+          <Button variant="danger" style={TALL} onClick={() => { setEnding(null); send('end', open); }}>End shift now</Button>
         </div>
       </Dialog>
     </Frame>
