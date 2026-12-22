@@ -45,13 +45,11 @@ export default function KeyboardTileManager({
   }, [tiles, selectedTileId, onSelectTile]);
 
   const handleKeyDown = useCallback((e) => {
-    if (!containerRef.current?.contains(document.activeElement) && !selectedTileId) return;
+    // The nested canvas has its own nudge keys. Leave its events and
+    // native controls alone, including Tab and Shift+Tab.
+    if (e.target !== containerRef.current || e.defaultPrevented) return;
 
     switch (e.key) {
-      case 'Tab':
-        e.preventDefault();
-        navigateTile(e.shiftKey ? 'prev' : 'next');
-        break;
       case 'ArrowUp':
         e.preventDefault();
         if (e.ctrlKey || e.metaKey) moveTile('up');
@@ -100,12 +98,12 @@ export default function KeyboardTileManager({
   }, [handleKeyDown]);
 
   return (
-    <div ref={containerRef} className="outline-none focus:ring-2 focus:ring-[color:var(--accent-ink)] rounded-[var(--r4)]">
+    <div role="group" aria-label="Select a section with Up or Down. Tab moves to the canvas." ref={containerRef} className="outline-none focus:ring-2 focus:ring-[color:var(--accent-ink)] rounded-[var(--r4)]">
       {selectedTileId && (
         <div className="i-small mb-3 flex items-center gap-x-2 gap-y-1.5 flex-wrap">
-          <kbd className="i-kbd">Tab</kbd>
+          <kbd className="i-kbd">Up / Down</kbd>
           <span>navigate</span>
-          <kbd className="i-kbd">↑↓</kbd>
+          <kbd className="i-kbd">Ctrl + Up / Down</kbd>
           <span>move</span>
           <kbd className="i-kbd">Shift+←→</kbd>
           <span>resize</span>
