@@ -147,7 +147,10 @@ export default function Products() {
   const mark = useMutation({
     mutationFn: ({ product, is86ed }) => restaurantOpsApi.toggle86({ productId: product.id, is86ed }),
     onSuccess: (_, { product, is86ed }) => { toast.go(is86ed ? `${product.name} is sold out` : `${product.name} is on sale again`); refresh(); },
-    onError: (err, { product }) => toast.stop(`${product.name} was not changed`, { description: err.message }),
+    onError: (err, { product }) => {
+      refresh();
+      toast.stop(`Check availability for ${product.name}`, { description: err.message });
+    },
   });
   const duplicate = useMutation({
     mutationFn: (product) => {

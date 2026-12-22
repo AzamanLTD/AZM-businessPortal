@@ -505,7 +505,18 @@ export const restaurantOpsApi = {
 
   // 86'd Items
   get86edItems: () => request('/api/business-os/restaurant/86ed-items'),
-  toggle86: (data) => request('/api/business-os/restaurant/toggle-86', { method: 'POST', body: JSON.stringify(data) }),
+  async toggle86({ productId, is86ed }) {
+    if (typeof productId !== 'string' || !productId.trim() || typeof is86ed !== 'boolean') {
+      throw new Error('Choose a dish and specify whether it is sold out.');
+    }
+    const result = await request('/api/business-os/restaurant/toggle-86', {
+      method: 'POST', body: JSON.stringify({ productId, is86ed }),
+    });
+    if (result?.success !== true || result.product?.id !== productId || result.product.isAvailable !== !is86ed) {
+      throw new Error('Dish availability unconfirmed. Check the menu before trying again.');
+    }
+    return result;
+  },
 
   // ── Waitlist (Module 04) ────────────────────────────────────────────────
   getWaitlist: (status) => {

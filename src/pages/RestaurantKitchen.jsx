@@ -239,7 +239,10 @@ export default function RestaurantKitchen() {
       toast.go(vars.is86ed ? 'Dish sold out' : 'Dish back on the menu');
       queryClient.invalidateQueries({ queryKey: ['kitchen-86ed'] });
     },
-    onError: (err) => refused(err, 'change this dish'),
+    onError: (err) => {
+      queryClient.invalidateQueries({ queryKey: ['kitchen-86ed'] });
+      refused(err, 'change this dish');
+    },
   });
 
   const onThreshold = (type) => { if (sound) playAlertSound(type === 'overtime' ? 'rush' : 'warning'); };
