@@ -436,18 +436,20 @@
 
 /* ── Jump: type a page's name and go ─────────────────────────────────────── */
 .az-scrim { position: fixed; inset: 0; z-index: 70; background: oklch(0.15 0.01 var(--n-h) / 0.4); }
+.az-jump-panel__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.az-jump-panel .az-jump-panel__ask button { width: 48px; height: 48px; flex: none; }
 .az-jump-panel {
   position: fixed; top: 13vh; left: 50%; translate: -50% 0; z-index: 81;
   width: min(600px, 92vw); overflow: hidden;
   border-radius: 20px; border: 1px solid var(--line); background: var(--surface-raise); box-shadow: var(--shadow-float);
 }
-.az-jump-panel__ask { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); color: var(--text-3); }
+.az-jump-panel__ask { display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 18px; border-bottom: 1px solid var(--line); color: var(--text-3); }
 .az-jump-panel [cmdk-input] { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 16px/1.2 var(--font); }
 .az-jump-panel [cmdk-input]::placeholder { color: var(--text-3); }
 .az-jump-panel [cmdk-list] { max-height: min(420px, 60vh); overflow-y: auto; padding: 6px 8px 10px; }
 .az-jump-panel [cmdk-group-heading] { padding: 12px 10px 6px; font: 500 13px/1 var(--font); color: var(--text-3); }
 .az-jump-panel [cmdk-item] {
-  display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 10px;
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 10px;
   border-radius: 10px; color: var(--text-2); font: 500 14px/1 var(--font); cursor: pointer;
 }
 .az-jump-panel [cmdk-item][data-selected='true'] { background: var(--surface-sunk); color: var(--text); }
