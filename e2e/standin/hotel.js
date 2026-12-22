@@ -994,11 +994,11 @@ export function hotelStandIn(q, who) {
 
   // The front desk, the housekeeping board and the check-in count, from the same state.
   // The harnesses load these ahead of every other stand-in.
-  const signedInAs = employees.find((e) => e.userId === who.user?.id && e.status === 'ACTIVE');
+  const signedInAs = () => employees.find((e) => e.userId === who.user?.id && e.status === 'ACTIVE');
   const shadowed = [
     // GET /api/business-os/employees/me for a hotel employee signed in with `emp=`; everyone else is home.js's.
-    ...(signedInAs ? [route('GET', /^\/api\/business-os\/employees\/me$/, null, () => ok({
-      success: true, employee: { ...signedInAs, permissions: ALL_RIGHTS.filter((k) => holds(k)), effectivePermissions: ALL_RIGHTS.filter((k) => holds(k)) },
+    ...(signedInAs() ? [route('GET', /^\/api\/business-os\/employees\/me$/, null, () => ok({
+      success: true, employee: signedInAs() && { ...signedInAs(), permissions: ALL_RIGHTS.filter((k) => holds(k)), effectivePermissions: ALL_RIGHTS.filter((k) => holds(k)) },
     }))] : []),
     // routes/businessOSRoutes.js:891 GET /api/business-os/hotel/front-desk?date= — requirePermission(['hotel.front_desk.manage','hotel.guests.view']); { success, overview: { date, arrivals, departures, inHouse, availableRooms, arrivalList, departureList, inHouseList } }; a missing or bad ?date makes Prisma refuse (400 { success, message }, not 500)
     route('GET', new RegExp(`^${OPS}/front-desk$`), 'frontdesk', gate(['hotel.front_desk.manage', 'hotel.guests.view'], (m, b, url) => {
