@@ -26,9 +26,10 @@ import { useAuth } from '@/lib/AuthContext';
 import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { request } from '@/lib/apiCore';
+import { estimateTax as lineTax } from '@/lib/counterModel';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import {
-  checkoutIntentFingerprint, resolveIntentKey, estimateTax, taxRowLabel, receiptAmounts, isUnknownOutcome,
+  checkoutIntentFingerprint, resolveIntentKey, taxRowLabel, receiptAmounts, isUnknownOutcome,
 } from '@/lib/posCheckout';
 import { fmtCedi, toNumber } from '@/lib/commerceMoney';
 import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
@@ -309,7 +310,7 @@ export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, is
           <div className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--text)', marginTop: 2 }}>{fmt(total)}</div>
           <div className="i-small" style={{ marginTop: 2 }}>
             {taxUnknown
-              ? 'Tax is not shown to you here: the server adds it when it records the sale, and refuses the sale if the cash does not cover the total with tax.'
+              ? 'Tax could not be estimated here: the server adds it when it records the sale, and refuses the sale if the cash does not cover the total with tax.'
               : 'The server works out the final total, with tax, when it records the sale.'}
           </div>
         </div>
@@ -361,6 +362,20 @@ export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, is
       </div>
     </Dialog>
   );
+}
+
+// Each default is rounded separately by the checkout service.
+export function tillTax(subtotal, rules) {
+  const cents = toPesewas(subtotal);
+  if (!Array.isArray(rules) || !Number.isSafeInteger(cents) || cents < 0) return null;
+  let sum = 0n;
+  for (const rule of rules) {
+    if (!rule || typeof rule.value !== 'string' && typeof rule.value !== 'number') return null;
+    const amount = lineTax(BigInt(cents), rule);
+    if (amount === null) return null;
+    sum += amount;
+  }
+  return Number.isSafeInteger(Number(sum)) ? Number(sum) / 100 : null;
 }
 
 export default function POS() {
@@ -430,8 +445,8 @@ export default function POS() {
   // records a till sale at all. Unknown (not asked, failed, or an older server
   // without the route) blocks nothing; a plain "no" does.
   const settlementQuery = useQuery({
-    queryKey: ['pos-settlement', bizProfile?.id],
-    queryFn: () => request('/api/business-os/pos/settlement'),
+    queryKey: ['pos-settlement', bizProfile?.id, 'tax'],
+    queryFn: () => request('/api/business-os/pos/settlement?includeTax=1'),
     enabled: canRing && !isAdminView,
     staleTime: 60_000,
     retry: false,
@@ -525,24 +540,24 @@ export default function POS() {
     toast.neutral(`No item has the code ${scan.value} (from ${who}).`);
   });
 
-  // Tax is SERVER authority: the backend computes it from the business's
-  // DEFAULT tax preset at order time. The pre-charge figure is an ESTIMATE
-  // from the same configured preset; the receipt shows the server-computed
-  // truth from the order response. Only people the server answers the presets
-  // for ask; for the rest the tax is "at checkout", worked out by the server.
-  const canSeeTax = isAdminView || hasPermission(TAX_READ);
-  const { data: taxPresets } = useQuery({
-    queryKey: ['tax-presets'],
+  // Older tills do not return rates. Only staff already entitled to view
+  // presets may use the legacy fallback, scoped to this business.
+  const response = settlementQuery.isSuccess ? settlementQuery.data : null;
+  const legacy = response?.success === true && response.available === true && response.currency === 'GHS'
+    && !Object.hasOwn(response, 'taxRules') && hasPermission(TAX_READ);
+  const { data: taxPresets, isSuccess: presetsReady } = useQuery({
+    queryKey: ['tax-presets', bizProfile?.id, 'pos'],
     queryFn: () => bookingOpsApi.taxPresets(),
-    enabled: canSeeTax,
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-    throwOnError: false,
+    enabled: Boolean(legacy),
+    staleTime: 60_000,
+    retry: false,
   });
-  const defaultTaxPreset = taxPresets?.presets?.find(p => p.isDefault) || null;
+  const rules = legacy && presetsReady && Array.isArray(taxPresets?.presets)
+    ? taxPresets.presets.filter(p => p.isDefault && (p.type !== 'FLAT' || !p.currency || p.currency === 'GHS'))
+    : response?.success && response.available && response.currency === 'GHS' ? response.taxRules : null;
   const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
-  const taxEstimate = estimateTax(subtotal, defaultTaxPreset);
-  const taxRow = taxRowLabel(defaultTaxPreset);
+  const taxEstimate = tillTax(subtotal, rules);
+  const taxRow = taxEstimate == null ? taxRowLabel(null) : rules.length === 1 ? taxRowLabel(rules[0]) : 'Tax (estimated)';
   const total = subtotal + (taxEstimate ?? 0);
 
   // One durable idempotency identity per checkout INTENT (backend contract:
@@ -860,7 +875,7 @@ export default function POS() {
         <PaymentModal total={total} taxUnknown={taxEstimate == null}
           onClose={() => { if (!placeOrderMutation.isPending) setShowPayment(false); }}
           onConfirm={(payData) => placeOrderMutation.mutate({
-            ...payData, sold: cart, estimate: { subtotal, tax: taxEstimate ?? 0, total },
+            ...payData, sold: cart, estimate: { subtotal, tax: taxEstimate, total },
           })} isLoading={placeOrderMutation.isPending} />
       )}
       {completedOrder && (

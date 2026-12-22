@@ -29,7 +29,7 @@ const phone = vi.hoisted(() => {
 vi.mock('@/lib/socket', () => ({ getSocket: () => phone.socket }));
 
 const {
-  default: POS, ReceiptModal, PaymentModal, cashPesewas, cashCheck, cashSuggestions, reconcileCart,
+  default: POS, tillTax, ReceiptModal, PaymentModal, cashPesewas, cashCheck, cashSuggestions, reconcileCart,
 } = await import('@/pages/POS');
 
 let sent = [];
@@ -147,6 +147,24 @@ describe('a basket that is never stale', () => {
 });
 
 describe('the checkout, end to end', () => {
+  it('rounds each default separately and distinguishes missing rules from no tax', () => {
+    const levy = { type: 'PERCENTAGE', value: '2.5' };
+    expect(tillTax(51, [levy, levy, { type: 'FLAT', value: '0.005' }])).toBe(2.57);
+    expect(tillTax(51, [])).toBe(0);
+    expect(tillTax(51, undefined)).toBeNull();
+    expect(tillTax(51, [null])).toBeNull();
+    expect(tillTax(51, [{ type: 'FLAT', value: 'bad' }])).toBeNull();
+  });
+
+  it('includes tax for a cashier without settings or invoice access', async () => {
+    mount('type=RETAIL&till=open&as=staff&rights=orders.manage,retail.view');
+    await waitFor(() => expect(item('Kente strip scarf')).toBeTruthy());
+    fireEvent.click(item('Kente strip scarf'));
+    await waitFor(() => expect(screen.getByTestId('pos-total')).toHaveTextContent('369.00'));
+    expect(sent.some(r => r.path.includes('/tax-presets'))).toBe(false);
+    expect(sent.some(r => r.path.endsWith('/pos/settlement?includeTax=1'))).toBe(true);
+  });
+
   it('holds the cart still while it is paid for: a paired phone’s scan is not added and the receipt is what was sold', async () => {
     mount('type=RETAIL&till=open');
     await waitFor(() => expect(item('Kente strip scarf')).toBeTruthy());
