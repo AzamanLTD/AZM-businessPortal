@@ -436,7 +436,9 @@ describe('someone on the team', () => {
     expect(screen.getByTestId('money-hero-staff')).toBeInTheDocument();
 
     const tiles = within(screen.getByTestId('home-tiles')).getAllByRole('link').map((a) => a.getAttribute('href'));
-    expect(tiles).toEqual(['/restaurant-kitchen', '/reservations?new=true']);
+    const daily = within(screen.getByRole('navigation', { name: 'Daily tools' })).getAllByRole('link');
+    expect(daily.map(a => a.getAttribute('href'))).toEqual(['/restaurant-kitchen', '/reservations', '/orders']);
+    expect(tiles).toEqual(['/reservations?new=true']);
 
     // The server answers staff holding a reservation right with the real counts (main), so they are shown.
     const reservations = await screen.findByTestId('home-reservation-kpis');
@@ -515,7 +517,9 @@ describe('someone on the team', () => {
     open({ as: 'staff' });
     expect(await screen.findByTestId('money-hero-staff')).toBeInTheDocument();
     await waitFor(() => expect(askedFor('/employees/me')).toBe(true));
-    await waitFor(() => expect(within(screen.getByTestId('home-tiles')).getAllByRole('link')).toHaveLength(1));
+    const tools = await screen.findByRole('navigation', { name: 'Daily tools' });
+    expect(within(tools).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/restaurant-kitchen']);
+    expect(screen.queryByTestId('home-tiles')).toBeNull();
     expect(askedFor('/finance/')).toBe(false);
     expect(screen.queryByTestId('money-hero-earned')).toBeNull();
   });

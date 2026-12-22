@@ -361,8 +361,11 @@ export default function Dashboard() {
   const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
 
   // ── Jump to: this person's places, by business type and by right ───────
-  const tiles = tilesFor(typeConfig.type, hasPermission, isTheOwner);
   const shortcuts = useDailyTools(typeConfig.type);
+  // Keep task-specific links such as creating a booking beside the bookings list.
+  const tiles = tilesFor(typeConfig.type, hasPermission, isTheOwner)
+    .filter(tile => !shortcuts.some(tool => tool.to === tile.to))
+    .filter(tile => tile.to !== '/transit-manifests' || isTheOwner || hasPermission('transit.trips.view'));
   const heroActions = [
     // Not the till: the server refuses every new till sale today, so the
     // card does not lead with a payment that cannot be taken. Where there
