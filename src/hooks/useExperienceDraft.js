@@ -13,14 +13,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isDraftConflict } from '@/hooks/useStorefront';
-import { stableJson } from '@/lib/storefrontVersions';
+import { experienceToSend, sameExperience as same } from '@/lib/storefrontPresentation';
 import { toast } from '@/lib/toast';
 
 const SAVED = 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.';
 const PARTLY_SAVED = 'Earlier changes saved. Save again to include your latest changes.';
 const ATTEMPTS = 3;
 
-const same = (a, b) => stableJson(a) === stableJson(b);
+// The layout is the one part a server may not know: one made before layouts
+// drops it from a save and answers without it.
+const LAYOUT_REFUSED = 'Your other settings were saved, but the server did not keep the storefront layout. It is still on this page and is not saved.';
+const layoutKept = (sent, saved) => !sent.presentation || same({ presentation: sent.presentation }, { presentation: saved.presentation });
 
 /** `answer` is what GET /me/experience last returned, cached under `queryKey`. */
 export function useExperienceDraft({ api, queryKey, answer }) {
@@ -31,6 +34,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
   // Newer settings of somebody else's, while the changes on screen are unsaved.
   const [conflict, setConflict] = useState(null);
   const [message, setMessage] = useState('');
+  const [refused, setRefused] = useState('');
   const edits = useRef(0);
   const saving = useRef(false);
   const left = useRef(false);
@@ -87,7 +91,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
         }
       }
     },
-    onSuccess: async ({ saved, newer }, { revision }) => {
+    onSuccess: async ({ saved, newer }, { revision, blueprint: sent }) => {
       await dropReads();
       unanswered.current = null;
       remember(saved || newer);
@@ -98,6 +102,11 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       }
       setBase(saved);
       setConflict(null);
+      if (!layoutKept(sent, saved.blueprint)) {
+        setRefused(LAYOUT_REFUSED);
+        if (left.current) notSavedNotice('The server did not keep the storefront layout.');
+        return;
+      }
       const latest = revision === edits.current;
       if (latest) setDraft(saved.blueprint);
       setMessage(latest ? SAVED : PARTLY_SAVED);
@@ -112,7 +121,8 @@ export function useExperienceDraft({ api, queryKey, answer }) {
   const send = (from) => {
     saving.current = true;
     setMessage('');
-    saveMutation.mutate({ blueprint: draft, from, revision: edits.current });
+    setRefused('');
+    saveMutation.mutate({ blueprint: experienceToSend(draft, from.blueprint), from, revision: edits.current });
   };
 
   const patch = (path, value) => {
@@ -147,7 +157,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
     conflict,
     message,
     saving: saveMutation.isPending,
-    saveError: saveMutation.error?.message || '',
+    saveError: saveMutation.error?.message || refused,
     save: () => { if (draft && base && !conflict && !saving.current) send(base); },
     /** Save what is on screen over the newer settings the merchant was shown. */
     keepMine: () => {
@@ -165,6 +175,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       setDraft(conflict.blueprint);
       setConflict(null);
       setMessage('');
+      setRefused('');
       saveMutation.reset();
     },
   };

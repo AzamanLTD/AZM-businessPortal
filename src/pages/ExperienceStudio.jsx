@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { productsFor } from '@/lib/api';
-import { hotelOpsApiFor, transit } from '@/lib/marketplaceApi';
+import { hotelOpsApiFor, sectionsFor, transit } from '@/lib/marketplaceApi';
 import { storefrontAt } from '@/lib/storefrontWorkplace';
-import ExperienceLivePreview from '@/components/ExperienceLivePreview';
+import { readSections, walkProducts } from '@/lib/productsModel';
+import { clean, dayOf, readStations } from '@/lib/stationHours';
+import { layoutsFor, picksItems, presentationDifferences } from '@/lib/storefrontPresentation';
+import ExperienceLivePreview, { motionDuration } from '@/components/ExperienceLivePreview';
+import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
 import { useExperienceDraft } from '@/hooks/useExperienceDraft';
@@ -52,9 +56,10 @@ const settingAt = (blueprint, path) => path.split('.').reduce((value, key) => va
 const settingWords = (value, labels) => (typeof value === 'boolean' ? (value ? 'On' : 'Off') : labels?.[value] || value || '—');
 
 /** Newer settings were saved elsewhere: what differs, and whose to keep. */
-function ConflictNotice({ mine, newer, navigationLabels, onKeepMine, onUseNewer }) {
+function ConflictNotice({ mine, newer, category, nameOf, navigationLabels, onKeepMine, onUseNewer }) {
   const actionStyle = { minHeight: 48, height: 'auto', whiteSpace: 'normal', paddingBlock: 8 };
   const differing = SETTINGS.filter(([path]) => settingAt(mine, path) !== settingAt(newer, path));
+  const layout = presentationDifferences(mine.presentation, newer.presentation, category, nameOf);
   return (
     <div className="i-banner i-banner--hold" role="alert" data-testid="experience-conflict">
       <AlertCircle size={18} strokeWidth={1.75} />
@@ -65,6 +70,7 @@ function ConflictNotice({ mine, newer, navigationLabels, onKeepMine, onUseNewer 
             const labels = path === 'navigation.mode' ? navigationLabels : given;
             return <li key={path}>{name}: {settingWords(settingAt(newer, path), labels)} in the newer version, {settingWords(settingAt(mine, path), labels)} in yours</li>;
           })}
+          {layout.map(([name, theirs, own]) => <li key={name} style={{ overflowWrap: 'anywhere' }}>{name}: {theirs} in the newer version, {own} in yours</li>)}
         </ul>
         <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
           <Button style={actionStyle} onClick={onKeepMine}>Save mine over it</Button>
@@ -125,10 +131,16 @@ export default function ExperienceStudio() {
   }
   if (!bizProfile?.id) return <Skel h={420} />;
   const scope = JSON.stringify([user?.id, bizProfile.id]);
-  return <BusinessExperience key={scope} businessId={bizProfile.id} scope={scope} />;
+  return <BusinessExperience key={scope} business={bizProfile} scope={scope} />;
 }
 
-function BusinessExperience({ businessId, scope }) {
+const walkCatalogue = (businessId) => walkProducts(async (params) => {
+  const response = await productsFor(businessId).list(params);
+  return response?.products ? response : { products: [], ...response?.data };
+});
+
+function BusinessExperience({ business, scope }) {
+  const businessId = business.id;
   const [api] = useState(() => storefrontAt(businessId));
   const queryKey = ['experience-studio', scope, 'experience'];
 
@@ -154,8 +166,9 @@ function BusinessExperience({ businessId, scope }) {
     placeholderData: () => undefined,
     queryFn: async () => {
       if (category === 'FOOD_BEVERAGE' || category === 'RESTAURANT' || category === 'RETAIL' || category === 'SERVICE' || category === 'OTHER') {
-        const response = await productsFor(businessId).list();
-        return { products: response?.products || response?.data?.products || [], rooms: [], trips: [] };
+        // Every page of the list: a layout can lead with any product on sale.
+        const { products, complete } = await walkCatalogue(businessId);
+        return { products, complete, rooms: [], trips: [] };
       }
       if (category === 'HOSPITALITY' || category === 'HOTEL') {
         const response = await hotelOpsApiFor(businessId).getRooms();
@@ -168,6 +181,32 @@ function BusinessExperience({ businessId, scope }) {
       return { products: [], rooms: [], trips: [] };
     },
   });
+
+  // What only a storefront layout reads: asked for once one is chosen.
+  const layoutChosen = Boolean(draft?.presentation);
+  const sectionsQuery = useQuery({
+    queryKey: ['experience-studio', scope, 'sections'],
+    enabled: layoutChosen && picksItems(category),
+    placeholderData: () => undefined,
+    queryFn: async () => { const answer = await sectionsFor(businessId).list(); return readSections(answer?.sections ? answer : answer?.data); },
+  });
+  const bizId = clean(business.bizId);
+  const stationsQuery = useQuery({
+    queryKey: ['experience-studio', scope, 'stations', dayOf()],
+    enabled: layoutChosen && category === 'FUEL' && Boolean(bizId),
+    placeholderData: () => undefined,
+    queryFn: () => readStations(bizId),
+  });
+  const stationProductsQuery = useQuery({
+    queryKey: ['experience-studio', scope, 'station-products'],
+    enabled: layoutChosen && category === 'FUEL',
+    placeholderData: () => undefined,
+    queryFn: () => walkCatalogue(businessId),
+  });
+  const layoutContent = useMemo(() => ({
+    ...previewQuery.data, sections: sectionsQuery.data, stations: stationsQuery.data,
+    ...(category === 'FUEL' ? { products: stationProductsQuery.data?.products } : {}),
+  }), [previewQuery.data, sectionsQuery.data, stationsQuery.data, stationProductsQuery.data, category]);
 
   const navigationModes = (experienceQuery.data?.navigationModes || []).filter((mode) => policy.navigationModes.includes(mode));
   const detailPresentations = (experienceQuery.data?.detailPresentations || []).filter((presentation) => policy.detailPresentations.includes(presentation));
@@ -200,6 +239,17 @@ function BusinessExperience({ businessId, scope }) {
   }
 
   const preview = previewQuery.data || { products: [], rooms: [], trips: [] };
+  const contentQuery = category === 'FUEL' ? stationsQuery : previewQuery;
+  const extraQuery = category === 'FUEL' ? stationProductsQuery : sectionsQuery;
+  const catalogue = category === 'FUEL' ? stationProductsQuery.data : preview;
+  const layoutSource = {
+    content: layoutContent,
+    state: contentQuery.data ? '' : contentQuery.isError || (category === 'FUEL' && !bizId) ? 'failed' : 'loading',
+    error: contentQuery.isError ? `Your live content could not be read: ${contentQuery.error.message}` : extraQuery.isError ? `${category === 'FUEL' ? 'Your products could not be read, so none are listed' : 'Your sections could not be read, so items are not grouped'}: ${extraQuery.error.message}` : '',
+    onRetry: () => (contentQuery.isError ? contentQuery : extraQuery).refetch(),
+    notes: [catalogue?.complete === false && `Only your ${catalogue.products.length} newest products are read here.`],
+  };
+  const nameOf = (id) => preview.products.find((p) => p.id === id)?.name || 'a product no longer listed';
   const showTableContext = policy.context.tableNumber;
   const showServiceContext = policy.context.serviceMode;
   const showPassengerContext = policy.context.passenger;
@@ -216,13 +266,14 @@ function BusinessExperience({ businessId, scope }) {
       </>}
     />
     <div className="grid gap-6">
-    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} navigationLabels={navigationLabels} onKeepMine={keepMine} onUseNewer={takeNewer} />}
+    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} category={category} nameOf={nameOf} navigationLabels={navigationLabels} onKeepMine={keepMine} onUseNewer={takeNewer} />}
     {(message || loadError) && (
       <div className={`i-banner ${loadError ? 'i-banner--stop' : 'i-banner--go'}`} role={loadError ? 'alert' : 'status'}>
         {loadError ? <AlertCircle size={18} strokeWidth={1.75} /> : <Check size={18} strokeWidth={1.75} />}
         <div className="i-banner__body">{loadError || message}</div>
       </div>
     )}
+    {layoutsFor(category).length > 0 && <LayoutEditor category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
     <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">
       <div className="grid gap-6 min-w-0">
         <Section title="Journey preset" description="The preset determines the interaction language available to customers. Your business type constrains what can be selected."><div className="grid gap-3 sm:grid-cols-2">{policy.presets.map((preset) => { const meta = PRESET_META[preset]; const active = draft.preset === preset; return <button key={preset} type="button" aria-pressed={active} onClick={() => patch('preset', preset)} className={cn(choiceClass(active), 'p-4')}><div className="flex items-center justify-between gap-3"><span className="i-strong" style={{ fontSize: 14 }}>{meta?.title || preset}</span>{active && <span className="inline-flex items-center gap-1" style={{ font: '500 13px/1 var(--font)', color: 'var(--accent-ink)' }}><Check size={16} strokeWidth={1.75} />Active</span>}</div><p className="i-small" style={{ margin: '8px 0 0' }}>{meta?.description || 'Category-native journey preset.'}</p></button>; })}</div></Section>

@@ -29,7 +29,7 @@ function presetFor(category, explicitPreset) {
 }
 
 // The app's own durations for each tempo (marketplace_tempo.dart `standard`).
-function motionDuration(tempo) {
+export function motionDuration(tempo) {
   if (tempo === 'QUICK') return 180;
   if (tempo === 'RELAXED') return 450;
   return 220;

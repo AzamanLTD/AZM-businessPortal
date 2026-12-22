@@ -39,6 +39,11 @@ export const transit = {
   bookings: (tripId) => request(`/api/marketplace/transit/trips/${tripId}/book`, { method: 'POST' }),
 };
 
+/** The catalogue's sections (menu sections, shop shelves) of the business named: { success, sections }. */
+export const sectionsFor = (businessId) => ({
+  list: () => workplaceRequest(request, businessId)('/api/business/catalog/sections'),
+});
+
 export const reservations = {
   // Backend uses /api/reservations (not /api/business/reservations)
   list: (params = {}) => {
