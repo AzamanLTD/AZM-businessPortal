@@ -59,9 +59,11 @@ describe('the stand-ins answer what the five verticals open', () => {
     mount('HOTEL', '&fresh=1');
     const path = '/api/storefront/me/experience';
     const put = (body) => ask(path, { method: 'PUT', body: JSON.stringify(body) });
-    const { blueprint, category } = (await ask(path)).body.data;
+    const { blueprint, category, draftUpdatedAt } = (await ask(path)).body.data;
     expect([category, blueprint.preset, blueprint.commit.persistentTray]).toEqual(['HOSPITALITY', 'BUILDING_WALK', false]);
     const { updatedAt } = (await ask('/api/storefront/me/draft')).body.data;
+    expect(draftUpdatedAt).toBe(updatedAt);
+    expect((await put(blueprint)).status).toBe(428);
     const saved = await put({ ...blueprint, motion: { tempo: 'QUICK' }, commit: { style: 'PAPER_RIP', persistentTray: true }, expectedUpdatedAt: updatedAt });
     expect(saved.body.data).toMatchObject({ motion: { tempo: 'QUICK' }, commit: { style: 'MATERIAL', persistentTray: false } });
     expect(await put({ ...blueprint, expectedUpdatedAt: updatedAt })).toMatchObject({ status: 409, body: { code: 'STOREFRONT_DRAFT_STALE' } });

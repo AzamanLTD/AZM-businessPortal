@@ -32,6 +32,21 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
   try {
     if (process.env.STUDIO_STEP === 'after-phone') {
       await visible('Afternoon collection');
+      const ownerView = await studio.getExperience();
+      actor = 2;
+      const managerView = await studio.getExperience();
+      expect(managerView.draftUpdatedAt).toBe(ownerView.draftUpdatedAt);
+      const changed = structuredClone(managerView.blueprint);
+      changed.navigation.showProgress = !changed.navigation.showProgress;
+      const confirmed = await studio.saveExperience(changed, managerView.draftUpdatedAt);
+      expect(confirmed.draftUpdatedAt).not.toBe(ownerView.draftUpdatedAt);
+      actor = 1;
+      await expect(studio.saveExperience(ownerView.blueprint, ownerView.draftUpdatedAt))
+        .rejects.toMatchObject({ statusCode: 409 });
+      const latest = await studio.getExperience();
+      expect(latest.blueprint.navigation.showProgress).toBe(changed.navigation.showProgress);
+      expect(latest.draftUpdatedAt).toBe(confirmed.draftUpdatedAt);
+      await visible('Afternoon collection');
       expect((await studio.getHistory()).map(v => v.publishedBy)).toEqual([1, 1, 2, 1]);
       return;
     }

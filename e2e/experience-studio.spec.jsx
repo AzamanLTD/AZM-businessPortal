@@ -143,3 +143,37 @@ test('reduced motion stills the preview at every tempo', async ({ page }) => {
     await expect(stage(page)).toHaveCSS('animation-duration', '0.001s');
   }
 });
+
+test('a hotel editor can review and adopt a competing gallery change', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'HOTEL');
+  await page.getByLabel('Specifications').click();
+  const status = await page.evaluate(async () => {
+    const endpoint = '/api/storefront/me/experience';
+    const { data } = await (await fetch(endpoint)).json();
+    data.blueprint.navigation.mode = 'CONTEXTUAL';
+    const saved = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data.blueprint, expectedUpdatedAt: data.draftUpdatedAt }),
+    });
+    return saved.status;
+  });
+  expect(status).toBe(200);
+  await page.getByRole('button', { name: 'Save experience' }).click();
+  const notice = page.getByTestId('experience-conflict');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Room gallery');
+  await expect(page.getByLabel('Specifications')).not.toBeChecked();
+  for (const button of await notice.getByRole('button').all()) {
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  expect(await notice.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await notice.scrollIntoViewIfNeeded();
+  await notice.screenshot({ path: testInfo.outputPath('hotel-conflict.png') });
+  await notice.getByRole('button', { name: /Discard mine/ }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByLabel('Navigation mode')).toHaveValue('CONTEXTUAL');
+  await expect(page.getByLabel('Specifications')).toBeChecked();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+});
