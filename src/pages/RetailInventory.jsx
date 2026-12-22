@@ -41,6 +41,13 @@ const LEDE = 'Stock levels, barcodes, suppliers and purchase orders for what you
 const PRODUCT_READ = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'];
 
 export default function RetailInventory() {
+  const auth = useAuth();
+  const businessId = auth?.bizProfile?.id;
+  const scope = JSON.stringify([businessId, auth?.user?.id]);
+  return <RetailInventoryBoard key={scope} />;
+}
+
+function RetailInventoryBoard() {
   const { hasPermission, status } = usePermission();
   const { isAdminView } = useAuth() || {};
   const adminView = Boolean(isAdminView);

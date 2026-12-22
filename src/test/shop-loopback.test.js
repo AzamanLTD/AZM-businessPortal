@@ -1,9 +1,10 @@
 // Run explicitly with VITE_API_URL=http://127.0.0.1:53119, SHOP_LAB=1 and
-// SHOP_STEP=stock, count or deliver. See test-support/shop-loopback.md in the backend.
+// SHOP_STEP=stock, count, deliver or switch. See test-support/shop-loopback.md in the backend.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { products } from '../lib/api';
+import { products, productsFor } from '../lib/api';
 import { request } from '../lib/apiCore';
-import { retailApi } from '../lib/marketplaceApi';
+import { retailApi, retailApiFor } from '../lib/marketplaceApi';
+import { myShiftApi } from '../lib/myShiftApi';
 import { receiptAmounts } from '../lib/posCheckout';
 import { isOutOfStock } from '../lib/productsModel';
 import { countLine, reservedUnits } from '../components/commerce/retailModel';
@@ -13,19 +14,28 @@ import { tillTax } from '../pages/POS';
 const ORIGIN = 'http://127.0.0.1:53119';
 const KEEPER = 2;
 const CASHIER = 3;
+const SWITCHER = 5;
+const FIRST = 'switch-first';
+const SECOND = 'switch-second';
+const JOBS = [FIRST, SECOND];
 const NAME = 'Shea butter 250g';
 const BARCODE = '6034000000017';
 const step = process.env.SHOP_LAB === '1' ? process.env.SHOP_STEP : null;
 
 describe('stock shared between the portal and the app', () => {
   let user;
+  // Assert the actual client header. Only the test identity is injected.
+  let workplace;
   beforeEach(() => {
     user = KEEPER;
+    workplace = null;
     const send = globalThis.fetch;
     vi.stubGlobal('fetch', (url, options) => {
       if (new URL(url).origin !== ORIGIN) throw new Error('Local shop server only');
       const headers = new Headers(options.headers);
       headers.set('x-lab-user', String(user));
+      const named = headers.get('x-azaman-business');
+      if (workplace && named !== workplace) throw new Error('The client named another workplace');
       return send(url, { ...options, headers, redirect: 'error' });
     });
   });
@@ -119,4 +129,100 @@ describe('stock shared between the portal and the app', () => {
     await expect(retailApi.updatePurchaseOrder(purchaseOrder.id, { status: 'SUBMITTED' })).rejects.toMatchObject({ statusCode: 400 });
     expect((await product()).stockQty).toBe(12);
   });
+
+  it.runIf(step === 'switch')('keeps the stock of one person’s two jobs apart', async () => {
+    user = SWITCHER;
+    const at = async (place, work) => {
+      workplace = place;
+      try { return await work(); } finally { workplace = null; }
+    };
+    const soap = (place) => `${place}-soap`;
+    const shelf = async () => (await wholeCatalogue(workplace)).products.map((p) => [p.id, p.stockQty]);
+    // Everything a stock update could touch, at both shops.
+    const books = async () => {
+      const all = {};
+      for (const place of JOBS) {
+        all[place] = await at(place, async () => ({
+          products: (await wholeCatalogue(workplace)).products,
+          counts: (await retailApiFor(workplace).listStockCounts()).stockCounts,
+          orders: (await retailApiFor(workplace).listPurchaseOrders()).purchaseOrders,
+          movements: (await retailApiFor(workplace).stockMovements()).movements,
+        }));
+      }
+      return all;
+    };
+
+    // Two jobs; the shift client names each one itself.
+    const { workplaces } = await request('/api/business-os/employees/my-workplaces');
+    expect(workplaces.map((w) => [w.id, w.vertical])).toEqual([[FIRST, 'Shop'], [SECOND, 'Shop']]);
+    for (const businessId of JOBS) expect(await myShiftApi.worksHere({ businessId, userId: SWITCHER })).toBe(true);
+    expect(await myShiftApi.worksHere({ businessId: 'shop-lab', userId: SWITCHER })).toBe(false);
+
+    // Each job shows its own shelf, there and back. Unnamed means the first job.
+    for (const [place, stock] of [[FIRST, 8], [SECOND, 20], [FIRST, 8]]) {
+      expect(await at(place, shelf)).toEqual([[soap(place), stock]]);
+      expect((await at(place, () => retailApiFor(workplace).reservedStock())).items.map((i) => [i.id, i.stockQty])).toEqual([[soap(place), stock]]);
+    }
+    expect(await shelf()).toEqual([[soap(FIRST), 8]]);
+
+    // An open count and an open order at each shop.
+    const open = {};
+    for (const place of JOBS) {
+      open[place] = await at(place, async () => {
+        const { stockCount } = await retailApiFor(workplace).createStockCount({ notes: place });
+        expect(stockCount.items.map((i) => i.productId)).toEqual([soap(place)]);
+        const { supplier } = await retailApiFor(workplace).createSupplier({ name: `Supplier of ${place}` });
+        const { purchaseOrder } = await retailApiFor(workplace).createPurchaseOrder({
+          supplierId: supplier.id,
+          items: [{ productId: soap(place), productName: 'Black soap 100g', quantity: 5, unitCostGhs: '4.00' }],
+        });
+        return { count: stockCount.id, line: stockCount.items[0].id, supplier: supplier.id, order: purchaseOrder.id };
+      });
+    }
+
+    const before = await books();
+    for (const [here, there] of [[FIRST, SECOND], [SECOND, FIRST]]) {
+      const theirs = open[there];
+      const stock = before[there].products[0].stockQty;
+      const attempts = [
+        ['correct the figure', { statusCode: 404, code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' }, () => retailApiFor(workplace).updateProductBarcode(soap(there), { stockQty: 99, expectedStockQty: stock })],
+        ['correct it as untracked', { statusCode: 404, code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' }, () => retailApiFor(workplace).updateProductBarcode(soap(there), { stockQty: 99, expectedStockQty: null })],
+        ['correct it as an older client', { statusCode: 404, code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' }, () => retailApiFor(workplace).updateProductBarcode(soap(there), { stockQty: 99 })],
+        ['edit the product', { statusCode: 400, message: 'You do not own this product.' }, () => productsFor(workplace).update(soap(there), { name: 'Taken over', stockQty: 99 })],
+        ['count a line', { statusCode: 404 }, () => retailApiFor(workplace).updateStockCountItem(theirs.count, theirs.line, { countedQty: 1, systemQty: stock })],
+        ['count it through an own count', { statusCode: 404 }, () => retailApiFor(workplace).updateStockCountItem(open[here].count, theirs.line, { countedQty: 1, systemQty: stock })],
+        ['reconcile the count', { statusCode: 404 }, () => retailApiFor(workplace).reconcileStockCount(theirs.count)],
+        ['receive the delivery', { statusCode: 404 }, () => retailApiFor(workplace).updatePurchaseOrder(theirs.order, { status: 'RECEIVED' })],
+        ['order the product', { statusCode: 400, message: 'One or more products do not belong to this business.' }, () => retailApiFor(workplace).createPurchaseOrder({
+          supplierId: open[here].supplier,
+          items: [{ productId: soap(there), productName: 'Black soap 100g', quantity: 5, unitCostGhs: '4.00' }],
+        })],
+      ];
+      for (const [what, refusal, attempt] of attempts) {
+        await expect(at(here, attempt), `${what} of ${there} from ${here}`).rejects.toMatchObject(refusal);
+      }
+    }
+    // A shop where the person has no job gives nothing, not the first job.
+    const notAllowed = { statusCode: 403, code: 'BUSINESS_NOT_ALLOWED' };
+    await expect(at('shop-lab', () => retailApiFor(workplace).listStockCounts())).rejects.toMatchObject(notAllowed);
+    await expect(at('shop-lab', () => retailApiFor(workplace).updateProductBarcode(soap(FIRST), { stockQty: 99 }))).rejects.toMatchObject(notAllowed);
+    expect(await books()).toEqual(before);
+
+    // The same work, at the shop that owns it, moves that shop only.
+    await at(SECOND, async () => {
+      const { count, line, order } = open[SECOND];
+      await retailApiFor(workplace).updateStockCountItem(count, line, { countedQty: 18, systemQty: 20 });
+      await retailApiFor(workplace).reconcileStockCount(count);
+      await retailApiFor(workplace).updatePurchaseOrder(order, { status: 'RECEIVED' });
+    });
+    const middle = await books();
+    expect(middle[FIRST]).toEqual(before[FIRST]);
+    expect(middle[SECOND].products[0].stockQty).toBe(23);
+    expect(middle[SECOND].movements.map((m) => [m.kind, m.lines[0].change])).toEqual([['RECEIPT', 5], ['COUNT', -2]]);
+    await at(FIRST, () => retailApiFor(workplace).updateProductBarcode(soap(FIRST), { stockQty: 7, expectedStockQty: 8 }));
+    const after = await books();
+    expect(after[SECOND]).toEqual(middle[SECOND]);
+    expect(after[FIRST].products[0].stockQty).toBe(7);
+    expect(after[FIRST].movements.map((m) => [m.kind, m.lines[0].change])).toEqual([['ADJUST', -1]]);
+  }, 60_000);
 });

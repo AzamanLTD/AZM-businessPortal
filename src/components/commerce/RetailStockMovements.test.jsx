@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const stockMovements = vi.fn();
-vi.mock('@/lib/marketplaceApi', () => ({ retailApi: { stockMovements: (...a) => stockMovements(...a) } }));
+vi.mock('@/lib/marketplaceApi', () => ({ retailApiFor: () => ({ stockMovements: (...a) => stockMovements(...a) }) }));
 
 import RetailStockMovements, { stockNote, unitsText } from './RetailStockMovements';
 

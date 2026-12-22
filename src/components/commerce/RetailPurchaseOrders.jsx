@@ -21,7 +21,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, FileText, Plus, X } from '@/components/icons';
 
-import { retailApi } from '@/lib/marketplaceApi';
+import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
@@ -69,6 +69,7 @@ function StatusTag({ status }) {
 
 // ── Make an order ────────────────────────────────────────────────────────────
 function OrderForm({ suppliers, products, productsNote, onClose }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
@@ -223,6 +224,7 @@ function OrderForm({ suppliers, products, productsNote, onClose }) {
 
 // ── Look at one order; receive or cancel it ──────────────────────────────────
 function OrderDetail({ order, start, canManage, onClose }) {
+  const { retailApi } = useRetailClient();
   const inCedis = isCediOrder(order);
   const queryClient = useQueryClient();
   const [step, setStep] = useState(start); // null | 'receive' | 'cancel'

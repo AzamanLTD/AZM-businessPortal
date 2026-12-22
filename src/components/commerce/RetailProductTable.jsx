@@ -15,7 +15,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, Barcode, Pencil, Search } from '@/components/icons';
 
-import { retailApi } from '@/lib/marketplaceApi';
+import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -46,6 +46,7 @@ export const OUT_OF_STOCK_CHOICES = [
 const outOfStockDisplayOf = (p) => (p.outOfStockDisplay === 'HIDE' ? 'HIDE' : 'SHOW_SOLD_OUT');
 
 function ProductForm({ product, reservedQty = null, onClose }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const [originalStock] = useState(() => product.stockQty ?? null);
   const [form, setForm] = useState(() => ({

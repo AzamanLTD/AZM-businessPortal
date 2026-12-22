@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from '@/components/icons';
 
-import { retailApi } from '@/lib/marketplaceApi';
+import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
@@ -38,6 +38,7 @@ function StatusTag({ status }) {
 }
 
 function CountRow({ countId, item, index, name, open, editable }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const { counted, now, moved, recount, unusable } = countLine(item);
   // A count that no longer stands is not offered as the starting figure.
@@ -127,6 +128,7 @@ function CountRow({ countId, item, index, name, open, editable }) {
 }
 
 function CountSheet({ count, names, canManage, onBack }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const items = asList(count.items);
   const open = count.status === 'OPEN';
@@ -233,6 +235,7 @@ function CountSheet({ count, names, canManage, onBack }) {
 }
 
 export default function RetailStockCounts({ query, names, canManage }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const [openId, setOpenId] = useState(null);
   const [startError, setStartError] = useState(null);
