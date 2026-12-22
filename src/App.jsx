@@ -1,3 +1,5 @@
+import StationDesk from '@/components/home/StationDesk';
+import { businessTypeOf } from '@/lib/capabilities';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { PermissionGate } from '@/components/PermissionGate';
 import { lazy, memo, Suspense, useEffect } from 'react';
@@ -109,6 +111,11 @@ function SheetLoading() {
  */
 // A new account has a separate registration route below. Only a confirmed
 // owner can return to the setup form for an existing business.
+function CounterPage() {
+  const { bizProfile } = useAuth();
+  return businessTypeOf(bizProfile) === 'FUEL' ? <StationDesk /> : <POS />;
+}
+
 function BusinessSetup() {
   const { isOwner, isAdminView } = useAuth();
   return isOwner && !isAdminView ? <Onboarding /> : <Navigate to="/" replace />;
@@ -164,7 +171,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/restaurant-inventory" element={<GatedRoute route="/restaurant-inventory" gate={gateFor("/restaurant-inventory")}>{<RestaurantInventory />}</GatedRoute>} />
         <Route path="/retail-inventory" element={<GatedRoute route="/retail-inventory" gate={gateFor("/retail-inventory")}>{<RetailInventory />}</GatedRoute>} />
         <Route path="/analytics" element={<GatedRoute route="/analytics" gate={gateFor("/analytics")}>{<Analytics />}</GatedRoute>} />
-        <Route path="/pos" element={<GatedRoute route="/pos" gate={gateFor("/pos")}>{<POS />}</GatedRoute>} />
+        <Route path="/pos" element={<GatedRoute route="/pos" gate={gateFor("/pos")}>{<CounterPage />}</GatedRoute>} />
         <Route path="/settings/developer" element={<GatedRoute route="/settings/developer" gate={gateFor("/settings/developer")}>{<Developer />}</GatedRoute>} />
         <Route path="/groups" element={<GatedRoute route="/groups" gate={gateFor("/groups")}>{<BusinessGroups />}</GatedRoute>} />
         <Route path="/settings/messaging" element={<GatedRoute route="/settings/messaging" gate={gateFor("/settings/messaging")}>{<MessagingChannels />}</GatedRoute>} />

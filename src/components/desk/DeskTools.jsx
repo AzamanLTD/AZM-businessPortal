@@ -1,3 +1,5 @@
+import { businessTypeOf } from '@/lib/capabilities';
+import { useAuth } from '@/lib/AuthContext';
 /**
  * The tools around the bars.
  *
@@ -179,6 +181,7 @@ export function HeaderTools({
 }
 
 function OpenPages({ stack }) {
+  const kind = businessTypeOf(useAuth()?.bizProfile);
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const panes = stack?.panes || [];
@@ -193,7 +196,7 @@ function OpenPages({ stack }) {
           <m.div className="az-menu az-menu--end" {...pop}>
             <p className="az-menu__label">Open pages</p>
             {panes.map((pane) => {
-              const page = pageByKey(pane.key);
+              const page = pageByKey(pane.key, kind);
               if (!page) return null;
               return (
                 <div key={pane.key} className="az-menu__row" data-on={pane.key === stack.activeKey || undefined}>

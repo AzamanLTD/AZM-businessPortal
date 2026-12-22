@@ -60,7 +60,10 @@ function Holidays({ loc }) {
   const [adding, setAdding] = useState(false);
   const [exc, setExc] = useState({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' });
   const q = useQuery({ queryKey: ['hours-exceptions', loc.id], queryFn: () => businessOS.getHoursExceptions(loc.id), retry: false });
-  const refresh = () => qc.invalidateQueries({ queryKey: ['hours-exceptions', loc.id] });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['hours-exceptions', loc.id] });
+    qc.invalidateQueries({ queryKey: ['station-desk'] });
+  };
   const add = useMutation({
     mutationFn: () => businessOS.addHoursException(loc.id, exc),
     onSuccess: () => { toast.go('Holiday hours added'); refresh(); setAdding(false); setExc({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' }); },
@@ -229,6 +232,7 @@ export default function Locations() {
   const locs = q.data?.success !== false && Array.isArray(q.data?.locations) ? q.data.locations : null;
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['biz-locations'] });
+    qc.invalidateQueries({ queryKey: ['station-desk'] });
     qc.invalidateQueries({ queryKey: ['build-place', 'locations', bizProfile?.id] });
   };
 

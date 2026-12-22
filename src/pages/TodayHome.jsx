@@ -1,3 +1,4 @@
+import StationDesk from '@/components/home/StationDesk';
 import { DailyTools, useDailyTools } from '@/components/home/DailyTools';
 /**
  * Today: the new home page. A stack of panes, calm and two-tone.
@@ -208,6 +209,7 @@ export default function TodayHome() {
       <div className="td-lower">
         {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
         {!isAdminView && hasWidget(type, 'floor-preview') && <FloorPreview />}
+        {!isAdminView && type === 'FUEL' && <StationDesk />}
         {!isAdminView && hasWidget(type, 'forecourt') && <ForecourtCard />}
         {!isAdminView && <TwinDoors type={type} may={may} />}
         <div className="td-cols">

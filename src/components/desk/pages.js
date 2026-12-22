@@ -61,7 +61,10 @@ export function pageFor(pathname) {
   return best;
 }
 
-export const pageByKey = (key) => BY_KEY[key] || null;
+export const pageByKey = (key, kind) => {
+  const page = BY_KEY[key] || null;
+  return kind === 'FUEL' && key === '/pos' ? { ...page, label: 'Station desk' } : page;
+};
 
 /** What to write after a sheet's name when it is showing something inside the page. */
 export function crumbFor(page, pathname) {

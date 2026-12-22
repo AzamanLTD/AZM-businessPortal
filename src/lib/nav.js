@@ -235,7 +235,8 @@ export function resolveNav({ businessType, hasPermission, isOwner, isAdminView =
         .filter(allow)
         .map((g) => ({
           ...g,
-          items: g.items.filter(allow).map((i) => ({ ...i, badge: i.count ? counts[i.count] : undefined })),
+          label: businessType === 'FUEL' && g.id === 'till' ? 'Stations' : g.label,
+          items: g.items.filter(allow).map((i) => ({ ...i, label: businessType === 'FUEL' && i.to === '/pos' ? 'Station desk' : i.label, badge: i.count ? counts[i.count] : undefined })),
         }))
         .filter((g) => g.items.length),
     }))
