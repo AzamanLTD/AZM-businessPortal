@@ -17,7 +17,7 @@ vi.mock('@/services/storefrontApi', () => ({
 }));
 
 vi.mock('@/lib/api', () => ({
-  products: { list: mocks.listProducts },
+  productsFor: () => ({ list: mocks.listProducts }),
 }));
 
 import ExperienceStudio from '@/pages/ExperienceStudio';

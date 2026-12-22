@@ -14,7 +14,8 @@ import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
 import { BarChart2, Eye, MousePointerClick, ShoppingBag, Target, Users } from '@/components/icons';
-import { storefrontApi } from '@/services/storefrontApi';
+import { storefrontAt } from '@/lib/storefrontWorkplace';
+import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tabs } from '@/components/instrument';
 import { NoRight, Problem } from '@/components/growth/Problem';
 import { num, count, useMay, statusOf, isRefusal, PAGE_STYLE } from '@/lib/growthShared';
@@ -101,13 +102,18 @@ function Shares({ rows }) {
 }
 
 export default function StorefrontAnalytics() {
+  const { bizProfile, user, isAdminView } = useAuth();
+  const businessId = bizProfile?.id;
   const { ready, may } = useMay();
   const cedi = useCedi();
   const [days, setDays] = useState(30);
   const canSee = may('storefront.manage');
 
   const q = useQuery({
-    queryKey: ['storefront-analytics', days], queryFn: () => storefrontApi.getAnalytics(days), enabled: ready && canSee, retry: false,
+    queryKey: ['storefront-analytics', businessId, user?.id, isAdminView, days],
+    queryFn: () => storefrontAt(businessId).getAnalytics(days),
+    enabled: Boolean(businessId) && ready && canSee, retry: false,
+    placeholderData: () => undefined,
   });
   const a = q.data || null;
   const summary = a?.summary || {};
@@ -123,7 +129,8 @@ export default function StorefrontAnalytics() {
   const sources = useMemo(() => Object.entries(a?.trafficSources || {}).map(([k, v]) => ({ name: SOURCE_NAMES[k] || words(k), value: v })), [a]);
   const events = useMemo(() => Object.entries(a?.byEventType || {}).sort(([, x], [, y]) => y - x), [a]);
 
-  if (ready && !canSee) {
+  if (!businessId || !ready) return <Skel h={260} />;
+  if (!canSee) {
     return (
       <div style={PAGE_STYLE}>
         <PageHead title="Traffic" lede="Views, taps and orders from your published storefront." />

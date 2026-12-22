@@ -342,6 +342,20 @@ describe('Web ordering', () => {
 });
 
 describe('Traffic', () => {
+  it('clears the old report on a workplace switch and reads the new business', async () => {
+    const view = mount(StorefrontAnalytics, { extra: 'ideal=1' });
+    await waitFor(() => expect(within(tile('Orders placed')).getByText('42')).toBeTruthy());
+    const reads = () => sent.filter(r => r.url.includes('/storefront/me/analytics'));
+    let first;
+    view.rerenderAuth(a => {
+      first = a.bizProfile.id;
+      return { ...a, bizProfile: { ...a.bizProfile, id: 'another-shop' } };
+    });
+    expect(screen.queryByText('42')).toBeNull();
+    await waitFor(() => expect(reads().map(r => new Headers(r.headers).get('x-azaman-business')))
+      .toEqual([first, 'another-shop']));
+  });
+
   it('says it is not available yet while the server cannot find the business (it answers 400 to everyone)', async () => {
     mount(StorefrontAnalytics);
     await waitFor(() => expect(screen.getByTestId('traffic-failed').textContent).toMatch(/not available yet/));
