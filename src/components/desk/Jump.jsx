@@ -1,5 +1,5 @@
 /**
- * Jump: Ctrl K (or the search button), type a page's name, go.
+ * Jump: Ctrl K (or the search button), type a page or task, go.
  *
  * It lists exactly the pages this person's menu lists, by the same rules, so
  * it can never offer a page they may not open. A page they are refused stays
@@ -7,19 +7,55 @@
  */
 import { useNavigate } from 'react-router-dom';
 import { Command } from 'cmdk';
-import { Moon, Palette, Search, Sun } from '@/components/icons';
+import { Moon, Palette, Search, Sun, X } from '@/components/icons';
 
 import { useCommandPalette } from '@/lib/command';
 import { useTheme } from '@/lib/theme';
-import { AnimatePresence, m } from './motion';
+import { useRef } from 'react';
+import * as Modal from '@radix-ui/react-dialog';
+
+const tasks = {
+  '/retail-inventory': ['stock count', 'purchase orders', 'stock history', 'suppliers'],
+  '/restaurant-kitchen': ['kitchen tickets', 'meal prep', 'ready to serve'],
+  '/restaurant-tables': ['table layout', 'dining room'],
+  '/restaurant-table-codes': ['table QR codes'],
+  '/dine-in': ['table bill', 'open a tab', 'dine in'],
+  '/restaurant-inventory': ['ingredients', 'kitchen stock'],
+  '/hotel-front-desk': ['check in a guest', 'walk in', 'move room', 'check out', 'arrivals', 'departures'],
+  '/hotel-housekeeping': ['clean a room', 'room cleaning'],
+  '/hotel-rooms': ['room rates', 'room types'],
+  '/transit-counter': ['sell a ticket', 'reprint a ticket', 'bus seats', 'cash sale'],
+  '/transit-manifests': ['passenger list', 'boarding'],
+  '/transit': ['bus departures', 'routes'],
+  '/transit-fleet': ['vehicle maintenance', 'repair journal', 'service history'],
+  '/team-chat': ['message a colleague', 'staff chat'],
+  '/scheduling': ['shift swaps', 'rota', 'find cover'],
+  '/employees': ['staff roles', 'permissions', 'hire'],
+  '/order-report': ['compare sales', 'orders by date'],
+  '/storefront': ['edit store page', 'brand colours', 'shop design'],
+  '/messages': ['customer inbox', 'customer enquiries'],
+};
+
+function taskNames(to, type) {
+  if (to === '/locations') return type === 'FUEL'
+    ? ['station hours', 'station map pin', 'fuel station address', 'opening hours']
+    : ['opening hours', 'branch address', 'map pin'];
+  if (to === '/pos') return type === 'RESTAURANT' ? ['takeaway till', 'cash sale'] : type === 'RETAIL' ? ['cash register', 'till', 'checkout'] : [];
+  if (to === '/products') return type === 'RESTAURANT'
+    ? ['menu prices', 'dish photos'] : ['product photos', 'change price'];
+  return tasks[to] || [];
+}
+
 
 /**
  * @param {object} props
  * @param {Array<object>} props.nav   the menu, already cut to what this person may see
  * @param {(to: string) => (string|null)} [props.refusal]  why a listed page cannot be opened, or null
+ * @param {string} [props.businessType]
  * @param {string} [props.appearanceTo]
  */
-export function Jump({ nav, refusal, appearanceTo = '/settings/appearance' }) {
+export function Jump({ nav, refusal, businessType, appearanceTo = '/settings/appearance' }) {
+  const opener = useRef(null);
   const palette = useCommandPalette();
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
@@ -28,71 +64,60 @@ export function Jump({ nav, refusal, appearanceTo = '/settings/appearance' }) {
   const go = (to) => { close(); navigate(to); };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <m.div
-            key="scrim"
-            className="az-scrim"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            onClick={close}
-          />
-          <m.div
-            key="panel"
-            className="az-jump-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Jump to a page"
-            initial={{ opacity: 0, y: -10, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <Command label="Jump to a page" loop onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
-              <div className="az-jump-panel__ask">
-                <Search size={17} />
-                <Command.Input autoFocus placeholder="Where to? Type a page's name…" />
-                <kbd className="i-kbd">Esc</kbd>
-              </div>
-              <Command.List>
-                <Command.Empty>No page by that name.</Command.Empty>
-                {nav.map((domain) => (
-                  <Command.Group key={domain.id} heading={domain.label}>
-                    {domain.groups.flatMap((group) => group.items).map((item) => {
-                      const off = !!(refusal && refusal(item.to));
-                      return (
-                        <Command.Item
-                          key={item.to}
-                          value={`${item.label} ${domain.label} ${item.to}`}
-                          disabled={off}
-                          onSelect={() => go(item.to)}
-                        >
-                          <span className="az-jump-panel__icon"><item.icon size={15} /></span>
-                          {item.label}
-                          {off && <span className="az-jump-panel__note">Not available to you here</span>}
-                        </Command.Item>
-                      );
-                    })}
-                  </Command.Group>
-                ))}
-                <Command.Group heading="Look">
-                  <Command.Item value="appearance look theme colour color" onSelect={() => go(appearanceTo)}>
-                    <span className="az-jump-panel__icon"><Palette size={15} /></span>
-                    Appearance
-                  </Command.Item>
-                  <Command.Item value="dark light mode" onSelect={() => { close(); toggle(); }}>
-                    <span className="az-jump-panel__icon">{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</span>
-                    {theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
-                  </Command.Item>
+    <Modal.Root open={open} onOpenChange={(next) => { if (!next) close(); }}>
+      <Modal.Portal>
+        <Modal.Overlay className="az-scrim" />
+        <Modal.Content className="az-jump-panel" aria-describedby={undefined}
+          onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+          onCloseAutoFocus={(event) => {
+            if (opener.current?.isConnected) {
+              event.preventDefault();
+              opener.current.focus({ preventScroll: true });
+            }
+          }}>
+          <Modal.Title className="az-jump-panel__title">Jump to a page</Modal.Title>
+          <Command label="Find a page or task" loop>
+            <div className="az-jump-panel__ask">
+              <Search size={17} />
+              <Command.Input placeholder="Find a page or task" />
+              <Modal.Close className="az-icon-btn" aria-label="Close search"><X size={18} /></Modal.Close>
+            </div>
+            <Command.List>
+              <Command.Empty>No matching tools. Try a shorter phrase or a page name.</Command.Empty>
+              {nav.map((domain) => (
+                <Command.Group key={domain.id} heading={domain.label}>
+                  {domain.groups.flatMap((group) => group.items).map((item) => {
+                    const off = !!(refusal && refusal(item.to));
+                    return (
+                      <Command.Item
+                        key={item.to}
+                        value={`${item.label} ${domain.label} ${item.to}`}
+                        keywords={off ? [] : taskNames(item.to, businessType)}
+                        disabled={off}
+                        onSelect={() => go(item.to)}
+                      >
+                        <span className="az-jump-panel__icon"><item.icon size={15} /></span>
+                        {item.label}
+                        {off && <span className="az-jump-panel__note">Not available to you here</span>}
+                      </Command.Item>
+                    );
+                  })}
                 </Command.Group>
-              </Command.List>
-            </Command>
-          </m.div>
-        </>
-      )}
-    </AnimatePresence>
+              ))}
+              <Command.Group heading="Look">
+                <Command.Item value="appearance look theme colour color" onSelect={() => go(appearanceTo)}>
+                  <span className="az-jump-panel__icon"><Palette size={15} /></span>
+                  Appearance
+                </Command.Item>
+                <Command.Item value="dark light mode" onSelect={() => { close(); toggle(); }}>
+                  <span className="az-jump-panel__icon">{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</span>
+                  {theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
+                </Command.Item>
+              </Command.Group>
+            </Command.List>
+          </Command>
+        </Modal.Content>
+      </Modal.Portal>
+    </Modal.Root>
   );
 }

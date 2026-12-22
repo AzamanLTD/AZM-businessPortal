@@ -84,7 +84,7 @@ export function BusinessDesk({
         only={only}
         renderPage={renderPage}
       />
-      <Jump nav={nav} refusal={refusal} />
+      <Jump nav={nav} businessType={navProps.businessType} refusal={refusal} />
     </>
   );
 }
