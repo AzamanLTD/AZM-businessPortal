@@ -125,8 +125,8 @@ describe('Three bars, one level each', () => {
     expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Orders']);
     expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders']);
     expect(sections('RETAIL')).toEqual(['Till', 'Orders', 'Products']);
-    // A station sells at the till; a hotel's dining room is a second business of kind Eat, not a hotel section.
-    expect(sections('FUEL')).toEqual(['Till', 'Orders']);
+    // Fuel staff open station details and hours. Fuel sales are unavailable.
+    expect(sections('FUEL')).toEqual(['Stations', 'Orders']);
   });
 
   it('settings open from the account menu, with their own sections, and no category lit', () => {
