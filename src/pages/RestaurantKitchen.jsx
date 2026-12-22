@@ -24,6 +24,7 @@ import {
 import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { usePaneActive } from '@/lib/paneActive';
 import { getSocket } from '@/lib/socket';
 import { qk } from '@/lib/queryKeys';
 import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
@@ -135,7 +136,8 @@ export default function RestaurantKitchen() {
   const menuView = useRight('restaurant.menu.view');
   const sellOut = useRight('restaurant.menu.manage').can;
   // Nothing is asked until the workplace is known: a request naming none is answered for the person's default one.
-  const ask = view.ask && Boolean(businessId);
+  const paneActive = usePaneActive();
+  const ask = paneActive && view.ask && Boolean(businessId);
   const settling = view.pending || !businessId;
   const current = useRef(businessId);
   current.current = businessId;
@@ -258,6 +260,46 @@ export default function RestaurantKitchen() {
   });
 
   const onThreshold = (type) => { if (sound) playAlertSound(type === 'overtime' ? 'rush' : 'warning'); };
+
+  const followBoard = ask && cooking.error?.statusCode !== 403;
+  // This room carries no tickets. Read the board again under the current
+  // rights, coalescing bursts without postponing the first read indefinitely.
+  useEffect(() => {
+    if (!followBoard) return undefined;
+    const socket = getSocket();
+    if (!socket) return undefined;
+    const selection = { businessProfileId: businessId };
+    let active = true;
+    let nextRead = 0;
+    let timer;
+    const changed = (event) => {
+      if (!active || event?.businessProfileId !== businessId || timer != null) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!active || document.hidden || current.current !== businessId) return;
+        // A rail refresh reads four feeds. Keep room for normal staff actions.
+        nextRead = Date.now() + 8000;
+        refresh(businessId);
+      }, Math.max(250, nextRead - Date.now()));
+    };
+    const join = () => {
+      socket.timeout(5000).emit('join_kitchen_board', selection, (error, ack) => {
+        // Close the gap between the initial HTTP read and joining the room.
+        if (!error && ack?.ok === true) changed(ack);
+      });
+    };
+    socket.on('connect', join);
+    socket.on('kitchen_board_changed', changed);
+    if (socket.connected) join();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      socket.off('connect', join);
+      socket.off('kitchen_board_changed', changed);
+      if (socket.connected) socket.emit('leave_kitchen_board', selection);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followBoard, businessId, queryClient]);
 
   // New and changed tickets arrive over the socket as { businessProfileId, locationId, order }
   // (AZM-backend docs/live-events.md). Another workplace's are not this board's news.
