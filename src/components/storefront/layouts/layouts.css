@@ -161,6 +161,8 @@
 .sfl-phone[data-heading='clean'] :is(h3, .sfl-serif) { font: 600 26px/1.15 var(--font); letter-spacing: 0; text-transform: none; }
 .sfl-phone[data-heading='bold'] :is(h3, .sfl-serif) { font: 900 29px/1.08 var(--font); letter-spacing: -0.01em; text-transform: none; }
 /* Only the edges fade: a gradient, never a blur over the picture. */
+.sfl-phone[data-photo='whole'] .sfl-page > :not(.sfl-opened) img.sfl-pic,
+.sfl-phone[data-photo='whole'] .sfl-page > .sfl-cover > img { object-fit: contain; background: var(--wash); }
 .sfl-phone[data-photo='soft'] .sfl-page > :not(.sfl-opened) img.sfl-pic, .sfl-phone[data-photo='soft'] .sfl-page > .sfl-cover > img { -webkit-mask-image: radial-gradient(ellipse, #000 65%, rgba(0,0,0,.64) 100%); mask-image: radial-gradient(ellipse, #000 65%, rgba(0,0,0,.64) 100%); }
 .sfl-phone[data-photo='soft'] .sfl-cover { background: var(--tone); }
 .sfl-shot { position: relative; display: block; overflow: hidden; }

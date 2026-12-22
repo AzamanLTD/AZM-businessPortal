@@ -55,7 +55,7 @@ export function presentationProblem(value, category) {
 }
 
 // experienceBlueprintService.js stylingProblem: how the chosen template is drawn, beside presentation.
-const STYLING = { price: ['aligned', 'below', 'tag', 'overlay'], heading: ['editorial', 'clean', 'bold'], label: ['plain', 'category', 'numbered'], photo: ['original', 'soft', 'hidden'] };
+const STYLING = { price: ['aligned', 'below', 'tag', 'overlay'], heading: ['editorial', 'clean', 'bold'], label: ['plain', 'category', 'numbered'], photo: ['original', 'soft', 'whole', 'hidden'] };
 export function stylingProblem(value, template) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'styling must be an object, or null to clear it.';
   const fields = ['version', ...Object.keys(STYLING)];
@@ -65,6 +65,7 @@ export function stylingProblem(value, template) {
   if (value.version !== 1) return 'styling.version must be 1.';
   for (const [field, allowed] of Object.entries(STYLING)) if (!allowed.includes(value[field])) return `styling.${field} must be one of: ${allowed.join(', ')}.`;
   const onPhoto = ['tag', 'overlay'].includes(value.price);
+  if (value.photo === 'whole' && (onPhoto || (template && !['lookbook', 'drop', 'spotlight', 'boutique', 'aisles', 'catalogue'].includes(template)))) return 'Whole photos require a Shop layout with the price outside the image.';
   if (onPhoto && value.photo === 'hidden') return `styling.price "${value.price}" needs a photo that is shown.`;
   if (!template) return null;
   if (onPhoto && !['lookbook', 'drop', 'spotlight', 'boutique', 'dishbook', 'cafe'].includes(template)) return `styling.price "${value.price}" is not available for the ${template} template.`;

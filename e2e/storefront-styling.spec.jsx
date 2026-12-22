@@ -86,6 +86,30 @@ for (const [type, layouts] of Object.entries(LAYOUTS)) {
   });
 }
 
+test('whole item keeps the price off the picture after reopening', async ({ page }) => {
+  await open(page, 'RETAIL');
+  await pick(page, 'Lookbook');
+  await choose(page, 'Details', 'Style them myself');
+  await choose(page, 'Price', 'Photo label');
+  await choose(page, 'Photos', 'Show whole item');
+  await page.getByRole('button', { name: 'Save experience' }).click();
+  await expect(page.getByText(/Saved as a storefront draft/).first()).toBeVisible();
+  await open(page, 'RETAIL', '');
+  await expect(phone(page)).toHaveAttribute('data-photo', 'whole');
+  await expect(phone(page).locator('.sfl-price-overlay, .sfl-price-tag')).toHaveCount(0);
+  await expect(phone(page).locator('img.sfl-pic').first()).toHaveCSS('object-fit', 'contain');
+  // Measure both edges in the same frame while the preview moves into place.
+  await expect.poll(() => phone(page).locator('.sfl-cover').evaluate((cover) =>
+    cover.querySelector('.sfl-legend').getBoundingClientRect().top >=
+    cover.querySelector('img.sfl-pic').getBoundingClientRect().bottom,
+  )).toBe(true);
+  await shot(phone(page), 'whole-item');
+  const caption = phone(page).locator('.sfl-legend').first();
+  await caption.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(caption).toBeInViewport({ ratio: 0.95 });
+  await shot(phone(page), 'whole-caption');
+});
+
 test('a saved styling is there after a reload, and the layout’s own clears it', async ({ page }) => {
   await open(page, 'RETAIL');
   await pick(page, 'Lookbook');

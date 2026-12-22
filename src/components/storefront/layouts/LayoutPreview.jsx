@@ -145,7 +145,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   const styledLine = (x, more) => press(x, <>{pic(x)}{words(x, more)}<ChevronRight size={16} /></>, 'sfl-line');
   /** The opening picture. Its words leave the photo when a price is on it, and stand on the colour when there is none. */
   const styledCover = (x, inner) => {
-    const apart = bare || onPhoto(x);
+    const apart = bare || style?.photo === 'whole' || onPhoto(x);
     return press(x, <>{apart ? shot(x, 'sfl-opening') : photo(x)}<span className="sfl-legend"><span className="sfl-tag">{name}</span><strong className="sfl-serif">{title}</strong>{inner}</span></>, apart ? 'sfl-cover sfl-cover--apart' : 'sfl-cover');
   };
 

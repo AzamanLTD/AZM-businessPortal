@@ -12,7 +12,7 @@ import { stableJson } from '@/lib/storefrontVersions';
 const PRICES = Object.freeze({ aligned: 'Aligned', below: 'Below', tag: 'Paper tag', overlay: 'Photo label' });
 const HEADINGS = Object.freeze({ editorial: 'Editorial', clean: 'Clean', bold: 'Bold' });
 const LABELS = Object.freeze({ plain: 'Plain', category: 'Category', numbered: 'Numbered' });
-const PHOTOS = Object.freeze({ original: 'Original', soft: 'Soft edges', hidden: 'Hide photos' });
+const PHOTOS = Object.freeze({ original: 'Original', soft: 'Soft edges', whole: 'Show whole item', hidden: 'Hide photos' });
 const CHOICES = Object.freeze({ price: PRICES, heading: HEADINGS, label: LABELS, photo: PHOTOS });
 
 const ON_PHOTO = ['tag', 'overlay'];
@@ -31,11 +31,14 @@ const wordsFor = (category) => WORDS[category] || WORDS.RETAIL;
 
 export const priceOnPhoto = (styling) => ON_PHOTO.includes(styling?.price);
 
+const shopPhotos = ['lookbook', 'aisles', 'drop', 'catalogue', 'spotlight', 'boutique'];
+const needsClearFrame = (photo) => photo === 'hidden' || photo === 'whole';
+
 const allowed = (template) => ({
   price: Object.keys(PRICES).filter((v) => !ON_PHOTO.includes(v) || TAKES_PRICE_ON_PHOTO.includes(template)),
   heading: Object.keys(HEADINGS),
   label: Object.keys(LABELS),
-  photo: IN_WORDS.includes(template) ? ['original'] : Object.keys(PHOTOS),
+  photo: IN_WORDS.includes(template) ? ['original'] : Object.keys(PHOTOS).filter(v => v !== 'whole' || shopPhotos.includes(template)),
 });
 
 /** The styling is one the server accepts for this template. */
@@ -43,7 +46,7 @@ export function stylingFits(styling, template) {
   if (!styling || styling.version !== 1 || Object.keys(styling).length !== 5) return false;
   const can = allowed(template);
   return Object.keys(CHOICES).every((field) => can[field].includes(styling[field]))
-    && !(priceOnPhoto(styling) && styling.photo === 'hidden');
+    && !(priceOnPhoto(styling) && needsClearFrame(styling.photo));
 }
 
 /** The same choices on another template; one it cannot draw becomes the plainest it can. */
@@ -51,7 +54,7 @@ export function fitStyling(styling, template) {
   if (!styling) return styling;
   const can = allowed(template);
   const photo = can.photo.includes(styling.photo) ? styling.photo : 'original';
-  const price = can.price.includes(styling.price) && !(priceOnPhoto(styling) && photo === 'hidden') ? styling.price : 'aligned';
+  const price = can.price.includes(styling.price) && !(priceOnPhoto(styling) && needsClearFrame(photo)) ? styling.price : 'aligned';
   return { ...styling, price, photo };
 }
 
@@ -79,16 +82,17 @@ export function stylingControls(styling, template, category, items) {
   const pictured = !known || items.some((x) => x.images.length);
   const labelled = !known || items.some((x) => x.kind);
   const dead = {
-    price: (v) => ON_PHOTO.includes(v) && (styling.photo === 'hidden' || !pictured),
+    price: (v) => ON_PHOTO.includes(v) && (needsClearFrame(styling.photo) || !pictured),
     label: (v) => v === 'category' && !labelled,
-    photo: (v) => v === 'soft' && !pictured,
+    photo: (v) => (v === 'soft' || v === 'whole') && !pictured,
   };
   const titles = { ...CHOICES, label: { ...LABELS, category: words.category } };
   const options = (field) => Object.fromEntries(can[field]
     .filter((v) => styling[field] === v || !dead[field]?.(v)).map((v) => [v, titles[field][v]]));
   let priceHint = words.hint;
   if (TAKES_PRICE_ON_PHOTO.includes(template)) {
-    if (styling.photo === 'hidden') priceHint = 'A paper tag or photo label needs a photo, so show photos to use one.';
+    if (styling.photo === 'whole') priceHint = 'Prices stay off the photo so customers can see the entire item.';
+    else if (styling.photo === 'hidden') priceHint = 'A paper tag or photo label needs a photo, so show photos to use one.';
     else if (priceOnPhoto(styling) && known && items.some((x) => !x.images.length)) priceHint = 'An item with no photo has its price under its name.';
   }
   return [

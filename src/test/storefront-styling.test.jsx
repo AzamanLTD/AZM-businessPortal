@@ -36,7 +36,7 @@ const CONTENT = {
 };
 const ALL = Object.entries(LAYOUTS).flatMap(([category, list]) => list.map((l) => [category, l.key]));
 const PRICES = ['aligned', 'below', 'tag', 'overlay'];
-const PHOTOS = ['original', 'soft', 'hidden'];
+const PHOTOS = ['original', 'soft', 'whole', 'hidden'];
 const style = (more = {}) => ({ version: 1, price: 'aligned', heading: 'clean', label: 'plain', photo: 'original', ...more });
 const everyStyle = PRICES.flatMap((price) => PHOTOS.flatMap((photo) => ['editorial', 'clean', 'bold'].flatMap((heading) => ['plain', 'category', 'numbered'].map((label) => style({ price, photo, heading, label })))));
 const show = (category, template, styling) => {
