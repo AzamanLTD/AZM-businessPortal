@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { products } from '@/lib/api';
-import { hotelOpsApi, transit } from '@/lib/marketplaceApi';
-import { storefrontApi } from '@/services/storefrontApi';
+import { productsFor } from '@/lib/api';
+import { hotelOpsApiFor, transit } from '@/lib/marketplaceApi';
+import { storefrontAt } from '@/lib/storefrontWorkplace';
 import ExperienceLivePreview from '@/components/ExperienceLivePreview';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
@@ -69,43 +69,53 @@ function SelectPolicy({ label, value, options, labels, onChange }) {
 }
 
 export default function ExperienceStudio() {
+  const { bizProfile, user, isAdminView } = useAuth();
+  if (isAdminView) {
+    return <div><OwnerOnlyRefusal label="The experience configuration and live content preview (product catalog and trip list)" testId="experience-owner-only" /></div>;
+  }
+  if (!bizProfile?.id) return <Skel h={420} />;
+  const scope = JSON.stringify([user?.id, bizProfile.id]);
+  return <BusinessExperience key={scope} businessId={bizProfile.id} scope={scope} />;
+}
+
+function BusinessExperience({ businessId, scope }) {
   const queryClient = useQueryClient();
+  const [api] = useState(() => storefrontAt(businessId));
+  const edits = useRef(0);
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState('');
 
-  // Declared BEFORE the queries — both guards read it at mount.
-  const { isAdminView } = useAuth();
-
   const experienceQuery = useQuery({
-    queryKey: ['experience-studio', 'experience'],
+    queryKey: ['experience-studio', scope, 'experience'],
     // The experience contract is owner-only data; never fetched in admin view.
-    enabled: !isAdminView,
-    queryFn: () => storefrontApi.getExperience(),
+    placeholderData: () => undefined,
+    queryFn: () => api.getExperience(),
   });
 
   useEffect(() => {
-    if (experienceQuery.data?.blueprint) setDraft(experienceQuery.data.blueprint);
+    if (!edits.current && experienceQuery.data?.blueprint) setDraft(experienceQuery.data.blueprint);
   }, [experienceQuery.data?.blueprint]);
 
   const category = experienceQuery.data?.category?.trim().toUpperCase() || '';
   const policy = experiencePolicyForCategory(category);
 
   const previewQuery = useQuery({
-    queryKey: ['experience-studio', 'preview', category],
+    queryKey: ['experience-studio', scope, 'preview', category],
     // The preview pulls the product catalog / legacy trip list, both owner-only
     // on the server. Never fire it in admin view.
-    enabled: Boolean(category) && !isAdminView,
+    enabled: Boolean(category),
+    placeholderData: () => undefined,
     queryFn: async () => {
       if (category === 'FOOD_BEVERAGE' || category === 'RESTAURANT' || category === 'RETAIL' || category === 'SERVICE' || category === 'OTHER') {
-        const response = await products.list();
+        const response = await productsFor(businessId).list();
         return { products: response?.products || response?.data?.products || [], rooms: [], trips: [] };
       }
       if (category === 'HOSPITALITY' || category === 'HOTEL') {
-        const response = await hotelOpsApi.getRooms();
+        const response = await hotelOpsApiFor(businessId).getRooms();
         return { products: [], rooms: response?.rooms || response?.data?.rooms || [], trips: [] };
       }
       if (category === 'LOGISTICS' || category === 'TRANSIT') {
-        const response = await transit.list();
+        const response = await transit.list({}, businessId);
         return { products: [], rooms: [], trips: response?.trips || response?.data?.trips || [] };
       }
       return { products: [], rooms: [], trips: [] };
@@ -113,11 +123,14 @@ export default function ExperienceStudio() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: (blueprint) => storefrontApi.saveExperience(blueprint),
-    onSuccess: (saved) => {
-      setDraft(saved);
-      setMessage('Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.');
-      queryClient.setQueryData(['experience-studio', 'experience'], (current) => current ? { ...current, blueprint: saved } : current);
+    mutationFn: ({ blueprint }) => api.saveExperience(blueprint),
+    onSuccess: (saved, { revision }) => {
+      if (revision === edits.current) {
+        edits.current = 0;
+        setDraft(saved);
+      }
+      setMessage(edits.current ? 'Earlier changes saved. Save again to include your latest changes.' : 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.');
+      queryClient.setQueryData(['experience-studio', scope, 'experience'], (current) => current ? { ...current, blueprint: saved } : current);
     },
   });
 
@@ -132,6 +145,7 @@ export default function ExperienceStudio() {
   }, [experienceQuery.data?.commitStyles, policy]);
 
   const patch = (path, value) => {
+    edits.current += 1;
     setDraft((current) => {
       if (!current) return current;
       const next = structuredClone(current);
@@ -148,16 +162,11 @@ export default function ExperienceStudio() {
   function save() {
     if (!draft || saveMutation.isPending) return;
     setMessage('');
-    saveMutation.mutate(draft);
+    saveMutation.mutate({ blueprint: draft, revision: edits.current });
   }
 
   const loadError = experienceQuery.error?.message || saveMutation.error?.message || '';
   if (!draft) {
-    // Admin view: the experience contract is owner-only data. Refuse honestly
-    // instead of rendering an indefinite loading / unavailable shell.
-    if (isAdminView) {
-      return <div><OwnerOnlyRefusal label="The experience configuration and live content preview (product catalog and trip list)" testId="experience-owner-only" /></div>;
-    }
     const loading = experienceQuery.isPending || experienceQuery.isFetching;
     return (
       <div>
@@ -206,7 +215,6 @@ export default function ExperienceStudio() {
       </div>
       <div className="grid gap-6 min-w-0">
         <ExperienceLivePreview blueprint={draft} category={category} products={preview.products} rooms={preview.rooms} trips={preview.trips} />
-        {isAdminView && <OwnerOnlyRefusal label="The live content preview (product catalog and trip list)" testId="experience-owner-only" />}
         {previewQuery.isFetching && <p className="i-small" style={{ margin: 0 }}>Refreshing the live preview from your current business content…</p>}
         {previewQuery.error?.message && <Failed inline title={`Your live content could not be refreshed: ${previewQuery.error.message}`} onRetry={() => previewQuery.refetch()} />}
         <Card style={{ padding: 20 }}><h2 className="i-h3">Experience guardrails</h2><p className="i-text" style={{ margin: '8px 0 0' }}>AZM keeps the experience category-native. Your settings tune pacing, detail and context while the preview stays grounded in your actual storefront records.</p></Card>

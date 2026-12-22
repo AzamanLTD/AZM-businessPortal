@@ -17,9 +17,9 @@ export const transit = {
   // Backend: GET /api/marketplace/business/trips — scoped to the caller's
   // own business (NOT the customer-facing browse endpoint, which mixed in
   // every business's trips).
-  list: (params = {}) => {
+  list: (params = {}, businessId) => {
     const qs = new URLSearchParams(params).toString();
-    return request(`/api/marketplace/business/trips${qs ? `?${qs}` : ''}`);
+    return workplaceRequest(request, businessId)(`/api/marketplace/business/trips${qs ? `?${qs}` : ''}`);
   },
   // Backend: no single-trip GET exists, use list with id filter
   get: (id) => request(`/api/marketplace/business/trips?id=${id}`),
