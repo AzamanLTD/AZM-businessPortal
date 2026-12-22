@@ -3,6 +3,8 @@
 // from the backend catalog and renders the appropriate input for each property.
 import { Button, Card, Switch, Tag } from '@/components/instrument';
 import { Trash2, Settings, Upload, Loader2 } from '@/components/icons';
+import CollectionSettings, { COLLECTION_KEYS } from './CollectionSettings';
+import { cardStyleOf, picksOf } from '@/lib/storefrontCollection';
 import { useRef, useState } from 'react';
 import { storefrontAt } from '@/lib/storefrontWorkplace';
 import { toast } from '@/lib/toast';
@@ -289,9 +291,18 @@ export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, busi
   const props = tile?.props || {};
   const schema = widget?.configSchema?.properties || {};
   // Use schema keys if available, otherwise fall back to props keys
-  const editableKeys = Object.keys(schema).length > 0
+  const listedKeys = Object.keys(schema).length > 0
     ? Object.keys(schema)
     : Object.keys(props).filter(k => typeof props[k] === 'string' || typeof props[k] === 'number' || typeof props[k] === 'boolean');
+  // A product collection has its own controls for its look and its items. A
+  // setting that would change nothing is not offered: columns belong to the
+  // grid, and a hand-picked list is as long as its picks.
+  const isCollection = tile?.widgetType === 'product_grid';
+  const editableKeys = isCollection
+    ? listedKeys.filter((k) => !COLLECTION_KEYS.has(k)
+      && !(k === 'columns' && cardStyleOf(props) !== 'grid')
+      && !(k === 'maxItems' && picksOf(props).length > 0))
+    : listedKeys;
 
   return (
     <div className="p-4 space-y-4">
@@ -302,7 +313,8 @@ export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, busi
         </div>
         <Tag>{widget?.displayName || tile?.widgetType}</Tag>
       </div>
-      <Card className="p-4 space-y-4">
+      {isCollection && <CollectionSettings props={props} onChange={onUpdate} businessId={businessId} />}
+      {!(isCollection && editableKeys.length === 0) && <Card className="p-4 space-y-4">
         {editableKeys.length === 0 ? (
           <p className="i-small text-center" style={{ margin: 0 }}>
             No configurable properties for this widget.
@@ -319,7 +331,7 @@ export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, busi
             />
           ))
         )}
-      </Card>
+      </Card>}
       <Button variant="danger" icon={Trash2} onClick={onRemove} className="w-full">
         Remove widget
       </Button>
