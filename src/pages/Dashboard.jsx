@@ -62,6 +62,7 @@ import { refusalWords } from '@/lib/refusal';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
 import MyShift, { useMyWork } from '@/components/home/MyShift';
 import MyJourneys from '@/components/home/MyJourneys';
+import FloorAttention from '@/components/home/FloorAttention';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
@@ -429,6 +430,7 @@ export default function Dashboard() {
       {!isAdminView && typeConfig.type === 'FUEL' && <StationDesk />}
       {hasWidget(typeConfig.type, 'my-shift') && <MyShift />}
       {typeConfig.type === 'TRANSIT' && <MyJourneys />}
+      {typeConfig.type === 'RESTAURANT' && <FloorAttention />}
 
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (
