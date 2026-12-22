@@ -17,7 +17,10 @@ export const qk = {
     ledger:     (businessId, range) => ['finance', businessId, 'ledger', range],
     settlement: (businessId) => ['finance', businessId, 'settlement'],
   },
-  kitchen: { tickets: (businessId) => ['kitchen', businessId, 'tickets'] },
+  kitchen: {
+    tickets: (businessId) => ['kitchen', businessId, 'tickets'],
+    soldOut: (businessId) => ['kitchen', businessId, 'sold-out'],
+  },
   rooms:    { all: (businessId) => ['rooms', businessId] },
   fleet:    { vehicles: (businessId) => ['fleet', businessId, 'vehicles'] },
   invoices: {
