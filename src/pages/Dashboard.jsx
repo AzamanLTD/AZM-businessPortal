@@ -59,6 +59,7 @@ import { Card, CardHead, CardBody, Tag, Skel, Empty, Failed, PageHead, StatCard 
 import { usePermission } from '@/hooks/usePermission';
 import { refusalWords } from '@/lib/refusal';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
+import MyShift, { useMyWork } from '@/components/home/MyShift';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
@@ -370,8 +371,10 @@ export default function Dashboard() {
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
   ].filter(Boolean);
+  // Someone who works here has their shift on this page, whatever else is open to them.
+  const hasShift = ['loading', 'staff'].includes(useMyWork().state) && hasWidget(typeConfig.type, 'my-shift');
   // Someone on the team whose rights are known and open nothing on this page.
-  const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
+  const nothingOpen = !isOwner && !isAdminView && !hasShift && rightsStatus === 'resolved'
     && shortcuts.length === 0 && tiles.length === 0 && heroActions.length === 0
     && !canSeeOrders && !canSeeInvoices && !canSeeTrips && !canSeeTeam && !canSeeReservations && !canSeeReviews;
 
@@ -417,6 +420,8 @@ export default function Dashboard() {
         {/* Jump to: quick actions, as small chips */}
         {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
       </PageHead>
+
+      {hasWidget(typeConfig.type, 'my-shift') && <MyShift />}
 
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (

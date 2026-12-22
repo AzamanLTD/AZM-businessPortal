@@ -110,7 +110,7 @@ export function homeStandIn(q) {
     // one place in the harness that answers it, so `?as=staff&rights=…` is what the portal sees.
     [/\/api\/business-os\/employees\/me/, null, () => ok(isOwner || isAdmin
       ? { success: true, employee: null }
-      : { success: true, employee: { id: 'emp-1', role: 'STAFF', effectivePermissions: rights } })],
+      : { success: true, employee: { id: 'emp-1', businessProfileId: bizProfile.id, userId: user.id, status: 'ACTIVE', role: 'STAFF', effectivePermissions: rights } })],
     // routes/businessOSRoutes.js:2684-2708 — requirePermission('invoices.view') (a scoped admin passes; invoices.manage
     // alone does not); counted from the invoices commerce.js lists (invoiceRows.js invoiceStats), so they agree.
     [/\/api\/business-os\/invoices\/stats/, 'invoices', () => (holds('invoices.view')

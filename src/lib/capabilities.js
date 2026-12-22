@@ -123,6 +123,8 @@ export const WIDGETS = {
   'revenue-trend': ALL,
   rating: ALL,
   alerts: ALL,
+  // Staff start and end their own shift, in every kind of business.
+  'my-shift': ALL,
 
   // Eat.
   kitchen: EAT,
