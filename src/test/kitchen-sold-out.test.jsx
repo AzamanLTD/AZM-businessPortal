@@ -157,6 +157,18 @@ describe('the person\'s own change', () => {
     expect(says()).not.toContain('back on the menu');
   });
 
+  it('is not undone by the first list, read before the change and landing after it', async () => {
+    const older = deferred();
+    onList = () => older.promise;
+    await openTickets();
+    onList = () => answer([...menu]);
+    fireEvent.click(sellJollof());
+    await pass(50);
+    older.resolve(answer([]));
+    await pass(50);
+    expect(marks()).toBeGreaterThan(0);
+  });
+
   it('shows nothing as done before the server confirms, and holds the checks until then', async () => {
     await openTickets();
     const answered = deferred();
