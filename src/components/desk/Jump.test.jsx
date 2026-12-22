@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 async function findTask(type, phrase, rights, refusal) {
-  render(<MemoryRouter><CommandProvider><Desk type={type} rights={rights} refusal={refusal} /></CommandProvider></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/team-chat']}><CommandProvider><Desk type={type} rights={rights} refusal={refusal} /></CommandProvider></MemoryRouter>);
   const open = screen.getByRole('button', { name: 'Search' });
   open.focus();
   fireEvent.click(open);
@@ -43,9 +43,17 @@ it.each([
   ['HOTEL', 'check in a guest', '/hotel-front-desk'],
   ['TRANSIT', 'reprint a ticket', '/transit-counter'],
   ['FUEL', 'station hours', '/locations'],
+  ['RESTAURANT', 'table bookings', '/reservations'],
+  ['RETAIL', 'receive delivery', '/retail-inventory'],
+  ['HOTEL', 'room rack', '/hotel-front-desk'],
+  ['TRANSIT', 'board by ticket', '/transit-manifests'],
+  ['TRANSIT', 'parcels', '/transit-cargo'],
+  ['FUEL', 'station directions', '/'],
+  ['RETAIL', 'business logo', '/settings'],
+  ['RESTAURANT', 'discount codes', '/marketing'],
 ])('finds a %s task by keyboard using %s', async (type, phrase, path) => {
   const { input } = await findTask(type, phrase);
-  await waitFor(() => expect(document.querySelector('[cmdk-item][data-selected="true"]')?.dataset.value).toContain(path));
+  await waitFor(() => expect(document.querySelector('[cmdk-item][data-selected="true"]')?.dataset.value?.endsWith(' ' + path)).toBe(true));
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(screen.getByRole('status').textContent).toBe(path);
 });

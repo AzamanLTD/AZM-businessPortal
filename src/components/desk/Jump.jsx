@@ -15,28 +15,37 @@ import { useRef } from 'react';
 import * as Modal from '@radix-ui/react-dialog';
 
 const tasks = {
-  '/retail-inventory': ['stock count', 'purchase orders', 'stock history', 'suppliers'],
+  '/retail-inventory': ['stock count', 'purchase orders', 'stock history', 'suppliers', 'low stock', 'receive delivery', 'stock movements'],
   '/restaurant-kitchen': ['kitchen tickets', 'meal prep', 'ready to serve'],
   '/restaurant-tables': ['table layout', 'dining room'],
   '/restaurant-table-codes': ['table QR codes'],
-  '/dine-in': ['table bill', 'open a tab', 'dine in'],
+  '/dine-in': ['table bill', 'open a tab', 'dine in', 'counter and tabs', 'take a table order'],
   '/restaurant-inventory': ['ingredients', 'kitchen stock'],
-  '/hotel-front-desk': ['check in a guest', 'walk in', 'move room', 'check out', 'arrivals', 'departures'],
+  '/hotel-front-desk': ['check in a guest', 'walk in', 'move room', 'check out', 'arrivals', 'departures', 'room rack', 'change room'],
   '/hotel-housekeeping': ['clean a room', 'room cleaning'],
   '/hotel-rooms': ['room rates', 'room types'],
   '/transit-counter': ['sell a ticket', 'reprint a ticket', 'bus seats', 'cash sale'],
-  '/transit-manifests': ['passenger list', 'boarding'],
-  '/transit': ['bus departures', 'routes'],
+  '/transit-manifests': ['passenger list', 'boarding', 'board passengers', 'board by ticket', 'board by ID'],
+  '/transit': ['bus departures', 'routes', 'assign a driver'],
+  '/transit-cargo': ['parcels', 'parcel tracking'],
   '/transit-fleet': ['vehicle maintenance', 'repair journal', 'service history'],
   '/team-chat': ['message a colleague', 'staff chat'],
   '/scheduling': ['shift swaps', 'rota', 'find cover'],
   '/employees': ['staff roles', 'permissions', 'hire'],
+  '/time-off': ['leave requests', 'holiday requests'],
+  '/settings': ['business logo', 'cover photo', 'brand kit', 'brand colors'],
+  '/settings/devices': ['pair a phone', 'barcode scanner'],
+  '/onboarding': ['getting started', 'setup checklist'],
+  '/marketing': ['discount codes', 'promotions', 'stories', 'ads'],
   '/order-report': ['compare sales', 'orders by date'],
   '/storefront': ['edit store page', 'brand colours', 'shop design'],
   '/messages': ['customer inbox', 'customer enquiries'],
 };
 
 function taskNames(to, type) {
+  if (to === '/' && type === 'FUEL') return ['station details', 'station directions', 'station phone'];
+  if (to === '/reservations') return type === 'HOTEL'
+    ? ['room bookings', 'stay requests'] : type === 'RESTAURANT' ? ['table bookings'] : [];
   if (to === '/locations') return type === 'FUEL'
     ? ['station hours', 'station map pin', 'fuel station address', 'opening hours']
     : ['opening hours', 'branch address', 'map pin'];
