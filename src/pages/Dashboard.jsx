@@ -60,6 +60,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { refusalWords } from '@/lib/refusal';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
 import MyShift, { useMyWork } from '@/components/home/MyShift';
+import MyJourneys from '@/components/home/MyJourneys';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
@@ -422,6 +423,7 @@ export default function Dashboard() {
       </PageHead>
 
       {hasWidget(typeConfig.type, 'my-shift') && <MyShift />}
+      {typeConfig.type === 'TRANSIT' && <MyJourneys />}
 
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (
