@@ -37,6 +37,7 @@ import { ORDER_READ, readStats } from '@/lib/ordersModel';
 import { usePermission } from '@/hooks/usePermission';
 import { useAzTier } from '@/stage/useAzTier';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
+import MyShift, { useMyWork } from '@/components/home/MyShift';
 import {
   REVIEW_COUNTS, RESERVATION_COUNTS, feedOf, invoiceFigures, ordersOf, reservationFigures, reviewFigures, revenueByDay, takenToday,
 } from '@/components/home/homeFigures';
@@ -147,7 +148,9 @@ export default function TodayHome() {
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
   ].filter(Boolean);
-  const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
+  // Someone who works here has their shift on this page, whatever else is open to them.
+  const hasShift = ['loading', 'staff'].includes(useMyWork().state) && hasWidget(type, 'my-shift');
+  const nothingOpen = !isOwner && !isAdminView && !hasShift && rightsStatus === 'resolved'
     && shortcuts.length === 0 && heroActions.length === 0 && !canSeeOrders && !canSeeInvoices && !canSeeReservations && !canSeeReviews && !canSeeAlerts
     && !Object.values(can).some(Boolean);
   const name = bizProfile?.businessName || bizProfile?.business_name;
@@ -165,6 +168,7 @@ export default function TodayHome() {
         <VerticalHero vertical={vertical}
           title={name ? `Welcome, ${name}` : 'Today'} lede={`${typeConfig.label}. ${dayText.format(new Date())}.`} />
 
+        {hasWidget(type, 'my-shift') && <MyShift />}
         <DailyTools shortcuts={shortcuts} />
         {needsKyb && isTheOwner && (
           <Link to="/kyb" className="td-kyb" data-testid="td-kyb">

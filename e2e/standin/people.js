@@ -262,7 +262,7 @@ export function peopleStandIn(q, who) {
 
   // ── Team chat (services/businessOS/teamChatService.js) ────────────────────
   const teamPrivate = () => ({ status: 403, body: { success: false, code: 'TEAM_CHAT_PRIVATE', message: 'Team messages are private to the people in them.' } });
-  const teamOffDuty = !isOwner && q.get('duty') === 'off';
+  let teamOffDuty = !isOwner && q.get('duty') === 'off';
   const notOnDuty = () => ({ status: 403, body: { success: false, code: 'NOT_ON_DUTY', message: 'Clock in at this business to use team chat.' } });
   const teamSent = new Map(); // requestId → message
   const teamRead = new Set(); // ids of incoming messages said to be read
@@ -1024,6 +1024,39 @@ export function peopleStandIn(q, who) {
       Object.assign(e, { permissions: next, updatedAt: new Date().toISOString() });
       return ok({ success: true, employee: full(e) });
     })),
+
+    // ── My shift (the caller's own, no permission) ────────────────────────────
+    // routes/businessOSRoutes.js GET /employees/my-shifts — { success, shifts } of the caller, narrowed to x-azaman-business when it is sent, earliest start first (shiftService.js getUserSchedule)
+    R('GET', at(`${B}/employees/my-shifts`), 'my-shifts', (m, b, url, headers) => {
+      const asked = new Headers(headers).get('x-azaman-business');
+      return ok({ success: true, shifts: shifts.filter((s) => s.userId === actorId && (!asked || s.businessProfileId === asked)).sort((a, c) => ms(a.startTime) - ms(c.startTime)) });
+    }),
+    // routes/businessOSRoutes.js POST /employees/shifts/:shiftId/clock-in — { success, shift }; LATE when it is past the start time (shiftService.js clockIn)
+    R('POST', at(`${B}/employees/shifts/:id/clock-in`), 'my-shifts-write', (m) => {
+      const s = shiftById(m[1]);
+      if (!s) return invalid('Shift not found.');
+      if (s.userId !== actorId) return invalid('This shift does not belong to you.');
+      if (s.status === 'CLOCKED_IN' || s.status === 'LATE') return invalid('Already clocked in.');
+      if (s.status === 'CLOCKED_OUT') return invalid('Shift already completed.');
+      if (s.status === 'NO_SHOW') return invalid('Shift marked as no-show.');
+      const late = Math.max(0, Date.now() - ms(s.startTime));
+      teamOffDuty = false;
+      Object.assign(s, { status: late ? 'LATE' : 'CLOCKED_IN', clockInTime: new Date().toISOString(), isLate: late > 0, lateMinutes: Math.round(late / MIN) });
+      return ok({ success: true, shift: s });
+    }),
+    // routes/businessOSRoutes.js POST /employees/shifts/:shiftId/clock-out — { success, shift: { shift, workedHours, accruedThisShift } }: the shift is wrapped once more (shiftService.js clockOut)
+    R('POST', at(`${B}/employees/shifts/:id/clock-out`), 'my-shifts-write', (m) => {
+      const s = shiftById(m[1]);
+      if (!s) return invalid('Shift not found.');
+      if (s.userId !== actorId) return invalid('This shift does not belong to you.');
+      if (s.status !== 'CLOCKED_IN' && s.status !== 'LATE') return invalid('Must be clocked in to clock out.');
+      const actualMinutes = Math.round((Date.now() - ms(s.clockInTime)) / MIN);
+      teamOffDuty = !isOwner;
+      Object.assign(s, { status: 'CLOCKED_OUT', clockOutTime: new Date().toISOString(), actualMinutes });
+      const workedHours = Math.max(0, (actualMinutes - s.breakMinutes) / 60);
+      const e = empById(s.employeeId);
+      return ok({ success: true, shift: { shift: s, workedHours, accruedThisShift: e?.payrollType === 'HOURLY' ? workedHours * e.hourlyRate : workedHours * ((e?.salaryAmount || 0) / 160) } });
+    }),
 
     // ── Scheduling ────────────────────────────────────────────────────────────
     // routes/businessOSRoutes.js GET /shifts/team/on-duty — requirePermission('shifts.view'); { success, team } (CLOCKED_IN and LATE, earliest clock-in first), each with employee { user { username, email } }. NOT { shifts } / { onDuty }.
