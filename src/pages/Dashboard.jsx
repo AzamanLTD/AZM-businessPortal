@@ -422,8 +422,8 @@ export default function Dashboard() {
         {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
       </PageHead>
 
-      {typeConfig.type === 'TRANSIT' && <MyJourneys />}
       {hasWidget(typeConfig.type, 'my-shift') && <MyShift />}
+      {typeConfig.type === 'TRANSIT' && <MyJourneys />}
 
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (
