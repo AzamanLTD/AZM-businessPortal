@@ -116,6 +116,7 @@ describe('the cash, counted as the server counts it', () => {
 
   it('tells a cashier who cannot see the tax that the server adds it', () => {
     render(<LazyMotion features={domAnimation}><PaymentModal total={51} taxUnknown onClose={() => {}} onConfirm={() => {}} isLoading={false} /></LazyMotion>);
+    expect(screen.queryByRole('button', { name: /^Exact/ })).toBeNull();
     expect(screen.getByRole('dialog')).toHaveTextContent(/server adds it .* refuses the sale if the cash does not cover the total with tax/);
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Cash given' }), { target: { value: '60' } });
     expect(screen.getByTestId('pos-cash-state')).toHaveTextContent(/Change, before tax/);
