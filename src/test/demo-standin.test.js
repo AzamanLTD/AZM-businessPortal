@@ -55,6 +55,20 @@ describe('the stand-ins answer what the five verticals open', () => {
     expect((await ask('/api/storefront/widgets')).status).toBe(200);
   });
 
+  it('keeps Experience Studio settings for the business\'s category, and refuses a save over a newer draft', async () => {
+    mount('HOTEL', '&fresh=1');
+    const path = '/api/storefront/me/experience';
+    const put = (body) => ask(path, { method: 'PUT', body: JSON.stringify(body) });
+    const { blueprint, category } = (await ask(path)).body.data;
+    expect([category, blueprint.preset, blueprint.commit.persistentTray]).toEqual(['HOSPITALITY', 'BUILDING_WALK', false]);
+    const { updatedAt } = (await ask('/api/storefront/me/draft')).body.data;
+    const saved = await put({ ...blueprint, motion: { tempo: 'QUICK' }, commit: { style: 'PAPER_RIP', persistentTray: true }, expectedUpdatedAt: updatedAt });
+    expect(saved.body.data).toMatchObject({ motion: { tempo: 'QUICK' }, commit: { style: 'MATERIAL', persistentTray: false } });
+    expect(await put({ ...blueprint, expectedUpdatedAt: updatedAt })).toMatchObject({ status: 409, body: { code: 'STOREFRONT_DRAFT_STALE' } });
+    mount('HOTEL');
+    expect((await ask(path)).body.data.blueprint.motion.tempo).toBe('QUICK');
+  });
+
   it('Ride: trips for the route board', async () => {
     mount('TRANSIT');
     const trips = await ask('/api/business-os/transit/trips');

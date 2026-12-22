@@ -1,0 +1,145 @@
+// e2e/experience-studio.spec.jsx
+// =============================================================================
+// Experience Studio in a real browser, inside the whole signed-in portal
+// (e2e/desk-harness.html), against the stand-in for
+// routes/storefrontExperienceRoutes.js (e2e/standin/experience.js).
+//
+//   - every switch, list and choice a business is offered changes its preview;
+//   - what is saved is there after a reload;
+//   - a refused save says so and keeps the changes.
+// =============================================================================
+
+import { test, expect } from '@playwright/test';
+
+const url = (type, more = '') => `http://localhost:5188/e2e/desk-harness.html?type=${type}${more}#/storefront/experience`;
+const stage = (page) => page.getByTestId('experience-preview-stage');
+const preview = (page) => page.locator('section.i-card', { has: stage(page) });
+const COMMIT = /^(Tear into tray|Add to tray|Lift into bag|Add to bag|Reserve room|Choose seat)$/;
+
+// The browser asks before unsaved changes are dropped: the answer here is yes.
+test.beforeEach(({ page }) => { page.on('dialog', (dialog) => dialog.accept()); });
+
+async function open(page, type, more = '&fresh=1') {
+  // By way of a blank page: only the part after the '#' would change otherwise, which loads nothing.
+  await page.goto('about:blank');
+  await page.goto(url(type, more));
+  await expect(preview(page).getByText('Interactive preview')).toBeVisible();
+  await expect(stage(page).getByText(/live records available/)).toBeVisible();
+}
+
+// Everything a merchant can see of the preview: its words, the names of its
+// controls, its pictures and how long the stage takes to arrive.
+const seen = (page) => preview(page).evaluate((el) => JSON.stringify([
+  el.innerText,
+  [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')),
+  el.querySelectorAll('img').length,
+  getComputedStyle(el.querySelector('[data-testid="experience-preview-stage"]')).animationDuration,
+]));
+
+/** The preview at each of its three stages, then back to the first. */
+async function walk(page, item) {
+  const states = [await seen(page)];
+  await stage(page).getByRole('button', { name: item }).first().click();
+  states.push(await seen(page));
+  await stage(page).getByRole('button', { name: COMMIT }).click();
+  states.push(await seen(page));
+  await stage(page).getByRole('button', { name: 'Replay preview' }).click();
+  return states;
+}
+
+const tick = (name) => [name, (page) => page.getByLabel(name).click()];
+const choose = (label, value) => [`${label}: ${value}`, (page) => page.getByLabel(label).selectOption(value)];
+const press = (name) => [String(name), (page) => page.getByRole('button', { name }).click()];
+
+const EVERYWHERE = [tick('Show progress / navigation context'), choose('Detail presentation', 'MORPH'), tick('Specifications'), press('Relaxed'), press('Quick')];
+const VERTICALS = [
+  { type: 'RESTAURANT', item: /Jollof rice/, controls: [
+    tick('Use contextual information when available'), tick('Offer table number for dine-in customers'), tick('Remember service mode (dine-in / takeaway)'),
+    tick('Gallery'), tick('Options / variants'), tick('Quantity'), press(/Material commit/), tick('Keep a persistent customer tray / bag')] },
+  { type: 'RETAIL', item: /Kente|Shea|Hibiscus|Bofrot/i, controls: [
+    choose('Navigation mode', 'CONTEXTUAL'), tick('Gallery'), tick('Quantity'), press(/Material commit/), tick('Keep a persistent customer tray / bag')] },
+  { type: 'HOTEL', item: /^.*Room \d+/, controls: [choose('Navigation mode', 'CONTEXTUAL'), tick('Gallery')] },
+  { type: 'TRANSIT', item: /→/, controls: [
+    choose('Navigation mode', 'CONTEXTUAL'), tick('Gallery'), tick('Use contextual information when available'), tick('Attach passenger context to the journey')] },
+];
+
+for (const { type, item, controls } of VERTICALS) {
+  test(`${type}: every control offered changes the preview`, async ({ page }) => {
+    test.setTimeout(120_000);
+    for (const [name, change] of [...EVERYWHERE, ...controls]) {
+      await open(page, type);
+      await findItem(page, item);
+      const before = await walk(page, item);
+      await change(page);
+      await findItem(page, item);
+      expect(await walk(page, item), `${name} changed nothing in the preview`).not.toEqual(before);
+    }
+  });
+}
+
+/** Turns the preview's pages until the item is on show. */
+async function findItem(page, item) {
+  const next = stage(page).getByRole('button', { name: 'Next preview page' });
+  while (!(await stage(page).getByRole('button', { name: item }).count())) await next.click();
+}
+
+test('controls that mean nothing to a business are not offered to it', async ({ page }) => {
+  for (const type of ['HOTEL', 'TRANSIT']) {
+    await open(page, type);
+    await expect(page.getByLabel('Options / variants')).toHaveCount(0);
+    await expect(page.getByLabel('Quantity', { exact: true })).toHaveCount(0);
+  }
+  await open(page, 'HOTEL');
+  await expect(page.getByText('Customer context')).toHaveCount(0);
+});
+
+test('a trip is named by its route and its real vehicle', async ({ page }) => {
+  await open(page, 'TRANSIT');
+  await stage(page).getByRole('button', { name: /→/ }).first().click();
+  await expect(stage(page).getByRole('heading')).toContainText('→');
+  await expect(stage(page).getByText('Vehicle', { exact: true }).locator('xpath=following-sibling::p')).not.toHaveText(/^(Vehicle|—)$/);
+  await expect(stage(page)).not.toContainText(/Room \S/);
+});
+
+for (const type of ['RESTAURANT', 'RETAIL', 'HOTEL', 'TRANSIT', 'FUEL']) {
+  test(`${type}: a saved change is there after a reload`, async ({ page }) => {
+    await page.goto(url(type, '&fresh=1'));
+    const specifications = page.getByLabel('Specifications');
+    await expect(specifications).toBeChecked();
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+    await specifications.click();
+    await page.getByRole('button', { name: 'Quick' }).click();
+    await expect(page.getByText('Unsaved changes')).toBeVisible();
+    await page.getByRole('button', { name: 'Save experience' }).click();
+    await expect(page.getByText(/Saved as a storefront draft/)).toBeVisible();
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+
+    await page.goto('about:blank');
+    await page.goto(url(type));
+    await expect(specifications).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Quick' })).toHaveAttribute('aria-pressed', 'true');
+  });
+}
+
+test('a refused save says so, keeps the change, and is not there after a reload', async ({ page }) => {
+  await page.goto(url('RESTAURANT', '&fresh=1&fail=experience-save'));
+  await page.getByRole('button', { name: 'Quick' }).click();
+  await page.getByRole('button', { name: 'Save experience' }).click();
+  await expect(page.getByRole('alert')).toContainText('Internal error');
+  await expect(page.getByText(/Saved as a storefront draft/)).toHaveCount(0);
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Quick' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto('about:blank');
+  await page.goto(url('RESTAURANT'));
+  await expect(page.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('reduced motion stills the preview at every tempo', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, 'RESTAURANT');
+  for (const tempo of ['Relaxed', 'Quick']) {
+    await page.getByRole('button', { name: tempo }).click();
+    await expect(stage(page)).toHaveCSS('animation-duration', '0.001s');
+  }
+});

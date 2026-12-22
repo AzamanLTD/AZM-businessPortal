@@ -91,7 +91,7 @@ const areas = [
   ...peopleStandIn(q, home.who).routes,
   ...growthStandIn(q, home.who).routes,
   ...fuelStandIn(q).routes,
-  ...storefrontStandIn(q).routes,
+  ...storefrontStandIn(q, home.who).routes,
 ];
 serve([unread, lookRoute('PUT'), lookRoute('DELETE'), ...areas], { failing: home.failing, delay: 90 });
 
