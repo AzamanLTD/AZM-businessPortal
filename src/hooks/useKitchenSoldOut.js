@@ -1,12 +1,8 @@
 /**
  * Which dishes are sold out, kept true while the kitchen's tickets stay open.
  *
- * GET /restaurant/86ed-items and POST /restaurant/toggle-86 are the only two
- * routes (routes/businessOSRoutes.js), and the server sends no socket event when
- * a dish changes, so a colleague's change is found by asking again: one small
- * request every SOLD_OUT_EVERY, only while the marks are on screen (react-query
- * holds the timer in a hidden window, PaneScope in a folded sheet).
- *
+ * A scoped socket signal asks for a fresh list. Polling covers missed events,
+ * older servers and disconnected clients while the ticket page is visible.
  * The person's own change always wins over an answer that was already on its
  * way: that answer is dropped, the confirmed row is put in its place, and the
  * list is asked for once more when the last change has settled.
@@ -16,6 +12,8 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from '@tansta
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { readSoldOut } from '@/lib/productsModel';
 import { qk } from '@/lib/queryKeys';
+import { getSocket } from '@/lib/socket';
+import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
 
 /** The pace Home asks the same list at. */
@@ -49,6 +47,42 @@ export function useKitchenSoldOut({ businessId, canRead, showing, dishes, onRefu
     // A refusal is not asked again until the person presses Try again or their rights change.
     refetchInterval: (query) => (query.state.error?.statusCode === 403 ? false : SOLD_OUT_EVERY),
   });
+  const active = usePaneActive();
+  const subscribe = active && readable && showing && list.error?.statusCode !== 403;
+  useEffect(() => {
+    if (!subscribe) return undefined;
+    const socket = getSocket();
+    if (!socket) return undefined;
+    const selection = { businessProfileId: businessId };
+    const queryKey = qk.kitchen.soldOut(businessId);
+    let timer;
+    let disposed = false;
+    const requestList = (event) => {
+      if (disposed || event?.businessProfileId !== businessId || timer) return;
+      timer = setTimeout(async () => {
+        timer = undefined;
+        // A pending local change already rereads the list after settling.
+        if (document.hidden || client.isMutating({ mutationKey: changeKey(businessId) })) return;
+        await client.cancelQueries({ queryKey, exact: true });
+        if (!disposed) client.invalidateQueries({ queryKey, exact: true });
+      }, 200);
+    };
+    const join = () => socket.timeout(5000).emit('join_business_menu', selection, (err, ack) => {
+      // A change between the first HTTP read and joining the room is possible.
+      if (!err && ack?.ok === true) requestList(ack);
+    });
+    socket.on('connect', join);
+    socket.on('business_menu_changed', requestList);
+    if (socket.connected) join();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      socket.off('connect', join);
+      socket.off('business_menu_changed', requestList);
+      if (socket.connected) socket.emit('leave_business_menu', selection);
+    };
+  }, [businessId, client, subscribe]);
+
   const rows = readable ? list.data : undefined;
   const ids = useMemo(() => new Set((rows || []).map((p) => p.id)), [rows]);
 
