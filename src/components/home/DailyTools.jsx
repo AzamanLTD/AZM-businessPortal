@@ -50,13 +50,13 @@ export const DAILY_TOOLS = {
     { to: '/transit', label: 'Open trips', needs: [['transit.trips.view', 'transit.trips.manage']] },
     { to: '/transit-cargo', label: 'Parcels', needs: ['transit.cargo.view'] },
   ],
-  // No till: a fuel station has no products page, so there is nothing to ring up.
+  // Station operations come first while fuel purchases are unavailable.
   FUEL: [
-    ORDERS,
+    { to: '/locations', label: 'Station details and hours', needs: ['locations.manage'] },
     // shifts.view is held by every worker, whose own shift is already on Home;
     // the roster is for whoever plans it.
     { to: '/scheduling', label: 'Attendant shifts', needs: ['shifts.view', ['shifts.create', 'shifts.update', 'shifts.publish']] },
-    { to: '/locations', label: 'Station details and hours', needs: ['locations.manage'] },
+    ORDERS,
   ],
 };
 
