@@ -47,7 +47,7 @@ async function walk(page, item) {
   return states;
 }
 
-const tick = (name) => [name, (page) => page.getByLabel(name).click()];
+const tick = (name) => [name, (page) => page.getByRole('checkbox', { name, exact: true }).click()];
 const choose = (label, value) => [`${label}: ${value}`, (page) => page.getByLabel(label).selectOption(value)];
 const press = (name) => [String(name), (page) => page.getByRole('button', { name }).click()];
 
