@@ -192,15 +192,16 @@ function BusinessExperience({ business, scope }) {
     queryFn: async () => { const answer = await sectionsFor(businessId).list(); return readSections(answer?.sections ? answer : answer?.data); },
   });
   const bizId = clean(business.bizId);
+  const canReadStations = layoutReady && category === 'FUEL' && Boolean(bizId);
   const stationsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'stations', dayOf()],
-    enabled: layoutReady && category === 'FUEL' && Boolean(bizId),
+    enabled: canReadStations,
     placeholderData: () => undefined,
     queryFn: () => readStations(bizId),
   });
   const stationProductsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'station-products'],
-    enabled: layoutReady && category === 'FUEL',
+    enabled: canReadStations,
     placeholderData: () => undefined,
     queryFn: () => walkCatalogue(businessId),
   });

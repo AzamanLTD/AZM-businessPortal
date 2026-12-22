@@ -137,7 +137,9 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
               </select>
               Only helps suggest a layout here. Your business details stay the same.
             </label>}
-            {suggested && <p className="i-small" data-testid="layout-fit">Try <strong>{suggested.title}</strong>. {fit.reason}</p>}
+            <div className="sfl-fit i-small" aria-live="polite">
+              {suggested && <span data-testid="layout-fit">Try <strong>{suggested.title}</strong>. {fit.reason}</span>}
+            </div>
             <div className="sfl-gallery">
               <Choice name={name} checked={!value} title="No layout" about="Keep the page customers have today." onChoose={clear} />
               {layouts.map((l) => <Choice key={l.key} name={name} checked={value?.template === l.key} title={l.title} about={l.about} onChoose={() => choose(l.key)}><LayoutSketch template={l.key} /></Choice>)}
