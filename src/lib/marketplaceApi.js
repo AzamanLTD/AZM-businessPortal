@@ -210,13 +210,17 @@ export const marketplaceApi = {
 // All endpoints are under /api/business-os/ and use the request() function already imported at top of file
 
 // ── Workforce API ────────────────────────────────────────────────────────────
+// Names the workplace a request is for. With none named the server answers for
+// the person's default one.
+const atWorkplace = (businessId) => (businessId ? { headers: { 'x-azaman-business': businessId } } : {});
+
 export const employeeApi = {
   // Employee CRUD
   list: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business-os/employees${qs ? `?${qs}` : ''}`);
   },
-  getEmployees: () => request('/api/business-os/employees'),
+  getEmployees: (businessId) => request('/api/business-os/employees', atWorkplace(businessId)),
   getEmployee: (id) => request(`/api/business-os/employees/${id}`),
   addEmployee: (data) => request('/api/business-os/employees', { method: 'POST', body: JSON.stringify(data) }),
   create: (data) => request('/api/business-os/employees', { method: 'POST', body: JSON.stringify(data) }),
@@ -463,7 +467,7 @@ export const restaurantOpsApi = {
   // Served and All tabs showed the cooking queue again. `station` is not a
   // server filter and is not sent.
   kitchenOrders: async (params = {}) => {
-    const { status, locationId, limit } = params;
+    const { status, locationId, limit, businessId } = params;
     // `limit` (1 to 200, newest handed over first) trims the SERVED list only;
     // an older server ignores it and sends them all.
     const ask = (one) => {
@@ -471,7 +475,7 @@ export const restaurantOpsApi = {
         ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}),
         ...(one === 'SERVED' && Number.isInteger(limit) && limit > 0 ? { limit: String(Math.min(200, limit)) } : {}),
       }).toString();
-      return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
+      return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`, atWorkplace(businessId));
     };
     if (status === 'ALL') {
       const boards = await Promise.all(KITCHEN_STATUSES.map(ask));
@@ -482,11 +486,11 @@ export const restaurantOpsApi = {
   },
   createKitchenOrder: (data) => request('/api/business-os/restaurant/kds', { method: 'POST', body: JSON.stringify(data) }),
   updateOrderStatus: (id, status) => request(`/api/business-os/restaurant/kds/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  bumpKitchenOrder: (id) => request(`/api/business-os/restaurant/kds/${id}/bump`, { method: 'POST' }),
-  updateItemStatus: (orderId, itemId, status) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
+  bumpKitchenOrder: (id, businessId) => request(`/api/business-os/restaurant/kds/${id}/bump`, { ...atWorkplace(businessId), method: 'POST' }),
+  updateItemStatus: (orderId, itemId, status, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { ...atWorkplace(businessId), method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
   // The server reads `employeeId` (it was sent as `chefId` and ignored).
-  assignChef: (orderId, employeeId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
-  getKitchenStats: () => request('/api/business-os/restaurant/kds/stats'),
+  assignChef: (orderId, employeeId, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ employeeId }) }),
+  getKitchenStats: (businessId) => request('/api/business-os/restaurant/kds/stats', atWorkplace(businessId)),
 
   // Tables
   getTables: (params) => request(`/api/business-os/restaurant/tables${params?.locationId ? '?locationId=' + params.locationId : ''}`),
@@ -504,14 +508,13 @@ export const restaurantOpsApi = {
   },
 
   // 86'd Items
-  get86edItems: (businessId) => request('/api/business-os/restaurant/86ed-items',
-    businessId ? { headers: { 'x-azaman-business': businessId } } : {}),
+  get86edItems: (businessId) => request('/api/business-os/restaurant/86ed-items', atWorkplace(businessId)),
   async toggle86({ productId, is86ed, businessId }) {
     if (typeof productId !== 'string' || !productId.trim() || typeof is86ed !== 'boolean') {
       throw new Error('Choose a dish and specify whether it is sold out.');
     }
     const result = await request('/api/business-os/restaurant/toggle-86', {
-      ...(businessId ? { headers: { 'x-azaman-business': businessId } } : {}),
+      ...atWorkplace(businessId),
       method: 'POST', body: JSON.stringify({ productId, is86ed }),
     });
     if (result?.success !== true || result.product?.id !== productId || result.product.isAvailable !== !is86ed) {
