@@ -66,6 +66,22 @@ describe('ExperienceStudio commit controls', () => {
     mocks.listProducts.mockResolvedValue({ products: [] });
   });
 
+  it('saves the room gallery mode used by flats and villas', async () => {
+    mocks.getExperience.mockResolvedValueOnce({
+      ...response, category: 'HOSPITALITY',
+      blueprint: { ...blueprint, preset: 'BUILDING_WALK', navigation: { mode: 'FLOOR_TRAVERSE', showProgress: true } },
+    });
+    renderStudio();
+    const gallery = await screen.findByRole('option', { name: 'Room gallery (flats and villas)' });
+    expect(screen.getByRole('option', { name: 'Building by floor' }).selected).toBe(true);
+    fireEvent.change(gallery.closest('select'), { target: { value: gallery.value } });
+    expect(mocks.saveExperience).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
+      expect.objectContaining({ navigation: { mode: 'CONTEXTUAL', showProgress: true } }),
+    ));
+  });
+
   it('restores the commit metaphor and persistent tray controls for the active preset', async () => {
     renderStudio();
     expect(await screen.findByText('Commit behavior')).toBeInTheDocument();
@@ -93,6 +109,36 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ commit: { style: 'PAPER_RIP', persistentTray: false } }),
+    ));
+  });
+
+  it('names unsaved changes until the server confirms them, and guards closing the window', async () => {
+    const leaving = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    mocks.saveExperience.mockRejectedValueOnce(new Error('Draft was modified by another editor.'))
+      .mockImplementation(async (sent) => sent);
+    renderStudio();
+    fireEvent.click(await screen.findByRole('button', { name: /Material commit/i }));
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(leaving()).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('modified by another editor');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    await screen.findByText(/Saved as a storefront draft/);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(leaving()).toBe(true);
+  });
+
+  it('turns off the separate context switches with the main one, keeping their settings', async () => {
+    renderStudio();
+    fireEvent.click(await screen.findByLabelText('Use contextual information when available'));
+    expect(screen.getByLabelText('Offer table number for dine-in customers')).toBeDisabled();
+    expect(screen.getByLabelText('Remember service mode (dine-in / takeaway)')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
+      expect.objectContaining({ customerContext: { ...blueprint.customerContext, enabled: false } }),
     ));
   });
 });

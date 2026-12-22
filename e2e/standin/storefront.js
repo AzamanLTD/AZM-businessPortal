@@ -10,7 +10,9 @@
 // Changes are accepted and kept in memory only for this page load.
 // =============================================================================
 
-export function storefrontStandIn(q) {
+import { experienceRoutes } from './experience.js';
+
+export function storefrontStandIn(q, who) {
   const failing = (q.get('fail') || '').split(',').includes('storefront-draft');
   const nodes = {};
   const root = [];
@@ -33,6 +35,7 @@ export function storefrontStandIn(q) {
         return ok(draft);
       } },
       { verb: 'GET', pattern: /^\/api\/storefront\/widgets$/, feed: 'storefront-widgets', answer: () => ok([]) },
+      ...experienceRoutes(q, who, { updatedAt: () => draft.updatedAt, touch: () => { draft = { ...draft, updatedAt: new Date().toISOString() }; } }),
     ],
   };
 }

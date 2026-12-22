@@ -96,4 +96,71 @@ describe('ExperienceLivePreview', () => {
     expect(screen.getByText('Floor')).toBeInTheDocument();
     expect(screen.getByText('Executive')).toBeInTheDocument();
   });
+
+  const open = (change, props = {}) => {
+    const next = structuredClone(blueprint);
+    change?.(next);
+    return <ExperienceLivePreview blueprint={next} category="FOOD_BEVERAGE" products={products} {...props} />;
+  };
+
+  it('counts one, at the plain price, once the quantity and options are hidden', () => {
+    const view = render(open());
+    fireEvent.click(screen.getByRole('button', { name: /Jollof \+ grilled fish/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Large/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }));
+    expect(screen.getByText('GH₵ 320.00')).toBeInTheDocument();
+
+    view.rerender(open((b) => { b.detail.showQuantity = false; }));
+    expect(screen.getByText('GH₵ 160.00')).toBeInTheDocument();
+    view.rerender(open((b) => { b.detail.showQuantity = false; b.detail.showOptions = false; }));
+    expect(screen.getByText('GH₵ 140.00')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Tear into tray$/i }));
+    expect(screen.getByText('GH₵ 140.00 · 1 item')).toBeInTheDocument();
+  });
+
+  it('says the app keeps the choices when a dish cannot be ordered without them', () => {
+    const hide = (b) => { b.detail.showOptions = false; };
+    const view = render(open(hide));
+    fireEvent.click(screen.getByRole('button', { name: /Jollof \+ grilled fish/i }));
+    expect(screen.getByText(/Customers still see sizes and choices/)).toBeInTheDocument();
+    view.rerender(open(hide, { products: [{ ...products[0], variants: [] }] }));
+    expect(screen.queryByText(/Customers still see sizes and choices/)).not.toBeInTheDocument();
+  });
+
+  it('shows what the customer is asked, for the switches that are on', () => {
+    const view = render(open());
+    expect(screen.getByText('Dine-in or takeaway · Table number')).toBeInTheDocument();
+    view.rerender(open((b) => { b.customerContext.serviceMode = false; }));
+    expect(screen.getByText('Table number')).toBeInTheDocument();
+    view.rerender(open((b) => { b.customerContext.enabled = false; }));
+    expect(screen.queryByText('Asked of the customer')).not.toBeInTheDocument();
+  });
+
+  it('paces the preview by the chosen tempo', () => {
+    const view = render(open());
+    const pace = () => screen.getByTestId('experience-preview-stage').style.animation;
+    const balanced = pace();
+    view.rerender(open((b) => { b.motion.tempo = 'QUICK'; }));
+    const quick = pace();
+    view.rerender(open((b) => { b.motion.tempo = 'RELAXED'; }));
+    expect(new Set([balanced, quick, pace()]).size).toBe(3);
+  });
+
+  it('tells the two retail commit styles apart', () => {
+    const shop = (style) => <ExperienceLivePreview category="RETAIL" products={products} blueprint={{ ...blueprint, preset: 'SHOP_FLOOR', commit: { style, persistentTray: true } }} />;
+    const view = render(shop('LIFT_INTO_TRAY'));
+    fireEvent.click(screen.getByRole('button', { name: /Jollof/i }));
+    expect(screen.getByRole('button', { name: /^Lift into bag$/ })).toBeInTheDocument();
+    view.rerender(shop('MATERIAL'));
+    expect(screen.getByRole('button', { name: /^Add to bag$/ })).toBeInTheDocument();
+  });
+
+  it('names a trip by its route and shows the vehicle the server sent', () => {
+    const trip = { id: 'trip-1', origin: 'Accra', destination: 'Kumasi', status: 'SCHEDULED', fareGhs: '90.00', vehicle: { type: 'BUS', make: 'Toyota', model: 'Coaster' } };
+    render(<ExperienceLivePreview category="LOGISTICS" trips={[trip]} blueprint={{ ...blueprint, preset: 'TRAVEL_JOURNEY' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Accra → Kumasi/ }));
+    expect(screen.getByRole('heading', { name: 'Accra → Kumasi' })).toBeInTheDocument();
+    expect(screen.getByText('Toyota Coaster')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Room/);
+  });
 });

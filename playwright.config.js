@@ -17,6 +17,8 @@ export default defineConfig({
   use: {
     viewport: { width: 1280, height: 800 },
     headless: true,
+    // PLAYWRIGHT_CHANNEL=chrome runs it in an installed Chrome instead of the downloaded Chromium.
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
   },
   webServer: {
     command: 'npm run dev -- --port 5188 --strictPort',
