@@ -81,9 +81,11 @@ describe('the layouts', () => {
     expect(screen.getByText(/^No .* yet\.|^No departures are ahead\./)).toBeInTheDocument();
   });
 
-  it('show a price the server did not send as a dash, and nothing switched off', () => {
+  it('say a price the server did not send is unavailable, as the app does, and show nothing switched off', () => {
     show('RETAIL', 'catalogue');
-    expect(screen.getByRole('button', { name: /Kelewele/ })).toHaveTextContent('—');
+    const row = screen.getByRole('button', { name: /Kelewele/ });
+    expect(row).toHaveTextContent('Price unavailable');
+    expect(row).not.toHaveTextContent(/GH₵|\b0\b/);
     expect(screen.queryByText('Switched off')).not.toBeInTheDocument();
   });
 
@@ -91,6 +93,74 @@ describe('the layouts', () => {
     show('RETAIL', 'drop');
     expect(screen.getByRole('heading', { name: 'The drop' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'More from the collection' })).toBeInTheDocument();
+  });
+});
+
+// The words of the app: StorePrice.label, stayPriceWords and the Ride fare line.
+describe('figures as the app words them', () => {
+  const MENU = [
+    { id: 'plain', name: 'Waakye', priceGhs: '70.00', imageUrls: ['https://photos.test/one.jpg'] },
+    { id: 'sized', name: 'Jollof', priceGhs: '38.00', variants: [{ name: 'Large', priceDeltaGhs: '5.00' }] },
+    { id: 'unpriced', name: 'Kelewele', priceGhs: null, variants: [{ name: 'Large' }] },
+    { id: 'gone', name: 'Banku', priceGhs: '45.00', stockQty: 0 },
+  ];
+  const draw = (category, template, content, more) => {
+    render(<LayoutPreview presentation={newPresentation(template)} category={category} business={{}} content={content} detail={{}} {...more} />);
+    const phone = screen.getByTestId('layout-preview');
+    return { phone, row: (id) => phone.querySelector(`[data-item="${id}"]`) };
+  };
+
+  it('the quick counter shows each dish’s photo, or a plate where there is none', () => {
+    const { phone, row } = draw('FOOD_BEVERAGE', 'counter', { products: MENU });
+    expect(row('plain').querySelector('img.sfl-pic')).toHaveAttribute('src', 'https://photos.test/one.jpg');
+    expect(row('sized').querySelector('.sfl-pic--none')).toBeInTheDocument();
+    expect(phone.querySelectorAll('[data-item] .sfl-pic')).toHaveLength(4);
+  });
+
+  it('only shows From for groups with a selectable option', () => {
+    const { row } = draw('FOOD_BEVERAGE', 'counter', { products: [
+      { ...MENU[0], id: 'empty', variants: [{ name: 'Size', options: [] }], modifierGroups: [{ name: 'Sides', options: [' '] }] },
+      { ...MENU[0], id: 'map', variants: { Size: ['Large'] } },
+      { ...MENU[0], id: 'encoded', modifierGroups: JSON.stringify([{ options: [{ label: 'Pepper' }] }]) },
+    ] });
+    expect(row('empty').querySelector('.sfl-chip').textContent).toBe('GH₵ 70.00');
+    for (const id of ['map', 'encoded']) expect(row(id)).toHaveTextContent('From GH₵ 70.00');
+  });
+
+  it('the quick counter says From, Price unavailable and Sold out', () => {
+    const { row } = draw('FOOD_BEVERAGE', 'counter', { products: MENU });
+    expect(row('plain').querySelector('.sfl-chip').textContent).toBe('GH₵ 70.00');
+    expect(row('sized').querySelector('.sfl-chip').textContent).toBe('From GH₵ 38.00');
+    expect(row('unpriced').querySelector('.sfl-chip').textContent).toBe('Price unavailable');
+    expect(row('gone')).toHaveTextContent('Sold out');
+    expect(row('gone').querySelector('.sfl-pic--off')).toBeInTheDocument();
+    expect(row('plain').querySelector('.sfl-pic--off')).toBeNull();
+  });
+
+  it('a styled counter and an opened dish use the same words', () => {
+    const styling = { version: 1, price: 'aligned', heading: 'clean', label: 'plain', photo: 'original' };
+    const { phone, row } = draw('FOOD_BEVERAGE', 'counter', { products: MENU }, { styling });
+    expect(row('sized')).toHaveTextContent('From GH₵ 38.00');
+    expect(row('unpriced')).toHaveTextContent('Price unavailable');
+    fireEvent.click(row('unpriced'));
+    expect(phone.querySelector('.sfl-figure').textContent).toBe('Price unavailable');
+  });
+
+  it.each(ALL.filter(([category]) => picksItems(category)))('%s %s never prints the portal’s own Base', (category, template) => {
+    const { phone } = draw(category, template, { products: MENU.slice(1, 2) });
+    expect(phone).toHaveTextContent('From GH₵ 38.00');
+    expect(phone).not.toHaveTextContent('Base');
+  });
+
+  it('a room with no rate is unavailable, a fare is From, and a trip with none is priced at booking', () => {
+    const stay = draw('HOSPITALITY', 'villas', CONTENT.HOSPITALITY);
+    expect(stay.row('r1')).toHaveTextContent('GH₵ 450.00 / night');
+    expect(stay.row('r2')).toHaveTextContent('Price unavailable');
+    cleanup();
+    const [trip] = CONTENT.LOGISTICS.trips;
+    const ride = draw('LOGISTICS', 'departures', { trips: [trip, { ...trip, id: 'nofare', fareGhs: null }] });
+    expect(ride.row('t1')).toHaveTextContent('From GH₵ 120.00');
+    expect(ride.row('nofare')).toHaveTextContent('Fare at booking');
   });
 });
 

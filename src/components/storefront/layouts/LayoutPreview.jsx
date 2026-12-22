@@ -27,15 +27,27 @@ const RATIO = { square: '1', portrait: '4 / 5', landscape: '4 / 3' };
 const PAGE = 24;
 const RAIL = 12;
 
+/**
+ * An item's figure in the words the customer's app prints. The portal's own
+ * figure stays as it is in item.price: a dash, or "Base" for a product with choices.
+ */
+function figureOf(item, category) {
+  const { price } = item;
+  if (item.products) return price; // a station's figure is its hours
+  if (category === 'LOGISTICS') return price === '—' ? 'Fare at booking' : `From ${price}`;
+  return price === '—' ? 'Price unavailable' : item.previewPrice ?? price;
+}
+
 const groupsOf = (items) => [...new Set(items.map((x) => x.group))].filter(Boolean);
 const inGroup = (items, group) => (group ? items.filter((x) => x.group === group) : items);
 
 function Picture({ item, icon: Icon, className = '' }) {
   const [broken, setBroken] = useState('');
   const src = safeImageUrl(item.images[0]);
+  const look = `${className}${item.note === 'Sold out' ? ' sfl-pic--off' : ''}`;
   return src && src !== broken
-    ? <img className={`sfl-pic ${className}`} src={src} alt="" loading="lazy" onError={() => setBroken(src)} />
-    : <span className={`sfl-pic sfl-pic--none ${className}`}><Icon size={28} strokeWidth={1.5} /></span>;
+    ? <img className={`sfl-pic ${look}`} src={src} alt="" loading="lazy" onError={() => setBroken(src)} />
+    : <span className={`sfl-pic sfl-pic--none ${look}`}><Icon size={28} strokeWidth={1.5} /></span>;
 }
 
 /** A list that grows on request: a catalogue can hold hundreds of products. */
@@ -103,6 +115,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   const logo = safeImageUrl(business?.logoUrl);
   const title = heading.trim() || layout?.heading || '';
   const main = items[place % Math.max(1, items.length)];
+  const cost = (x) => figureOf(x, category);
   const about = (x) => (showDescription && x.description ? <p>{x.description}</p> : null);
 
   // ── The pieces an arrangement is made from ────────────────────────────────
@@ -112,7 +125,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   );
   const photo = (x, className = '') => <Picture item={x} icon={Icon} className={className} />;
   const pic = (x, className = '') => (bare ? null : photo(x, className));
-  const priced = (x) => <span className="sfl-price">{x.price}{x.note === 'Sold out' && <em> · Sold out</em>}</span>;
+  const priced = (x) => <span className="sfl-price">{cost(x)}{x.note === 'Sold out' && <em> · Sold out</em>}</span>;
 
   // ── The same pieces with the merchant's own styling ───────────────────────
   // A figure is only moved, never reworded. One meant for the photo is under
@@ -121,7 +134,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   const priceAt = (x) => (onPhoto(x) ? 'photo' : priceOnPhoto(style) ? 'under' : style.price);
   const figure = (x) => (x.products ? <>{x.price === '—' ? 'Hours not set' : x.price}<small className="sr-only">Hours today</small></> : priced(x));
   const shot = (x, className = '') => (bare ? null
-    : <span className={`sfl-shot ${className}`}>{photo(x)}{onPhoto(x) && <span className={`sfl-price-${style.price}`}>{x.price}</span>}</span>);
+    : <span className={`sfl-shot ${className}`}>{photo(x)}{onPhoto(x) && <span className={`sfl-price-${style.price}`}>{cost(x)}</span>}</span>);
   const label = (x, at) => {
     const says = style.label === 'category' ? x.kind : style.label === 'numbered' ? String(at + 1).padStart(2, '0') : '';
     // Preserve a word boundary for copied text when a numbered label follows a price.
@@ -160,7 +173,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   const tabs = groups.length > 1 && <div className="sfl-tabs">{groups.map((g) => tab(g, g === chosen, () => setGroup(g)))}</div>;
   const inChosen = inGroup(items, chosen);
   const next = (list = items) => list.length > 1 && <button type="button" className="sfl-pill" onClick={() => setPlace((n) => (n + 1) % list.length)}>Next <ArrowRight size={16} /></button>;
-  const cover = (x, words) => press(x, <>{pic(x)}<span className="sfl-legend"><span className="sfl-tag">{name}</span><strong className="sfl-serif">{words}</strong><span>{x.title} · {x.price}</span></span></>, 'sfl-cover');
+  const cover = (x, words) => press(x, <>{pic(x)}<span className="sfl-legend"><span className="sfl-tag">{name}</span><strong className="sfl-serif">{words}</strong><span>{x.title} · {cost(x)}</span></span></>, 'sfl-cover');
   const head = (tone, more) => <header className={`sfl-pad sfl-${tone}`}><h3>{title}</h3>{more}</header>;
 
   // ── The 21 arrangements ───────────────────────────────────────────────────
@@ -170,7 +183,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
       {items.length > 1 && <section className="sfl-pad"><span className="sfl-tag">The edit</span><h4>More to explore</h4>{rail(items.slice(1))}</section>}
     </>,
     drop: () => <>
-      <section className="sfl-pad sfl-tone"><h3 className="sfl-poster">{title}</h3>{press(items[0], style ? <>{shot(items[0], 'sfl-media')}{words(items[0])}</> : <>{pic(items[0], 'sfl-media')}<span className="sfl-row"><b>{items[0].title}</b><span>{items[0].price}</span></span></>, 'sfl-launch')}</section>
+      <section className="sfl-pad sfl-tone"><h3 className="sfl-poster">{title}</h3>{press(items[0], style ? <>{shot(items[0], 'sfl-media')}{words(items[0])}</> : <>{pic(items[0], 'sfl-media')}<span className="sfl-row"><b>{items[0].title}</b><span>{cost(items[0])}</span></span></>, 'sfl-launch')}</section>
       {items.length > 1 && <section className="sfl-pad"><h4>More from the collection</h4>{rail(items.slice(1))}</section>}
     </>,
     aisles: () => <>{head('wash', tabs)}<section className="sfl-pad"><Grow key={chosen} items={inChosen}>{grid}</Grow></section></>,
@@ -186,28 +199,28 @@ export default function LayoutPreview({ presentation, styling, category, busines
         {title && <p className="sfl-tag">{title}</p>}
         <div className="sfl-row"><span className="sfl-tag">{(place % items.length) + 1} of {items.length}</span>{next()}</div>
         {style ? <>{!bare && press(main, shot(main, 'sfl-media'))}{words(main, { as: 'h3' })}{cta(main, 'Review')}</>
-          : <>{press(main, pic(main, 'sfl-media'))}<h3 className="sfl-serif">{main.title}</h3>{about(main)}{cta(main, `Review · ${main.price}`)}</>}
+          : <>{press(main, pic(main, 'sfl-media'))}<h3 className="sfl-serif">{main.title}</h3>{about(main)}{cta(main, `Review · ${cost(main)}`)}</>}
       </section>
       {bare ? <div className="sfl-pad"><div className="sfl-tabs">{items.slice(0, RAIL).map((x, i) => tab(x.title, x === main, () => setPlace(i)))}</div></div>
         : <div className="sfl-pad sfl-thumbs">{items.slice(0, RAIL).map((x, i) => <button key={x.id} type="button" aria-label={`Look at ${x.title}`} aria-pressed={x === main} onClick={() => setPlace(i)}>{pic(x)}</button>)}</div>}
     </>,
     boutique: () => <>
       <section className="sfl-pad sfl-wash"><h3 className="sfl-serif">{title}</h3><p>{!style || priceOnPhoto(style) ? 'Tap a price to explore' : 'Tap a piece to explore'}</p>
-        {bare ? grid(items.slice(0, 3)) : <div className="sfl-board" data-count={Math.min(3, items.length)} data-words={style ? '' : undefined}>{items.slice(0, 3).map((x) => press(x, style ? <>{shot(x)}{words(x)}</> : <>{pic(x)}<span className="sfl-ticket" aria-hidden="true">{x.price}</span><span className="sr-only">{x.title}, {x.price}</span></>))}</div>}
+        {bare ? grid(items.slice(0, 3)) : <div className="sfl-board" data-count={Math.min(3, items.length)} data-words={style ? '' : undefined}>{items.slice(0, 3).map((x) => press(x, style ? <>{shot(x)}{words(x)}</> : <>{pic(x)}<span className="sfl-ticket" aria-hidden="true">{cost(x)}</span><span className="sr-only">{x.title}, {cost(x)}</span></>))}</div>}
       </section>
       {items.length > 3 && <section className="sfl-pad"><Grow items={items.slice(3)}>{grid}</Grow></section>}
     </>,
     dishbook: () => <>
       {style ? styledCover(main) : cover(main, title)}
-      <section className="sfl-pad"><div className="sfl-row"><span className="sfl-tag">Plate {(place % items.length) + 1} of {items.length}</span>{next()}</div>{style ? <>{words(main, { as: 'h3' })}{cta(main, 'See dish')}</> : <><h3>{main.title}</h3>{about(main)}{cta(main, `See dish · ${main.price}`)}</>}</section>
+      <section className="sfl-pad"><div className="sfl-row"><span className="sfl-tag">Plate {(place % items.length) + 1} of {items.length}</span>{next()}</div>{style ? <>{words(main, { as: 'h3' })}{cta(main, 'See dish')}</> : <><h3>{main.title}</h3>{about(main)}{cta(main, `See dish · ${cost(main)}`)}</>}</section>
     </>,
     counter: () => <>
       {head('wash', tabs)}
-      <section className="sfl-pad"><Grow key={chosen} items={inChosen}>{(list) => list.map((x) => (style ? styledLine(x) : press(x, <><strong>{x.title}{showDescription && x.description && <small>{x.description}</small>}</strong><span className="sfl-chip">{x.price}</span></>, 'sfl-line sfl-line--till')))}</Grow><p className="sfl-meta">Select a dish for choices and quantity.</p></section>
+      <section className="sfl-pad"><Grow key={chosen} items={inChosen}>{(list) => list.map((x) => (style ? styledLine(x) : press(x, <>{pic(x)}<strong>{x.title}{showDescription && x.description && <small>{x.description}</small>}{x.note === 'Sold out' && <small>Sold out</small>}</strong><span className="sfl-chip">{cost(x)}</span></>, 'sfl-line sfl-line--till')))}</Grow><p className="sfl-meta">Select a dish for choices and quantity.</p></section>
     </>,
     tasting: () => <section className="sfl-paper">
       <header><span className="sfl-tag">{name}</span><h3 className="sfl-serif">{title}</h3></header>
-      <Grow items={items}>{(list) => list.map((x, i) => press(x, style ? words(x) : <><span className="sfl-dots"><b><i>{String(i + 1).padStart(2, '0')}</i>{x.title}</b><span>{x.price}</span></span>{showDescription && x.description && <em>{x.description}</em>}</>, 'sfl-course'))}</Grow>
+      <Grow items={items}>{(list) => list.map((x, i) => press(x, style ? words(x) : <><span className="sfl-dots"><b><i>{String(i + 1).padStart(2, '0')}</i>{x.title}</b><span>{cost(x)}</span></span>{showDescription && x.description && <em>{x.description}</em>}</>, 'sfl-course'))}</Grow>
     </section>,
     combos: () => {
       const mains = inGroup(items, items[0].group);
@@ -252,7 +265,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
       const days = [...new Set(items.map((x) => x.day))];
       return <>
         <header className="sfl-pad sfl-tone">{from.length === 1 && <span className="sfl-tag">Leaving {from[0]}</span>}<h3 className="sfl-poster">{title}</h3></header>
-        <section className="sfl-pad"><Grow items={items}>{(list) => days.filter((d) => list.some((x) => x.day === d)).map((d) => <div key={d}><h4 className="sfl-day">{d}</h4>{list.filter((x) => x.day === d).map((x) => press(x, <><strong className="sfl-clock">{x.time}</strong>{style ? words(x, { name: from.length === 1 ? x.destination : x.title, sub: x.note }) : <span><b>{from.length === 1 ? x.destination : x.title}</b><small>{x.price}{x.note && ` · ${x.note}`}</small>{showDescription && x.description && <small>{x.description}</small>}</span>}<ChevronRight size={18} /></>, 'sfl-departure'))}</div>)}</Grow></section>
+        <section className="sfl-pad"><Grow items={items}>{(list) => days.filter((d) => list.some((x) => x.day === d)).map((d) => <div key={d}><h4 className="sfl-day">{d}</h4>{list.filter((x) => x.day === d).map((x) => press(x, <><strong className="sfl-clock">{x.time}</strong>{style ? words(x, { name: from.length === 1 ? x.destination : x.title, sub: x.note }) : <span><b>{from.length === 1 ? x.destination : x.title}</b><small>{cost(x)}{x.note && ` · ${x.note}`}</small>{showDescription && x.description && <small>{x.description}</small>}</span>}<ChevronRight size={18} /></>, 'sfl-departure'))}</div>)}</Grow></section>
       </>;
     },
     route: () => {
@@ -262,7 +275,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
       return <>
         {head('wash', routes.length > 1 && <div className="sfl-tabs">{routes.map((r) => tab(r, r === on, () => setGroup(r)))}</div>)}
         <section className="sfl-pad"><ol className="sfl-trail"><li><b>{trips[0].origin}</b><small>Departs</small></li><li><b>{trips[0].destination}</b><small>Arrives</small></li></ol>
-          <h4>Choose a departure</h4><Grow key={on} items={trips}>{(list) => list.map((x) => cta(x, style ? words(x, { name: `${x.day}, ${x.time}`, sub: x.note }) : `${x.day}, ${x.time} · ${x.price}`))}</Grow></section>
+          <h4>Choose a departure</h4><Grow key={on} items={trips}>{(list) => list.map((x) => cta(x, style ? words(x, { name: `${x.day}, ${x.time}`, sub: x.note }) : `${x.day}, ${x.time} · ${cost(x)}`))}</Grow></section>
       </>;
     },
     fleet: () => {
@@ -300,7 +313,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
     if (state === 'loading') return <div className="sfl-pad sfl-wait" role="status" aria-label="Loading your content"><i /><i /><i /></div>;
     if (state === 'failed') return <p className="sfl-pad">Your content could not be loaded, so this layout cannot be shown.</p>;
     if (!layout) return <p className="sfl-pad">This portal does not know the saved layout. Choose another to preview it.</p>;
-    if (open) return <Opened item={open} back={layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
+    if (open) return <Opened item={open} figure={cost(open)} back={layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
     if (!items.length) return <div className="sfl-pad sfl-none"><Icon size={30} strokeWidth={1.5} /><p>{vertical.empty}</p></div>;
     return LAYOUT[template]();
   };
@@ -315,7 +328,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
 }
 
 /** An item opened from any layout: what its Detail settings let the customer inspect. */
-function Opened({ item, back, onBack, pic, detail, showDescription, next }) {
+function Opened({ item, figure, back, onBack, pic, detail, showDescription, next }) {
   const more = detail?.showGallery === false ? [] : item.images.slice(1, 5).map(safeImageUrl).filter(Boolean);
   return (
     <div className="sfl-pad sfl-opened">
@@ -325,7 +338,7 @@ function Opened({ item, back, onBack, pic, detail, showDescription, next }) {
       {(item.group || item.note) && <span className="sfl-tag">{[item.group, item.note].filter(Boolean).join(' · ')}</span>}
       <h3 className="sfl-serif">{item.title}</h3>
       {showDescription && item.description && <p>{item.description}</p>}
-      <p className="sfl-figure">{item.price}</p>
+      <p className="sfl-figure">{figure}</p>
       {detail?.showSpecifications !== false && item.facts.length > 0 && <dl>{item.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       <p className="sfl-meta">{next}</p>
     </div>

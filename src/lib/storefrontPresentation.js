@@ -151,17 +151,36 @@ export function arrange(items, selection) {
   return [...chosen, ...items.filter((item) => !chosen.includes(item))];
 }
 
-/** Products a customer can see: on sale, or sold out and still shown. */
-function cataloguePrice(product) {
-  const amount = toAmount(product.priceGhs);
-  if (amount === null || amount <= 0) return '—';
-  const choices = [product.variants, product.modifierGroups].some(
-    (group) => group && typeof group === 'object' && Object.keys(group).length > 0,
-  );
-  // Required extras can make the cheapest payable amount higher than this value.
-  return choices ? 'Base ' + fmtGhs(amount) : fmtGhs(amount);
+// Flutter accepts flat variants, named groups and older JSON-encoded values.
+function hasOptions(raw, variants = false) {
+  let groups = raw;
+  if (typeof raw === 'string') {
+    try { groups = JSON.parse(raw); } catch { return false; }
+  }
+  const named = (values) => Array.isArray(values) && values.some(value => {
+    const name = typeof value === 'object' ? value?.name ?? value?.label ?? value?.value : value;
+    return String(name ?? '').trim().length > 0;
+  });
+  if (!Array.isArray(groups)) {
+    return variants && groups && typeof groups === 'object' && Object.values(groups).some(named);
+  }
+  if (variants && groups.some(g => g && typeof g === 'object') &&
+      groups.every(g => !Array.isArray(g?.options) && !Array.isArray(g?.values))) return named(groups);
+  return groups.some(g => named(g?.options ?? g?.values));
 }
 
+function cataloguePrice(product) {
+  const amount = toAmount(product.priceGhs);
+  if (amount === null || amount <= 0) return { price: '—' };
+  const price = fmtGhs(amount);
+  // The preview mirrors the app. The editor identifies the base amount separately
+  // because required extras can make the cheapest payable amount higher.
+  return hasOptions(product.variants, true) || hasOptions(product.modifierGroups)
+    ? { price: 'Base ' + price, previewPrice: 'From ' + price }
+    : { price };
+}
+
+/** Products a customer can see: on sale, or sold out and still shown. */
 export function productItems(products, sections) {
   const order = sortedSections(sections).filter((s) => s.isActive !== false);
   const at = (p) => { const i = order.findIndex((s) => s.id === p.catalogSectionId); return i < 0 ? order.length : i; };
@@ -172,7 +191,7 @@ export function productItems(products, sections) {
     .map(({ p, place }) => ({
       id: p.id,
       title: p.name || 'Unnamed item',
-      price: cataloguePrice(p),
+      ...cataloguePrice(p),
       group: order[place]?.name || (order.length ? 'More' : ''),
       kind: order[place]?.name || categoryLabel(p.category),
       note: isOutOfStock(p) ? 'Sold out' : '',
