@@ -25,6 +25,9 @@ const deferred = () => { let resolve; const promise = new Promise((r) => { resol
 const answer = (items) => ({ status: 200, body: { success: true, items } });
 const confirm = (body) => ({ status: 200, body: { success: true, product: { id: body.productId, isAvailable: !body.is86ed } } });
 
+const live = vi.hoisted(() => ({ socket: null }));
+vi.mock('@/lib/socket', async (original) => ({ ...(await original()), getSocket: () => live.socket }));
+
 let menu;      // the sold-out rows the server holds
 let onList;    // () => answer | promise
 let onToggle;  // (body) => answer | promise
@@ -83,7 +86,7 @@ beforeEach(() => {
     return confirm(body);
   };
 });
-afterEach(() => { cleanup(); focusManager.setFocused(undefined); vi.useRealTimers(); });
+afterEach(() => { cleanup(); live.socket = null; focusManager.setFocused(undefined); vi.useRealTimers(); });
 
 describe('a colleague changes a dish while the tickets stay open', () => {
   it('names the selected kitchen on the read and the write', async () => {
@@ -329,4 +332,40 @@ describe('another business', () => {
     expect(marks()).toBe(0);
     expect(says()).toBe('');
   });
+});
+
+
+it('rereads the current workplace on live changes and reconnect, never trusts event data', async () => {
+  const handlers = new Map();
+  live.socket = {
+    connected: true,
+    timeout() { return this; },
+    emit: vi.fn(),
+    on: (event, fn) => handlers.set(event, fn),
+    off: (event) => handlers.delete(event),
+  };
+  const { business } = await openTickets();
+  const selection = { businessProfileId: business.id };
+  expect(live.socket.emit).toHaveBeenCalledWith('join_business_menu', selection, expect.any(Function));
+  const changed = handlers.get('business_menu_changed');
+  const initial = reads();
+  changed({ businessProfileId: 'another' });
+  await pass(320);
+  expect(reads()).toBe(initial);
+  menu = [row('p1', JOLLOF)];
+  for (let i = 0; i < 8; i++) changed({ ...selection, isAvailable: true });
+  await pass(320);
+  expect(reads()).toBe(initial + 1);
+  expect(marks()).toBeGreaterThan(0);
+  menu = [];
+  handlers.get('connect')();
+  live.socket.emit.mock.calls.at(-1)[2](null, { ok: true, ...selection });
+  await pass(320);
+  expect(marks()).toBe(0);
+  changed(selection);
+  cleanup();
+  await pass(320);
+  expect(reads()).toBe(initial + 2);
+  expect(live.socket.emit).toHaveBeenCalledWith('leave_business_menu', selection);
+  expect(handlers.has('business_menu_changed')).toBe(false);
 });
