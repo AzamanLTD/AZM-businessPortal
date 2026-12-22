@@ -278,8 +278,9 @@ export function counterStandIn(q, who = null) {
       };
     }],
     // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods }
-    ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', () => (holds('orders.manage')
-      ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'] } : { success: true, available: false, currency: null, methods: [] })
+    ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', (m, body, url) => (holds('orders.manage')
+      ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'],
+        ...(url.includes('includeTax=1') ? { taxRules: taxPresets.filter(t => t.isDefault).map(t => ({ type: t.type, value: String(t.value) })) } : {}) } : { success: true, available: false, currency: null, methods: [] })
       : refused())]] : []),
     // routes/businessOSRoutes.js + services/businessOS/dineInCashCloseService.js — orders.manage
     ['POST', /^\/api\/business-os\/pos\/cash-close-tab$/, 'cash', (m, body) => {
