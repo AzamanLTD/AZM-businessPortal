@@ -31,11 +31,14 @@ export function manifestSummary(manifest) {
   };
 }
 
-/** A passenger's name for the list: display name, then username, then the seat name. */
+/**
+ * A passenger's name for the list: display name, then username, then the name a
+ * counter ticket was sold to (its buyer has no account), then the seat name.
+ */
 export function passengerName(p) {
   const card = (p && p.passenger) || {};
   const seatName = p && Array.isArray(p.seats) ? (p.seats.find((s) => s.passengerName) || {}).passengerName : null;
-  return card.displayName || card.username || seatName || 'Passenger';
+  return card.displayName || card.username || (p && p.buyerName) || seatName || 'Passenger';
 }
 
 const STATUS_LABEL = {
@@ -45,6 +48,21 @@ const STATUS_LABEL = {
   NO_SHOW: 'No-show',
 };
 export const bookingStatusLabel = (status) => STATUS_LABEL[status] || status || '—';
+
+/** The six-character code on a counter ticket as the server reads it, or null when what was typed is not one. */
+export function ticketCode(text) {
+  const code = String(text ?? '').replace(/\s+/g, '').toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(code) ? code : null;
+}
+
+export const isBoarded = (p) => Boolean(p) && (p.status === 'IN_PROGRESS' || p.status === 'COMPLETED');
+
+/** Whether the server's answer says THIS booking, on THIS trip, was boarded by its ticket. */
+export function confirmsTicketBoarding(answer, { id, bookingRef, tripId }) {
+  const b = answer?.booking;
+  return answer?.success === true && answer.method === 'COUNTER_TICKET' && Boolean(b)
+    && b.id === id && b.bookingRef === bookingRef && b.tripId === tripId && b.status === 'IN_PROGRESS';
+}
 
 /**
  * Trips worth a manifest: departing from a day ago onward, soonest first.

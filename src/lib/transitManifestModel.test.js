@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { manifestSummary, passengerName, bookingStatusLabel, manifestTrips, cargoTotals } from './transitManifestModel';
+import {
+  manifestSummary, passengerName, bookingStatusLabel, manifestTrips, cargoTotals, confirmsTicketBoarding, isBoarded, ticketCode,
+} from './transitManifestModel';
 
 describe('manifestSummary', () => {
   it('reads the backend counts and the fares still held', () => {
@@ -10,6 +12,7 @@ describe('manifestSummary', () => {
         { payment: 'HELD', amountGhs: '75.50', amountUsdc: '7.5' },
         { payment: 'PAID_OUT', amountGhs: '100.00', amountUsdc: 10 },
         { payment: 'UNPAID', amountGhs: '100.00', amountUsdc: 10 },
+        { payment: 'CASH', amountGhs: '60.00', amountUsdc: 0 },
       ],
     });
     expect(s).toEqual({ booked: 4, boarded: 1, waiting: 3, noShow: 0, progressPct: 25, heldGhs: 200.5 });
@@ -36,6 +39,35 @@ describe('passengerName', () => {
     expect(passengerName({ passenger: { username: 'ama' } })).toBe('ama');
     expect(passengerName({ passenger: null, seats: [{ seatId: '1A', passengerName: 'Kofi' }] })).toBe('Kofi');
     expect(passengerName({})).toBe('Passenger');
+  });
+
+  it('names a counter ticket by its buyer, who has no account', () => {
+    expect(passengerName({ passenger: null, buyerName: 'Efua Sarpong', seats: [{ seatId: '1A', passengerName: 'Kofi' }] })).toBe('Efua Sarpong');
+    expect(passengerName({ passenger: null, buyerName: null, seats: [{ seatId: '1A', passengerName: 'Kofi' }] })).toBe('Kofi');
+    expect(passengerName({ passenger: { username: 'ama' }, buyerName: null })).toBe('ama');
+  });
+});
+
+describe('boarding a counter ticket', () => {
+  it('reads a code as it is typed or said, and refuses what is not one', () => {
+    expect(ticketCode(' abc 234 ')).toBe('ABC234');
+    for (const bad of ['', null, undefined, 'ABC23', 'ABC2345', 'ABC-23', 'TRN-0A1B2C3D']) expect(ticketCode(bad)).toBeNull();
+  });
+
+  it('is confirmed only by an answer about the same booking on the same trip', () => {
+    const row = { id: 'b1', bookingRef: 'TRN-0A1B2C3D', tripId: 't1' };
+    const booking = { ...row, status: 'IN_PROGRESS' };
+    const answer = { success: true, method: 'COUNTER_TICKET', booking };
+    expect(confirmsTicketBoarding(answer, row)).toBe(true);
+    for (const wrong of [
+      null, {}, { success: true }, { ...answer, success: false }, { ...answer, method: 'ID_CHECK' },
+      ...[{ id: 'b2' }, { bookingRef: 'TRN-FFFFFFFF' }, { tripId: 't2' }, { status: 'CONFIRMED' }].map((x) => ({ ...answer, booking: { ...booking, ...x } })),
+    ]) expect(confirmsTicketBoarding(wrong, row)).toBe(false);
+  });
+
+  it('counts a passenger as boarded while travelling and after', () => {
+    expect(['CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW'].map((status) => isBoarded({ status }))).toEqual([false, true, true, false]);
+    expect(isBoarded(undefined)).toBe(false);
   });
 });
 
