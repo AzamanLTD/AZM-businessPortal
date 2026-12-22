@@ -20,6 +20,8 @@ export const qk = {
   kitchen: {
     tickets: (businessId) => ['kitchen', businessId, 'tickets'],
     soldOut: (businessId) => ['kitchen', businessId, 'sold-out'],
+    stats:   (businessId) => ['kitchen', businessId, 'stats'],
+    staff:   (businessId) => ['kitchen', businessId, 'staff'],
   },
   rooms:    { all: (businessId) => ['rooms', businessId] },
   fleet:    { vehicles: (businessId) => ['fleet', businessId, 'vehicles'] },
