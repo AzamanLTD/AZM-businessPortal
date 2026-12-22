@@ -263,3 +263,38 @@ it('hears only the tickets of the workplace on screen, and reads them as the ser
   await settle();
   expect(calls.length).toBe(after);
 });
+
+it('coalesces board signals, leaves on switch and rejoins only the selected job', async () => {
+  const handlers = new Map();
+  const emit = vi.fn();
+  live.socket = {
+    connected: true, timeout() { return this; }, emit,
+    on: (e, fn) => handlers.set(e, fn), off: (e, fn) => { if (handlers.get(e) === fn) handlers.delete(e); },
+  };
+  const page = open();
+  await screen.findByText('Osu table 1');
+  const osu = { businessProfileId: OSU.id };
+  const tema = { businessProfileId: TEMA.id };
+  expect(emit).toHaveBeenCalledWith('join_kitchen_board', osu, expect.any(Function));
+  const signal = handlers.get('kitchen_board_changed');
+  const reads = () => calls.filter(c => c.path.endsWith('/kds/stats')).length;
+  const before = reads();
+  db[OSU.id].push(ticket(OSU.id, 8, 'NEW'));
+  act(() => { for (let i = 0; i < 10; i++) signal(osu); });
+  expect(await rail('NEW').findByText('Osu table 8')).toBeTruthy();
+  expect(reads()).toBe(before + 1);
+  act(() => signal(osu));
+  page.show(TEMA);
+  await screen.findByText('Tema table 1');
+  expect(emit).toHaveBeenCalledWith('leave_kitchen_board', osu);
+  emit.mockClear();
+  act(() => handlers.get('connect')());
+  expect(emit).toHaveBeenCalledWith('join_kitchen_board', tema, expect.any(Function));
+  const after = reads();
+  act(() => { signal(osu); handlers.get('kitchen_board_changed')(osu); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
+  expect(reads()).toBe(after);
+  cleanup();
+  expect(emit).toHaveBeenCalledWith('leave_kitchen_board', tema);
+  expect(handlers.has('kitchen_board_changed')).toBe(false);
+});
