@@ -22,11 +22,12 @@
  *   - route templates (transit.trips.view / .manage): typicalDurationMins, defaultDepartureTimes;
  *     a template without a vehicle cannot make trips
  *   - a trip's seat map is its vehicle's (see components/transit/TripSeatMap.jsx)
+ *   - who drives a trip is read and set with transit.drivers.manage (see components/transit/TripDrivers.jsx)
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, ArrowDown, BarChart3, Download, Printer, ArrowUp, Armchair, Bus, CalendarClock, Clock, DoorOpen, Flag, Navigation, Pencil, Plus, Repeat, Trash2, Users, XCircle,
+  AlertTriangle, ArrowDown, BarChart3, Download, Printer, ArrowUp, Armchair, Bus, CalendarClock, Clock, DoorOpen, Flag, Navigation, Pencil, Plus, Repeat, Trash2, UserPlus, Users, XCircle,
 } from '@/components/icons';
 import { transit as transitApi, transitOpsApi } from '@/lib/marketplaceApi';
 import {
@@ -36,12 +37,14 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
+import TripDrivers from '@/components/transit/TripDrivers';
 import RideRouteBoard from '@/components/ride3d/RideRouteBoard';
 import { RIDE_3D_ENABLED } from '@/components/ride3d/rideSupport';
 import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import {
   fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumKnown, toLocalInput, toNum, totalText, tripStatus, ghs, cediFare, useRights, vehicleName, when,
 } from '@/lib/transitView';
+import { takesDrivers } from '@/lib/tripDriverModel';
 import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
 
 const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareGhs: '', vehicleId: '', status: 'SCHEDULED' };
@@ -97,12 +100,14 @@ export default function TransitTrips() {
   const mayEditSeats = can('transit.fleet.manage') && !isAdminView;
   // The desk (Manage trips) or the crew (Manage boarding) may tap; an admin looking in may not.
   const mayTap = can(['transit.trips.manage', 'transit.manifests.manage']) && !isAdminView;
+  const mayAssign = can('transit.drivers.manage') && !isAdminView; // an admin looking in puts nobody on a trip
 
   const [sort, setSort] = useState({ key: 'departure', dir: 'asc' });
   const [form, setForm] = useState(null);           // null | 'create' | the trip being edited
   const [fields, setFields] = useState(BLANK_TRIP);
   const [formError, setFormError] = useState('');
   const [seatsFor, setSeatsFor] = useState(null);
+  const [driversFor, setDriversFor] = useState(null);
   const [reportFor, setReportFor] = useState(null);
   const mayExport = can('transit.manifests.view');
   const [cancelFor, setCancelFor] = useState(null);
@@ -440,6 +445,7 @@ export default function TransitTrips() {
                     <td>
                       <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
                         <Button variant="ghost" size="sm" iconOnly icon={Armchair} aria-label={`Seats of ${t.routeName}`} title="Seats" onClick={() => setSeatsFor(t)} />
+                        {mayAssign && takesDrivers(t) && <Button variant="ghost" size="sm" iconOnly icon={UserPlus} aria-label={`Drivers of ${t.routeName}`} title="Drivers" onClick={() => setDriversFor(t)} />}
                         {!isAdminView && <Button variant="ghost" size="sm" iconOnly icon={BarChart3} aria-label={`Report for ${t.routeName}`} title="Trip report" onClick={() => setReportFor(t)} />}
                         {mayTap && tapsFor(t.status).map((s) => (
                           <Button key={s} variant="ghost" size="sm" iconOnly icon={TAP_ICONS[s]} aria-label={`${TAPS[s].verb}: ${t.routeName}`} title={TAPS[s].verb} onClick={() => setTapFor({ trip: t, status: s, eventId: newEventId() })} />
@@ -739,6 +745,15 @@ export default function TransitTrips() {
       </Dialog>
 
       {seatsFor && <TripSeatMap trip={seatsFor} canEdit={mayEditSeats} onClose={() => setSeatsFor(null)} />}
+      {mayAssign && driversFor && (
+        <TripDrivers
+          key={driversFor.id}
+          trip={trips.find((t) => t.id === driversFor.id) || driversFor}
+          maySeeTeam={can('employees.view')}
+          onClose={() => setDriversFor(null)}
+          onTripChanged={refreshTrips}
+        />
+      )}
     </div>
   );
 }

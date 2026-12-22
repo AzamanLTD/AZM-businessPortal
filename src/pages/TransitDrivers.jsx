@@ -10,7 +10,7 @@
  *   - an assignment's status is ASSIGNED, CHECKED_IN, ON_DUTY, COMPLETED or CANCELLED
  *   - POST .../irops/reassign (transit.trips.manage) CANCELS the source trip and moves its confirmed
  *     passengers and its unloaded parcels onto a new trip on the chosen (active) vehicle
- *   - no route in the portal makes an assignment: drivers are put on trips from elsewhere
+ *   - Staff can assign drivers on the Trips page. This page shows the resulting roster.
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

@@ -7,8 +7,7 @@
 // only.
 //
 // What the pages call, and who answers it:
-//   GET  /api/marketplace/business/trips   home.js answers it (see the note at
-//        the foot: on the real server this path never reaches its handler).
+//   Ride uses tripList before the generic home schedule.
 //   everything else the five pages call is answered below.
 //
 // Notes on fidelity:
@@ -116,11 +115,11 @@ export function transitStandIn(q, who) {
 
   // ── employees (the drivers) ─────────────────────────────────────────────────
   const employees = [];
-  const addEmployee = (name, userId, role, title) => {
+  const addEmployee = (name, userId, role, title, status = 'ACTIVE') => {
     const n = employees.length + 1;
     const username = name.toLowerCase().replace(/[^a-z]+/g, '_');
     employees.push({
-      id: uid(6, n), businessProfileId: BP, userId, role, status: 'ACTIVE', title, department: 'Driving',
+      id: uid(6, n), businessProfileId: BP, userId, role, status, title, department: 'Driving',
       payrollType: 'SALARY', salaryAmount: usdc(180 + n * 15), hourlyRate: null, paymentPreference: 'AZAMAN_BALANCE', smartRouteId: null,
       permissions: [], totalShifts: 40 + n * 6, totalHours: dec2(320 + n * 41), lateCount: n % 3, noShowCount: n % 2,
       rating: dec2(4.2 + (n % 4) * 0.2), ratingCount: 10 + n * 3, accruedWages: usdc(40 + n * 3), withdrawnEarly: usdc(0), ewaEligible: true,
@@ -241,6 +240,8 @@ export function transitStandIn(q, who) {
     addEmployee('Kojo Appiah', 404, 'DRIVER', 'Relief driver');
     addEmployee('Fiifi Ansah', 405, 'MANAGER', 'Depot manager');
     addEmployee('Nana Kwabena Owusu-Ansah Agyeman-Badu', 406, 'DRIVER', 'Long-distance driver');
+    addEmployee('Selorm Agbeko', 407, 'DRIVER', 'Driver', 'SUSPENDED');
+    addEmployee('Dela Kumah', 408, 'STAFF', 'Loader');
 
     // Trips: [key, vehicle, route, from, to, hours from now, minutes, fare, status]
     addTrip('t1', bus, 'Accra - Kumasi Express', 'Accra Neoplan Station', 'Kumasi Asafo Terminal', 0.5, 270, 12, 'BOARDING', { tierFares: { VIP: 18, STANDARD: 14 }, tierFaresGhs: { VIP: '180.00', STANDARD: '140.00' } });
@@ -536,10 +537,11 @@ export function transitStandIn(q, who) {
       seatMap: map ? { layout: map.layout, rows: map.rows, cols: map.cols, updatedAt: map.updatedAt } : null,
     };
   };
+  // services/businessOS/employeeFields.js EMPLOYEE_PEER_SELECT: who it is, never pay, contacts or an email.
   const withEmployee = (a) => {
     const e = employeeById(a.employeeId);
-    const { _user, ...row } = e || {};
-    return { ...a, employee: e ? { ...row, user: { username: _user.username, email: _user.email } } : null, trip: a.tripId ? tripById(a.tripId) : null, vehicle: a.vehicleId ? vehicleById(a.vehicleId) : null };
+    const peer = e && { id: e.id, role: e.role, title: e.title, department: e.department, status: e.status, userId: e.userId, user: { id: e.userId, username: e._user.username } };
+    return { ...a, employee: peer, trip: a.tripId ? tripById(a.tripId) : null, vehicle: a.vehicleId ? vehicleById(a.vehicleId) : null };
   };
   const parcelRow = (c) => ({ ...c, transitTrip: (({ origin, destination, departureAt, routeName }) => ({ origin, destination, departureAt, routeName }))(tripById(c.transitTripId) || {}) });
 
@@ -788,7 +790,7 @@ export function transitStandIn(q, who) {
   }));
 
   // ═══ Drivers ═══
-  // routes/businessOSRoutes.js GET /api/business-os/transit/drivers — requirePermission('transit.drivers.manage'); { success, roster: [assignments with employee{user{username,email}}, trip, vehicle] } (TransitOpsService.getDriverRoster); honours startDate+endDate, employeeId, vehicleId; ?month= is ignored
+  // routes/businessOSRoutes.js GET /api/business-os/transit/drivers — requirePermission('transit.drivers.manage'); { success, roster: [assignments with employee (EMPLOYEE_PEER_SELECT), trip, vehicle] } (TransitOpsService.getDriverRoster); honours startDate+endDate, employeeId, vehicleId; ?month= is ignored
   add('GET', /^\/api\/business-os\/transit\/drivers$/, 'drivers', gated(['transit.drivers.manage'], (m, b, url) => {
     const s = search(url);
     const start = s.get('startDate'); const end = s.get('endDate');
@@ -799,6 +801,42 @@ export function transitStandIn(q, who) {
       .map(withEmployee);
     return ok({ success: true, roster });
   }));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/drivers/assign — requirePermission('transit.drivers.manage'); 201 { success, assignment } with employee, trip and vehicle (TransitOpsService.assignDriver). A plain Error is 400; a closed trip or an overlapping one is 409. As there: the employee's status is not checked, a driver already on the trip is not mentioned, and a trip without an arrival time is never a clash
+  add('POST', /^\/api\/business-os\/transit\/drivers\/assign$/, 'drivers-assign', gated(['transit.drivers.manage'], (m, b) => {
+    const closed = ['CANCELLED', 'ARRIVED', 'COMPLETED'];
+    if (!b.employeeId) return prismaInvalid('businessEmployee.findUnique', 'Argument `where` needs at least one of `id` arguments.');
+    const e = employeeById(b.employeeId);
+    if (!e) return invalid('Employee not found.');
+    if (!['DRIVER', 'MANAGER'].includes(e.role)) return invalid('Only drivers or managers can be assigned to trips.');
+    const trip = b.tripId ? tripById(b.tripId) : null;
+    if (b.tripId && !trip) return invalid('Trip not found for this business.');
+    if (trip && closed.includes(trip.status)) return conflict('Cannot assign a driver to a closed trip.');
+    if (b.vehicleId && !vehicleById(b.vehicleId)) return invalid('Vehicle not found for this business.');
+    if (trip && trip.arrivalAt && assignments.some((a) => {
+      const t = a.employeeId === e.id && ['ASSIGNED', 'CHECKED_IN', 'ON_DUTY'].includes(a.status) ? tripById(a.tripId) : null;
+      return t && t.arrivalAt && !closed.includes(t.status) && new Date(t.departureAt) < new Date(trip.arrivalAt) && new Date(t.arrivalAt) > new Date(trip.departureAt);
+    })) return conflict('Driver has a conflicting trip at this time.');
+    const date = new Date(b.assignmentDate);
+    if (Number.isNaN(date.getTime())) return prismaInvalid('driverAssignment.create', 'Invalid value for argument `assignmentDate`: Provided Date object is invalid. Expected Date.');
+    const row = {
+      id: fresh(5), businessProfileId: BP, tripId: trip ? trip.id : null, vehicleId: b.vehicleId ?? null, employeeId: e.id, userId: e.userId,
+      assignmentDate: date.toISOString(), role: b.role ?? 'DRIVER', shiftLabel: null, status: 'ASSIGNED', checkedInAt: null, startedAt: null, completedAt: null,
+      routeName: null, departureTime: null, createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    assignments.push(row);
+    return created({ success: true, assignment: withEmployee(row) });
+  }));
+
+  // routes/businessOSRoutes.js GET /api/business-os/employees?status=ACTIVE — requirePermission('employees.view'); { success, employees: [BusinessEmployee + user { id, username, email }] }, no PIN hash, pay only with a payroll right (left out here).
+  // Only this exact question, which the driver dialog asks, is answered here: the team page's list is growth.js's.
+  routes.push({
+    verb: 'GET', pattern: /^\/api\/business-os\/employees\?status=ACTIVE$/, full: true, feed: 'transit-team',
+    answer: gated(['employees.view'], () => ok({
+      success: true,
+      employees: employees.filter((e) => e.status === 'ACTIVE').map(({ _user, payrollType, salaryAmount, hourlyRate, paymentPreference, accruedWages, withdrawnEarly, ewaEligible, pinCode, ...e }) => ({ ...e, user: { id: e.userId, ..._user } })),
+    })),
+  });
 
   // routes/businessOSRoutes.js PATCH /api/business-os/transit/drivers/:id/status — requirePermission('transit.drivers.manage'); { success, assignment } (the bare row); unknown id is 400 'Assignment not found.'; any status string is stored
   add('PATCH', /^\/api\/business-os\/transit\/drivers\/([^/]+)\/status$/, 'drivers-write', gated(['transit.drivers.manage'], (m, b) => {
@@ -1247,10 +1285,17 @@ export function transitStandIn(q, who) {
     return ok({ success: true, message: `Reassigned ${passengerCount} passengers and ${cargoCount} cargo items to replacement vehicle`, newTripId: next.id, passengerCount, cargoCount });
   }));
 
-  // NOT answered here, on purpose: GET /api/marketplace/business/trips (the TransitTrips and TransitCargo trip list).
-  // home.js answers it with { success, trips } and a 403/404 rule. On the real server the route in
-  // routes/marketplaceRoutes.js line 100 comes AFTER router.get('/business/:bizId') on line 51, which
-  // matches "trips" as a bizId, finds no such business and answers 404 { success: false, message:
-  // 'Business not found.' } without calling next(). The handler (listMyTransitTrips) is never reached.
-  return { routes };
+  // The marketplace list and dispatch operations must refer to the same trip IDs.
+  const tripList = {
+    verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+    answer: (_, __, url) => {
+      if (!actorOk('transit.trips.view', 'transit.trips.manage')) return noProfile();
+      const status = new URL(url || '/', 'http://localhost').searchParams.get('status');
+      return ok({ success: true, trips: trips.filter((t) => !status || t.status === status).map((t) => ({
+        ...t, vehicle: vehicleById(t.vehicleId),
+        _count: { bookings: bookings.filter((b) => b.tripId === t.id).length, seats: heldSeats(t.id) },
+      })), nextCursor: null });
+    },
+  };
+  return { routes, tripList };
 }
