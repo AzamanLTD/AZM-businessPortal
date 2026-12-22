@@ -24,7 +24,8 @@ export function homeStandIn(q) {
   const OWNER_ID = 20;
   const isOwner = as === 'owner';
   const isAdmin = as === 'admin';
-  const user = { id: isOwner ? OWNER_ID : 77, role: isAdmin ? 'ADMIN' : 'USER' };
+  // `emp=3` signs in as the hotel's employee 3 (hotel.js: user 600 + n), who may have tasks of their own.
+  const user = { id: isOwner ? OWNER_ID : q.has('emp') ? 600 + Number(q.get('emp')) : 77, role: isAdmin ? 'ADMIN' : 'USER' };
   // GET /api/business/me gives staff their employer's profile; `userId` is the
   // owner's, which is how the portal knows this person is not the owner.
   const bizProfile = {

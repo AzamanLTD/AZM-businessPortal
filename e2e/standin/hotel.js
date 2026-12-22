@@ -573,6 +573,7 @@ export function hotelStandIn(q, who) {
   // ── The routes ──────────────────────────────────────────────────────────────
   const route = (verb, pattern, feed, answer) => ({ verb, pattern, feed, answer });
   const OPS = '/api/business-os/hotel';
+  const taskRefused = (status, code, message) => ({ status, body: { success: false, code, message } });
   const routes = [
     // ── reads ──
     // routes/businessOSRoutes.js:825 GET /api/business-os/hotel/rooms — requirePermission('hotel.rooms.view'); { success, rooms: [HotelRoom] } ordered floor, roomNumber; honours ?status ?roomType ?locationId; ?floor reaches an Int column as text and Prisma refuses it (400)
@@ -729,44 +730,48 @@ export function hotelStandIn(q, who) {
       Object.assign(t, { employeeId: e.id, userId: e.userId, status: 'IN_PROGRESS', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       return ok({ success: true, task: t });
     })),
-    // routes/businessOSRoutes.js:869 PATCH /api/business-os/hotel/housekeeping/:id/checklist — requirePermission('hotel.housekeeping.manage'); reads ONLY { itemIndex, done } from the body (anything else is ignored), sets that item's done, and flips the task to COMPLETED when every item is done (an empty list counts); { success, task }
+    // routes/businessOSRoutes.js PATCH /api/business-os/hotel/housekeeping/:id/checklist — requirePermission('hotel.housekeeping.manage'); hotelOpsService.updateChecklist reads ONLY { itemIndex, done }, answers 409 NOT_YOUR_TASK unless the task's userId is the caller's and it is IN_PROGRESS, 400 INVALID_CHECKLIST_ITEM for a bad item or state, and flips the task to COMPLETED when every item is done; { success, task }
     route('PATCH', new RegExp(`^${OPS}/housekeeping/([^/]+)/checklist$`), 'hk-checklist', gate(['hotel.housekeeping.manage'], (m, body) => {
       const t = taskById(m[1]);
       if (!t) return invalid('Task not found.');
-      if (!Array.isArray(t.checklistItems)) return invalid('task.checklistItems is not iterable');
-      const list = [...t.checklistItems];
+      if (t.userId !== who.user.id || t.status !== 'IN_PROGRESS') return taskRefused(409, 'NOT_YOUR_TASK', 'The task changed or is no longer yours. Refresh your rooms.');
       const { itemIndex, done } = body;
-      if (itemIndex >= 0 && itemIndex < list.length) list[itemIndex] = { ...list[itemIndex], done };
+      if (!Number.isInteger(itemIndex) || !t.checklistItems[itemIndex] || typeof done !== 'boolean') return taskRefused(400, 'INVALID_CHECKLIST_ITEM', 'Choose a checklist item and its checked state.');
+      const list = [...t.checklistItems];
+      list[itemIndex] = { ...list[itemIndex], done };
       const allDone = list.every((item) => item.done);
       Object.assign(t, { checklistItems: list, ...(allDone ? { status: 'COMPLETED', completedAt: new Date().toISOString() } : {}), updatedAt: new Date().toISOString() });
       return ok({ success: true, task: t });
     })),
-    // routes/businessOSRoutes.js:876 POST /api/business-os/hotel/housekeeping/:id/complete — requirePermission('hotel.housekeeping.manage'); { success, task }; status COMPLETED, completedAt, photoProofUrl -> afterPhotoUrl, notes -> description; a room in CLEANING with no holding stay becomes AVAILABLE
+    // routes/businessOSRoutes.js POST /api/business-os/hotel/housekeeping/:id/complete — requirePermission('hotel.housekeeping.manage'); hotelStaffService.completeTask: { success, task }. On a COMPLETED task with nothing to add it only repeats the room step, for anyone on the team; otherwise 409 NOT_YOUR_TASK unless the task is the caller's and IN_PROGRESS. notes are added to the description, photoProofUrl -> afterPhotoUrl; a room in CLEANING with no holding stay becomes AVAILABLE
     route('POST', new RegExp(`^${OPS}/housekeeping/([^/]+)/complete$`), 'hk-complete', gate(['hotel.housekeeping.manage'], (m, body) => {
+      if (who.isAdmin) return taskRefused(403, 'NOT_ON_THE_TEAM', "Only a member of this hotel's team has rooms to look after.");
       const t = taskById(m[1]);
-      if (!t) return invalid('Task not found.');
+      if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
+      const notes = String(body.notes ?? '').trim();
+      if (t.status !== 'COMPLETED' || notes || body.photoProofUrl) {
+        if (t.userId !== who.user.id || t.status !== 'IN_PROGRESS') return taskRefused(409, 'NOT_YOUR_TASK', 'Only a task you have started can be finished here.');
+        Object.assign(t, {
+          status: 'COMPLETED', completedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+          ...(body.photoProofUrl ? { afterPhotoUrl: body.photoProofUrl } : {}), ...(notes ? { description: [t.description, notes].filter(Boolean).join(' · ') } : {}),
+        });
+      }
       const room = roomById(t.roomId);
-      if (!room) return invalid('Task room not found for this business.');
-      Object.assign(t, {
-        status: 'COMPLETED', completedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-        ...(body.photoProofUrl !== undefined ? { afterPhotoUrl: body.photoProofUrl } : {}), ...(body.notes !== undefined ? { description: body.notes } : {}),
-      });
       if (room.status === 'CLEANING' && !room.currentReservationId) room.status = 'AVAILABLE';
       return ok({ success: true, task: t });
     })),
-    // routes/businessOSRoutes.js:883 POST /api/business-os/hotel/housekeeping/:id/inspect — requirePermission('hotel.housekeeping.inspect') (a housekeeper does not hold it); { success, task }; passed -> INSPECTED, failed -> stored as IN_PROGRESS but the answer is the FAILED snapshot; no check on the task's current status
+    // routes/businessOSRoutes.js POST /api/business-os/hotel/housekeeping/:id/inspect — requirePermission('hotel.housekeeping.inspect') (a housekeeper does not hold it); hotelOpsService.inspectCompletedTask: { success, task }; passed -> INSPECTED, failed -> IN_PROGRESS again and needs a reason (400 REASON_REQUIRED); 409 NOT_READY_TO_INSPECT unless the task is COMPLETED
     route('POST', new RegExp(`^${OPS}/housekeeping/([^/]+)/inspect$`), 'hk-inspect', gate(['hotel.housekeeping.inspect'], (m, body) => {
+      const { passed } = body;
+      const reason = String(body.notes ?? '').trim();
+      if (typeof passed !== 'boolean') return taskRefused(400, 'INSPECTION_RESULT_REQUIRED', 'Say whether the task passed or failed.');
+      if (!passed && !reason) return taskRefused(400, 'REASON_REQUIRED', 'Say why it failed, so it can be put right.');
       const t = taskById(m[1]);
-      if (!t) return invalid('Task not found.');
-      const passed = body.passed;
+      if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
+      if (t.status !== 'COMPLETED') return taskRefused(409, 'NOT_READY_TO_INSPECT', 'Only a finished task that has not been inspected yet can be inspected.');
       const now = new Date().toISOString();
-      Object.assign(t, {
-        status: passed ? 'INSPECTED' : 'FAILED', inspectedAt: now, updatedAt: now,
-        ...(body.notes !== undefined ? { inspectionNote: body.notes } : {}), ...(passed !== undefined ? { inspectionPassed: passed } : {}),
-      });
-      const snapshot = { ...t };
-      if (!passed) t.status = 'IN_PROGRESS';
-      return ok({ success: true, task: snapshot });
+      Object.assign(t, { status: passed ? 'INSPECTED' : 'IN_PROGRESS', inspectedAt: now, updatedAt: now, inspectionNote: reason || null, inspectionPassed: passed });
+      return ok({ success: true, task: t });
     })),
 
     // ── front desk ──
@@ -989,7 +994,12 @@ export function hotelStandIn(q, who) {
 
   // The front desk, the housekeeping board and the check-in count, from the same state.
   // The harnesses load these ahead of every other stand-in.
+  const signedInAs = employees.find((e) => e.userId === who.user?.id && e.status === 'ACTIVE');
   const shadowed = [
+    // GET /api/business-os/employees/me for a hotel employee signed in with `emp=`; everyone else is home.js's.
+    ...(signedInAs ? [route('GET', /^\/api\/business-os\/employees\/me$/, null, () => ok({
+      success: true, employee: { ...signedInAs, permissions: ALL_RIGHTS.filter((k) => holds(k)), effectivePermissions: ALL_RIGHTS.filter((k) => holds(k)) },
+    }))] : []),
     // routes/businessOSRoutes.js:891 GET /api/business-os/hotel/front-desk?date= — requirePermission(['hotel.front_desk.manage','hotel.guests.view']); { success, overview: { date, arrivals, departures, inHouse, availableRooms, arrivalList, departureList, inHouseList } }; a missing or bad ?date makes Prisma refuse (400 { success, message }, not 500)
     route('GET', new RegExp(`^${OPS}/front-desk$`), 'frontdesk', gate(['hotel.front_desk.manage', 'hotel.guests.view'], (m, b, url) => {
       const overview = frontDeskOverview(qs(url).get('date'));

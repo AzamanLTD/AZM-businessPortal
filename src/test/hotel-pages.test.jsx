@@ -547,6 +547,8 @@ describe('housekeeping', () => {
     expect(screen.queryByText('No housekeeping tasks')).toBeNull();
   });
 
+  // Rooms 204 and 202 are gifty.acquah's, 105 is samuel.kyei's (emp 3 and 4 in the stand-in).
+  const GIFTY = 'as=staff&emp=3&rights=hotel.housekeeping.manage,hotel.rooms.view';
   const cardOf = async (room) => (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText(room));
   const statOf = (label) => screen.getAllByText(label).map((e) => e.closest('.i-stat')).find(Boolean);
 
@@ -566,7 +568,7 @@ describe('housekeeping', () => {
   });
 
   it('a sent-back clean keeps its actions; done again, it waits for an inspector', async () => {
-    mount(<HotelHousekeeping />, startServer());
+    mount(<HotelHousekeeping />, startServer('as=staff&emp=4&rights=hotel.housekeeping.manage,employees.view'));
     fireEvent.click(await cardOf('Room 105'));
     const dialog = await screen.findByTestId('task-dialog');
     expect(within(dialog).getByText('Sent back after an inspection: Mould behind the bathroom mirror. Redo.')).toBeTruthy();
@@ -588,7 +590,7 @@ describe('housekeeping', () => {
   });
 
   it('someone without the inspect right sees the reason but gets no inspecting', async () => {
-    mount(<HotelHousekeeping />, startServer('as=staff&rights=hotel.housekeeping.manage,hotel.rooms.view'));
+    mount(<HotelHousekeeping />, startServer('as=staff&emp=4&rights=hotel.housekeeping.manage,hotel.rooms.view'));
     fireEvent.click(await cardOf('Room 105'));
     const dialog = await screen.findByTestId('task-dialog');
     expect(within(dialog).getByText(/Mould behind the bathroom mirror/)).toBeTruthy();
@@ -618,7 +620,7 @@ describe('housekeeping', () => {
   });
 
   it('ticks a checklist item with the fields the server reads', async () => {
-    mount(<HotelHousekeeping />, startServer());
+    mount(<HotelHousekeeping />, startServer(GIFTY));
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
@@ -628,7 +630,7 @@ describe('housekeeping', () => {
   });
 
   it('the last tick completes the task and makes the room ready, not left "being cleaned"', async () => {
-    mount(<HotelHousekeeping />, startServer());
+    mount(<HotelHousekeeping />, startServer(GIFTY));
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
@@ -647,7 +649,7 @@ describe('housekeeping', () => {
   });
 
   it('when making the room ready fails after the last tick, says so and keeps "Mark done" offered', async () => {
-    mount(<HotelHousekeeping />, startServer('fail=hk-complete'));
+    mount(<HotelHousekeeping />, startServer(`${GIFTY}&fail=hk-complete`));
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
@@ -660,6 +662,83 @@ describe('housekeeping', () => {
     const still = await screen.findByTestId('room-still-cleaning');
     expect(within(still).getByRole('button', { name: 'Mark done' })).toBeTruthy();
     expect(within(screen.getByTestId('task-dialog')).getByText('Being cleaned')).toBeTruthy();
+  });
+
+  const openTask = async (room, search) => {
+    mount(<HotelHousekeeping />, startServer(search));
+    fireEvent.click(await cardOf(room));
+    return screen.findByTestId('task-dialog');
+  };
+  const cannotFinish = (dialog) => {
+    expect(within(dialog).queryByRole('button', { name: /Check minibar and restock/ })).toBeNull();
+    expect(within(dialog).getByText('Check minibar and restock')).toBeTruthy();       // still shown, to read
+    expect(within(dialog).queryByRole('button', { name: 'Mark done' })).toBeNull();
+    expect(within(dialog).queryByLabelText(/Note for the inspector/)).toBeNull();
+    expect(within(dialog).queryByText('Complete and inspect it myself')).toBeNull();
+  };
+
+  it('the owner sees whose task it is and can reassign it, but not tick it or mark it done', async () => {
+    const dialog = await openTask('Room 204');
+    cannotFinish(dialog);
+    expect(within(dialog).getByTestId('not-your-task').textContent).toMatch(/^gifty\.acquah has this task\..*reassign it below\.$/);
+    expect(within(dialog).getByRole('button', { name: 'Reassign' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Take it over' })).toBeNull();     // the owner has no employee row
+  });
+
+  it('staff who cannot be given tasks are told who to ask, and offered nothing the server refuses', async () => {
+    const dialog = await openTask('Room 204', 'as=staff&emp=7&rights=hotel.housekeeping.manage');
+    cannotFinish(dialog);
+    expect(within(dialog).getByTestId('not-your-task').textContent).toMatch(/ask someone who can assign tasks\.$/);
+    expect(within(dialog).queryByRole('button', { name: /Take it|Reassign/ })).toBeNull();
+  });
+
+  it.each([
+    ['without the employees right', 'as=staff&emp=4&rights=hotel.housekeeping.manage', 4],
+    ['with the employees right', 'as=staff&emp=2&rights=hotel.housekeeping.manage,hotel.housekeeping.inspect,employees.view', 2],
+  ])('a colleague %s takes the task over, and only then can work on it', async (_who, search, n) => {
+    const dialog = await openTask('Room 204', search);
+    cannotFinish(dialog);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Take it over' }));
+    const item = await within(dialog).findByRole('button', { name: /Check minibar and restock/ });
+    const [{ body }] = asked('POST', /housekeeping\/[^/]+\/assign$/);
+    expect(body.employeeId).toMatch(new RegExp(`${n}$`));
+    expect(within(dialog).queryByTestId('not-your-task')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Take it over' })).toBeNull();
+    fireEvent.click(item);
+    await waitFor(() => expect(item.getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked done, waiting for an inspector'));
+    expect(toast.stop).not.toHaveBeenCalled();
+  });
+
+  it('when the task was taken over meanwhile, shows the refusal and reads the board again', async () => {
+    const dialog = await openTask('Room 204', GIFTY);
+    const taskPath = '/api/business-os/hotel/housekeeping';
+    const { board } = await (await window.fetch(taskPath)).json();
+    const [mine, samuels] = ['204', '105'].map((n) => board.inProgress.find((t) => t.room.roomNumber === n));
+    await window.fetch(`${taskPath}/${mine.id}/assign`, { method: 'POST', body: JSON.stringify({ employeeId: samuels.employeeId }) });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Check minibar and restock/ }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('The task changed or is no longer yours. Refresh your rooms.'));
+    expect((await within(dialog).findByTestId('not-your-task')).textContent).toMatch(/^samuel\.kyei has this task\./);
+    cannotFinish(dialog);
+  });
+
+  it('a finished task whose room was not made ready can be completed again by someone else on the team', async () => {
+    const home = startServer(`${GIFTY}&fail=hk-complete`);
+    const { board } = await (await window.fetch('/api/business-os/hotel/housekeeping')).json();
+    const task = board.inProgress.find((t) => t.room.roomNumber === '204');
+    for (const itemIndex of [4, 5, 6]) {
+      await window.fetch(`/api/business-os/hotel/housekeeping/${task.id}/checklist`, { method: 'PATCH', body: JSON.stringify({ itemIndex, done: true }) });
+    }
+    home.failing.delete('hk-complete');
+    home.user.id = 604;                                                    // samuel.kyei, whose task it never was
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 204'));
+    const still = await screen.findByTestId('room-still-cleaning');
+    fireEvent.click(within(still).getByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(screen.queryByTestId('room-still-cleaning')).toBeNull());
+    expect(toast.stop).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId('task-dialog')).queryByText('Being cleaned')).toBeNull();
   });
 
   it('does not ask a housekeeper for the team list, and says what they cannot do', async () => {
