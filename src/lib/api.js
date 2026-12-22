@@ -48,7 +48,7 @@ function buildProducts(request) {
   };
   return products;
 }
-export const products = productsFor();
+export const products = buildProducts((...args) => request(...args));
 
 export const orders = {
   list:         (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/orders${qs ? `?${qs}` : ''}`); },

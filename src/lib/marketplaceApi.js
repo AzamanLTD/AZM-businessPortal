@@ -445,7 +445,7 @@ function buildHotelOpsApi(request) {
   };
   return hotelOpsApi;
 }
-export const hotelOpsApi = hotelOpsApiFor();
+export const hotelOpsApi = buildHotelOpsApi((...args) => request(...args));
 
 // The room bill of a checked-in stay (AzamanLTD/AZM-backend#474,
 // routes/businessOSStayFolioRoutes.js). Every answer carries the bill as
@@ -731,7 +731,7 @@ function buildRetailApi(request) {
   };
   return retailApi;
 }
-export const retailApi = retailApiFor();
+export const retailApi = buildRetailApi((...args) => request(...args));
 export default marketplaceApi;
 
 
