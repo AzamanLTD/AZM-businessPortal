@@ -78,11 +78,15 @@ const lookRoute = (verb) => ({
 // products, tax presets, orders and invoices are built once by home.js and
 // shared (`home.who`), so every stand-in answers from the same rows.
 const hotel = hotelStandIn(q, home.who);
+const transit = transitStandIn(q, home.who);
+const ride = home.who.type === 'TRANSIT';
 const areas = [
-  ...hotel.shadowed, ...counter.routes, ...home.routes,
+  ...hotel.shadowed, ...counter.routes, ...(ride ? [transit.tripList] : []), ...home.routes,
+  // The active employee list must come from the same workplace as the trips.
+  ...(ride ? transit.routes : []),
   ...hotel.routes,
   ...restaurantStandIn(q, home.who).routes,
-  ...transitStandIn(q, home.who).routes,
+  ...(ride ? [] : transit.routes),
   ...commerceStandIn(q, home.who).routes,
   ...peopleStandIn(q, home.who).routes,
   ...growthStandIn(q, home.who).routes,
