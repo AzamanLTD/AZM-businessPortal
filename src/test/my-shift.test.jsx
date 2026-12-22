@@ -3,14 +3,15 @@
 // /employees/shifts/:id/clock-in|clock-out). Nothing mocks the portal's own API
 // client: each request goes all the way down to fetch. The clock is pinned.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { AuthContext } from '@/lib/AuthContext';
 import { CediRateProvider } from '@/lib/CediRate';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { shiftView } from '@/lib/myShiftApi';
+import { PaneActiveContext } from '@/lib/paneActive';
 import MyShift from '@/components/home/MyShift';
 import TodayHome from '@/pages/TodayHome';
 import Dashboard from '@/pages/Dashboard';
@@ -250,6 +251,214 @@ describe('an answer that does not settle it', () => {
     fireEvent.click(await button('Check my shift'));
     expect(await button('End shift')).toBeEnabled();
     expect(sent('/clock-in')).toHaveLength(1);
+  });
+});
+
+describe('left, hidden, offline and moved', () => {
+  const lost = () => { throw new TypeError('Failed to fetch'); };
+  const held = (kind, landed) => {
+    const wait = {};
+    answers[kind] = (id) => new Promise((r) => { wait.release = () => r(json(200, landed(id))); });
+    return wait;
+  };
+  const started = (id) => ({ success: true, shift: clockIn(id) });
+  // One tree that can be given another workplace or folded, as the desk does.
+  function desk(client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })) {
+    const tree = ({ biz = 'biz-1', active = true, shown = true } = {}) => (
+      <QueryClientProvider client={client}>
+        <AuthContext.Provider value={{ user: { id: 77, role: 'USER' }, bizProfile: { id: biz, userId: 20, businessName: biz } }}>
+          <PaneActiveContext.Provider value={active}>{shown && <MyShift />}</PaneActiveContext.Provider>
+          <input aria-label="Elsewhere" />
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+    const view = render(tree());
+    return { client, show: (over) => view.rerender(tree(over)) };
+  }
+  const offline = (value) => vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(!value);
+  afterEach(() => { vi.restoreAllMocks(); onlineManager.setOnline(true); });
+
+  it('a start on its way cannot be sent again after leaving the page and coming back', async () => {
+    const wait = held('clock-in', started);
+    const { show } = desk();
+    fireEvent.click(await button('Start shift'));
+    await waitFor(() => expect(sent('/clock-in')).toHaveLength(1));
+    show({ shown: false });
+    show();
+    const again = await button('Starting shift');
+    expect(again).toBeDisabled();
+    wait.release();
+    expect(await button('End shift')).toBeEnabled();
+    expect(sent('/clock-in')).toHaveLength(1);
+  });
+
+  it('two cards for one person send one start', async () => {
+    const wait = held('clock-in', started);
+    open({ ui: <><MyShift /><MyShift /></> });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Start shift' })).toHaveLength(2));
+    const both = screen.getAllByRole('button', { name: 'Start shift' });
+    act(() => { both[0].click(); both[1].click(); });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Starting shift' })).toHaveLength(2));
+    wait.release();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'End shift' })).toHaveLength(2));
+    expect(sent('/clock-in')).toHaveLength(1);
+  });
+
+  it('two taps on the confirmation send one end', async () => {
+    shifts = [onShift()];
+    open();
+    fireEvent.click(await button('End shift'));
+    const sure = within(await screen.findByRole('dialog')).getByRole('button', { name: 'End shift now' });
+    act(() => { sure.click(); sure.click(); });
+    expect(await screen.findByTestId('my-shift-ended')).toBeInTheDocument();
+    expect(sent('/clock-out')).toHaveLength(1);
+  });
+
+  it('a lost answer is still not known after leaving and coming back', async () => {
+    answers['clock-in'] = () => { answers.list = () => json(503, {}); return lost(); };
+    const { show } = desk();
+    fireEvent.click(await button('Start shift'));
+    await screen.findByTestId('my-shift-unsure');
+    show({ shown: false });
+    show();
+    expect(await screen.findByTestId('my-shift-unsure')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Start shift|End shift/ })).toBeNull();
+  });
+
+  it('a lost answer keeps its warning when the schedule is refused', async () => {
+    answers['clock-in'] = () => { answers.list = () => json(403, { message: 'No' }); return lost(); };
+    open();
+    fireEvent.click(await button('Start shift'));
+    const alert = await screen.findByTestId('my-shift-unsure');
+    await waitFor(() => expect(alert).toHaveFocus());
+    fireEvent.click(await button('Check my shift'));
+    await waitFor(() => expect(alert).toHaveTextContent('There is still no answer.'));
+    answers.list = null;
+    fireEvent.click(await button('Check my shift'));
+    await waitFor(() => expect(screen.getByTestId('my-shift-title')).toHaveFocus());
+  });
+
+  it('offline sends nothing and says so, until the connection is back', async () => {
+    open();
+    const start = await button('Start shift');
+    offline(true);
+    fireEvent.click(start);
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are offline, so nothing was sent and your shift has not started.');
+    expect(sent('/clock-in')).toHaveLength(0);
+    offline(false);
+    act(() => { window.dispatchEvent(new Event('online')); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(await button('Start shift'));
+    expect(await button('End shift')).toBeEnabled();
+    expect(sent('/clock-in')).toHaveLength(1);
+  });
+
+  it('a lost answer settles by itself on reconnecting', async () => {
+    answers['clock-in'] = (id) => { clockIn(id); answers.list = lost; return lost(); };
+    desk();
+    fireEvent.click(await button('Start shift'));
+    await screen.findByTestId('my-shift-unsure');
+    act(() => onlineManager.setOnline(false));
+    answers.list = null;
+    act(() => onlineManager.setOnline(true));
+    expect(await button('End shift')).toBeEnabled();
+    expect(sent('/clock-in')).toHaveLength(1);
+  });
+
+  it('a tab shown again reads the clock at once', async () => {
+    open();
+    await button('Start shift');
+    vi.setSystemTime(new Date(2026, 11, 22, 18));
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(screen.getByText('No shift is scheduled for you')).toBeInTheDocument();
+  });
+
+  it('a page brought forward asks again, and has put its question away', async () => {
+    shifts = [onShift()];
+    const { show } = desk();
+    fireEvent.click(await button('End shift'));
+    await screen.findByRole('dialog');
+    show({ active: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    clockOut('s1');
+    show({ active: true });
+    expect(await screen.findByTestId('my-shift-ended')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('someone taken off the staff loses the card when a page is brought forward', async () => {
+    const { show } = desk();
+    await button('Start shift');
+    show({ active: false });
+    job = null;
+    show({ active: true });
+    await waitFor(() => expect(screen.queryByTestId('my-shift')).toBeNull());
+  });
+
+  it('a refused start checks whether the person still works here', async () => {
+    answers['clock-in'] = () => { job.status = 'SUSPENDED'; return json(400, { success: false, message: 'Business scope is required for this mutation.' }); };
+    open();
+    fireEvent.click(await button('Start shift'));
+    await waitFor(() => expect(screen.queryByTestId('my-shift')).toBeNull());
+  });
+
+  it.each([
+    ['the job is refused', 'me', () => json(403, { message: 'No' })],
+    ['the job names another workplace', 'me', () => json(200, { success: true, employee: { ...job, businessProfileId: 'biz-2' } })],
+    ['the schedule is refused', 'list', () => json(403, { message: 'No' })],
+    ['the schedule cannot be read', 'list', () => json(200, { success: true })],
+  ])('an earlier answer is not acted on once %s', async (_, which, reply) => {
+    const { client } = desk();
+    await button('Start shift');
+    answers[which] = reply;
+    await act(async () => { await client.refetchQueries({ queryKey: ['my-shift'] }); });
+    expect(await screen.findByTestId('my-shift-failed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start shift' })).toBeNull();
+  });
+
+  it('names what was sent when the schedule moves on before the answer', async () => {
+    const wait = held('clock-in', (id) => ({ success: true, shift: shifts.find((s) => s.id === id) }));
+    const { client } = desk();
+    fireEvent.click(await button('Start shift'));
+    await waitFor(() => expect(wait.release).toBeTruthy());
+    clockIn('s1');
+    await act(async () => { await client.refetchQueries({ queryKey: ['my-shift', 'biz-1', 77, 'shifts'] }); });
+    expect(await button('Starting shift')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Ending shift' })).toBeNull();
+    wait.release();
+    expect(await button('End shift')).toBeEnabled();
+  });
+
+  it('an answer for the workplace just left changes only that workplace', async () => {
+    const wait = held('clock-in', started);
+    const { client, show } = desk();
+    fireEvent.click(await button('Start shift'));
+    await waitFor(() => expect(wait.release).toBeTruthy());
+    const first = shifts;
+    job = { ...job, businessProfileId: 'biz-2' };
+    shifts = [shiftOf({ id: 's2', businessProfileId: 'biz-2' })];
+    show({ biz: 'biz-2' });
+    expect(await button('Start shift')).toBeEnabled();
+    const second = shifts;
+    shifts = first;
+    wait.release();
+    await waitFor(() => expect(client.getQueryData(['my-shift', 'biz-1', 77, 'shifts'])[0].status).toBe('LATE'));
+    shifts = second;
+    expect(screen.getByRole('button', { name: 'Start shift' })).toBeEnabled();
+    expect(screen.queryByTestId('my-shift-note')).toBeNull();
+    expect(sent('/clock-in')).toEqual([expect.objectContaining({ path: expect.stringContaining('/s1/'), business: 'biz-1' })]);
+  });
+
+  it('the outcome does not take the focus from another field', async () => {
+    const wait = held('clock-in', started);
+    desk();
+    fireEvent.click(await button('Start shift'));
+    await waitFor(() => expect(wait.release).toBeTruthy());
+    screen.getByLabelText('Elsewhere').focus();
+    wait.release();
+    expect(await screen.findByTestId('my-shift-note')).toHaveTextContent('Shift started');
+    expect(await button('End shift')).toBeEnabled();
+    expect(screen.getByLabelText('Elsewhere')).toHaveFocus();
   });
 });
 
