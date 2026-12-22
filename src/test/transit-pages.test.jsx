@@ -1135,6 +1135,154 @@ describe('Manifests', () => {
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/boarded$/)));
   }, T);
 
+  describe('a ticket sold at the counter', () => {
+    const REF = 'TRN-0A1B2C3D'; // Efua Sarpong, seats 9A and 9B; the stand-in's code for it is ABC234
+    const BOARD = '/api/business-os/transit/manifests/board-ticket';
+    const boardings = () => asked.filter((r) => r.path === BOARD);
+    const manifestReads = () => asked.filter((r) => r.method === 'GET' && r.path.includes('/transit/manifests/')).length;
+    const row = (name = 'Efua Sarpong') => screen.getByText(name, { selector: '.i-row__title' }).closest('.i-row');
+    // Answers the boarding route through `answer(real)`, where real() boards on the stand-in as usual.
+    const boardingAnswers = (answer) => (stand) => [{
+      verb: 'POST', pattern: /\/manifests\/board-ticket$/, feed: null,
+      answer: (m, body, url) => answer(() => stand.routes.find((r) => r.verb === 'POST' && r.pattern.test(BOARD)).answer(m, body, url)),
+    }];
+    const openTicket = async (search = 'countertickets=1', extraRoutes) => {
+      open(TransitManifests, search, { route: '/transit-manifests', extraRoutes });
+      await chooseFirstKumasiTrip();
+      fireEvent.click(await screen.findByRole('button', { name: 'Board Efua Sarpong by ticket code' }));
+      return screen.findByLabelText('Ticket code');
+    };
+    const enter = (code) => {
+      fireEvent.change(screen.getByLabelText('Ticket code'), { target: { value: code } });
+      fireEvent.click(screen.getByRole('button', { name: 'Board passenger' }));
+    };
+
+    it('is listed by its buyer, paid in cash, and boards by ticket only', async () => {
+      open(TransitManifests, 'countertickets=1', { route: '/transit-manifests' });
+      await chooseFirstKumasiTrip();
+      await screen.findByText('Efua Sarpong');
+      expect(within(row()).getByText('Paid in cash')).toBeTruthy();
+      expect(within(row()).getByText('GH₵ 240.00')).toBeTruthy();
+      expect(within(row()).queryByRole('button', { name: 'Board by ID' })).toBeNull();
+      expect(within(row('Ama Owusu')).queryByRole('button', { name: /by ticket code/ })).toBeNull();
+      expect(screen.getByText(/Counter tickets board by the code on the ticket/)).toBeTruthy();
+    }, T);
+
+    it('boards the chosen row with the code the passenger gives, which is never filled in', async () => {
+      const input = await openTicket();
+      expect(input.value).toBe('');
+      // Enter invokes the first submit button. It must never trigger Cancel.
+      expect([...input.form.querySelectorAll('button')].filter(b => b.type === 'submit'))
+        .toEqual([screen.getByRole('button', { name: 'Board passenger' })]);
+      expect(document.body.textContent).not.toContain('ABC234');
+      expect(askedFor('/counter/sales')).toBe(false); // the ticket, which holds the code, is not fetched
+      expect(screen.getByRole('button', { name: 'Board passenger' }).disabled).toBe(true);
+      enter('abc');
+      expect(await screen.findByText('The code is the six letters and numbers on the ticket.')).toBeTruthy();
+      expect(boardings()).toHaveLength(0);
+
+      enter(' abc 234 ');
+      await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Efua Sarpong boarded'));
+      expect(boardings().map((r) => r.body)).toEqual([{ bookingRef: REF, code: 'ABC234' }]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(within(row()).getByText('Boarded')).toBeTruthy());
+      expect(within(row('Yaw Mensah')).getByText('Waiting')).toBeTruthy();
+      // Another ticket starts with an empty box, not the last code.
+      fireEvent.click(screen.getByRole('button', { name: 'Board Yaw Mensah by ticket code' }));
+      expect((await screen.findByLabelText('Ticket code')).value).toBe('');
+    }, T);
+
+    it('another passenger\'s code is refused in the server\'s words and boards nobody', async () => {
+      await openTicket();
+      enter('XYZ789');
+      expect(await screen.findByText('No ticket matches that code.')).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+      expect(within(row()).getByText('Waiting')).toBeTruthy();
+      expect(within(row('Yaw Mensah')).getByText('Waiting')).toBeTruthy();
+    }, T);
+
+    it('a ticket boarded meanwhile is said to be so, and the manifest is read again', async () => {
+      await openTicket('countertickets=1', boardingAnswers((real) => { real(); return real(); }));
+      enter('ABC234');
+      expect(await screen.findByText('This passenger is already boarded.')).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+      await waitFor(() => expect(within(row()).getByText('Boarded')).toBeTruthy());
+    }, T);
+
+    it('a lost reply is looked up: the manifest shows it boarded, and it is not sent again', async () => {
+      await openTicket('countertickets=1', boardingAnswers((real) => { real(); throw new TypeError('Failed to fetch'); }));
+      const before = manifestReads();
+      enter('ABC234');
+      expect(await screen.findByText('The manifest shows this ticket boarded')).toBeTruthy();
+      expect(manifestReads()).toBe(before + 1);
+      expect(boardings()).toHaveLength(1);
+      expect(toast.go).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Board passenger' })).toBeNull();
+      expect(within(row()).getByText('Boarded')).toBeTruthy();
+    }, T);
+
+    it('a request that never arrived leaves the passenger waiting, and can be tried again', async () => {
+      let tries = 0;
+      await openTicket('countertickets=1', boardingAnswers((real) => { tries += 1; if (tries === 1) throw new TypeError('Failed to fetch'); return real(); }));
+      enter('ABC234');
+      expect(await screen.findByText(/still shows this passenger waiting/)).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Board passenger' }));
+      await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Efua Sarpong boarded'));
+    }, T);
+
+    it('when the manifest cannot be read either it is not known, and only checking is offered', async () => {
+      let lost = false;
+      await openTicket('countertickets=1', (stand) => [
+        ...boardingAnswers((real) => { real(); lost = true; throw new TypeError('Failed to fetch'); })(stand),
+        {
+          verb: 'GET', pattern: /^\/api\/business-os\/transit\/manifests\/([^/]+)$/, feed: null,
+          answer: (m, body, url) => (lost ? { status: 500, body: { success: false, message: 'Internal error' } }
+            : stand.routes.filter((r) => r.verb === 'GET' && r.feed === 'manifest').at(-1).answer(m, body, url)),
+        },
+      ]);
+      enter('ABC234');
+      expect(await screen.findByText('It is not known whether this ticket boarded')).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Board passenger' })).toBeNull();
+      lost = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Check the manifest' }));
+      expect(await screen.findByText('The manifest shows this ticket boarded')).toBeTruthy();
+      expect(boardings()).toHaveLength(1);
+    }, T);
+
+    it('an answer about another booking is not taken as this one boarding', async () => {
+      await openTicket('countertickets=1', boardingAnswers(() => ({
+        status: 200, body: { success: true, method: 'COUNTER_TICKET', booking: { id: 'other', bookingRef: 'TRN-4E5F6A7B', status: 'IN_PROGRESS', tripId: 'other' } },
+      })));
+      enter('ABC234');
+      expect(await screen.findByText(/did not confirm the boarding/)).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+    }, T);
+
+    it('staff who may only see the manifest are offered no boarding; with the right they are', async () => {
+      const view = 'countertickets=1&as=staff&rights=transit.trips.view,transit.manifests.view';
+      open(TransitManifests, view, { route: '/transit-manifests' });
+      await chooseFirstKumasiTrip();
+      await screen.findByText('Efua Sarpong');
+      expect(screen.queryByRole('button', { name: /by ticket code|Board by ID/ })).toBeNull();
+      cleanup();
+      invalidatePermissionCache();
+      await openTicket(`${view},transit.manifests.manage`);
+      enter('ABC234');
+      await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Efua Sarpong boarded'));
+    }, T);
+
+    it('a right taken away since is the server\'s refusal, shown as said', async () => {
+      await openTicket('countertickets=1', boardingAnswers(() => ({
+        status: 403, body: { success: false, message: 'You do not have permission to perform this action. Required: transit.manifests.manage', requiredPermission: 'transit.manifests.manage' },
+      })));
+      enter('ABC234');
+      expect(await screen.findByText(/You do not have permission to perform this action/)).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+    }, T);
+  });
+
   it('shows the parcels aboard (its `parcels`) on the cargo tab', async () => {
     open(TransitManifests, '', { route: '/transit-manifests' });
     await chooseFirstKumasiTrip();

@@ -598,6 +598,9 @@ export const transitOpsApi = {
   liveManifest: (tripId) => request(`/api/business-os/transit/manifests/${tripId}`),
   // Board by ID check: { bookingId, azamanId } (transit.manifests.manage).
   boardPassenger: (data) => request('/api/business-os/transit/manifests/board', { method: 'POST', body: JSON.stringify(data) }),
+  // Board a ticket sold at the counter by the code on it (transit.manifests.manage). Answers { success, method:
+  // 'COUNTER_TICKET', booking: { id, bookingRef, status, tripId, checkedInAt }, seats, buyerName, paidBy }.
+  boardTicket: ({ bookingRef, code }) => request('/api/business-os/transit/manifests/board-ticket', { method: 'POST', body: JSON.stringify({ bookingRef, code }) }),
 
   // Routes — use transit trips endpoint
   routes: () => request('/api/business/transit/trips'),

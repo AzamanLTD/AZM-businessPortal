@@ -18,6 +18,8 @@
 //     and the { success: false, message } envelope are the server's (wrap() in
 //     routes/businessOSRoutes.js) and the message text is an approximation.
 //   - ?qronly=1 makes the business board by QR only (policy.allowIdCheck false).
+//   - ?countertickets=1 adds two walk-up cash sales (no account, a ticket code) to
+//     the trip that is boarding.
 // =============================================================================
 
 import { ok, created, refused, notFound, invalid, daysAgo, hoursAgo, inHours, minutesAgo, PEOPLE } from './kit.js';
@@ -157,11 +159,11 @@ export function transitStandIn(q, who) {
     const t = tripNo[tripKey];
     const n = bookings.length + 1;
     bookings.push({
-      id: uid(3, n), tripId: t.id, customerId: PAX[pax].id, status, escrowStatus,
-      seats: seatIds.map((seatId, i) => ({ seatId, passengerName: i === 0 ? PAX[pax].name : (extra.companions && extra.companions[i - 1]) || null })),
+      id: uid(3, n), tripId: t.id, customerId: pax === null ? null : PAX[pax].id, status, escrowStatus,
+      seats: seatIds.map((seatId, i) => ({ seatId, passengerName: i === 0 ? (pax === null ? null : PAX[pax].name) : (extra.companions && extra.companions[i - 1]) || null })),
       amount: extra.amount ?? Number(t.fareUsdc) * seatIds.length,
-      amountGhs: t.fareGhs == null ? null : ((extra.amount ?? Number(t.fareUsdc) * seatIds.length) * 10).toFixed(2),
-      bookingRef: `TRN-${String(new Date(t.departureAt).getUTCMonth() + 1).padStart(2, '0')}${String(new Date(t.departureAt).getUTCDate()).padStart(2, '0')}-${hex(n * 40503, 4).toUpperCase()}`,
+      amountGhs: extra.amountGhs ?? (t.fareGhs == null ? null : ((extra.amount ?? Number(t.fareUsdc) * seatIds.length) * 10).toFixed(2)),
+      bookingRef: extra.bookingRef ?? `TRN-${String(new Date(t.departureAt).getUTCMonth() + 1).padStart(2, '0')}${String(new Date(t.departureAt).getUTCDate()).padStart(2, '0')}-${hex(n * 40503, 4).toUpperCase()}`,
       createdAt: hoursAgo(120 - n), updatedAt: hoursAgo(60 - n), metadata: extra.metadata ?? null,
       checkedInAt: extra.checkedInAt ?? null, pickupTime: extra.checkedInAt ?? null,
     });
@@ -270,6 +272,12 @@ export function transitStandIn(q, who) {
     addBooking('t1', 8, ['6D'], 'CANCELLED', 'REFUNDED');
     addBooking('t1', 9, ['7A', '7B', '7C'], 'CONFIRMED', 'FUNDED', { companions: ['Esi Boateng', 'Kojo Boateng'] });
     addBooking('t1', 10, ['8B'], 'PENDING', null);
+    if (q.has('countertickets')) {
+      // As services/transitCounterSaleService.js sellForCash writes them: no customer, no escrow, no USDC.
+      const counterSale = (name, code) => ({ channel: 'COUNTER', paidBy: 'CASH', soldBy: OWNER_ID, soldAt: minutesAgo(50), buyer: { name, phone: null }, ticket: { code } });
+      addBooking('t1', null, ['9A', '9B'], 'CONFIRMED', null, { amount: 0, amountGhs: '240.00', bookingRef: 'TRN-0A1B2C3D', metadata: counterSale('Efua Sarpong', 'ABC234') });
+      addBooking('t1', null, ['9C'], 'CONFIRMED', null, { amount: 0, amountGhs: '120.00', bookingRef: 'TRN-4E5F6A7B', metadata: counterSale('Yaw Mensah', 'XYZ789') });
+    }
     // t6: on the road
     addBooking('t6', 11, ['9A'], 'COMPLETED', 'RELEASED', { metadata: board('QR_TOKEN', 130) });
     addBooking('t6', 12, ['9B'], 'IN_PROGRESS', 'FUNDED', { metadata: board('QR_TOKEN', 118), checkedInAt: minutesAgo(118) });
@@ -460,16 +468,19 @@ export function transitStandIn(q, who) {
     const boarding = meta.boarding || null;
     const payout = meta.payout || null;
     const inWindow = nowMs >= dep - WINDOW_MS && nowMs <= dep + WINDOW_MS;
-    const payment = paymentOf(b.escrowStatus);
+    const counterCash = meta.channel === 'COUNTER' && meta.paidBy === 'CASH';
+    const payment = counterCash ? 'CASH' : paymentOf(b.escrowStatus);
     return {
       id: b.id, bookingRef: b.bookingRef, status: b.status, tripId: b.tripId, origin: trip.origin, destination: trip.destination,
       departureAt: iso(dep), seats: b.seats.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName || null })),
-      amountUsdc: Number(b.amount), amountGhs: b.amountGhs ?? null, payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED',
+      amountUsdc: Number(b.amount), amountGhs: b.amountGhs ?? null, payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED' || payment === 'CASH',
+      channel: meta.channel === 'COUNTER' ? 'COUNTER' : 'APP', buyerName: b.customerId == null ? (meta.buyer?.name || null) : null,
       passenger: passengerCard(paxById(b.customerId)),
       boarding: boarding ? { method: boarding.method || null, at: boarding.at || null, passengerConfirmedAt: boarding.passengerConfirmedAt || null } : null,
       payout: payout ? { heldUntil: payout.heldUntil || null, releasedAt: payout.releasedAt || null } : null,
       boardingWindow: { opensAt: iso(dep - WINDOW_MS), closesAt: iso(dep + WINDOW_MS) },
-      canBoardById: b.status === 'CONFIRMED' && inWindow && policy.allowIdCheck,
+      canBoardById: b.status === 'CONFIRMED' && inWindow && policy.allowIdCheck && b.customerId != null,
+      canBoardByTicket: b.status === 'CONFIRMED' && inWindow && counterCash,
     };
   };
   const buildManifest = (trip) => {
@@ -479,7 +490,7 @@ export function transitStandIn(q, who) {
     const passengers = list.map((b) => bookingView(b, trip, nowMs));
     const seats = passengers.flatMap((p) => p.seats.map((s) => ({
       seatId: s.seatId, passengerName: s.passengerName, bookingId: p.id, bookingRef: p.bookingRef, status: p.status,
-      azamanId: p.passenger ? p.passenger.azamanId : null, displayName: p.passenger ? (p.passenger.displayName || p.passenger.username) : null,
+      azamanId: p.passenger ? p.passenger.azamanId : null, displayName: p.passenger ? (p.passenger.displayName || p.passenger.username) : (p.buyerName || null), channel: p.channel,
     }))).sort((a, b) => a.seatId.localeCompare(b.seatId, undefined, { numeric: true }));
     const count = (...st) => passengers.filter((p) => st.includes(p.status)).length;
     const dep = new Date(trip.departureAt).getTime();
@@ -1102,6 +1113,7 @@ export function transitStandIn(q, who) {
     const given = normalizeAzamanId(b.azamanId);
     if (!given) return invalid("Enter the passenger's AZM-ID.");
     if (!policy.allowIdCheck) return conflict('Your business boards by QR code only. You can change this in boarding settings.');
+    if (booking.customerId == null) return conflict('This ticket was sold at the counter. Board it by scanning the ticket code.');
     const customer = paxById(booking.customerId);
     if (!customer || normalizeAzamanId(customer.azamanId || '') !== given) return conflict('That AZM-ID is not the passenger on this booking.');
     if (booking.status === 'IN_PROGRESS') return conflict('This passenger is already boarded.');
@@ -1123,6 +1135,28 @@ export function transitStandIn(q, who) {
     return ok({
       success: true, booking: bookingRow(booking), method: 'ID_CHECK', paid, payoutHoldHours: paid ? 24 : 0, payoutHeldUntil: paid ? holdUntil : null,
       businessName: who.bizProfile.businessName || null, trip: { departureAt: trip.departureAt },
+    });
+  }));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/manifests/board-ticket — requirePermission('transit.manifests.manage'); { ticket } or { bookingRef, code }; { success, method, booking: { id, bookingRef, status, tripId, checkedInAt }, seats, buyerName, paidBy }; refusals { success:false, code, message } (transitCounterSaleService.boardCounterTicket). An unknown reference and a wrong code read the same. scannedAt (a phone's offline scan) is not followed, and the desk-trip's own tickets are not boarded here
+  add('POST', /^\/api\/business-os\/transit\/manifests\/board-ticket$/, 'boarding', gated(['transit.manifests.manage'], (m, b) => {
+    const text = (v) => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+    const qr = b.ticket ? /^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$/.exec(text(b.ticket)) : [null, text(b.bookingRef), text(b.code)];
+    if (!qr || !qr[1] || !qr[2]) return invalid('That is not a counter ticket.', { code: 'BAD_TICKET' });
+    const booking = bookings.find((x) => x.bookingRef === qr[1] && x.metadata?.channel === 'COUNTER');
+    if (!booking || booking.metadata.ticket?.code !== qr[2]) return { status: 404, body: { success: false, code: 'TICKET_NOT_FOUND', message: 'No ticket matches that code.' } };
+    if (booking.status === 'IN_PROGRESS') return conflict('This passenger is already boarded.', { code: 'ALREADY_BOARDED' });
+    if (booking.status !== 'CONFIRMED') return conflict(`This ticket is ${booking.status.toLowerCase()}.`, { code: 'NOT_BOARDABLE' });
+    const trip = tripById(booking.tripId);
+    if (['CANCELLED', 'COMPLETED', 'ARRIVED'].includes(trip.status)) return conflict(`This trip is ${trip.status.toLowerCase()}.`, { code: 'TRIP_UNAVAILABLE' });
+    const dep = new Date(trip.departureAt).getTime();
+    if (Date.now() < dep - WINDOW_MS) return conflict('Boarding opens an hour before departure.', { code: 'BOARDING_NOT_OPEN' });
+    if (Date.now() > dep + WINDOW_MS) return conflict('The boarding window for this trip has closed.', { code: 'BOARDING_CLOSED' });
+    const at = nowIso();
+    Object.assign(booking, { status: 'IN_PROGRESS', checkedInAt: at, pickupTime: at, updatedAt: at, metadata: { ...booking.metadata, boarding: { method: 'COUNTER_TICKET', at, by: OWNER_ID } } });
+    return ok({
+      success: true, method: 'COUNTER_TICKET', booking: { id: booking.id, bookingRef: booking.bookingRef, status: 'IN_PROGRESS', tripId: booking.tripId, checkedInAt: at },
+      seats: booking.seats, buyerName: booking.metadata.buyer?.name || null, paidBy: booking.metadata.paidBy || null,
     });
   }));
 
