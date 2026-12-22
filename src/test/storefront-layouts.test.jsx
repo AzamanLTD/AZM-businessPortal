@@ -130,7 +130,7 @@ describe('figures as the app words them', () => {
   it('the quick counter says From, Price unavailable and Sold out', () => {
     const { row } = draw('FOOD_BEVERAGE', 'counter', { products: MENU });
     expect(row('plain').querySelector('.sfl-chip').textContent).toBe('GH₵ 70.00');
-    expect(row('sized').querySelector('.sfl-chip').textContent).toBe('From GH₵ 38.00');
+    expect(row('sized').querySelector('.sfl-chip').textContent).toBe('From GH₵ 43.00');
     expect(row('unpriced').querySelector('.sfl-chip').textContent).toBe('Price unavailable');
     expect(row('gone')).toHaveTextContent('Sold out');
     expect(row('gone').querySelector('.sfl-pic--off')).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('figures as the app words them', () => {
   it('a styled counter and an opened dish use the same words', () => {
     const styling = { version: 1, price: 'aligned', heading: 'clean', label: 'plain', photo: 'original' };
     const { phone, row } = draw('FOOD_BEVERAGE', 'counter', { products: MENU }, { styling });
-    expect(row('sized')).toHaveTextContent('From GH₵ 38.00');
+    expect(row('sized')).toHaveTextContent('From GH₵ 43.00');
     expect(row('unpriced')).toHaveTextContent('Price unavailable');
     fireEvent.click(row('unpriced'));
     expect(phone.querySelector('.sfl-figure').textContent).toBe('Price unavailable');
@@ -148,7 +148,7 @@ describe('figures as the app words them', () => {
 
   it.each(ALL.filter(([category]) => picksItems(category)))('%s %s never prints the portal’s own Base', (category, template) => {
     const { phone } = draw(category, template, { products: MENU.slice(1, 2) });
-    expect(phone).toHaveTextContent('From GH₵ 38.00');
+    expect(phone).toHaveTextContent('From GH₵ 43.00');
     expect(phone).not.toHaveTextContent('Base');
   });
 

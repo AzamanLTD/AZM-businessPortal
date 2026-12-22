@@ -43,3 +43,18 @@ it('distinguishes base amounts from final prices without guessing a minimum', ()
   }));
   expect(productItems(products, []).map(x => x.price)).toEqual(['—', '—', '—', 'GH₵ 23.00', 'Base GH₵ 24.00']);
 });
+
+it('previews the lowest selectable unit without changing the stored base', () => {
+  const option = (name, priceDeltaGhs) => ({ name, priceDeltaGhs });
+  const prices = (changes) => productItems([{ id: 'rice', priceGhs: '38.00', ...changes }], [])[0];
+  expect(prices({ variants: [option('Large', '5.00')] })).toMatchObject({
+    price: 'Base GH₵ 38.00', previewPrice: 'From GH₵ 43.00',
+  });
+  expect(prices({ modifierGroups: [
+    { name: 'Sauce', required: true, options: [option('Hot', '1.05'), option('Mild', '1.25')] },
+    { name: 'Extras', maxSelection: 2, options: [option('A', '-0.90'), option('B', '-0.25'), option('C', '-0.01')] },
+  ] }).previewPrice).toBe('From GH₵ 37.90');
+  for (const variants of [[{ name: 'Large', priceDelta: 2 }], [option('A', '1'), option('A', '2')], [option('A', '-38.00')], [option('A', '5.005')], [option('A', '1e1')], [option('A', 'abc')]]) {
+    expect(prices({ variants }).previewPrice).toBe('Base GH₵ 38.00');
+  }
+});

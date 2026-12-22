@@ -151,33 +151,65 @@ export function arrange(items, selection) {
   return [...chosen, ...items.filter((item) => !chosen.includes(item))];
 }
 
-// Flutter accepts flat variants, named groups and older JSON-encoded values.
-function hasOptions(raw, variants = false) {
+// The preview follows the customer's option groups. The editor retains the
+// merchant's base amount, even when every valid selection costs more.
+function optionGroups(raw, variants) {
   let groups = raw;
   if (typeof raw === 'string') {
-    try { groups = JSON.parse(raw); } catch { return false; }
+    try { groups = JSON.parse(raw); } catch { return []; }
   }
-  const named = (values) => Array.isArray(values) && values.some(value => {
-    const name = typeof value === 'object' ? value?.name ?? value?.label ?? value?.value : value;
-    return String(name ?? '').trim().length > 0;
-  });
   if (!Array.isArray(groups)) {
-    return variants && groups && typeof groups === 'object' && Object.values(groups).some(named);
+    if (!variants || !groups || typeof groups !== 'object') return [];
+    groups = Object.entries(groups).map(([name, options]) => ({ name, options }));
+  } else if (variants && groups.some(g => g && typeof g === 'object') &&
+      groups.every(g => !Array.isArray(g?.options) && !Array.isArray(g?.values))) {
+    groups = [{ name: 'Size', options: groups }];
   }
-  if (variants && groups.some(g => g && typeof g === 'object') &&
-      groups.every(g => !Array.isArray(g?.options) && !Array.isArray(g?.values))) return named(groups);
-  return groups.some(g => named(g?.options ?? g?.values));
+  return groups.map((group, i) => {
+    const values = group?.options ?? group?.values;
+    const options = (Array.isArray(values) ? values : []).map(value => ({
+      name: String((typeof value === 'object' ? value?.name ?? value?.label ?? value?.value : value) ?? '').trim(),
+      delta: value?.priceDeltaGhs, legacy: value?.priceDelta,
+    })).filter(o => o.name);
+    return {
+      name: String(group?.name ?? group?.id ?? ((variants ? 'Variant ' : 'Options ') + (i + 1))).trim(),
+      required: variants ? group?.required !== false : group?.required === true,
+      limit: variants ? 1 : Math.max(1, Math.floor(toAmount(group?.maxSelection ?? group?.max) ?? 1)),
+      options,
+    };
+  }).filter(g => g.name && g.options.length);
+}
+
+function pesewas(value) {
+  if (!/^-?[0-9]+(?:[.][0-9]{1,2})?$/.test(String(value).trim())) return null;
+  const cents = Math.round(Number(value) * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function startingPrice(base, groups) {
+  let total = pesewas(base);
+  if (total === null || new Set(groups.map(g => g.name)).size !== groups.length) return null;
+  for (const { options, required, limit } of groups) {
+    if (new Set(options.map(o => o.name)).size !== options.length) return null;
+    const deltas = options.map(o => o.delta != null ? pesewas(o.delta) : Number(o.legacy ?? 0) === 0 ? 0 : null);
+    if (deltas.includes(null)) return null;
+    deltas.sort((a, b) => a - b);
+    for (const [i, delta] of deltas.slice(0, limit).entries()) {
+      if (delta >= 0 && !(required && i === 0)) break;
+      total += delta;
+    }
+  }
+  return Number.isSafeInteger(total) && total > 0 ? total / 100 : null;
 }
 
 function cataloguePrice(product) {
   const amount = toAmount(product.priceGhs);
   if (amount === null || amount <= 0) return { price: '—' };
   const price = fmtGhs(amount);
-  // The preview mirrors the app. The editor identifies the base amount separately
-  // because required extras can make the cheapest payable amount higher.
-  return hasOptions(product.variants, true) || hasOptions(product.modifierGroups)
-    ? { price: 'Base ' + price, previewPrice: 'From ' + price }
-    : { price };
+  const groups = [...optionGroups(product.variants, true), ...optionGroups(product.modifierGroups, false)];
+  if (!groups.length) return { price };
+  const minimum = startingPrice(product.priceGhs, groups);
+  return { price: 'Base ' + price, previewPrice: minimum === null ? 'Base ' + price : 'From ' + fmtGhs(minimum) };
 }
 
 /** Products a customer can see: on sale, or sold out and still shown. */
