@@ -790,6 +790,22 @@ export function transitStandIn(q, who) {
   }));
 
   // ═══ Drivers ═══
+  // The staff harness with driver=1 uses the first driver's active assignments.
+  add('GET', /^\/api\/business-os\/transit\/drivers\/my-schedule$/, 'my-schedule', () => {
+    const schedule = assignments.filter(a => q.get('driver') === '1' && a.employeeId === employees[0].id
+      && ['ASSIGNED', 'CHECKED_IN', 'ON_DUTY'].includes(a.status)).map(a => {
+      const t = tripById(a.tripId);
+      const v = vehicleById(a.vehicleId);
+      return {
+        id: a.id, businessProfileId: BP, status: a.status, role: a.role, assignmentDate: a.assignmentDate,
+        trip: t ? { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination,
+          departureAt: t.departureAt, arrivalAt: t.arrivalAt ?? null, status: t.status } : null,
+        vehicle: v ? { licensePlate: v.licensePlate ?? null } : null,
+      };
+    }).filter(a => !['CANCELLED', 'ARRIVED', 'COMPLETED'].includes(a.trip?.status));
+    return ok({ success: true, schedule });
+  });
+
   // routes/businessOSRoutes.js GET /api/business-os/transit/drivers — requirePermission('transit.drivers.manage'); { success, roster: [assignments with employee (EMPLOYEE_PEER_SELECT), trip, vehicle] } (TransitOpsService.getDriverRoster); honours startDate+endDate, employeeId, vehicleId; ?month= is ignored
   add('GET', /^\/api\/business-os\/transit\/drivers$/, 'drivers', gated(['transit.drivers.manage'], (m, b, url) => {
     const s = search(url);

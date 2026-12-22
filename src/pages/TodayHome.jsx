@@ -38,6 +38,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAzTier } from '@/stage/useAzTier';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
 import MyShift, { useMyWork } from '@/components/home/MyShift';
+import MyJourneys from '@/components/home/MyJourneys';
 import {
   REVIEW_COUNTS, RESERVATION_COUNTS, feedOf, invoiceFigures, ordersOf, reservationFigures, reviewFigures, revenueByDay, takenToday,
 } from '@/components/home/homeFigures';
@@ -168,6 +169,7 @@ export default function TodayHome() {
         <VerticalHero vertical={vertical}
           title={name ? `Welcome, ${name}` : 'Today'} lede={`${typeConfig.label}. ${dayText.format(new Date())}.`} />
 
+        {type === 'TRANSIT' && <MyJourneys />}
         {hasWidget(type, 'my-shift') && <MyShift />}
         <DailyTools shortcuts={shortcuts} />
         {needsKyb && isTheOwner && (
