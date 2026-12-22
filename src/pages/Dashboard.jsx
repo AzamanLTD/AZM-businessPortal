@@ -1,3 +1,4 @@
+import StationDesk from '@/components/home/StationDesk';
 import { DailyTools, useDailyTools } from '@/components/home/DailyTools';
 /**
  * Home: the business today, in the figures the server really sends.
@@ -421,6 +422,7 @@ export default function Dashboard() {
         {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
       </PageHead>
 
+      {!isAdminView && typeConfig.type === 'FUEL' && <StationDesk />}
       {hasWidget(typeConfig.type, 'my-shift') && <MyShift />}
 
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
