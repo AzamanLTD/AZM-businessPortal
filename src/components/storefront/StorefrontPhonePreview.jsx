@@ -10,11 +10,13 @@ function labelInk(background) {
 // Every widget type has its own mini-renderer that uses the tile's actual props.
 // Widget types aligned with backend seedWidgetCatalog.js
 import { Card } from '@/components/instrument';
+import CollectionPreview from './CollectionPreview';
 import RetailCollectionBoxPreview from './RetailCollectionBoxPreview';
+import { useCollectionCatalogue } from '@/hooks/useCollectionCatalogue';
 import { useState } from 'react';
 import { buildSandboxedPreviewDocument } from '@/lib/storefrontPreviewSanitizer';
 import { cssUrl, safeImageUrl, safeUrl } from '@/lib/safeUrl';
-import { Smartphone, Star, MapPin, Phone, MessageCircle, ShoppingBag, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "@/components/icons";
+import { Smartphone, Star, MapPin, Phone, MessageCircle, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "@/components/icons";
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 
 const previewTokens = STOREFRONT_STUDIO_TOKENS.studio.preview;
@@ -72,28 +74,8 @@ function QuickInfoBar({ props, business, tokens }) {
   );
 }
 
-function ProductGrid({ props, tokens }) {
-  const accent = themeColor(tokens, 'accent', '#6C4FD1');
-  const surface = themeColor(tokens, 'surface', '#f8f8f8');
-  const cols = props.columns || 2;
-  const count = Math.min(props.maxItems || 4, 4);
-  const items = Array.from({ length: count });
-  return (
-    <div style={{ paddingLeft: spacing('block'), paddingRight: spacing('block'), paddingTop: spacing('block'), paddingBottom: spacing('tight') }}>
-      {props.title && <p style={{ fontSize: typePx('section'), fontWeight: 700, color: themeColor(tokens, 'textPrimary', '#111'), marginBottom: px(previewTokens.productGrid.titleBottomGapDp) }}>{props.title}</p>}
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, columnGap: px(previewTokens.productGrid.crossAxisSpacingDp), rowGap: px(previewTokens.productGrid.mainAxisSpacingDp) }}>
-        {items.map((_, i) => (
-          <div key={i} style={{ borderRadius: px(previewTokens.productGrid.cardRadiusDp), overflow: 'hidden', background: surface, aspectRatio: previewTokens.productGrid.childAspectRatio }}>
-            <div style={{ height: '55%', background: `${accent}22`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ShoppingBag size={px(previewTokens.productGrid.iconDp)} color={accent} /></div>
-            <div style={{ padding: px(previewTokens.productGrid.cardPaddingDp) }}>
-              <div style={{ height: typePx('micro'), background: `${accent}30`, borderRadius: px(previewTokens.productGrid.placeholderRadiusDp), marginBottom: px(previewTokens.productGrid.placeholderGapDp) }} />
-              {props.showPrice && <div style={{ height: px(previewTokens.productGrid.priceBarHeightDp), width: '60%', background: `${accent}50`, borderRadius: px(previewTokens.productGrid.placeholderRadiusDp) }} />}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+function ProductGrid({ props, tokens, catalogue }) {
+  return <CollectionPreview props={props} tokens={tokens} catalogue={catalogue} />;
 }
 
 function ReviewCarousel({ props, tokens }) {
@@ -428,6 +410,8 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
   const surface = tokens.surface    || '#f8f8f8';
   const textPrimary = tokens.textPrimary || '#111111';
   const tiles   = draft?.layoutJson?.tiles || [];
+  // A collection shows the business's real items, as the app will.
+  const catalogue = useCollectionCatalogue(business?.id, tiles.some((t) => t.widgetType === 'product_grid'));
 
   // Sort tiles by row position so they appear in layout order
   const sortedTiles = [...tiles].sort((a, b) => (a.position?.row ?? 0) - (b.position?.row ?? 0));
@@ -543,7 +527,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
                 {selected && (
                   <div style={{ position: 'absolute', top: selectionPx('badgeTopDp'), right: selectionPx('badgeRightDp'), zIndex: 5, fontSize: fallbackPx('titleFontSizeDp'), fontWeight: 800, color: labelInk(accent), background: accent, borderRadius: selectionPx('badgeRadiusDp'), paddingTop: selectionPx('badgeVerticalPaddingDp'), paddingRight: selectionPx('badgeHorizontalPaddingDp'), paddingBottom: selectionPx('badgeVerticalPaddingDp'), paddingLeft: selectionPx('badgeHorizontalPaddingDp'), pointerEvents: 'none' }}>Editing</div>
                 )}
-                <Renderer props={tile.props || {}} business={businessInfo} tokens={tokens} />
+                <Renderer props={tile.props || {}} business={businessInfo} tokens={tokens} catalogue={catalogue} />
               </div>
               {isAfter && <div style={{ height: selectionPx('dropMarkerHeightDp'), marginLeft: selectionPx('dropMarkerMarginHorizontalDp'), marginRight: selectionPx('dropMarkerMarginHorizontalDp'), borderRadius: selectionPx('dropMarkerRadiusDp'), background: accent }} aria-hidden="true" />}
             </div>
