@@ -41,6 +41,7 @@ const blueprint = {
 const response = {
   category: 'FOOD_BEVERAGE',
   blueprint,
+  draftUpdatedAt: '2026-12-22T09:00:00.000Z',
   navigationModes: ['CONTEXTUAL', 'FLOOR_TRAVERSE', 'AISLE_TRAVERSE', 'JOURNEY_TIMELINE'],
   detailPresentations: ['MORPH', 'DISH_DOSSIER', 'PRODUCT_DOSSIER', 'ROOM_DOSSIER', 'SEAT_DOSSIER', 'SERVICE_DOSSIER'],
   motionTempos: ['RELAXED', 'BALANCED', 'QUICK'],
@@ -62,7 +63,7 @@ describe('ExperienceStudio commit controls', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getExperience.mockResolvedValue(response);
-    mocks.saveExperience.mockResolvedValue(blueprint);
+    mocks.saveExperience.mockImplementation(async (sent) => ({ blueprint: sent, draftUpdatedAt: '2026-12-22T09:01:00.000Z' }));
     mocks.listProducts.mockResolvedValue({ products: [] });
   });
 
@@ -79,6 +80,7 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ navigation: { mode: 'CONTEXTUAL', showProgress: true } }),
+      response.draftUpdatedAt,
     ));
   });
 
@@ -98,6 +100,7 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ commit: { style: 'MATERIAL', persistentTray: true } }),
+      response.draftUpdatedAt,
     ));
   });
 
@@ -109,20 +112,20 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ commit: { style: 'PAPER_RIP', persistentTray: false } }),
+      response.draftUpdatedAt,
     ));
   });
 
   it('names unsaved changes until the server confirms them, and guards closing the window', async () => {
     const leaving = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
-    mocks.saveExperience.mockRejectedValueOnce(new Error('Draft was modified by another editor.'))
-      .mockImplementation(async (sent) => sent);
+    mocks.saveExperience.mockRejectedValueOnce(new Error('Internal server error'));
     renderStudio();
     fireEvent.click(await screen.findByRole('button', { name: /Material commit/i }));
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     expect(leaving()).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('modified by another editor');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
@@ -139,6 +142,7 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ customerContext: { ...blueprint.customerContext, enabled: false } }),
+      response.draftUpdatedAt,
     ));
   });
 });

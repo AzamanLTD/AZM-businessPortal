@@ -5,7 +5,8 @@
 // /api/storefront/me/experience, requirePermission('storefront.manage').
 // What is saved is normalized for the business's category as
 // services/experienceBlueprintService.js normalizes it, and a save naming an
-// older draft is a 409 (services/storefrontDraftMutationSafeService.js).
+// older draft is a 409 (services/storefrontDraftMutationSafeService.js), one
+// naming none a 428. Both answers name the draft's version (draftUpdatedAt).
 // The saved settings are kept in this browser, so a reload finds them.
 // Test infrastructure only.
 // =============================================================================
@@ -62,6 +63,7 @@ export function experienceRoutes(q, who, draft) {
       return { status: 200, body: { success: true, data: {
         category,
         blueprint: normalizeExperience(saved(), category),
+        draftUpdatedAt: draft.updatedAt(),
         defaults: normalizeExperience(null, category),
         presets: Object.fromEntries(Object.values(OPTIONS).map(({ preset }) => [preset, preset])),
         categoryOptions: { navigationModes: o.modes, detailPresentations: o.details, commitStyles: o.commits, customerContext: o.context, persistentTray: o.tray },
@@ -72,13 +74,16 @@ export function experienceRoutes(q, who, draft) {
       } } };
     }) },
     { verb: 'PUT', pattern, feed: 'experience-save', answer: allowed(({ expectedUpdatedAt, ...input }) => {
-      if (expectedUpdatedAt && expectedUpdatedAt !== draft.updatedAt()) {
+      if (!expectedUpdatedAt) {
+        return { status: 428, body: { success: false, code: 'EXPECTED_UPDATED_AT_REQUIRED', message: 'Name the draft version these settings were made from (expectedUpdatedAt). Load the experience settings again.' } };
+      }
+      if (expectedUpdatedAt !== draft.updatedAt()) {
         return { status: 409, body: { success: false, code: 'STOREFRONT_DRAFT_STALE', message: 'Draft was modified by another editor or is no longer available. Refresh before retrying.' } };
       }
       const blueprint = normalizeExperience(input, category);
       window.localStorage.setItem(key, JSON.stringify(blueprint));
       draft.touch();
-      return { status: 200, body: { success: true, data: blueprint, message: 'Experience settings saved to the storefront draft. Publish the storefront to make them live.' } };
+      return { status: 200, body: { success: true, data: blueprint, draftUpdatedAt: draft.updatedAt(), message: 'Experience settings saved to the storefront draft. Publish the storefront to make them live.' } };
     }) },
   ];
 }

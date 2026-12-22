@@ -23,6 +23,7 @@ const blueprint = {
 const response = {
   category: 'FOOD_BEVERAGE',
   blueprint,
+  draftUpdatedAt: '2026-12-22T09:00:00.000Z',
   navigationModes: ['CONTEXTUAL', 'FLOOR_TRAVERSE', 'AISLE_TRAVERSE', 'JOURNEY_TIMELINE'],
   detailPresentations: ['MORPH', 'DISH_DOSSIER', 'PRODUCT_DOSSIER', 'ROOM_DOSSIER', 'SEAT_DOSSIER', 'SERVICE_DOSSIER'],
   motionTempos: ['RELAXED', 'BALANCED', 'QUICK'],
@@ -44,11 +45,14 @@ function setup(category) {
     let data = {};
     if (path.endsWith('/products')) {
       data = { products: [{ id: 'dish', name: 'First shop rice' }] };
-    } else if (path.endsWith('/draft')) {
-      await gate;
-      data = { updatedAt: '2026-12-22T09:00:00Z' };
     } else if (path.endsWith('/experience')) {
-      data = method === 'PUT' ? JSON.parse(options.body) : { ...response, category: typeof category === 'function' ? category(id) : category };
+      if (method === 'PUT') {
+        await gate;
+        const { expectedUpdatedAt, ...blueprint } = JSON.parse(options.body);
+        expect(expectedUpdatedAt).toBe(response.draftUpdatedAt);
+        return new Response(JSON.stringify({ success: true, data: blueprint, draftUpdatedAt: '2026-12-22T09:01:00.000Z' }));
+      }
+      data = { ...response, category: typeof category === 'function' ? category(id) : category };
     }
     return new Response(JSON.stringify({ success: true, data }));
   });
@@ -79,11 +83,11 @@ it.each([
   expect(lab.calls.filter(c => c.path.endsWith('/experience')).map(c => c.id)).toEqual(['first', 'second']);
 });
 
-it('a delayed draft check cannot move a save or its success notice to the next workplace', async () => {
+it('a delayed answer cannot move a save or its success notice to the next workplace', async () => {
   const lab = setup('FOOD_BEVERAGE');
   fireEvent.click(await screen.findByRole('button', { name: /Material commit/i }));
   fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
-  await waitFor(() => expect(lab.calls).toContainEqual({ id: 'first', path: '/api/storefront/me/draft', method: 'GET' }));
+  await waitFor(() => expect(lab.calls).toContainEqual({ id: 'first', path: '/api/storefront/me/experience', method: 'PUT' }));
   lab.switchJob();
   await screen.findByText('Commit behavior');
   await act(async () => lab.release());
@@ -105,7 +109,7 @@ it('clears the old menu when entering Fuel without a content preview', async () 
 it('keeps edits made after Save was pressed and identifies what remains unsaved', async () => {
   const lab = setup('FOOD_BEVERAGE');
   fireEvent.click(await screen.findByRole('button', { name: /Save experience/i }));
-  await waitFor(() => expect(lab.calls.some(c => c.path.endsWith('/draft'))).toBe(true));
+  await waitFor(() => expect(lab.calls.some(c => c.method === 'PUT')).toBe(true));
   const tray = screen.getByLabelText('Keep a persistent customer tray / bag');
   fireEvent.click(tray);
   await act(async () => lab.release());

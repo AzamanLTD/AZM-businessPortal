@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { productsFor } from '@/lib/api';
 import { hotelOpsApiFor, transit } from '@/lib/marketplaceApi';
 import { storefrontAt } from '@/lib/storefrontWorkplace';
 import ExperienceLivePreview from '@/components/ExperienceLivePreview';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
 import { useAuth } from '@/lib/AuthContext';
+import { useExperienceDraft } from '@/hooks/useExperienceDraft';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { Button, Card, Empty, Failed, PageHead, Skel } from '@/components/instrument';
 import { AlertCircle, Check, Sparkles } from '@/components/icons';
@@ -24,6 +25,55 @@ const DETAIL_LABELS = { MORPH: 'Focused detail', DISH_DOSSIER: 'Dish dossier', P
 const LEDE = 'Design how customers move through your business. This is not a page builder: AZM owns the interaction grammar and accessibility; you control the character, context and transaction feel.';
 
 const COMMIT_LABELS = { MATERIAL: 'Material commit', PAPER_RIP: 'Paper rip into tray', LIFT_INTO_TRAY: 'Lift into tray / bag' };
+
+const TEMPO_LABELS = { RELAXED: 'Relaxed', BALANCED: 'Balanced', QUICK: 'Quick' };
+const PRESET_LABELS = Object.fromEntries(Object.entries(PRESET_META).map(([preset, { title }]) => [preset, title]));
+
+// Every setting by the name it has on this page.
+const SETTINGS = [
+  ['preset', 'Journey preset', PRESET_LABELS],
+  ['navigation.mode', 'Navigation mode', NAVIGATION_LABELS],
+  ['navigation.showProgress', 'Progress / navigation context'],
+  ['customerContext.enabled', 'Contextual information'],
+  ['customerContext.tableNumber', 'Table number'],
+  ['customerContext.serviceMode', 'Service mode'],
+  ['customerContext.passenger', 'Passenger context'],
+  ['detail.presentation', 'Detail presentation', DETAIL_LABELS],
+  ['detail.showGallery', 'Gallery'],
+  ['detail.showSpecifications', 'Specifications'],
+  ['detail.showOptions', 'Options / variants'],
+  ['detail.showQuantity', 'Quantity'],
+  ['motion.tempo', 'Motion', TEMPO_LABELS],
+  ['commit.style', 'Commit behavior', COMMIT_LABELS],
+  ['commit.persistentTray', 'Persistent tray / bag'],
+];
+
+const settingAt = (blueprint, path) => path.split('.').reduce((value, key) => value?.[key], blueprint);
+const settingWords = (value, labels) => (typeof value === 'boolean' ? (value ? 'On' : 'Off') : labels?.[value] || value || '—');
+
+/** Newer settings were saved elsewhere: what differs, and whose to keep. */
+function ConflictNotice({ mine, newer, navigationLabels, onKeepMine, onUseNewer }) {
+  const actionStyle = { minHeight: 48, height: 'auto', whiteSpace: 'normal', paddingBlock: 8 };
+  const differing = SETTINGS.filter(([path]) => settingAt(mine, path) !== settingAt(newer, path));
+  return (
+    <div className="i-banner i-banner--hold" role="alert" data-testid="experience-conflict">
+      <AlertCircle size={18} strokeWidth={1.75} />
+      <div className="i-banner__body">
+        These settings were changed elsewhere after you opened them. Your changes are still on this page and are not saved.
+        <ul style={{ margin: '8px 0 0', paddingLeft: 18, listStyle: 'disc' }}>
+          {differing.map(([path, name, given]) => {
+            const labels = path === 'navigation.mode' ? navigationLabels : given;
+            return <li key={path}>{name}: {settingWords(settingAt(newer, path), labels)} in the newer version, {settingWords(settingAt(mine, path), labels)} in yours</li>;
+          })}
+        </ul>
+        <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
+          <Button style={actionStyle} onClick={onKeepMine}>Save mine over it</Button>
+          <Button style={actionStyle} variant="outline" onClick={onUseNewer}>Discard mine, use the newer version</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function Section({ title, description, children }) {
   return (
@@ -79,22 +129,19 @@ export default function ExperienceStudio() {
 }
 
 function BusinessExperience({ businessId, scope }) {
-  const queryClient = useQueryClient();
   const [api] = useState(() => storefrontAt(businessId));
-  const edits = useRef(0);
-  const [draft, setDraft] = useState(null);
-  const [message, setMessage] = useState('');
+  const queryKey = ['experience-studio', scope, 'experience'];
 
   const experienceQuery = useQuery({
-    queryKey: ['experience-studio', scope, 'experience'],
+    queryKey,
     // The experience contract is owner-only data; never fetched in admin view.
     placeholderData: () => undefined,
     queryFn: () => api.getExperience(),
   });
 
-  useEffect(() => {
-    if (!edits.current && experienceQuery.data?.blueprint) setDraft(experienceQuery.data.blueprint);
-  }, [experienceQuery.data?.blueprint]);
+  const { draft, patch, unsaved, conflict, message, saving, saveError, save, keepMine, takeNewer } = useExperienceDraft({
+    api, queryKey, answer: experienceQuery.data,
+  });
 
   const category = experienceQuery.data?.category?.trim().toUpperCase() || '';
   const policy = experiencePolicyForCategory(category);
@@ -122,18 +169,6 @@ function BusinessExperience({ businessId, scope }) {
     },
   });
 
-  const saveMutation = useMutation({
-    mutationFn: ({ blueprint }) => api.saveExperience(blueprint),
-    onSuccess: (saved, { revision }) => {
-      if (revision === edits.current) {
-        edits.current = 0;
-        setDraft(saved);
-      }
-      setMessage(edits.current ? 'Earlier changes saved. Save again to include your latest changes.' : 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.');
-      queryClient.setQueryData(['experience-studio', scope, 'experience'], (current) => current ? { ...current, blueprint: saved } : current);
-    },
-  });
-
   const navigationModes = (experienceQuery.data?.navigationModes || []).filter((mode) => policy.navigationModes.includes(mode));
   const detailPresentations = (experienceQuery.data?.detailPresentations || []).filter((presentation) => policy.detailPresentations.includes(presentation));
   const safeNavigationModes = navigationModes.length ? navigationModes : policy.navigationModes;
@@ -144,39 +179,7 @@ function BusinessExperience({ businessId, scope }) {
     return filtered.length ? filtered : policy.commitStyles;
   }, [experienceQuery.data?.commitStyles, policy]);
 
-  const patch = (path, value) => {
-    edits.current += 1;
-    setDraft((current) => {
-      if (!current) return current;
-      const next = structuredClone(current);
-      let target = next;
-      const parts = path.split('.');
-      const leaf = parts.pop();
-      for (const part of parts) target = target[part];
-      target[leaf] = value;
-      return next;
-    });
-    setMessage('');
-  };
-
-  function save() {
-    if (!draft || saveMutation.isPending) return;
-    setMessage('');
-    saveMutation.mutate({ blueprint: draft, revision: edits.current });
-  }
-
-  // Edits not yet confirmed by the server: said beside Save, and closing the
-  // window asks first.
-  const saved = experienceQuery.data?.blueprint;
-  const unsaved = Boolean(draft && saved) && JSON.stringify(draft) !== JSON.stringify(saved);
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    const warn = (event) => { event.preventDefault(); event.returnValue = true; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
-
-  const loadError = experienceQuery.error?.message || saveMutation.error?.message || '';
+  const loadError = experienceQuery.error?.message || saveError;
   if (!draft) {
     const loading = experienceQuery.isPending || experienceQuery.isFetching;
     return (
@@ -201,17 +204,19 @@ function BusinessExperience({ businessId, scope }) {
   const showServiceContext = policy.context.serviceMode;
   const showPassengerContext = policy.context.passenger;
   const persistentTrayAvailable = policy.persistentTray;
+  const navigationLabels = policy.navigationModes.includes('FLOOR_TRAVERSE') ? { CONTEXTUAL: 'Room gallery (flats and villas)', FLOOR_TRAVERSE: 'Building by floor' } : NAVIGATION_LABELS;
 
   return <div>
     <PageHead
       title="Experience studio"
       lede={LEDE}
       actions={<>
-        {unsaved && !saveMutation.isPending && <span className="i-small">Unsaved changes</span>}
-        <Button variant="primary" onClick={save} disabled={saveMutation.isPending}>{saveMutation.isPending ? 'Saving…' : 'Save experience'}</Button>
+        {unsaved && !saving && <span className="i-small">Unsaved changes</span>}
+        <Button variant="primary" onClick={save} disabled={saving || Boolean(conflict)}>{saving ? 'Saving…' : 'Save experience'}</Button>
       </>}
     />
     <div className="grid gap-6">
+    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} navigationLabels={navigationLabels} onKeepMine={keepMine} onUseNewer={takeNewer} />}
     {(message || loadError) && (
       <div className={`i-banner ${loadError ? 'i-banner--stop' : 'i-banner--go'}`} role={loadError ? 'alert' : 'status'}>
         {loadError ? <AlertCircle size={18} strokeWidth={1.75} /> : <Check size={18} strokeWidth={1.75} />}
@@ -221,7 +226,7 @@ function BusinessExperience({ businessId, scope }) {
     <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">
       <div className="grid gap-6 min-w-0">
         <Section title="Journey preset" description="The preset determines the interaction language available to customers. Your business type constrains what can be selected."><div className="grid gap-3 sm:grid-cols-2">{policy.presets.map((preset) => { const meta = PRESET_META[preset]; const active = draft.preset === preset; return <button key={preset} type="button" aria-pressed={active} onClick={() => patch('preset', preset)} className={cn(choiceClass(active), 'p-4')}><div className="flex items-center justify-between gap-3"><span className="i-strong" style={{ fontSize: 14 }}>{meta?.title || preset}</span>{active && <span className="inline-flex items-center gap-1" style={{ font: '500 13px/1 var(--font)', color: 'var(--accent-ink)' }}><Check size={16} strokeWidth={1.75} />Active</span>}</div><p className="i-small" style={{ margin: '8px 0 0' }}>{meta?.description || 'Category-native journey preset.'}</p></button>; })}</div></Section>
-        <Section title="Journey navigation" description="Choose how customers understand where they are without exposing an unrestricted navigation builder."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Navigation mode" value={draft.navigation.mode} options={safeNavigationModes} labels={policy.navigationModes.includes('FLOOR_TRAVERSE') ? { CONTEXTUAL: 'Room gallery (flats and villas)', FLOOR_TRAVERSE: 'Building by floor' } : NAVIGATION_LABELS} onChange={(value) => patch('navigation.mode', value)} /><Toggle label="Show progress / navigation context" checked={draft.navigation.showProgress} onChange={(value) => patch('navigation.showProgress', value)} /></div></Section>
+        <Section title="Journey navigation" description="Choose how customers understand where they are without exposing an unrestricted navigation builder."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Navigation mode" value={draft.navigation.mode} options={safeNavigationModes} labels={navigationLabels} onChange={(value) => patch('navigation.mode', value)} /><Toggle label="Show progress / navigation context" checked={draft.navigation.showProgress} onChange={(value) => patch('navigation.showProgress', value)} /></div></Section>
         {(showTableContext || showServiceContext || showPassengerContext) && <Section title="Customer context" description="Only context that has meaning for this business category is exposed."><div className="grid gap-2"><Toggle label="Use contextual information when available" checked={draft.customerContext.enabled} onChange={(value) => patch('customerContext.enabled', value)} />{showTableContext && <Toggle label="Offer table number for dine-in customers" checked={draft.customerContext.tableNumber === true} disabled={!draft.customerContext.enabled} onChange={(value) => patch('customerContext.tableNumber', value)} />}{showServiceContext && <Toggle label="Remember service mode (dine-in / takeaway)" checked={draft.customerContext.serviceMode === true} disabled={!draft.customerContext.enabled} onChange={(value) => patch('customerContext.serviceMode', value)} />}{showPassengerContext && <Toggle label="Attach passenger context to the journey" checked={draft.customerContext.passenger === true} disabled={!draft.customerContext.enabled} onChange={(value) => patch('customerContext.passenger', value)} />}</div></Section>}
         <Section title="Detail experience" description="Choose the presentation grammar and what a customer can inspect once they focus an item. The actual domain data remains authoritative."><div className="grid gap-3 sm:grid-cols-2"><SelectPolicy label="Detail presentation" value={draft.detail.presentation} options={safeDetailPresentations} labels={DETAIL_LABELS} onChange={(value) => patch('detail.presentation', value)} /><Toggle label="Gallery" checked={draft.detail.showGallery} onChange={(value) => patch('detail.showGallery', value)} /><Toggle label="Specifications" checked={draft.detail.showSpecifications} onChange={(value) => patch('detail.showSpecifications', value)} />{policy.itemChoices && <><Toggle label="Options / variants" checked={draft.detail.showOptions} onChange={(value) => patch('detail.showOptions', value)} /><Toggle label="Quantity" checked={draft.detail.showQuantity} onChange={(value) => patch('detail.showQuantity', value)} /></>}</div></Section>
         <Section title="Motion personality" description="Motion changes pacing, not meaning. Reduced-motion users always receive a safe non-motion equivalent."><div className="grid gap-3 sm:grid-cols-3">{(experienceQuery.data?.motionTempos || []).map((tempo) => { const active = draft.motion.tempo === tempo; return <button key={tempo} type="button" aria-pressed={active} onClick={() => patch('motion.tempo', tempo)} className={cn(choiceClass(active), 'px-4 py-3')} style={{ font: '500 14px/1.3 var(--font)', color: 'var(--text)' }}>{tempo[0] + tempo.slice(1).toLowerCase()}</button>; })}</div></Section>

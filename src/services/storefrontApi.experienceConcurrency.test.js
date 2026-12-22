@@ -17,43 +17,39 @@ describe('storefrontApi.getExperience', () => {
 });
 
 describe('storefrontApi.saveExperience', () => {
-  it('saves through the experience endpoint with the latest draft version', async () => {
-    request
-      .mockResolvedValueOnce({
-        success: true,
-        data: {
-          id: 'draft-1',
-          themeId: 'theme-1',
-          updatedAt: '2026-09-04T18:20:00.000Z',
-          layoutJson: { gridColumns: 4, tiles: [{ id: 'tile-1', widgetType: 'hero_header' }], experience: { preset: 'OLD' } },
-        },
-      })
-      .mockResolvedValueOnce({
-        success: true,
-        data: { preset: 'DINING_JOURNEY', navigation: { mode: 'CONTEXTUAL' } },
-      });
+  const loaded = '2026-09-04T18:20:00.123Z';
+  const blueprint = { preset: 'DINING_JOURNEY', navigation: { mode: 'CONTEXTUAL' } };
 
-    const blueprint = { preset: 'DINING_JOURNEY', navigation: { mode: 'CONTEXTUAL' } };
-    const result = await storefrontApi.saveExperience(blueprint);
+  it('names the version the settings were loaded with, and never asks for a newer one', async () => {
+    request.mockResolvedValueOnce({ success: true, data: { ...blueprint, schemaVersion: 1 }, draftUpdatedAt: '2026-09-04T18:21:00.456Z' });
 
-    // The server's normalized blueprint comes back.
-    expect(result).toEqual({ preset: 'DINING_JOURNEY', navigation: { mode: 'CONTEXTUAL' } });
-    expect(request).toHaveBeenNthCalledWith(1, '/api/storefront/me/draft', undefined);
-    expect(request).toHaveBeenNthCalledWith(2, '/api/storefront/me/experience', {
+    const result = await storefrontApi.saveExperience(blueprint, loaded);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('/api/storefront/me/experience', {
       method: 'PUT',
-      body: JSON.stringify({ ...blueprint, expectedUpdatedAt: '2026-09-04T18:20:00.000Z' }),
+      body: JSON.stringify({ ...blueprint, expectedUpdatedAt: loaded }),
     });
+    // The server's normalized blueprint comes back, with the next version.
+    expect(result).toEqual({ blueprint: { ...blueprint, schemaVersion: 1 }, draftUpdatedAt: '2026-09-04T18:21:00.456Z' });
   });
 
   it('never sends the layout (the server keeps the tiles)', async () => {
-    request
-      .mockResolvedValueOnce({ success: true, data: { themeId: 'theme-2', updatedAt: '2026-09-04T18:30:00.000Z', layoutJson: { tiles: [{ id: 'product-grid' }] } } })
-      .mockResolvedValueOnce({ success: true, data: { preset: 'SHOP_FLOOR' } });
-
-    await storefrontApi.saveExperience({ preset: 'SHOP_FLOOR' });
-
-    const sent = JSON.parse(request.mock.calls[1][1].body);
-    expect(sent).toEqual({ preset: 'SHOP_FLOOR', expectedUpdatedAt: '2026-09-04T18:30:00.000Z' });
+    request.mockResolvedValueOnce({ success: true, data: { preset: 'SHOP_FLOOR' }, draftUpdatedAt: loaded });
+    await storefrontApi.saveExperience({ preset: 'SHOP_FLOOR' }, loaded);
+    const sent = JSON.parse(request.mock.calls[0][1].body);
+    expect(sent).toEqual({ preset: 'SHOP_FLOOR', expectedUpdatedAt: loaded });
     expect(sent).not.toHaveProperty('layoutJson');
+  });
+
+  it('sends nothing when the version is not known', async () => {
+    await expect(storefrontApi.saveExperience(blueprint)).rejects.toThrow('Nothing was saved');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('passes a conflict on with its status and code', async () => {
+    const stale = Object.assign(new Error('Draft was modified'), { statusCode: 409, code: 'STOREFRONT_DRAFT_STALE' });
+    request.mockRejectedValueOnce(stale);
+    await expect(storefrontApi.saveExperience(blueprint, loaded)).rejects.toBe(stale);
   });
 });

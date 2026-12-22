@@ -36,7 +36,7 @@ function stillChosen(businessId, editor) {
   }
 }
 
-const endpoints = (sfRequest) => ({
+const endpoints = (send, sfRequest = unwrapped(send)) => ({
   // ── PUBLIC (no auth — uses businessProfileId in URL) ──────────────────────
   /** Render the published storefront for a business (used by Flutter + public web) */
   getPublishedLayout: (businessProfileId) =>
@@ -114,7 +114,8 @@ const endpoints = (sfRequest) => ({
   // ── EXPERIENCE STUDIO ─────────────────────────────────────────────────────
   /**
    * The business's effective experience settings:
-   * { category, blueprint, defaults, presets, navigationModes, ... }.
+   * { category, blueprint, draftUpdatedAt, defaults, presets, navigationModes, ... }.
+   * draftUpdatedAt is the version of the draft these settings belong to.
    * (Removed by mistake in 0885c0b0; the Studio page could not load without it.)
    */
   getExperience: () => sfRequest(`${BASE}/me/experience`),
@@ -122,31 +123,32 @@ const endpoints = (sfRequest) => ({
   /**
    * Save the blueprint through PUT /me/experience: the server normalizes it
    * for the business's category and writes it into the draft's layout in a
-   * locked transaction, keeping the tiles. The draft's updatedAt, read just
-   * before, makes a save on top of another editor's newer draft a 409.
-   * (It used to PUT the whole layout to /me/draft, whose schema drops
-   * `experience`, so a Studio save was silently lost.)
+   * locked transaction, keeping the tiles. `expectedUpdatedAt` is the
+   * draftUpdatedAt the settings were loaded with, so a save on top of another
+   * editor's newer draft is a 409. (It used to be read again just before the
+   * save, which always named the newest draft and so refused nothing.)
+   * Returns the settings as saved with their new version.
    */
-  saveExperience: async (blueprint) => {
-    const draft = await sfRequest(`${BASE}/me/draft`);
-    return sfRequest(`${BASE}/me/experience`, {
+  saveExperience: async (blueprint, expectedUpdatedAt) => {
+    if (!expectedUpdatedAt) {
+      throw new Error('Nothing was saved: the version of these settings is not known. Load Experience Studio again.');
+    }
+    const answer = await send(`${BASE}/me/experience`, {
       method: 'PUT',
-      body: JSON.stringify({
-        ...(blueprint && typeof blueprint === 'object' ? blueprint : {}),
-        ...(draft?.updatedAt ? { expectedUpdatedAt: draft.updatedAt } : {}),
-      }),
+      body: JSON.stringify({ ...blueprint, expectedUpdatedAt }),
     });
+    return { blueprint: answer.data, draftUpdatedAt: answer.draftUpdatedAt };
   },
 });
 
 export const storefrontApi = {
-  ...endpoints(unwrapped(request)),
+  ...endpoints(request),
 
   /** The same calls for one business, named on every request (x-azaman-business). */
   at: (businessId) => {
     if (!businessId) return storefrontApi;
     const editor = currentEditor();
     const send = workplaceRequest(request, businessId);
-    return endpoints(unwrapped((path, options) => { stillChosen(businessId, editor); return send(path, options); }));
+    return endpoints((path, options) => { stillChosen(businessId, editor); return send(path, options); });
   },
 };
