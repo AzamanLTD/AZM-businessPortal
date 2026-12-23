@@ -18,15 +18,29 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 const buttonsNamed = (re) => screen.queryAllByRole('button').filter((b) => re.test(b.getAttribute('aria-label') || b.textContent));
 const openTab = (name) => fireEvent.click(screen.getByRole('tab', { name }));
 
+/** Every body the page sends, by "VERB path", read off the stand-in's fetch. */
+function watchBodies() {
+  const sent = [];
+  const real = window.fetch;
+  window.fetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (init.body) sent.push({ call: `${(init.method || 'GET').toUpperCase()} ${url.replace(/^https?:\/\/[^/]+/, '')}`, body: JSON.parse(init.body) });
+    return real(input, init);
+  };
+  return sent;
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // Products (/retail-inventory)
 // ═════════════════════════════════════════════════════════════════════════════
 // commerce.js: suppliers sup-1..sup-5; purchase orders PO-00001..PO-00008
-// (PO-00001: 40 Shea butter at $4.20 + 60 Black soap at $1.40 = $252.00);
+// (PO-00001: 40 Shea butter at GH₵ 50.40 + 60 Black soap at GH₵ 16.80 = GH₵ 3,024.00, in cedis;
+// PO-00006 was made before costs were kept in cedis: USDC only);
+// products r1..r7 have a cedi cost (Shea butter GH₵ 50.40); r8 Dried hibiscus has only a USDC cost.
 // stock counts SC-00001, SC-00002 (reconciled) and SC-00003 (open, 3 of 8 counted).
 // home.js: low stock is every active product at or under its threshold (e2e/standin/catalogRows.js):
-// Shea butter 250g (2 on hand), Black soap (0), Palm oil 1L (6 of 8), and the ten menu items,
-// which the server keeps at stock 0 (createProduct never sets it): 13 in all.
+// Shea butter 250g (2 on hand), Black soap (0), Palm oil 1L (6 of 8): 3 in all. The menu items
+// are not counted (stockQty null, the column has no default), so they are never "low".
 
 export function registerRetailTests() {
   describe('Products / retail stock (commerce)', () => {
@@ -43,13 +57,37 @@ export function registerRetailTests() {
         const soap = within(table).getByText('Black soap').closest('tr');
         expect(within(soap).getAllByRole('cell')[2].textContent).toBe('0');
         await waitFor(() => expect(screen.getByTestId('retail-stat-low')).toHaveAttribute('data-state', 'ready'));
-        expect(within(screen.getByTestId('retail-stat-low')).getByText('13')).toBeTruthy();
-        // A menu item the server lists at stock 0 is on the list too.
-        expect(within(table).getByText('Kelewele')).toBeTruthy();
+        expect(within(screen.getByTestId('retail-stat-low')).getByText('3')).toBeTruthy();
+        // A menu item nobody counts is never on the list.
+        expect(within(table).queryByText('Kelewele')).toBeNull();
         // The barcodes table is the product list, read in full (the server gives 50 a page).
         const products = await screen.findByTestId('retail-product-table');
         expect(within(products).getByText('Jollof rice with grilled chicken')).toBeTruthy();
         expect(askedWith('GET', '/api/business/products?limit=50')).toBe(true);
+      });
+
+      it('marks a counted product at 0 sold out, as the shop chose to show it', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const products = await screen.findByTestId('retail-product-table');
+        const soap = within(products).getByText('Black soap').closest('tr');
+        expect(within(soap).getByText('Sold out')).toBeTruthy();
+        const kelewele = within(products).getByText('Kelewele').closest('tr');
+        expect(within(kelewele).getByText('Not tracked')).toBeTruthy();
+        expect(within(kelewele).queryByText(/Sold out|Low stock/)).toBeNull();
+      });
+
+      it('lets the owner choose to hide a sold-out product, sending only that', async () => {
+        mountPage(RetailInventory, RETAIL);
+        await screen.findByTestId('retail-product-table');
+        fireEvent.click(screen.getByRole('button', { name: 'Edit Black soap' }));
+        const choice = await screen.findByTestId('product-out-of-stock-display');
+        const select = choice.tagName === 'SELECT' ? choice : within(choice).getByRole('combobox');
+        expect(select).toHaveValue('SHOW_SOLD_OUT');
+        fireEvent.change(select, { target: { value: 'HIDE' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/business-os\/retail\/products\/[^/]+\/barcode$/.test(l))).toBe(true));
+        // The table reads the product list again and shows the new choice.
+        await waitFor(() => expect(within(screen.getByTestId('retail-product-table')).getByText('Black soap').closest('tr').textContent).toContain('Sold out, hidden'));
       });
 
       it('names a supplier', async () => {
@@ -68,15 +106,45 @@ export function registerRetailTests() {
         const table = await screen.findByTestId('retail-purchase-orders');
         const row = within(table).getByRole('button', { name: 'PO-00001' }).closest('tr');
         expect(within(row).getByText("Tamale Shea Women's Cooperative")).toBeTruthy();
-        expect(within(row).getByText('≈ GH₵ 2,520.00')).toBeTruthy();
+        expect(within(row).getByText('GH₵ 3,024.00')).toBeTruthy();
         expect(within(row).getByText('Waiting for delivery')).toBeTruthy();
-        // its lines, with unit costs and line totals in USDC
+        // its lines, with unit costs and line totals in cedis, exactly (never "≈")
         fireEvent.click(within(row).getByRole('button', { name: 'PO-00001' }));
         const dialog = await screen.findByText('Purchase order PO-00001');
         const sheet = dialog.parentElement;
-        expect(within(sheet).getByText('≈ GH₵ 42.00')).toBeTruthy();
-        expect(within(sheet).getByText('≈ GH₵ 1,680.00')).toBeTruthy();
-        expect(within(sheet).getAllByText('≈ GH₵ 2,520.00').length).toBeGreaterThan(0);
+        expect(within(sheet).getByText('GH₵ 50.40')).toBeTruthy();
+        expect(within(sheet).getByText('GH₵ 2,016.00')).toBeTruthy();
+        expect(within(sheet).getByText('GH₵ 16.80')).toBeTruthy();
+        expect(within(sheet).getByText('GH₵ 1,008.00')).toBeTruthy();
+        expect(within(sheet).getAllByText('GH₵ 3,024.00').length).toBeGreaterThan(0);
+        expect(sheet.textContent).not.toMatch(/≈|USDC|\$/);
+        expect(within(sheet).queryByTestId('po-older-order')).toBeNull();
+      });
+
+      it('an order made before costs were in cedis says it has no cedi cost, never a USDC figure', async () => {
+        mountPage(RetailInventory, RETAIL);
+        openTab(/Purchase orders/);
+        const table = await screen.findByTestId('retail-purchase-orders');
+        const row = within(table).getByRole('button', { name: 'PO-00006' }).closest('tr');
+        expect(within(row).getByTestId('po-no-cedi-cost').textContent).toBe('No cedi cost yet');
+        expect(table.textContent).not.toMatch(/≈|USDC|\$/);
+        fireEvent.click(within(row).getByRole('button', { name: 'PO-00006' }));
+        const sheet = (await screen.findByText('Purchase order PO-00006')).parentElement;
+        expect(within(sheet).getByTestId('po-older-order').textContent).toMatch(/before costs were kept in cedis/);
+        expect(within(sheet).getByTestId('po-no-cedi-cost')).toBeTruthy();
+        // 30 at $4.20 = $126: neither the dollars nor a conversion of them (GH₵ 42.00 / 1,260.00 at the rate of 10)
+        expect(sheet.textContent).not.toMatch(/≈|USDC|\$|4\.20|126|42\.00|1,260/);
+      });
+
+      it('shows each product\'s cost in cedis, and "No cedi cost yet" for a USDC-only cost', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const table = await screen.findByTestId('retail-product-table');
+        const shea = within(table).getByText('Shea butter 250g').closest('tr');
+        expect(within(shea).getByText('GH₵ 50.40')).toBeTruthy();
+        const hibiscus = within(table).getByText('Dried hibiscus (sobolo) 250g').closest('tr');
+        expect(within(hibiscus).getByTestId('no-cedi-cost').textContent).toBe('No cedi cost yet');
+        expect(hibiscus.textContent).not.toMatch(/1\.30|13\.00/);
+        expect(table.textContent).not.toMatch(/≈|USDC|\$/);
       });
 
       it('names the products of a stock count, never an id tail', async () => {
@@ -227,7 +295,127 @@ export function registerRetailTests() {
       });
     });
 
-    // ── (e) counting ─────────────────────────────────────────────────────────
+    // ── (e) cost in cedis ────────────────────────────────────────────────────
+    describe('cost is entered in cedis', () => {
+      it('edits a product\'s cost as cedis and sends an exact cedi string', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const sent = watchBodies();
+        const table = await screen.findByTestId('retail-product-table');
+        fireEvent.click(within(table).getByRole('button', { name: 'Edit Shea butter 250g' }));
+        const field = await screen.findByLabelText('Cost price (GH₵)');
+        expect(field).toHaveValue('50.40');
+        expect(screen.queryByText(/USDC/)).toBeNull();
+        fireEvent.change(field, { target: { value: '52.5' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/business-os\/retail\/products\/r1\/barcode$/.test(l))).toBe(true));
+        expect(sent.find((s) => s.call === 'PATCH /api/business-os/retail/products/r1/barcode').body).toEqual({ costPriceGhs: '52.50' });
+        await waitFor(() => expect(within(screen.getByTestId('retail-product-table')).getByText('Shea butter 250g').closest('tr').textContent).toContain('GH₵ 52.50'));
+      });
+
+      it('a USDC-only product asks for its cedi cost, empty, and the USDC figure is never shown', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const table = await screen.findByTestId('retail-product-table');
+        fireEvent.click(within(table).getByRole('button', { name: 'Edit Dried hibiscus (sobolo) 250g' }));
+        const field = await screen.findByLabelText('Cost price (GH₵)');
+        expect(field).toHaveValue('');
+        expect(screen.getByText('No cedi cost yet. Enter what one unit costs you, in cedis.')).toBeTruthy();
+      });
+
+      it('refuses a cost finer than a pesewa or negative, and sends nothing', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const table = await screen.findByTestId('retail-product-table');
+        fireEvent.click(within(table).getByRole('button', { name: 'Edit Shea butter 250g' }));
+        const field = await screen.findByLabelText('Cost price (GH₵)');
+        for (const bad of ['1.234', '-2', 'abc']) {
+          fireEvent.change(field, { target: { value: bad } });
+          fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+          expect((await screen.findByTestId('product-stock-error')).textContent).toBe('Cost price must be an amount in cedis of 0 or more, with at most two decimal places.');
+        }
+        await settle();
+        expect(requests().some((l) => / PATCH \/api\/business-os\/retail\/products\//.test(l))).toBe(false);
+      });
+
+      it('makes a purchase order in cedis: the product\'s cedi cost comes in, totals are exact, the server gets unitCostGhs', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const sent = watchBodies();
+        openTab(/Purchase orders/);
+        await screen.findByTestId('retail-purchase-orders');
+        fireEvent.click(screen.getByRole('button', { name: 'Make purchase order' }));
+        expect(await screen.findByText('What you are ordering (cost in cedis)')).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'sup-1' } });
+        fireEvent.change(screen.getByLabelText('Product for line 1'), { target: { value: 'r1' } });
+        expect(screen.getByLabelText('Unit cost in cedis for line 1')).toHaveValue('50.40');
+        fireEvent.change(screen.getByLabelText('Quantity for line 1'), { target: { value: '3' } });
+        // A second line typed in: 0.10 x 3, added in pesewas (no 0.30000000000000004)
+        fireEvent.click(screen.getByRole('button', { name: 'Add a line' }));
+        fireEvent.change(screen.getByLabelText('Name for line 2'), { target: { value: 'Paper bags' } });
+        fireEvent.change(screen.getByLabelText('Quantity for line 2'), { target: { value: '3' } });
+        fireEvent.change(screen.getByLabelText('Unit cost in cedis for line 2'), { target: { value: '0.1' } });
+        expect(screen.getByTestId('po-form-total').textContent).toBe('GH₵ 151.50');
+        fireEvent.click(screen.getAllByRole('button', { name: 'Make purchase order' }).find((b) => b.getAttribute('type') === 'submit'));
+        await waitFor(() => expect(requests().some((l) => /^200 POST \/api\/business-os\/retail\/purchase-orders$/.test(l))).toBe(true));
+        const body = sent.find((s) => s.call === 'POST /api/business-os/retail/purchase-orders').body;
+        expect(body.items).toEqual([
+          { productId: 'r1', productName: 'Shea butter 250g', sku: 'SB-250', quantity: 3, unitCostGhs: '50.40' },
+          { productName: 'Paper bags', quantity: 3, unitCostGhs: '0.10' },
+        ]);
+        const table = await screen.findByTestId('retail-purchase-orders');
+        await waitFor(() => expect(within(table).getByText('GH₵ 151.50')).toBeTruthy());
+      });
+
+      it('orders in packs: the pack cost comes from the unit cost, the units are spelled out, and receiving adds units', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const sent = watchBodies();
+        openTab(/Purchase orders/);
+        await screen.findByTestId('retail-purchase-orders');
+        fireEvent.click(screen.getByRole('button', { name: 'Make purchase order' }));
+        await screen.findByText('What you are ordering (cost in cedis)');
+        fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'sup-1' } });
+        fireEvent.change(screen.getByLabelText('Product for line 1'), { target: { value: 'r1' } });
+        fireEvent.change(screen.getByLabelText('How line 1 is ordered'), { target: { value: 'PACKS' } });
+        // The unit cost is not left standing as the cost of a pack.
+        expect(screen.getByLabelText('Cost of one pack in cedis for line 1')).toHaveValue('');
+        const make = () => screen.getAllByRole('button', { name: 'Make purchase order' }).find((b) => b.getAttribute('type') === 'submit');
+        fireEvent.change(screen.getByLabelText('Units in one pack for line 1'), { target: { value: '1' } });
+        expect(screen.getByTestId('po-line-pack-problem')).toBeTruthy();
+        expect(make()).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Units in one pack for line 1'), { target: { value: '24' } });
+        expect(screen.getByLabelText('Cost of one pack in cedis for line 1')).toHaveValue('1209.60');
+        fireEvent.change(screen.getByLabelText('Cost of one pack in cedis for line 1'), { target: { value: '1000' } });
+        fireEvent.change(screen.getByLabelText('Number of packs for line 1'), { target: { value: '5' } });
+        expect(screen.getByTestId('po-line-units').textContent).toBe('5 packs of 24 is 120 units.');
+        expect(screen.getByTestId('po-form-total').textContent).toBe('GH₵ 5,000.00');
+        fireEvent.click(make());
+        await waitFor(() => expect(sent.some((s) => s.call === 'POST /api/business-os/retail/purchase-orders')).toBe(true));
+        expect(sent.find((s) => s.call === 'POST /api/business-os/retail/purchase-orders').body.items).toEqual([
+          { productId: 'r1', productName: 'Shea butter 250g', sku: 'SB-250', quantity: 5, unitsPerPack: 24, unitCostGhs: '1000.00' },
+        ]);
+        fireEvent.click(await screen.findByRole('button', { name: 'Receive PO-00009' }));
+        expect(await screen.findByText(/Shea butter 250g, 5 packs of 24 = 120 units/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Receive and add to stock' }));
+        await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/business-os\/retail\/purchase-orders\//.test(l))).toBe(true));
+        openTab(/History/);
+        const packed = (await screen.findByText(/Ordered as 5 packs of 24/)).closest('li');
+        expect(packed.textContent).toContain('+120 units');
+      });
+
+      it('a USDC-only product brings in no cost, and a cost finer than a pesewa holds the order back', async () => {
+        mountPage(RetailInventory, RETAIL);
+        openTab(/Purchase orders/);
+        await screen.findByTestId('retail-purchase-orders');
+        fireEvent.click(screen.getByRole('button', { name: 'Make purchase order' }));
+        await screen.findByText('What you are ordering (cost in cedis)');
+        fireEvent.change(screen.getByLabelText('Supplier'), { target: { value: 'sup-3' } });
+        fireEvent.change(screen.getByLabelText('Product for line 1'), { target: { value: 'r8' } });
+        expect(screen.getByLabelText('Unit cost in cedis for line 1')).toHaveValue('');
+        fireEvent.change(screen.getByLabelText('Unit cost in cedis for line 1'), { target: { value: '15.605' } });
+        expect(screen.getByTestId('po-line-cost-problem')).toBeTruthy();
+        const make = screen.getAllByRole('button', { name: 'Make purchase order' }).find((b) => b.getAttribute('type') === 'submit');
+        expect(make).toBeDisabled();
+      });
+    });
+
+    // ── (f) counting ─────────────────────────────────────────────────────────
     describe('stock counts', () => {
       it('saves a counted figure when the field is left, once', async () => {
         mountPage(RetailInventory, RETAIL);

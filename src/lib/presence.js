@@ -20,7 +20,8 @@
 // "Here now" panel draws nothing. Neither ever shows it as "nobody here" or
 // "no beacons".
 
-import { request } from '@/lib/api';
+import { request as send } from '@/lib/api';
+import { workplaceRequest } from '@/lib/workplaceRequest';
 
 export const PRESENCE_VIEW = 'presence.view';
 export const BEACONS_MANAGE = 'presence.beacons.manage';
@@ -28,14 +29,19 @@ export const BEACONS_MANAGE = 'presence.beacons.manage';
 const BASE = '/api/business-os/presence';
 const withLocation = (path, locationId) => (locationId ? `${path}?locationId=${encodeURIComponent(locationId)}` : path);
 
-export const presenceApi = {
-  beacons: (locationId) => request(withLocation(`${BASE}/beacons`, locationId)),
-  register: (body) => request(`${BASE}/beacons`, { method: 'POST', body: JSON.stringify(body) }),
-  update: (id, body) => request(`${BASE}/beacons/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  rotate: (id, body = {}) => request(`${BASE}/beacons/${encodeURIComponent(id)}/rotate`, { method: 'POST', body: JSON.stringify(body) }),
-  retire: (id) => request(`${BASE}/beacons/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  presentNow: (locationId) => request(withLocation(`${BASE}/present-now`, locationId)),
-};
+export function presenceFor(businessId) {
+  if (!businessId) throw new Error('Choose a workplace first.');
+  const request = workplaceRequest(send, businessId);
+  return {
+    locations: () => request('/api/business/locations'),
+    beacons: (locationId) => request(withLocation(`${BASE}/beacons`, locationId)),
+    register: (body) => request(`${BASE}/beacons`, { method: 'POST', body: JSON.stringify(body) }),
+    update: (id, body) => request(`${BASE}/beacons/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    rotate: (id, body = {}) => request(`${BASE}/beacons/${encodeURIComponent(id)}/rotate`, { method: 'POST', body: JSON.stringify(body) }),
+    retire: (id) => request(`${BASE}/beacons/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    presentNow: (locationId) => request(withLocation(`${BASE}/present-now`, locationId)),
+  };
+}
 
 /** react-query keys. Everything presence starts with PRESENCE_KEY, so one invalidation reaches it all. */
 export const PRESENCE_KEY = 'presence';

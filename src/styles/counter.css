@@ -142,8 +142,8 @@ button.pos-item__hit:active:not(:disabled) { transform: scale(0.97); transition-
   display: grid; place-items: center; background: var(--surface-sunk);
 }
 .pos-item__photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* A cut-out (Photo Studio) sits whole on its plate, with a soft shadow under it. */
-.pos-item__photo img[data-cutout] { width: 84%; height: 84%; object-fit: contain; filter: drop-shadow(0 8px 10px oklch(0.2 0.02 60 / 0.22)); }
+/* A cut-out (Photo Studio) sits whole on its plate, flat, with no shadow under it. */
+.pos-item__photo img[data-cutout] { width: 84%; height: 84%; object-fit: contain; }
 .pos-item__mono { font: 600 22px/1 var(--font); letter-spacing: 0.02em; color: var(--text-3); }
 .pos-item__text { display: grid; gap: 4px; padding: 0 4px; min-width: 0; }
 .pos-item__cat { font: 400 12px/1.3 var(--font); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -213,4 +213,27 @@ button.pos-item__hit:active:not(:disabled) { transform: scale(0.97); transition-
 
 @media (prefers-reduced-motion: reduce) {
   .pos-item__hit, button.pos-item__hit:active:not(:disabled) { transition: none; transform: none; }
+}
+
+/* ── Taking the cash ─────────────────────────────────────────────────────
+   The exact sum and the next round sums a customer hands over, one tap
+   each; they wrap on a phone rather than run off the dialog. */
+.pos-pay__quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pos-pay__amount {
+  flex: 1 1 calc(50% - 4px); min-width: 0; min-height: max(48px, var(--h-lg)); padding: 0 12px;
+  border-radius: var(--r4); border: 1px solid var(--line-firm); background: var(--surface); color: var(--text);
+  font: 500 14px/1.2 var(--font); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pos-pay__amount[aria-pressed='true'] { border-color: var(--text); background: var(--text); color: var(--surface); }
+.pos-pay__amount:focus-visible { outline: none; box-shadow: var(--focus); }
+@media (hover: hover) and (pointer: fine) { .pos-pay__amount:hover { border-color: var(--text-3); } }
+
+/* A phone: the find field takes the line and the state wraps under it; the
+   ticket's title and its buttons wrap rather than squeeze the name. */
+.pos[data-size='narrow'] .pos-tillbar { flex-wrap: wrap; }
+.pos[data-size='narrow'] .pos-tillbar__find { flex: 1 1 100%; max-width: none; }
+.pos[data-size='narrow'] .pos-ticket__title { flex-wrap: wrap; row-gap: 6px; }
+/* A finger needs a bigger target than a pointer for taking one away. */
+@media (pointer: coarse) {
+  .pos-item__less { width: 48px; height: 48px; top: 10px; left: 10px; }
 }

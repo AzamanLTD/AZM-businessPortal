@@ -1,4 +1,5 @@
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from './storefrontStudioTokens';
+import { MAX_ROW_SPAN } from './storefrontLayout';
 
 const GRID_COLS = STOREFRONT_STUDIO_TOKENS.studio.canvas.gridCols;
 const ROW_HEIGHT_DP = STOREFRONT_STUDIO_TOKENS.studio.canvas.rowHeightDp;
@@ -133,7 +134,7 @@ export function magneticSnap({ position, tiles, tileId, canvasWidth }) {
 
 export function clampGridPosition(position = {}) {
   const colSpan = Math.max(1, Math.min(GRID_COLS, Number(position.colSpan ?? 4)));
-  const rowSpan = Math.max(1, Number(position.rowSpan ?? 2));
+  const rowSpan = Math.max(1, Math.min(MAX_ROW_SPAN, Number(position.rowSpan ?? 2)));
   return {
     ...position,
     colSpan,

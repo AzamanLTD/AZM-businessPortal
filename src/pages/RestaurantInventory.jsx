@@ -18,15 +18,14 @@
  */
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Ban, Check, Pencil, Plus, Package, RefreshCw, Scale, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Ban, Check, Pencil, Plus, Package, RefreshCw, Scale, Trash2, X } from '@/components/icons';
 import { inventoryApi, restaurantOpsApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardHead, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { useRestockIntents } from '@/hooks/useRestockIntents';
-import { asNumber, cedi, failureText, usd, useRight } from '@/lib/restaurantModel';
-import { useCediRate } from '@/lib/CediRate';
+import { asNumber, cedi, failureText, useRight } from '@/lib/restaurantModel';
 
 const CATEGORIES = ['Proteins', 'Vegetables', 'Dry Goods', 'Beverages', 'Dairy', 'Spices', 'Other'];
 // The stored names stay as they are; a person reads them in sentence case.
@@ -46,8 +45,16 @@ const PLAIN_DECIMAL = /^\d+(?:\.\d{1,8})?$/;
 
 const stockOf = (item) => asNumber(item.currentStock) ?? 0;
 const minOf = (item) => asNumber(item.minimumStock) ?? 0;
-const isOut = (item) => stockOf(item) <= 0;
-const isLow = (item) => stockOf(item) <= minOf(item);
+// A stock level the server did not send is not "out" or "low": it is not known.
+const stockKnown = (item) => asNumber(item.currentStock) != null;
+const isOut = (item) => stockKnown(item) && stockOf(item) <= 0;
+const isLow = (item) => stockKnown(item) && stockOf(item) <= minOf(item);
+// What the stock on hand is worth, or null when the level or the cost is not known.
+const stockValueOf = (item) => {
+  const stock = asNumber(item.currentStock);
+  const cost = asNumber(item.costPerUnit);
+  return stock == null || cost == null ? null : stock * cost;
+};
 const shown = (n) => (asNumber(n) == null ? '—' : String(asNumber(n)));
 
 function Level({ item }) {
@@ -58,7 +65,6 @@ function Level({ item }) {
 }
 
 export default function RestaurantInventory() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const view = useRight('restaurant.inventory.view');
   const manage = useRight('restaurant.inventory.manage').can;
@@ -222,7 +228,9 @@ export default function RestaurantInventory() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, filter]);
 
-  const value = items.reduce((sum, i) => sum + stockOf(i) * (asNumber(i.costPerUnit) ?? 0), 0);
+  const valued = items.map(stockValueOf);
+  const unvalued = valued.some((v) => v === null);
+  const value = valued.every((v) => v === null) && items.length > 0 ? null : valued.reduce((sum, v) => sum + (v ?? 0), 0);
   const dish = dishes.find((d) => d.id === productId) || null;
 
   if (view.denied) {
@@ -298,7 +306,7 @@ export default function RestaurantInventory() {
             <StatCard label="Ingredients" icon={Package} value={items.length} loading={loadingStock} failed={inventory.isError} />
             <StatCard label="Low on stock" icon={AlertTriangle} value={items.filter(isLow).length} tone={items.some(isLow) ? 'hold' : 'neutral'} hint="At or under the minimum" loading={loadingStock} failed={inventory.isError} />
             <StatCard label="Out of stock" value={items.filter(isOut).length} tone={items.some(isOut) ? 'stop' : 'neutral'} loading={loadingStock} failed={inventory.isError} />
-            <StatCard label="Stock value" value={cedi(value)} hint="Stock times cost per unit" loading={loadingStock} failed={inventory.isError} />
+            <StatCard label="Stock value" value={value === null ? '—' : `${unvalued ? 'At least ' : ''}${cedi(value)}`} hint={unvalued ? 'Stock times cost per unit; some items have no cost or level yet' : 'Stock times cost per unit'} loading={loadingStock} failed={inventory.isError} />
           </div>
 
           {stockFailure ? (
@@ -348,8 +356,8 @@ export default function RestaurantInventory() {
                               </td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{shown(item.minimumStock)} {item.unit}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(item.costPerUnit)}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(stockOf(item) * (asNumber(item.costPerUnit) ?? 0))}</td>
-                              <td><Tag tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'}>{isOut(item) ? 'Out' : isLow(item) ? 'Low' : 'In stock'}</Tag></td>
+                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{stockValueOf(item) === null ? '—' : cedi(stockValueOf(item))}</td>
+                              <td><Tag tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'}>{isOut(item) ? 'Out' : isLow(item) ? 'Low' : stockKnown(item) ? 'In stock' : '—'}</Tag></td>
                               {manage && (
                                 <td>
                                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
@@ -384,7 +392,7 @@ export default function RestaurantInventory() {
             <CardHead style={{ alignItems: 'flex-start' }}>
               <div style={{ display: 'grid', gap: 2 }}>
                 <span>Dishes</span>
-                <span className="i-small">A price is in dollars and a cost in cedis, so they are shown side by side, not as a margin.</span>
+                <span className="i-small">The price is the dish's cedi price as the server sends it, a dash when it sends none. It sits beside the ingredient cost and is not worked into a margin.</span>
               </div>
             </CardHead>
             {view.pending || recipes.isLoading ? (
@@ -401,7 +409,7 @@ export default function RestaurantInventory() {
                   {dishes.map((d) => (
                     <tr key={d.id} data-testid={`dish-${d.id}`} data-selected={d.id === productId} onClick={() => setProductId(d.id)} style={{ cursor: 'pointer' }}>
                       <td style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{d.name}</td>
-                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.priceGhs != null ? cedi(d.priceGhs) : usd(d.priceUsdc, rate)}</td>
+                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(d.priceGhs)}</td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.ingredients?.length ? cedi(d.totalCostGhs) : '—'}</td>
                       <td data-numeric>{d.ingredients?.length || 0}</td>
                     </tr>
@@ -420,7 +428,7 @@ export default function RestaurantInventory() {
               ) : (
                 <div style={{ display: 'grid', gap: 16 }}>
                   <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.priceGhs != null ? cedi(dish.priceGhs) : usd(dish.priceUsdc, rate)}</div></div>
+                    <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Sells for</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{cedi(dish.priceGhs)}</div></div>
                     <div style={{ display: 'grid', gap: 4 }}><div className="i-caption">Ingredient cost</div><div className="i-num" style={{ font: '600 18px/1.3 var(--font)', color: 'var(--text)' }}>{dish.ingredients?.length ? cedi(dish.totalCostGhs) : '—'}</div></div>
                   </div>
                   {dish.ingredients?.length ? (

@@ -26,7 +26,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban, CheckCircle2, Download, Eye, FileText, Mail, Percent, Plus, Receipt, Search, Send,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { useAuth } from '@/lib/AuthContext';
 import { invoices as invoicesApi } from '@/lib/api';

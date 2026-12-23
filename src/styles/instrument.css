@@ -88,7 +88,7 @@
   --sig-edge: var(--accent-edge);
 
   /* Elevation: nothing at rest. Only what floats has a shadow. */
-  --shadow-float: 0 12px 32px -8px oklch(0.2 0.01 var(--n-h) / 0.16), 0 2px 6px oklch(0.2 0.01 var(--n-h) / 0.05);
+  --shadow-float: 0 4px 12px oklch(0.2 0.01 var(--n-h) / 0.08);
   --none: 0 0 0 0 transparent;
   --lip: var(--none);
   --d0: inset 0 0 0 1px var(--line);
@@ -144,7 +144,7 @@
   --cool: #7daaf0; --cool-bg: #142238; --cool-edge: #233c63;
   --flux: #b69cf5; --flux-bg: #221a38; --flux-edge: #3a2d63;
 
-  --shadow-float: 0 12px 32px -6px oklch(0 0 0 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.04);
+  --shadow-float: 0 8px 20px oklch(0 0 0 / 0.4), 0 0 0 1px oklch(1 0 0 / 0.08);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-ink);
 }
 
@@ -155,8 +155,10 @@
    4. GEOMETRY, TYPE, MOTION
    ========================================================================== */
 :root {
-  /* 4px base unit. */
+  /* 4px base unit. Spacing comes from this one scale and nothing between. */
   --u: 4px;
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
   /* Radius by what a thing is: controls 8, panels 12, cards 16, sheets 20.
      Pills only for buttons, segmented controls and chips. */
   --r1: 4px; --r2: 8px; --r3: 10px; --r4: 12px; --r5: 16px; --rp: 999px;
@@ -167,7 +169,8 @@
   --font: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Type scale, 1.25 apart from 16. Nothing a person must read under 13. */
+  /* Type scale: 12 / 13 / 14 / 16 / 20 / 25 / 31 / 39. Page title 31, section 20,
+     card title 16, body 14, hint 13. Nothing a person must read under 12. */
   --t-micro: 12px;  --lh-micro: 16px;  --tr-micro: 0em;
   --t-xs:    12px;  --lh-xs:    16px;  --tr-xs:    0em;
   --t-sm:    13px;  --lh-sm:    18px;  --tr-sm:    0em;
@@ -310,6 +313,14 @@ body {
    Danger is red words in a red hairline, and solid red only inside the
    dialog that confirms it. A press scales the button down a little.
    ========================================================================== */
+.daily-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.daily-tools .i-btn { height: auto; padding-block: 8px; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .daily-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .daily-tools .i-btn { padding-inline: 6px; min-width: 0; }
+  .daily-tools .i-btn:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+}
+
 .i-btn {
   --btn-bg: var(--surface);
   --btn-fg: var(--text);
@@ -378,8 +389,12 @@ body {
 .i-tag--go   { color: var(--go);   background: var(--go-bg); }
 .i-tag--hold { color: var(--hold); background: var(--hold-bg); }
 .i-tag--stop { color: var(--stop); background: var(--stop-bg); }
-.i-tag--cool { color: var(--cool); background: var(--cool-bg); }
-.i-tag--flux { color: var(--flux); background: var(--flux-bg); }
+/* Colour is for status that wants a decision: go, hold, stop. Cool and flux
+   are information (a channel, a stage), so the pill stays neutral and only
+   its dot carries the hue. */
+.i-tag--cool, .i-tag--flux { color: var(--text-2); background: var(--surface-sunk); }
+.i-tag--cool > i { background: var(--cool); }
+.i-tag--flux > i { background: var(--flux); }
 
 /* ==========================================================================
   10. KBD
@@ -458,6 +473,12 @@ body {
   16. PRINT — dockets, invoices and manifests get printed.
    ========================================================================== */
 @media print {
+  /* Keep the passenger list, the surrounding desk and its controls off paper. */
+  body:has([data-counter-print]) > :not(:has([data-counter-print])),
+  body :has([data-counter-print]) > :not([data-counter-print], :has([data-counter-print])),
+  [data-counter-print] button { display: none !important; }
+  body :has([data-counter-print]) { display: contents !important; }
+  [data-counter-print], [data-counter-print] * { color: black !important; background: white !important; }
   [data-print='hide'] { display: none !important; }
   .i-card { box-shadow: none; border: 1px solid #000; break-inside: avoid; }
   body { background: #fff; color: #000; font-size: 10pt; }

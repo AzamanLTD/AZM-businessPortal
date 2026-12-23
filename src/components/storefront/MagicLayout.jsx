@@ -2,16 +2,30 @@
 // One-click auto-layout generator — analyzes the business type and creates
 // an optimized storefront with the right widgets, order, defaults, and theme.
 import { Button, Dialog } from '@/components/instrument';
-import { Wand2, Check } from 'lucide-react';
+import { Wand2, Check } from '@/components/icons';
 import { useState } from 'react';
 import { getWidgetDefaults } from '@/lib/businessTypes';
+import { layoutForServer, newTileId } from '@/lib/storefrontLayout';
 import { toast } from '@/lib/toast';
 
 // ── Magic Layout Presets ──────────────────────────────────────────────
 // Each preset defines the optimal widget set, order, and theme for a business type.
 // Tiles are positioned sequentially in a 4-column grid.
 
-const MAGIC_PRESETS = {
+// Theme keys that older builds wrote into templates and that are no longer
+// offered by the portal. They map to a calm theme so nothing that still names
+// one of them breaks. Saved storefronts keep their own themeId and are
+// rendered by the server, so they are not affected by this map.
+export const CALM_RETAIL_THEME_KEY = 'classic_light';
+export const LEGACY_THEME_KEYS = {
+  neon_pulse: CALM_RETAIL_THEME_KEY,
+};
+
+export function resolveThemeKey(key) {
+  return LEGACY_THEME_KEYS[key] || key;
+}
+
+export const MAGIC_PRESETS = {
   RESTAURANT: {
     name: 'Restaurant magic layout',
     themeKey: 'warm_sunset',
@@ -86,7 +100,7 @@ const MAGIC_PRESETS = {
   },
   RETAIL: {
     name: 'Retail magic layout',
-    themeKey: 'neon_pulse',
+    themeKey: CALM_RETAIL_THEME_KEY,
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
       { widgetType: 'quick_info_bar',   rowSpan: 1 },
@@ -171,7 +185,7 @@ export function generateMagicLayout(businessType, widgets, themes) {
     const defaultProps = { ...(widget.defaultProps || {}), ...typeDefaults };
 
     tiles.push({
-      id: `tile_${Math.random().toString(36).substring(2, 10)}`,
+      id: newTileId(),
       widgetType: tileSpec.widgetType,
       position: {
         row: currentRow,
@@ -186,10 +200,10 @@ export function generateMagicLayout(businessType, widgets, themes) {
   }
 
   // Find the recommended theme
-  const theme = themes.find(t => t.key === preset.themeKey) || themes.find(t => t.tier === 'FREE') || themes[0];
+  const theme = themes.find(t => t.key === resolveThemeKey(preset.themeKey)) || themes.find(t => t.tier === 'FREE') || themes[0];
 
   return {
-    layoutJson: { tiles },
+    layoutJson: layoutForServer({ tiles }),
     themeId: theme?.id || null,
     themeKey: theme?.key || preset.themeKey,
     presetName: preset.name,
@@ -209,11 +223,11 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
     setShowConfirm(true);
   };
 
-  const handleConfirm = () => {
-    onApply(generated.layoutJson, generated.themeId);
+  // Called applied only once the server has it; a refusal is told by the editor.
+  const handleConfirm = async () => {
     setShowConfirm(false);
-    setGenerated(null);
-    toast({
+    if (await onApply(generated.layoutJson, generated.themeId) === false) return;
+    toast.go({
       title: `${generated.presetName} applied`,
       description: `${generated.layoutJson.tiles.length} widgets added. Adjust as needed.`,
     });
@@ -234,7 +248,7 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
       </div>
 
       {/* Confirmation */}
-      <Dialog open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
+      <Dialog containFocus open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
         {generated && (
           <div className="grid gap-4">
             <p className="i-muted" style={{ margin: 0 }}>

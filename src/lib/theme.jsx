@@ -4,11 +4,12 @@ import {
 import { MotionConfig } from 'motion/react';
 import { useAuth } from '@/lib/AuthContext';
 import { businessOS } from '@/lib/api';
-import { getBusinessType } from '@/lib/businessTypes';
+import { businessTypeOf } from '@/lib/capabilities';
 import {
-  defaultLook, deriveLook, matchesPreset, normalizeComfort, normalizeLook,
+  defaultLook, deriveLook, matchesPreset, normalizeComfort, normalizeLook, tierOfMotion,
 } from '@/lib/look/looks';
 import { readComfort, writeComfort } from '@/lib/look/store';
+import { writeOverride } from '@/stage/tier';
 
 const ThemeCtx = createContext(null);
 
@@ -34,7 +35,7 @@ export function applyLook(root, derived, { dark, motion }) {
  * starts: the colour of its trade.
  */
 const businessOf = (profile) => {
-  const starting = defaultLook(getBusinessType(profile?.category || profile?.businessType || profile?.business_type || 'GENERAL'));
+  const starting = defaultLook(businessTypeOf(profile));
   const raw = profile?.businessMeta?.portalLook;
   const saved = raw && typeof raw === 'object' ? normalizeLook(raw, starting) : null;
   return { key: profile?.id || profile?.bizId || null, starting, saved };
@@ -204,6 +205,15 @@ export function ThemeProvider({ children }) {
       writeComfort(next);
       return next;
     });
+    // Movement is the visual tier of the stage and the pages: Lite and Still are
+    // kept as the person's choice; Full hands back to the device (which may
+    // still measure Lite on a weak one, and is Still under reduced motion).
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'motion')) {
+      try {
+        const tier = tierOfMotion(normalizeComfort({ motion: patch.motion }).motion);
+        writeOverride(window.localStorage, tier === 'full' ? null : tier);
+      } catch { /* storage blocked: the choice lasts this visit */ }
+    }
   }, []);
 
   const toggle = useCallback(() => setComfort({ mode: dark ? 'light' : 'dark' }), [dark, setComfort]);

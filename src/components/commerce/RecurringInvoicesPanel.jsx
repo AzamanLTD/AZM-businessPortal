@@ -13,7 +13,7 @@
  * lines), and the failure is said as one.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Eye, RefreshCw, Repeat } from 'lucide-react';
+import { CalendarClock, Eye, RefreshCw, Repeat } from '@/components/icons';
 
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, Empty, Failed, Skel, Tag } from '@/components/instrument';

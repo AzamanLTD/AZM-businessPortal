@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { Button, Tag } from '@/components/instrument';
-import { ShieldCheck, ArrowLeft, RefreshCw } from 'lucide-react';
+import { ShieldCheck, ArrowLeft, RefreshCw } from '@/components/icons';
 
 // The server's category (FOOD_BEVERAGE) as words (Food beverage).
 const asWords = (value) => {
@@ -28,7 +28,7 @@ export default function AdminContextBanner() {
   const navigate = useNavigate();
   if (!isAdminView) return null;
 
-  const cfg = getTypeConfig(bizProfile?.category);
+  const cfg = getTypeConfig(bizProfile);
   const category = asWords(bizProfile?.category || 'OTHER');
   // The portal's name for the kind, and the server's category when it says something more.
   const kind = cfg.label.toLowerCase() === category.toLowerCase() ? cfg.label : `${cfg.label} · ${category}`;

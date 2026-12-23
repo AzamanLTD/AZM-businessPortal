@@ -41,6 +41,25 @@ describe('usePermission shares one answer', () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+  it('reads rights for each selected workplace and rejects an answer for another job', async () => {
+    requestMock.mockResolvedValue({ employee: {
+      userId: 'staff', businessProfileId: 'first', status: 'ACTIVE', effectivePermissions: ['orders.view'],
+    } });
+    const tree = (id) => (
+      <QueryClientProvider client={client}>
+        <AuthContext.Provider value={{ user: { id: 'staff' }, bizProfile: { id, userId: 'owner' } }}>
+          <Probe id="worker" />
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+    const view = render(tree('first'));
+    await waitFor(() => expect(screen.getByTestId('probe-worker').textContent).toBe('resolved:true'));
+    view.rerender(tree('second'));
+    await waitFor(() => expect(screen.getByTestId('probe-worker').textContent).toBe('resolved:false'));
+    expect(requestMock.mock.calls.map(([, options]) => options.headers['x-azaman-business']))
+      .toEqual(['first', 'second']);
+  });
+
   it('asks the server once for five components', async () => {
     renderMany(client, 5);
     await waitFor(() => expect(screen.getByTestId('probe-4').textContent).toBe('resolved:true'));

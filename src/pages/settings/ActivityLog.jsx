@@ -8,7 +8,7 @@
 // be a number.
 import { useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, History } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History } from '@/components/icons';
 import { businessOS } from '@/lib/api';
 import { Card, CardBody, Button, Input, Tag, Empty, Skel } from '@/components/instrument';
 import { Problem, NoRight } from '@/components/growth/Problem';

@@ -33,7 +33,7 @@
 
 import { ok, created, notFound, invalid, broken, daysAgo, inDays, PLACES, uid } from './kit.js';
 import { buildOrderRows } from './orderRows.js';
-import { buildProductRows, buildTaxPresets, productFactory } from './catalogRows.js';
+import { CEDI_PRICES, buildProductRows, buildTaxPresets, productFactory, reservedQtyOf, reservedStock } from './catalogRows.js';
 import { INV_SPECS, invoiceBook } from './invoiceRows.js';
 
 export function commerceStandIn(q, who) {
@@ -277,28 +277,36 @@ export function commerceStandIn(q, who) {
   }));
   let poSeq = 0;
   let scSeq = 0;
-  const poItem = (poId, productId, name, sku, quantity, unitCost, received = 0) => ({
-    id: uid(9, ++seq), purchaseOrderId: poId, productId, productName: name, sku, quantity, unitCost, lineTotal: r8(quantity * unitCost), receivedQty: received, createdAt: daysAgo(10),
+  // A cedi order (2026-12-08): unitCostGhs x quantity = lineTotalGhs, summed into
+  // totalCostGhs, exact pesewas; the USDC columns stay 0. An older order (usdc)
+  // has only the USDC columns and null cedi ones. Decimals are JSON numbers.
+  const poItem = (poId, productId, name, sku, quantity, cost, received = 0, usdc = false) => ({
+    id: uid(9, ++seq), purchaseOrderId: poId, productId, productName: name, sku, quantity, unitsPerPack: null,
+    unitCost: usdc ? cost : 0, lineTotal: usdc ? r8(quantity * cost) : 0,
+    unitCostGhs: usdc ? null : cost, lineTotalGhs: usdc ? null : r2(quantity * cost),
+    receivedQty: received, createdAt: daysAgo(10),
   });
-  const mkPurchaseOrder = (supplierId, status, age, lineSpecs, notes) => {
+  const mkPurchaseOrder = (supplierId, status, age, lineSpecs, notes, { usdc = false } = {}) => {
     const id = uid(8, ++poSeq);
-    const items = lineSpecs.map(([pid, name, sku, qty, cost]) => poItem(id, pid, name, sku, qty, cost, status === 'RECEIVED' ? qty : 0));
+    const items = lineSpecs.map(([pid, name, sku, qty, cost]) => poItem(id, pid, name, sku, qty, cost, status === 'RECEIVED' ? qty : 0, usdc));
     return {
       id, businessProfileId: BIZ, poNumber: `PO-${String(poSeq).padStart(5, '0')}`, supplierId, status,
-      totalCost: r8(items.reduce((s, it) => s + it.lineTotal, 0)), notes: notes || null,
+      totalCost: usdc ? r8(items.reduce((s, it) => s + it.lineTotal, 0)) : 0,
+      totalCostGhs: usdc ? null : r2(items.reduce((s, it) => s + it.lineTotalGhs, 0)), notes: notes || null,
       expectedDate: status === 'SUBMITTED' ? inDays(5) : null, receivedDate: status === 'RECEIVED' ? daysAgo(age - 4) : null,
       createdById: OWNER, createdAt: daysAgo(age), updatedAt: daysAgo(Math.max(age - 4, 0)), items,
     };
   };
   const purchaseOrders = empty ? [] : [
-    mkPurchaseOrder('sup-1', 'SUBMITTED', 2, [['r1', 'Shea butter 250g', 'SB-250', 40, 4.2], ['r2', 'Black soap', 'BS-1', 60, 1.4]], 'Deliver to the Osu shop before Friday.'),
-    mkPurchaseOrder('sup-3', 'SUBMITTED', 4, [['r5', 'Palm oil 1L', 'PO-1L', 24, 2.1], ['r4', 'Cocoa powder 500g', 'CP-500', 30, 3.6]], null),
-    mkPurchaseOrder('sup-2', 'SUBMITTED', 6, [['r3', 'Kente strip scarf', 'KS-01', 12, 11], [null, 'Gift wrapping rolls', null, 4, 6.5]], 'Include a certificate of origin.'),
-    mkPurchaseOrder('sup-3', 'RECEIVED', 18, [['r8', 'Dried hibiscus (sobolo) 250g', 'DH-250', 50, 1.3]], null),
-    mkPurchaseOrder('sup-2', 'RECEIVED', 25, [['r6', 'Raffia market basket', 'RB-02', 10, 7], ['r7', 'Krobo bead necklace', 'BN-07', 25, 5.5]], null),
-    mkPurchaseOrder('sup-1', 'RECEIVED', 33, [['r1', 'Shea butter 250g', 'SB-250', 30, 4.2]], 'First order of the season.'),
-    mkPurchaseOrder('sup-5', 'CANCELLED', 40, [[null, 'Carrier bags (500)', null, 2, 45]], 'Cancelled: supplier stopped trading.'),
-    mkPurchaseOrder('sup-4', 'DRAFT', 1, [['r6', 'Raffia market basket', 'RB-02', 6, 7.5]], null),
+    mkPurchaseOrder('sup-1', 'SUBMITTED', 2, [['r1', 'Shea butter 250g', 'SB-250', 40, 50.4], ['r2', 'Black soap', 'BS-1', 60, 16.8]], 'Deliver to the Osu shop before Friday.'),
+    mkPurchaseOrder('sup-3', 'SUBMITTED', 4, [['r5', 'Palm oil 1L', 'PO-1L', 24, 25.2], ['r4', 'Cocoa powder 500g', 'CP-500', 30, 43.2]], null),
+    mkPurchaseOrder('sup-2', 'SUBMITTED', 6, [['r3', 'Kente strip scarf', 'KS-01', 12, 132], [null, 'Gift wrapping rolls', null, 4, 78]], 'Include a certificate of origin.'),
+    mkPurchaseOrder('sup-3', 'RECEIVED', 18, [['r8', 'Dried hibiscus (sobolo) 250g', 'DH-250', 50, 15.6]], null),
+    mkPurchaseOrder('sup-2', 'RECEIVED', 25, [['r6', 'Raffia market basket', 'RB-02', 10, 84], ['r7', 'Krobo bead necklace', 'BN-07', 25, 66]], null),
+    // Made before costs were kept in cedis: USDC only.
+    mkPurchaseOrder('sup-1', 'RECEIVED', 33, [['r1', 'Shea butter 250g', 'SB-250', 30, 4.2]], 'First order of the season.', { usdc: true }),
+    mkPurchaseOrder('sup-5', 'CANCELLED', 40, [[null, 'Carrier bags (500)', null, 2, 540]], 'Cancelled: supplier stopped trading.'),
+    mkPurchaseOrder('sup-4', 'DRAFT', 1, [['r6', 'Raffia market basket', 'RB-02', 6, 90]], null),
   ];
   const mkCount = (status, age, counted, notes) => {
     const id = uid(10, ++scSeq);
@@ -566,6 +574,95 @@ export function commerceStandIn(q, who) {
     });
     return ok({ success: true, updated: moving.length, skipped: eligible.length - moving.length });
   }));
+  // ── Shop fulfilment (routes/shopFulfilmentRoutes.js) ─────────────────────────
+  // GET /api/business-os/shop/orders?view=open|done — orders.view or orders.manage; { success, orders }
+  //   each: id, orderRef, title, status, payment PAID|AT_STORE|WAITING, fulfilment PICKUP|DELIVERY, stage, stageAt,
+  //   steps, nextStages, canHandOver, deliveryAddress, deliveryNotes, customerNotes, customer { id, displayName },
+  //   items [{ id, name, quantity, productId }], currency 'GHS'|null, amount (cedis) | null, createdAt. Never the pickup code.
+  // POST /shop/orders/:id/stage { stage } — orders.manage; forward only; READY only for a pickup, OUT_FOR_DELIVERY only for a delivery.
+  // POST /shop/orders/:id/handover { code, collected } and POST /shop/orders/handover { code } (the QR names the order) — orders.manage.
+  //   409 PICKUP_CODE_MISMATCH / PICKUP_CODE_WRONG_ORDER / PAYMENT_NOT_COLLECTED / ALREADY_HANDED_OVER; 400 PICKUP_CODE_REQUIRED.
+  // GET|PATCH /shop/fulfilment-settings — read: orders.view|orders.manage|retail.manage|storefront.manage; write: retail.manage|storefront.manage.
+  // The stand-in's code for every order is 246810 (the server derives one per order).
+  const SHOP_CODE = '246810';
+  const RANK = { ACCEPTED: 1, PACKED: 2, READY: 3, OUT_FOR_DELIVERY: 3, HANDED_OVER: 4 };
+  const shopRows = [
+    { id: 's1', orderRef: 'ORD-SHOP-1', title: 'Tecno Spark 20', status: 'AWAITING_PAYMENT', payment: 'AT_STORE', fulfilment: 'PICKUP', stage: null,
+      deliveryAddress: null, customer: { id: 31, displayName: 'Ama Owusu' }, items: [{ id: 'i1', name: 'Tecno Spark 20 — Colour: Gold', quantity: 1, productId: 'p1' }],
+      currency: 'GHS', amount: '1850.00', createdAt: ts(t0 - 0.2 * H) },
+    { id: 's2', orderRef: 'ORD-SHOP-2', title: 'Clear case x2', status: 'PAID', payment: 'PAID', fulfilment: 'DELIVERY', stage: 'ACCEPTED',
+      deliveryAddress: { addressId: 'a1', label: 'Home', line1: '12 Oxford St', area: 'Osu', city: 'Accra', landmark: 'Opposite the bank', phone: '+233 24 000 0000' },
+      customer: { id: 32, displayName: 'Kofi Mensah' }, items: [{ id: 'i2', name: 'Clear case', quantity: 2, productId: 'p2' }],
+      currency: 'GHS', amount: '90.00', createdAt: ts(t0 - 1 * H) },
+    { id: 's3', orderRef: 'ORD-SHOP-3', title: 'Fast charger 33W', status: 'PAID', payment: 'PAID', fulfilment: 'PICKUP', stage: 'READY',
+      deliveryAddress: null, customer: { id: 33, displayName: 'Esi Boateng' }, items: [{ id: 'i3', name: 'Fast charger 33W', quantity: 1, productId: 'p3' }],
+      currency: null, amount: null, createdAt: ts(t0 - 3 * H) },
+  ];
+  let shopOptions = { pickup: true, delivery: true };
+  const third = (o) => (o.fulfilment === 'DELIVERY' ? 'OUT_FOR_DELIVERY' : 'READY');
+  const nextOf = (o) => (o.stage === 'HANDED_OVER' ? [] : ['ACCEPTED', 'PACKED', third(o)].filter((st) => RANK[st] > (RANK[o.stage] || 0)));
+  const shopView = (o) => ({
+    ...o,
+    stageAt: o.stageAt || null,
+    steps: [{ stage: 'PLACED', done: true }, ...['ACCEPTED', 'PACKED', third(o), 'HANDED_OVER'].map((st) => ({ stage: st, done: (RANK[o.stage] || 0) >= RANK[st] }))],
+    nextStages: nextOf(o),
+    canHandOver: o.stage !== 'HANDED_OVER',
+  });
+  const SHOP_READ = ['orders.view', 'orders.manage'];
+  route('GET', /^\/api\/business-os\/shop\/orders(\?.*)?$/, 'shop-orders', (m, body, url) => {
+    if (!actsFor(...SHOP_READ)) return ORDERS_REFUSED;
+    const done = queryOf(url || '').get('view') === 'done';
+    return ok({ success: true, orders: shopRows.filter((o) => (o.stage === 'HANDED_OVER') === done).map(shopView) });
+  });
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/stage$/, 'shop-orders-act', (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const o = shopRows.find((r) => r.id === m[1]);
+    if (!o) return reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    const stage = String(body.stage || '').toUpperCase();
+    if (!nextOf(o).includes(stage)) return reply(409, { success: false, code: 'STAGE_NOT_FORWARD', message: 'An order only moves forward.' });
+    Object.assign(o, { stage, stageAt: nowIso() });
+    return ok({ success: true, order: shopView(o) });
+  });
+  const handOver = (o, body) => {
+    const raw = String(body.code || '').trim();
+    const code = raw.startsWith('azaman-pickup:v1:') ? raw.slice(raw.lastIndexOf(':') + 1) : raw.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) return reply(400, { success: false, code: 'PICKUP_CODE_REQUIRED', message: 'Enter the code.' });
+    if (o.stage === 'HANDED_OVER') return reply(409, { success: false, code: 'ALREADY_HANDED_OVER', message: 'Already handed over.' });
+    if (code !== SHOP_CODE) return reply(409, { success: false, code: 'PICKUP_CODE_MISMATCH', message: 'That code does not match this order.' });
+    if (o.payment === 'AT_STORE' && body.collected !== true) return reply(409, { success: false, code: 'PAYMENT_NOT_COLLECTED', message: 'Take the payment first.' });
+    Object.assign(o, { stage: 'HANDED_OVER', stageAt: nowIso(), status: o.payment === 'AT_STORE' ? 'COMPLETED' : 'DELIVERED' });
+    return ok({ success: true, order: shopView(o) });
+  };
+  route('POST', /^\/api\/business-os\/shop\/orders\/handover$/, 'shop-orders-act', (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const raw = String(body.code || '');
+    const id = raw.startsWith('azaman-pickup:v1:') ? raw.slice('azaman-pickup:v1:'.length, raw.lastIndexOf(':')) : null;
+    const o = shopRows.find((r) => r.id === id);
+    if (!o) return reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    return handOver(o, body);
+  });
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/handover$/, 'shop-orders-act', (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const o = shopRows.find((r) => r.id === m[1]);
+    if (!o) return reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    const raw = String(body.code || '');
+    if (raw.startsWith('azaman-pickup:v1:') && raw.slice('azaman-pickup:v1:'.length, raw.lastIndexOf(':')) !== o.id) {
+      return reply(409, { success: false, code: 'PICKUP_CODE_WRONG_ORDER', message: 'That code is for a different order.' });
+    }
+    return handOver(o, body);
+  });
+  route('GET', /^\/api\/business-os\/shop\/fulfilment-settings$/, 'shop-settings', () => {
+    if (!actsFor('orders.view', 'orders.manage', 'retail.manage', 'storefront.manage')) return ORDERS_REFUSED;
+    return ok({ success: true, options: shopOptions });
+  });
+  route('PATCH', /^\/api\/business-os\/shop\/fulfilment-settings$/, 'shop-settings', (m, body) => {
+    if (!actsFor('retail.manage', 'storefront.manage')) return ORDERS_REFUSED;
+    const next = { ...shopOptions, ...body };
+    if (!next.pickup && !next.delivery) return reply(409, { success: false, code: 'FULFILMENT_NEEDS_ONE', message: 'Keep pickup or delivery on.' });
+    shopOptions = { pickup: next.pickup !== false, delivery: next.delivery !== false };
+    return ok({ success: true, options: shopOptions });
+  });
+
   // routes/businessOSRoutes.js POST /orders/:id/refund — requirePermission('orders.refund'); needs a reason and an escrow; raises a dispute on the escrow: { success, escrow, orderRef }.
   // What utils/escrow.dispute returns is not traceable here; the escrow is sent as { id, status } only.
   route('POST', /^\/api\/business-os\/orders\/([^/]+)\/refund$/, 'order-act', permitted(['orders.refund'], (m, body) => {
@@ -788,6 +885,29 @@ export function commerceStandIn(q, who) {
     section.updatedAt = nowIso();
     return ok({ success: true, section });
   });
+  // routes/businessOSRoutes.js PATCH /api/business-os/catalog/sections/reorder { orderedIds } — restaurant.menu.manage,
+  // retail.manage or restaurant.tables.manage; every id the business's else 404 SECTION_NOT_FOUND (nothing moves);
+  // sections left out follow in their order; { success, orderedIds }
+  route('PATCH', /^\/api\/business-os\/catalog\/sections\/reorder$/, 'section-act', permitted(['restaurant.menu.manage', 'retail.manage', 'restaurant.tables.manage'], (m, body) => {
+    const ids = body.orderedIds;
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) return invalid('orderedIds must be a list of section ids.', { code: 'INVALID_ORDER' });
+    const foreign = ids.filter((id) => !sections.some((s) => s.id === id));
+    if (foreign.length) return reply(404, { success: false, code: 'SECTION_NOT_FOUND', message: "A section in the list is not one of this business's.", sectionIds: foreign });
+    const rest = [...sections].sort((a, c) => a.displayOrder - c.displayOrder).map((s) => s.id).filter((id) => !ids.includes(id));
+    const final = [...ids, ...rest];
+    final.forEach((id, i) => { sections.find((s) => s.id === id).displayOrder = i; });
+    return ok({ success: true, orderedIds: final });
+  }));
+  // routes/businessOSRoutes.js PATCH /api/business-os/catalog/sections/:id/featured { featured } — restaurant.menu.manage,
+  // retail.manage or storefront.manage; at most one featured; { success, featuredSectionId }
+  route('PATCH', /^\/api\/business-os\/catalog\/sections\/([^/]+)\/featured$/, 'section-act', permitted(['restaurant.menu.manage', 'retail.manage', 'storefront.manage'], (m, body) => {
+    if (typeof body.featured !== 'boolean') return invalid('featured must be true or false.', { code: 'INVALID_FEATURED' });
+    const section = sections.find((s) => s.id === m[1]);
+    if (!section) return notFound('Section not found.');
+    sections.forEach((s) => { s.isFeatured = false; });
+    if (body.featured) section.isFeatured = true;
+    return ok({ success: true, featuredSectionId: body.featured ? section.id : null });
+  }));
   // controllers/catalogSectionController.js deleteSection — DELETE /api/business/catalog/sections/:sectionId — same right; its products are un-sectioned and the section is switched off; { success, message: 'Section removed.' }
   route('DELETE', /^\/api\/business\/catalog\/sections\/([^/]+)$/, 'section-act', (m) => {
     if (!actsFor(...SECTION_WORK)) return notFound('Business profile not found.');
@@ -807,7 +927,13 @@ export function commerceStandIn(q, who) {
       if (name.length < 2 || name.length > 200) return 'name must be 2–200 chars.';
       out.name = name;
     }
-    if (b.priceUsdc !== undefined || !partial) {
+    if (b.priceGhs !== undefined || (!partial && b.priceUsdc === undefined)) {
+      // services/businessProductService.js _cleanBaseGhs: exact text above zero with at most two decimals, never rounded.
+      const text = typeof b.priceGhs === 'number' ? String(b.priceGhs) : b.priceGhs;
+      if (typeof text !== 'string' || !/^\d{1,9}(\.\d{1,2})?$/.test(text.trim()) || Number(text) <= 0) return 'priceGhs must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).';
+      out.priceGhs = Number(text).toFixed(2);
+    }
+    if (b.priceUsdc !== undefined) {
       const price = Number(b.priceUsdc);
       if (!Number.isFinite(price) || price <= 0) return 'priceUsdc must be a positive finite number.';
       out.priceUsdc = price;
@@ -850,11 +976,11 @@ export function commerceStandIn(q, who) {
   };
   const productRefusal = reply(403, { success: false, message: 'You do not own a business profile.' });
   route('POST', /^\/api\/business\/products$/, 'product-act', (m, body) => {
-    if (!body.name || body.priceUsdc === undefined || body.priceUsdc === null) return invalid('name and priceUsdc are required.');
+    if (!body.name || ((body.priceGhs === undefined || body.priceGhs === null || body.priceGhs === '') && (body.priceUsdc === undefined || body.priceUsdc === null))) return invalid('name and priceGhs are required.');
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
     const out = checkProduct(body, false);
     if (typeof out === 'string') return invalid(out);
-    const made = product(`prod-${++seq}`, out.name, out.priceUsdc, { age: 0 });
+    const made = product(`prod-${++seq}`, out.name, out.priceUsdc ?? null, { age: 0 });
     Object.assign(made, { imageUrls: [], category: null, variants: [], modifierGroups: [], tags: [], createdAt: nowIso(), updatedAt: nowIso() }, out);
     products.unshift(made);
     return created({ success: true, product: made });
@@ -864,7 +990,7 @@ export function commerceStandIn(q, who) {
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
     const row = findProduct(m[1]);
     if (!row) return invalid('Product not found.');
-    const allowed = ['name', 'description', 'priceUsdc', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
+    const allowed = ['name', 'description', 'priceUsdc', 'priceGhs', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
     const picked = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
     const out = checkProduct(picked, true);
     if (typeof out === 'string') return invalid(out);
@@ -873,6 +999,40 @@ export function commerceStandIn(q, who) {
     Object.assign(row, out, { updatedAt: nowIso() });
     return ok({ success: true, product: row });
   });
+  // routes/businessOSProductPriceRoutes.js — PUT /api/business-os/products/:productId/price-ghs { priceGhs, expectedPriceGhs? } and POST /api/business-os/products/price-ghs/bulk { items } — menu.manage or retail.manage (else 403);
+  // exact 2dp text above zero; expectedPriceGhs must equal the current price (null: none yet) or 409 PRICE_CHANGED and nothing is written; the bulk is all or nothing, 1..200 items, no product twice; { success, price } / { success, changed, prices }
+  const priceNow = (row) => (row.priceGhs !== undefined ? row.priceGhs : CEDI_PRICES[row.id] ?? null);
+  const priceFailure = (status, code, message, productId) => reply(status, { success: false, code, message, ...(productId ? { productId } : {}) });
+  const setCedi = (row, priceGhs, expected) => {
+    const text = typeof priceGhs === 'number' ? String(priceGhs) : priceGhs;
+    if (typeof text !== 'string' || !/^\d{1,9}(\.\d{1,2})?$/.test(text.trim()) || Number(text) <= 0) return priceFailure(400, 'GHS_PRICE_INVALID', 'priceGhs must be a cedi amount above zero, with at most two decimals (for example 25 or 25.50).', row.id);
+    if (expected !== undefined && (expected === null ? null : String(expected)) !== priceNow(row)) return priceFailure(409, 'PRICE_CHANGED', `The cedi price of ${row.name} has changed since you loaded it. Reload and try again.`, row.id);
+    return { to: Number(text).toFixed(2), from: priceNow(row) };
+  };
+  route('PUT', /^\/api\/business-os\/products\/([^/]+)\/price-ghs$/, 'product-price', permitted(PRODUCT_WORK, (m, body) => {
+    const row = findProduct(m[1]);
+    if (!row) return invalid('Product not found.');
+    const set = setCedi(row, body.priceGhs, Object.prototype.hasOwnProperty.call(body, 'expectedPriceGhs') ? body.expectedPriceGhs : undefined);
+    if (!set.to) return set;
+    row.priceGhs = set.to;
+    return ok({ success: true, price: { productId: row.id, name: row.name, priceGhs: set.to, previousPriceGhs: set.from } });
+  }));
+  route('POST', /^\/api\/business-os\/products\/price-ghs\/bulk$/, 'product-price', permitted(PRODUCT_WORK, (m, body) => {
+    const items = body.items;
+    if (!Array.isArray(items) || items.length === 0) return priceFailure(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.');
+    if (items.length > 200) return priceFailure(400, 'BULK_PRICE_TOO_MANY', 'At most 200 prices can be changed at once.');
+    if (new Set(items.map((i) => i?.productId)).size !== items.length) return priceFailure(400, 'BULK_PRICE_DUPLICATE', 'A product appears twice in the list.');
+    const planned = [];
+    for (const item of items) {
+      const row = item && findProduct(item.productId);
+      if (!row) return priceFailure(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.', item?.productId);
+      const set = setCedi(row, item.priceGhs, Object.prototype.hasOwnProperty.call(item, 'expectedPriceGhs') ? item.expectedPriceGhs : undefined);
+      if (!set.to) return set;
+      planned.push({ row, set });
+    }
+    const prices = planned.map(({ row, set }) => { row.priceGhs = set.to; return { productId: row.id, name: row.name, priceGhs: set.to, previousPriceGhs: set.from }; });
+    return ok({ success: true, changed: prices.length, prices });
+  }));
   // controllers/businessProductController.js deleteProduct — DELETE /api/business/products/:productId — same right; a product with open orders is refused 400; otherwise it is only switched off (never removed): { success, product, message: 'Product deactivated.' }
   route('DELETE', /^\/api\/business\/products\/([^/]+)$/, 'product-act', (m) => {
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
@@ -982,16 +1142,35 @@ export function commerceStandIn(q, who) {
     if (!supplier) return invalid('Supplier not found.');
     const ids = [...new Set(body.items.map((i) => i.productId).filter(Boolean))];
     if (ids.some((id) => !findProduct(id))) return invalid('One or more products do not belong to this business.');
+    // A line with unitCostGhs makes it a cedi order: every line then needs a
+    // name, a whole quantity of 1 or more and an exact 2dp cedi string (400 INVALID_COST_GHS / INVALID_PO_LINE).
+    // unitsPerPack (whole, 2 or more) makes quantity packs and unitCostGhs the cost of one (400 INVALID_PO_PACK).
+    const cedi = body.items.some((it) => it && (it.unitCostGhs !== undefined || (it.unitsPerPack ?? null) !== null));
+    if (cedi) {
+      for (const [i, it] of body.items.entries()) {
+        if (!String(it.productName || '').trim()) return reply(400, { success: false, code: 'INVALID_PO_LINE', message: `Line ${i + 1} needs a product name.` });
+        if (!Number.isInteger(Number(it.quantity)) || Number(it.quantity) < 1) return reply(400, { success: false, code: 'INVALID_PO_LINE', message: `Line ${i + 1} needs a whole quantity of 1 or more.` });
+        const size = it.unitsPerPack ?? null;
+        if (size !== null && (!Number.isInteger(size) || size < 2)) return reply(400, { success: false, code: 'INVALID_PO_PACK', message: `Line ${i + 1} needs a pack size that is a whole number of 2 or more.` });
+        if (size !== null && Number(it.quantity) * size > 1000000) return reply(400, { success: false, code: 'INVALID_PO_PACK', message: `Line ${i + 1} is more than 1,000,000 units. Check the packs and the pack size.` });
+        if (typeof it.unitCostGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(it.unitCostGhs)) return reply(400, { success: false, code: 'INVALID_COST_GHS', message: `Line ${i + 1}'s unit cost must be an amount in cedis of 0 or more, sent as text with at most two decimal places (for example "12.50").` });
+      }
+    }
     const id = uid(8, ++seq);
     poSeq = Math.max(poSeq, purchaseOrders.length) + 1;
     const items = body.items.map((it) => {
       const quantity = parseInt(it.quantity, 10) || 1;
-      const unitCost = parseFloat(it.unitCost) || 0;
-      return { id: uid(9, ++seq), purchaseOrderId: id, productId: it.productId || null, productName: it.productName, sku: it.sku || null, quantity, unitCost, lineTotal: r8(quantity * unitCost), receivedQty: 0, createdAt: nowIso() };
+      const unitCost = cedi ? 0 : parseFloat(it.unitCost) || 0;
+      const unitCostGhs = cedi ? Number(it.unitCostGhs) : null;
+      return {
+        id: uid(9, ++seq), purchaseOrderId: id, productId: it.productId || null, productName: cedi ? it.productName.trim() : it.productName, sku: it.sku || null, quantity, unitsPerPack: it.unitsPerPack ?? null,
+        unitCost, lineTotal: r8(quantity * unitCost), unitCostGhs, lineTotalGhs: cedi ? r2(quantity * unitCostGhs) : null, receivedQty: 0, createdAt: nowIso(),
+      };
     });
     const po = {
       id, businessProfileId: BIZ, poNumber: `PO-${String(poSeq).padStart(5, '0')}`, supplierId: body.supplierId, status: 'SUBMITTED',
-      totalCost: r8(items.reduce((s, it) => s + it.lineTotal, 0)), notes: body.notes ?? null, expectedDate: body.expectedDate ? new Date(body.expectedDate).toISOString() : null,
+      totalCost: r8(items.reduce((s, it) => s + it.lineTotal, 0)),
+      totalCostGhs: cedi ? r2(items.reduce((s, it) => s + it.lineTotalGhs, 0)) : null, notes: body.notes ?? null, expectedDate: body.expectedDate ? new Date(body.expectedDate).toISOString() : null,
       receivedDate: null, createdById: user().id, createdAt: nowIso(), updatedAt: nowIso(), items,
     };
     purchaseOrders.unshift(po);
@@ -1006,7 +1185,7 @@ export function commerceStandIn(q, who) {
     if (body.status !== undefined && body.status !== po.status && !transitions[po.status].includes(body.status)) return invalid(`Cannot move purchase order from ${po.status} to ${body.status}.`);
     if (body.status === 'RECEIVED') {
       if (po.status === 'RECEIVED') return invalid('Purchase order already received.');
-      po.items.forEach((it) => { const p = it.productId && findProduct(it.productId); if (p) p.stockQty = (p.stockQty || 0) + it.quantity; });
+      po.items.forEach((it) => { const p = it.productId && findProduct(it.productId); if (p) p.stockQty = p.stockQty === null ? null : p.stockQty + it.quantity * (it.unitsPerPack || 1); });
       po.receivedDate = nowIso();
     }
     if (body.status !== undefined) po.status = body.status;
@@ -1015,9 +1194,32 @@ export function commerceStandIn(q, who) {
     po.updatedAt = nowIso();
     return ok({ success: true, purchaseOrder: { ...po, supplier: suppliers.find((s) => s.id === po.supplierId) || null } });
   }));
-  // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }
+  // routes/businessOSRoutes.js GET /retail/stock-movements?type=SALE|RECEIPT|COUNT&productId=&limit=&cursor= — retail.view;
+  // { success, movements: [{ id, kind, at, ref, held, supplier, by, lineCount, lines: [{ productId, name, photoUrl, change, before, after, packs, effect }] }], hasMore, nextCursor }.
+  // Here: the received orders and reconciled counts above, as rows with no record of who or what the figure was before.
+  route('GET', /^\/api\/business-os\/retail\/stock-movements$/, 'stock-movements', permitted(['retail.view'], (m, b, url) => {
+    const type = queryOf(url).get('type');
+    const line = (productId, name, extra) => ({ productId: productId || null, name, photoUrl: findProduct(productId)?.imageUrls?.[0] || null, change: null, before: null, after: null, packs: null, effect: 'UNKNOWN', ...extra });
+    const base = { held: false, supplier: null, by: null };
+    const rows = [
+      ...(type && type !== 'RECEIPT' ? [] : purchaseOrders.filter((po) => po.status === 'RECEIVED' && po.receivedDate).map((po) => ({
+        ...base, id: `receipt:${po.id}`, kind: 'RECEIPT', at: po.receivedDate, ref: po.poNumber, supplier: suppliers.find((s) => s.id === po.supplierId)?.name || null,
+        lineCount: po.items.length, lines: po.items.map((it) => line(it.productId, it.productName, { change: it.quantity * (it.unitsPerPack || 1), packs: it.unitsPerPack ? { count: it.quantity, size: it.unitsPerPack } : null, ...(it.productId ? {} : { effect: 'NOT_LINKED' }) })),
+      }))),
+      ...(type && type !== 'COUNT' ? [] : stockCounts.filter((c) => c.status === 'RECONCILED' && c.reconciledAt).map((c) => {
+        const counted = c.items.filter((it) => it.countedQty !== null && it.countedQty !== undefined);
+        return { ...base, id: `count:${c.id}`, kind: 'COUNT', at: c.reconciledAt, ref: c.countNumber, lineCount: counted.length, lines: counted.map((it) => line(it.productId, findProduct(it.productId)?.name || null, { after: it.countedQty, effect: 'APPLIED' })) };
+      })),
+    ].sort((a, c) => (a.at < c.at ? 1 : -1));
+    return ok({ success: true, movements: rows, hasMore: false, nextCursor: null });
+  }));
+  // routes/businessOSRoutes.js GET /retail/reserved-stock — retail.view; { success, items: [{ id, stockQty, reservedQty }] }, every tracked product
+  route('GET', /^\/api\/business-os\/retail\/reserved-stock$/, 'reserved-stock', permitted(['retail.view'], () => ok({ success: true, items: reservedStock(products) })));
+  // routes/businessOSRoutes.js GET /retail/stock-counts — retail.view; { success, stockCounts } newest first (50), each with items { id, stockCountId, productId, systemQty, countedQty, discrepancy, notes }; an open count's items also carry { currentQty, reservedQty, stockState: SAME | CHANGED | NOT_TRACKED | MISSING }
+  const lineState = (p, against) => (!p ? 'MISSING' : p.stockQty === null ? 'NOT_TRACKED' : p.stockQty === against ? 'SAME' : 'CHANGED');
+  const liveCount = (count) => (count.status === 'RECONCILED' ? count : { ...count, items: count.items.map((it) => ({ ...it, currentQty: findProduct(it.productId)?.stockQty ?? null, reservedQty: reservedQtyOf(findProduct(it.productId)), stockState: lineState(findProduct(it.productId), it.systemQty) })) });
   route('GET', /^\/api\/business-os\/retail\/stock-counts$/, 'stock-counts', permitted(['retail.view'], () => ok({
-    success: true, stockCounts: stockCounts.slice().sort((a, c) => (a.createdAt < c.createdAt ? 1 : -1)).slice(0, 50),
+    success: true, stockCounts: stockCounts.slice().sort((a, c) => (a.createdAt < c.createdAt ? 1 : -1)).slice(0, 50).map(liveCount),
   })));
   // routes/businessOSRoutes.js POST /retail/stock-counts — retail.manage; opens a count of every active product whose stock is tracked; { success, stockCount }
   route('POST', /^\/api\/business-os\/retail\/stock-counts$/, 'stock-count-act', permitted(['retail.manage'], (m, body) => {
@@ -1033,19 +1235,30 @@ export function commerceStandIn(q, who) {
     stockCounts.unshift(count);
     return ok({ success: true, stockCount: count });
   }));
-  // routes/businessOSRoutes.js PATCH /retail/stock-counts/:id/items/:itemId — retail.manage; 404 'Stock count item not found.'; 400 once reconciled; { success, item }
+  // routes/businessOSRoutes.js PATCH /retail/stock-counts/:id/items/:itemId — retail.manage; { countedQty, systemQty? (the figure shown) }; 404 'Stock count item not found.'; 400 once reconciled; 409 STOCK_COUNT_CHANGED | STOCK_COUNT_NOT_TRACKED | STOCK_COUNT_PRODUCT_MISSING; { success, item }
   route('PATCH', /^\/api\/business-os\/retail\/stock-counts\/([^/]+)\/items\/([^/]+)$/, 'stock-count-act', permitted(['retail.manage'], (m, body) => {
     const count = stockCounts.find((c) => c.id === m[1]);
     const item = count && count.items.find((it) => it.id === m[2]);
     if (!item) return notFound('Stock count item not found.');
     if (count.status === 'RECONCILED') return invalid('This stock count has already been reconciled.');
     const has = body.countedQty !== null && body.countedQty !== undefined;
+    if (has) {
+      const against = body.systemQty ?? item.systemQty;
+      const p = findProduct(item.productId);
+      const moved = {
+        MISSING: ['STOCK_COUNT_PRODUCT_MISSING', 'This product is no longer in your shop. Take it out of the count.'],
+        NOT_TRACKED: ['STOCK_COUNT_NOT_TRACKED', 'The stock of this product is no longer tracked. Take it out of the count.'],
+        CHANGED: ['STOCK_COUNT_CHANGED', `Stock moved while this product was being counted: the system had ${against} and now has ${p?.stockQty}. Count it again.`],
+      }[lineState(p, against)];
+      if (moved) return reply(409, { success: false, code: moved[0], message: moved[1] });
+      item.systemQty = against;
+    }
     item.countedQty = has ? parseInt(body.countedQty, 10) : null;
     item.discrepancy = has ? item.countedQty - item.systemQty : null;
     if (body.notes !== undefined) item.notes = body.notes;
     return ok({ success: true, item });
   }));
-  // routes/businessOSRoutes.js POST /retail/stock-counts/:id/reconcile — retail.manage; writes the counted figures to the products and closes the count; 404 / 400 'Already reconciled.'; { success, stockCount }
+  // routes/businessOSRoutes.js POST /retail/stock-counts/:id/reconcile — retail.manage; writes the counted figures to the products and closes the count; 404 / 400 'Already reconciled.' / 409 STOCK_COUNT_CHANGED when stock moved after a line was counted; { success, stockCount }
   route('POST', /^\/api\/business-os\/retail\/stock-counts\/([^/]+)\/reconcile$/, 'stock-count-act', permitted(['retail.manage'], (m) => {
     const count = stockCounts.find((c) => c.id === m[1]);
     if (!count) return notFound('Stock count not found.');
@@ -1055,18 +1268,28 @@ export function commerceStandIn(q, who) {
       const p = findProduct(it.productId);
       if (!p) return reply(400, { success: false, message: `Product ${it.productId} no longer belongs to this business — reconciliation aborted with no stock changes applied.` });
     }
+    const stale = count.items.filter((it) => it.countedQty !== null && it.countedQty !== undefined && lineState(findProduct(it.productId), it.systemQty) !== 'SAME');
+    if (stale.length > 0) return reply(409, { success: false, code: 'STOCK_COUNT_CHANGED', message: `Stock moved after ${stale.length === 1 ? 'this product was' : 'these products were'} counted: ${stale.map((it) => findProduct(it.productId).name).join(', ')}. Count again before reconciling. No quantities were changed.` });
     count.items.forEach((it) => { if (it.countedQty !== null && it.countedQty !== undefined) findProduct(it.productId).stockQty = it.countedQty; });
     Object.assign(count, { status: 'RECONCILED', reconciledAt: nowIso(), updatedAt: nowIso() });
     return ok({ success: true, stockCount: count });
   }));
-  // routes/businessOSRoutes.js PATCH /retail/products/:id/barcode — retail.manage; sku, barcode, costPrice, stockQty, lowStockThreshold, supplierId; { success, product: { id, name, sku, barcode, costPrice, stockQty, lowStockThreshold, supplierId } }
+  // routes/businessOSRoutes.js PATCH /retail/products/:id/barcode — retail.manage; sku, barcode, costPrice, costPriceGhs (exact 2dp string or null; 400 INVALID_COST_GHS), stockQty, outOfStockDisplay (SHOW_SOLD_OUT | HIDE), lowStockThreshold, supplierId; { success, product: { id, name, sku, barcode, costPrice, costPriceGhs, stockQty, outOfStockDisplay, lowStockThreshold, supplierId } }
   route('PATCH', /^\/api\/business-os\/retail\/products\/([^/]+)\/barcode$/, 'barcode-act', permitted(['retail.manage'], (m, body) => {
     const p = findProduct(m[1]);
     if (!p) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nAn operation failed because it depends on one or more records that were required but not found. Record to update not found.');
+    if ('expectedStockQty' in body && body.expectedStockQty !== (p.stockQty ?? null)) {
+      return reply(409, { success: false, code: 'STOCK_COUNT_CHANGED', message: 'Stock changed. Reopen the product and count it again.' });
+    }
     if (body.sku && products.some((o) => o.id !== p.id && o.sku === body.sku)) return invalid('\nInvalid `prisma.businessProduct.update()` invocation:\n\n\nUnique constraint failed on the fields: (`sku`)');
-    for (const key of ['sku', 'barcode', 'costPrice', 'stockQty', 'lowStockThreshold', 'supplierId']) if (body[key] !== undefined) p[key] = body[key];
+    if (body.outOfStockDisplay !== undefined && !['SHOW_SOLD_OUT', 'HIDE'].includes(body.outOfStockDisplay)) return invalid('outOfStockDisplay must be one of: SHOW_SOLD_OUT, HIDE.');
+    if (body.costPriceGhs !== undefined && body.costPriceGhs !== null && (typeof body.costPriceGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(body.costPriceGhs))) {
+      return reply(400, { success: false, code: 'INVALID_COST_GHS', message: 'Cost price must be an amount in cedis of 0 or more, sent as text with at most two decimal places (for example "12.50").' });
+    }
+    for (const key of ['sku', 'barcode', 'costPrice', 'stockQty', 'outOfStockDisplay', 'lowStockThreshold', 'supplierId']) if (body[key] !== undefined) p[key] = body[key];
+    if (body.costPriceGhs !== undefined) p.costPriceGhs = body.costPriceGhs === null ? null : Number(body.costPriceGhs);
     p.updatedAt = nowIso();
-    return ok({ success: true, product: { id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, costPrice: p.costPrice, stockQty: p.stockQty, lowStockThreshold: p.lowStockThreshold, supplierId: p.supplierId } });
+    return ok({ success: true, product: { id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, costPrice: p.costPrice, costPriceGhs: p.costPriceGhs, stockQty: p.stockQty, outOfStockDisplay: p.outOfStockDisplay, lowStockThreshold: p.lowStockThreshold, supplierId: p.supplierId } });
   }));
 
   // ── Reviews ─────────────────────────────────────────────────────────────────

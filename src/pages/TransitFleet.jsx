@@ -5,14 +5,18 @@
  *   - GET /api/business-os/transit/fleet (transit.fleet.view) sends each vehicle with its own
  *     `pendingMaintenance` (SCHEDULED, IN_PROGRESS or OVERDUE records), so what is due is read from
  *     there: it needs no second right
- *   - a service record has `type` SCHEDULED | UNSCHEDULED | EMERGENCY and a `cost` (USDC);
+ *   - a service record has `type` SCHEDULED | UNSCHEDULED | EMERGENCY and an optional `costGhs` in cedis;
  *     changing it needs transit.maintenance.manage
+ *   - closed records are not in the fleet answer: they are read from GET .../fleet/maintenance
+ *     ?status=COMPLETED, and only when asked for (transit.maintenance.manage)
  *   - a new vehicle is always in service; PATCH .../vehicles/:id/status puts it in or out
  *   - the seat grid is PUT .../vehicles/:id/seat-map (transit.fleet.manage)
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bus, CalendarCheck, CheckCircle2, Grid3x3, Plus, Power, Wrench } from 'lucide-react';
+import { AlertTriangle, Bus, CalendarCheck, CheckCircle2, Grid3x3, History, Plus, Power, Wrench } from '@/components/icons';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
@@ -20,10 +24,10 @@ import {
 import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 import VehicleSeatEditor from '@/components/transit/VehicleSeatEditor';
+import MaintenanceJournal from '@/components/transit/MaintenanceJournal';
 import { Code, FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
-import { useCediRate } from '@/lib/CediRate';
 import {
-  bookableCount, fromLocalInput, humanize, serverSaid, toNum, usd, useRights, vehicleName, when,
+  bookableCount, fromLocalInput, humanize, serverSaid, toNum, ghs, useRights, vehicleName, when,
 } from '@/lib/transitView';
 
 const MAINT_TYPES = [
@@ -66,7 +70,6 @@ function readinessOf(v, now) {
 const plateOrName = (v) => (v.licensePlate ? <Code>{v.licensePlate}</Code> : vehicleName(v));
 
 export default function TransitFleet() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { ready, can } = useRights();
   const mayView = can('transit.fleet.view');
@@ -81,8 +84,11 @@ export default function TransitFleet() {
   const [busy, setBusy] = useState(false);
   const [seatsFor, setSeatsFor] = useState(null);
   const [workingOn, setWorkingOn] = useState(null);
+  const [journalFor, setJournalFor] = useState(null);
+  const [showClosed, setShowClosed] = useState(false);
 
   const fleetQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-fleet'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
@@ -92,7 +98,20 @@ export default function TransitFleet() {
     enabled: ready && mayView,
   });
   const vehicles = fleetQ.data || [];
-  const refresh = () => qc.invalidateQueries({ queryKey: ['transit-fleet'] });
+  const closedQ = useQuery({
+    ...ASK_NOW,
+    queryKey: ['transit-maintenance-closed'],
+    queryFn: async () => {
+      const answer = await transitOpsApi.maintenance({ status: 'COMPLETED' });
+      if (!answer || !Array.isArray(answer.records)) throw new Error('The server answered the closed services in a shape this page does not know.');
+      return answer.records;
+    },
+    enabled: ready && mayMaintain && showClosed,
+  });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['transit-fleet'] });
+    qc.invalidateQueries({ queryKey: ['transit-maintenance-closed'] });
+  };
 
   const now = Date.now();
   const readiness = (v) => readinessOf(v, now);
@@ -132,10 +151,10 @@ export default function TransitFleet() {
     const f = serviceForm;
     const date = fromLocalInput(f.scheduledDate);
     if (!f.vehicleId || !date || !f.description.trim()) { setFormError('Choose the vehicle, the date, and say what is to be done.'); return; }
-    const cost = f.cost === '' ? null : Number(f.cost);
-    if (cost != null && (!Number.isFinite(cost) || cost < 0)) { setFormError('The cost is an amount in USDC, or left empty.'); return; }
+    const cost = f.cost.trim() || null;
+    if (cost != null && !/^\d+(?:\.\d{1,2})?$/.test(cost)) { setFormError('Enter a cedi cost with up to two decimal places or leave it blank.'); return; }
     const body = { vehicleId: f.vehicleId, type: f.type, description: f.description.trim(), scheduledDate: date };
-    if (cost != null) body.cost = cost;
+    if (cost != null) body.costGhs = cost;
     if (f.serviceProvider.trim()) body.serviceProvider = f.serviceProvider.trim();
     setBusy(true);
     try {
@@ -177,13 +196,13 @@ export default function TransitFleet() {
 
   // ── what is shown ───────────────────────────────────────────────────────
   const loading = !ready || fleetQ.isLoading;
-  const failed = fleetQ.isError;
+  const failed = isLost(fleetQ);
   const count = (key) => vehicles.filter((v) => readiness(v) === key).length;
 
   const board = () => {
     if (!ready) return <Skel style={{ height: 260 }} />;
     if (!mayView) return <NoRight what="the fleet" right="transit.fleet.view" />;
-    if (fleetQ.isError) return <Card><LoadFailed query={fleetQ} subject="the fleet" /></Card>;
+    if (isLost(fleetQ)) return <Card><LoadFailed query={fleetQ} subject="the fleet" /></Card>;
     if (fleetQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (vehicles.length === 0) {
       return (
@@ -223,7 +242,7 @@ export default function TransitFleet() {
                   <dt>Type</dt>
                   <dd>{humanize(v.type) || '—'}{v.year ? `, ${v.year}` : ''}{v.color ? `, ${v.color}` : ''}</dd>
                   <dt>Seats</dt>
-                  <dd>{v.seatMap ? `${bookableCount(v.seatMap.layout)} on the grid (${toNum(v.capacity) || 0} listed)` : `${toNum(v.capacity) || 0}, no seat grid yet`}</dd>
+                  <dd>{v.seatMap ? `${bookableCount(v.seatMap.layout)} on the grid (${toNum(v.capacity) ?? '—'} listed)` : `${toNum(v.capacity) ?? '—'}, no seat grid yet`}</dd>
                   <dt>Driver</dt>
                   <dd>{v.driverName || 'Unassigned'}{v.driverPhone ? `, ${v.driverPhone}` : ''}</dd>
                   <dt>Next service</dt>
@@ -245,9 +264,40 @@ export default function TransitFleet() {
     );
   };
 
+  const journalButton = (r) => (
+    <Button
+      size="sm" variant="ghost" icon={History} onClick={() => setJournalFor(r)}
+      aria-label={`Journal for ${r.vehicle?.licensePlate || vehicleName(r.vehicle)}: ${r.description}`}
+    >
+      Journal
+    </Button>
+  );
+
+  const closed = () => {
+    if (closedQ.isError) return <CardBody><LoadFailed query={closedQ} subject="the closed services" inline /></CardBody>;
+    if (closedQ.isLoading) return <CardBody><Skel style={{ height: 96 }} /></CardBody>;
+    if (!closedQ.data?.length) return <CardBody><p className="i-muted" style={{ margin: 0 }}>No service has been closed.</p></CardBody>;
+    return (
+      <CardBody>
+        <div className="i-rows">
+          {closedQ.data.map((r) => (
+            <div key={r.id} className="i-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div className="i-row__main" style={{ gap: 4 }}>
+                <span className="i-row__title">{r.vehicle ? plateOrName(r.vehicle) : '—'}</span>
+                <div className="i-text" style={{ color: 'var(--text)' }}>{r.description}</div>
+                <div className="i-row__meta">Completed {when(r.completedDate)}</div>
+              </div>
+              <div className="i-row__end">{journalButton(r)}</div>
+            </div>
+          ))}
+        </div>
+      </CardBody>
+    );
+  };
+
   const schedule = () => {
     if (!ready || !mayView) return null;
-    if (fleetQ.isError) return <CardBody><LoadFailed query={fleetQ} subject="the service schedule" inline /></CardBody>;
+    if (isLost(fleetQ)) return <CardBody><LoadFailed query={fleetQ} subject="the service schedule" inline /></CardBody>;
     if (fleetQ.isLoading) return <CardBody><Skel style={{ height: 96 }} /></CardBody>;
     if (records.length === 0) return <CardBody><p className="i-muted" style={{ margin: 0 }}>No service is booked.</p></CardBody>;
     return (
@@ -265,12 +315,15 @@ export default function TransitFleet() {
                 <div className="i-text" style={{ color: 'var(--text)' }}>{r.description}</div>
                 <div className="i-row__meta" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
                   <span>{when(r.scheduledDate)}</span>
-                  {toNum(r.cost) > 0 && <span className="i-num">{usd(r.cost, rate)}</span>}
+                  {(toNum(r.cost) > 0 || toNum(r.costGhs) !== null) && <span className="i-num">{ghs(r.costGhs)}</span>}
                 </div>
               </div>
               {mayMaintain && (
                 <div className="i-row__end">
-                  <Button size="sm" icon={CheckCircle2} busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>
+                  {journalButton(r)}
+                  {!(r.journalVersion > 0) && (
+                    <Button size="sm" icon={CheckCircle2} busy={workingOn === r.id} onClick={() => markDone(r)}>Mark done</Button>
+                  )}
                 </div>
               )}
             </div>
@@ -302,7 +355,9 @@ export default function TransitFleet() {
         </div>
       )}
 
-      {overdue.length > 0 && (
+      <OutOfDate query={fleetQ} subject="The fleet" style={{ marginTop: 16 }} />
+
+      {!failed && overdue.length > 0 && (
         <section className="i-section" style={{ marginTop: 24 }} data-testid="fleet-overdue">
           <Card>
             <CardHead>
@@ -338,7 +393,7 @@ export default function TransitFleet() {
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">Vehicles</h2>
-              <p className="i-section__lede">{shown.length} of {vehicles.length} shown</p>
+              <p className="i-section__lede">{fleetQ.data && !failed ? `${shown.length} of ${vehicles.length} shown` : '—'}</p>
             </div>
             <div className="i-toolbar">
               <div style={{ width: 150 }}>
@@ -368,6 +423,16 @@ export default function TransitFleet() {
           <Card>
             {schedule()}
           </Card>
+          {ready && mayView && mayMaintain && (
+            <>
+              <div>
+                <Button size="sm" variant="ghost" aria-expanded={showClosed} onClick={() => setShowClosed(!showClosed)}>
+                  {showClosed ? 'Hide closed services' : 'Show closed services'}
+                </Button>
+              </div>
+              {showClosed && <Card>{closed()}</Card>}
+            </>
+          )}
         </section>
       </div>
 
@@ -418,7 +483,7 @@ export default function TransitFleet() {
             </div>
             <Input label="What is to be done" placeholder="Oil change, brake pads and filter check" maxLength={500} value={serviceForm.description} onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })} />
             <div style={PAIR}>
-              <Input label="Cost (USDC, optional)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="150" value={serviceForm.cost} onChange={(e) => setServiceForm({ ...serviceForm, cost: e.target.value })} />
+              <Input label="Cost (GHS, optional)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="150" value={serviceForm.cost} onChange={(e) => setServiceForm({ ...serviceForm, cost: e.target.value })} />
               <Input label="Workshop (optional)" maxLength={200} value={serviceForm.serviceProvider} onChange={(e) => setServiceForm({ ...serviceForm, serviceProvider: e.target.value })} />
             </div>
             <div style={FOOT}>
@@ -429,6 +494,7 @@ export default function TransitFleet() {
         )}
       </Dialog>
 
+      {journalFor && <MaintenanceJournal key={journalFor.id} record={journalFor} onClose={() => setJournalFor(null)} onChanged={refresh} />}
       {seatsFor && <VehicleSeatEditor vehicle={seatsFor} canEdit={mayManage} onClose={() => setSeatsFor(null)} onSaved={refresh} />}
     </div>
   );

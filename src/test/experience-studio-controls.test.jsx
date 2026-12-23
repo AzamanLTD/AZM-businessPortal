@@ -17,7 +17,7 @@ vi.mock('@/services/storefrontApi', () => ({
 }));
 
 vi.mock('@/lib/api', () => ({
-  products: { list: mocks.listProducts },
+  productsFor: () => ({ list: mocks.listProducts }),
 }));
 
 import ExperienceStudio from '@/pages/ExperienceStudio';
@@ -41,6 +41,7 @@ const blueprint = {
 const response = {
   category: 'FOOD_BEVERAGE',
   blueprint,
+  draftUpdatedAt: '2026-12-22T09:00:00.000Z',
   navigationModes: ['CONTEXTUAL', 'FLOOR_TRAVERSE', 'AISLE_TRAVERSE', 'JOURNEY_TIMELINE'],
   detailPresentations: ['MORPH', 'DISH_DOSSIER', 'PRODUCT_DOSSIER', 'ROOM_DOSSIER', 'SEAT_DOSSIER', 'SERVICE_DOSSIER'],
   motionTempos: ['RELAXED', 'BALANCED', 'QUICK'],
@@ -62,8 +63,25 @@ describe('ExperienceStudio commit controls', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getExperience.mockResolvedValue(response);
-    mocks.saveExperience.mockResolvedValue(blueprint);
+    mocks.saveExperience.mockImplementation(async (sent) => ({ blueprint: sent, draftUpdatedAt: '2026-12-22T09:01:00.000Z' }));
     mocks.listProducts.mockResolvedValue({ products: [] });
+  });
+
+  it('saves the room gallery mode used by flats and villas', async () => {
+    mocks.getExperience.mockResolvedValueOnce({
+      ...response, category: 'HOSPITALITY',
+      blueprint: { ...blueprint, preset: 'BUILDING_WALK', navigation: { mode: 'FLOOR_TRAVERSE', showProgress: true } },
+    });
+    renderStudio();
+    const gallery = await screen.findByRole('option', { name: 'Room gallery (flats and villas)' });
+    expect(screen.getByRole('option', { name: 'Building by floor' }).selected).toBe(true);
+    fireEvent.change(gallery.closest('select'), { target: { value: gallery.value } });
+    expect(mocks.saveExperience).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
+      expect.objectContaining({ navigation: { mode: 'CONTEXTUAL', showProgress: true } }),
+      response.draftUpdatedAt,
+    ));
   });
 
   it('restores the commit metaphor and persistent tray controls for the active preset', async () => {
@@ -82,6 +100,7 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ commit: { style: 'MATERIAL', persistentTray: true } }),
+      response.draftUpdatedAt,
     ));
   });
 
@@ -93,6 +112,37 @@ describe('ExperienceStudio commit controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
     await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
       expect.objectContaining({ commit: { style: 'PAPER_RIP', persistentTray: false } }),
+      response.draftUpdatedAt,
+    ));
+  });
+
+  it('names unsaved changes until the server confirms them, and guards closing the window', async () => {
+    const leaving = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    mocks.saveExperience.mockRejectedValueOnce(new Error('Internal server error'));
+    renderStudio();
+    fireEvent.click(await screen.findByRole('button', { name: /Material commit/i }));
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(leaving()).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    await screen.findByText(/Saved as a storefront draft/);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(leaving()).toBe(true);
+  });
+
+  it('turns off the separate context switches with the main one, keeping their settings', async () => {
+    renderStudio();
+    fireEvent.click(await screen.findByLabelText('Use contextual information when available'));
+    expect(screen.getByLabelText('Offer table number for dine-in customers')).toBeDisabled();
+    expect(screen.getByLabelText('Remember service mode (dine-in / takeaway)')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Save experience/i }));
+    await waitFor(() => expect(mocks.saveExperience).toHaveBeenCalledWith(
+      expect.objectContaining({ customerContext: { ...blueprint.customerContext, enabled: false } }),
+      response.draftUpdatedAt,
     ));
   });
 });

@@ -1,23 +1,17 @@
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback, useMemo, useRef } from 'react';
+import { MAX_ROW_SPAN, inReadingOrder, moveSection, sectionName } from '@/lib/storefrontLayout';
 
 export default function KeyboardTileManager({
   tiles, selectedTileId, onSelectTile, onUpdateTile, onRemoveTile, onReorderTiles, onOpenConfig, children,
 }) {
   const containerRef = useRef(null);
+  // Up and Down go through the sections as they are read on the page.
+  const order = useMemo(() => inReadingOrder(tiles), [tiles]);
+  const place = order.findIndex((t) => t.id === selectedTileId);
 
   const moveTile = useCallback((direction) => {
-    if (!selectedTileId) return;
-    const tile = tiles.find(t => t.id === selectedTileId);
-    if (!tile) return;
-    const idx = tiles.indexOf(tile);
-    let newTiles = [...tiles];
-    if (direction === 'up' && idx > 0) {
-      [newTiles[idx - 1], newTiles[idx]] = [newTiles[idx], newTiles[idx - 1]];
-    } else if (direction === 'down' && idx < tiles.length - 1) {
-      [newTiles[idx + 1], newTiles[idx]] = [newTiles[idx], newTiles[idx + 1]];
-    }
-    newTiles = newTiles.map((t, i) => ({ ...t, position: { ...t.position, row: i } }));
-    onReorderTiles(newTiles);
+    const moved = selectedTileId && moveSection(tiles, selectedTileId, direction === 'up' ? -1 : 1);
+    if (moved) onReorderTiles(moved);
   }, [tiles, selectedTileId, onReorderTiles]);
 
   const resizeTile = useCallback((axis, delta) => {
@@ -26,32 +20,27 @@ export default function KeyboardTileManager({
     if (!tile) return;
     const pos = tile.position;
     if (axis === 'height') {
-      const newRowSpan = Math.max(1, Math.min(6, pos.rowSpan + delta));
+      const newRowSpan = Math.max(1, Math.min(MAX_ROW_SPAN, pos.rowSpan + delta));
+      if (newRowSpan === pos.rowSpan) return;
       onUpdateTile(selectedTileId, { position: { ...pos, rowSpan: newRowSpan } });
     } else {
       const newColSpan = Math.max(1, Math.min(4, pos.colSpan + delta));
+      if (newColSpan === pos.colSpan) return;
       onUpdateTile(selectedTileId, { position: { ...pos, colSpan: newColSpan } });
     }
   }, [tiles, selectedTileId, onUpdateTile]);
 
   const navigateTile = useCallback((direction) => {
-    if (!selectedTileId) {
-      if (tiles.length > 0) onSelectTile(tiles[0].id);
-      return;
-    }
-    const idx = tiles.findIndex(t => t.id === selectedTileId);
-    if (direction === 'next' && idx < tiles.length - 1) onSelectTile(tiles[idx + 1].id);
-    else if (direction === 'prev' && idx > 0) onSelectTile(tiles[idx - 1].id);
-  }, [tiles, selectedTileId, onSelectTile]);
+    const next = place < 0 ? order[0] : order[place + (direction === 'next' ? 1 : -1)];
+    if (next) onSelectTile(next.id);
+  }, [order, place, onSelectTile]);
 
   const handleKeyDown = useCallback((e) => {
-    if (!containerRef.current?.contains(document.activeElement) && !selectedTileId) return;
+    // The nested canvas has its own nudge keys. Leave its events and
+    // native controls alone, including Tab and Shift+Tab.
+    if (e.target !== containerRef.current || e.defaultPrevented) return;
 
     switch (e.key) {
-      case 'Tab':
-        e.preventDefault();
-        navigateTile(e.shiftKey ? 'prev' : 'next');
-        break;
       case 'ArrowUp':
         e.preventDefault();
         if (e.ctrlKey || e.metaKey) moveTile('up');
@@ -100,12 +89,15 @@ export default function KeyboardTileManager({
   }, [handleKeyDown]);
 
   return (
-    <div ref={containerRef} className="outline-none focus:ring-2 focus:ring-[color:var(--accent-ink)] rounded-[var(--r4)]">
+    <div role="group" aria-label="Select a section with Up or Down. Tab moves to the canvas." ref={containerRef} className="outline-none focus:ring-2 focus:ring-[color:var(--accent-ink)] rounded-[var(--r4)]">
+      <p className="sr-only" aria-live="polite">
+        {place >= 0 ? `${sectionName(order[place].widgetType)} selected, section ${place + 1} of ${order.length}` : ''}
+      </p>
       {selectedTileId && (
         <div className="i-small mb-3 flex items-center gap-x-2 gap-y-1.5 flex-wrap">
-          <kbd className="i-kbd">Tab</kbd>
+          <kbd className="i-kbd">Up / Down</kbd>
           <span>navigate</span>
-          <kbd className="i-kbd">↑↓</kbd>
+          <kbd className="i-kbd">Ctrl + Up / Down</kbd>
           <span>move</span>
           <kbd className="i-kbd">Shift+←→</kbd>
           <span>resize</span>

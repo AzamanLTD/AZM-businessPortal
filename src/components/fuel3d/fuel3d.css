@@ -1,0 +1,31 @@
+/* The flat forecourt: islands of pump pillars and a tank table. Tokens only, no glow. */
+.fuel-board { display: grid; gap: 14px; padding: 14px; border-radius: var(--r4); border: 1px solid var(--line); background: var(--surface-sunk); }
+.fuel-island { display: grid; gap: 8px; }
+.fuel-island__name { font: 600 13px/1.3 var(--font); color: var(--text); }
+.fuel-island__row { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border-radius: var(--r3); background: var(--surface); border: 1px solid var(--line); }
+.fuel-pump { position: relative; display: grid; gap: 4px; min-width: 92px; padding: 8px 10px; text-align: left; font: inherit; color: var(--text); cursor: pointer; border-radius: var(--r3); border: 1px solid var(--line-firm); border-top: 4px solid var(--line-firm); background: var(--surface-raise, var(--surface)); }
+.fuel-pump[data-tone='busy'] { border-top-color: var(--go); }
+.fuel-pump[data-tone='issue'] { border-top-color: var(--stop); }
+.fuel-pump[data-tone='off'] { border-top-color: var(--text-3); color: var(--text-2); }
+.fuel-pump[data-tone='unknown'] { border-style: dashed; border-top-style: dashed; background: var(--surface); color: var(--text-2); }
+.fuel-pump[aria-pressed='true'] { outline: 1px solid var(--accent-ink); outline-offset: -2px; background: var(--accent-soft); }
+.fuel-pump:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.fuel-pump__no { font: 600 14px/1.1 var(--font); }
+.fuel-pump__state { font: 500 11px/1.2 var(--font); color: var(--text-2); }
+.fuel-pump__who { font: 500 11px/1 var(--font); color: var(--text-3); }
+.fuel-tanks { display: grid; gap: 8px; }
+.fuel-tank { display: grid; grid-template-columns: minmax(96px, 1fr) 2fr auto; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; text-align: left; font: inherit; color: var(--text); cursor: pointer; border-radius: var(--r3); border: 1px solid var(--line-firm); background: var(--surface); }
+.fuel-tank[aria-pressed='true'] { outline: 1px solid var(--accent-ink); outline-offset: -2px; background: var(--accent-soft); }
+.fuel-tank:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.fuel-tank[data-known='false'] { border-style: dashed; color: var(--text-2); }
+.fuel-tank__name { display: grid; gap: 2px; font: 600 13px/1.2 var(--font); }
+.fuel-tank__name span { font: 500 11px/1.2 var(--font); color: var(--text-3); }
+.fuel-gauge { position: relative; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.fuel-gauge i { position: absolute; inset: 0 auto 0 0; background: var(--text-3); }
+.fuel-gauge b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--hold); }
+.fuel-tank[data-low='true'] .fuel-gauge i { background: var(--hold); }
+.fuel-tank__num { display: grid; gap: 2px; justify-items: end; font: 600 13px/1.2 var(--font); }
+.fuel-tank__num span { font: 500 11px/1.2 var(--font); color: var(--text-3); white-space: nowrap; }
+.fuel-board[data-tier='full'] .fuel-gauge i { transition: width 180ms ease; }
+@media (prefers-reduced-motion: reduce) { .fuel-board .fuel-gauge i { transition: none; } }
+@media (max-width: 560px) { .fuel-tank { grid-template-columns: 1fr auto; } .fuel-tank .fuel-gauge { grid-column: 1 / -1; order: 3; } }

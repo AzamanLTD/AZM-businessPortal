@@ -18,9 +18,9 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
+  AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
-import { Info, Package, ShoppingBag, TrendingUp, Users, BarChart2, PackageOpen } from 'lucide-react';
+import { Info, Package, ShoppingBag, TrendingUp, Users, BarChart2, PackageOpen } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { orders as ordersApi, analytics as analyticsApi } from '@/lib/api';
 import {
@@ -55,6 +55,22 @@ const partsOf = (rows) => ({ usdc: rows.reduce((s, d) => s + d.usdc, 0), ghs: ro
 const DAY_NAMES = { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
 // Charts: the figures in the business colour, the grid faint, the axis words quiet.
 const AXIS = { fill: 'var(--text-3)', fontSize: 13 };
+
+// Charts are drawn in neutral ink; the business accent marks the one focus:
+// the latest point of a line, or the single highest bar (none when tied or empty).
+function lastPointDot(count) {
+  return function LastPoint({ cx, cy, index }) {
+    if (index !== count - 1 || cx == null || cy == null) return <g key={`dot-${index}`} />;
+    return <circle key={`dot-${index}`} cx={cx} cy={cy} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />;
+  };
+}
+
+function uniqueMaxIndex(rows, key) {
+  const values = rows.map((r) => Number(r[key]));
+  const most = Math.max(...values);
+  if (!(most > 0) || values.filter((v) => v === most).length !== 1) return -1;
+  return values.indexOf(most);
+}
 const SEVERITY = { high: 'High', medium: 'Medium', low: 'Low', critical: 'Critical' };
 const severityWord = (s) => SEVERITY[s] || (s ? `${String(s).charAt(0).toUpperCase()}${String(s).slice(1).toLowerCase()}` : '');
 
@@ -309,7 +325,7 @@ export default function Analytics() {
                         <XAxis dataKey="date" tick={AXIS} tickLine={false} axisLine={false} interval={6} />
                         <YAxis tick={AXIS} tickLine={false} axisLine={false} width={48} />
                         <Tooltip content={<ChartTip money={money} />} cursor={{ stroke: 'var(--line-firm)' }} />
-                        <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2} fill="none" dot={false} activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)' }} name="Revenue" />
+                        <Area type="monotone" dataKey="value" stroke="var(--text-2)" strokeWidth={2} fill="none" dot={lastPointDot(chartDays.length)} activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)' }} name="Revenue" />
                       </AreaChart>
                     </ResponsiveContainer>
                     ) : <RateNote />}
@@ -334,7 +350,7 @@ export default function Analytics() {
                           <div key={f.date} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                             <span className="i-small" style={{ width: 120, flex: 'none' }}>{f.date}</span>
                             <div style={{ flex: 1, height: 8, borderRadius: 2, background: 'var(--surface-sunk)', overflow: 'hidden' }}>
-                              <div style={{ width: `${Math.min(100, (f.forecast / peak) * 100)}%`, height: '100%', background: 'var(--accent)' }} />
+                              <div style={{ width: `${Math.min(100, (f.forecast / peak) * 100)}%`, height: '100%', background: 'var(--text-2)' }} />
                             </div>
                             <span className="i-num" style={{ width: 32, textAlign: 'right', font: '600 14px/1.2 var(--font)', color: 'var(--text)' }}>{f.forecast}</span>
                           </div>
@@ -360,7 +376,9 @@ export default function Analytics() {
                             <XAxis dataKey="day" tick={AXIS} tickLine={false} axisLine={false} />
                             <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} width={32} />
                             <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-sunk)' }} />
-                            <Bar dataKey="orders" fill="var(--accent)" radius={[2, 2, 0, 0]} name="Orders" />
+                            <Bar dataKey="orders" fill="var(--text-3)" radius={[2, 2, 0, 0]} name="Orders">
+                              {feed.dow.map((d, i) => <Cell key={d.day ?? i} fill={i === uniqueMaxIndex(feed.dow, 'orders') ? 'var(--accent)' : 'var(--text-3)'} />)}
+                            </Bar>
                           </BarChart>
                         </ResponsiveContainer>
                       </>

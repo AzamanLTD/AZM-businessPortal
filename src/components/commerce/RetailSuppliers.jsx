@@ -4,9 +4,9 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Building2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Building2, Pencil, Plus, Trash2 } from '@/components/icons';
 
-import { retailApi } from '@/lib/marketplaceApi';
+import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import QueryFailed from './QueryFailed';
@@ -29,6 +29,7 @@ const fromSupplier = (s) => ({
 });
 
 function SupplierForm({ supplier, onClose }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const editing = Boolean(supplier);
   const [form, setForm] = useState(() => (supplier ? fromSupplier(supplier) : BLANK));
@@ -87,6 +88,7 @@ function SupplierForm({ supplier, onClose }) {
 }
 
 function RemoveForm({ supplier, onClose }) {
+  const { retailApi } = useRetailClient();
   const queryClient = useQueryClient();
   const [problem, setProblem] = useState(null);
   const remove = useMutation({

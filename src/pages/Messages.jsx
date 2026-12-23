@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from 'lucide-react';
+import { Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from '@/components/icons';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Avatar, Button, Card, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
@@ -41,13 +41,19 @@ const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-d
 
 export default function Messages() {
   const { bizProfile } = useAuth();
-  const businessId = bizProfile?.id;
+  return <ShopMessages key={bizProfile?.id} businessId={bizProfile?.id} />;
+}
+
+function ShopMessages({ businessId }) {
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
   const right = useRight('customers.messages');
 
   const [selected, setSelected] = useState(null);       // the conversation's `user`
-  const [text, setText] = useState('');
+  // Drafts live only in the current business session and belong to one customer.
+  const [drafts, setDrafts] = useState({});
+  const text = drafts[selected?.id] ?? '';
+  const setText = (value) => setDrafts((prev) => ({ ...prev, [selected.id]: value }));
   const [repliesOpen, setRepliesOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [replies, setReplies] = useState(readReplies);
@@ -64,16 +70,23 @@ export default function Messages() {
 
   const thread = useQuery({
     queryKey: ['chat-thread', selected?.id, businessId],
+    placeholderData: () => undefined,
     queryFn: () => request(`/api/direct-messages/thread?userId=${encodeURIComponent(selected.id)}&businessId=${encodeURIComponent(businessId)}`),
     enabled: right.ask && Boolean(businessId) && Boolean(selected?.id),
   });
-  const messages = thread.data?.messages || [];
+  const ready = thread.isSuccess && !thread.isPlaceholderData && Array.isArray(thread.data?.messages)
+    && (thread.data.messages.length > 0 || !current?.lastMessagePreview);
+  const messages = ready ? thread.data.messages : [];
 
   const send = useMutation({
-    mutationFn: (body) => request('/api/direct-messages/send', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => {
-      setText('');
-      qc.invalidateQueries({ queryKey: ['chat-thread', selected?.id, businessId] });
+    mutationFn: async (body) => {
+      const result = await request('/api/direct-messages/send', { method: 'POST', body: JSON.stringify(body) });
+      if (!result?.success || !result.message?.id) throw new Error('Delivery is uncertain. Refresh this chat before sending again.');
+      return result;
+    },
+    onSuccess: (_, sent) => {
+      setDrafts((prev) => prev[sent.userId]?.trim() === sent.text ? { ...prev, [sent.userId]: '' } : prev);
+      qc.invalidateQueries({ queryKey: ['chat-thread', sent.userId, sent.businessId] });
       qc.invalidateQueries({ queryKey: ['business-inbox', businessId] });
     },
     onError: (err) => toast.stop(err.statusCode === 403 ? `You do not have the right to answer here. ${err.message}` : (err.message || 'The message was not sent.')),
@@ -87,7 +100,7 @@ export default function Messages() {
     if (found) setSelected(found.user);
   }, [wanted, conversations, selected]);
 
-  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth' }); }, [messages.length]);
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth' }); }, [messages.length]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -107,7 +120,7 @@ export default function Messages() {
 
   const submit = () => {
     const body = text.trim();
-    if (!body || !selected || send.isPending) return;
+    if (!body || !selected || !ready || send.isPending) return;
     send.mutate({ businessId, userId: selected.id, text: body });
   };
 
@@ -148,7 +161,7 @@ export default function Messages() {
                   type="button"
                   data-testid={`chat-${conv.user?.id}`}
                   aria-current={on || undefined}
-                  onClick={() => setSelected(conv.user)}
+                  onClick={() => { setSelected(conv.user); setRepliesOpen(false); }}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 12, width: '100%', textAlign: 'left', padding: '12px 16px', cursor: 'pointer',
                     border: 0, borderBottom: '1px solid var(--line)', background: on ? 'var(--accent-soft)' : 'transparent', color: 'var(--text)',
@@ -185,7 +198,8 @@ export default function Messages() {
                 <Button size="sm" variant="ghost" icon={SettingsIcon} onClick={() => setEditing(true)}>Edit quick replies</Button>
               </CardHead>
 
-              <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div key={selected.id} role="log" tabIndex={0} aria-label={`Messages with ${selected.name || 'customer'}`} aria-busy={thread.isLoading}
+                style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {thread.isLoading ? (
                   <Skel h={150} />
                 ) : threadFailure ? (
@@ -230,9 +244,9 @@ export default function Messages() {
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <div style={{ flex: 1 }}>
-                    <Input aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
+                    <Input aria-label="Message" maxLength={4000} placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(); }} />
                   </div>
-                  <Button variant="primary" icon={Send} aria-label="Send" busy={send.isPending} disabled={!text.trim()} onClick={submit}>Send</Button>
+                  <Button variant="primary" icon={Send} aria-label="Send" busy={send.isPending} disabled={!ready || !text.trim()} onClick={submit}>Send</Button>
                 </div>
               </div>
             </>

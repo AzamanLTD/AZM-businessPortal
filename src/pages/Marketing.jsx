@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Megaphone, Radio, Plus, Upload, Tag as TagIcon, Image as ImageIcon, Users,
-} from 'lucide-react';
+} from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { business as businessApi } from '@/lib/api';
 import { marketingApi, marketplaceApi } from '@/lib/marketplaceApi';
@@ -101,7 +101,20 @@ const stateOf = (p) => {
   return ['Live', 'go'];
 };
 
+function storyImage(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password) return value.trim();
+  } catch { /* No usable image yet. */ }
+  return null;
+}
+
 export default function Marketing() {
+  const { bizProfile } = useAuth() || {};
+  return <Campaigns key={bizProfile?.id} />;
+}
+
+function Campaigns() {
   const { rate } = useCediRate();
   const { bizProfile, isOwner } = useAuth() || {};
   const { ready, may } = useMay();
@@ -110,7 +123,7 @@ export default function Marketing() {
   // owner is offered "Remove".
   const qc = useQueryClient();
   const bizId = bizProfile?.id;
-  const [tab, setTab] = useState('promotions');
+  const [chosenTab, setTab] = useState(null);
 
   const canSeePromos = may(PROMO_READ);
   const canSeeFollowers = may(FOLLOWER_READ);
@@ -118,15 +131,22 @@ export default function Marketing() {
   const canBroadcast = may(BROADCAST_WRITE);
   const canPostAds = may('marketing.publish');
   const canBrand = may('settings.manage');
-  const canOpen = canSeePromos || canSeeFollowers;
+  const canOpen = canSeePromos || canSeeFollowers || canPostAds;
+  const tabs = [
+    canSeePromos && { value: 'promotions', label: 'Promotions' },
+    (canPostAds || canSeePromos) && { value: 'ads', label: 'Ads' },
+    canSeeFollowers && { value: 'broadcasts', label: 'Broadcasts' },
+    (canBrand || may('marketing.view')) && { value: 'brand', label: 'Brand colour' },
+  ].filter(Boolean);
+  const tab = tabs.find((item) => item.value === chosenTab)?.value ?? tabs[0]?.value;
 
-  const promosQ = useQuery({ queryKey: ['marketing-promotions'], queryFn: () => marketingApi.getPromotions(), enabled: ready && canSeePromos });
-  const followersQ = useQuery({ queryKey: ['marketing-followers'], queryFn: () => marketingApi.getFollowers(), enabled: ready && canSeeFollowers });
-  const historyQ = useQuery({ queryKey: ['marketing-broadcasts'], queryFn: () => marketingApi.broadcastHistory(), enabled: ready && canSeeFollowers && tab === 'broadcasts', retry: false });
+  const promosQ = useQuery({ queryKey: ['marketing-promotions', bizId], queryFn: () => marketingApi.getPromotions(), enabled: ready && canSeePromos });
+  const followersQ = useQuery({ queryKey: ['marketing-followers', bizId], queryFn: () => marketingApi.getFollowers(), enabled: ready && canSeeFollowers });
+  const historyQ = useQuery({ queryKey: ['marketing-broadcasts', bizId], queryFn: () => marketingApi.broadcastHistory(), enabled: ready && canSeeFollowers && tab === 'broadcasts', retry: false });
   const adsQ = useQuery({ queryKey: ['marketing-ads', bizId], queryFn: () => marketplaceApi.getAdPosts(bizId), enabled: ready && !!bizId && tab === 'ads' });
 
-  const promos = Array.isArray(promosQ.data?.data) ? promosQ.data.data : [];
-  const followers = followersQ.data?.data || null;
+  const promos = canSeePromos && Array.isArray(promosQ.data?.data) ? promosQ.data.data : [];
+  const followers = canSeeFollowers ? followersQ.data?.data || null : null;
   const ads = adsQ.data?.ads || [];
 
   // ── Promotions ──
@@ -188,24 +208,47 @@ export default function Marketing() {
   // ── Ads ──
   const [ad, setAd] = useState(BLANK_AD);
   const [uploading, setUploading] = useState(false);
+  const picture = storyImage(ad.mediaUrl || bizProfile?.logoUrl);
+  const [fileFocus, setFileFocus] = useState(false);
+  const [postProblem, setPostProblem] = useState('');
   const setA = (k) => (e) => setAd((a) => ({ ...a, [k]: e.target.value }));
   const uploadAd = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || !canPostAds || uploading || postAd.isPending) return;
     setUploading(true);
-    try { const url = await uploadImageToCloudinary(file, 'marketing_ads'); setAd((a) => ({ ...a, mediaUrl: url })); toast.go('Picture uploaded'); }
-    catch (err) { toast.stop(plainError(err, 'The picture could not be uploaded.')); }
+    try {
+      const url = await uploadImageToCloudinary(file, 'marketing_ads');
+      if (!storyImage(url)) throw new Error('Upload a different picture.');
+      setAd((a) => ({ ...a, mediaUrl: url }));
+      toast.go('Picture uploaded');
+    } catch (err) { toast.stop(plainError(err, 'The picture could not be uploaded.')); }
     finally { setUploading(false); }
   };
   const postAd = useMutation({
     mutationFn: () => marketplaceApi.createAdPost({
       businessProfileId: bizId, templateType: ad.templateType, title: ad.title.trim(), bodyText: ad.bodyText.trim(),
-      ...(ad.mediaUrl ? { mediaUrl: ad.mediaUrl } : {}), ...(ad.ctaLabel.trim() ? { ctaLabel: ad.ctaLabel.trim() } : {}),
+      mediaUrl: picture, ...(ad.ctaLabel.trim() ? { ctaLabel: ad.ctaLabel.trim() } : {}),
       ...(ad.ctaTarget.trim() ? { ctaTarget: ad.ctaTarget.trim() } : {}),
     }),
-    onSuccess: () => { toast.go('Ad is live for the next 24 hours'); setAd(BLANK_AD); qc.invalidateQueries({ queryKey: ['marketing-ads', bizId] }); },
-    onError: (e) => toast.stop(plainError(e, 'The ad could not be posted.')),
+    onSuccess: (saved, submitted) => {
+      qc.invalidateQueries({ queryKey: ['marketing-ads', bizId] });
+      if (!saved?.id || !Number.isInteger(saved.storyId) || saved.storyId <= 0 ||
+          saved.businessProfileId !== bizId || saved.title !== submitted.title ||
+          saved.bodyText !== submitted.bodyText || saved.mediaUrl !== submitted.picture ||
+          saved.status !== 'ACTIVE' || !Number.isFinite(Date.parse(saved.expiresAt))) {
+        setPostProblem('Posting could not be confirmed. Check Running now before trying again.');
+        return;
+      }
+      toast.go('Ad is live for the next 24 hours');
+      setAd(BLANK_AD);
+    },
+    onError: (e) => {
+      qc.invalidateQueries({ queryKey: ['marketing-ads', bizId] });
+      setPostProblem(e?.statusCode >= 400 && e.statusCode < 500
+        ? plainError(e, 'Check the ad details and try again.')
+        : 'Posting could not be confirmed. Check Running now before trying again.');
+    },
   });
   const removeAd = useMutation({
     mutationFn: (id) => marketplaceApi.deleteAdPost(id),
@@ -215,7 +258,9 @@ export default function Marketing() {
   const submitAd = (e) => {
     e.preventDefault();
     if (!ad.title.trim() || !ad.bodyText.trim()) return toast.stop('An ad needs a title and some text.');
-    postAd.mutate();
+    if (!picture || !bizId || !canPostAds || uploading || postAd.isPending) return;
+    setPostProblem('');
+    postAd.mutate({ title: ad.title.trim(), bodyText: ad.bodyText.trim(), picture });
   };
 
   // ── Broadcasts ──
@@ -246,43 +291,38 @@ export default function Marketing() {
   if (ready && !canOpen) {
     return (
       <div style={PAGE_STYLE}>
-        <PageHead title="Campaigns" lede="Promotions, ads and broadcasts that bring customers in." />
-        <NoRight what="campaigns" right={['marketing.view', 'marketing.promotions.manage', 'followers.broadcast']} inline={false} testId="campaigns-no-right" />
+        <PageHead title="Campaigns" lede={tabs.length > 1 ? 'Promotions, ads and broadcasts that bring customers in.' : tab === 'ads' ? 'Post an ad for your followers and check what is running.' : 'Send a message to your followers.'} />
+        <NoRight what="campaigns" right={['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish']} inline={false} testId="campaigns-no-right" />
       </div>
     );
   }
 
-  const tabs = [
-    { value: 'promotions', label: 'Promotions' },
-    { value: 'ads', label: 'Ads' },
-    { value: 'broadcasts', label: 'Broadcasts' },
-    { value: 'brand', label: 'Brand colour' },
-  ];
+
 
   return (
     <div style={PAGE_STYLE}>
       <PageHead
         title="Campaigns"
         lede="Promotions, ads and broadcasts that bring customers in."
-        actions={tab === 'promotions' && canManagePromos
+        actions={tab === 'promotions' && canSeePromos && canManagePromos
           ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate} data-testid="new-promotion">Add a promotion</Button>
           : null}
       >
         <Tabs value={tab} onValueChange={setTab} options={tabs} label="Campaign sections" />
       </PageHead>
 
-      <div className="i-stat-row">
-        <StatCard
+      {(canSeeFollowers || canSeePromos) && <div className="i-stat-row">
+        {canSeeFollowers && <StatCard
           label="Followers" icon={Users} testId="followers-stat"
           loading={!ready || followersQ.isLoading} failed={followersQ.isError || (ready && !canSeeFollowers)}
           value={count(followers?.total)} hint={followers ? `${count(followers.newThisMonth)} new in the last 30 days` : undefined}
-        />
-        <StatCard
+        />}
+        {canSeePromos && <StatCard
           label="Live promotions" icon={TagIcon}
           loading={!ready || promosQ.isLoading} failed={promosQ.isError || (ready && !canSeePromos)}
           value={count(promos.filter((p) => stateOf(p)[0] === 'Live').length)}
-        />
-      </div>
+        />}
+      </div>}
 
       {tab === 'promotions' && (
         <Card>
@@ -345,25 +385,36 @@ export default function Marketing() {
           <Card>
             <CardHead><CardTitle title="New ad" lede="Shown to your followers in the marketplace for 24 hours" /></CardHead>
             <CardBody>
-              <form onSubmit={submitAd} style={{ display: 'grid', gap: 14 }}>
+              <form onSubmit={submitAd}>
+              <fieldset disabled={!canPostAds || postAd.isPending} style={{ padding: 0, margin: 0, border: 0, minWidth: 0, display: 'grid', gap: 14 }}>
                 <Select label="Kind of ad" value={ad.templateType} onChange={setA('templateType')} options={AD_TEMPLATES} />
                 <Input label="Title" value={ad.title} onChange={setA('title')} maxLength={200} required />
                 <Textarea label="Text" rows={3} value={ad.bodyText} onChange={setA('bodyText')} maxLength={2000} required />
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  {safeImageUrl(ad.mediaUrl) && <img src={safeImageUrl(ad.mediaUrl)} alt="Ad" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r2)', border: '1px solid var(--line)' }} />}
-                  <label className="i-btn i-btn--sm" style={{ cursor: 'pointer' }}>
+                  <label className="i-btn i-btn--sm" style={{ cursor: 'pointer', position: 'relative', minHeight: 48, outline: fileFocus ? '2px solid currentColor' : undefined }}>
                     <Upload size={16} strokeWidth={1.75} /> {uploading ? 'Uploading' : ad.mediaUrl ? 'Change picture' : 'Add a picture'}
-                    <input type="file" accept="image/*" onChange={uploadAd} style={{ display: 'none' }} />
+                    <input type="file" onFocus={() => setFileFocus(true)} onBlur={() => setFileFocus(false)} disabled={uploading} accept="image/*" onChange={uploadAd} style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer' }} />
                   </label>
                 </div>
                 <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))' }}>
                   <Input label="Button label" value={ad.ctaLabel} onChange={setA('ctaLabel')} maxLength={50} placeholder="Order now" />
                   <Input label="Button goes to" value={ad.ctaTarget} onChange={setA('ctaTarget')} maxLength={500} placeholder="/menu" />
                 </div>
+                <section aria-label="Follower story preview" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+                  <strong>Follower story</strong>
+                  {picture ? <>
+                    <p className="i-small">{ad.mediaUrl ? 'Your uploaded picture' : 'Using your business logo'}</p>
+                    <img src={picture} referrerPolicy="no-referrer" alt="Story picture" style={{ width: '100%', maxHeight: 196, objectFit: 'contain', borderRadius: 'var(--r2)' }} />
+                  </> : <p role="status">Add a picture or a business logo before posting.</p>}
+                  <p style={{ whiteSpace: 'pre-wrap' }}>{[ad.title.trim(), ad.bodyText.trim()].filter(Boolean).join(' \u2014 ')}{ad.ctaLabel.trim() && ' | ' + ad.ctaLabel.trim()}</p>
+                  {(ad.ctaLabel.trim() || ad.ctaTarget.trim()) && <p className="i-small">In the story, the button label appears as text. The link stays with the ad.</p>}
+                </section>
+                {postProblem && <p role="alert">{postProblem}</p>}
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-                  <Button type="submit" variant="primary" disabled={!canPostAds || postAd.isPending} busy={postAd.isPending}>Post the ad</Button>
+                  <Button type="submit" variant="primary" disabled={!canPostAds || !bizId || !picture || uploading || postAd.isPending} busy={postAd.isPending}>Post the ad</Button>
                   {!canPostAds && <span className="i-small">Posting needs the marketing.publish right.</span>}
                 </div>
+              </fieldset>
               </form>
             </CardBody>
           </Card>

@@ -19,7 +19,7 @@
 //     required capability. No fake "success", no partial UI.
 // =============================================================================
 
-import { Lock } from 'lucide-react';
+import { Lock } from '@/components/icons';
 import { usePermission } from '@/hooks/usePermission';
 
 export function AccessRefused({ area, required }) {

@@ -1,22 +1,22 @@
 // src/components/storefront/TemplateGallery.jsx
 // Pre-designed storefront layouts per business type — businesses browse,
 // preview, and apply with one click.
-import { Button, Tabs, Tag } from '@/components/instrument';
-import { LayoutTemplate, X } from 'lucide-react';
-import { useState } from 'react';
+import { Button } from '@/components/instrument';
 import { getWidgetDefaults } from '@/lib/businessTypes';
+import { layoutForServer, newTileId } from '@/lib/storefrontLayout';
 import { toast } from '@/lib/toast';
+import StudioModal from './StudioModal';
+import { CALM_RETAIL_THEME_KEY, resolveThemeKey } from './MagicLayout';
 
 // ── Template Definitions ─────────────────────────────────────────────
-// Each template is a curated widget set with a specific theme and tier.
+// Each template is a curated widget set with a specific theme.
 
-const TEMPLATES = [
+export const TEMPLATES = [
   {
     id: 'tpl_restaurant_starter',
     name: 'Restaurant starter',
     businessType: 'RESTAURANT',
     themeKey: 'classic_light',
-    tier: 'FREE',
     description: 'Essential layout for new restaurants — menu, reviews, and contact',
     tiles: [
       { widgetType: 'hero_header',     rowSpan: 3 },
@@ -33,7 +33,6 @@ const TEMPLATES = [
     name: 'Restaurant pro',
     businessType: 'RESTAURANT',
     themeKey: 'warm_sunset',
-    tier: 'NITRO_BRONZE',
     description: 'Full-featured restaurant storefront with gallery, promos, and video',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -53,7 +52,6 @@ const TEMPLATES = [
     name: 'Hotel starter',
     businessType: 'HOTEL',
     themeKey: 'classic_light',
-    tier: 'FREE',
     description: 'Clean hotel layout with rooms, reviews, and booking contact',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -72,7 +70,6 @@ const TEMPLATES = [
     name: 'Hotel premium',
     businessType: 'HOTEL',
     themeKey: 'ocean_breeze',
-    tier: 'NITRO_SILVER',
     description: 'Luxury hotel experience with video tour, live stats, and social feed',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 4 },
@@ -94,7 +91,6 @@ const TEMPLATES = [
     name: 'Transit starter',
     businessType: 'TRANSIT',
     themeKey: 'classic_light',
-    tier: 'FREE',
     description: 'Essential transit layout with routes, schedules, and booking',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -112,7 +108,6 @@ const TEMPLATES = [
     name: 'Transit pro',
     businessType: 'TRANSIT',
     themeKey: 'classic_light',
-    tier: 'NITRO_BRONZE',
     description: 'Full transit storefront with fleet gallery, promos, and stats',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -133,7 +128,6 @@ const TEMPLATES = [
     name: 'Retail starter',
     businessType: 'RETAIL',
     themeKey: 'classic_light',
-    tier: 'FREE',
     description: 'Product-focused layout for retail stores',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -151,9 +145,8 @@ const TEMPLATES = [
     id: 'tpl_retail_pro',
     name: 'Retail showcase',
     businessType: 'RETAIL',
-    themeKey: 'neon_pulse',
-    tier: 'NITRO_BRONZE',
-    description: 'Eye-catching retail storefront with promos, video, and social feed',
+    themeKey: CALM_RETAIL_THEME_KEY,
+    description: 'Retail storefront with promos, video, and a social feed',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
       { widgetType: 'quick_info_bar',   rowSpan: 1 },
@@ -174,7 +167,6 @@ const TEMPLATES = [
     name: 'Services starter',
     businessType: 'SERVICES',
     themeKey: 'minimal_mono',
-    tier: 'FREE',
     description: 'Professional services layout with booking and portfolio',
     tiles: [
       { widgetType: 'hero_header',      rowSpan: 3 },
@@ -193,7 +185,6 @@ const TEMPLATES = [
     name: 'Services premium',
     businessType: 'SERVICES',
     themeKey: 'royal_gold',
-    tier: 'NITRO_GOLD',
     description: 'Premium services storefront with video, custom HTML, and gradient hero',
     tiles: [
       { widgetType: 'gradient_hero',    rowSpan: 4 },
@@ -224,7 +215,7 @@ function generateTemplateLayout(template, widgets) {
     const defaultProps = { ...(widget.defaultProps || {}), ...typeDefaults };
 
     tiles.push({
-      id: `tile_${Math.random().toString(36).substring(2, 10)}`,
+      id: newTileId(),
       widgetType: tileSpec.widgetType,
       position: { row: currentRow, col: 0, rowSpan: tileSpec.rowSpan, colSpan: 4 },
       props: defaultProps,
@@ -233,27 +224,21 @@ function generateTemplateLayout(template, widgets) {
     currentRow += tileSpec.rowSpan;
   }
 
-  return { tiles };
+  return layoutForServer({ tiles });
 }
 
-// 'NITRO_BRONZE' → 'Bronze', 'FREE' → 'Free'
-const tierWord = (tier) => {
-  const text = String(tier || '').replace('NITRO_', '').toLowerCase();
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
-
-function TemplateCard({ template, themes, widgets, onApply, isLocked }) {
-  const theme = themes.find(t => t.key === template.themeKey);
+function TemplateCard({ template, themes, widgets, onApply }) {
+  const theme = themes.find(t => t.key === resolveThemeKey(template.themeKey));
   // The mini preview is drawn in the template's own theme colours.
   const accent = theme?.tokenSet?.accent || '#6C4FD1';
   const bg = theme?.tokenSet?.background || '#F7F5F2';
-  const locked = isLocked(template);
 
-  const handleApply = () => {
+  // Called applied only once the server has it; a refusal is told by the editor.
+  const handleApply = async () => {
     const layoutJson = generateTemplateLayout(template, widgets);
     const themeId = theme?.id || null;
-    onApply(layoutJson, themeId);
-    toast({
+    if (await onApply(layoutJson, themeId) === false) return;
+    toast.go({
       title: `${template.name} applied`,
       description: `${layoutJson.tiles.length} widgets added. Customize as needed.`,
     });
@@ -277,20 +262,11 @@ function TemplateCard({ template, themes, widgets, onApply, isLocked }) {
             />
           ))}
         </div>
-        {locked && (
-          <div className="absolute inset-0 flex items-center justify-center"
-            style={{ background: 'color-mix(in oklab, var(--surface) 55%, transparent)' }}>
-            <Tag>{tierWord(template.tier)} required</Tag>
-          </div>
-        )}
       </div>
 
       {/* Template Info */}
       <div className="p-4 flex flex-col gap-2 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <p className="i-h3">{template.name}</p>
-          <Tag>{tierWord(template.tier)}</Tag>
-        </div>
+        <p className="i-h3">{template.name}</p>
         <p className="i-small" style={{ margin: 0 }}>{template.description}</p>
 
         {/* Tags */}
@@ -306,81 +282,40 @@ function TemplateCard({ template, themes, widgets, onApply, isLocked }) {
         </div>
 
         {/* Apply Button */}
-        <Button size="sm" onClick={handleApply} disabled={locked} className="w-full mt-auto">
-          {locked ? 'Upgrade required' : 'Apply template'}
+        <Button size="sm" onClick={handleApply} className="w-full mt-auto">
+          Apply template
         </Button>
       </div>
     </div>
   );
 }
 
-export default function TemplateGallery({ businessType, widgets, themes, eligibility, onApply, onClose }) {
-  const [filter, setFilter] = useState(businessType || 'ALL');
+/**
+ * The templates a kind of business may start from: its own, and nobody else's.
+ * A kind with none of its own (fuel, general) starts from the plain services ones.
+ */
+export function templatesFor(businessType) {
+  const own = TEMPLATES.filter((t) => t.businessType === businessType);
+  return own.length > 0 ? own : TEMPLATES.filter((t) => t.businessType === 'SERVICES');
+}
 
-  // Show templates matching the business type first, then all others
-  const allTypes = ['ALL', 'RESTAURANT', 'HOTEL', 'TRANSIT', 'RETAIL', 'SERVICES'];
-  const filteredTemplates = filter === 'ALL'
-    ? TEMPLATES
-    : TEMPLATES.filter(t => t.businessType === filter);
-
-  // Sort: current business type first
-  const sortedTemplates = [...filteredTemplates].sort((a, b) => {
-    if (a.businessType === businessType && b.businessType !== businessType) return -1;
-    if (b.businessType === businessType && a.businessType !== businessType) return 1;
-    return 0;
-  });
-
-  const isLocked = (template) => {
-    if (!eligibility || template.tier === 'FREE') return false;
-    const staked = eligibility.stakedBalance ?? 0;
-    const minStake = template.tier === 'NITRO_BRONZE' ? 500
-                   : template.tier === 'NITRO_SILVER' ? 2000
-                   : template.tier === 'NITRO_GOLD' ? 5000 : 0;
-    return staked < minStake;
-  };
+export default function TemplateGallery({ businessType, widgets, themes, onApply, onClose }) {
+  const sortedTemplates = templatesFor(businessType);
 
   return (
-    <>
-      <div className="i-scrim" onClick={onClose} />
-      <div
-        role="dialog" aria-modal="true" aria-label="Template gallery"
+      <StudioModal
+        title="Template gallery" onClose={onClose}
         className="fixed flex flex-col overflow-hidden"
         style={{
-          top: '50%', left: '50%', translate: '-50% -50%', zIndex: 81,
+          top: '50%', left: '50%', translate: '-50% -50%',
           width: 'min(720px, 92vw)', maxHeight: '84vh',
           background: 'var(--surface-raise)', borderRadius: 20, border: '1px solid var(--line)',
           boxShadow: 'var(--shadow-float)',
         }}
+        headClassName="i-dialog__head" headStyle={{ paddingBottom: 16 }}
       >
-        {/* Header */}
-        <div className="i-dialog__head" style={{ paddingBottom: 16 }}>
-          <span>Template gallery</span>
-          <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Close" onClick={onClose} />
-        </div>
-
-        {/* Filter Tabs */}
-        <div className="px-5 pb-4 overflow-x-auto" style={{ borderBottom: '1px solid var(--line)' }}>
-          <Tabs
-            value={filter}
-            onValueChange={setFilter}
-            label="Business type"
-            options={allTypes.map(type => ({
-              value: type,
-              label: type === 'ALL' ? 'All templates' : type.charAt(0) + type.slice(1).toLowerCase(),
-            }))}
-          />
-        </div>
-
         {/* Templates Grid */}
         <div className="flex-1 overflow-y-auto p-5">
-          {filter === 'ALL' && businessType && (
-            <div className="i-banner mb-4">
-              <LayoutTemplate size={18} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} />
-              <div className="i-banner__body">
-                Showing templates for your business type first. Use Magic layout for an instant optimized setup.
-              </div>
-            </div>
-          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {sortedTemplates.map(template => (
               <TemplateCard
@@ -389,12 +324,10 @@ export default function TemplateGallery({ businessType, widgets, themes, eligibi
                 themes={themes}
                 widgets={widgets}
                 onApply={onApply}
-                isLocked={isLocked}
               />
             ))}
           </div>
         </div>
-      </div>
-    </>
+      </StudioModal>
   );
 }

@@ -1,0 +1,17 @@
+/* Honest live states. No glow, no decorative shadow. */
+.az-twin { position: relative; border-radius: 12px; outline: 2px solid transparent; outline-offset: 2px; }
+.az-twin[data-twin-state='pending'] { outline: 2px dashed currentColor; opacity: 0.85; }
+.az-twin__label { position: absolute; top: -10px; left: 8px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; background: var(--az-surface, #fff); }
+.az-twin[data-twin-state='rejected'] { outline: 2px solid #c0392b; }
+.az-twin[data-twin-state='rejected'] .az-twin__label { color: #c0392b; }
+
+@keyframes az-twin-spring { 0% { transform: scale(0.96); } 55% { transform: scale(1.025); } 100% { transform: scale(1); } }
+@keyframes az-twin-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+.az-twin[data-moving='confirmed'] { animation: az-twin-spring 320ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.az-twin[data-moving='rejected'] { animation: az-twin-shake 320ms ease-in-out; }
+
+/* Still tier and reduced motion: states stay readable, nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .az-twin[data-moving] { animation: none; }
+}
+.az-twin[data-tier='still'][data-moving] { animation: none; }

@@ -40,6 +40,18 @@ describe('the invoice PDF', () => {
     expect(html()).not.toContain('GH₵ 0.00');
   });
 
+  it('has a plain print button and card: no glow, no lift, no drop shadow', () => {
+    const { html } = printWindow();
+    generateInvoicePDF(invoice(), {}, { rate: 10 });
+    const css = html().match(/<style>([\s\S]*?)<\/style>/)[1];
+    const button = css.match(/\.print-btn \{[^}]*\}/)[0];
+    expect(button).not.toMatch(/box-shadow|transition|00d97e|rgba\(0,217,126/);
+    expect(css).not.toMatch(/\.print-btn:hover[^}]*transform/);
+    const card = css.match(/\.invoice-container \{[^}]*\}/)[0];
+    expect(card).not.toContain('box-shadow');
+    expect(card).toContain('border: 1px solid');
+  });
+
   it('makes no PDF for an invoice without a total', () => {
     const { open } = printWindow();
     expect(() => generateInvoicePDF(invoice({ billTotalUsdc: null }), {}, { rate: 10 })).toThrow(/no total/);

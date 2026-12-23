@@ -7,8 +7,7 @@
 // only.
 //
 // What the pages call, and who answers it:
-//   GET  /api/marketplace/business/trips   home.js answers it (see the note at
-//        the foot: on the real server this path never reaches its handler).
+//   Ride uses tripList before the generic home schedule.
 //   everything else the five pages call is answered below.
 //
 // Notes on fidelity:
@@ -18,6 +17,8 @@
 //     and the { success: false, message } envelope are the server's (wrap() in
 //     routes/businessOSRoutes.js) and the message text is an approximation.
 //   - ?qronly=1 makes the business board by QR only (policy.allowIdCheck false).
+//   - ?countertickets=1 adds two walk-up cash sales (no account, a ticket code) to
+//     the trip that is boarding.
 // =============================================================================
 
 import { ok, created, refused, notFound, invalid, daysAgo, hoursAgo, inHours, minutesAgo, PEOPLE } from './kit.js';
@@ -114,11 +115,11 @@ export function transitStandIn(q, who) {
 
   // ── employees (the drivers) ─────────────────────────────────────────────────
   const employees = [];
-  const addEmployee = (name, userId, role, title) => {
+  const addEmployee = (name, userId, role, title, status = 'ACTIVE') => {
     const n = employees.length + 1;
     const username = name.toLowerCase().replace(/[^a-z]+/g, '_');
     employees.push({
-      id: uid(6, n), businessProfileId: BP, userId, role, status: 'ACTIVE', title, department: 'Driving',
+      id: uid(6, n), businessProfileId: BP, userId, role, status, title, department: 'Driving',
       payrollType: 'SALARY', salaryAmount: usdc(180 + n * 15), hourlyRate: null, paymentPreference: 'AZAMAN_BALANCE', smartRouteId: null,
       permissions: [], totalShifts: 40 + n * 6, totalHours: dec2(320 + n * 41), lateCount: n % 3, noShowCount: n % 2,
       rating: dec2(4.2 + (n % 4) * 0.2), ratingCount: 10 + n * 3, accruedWages: usdc(40 + n * 3), withdrawnEarly: usdc(0), ewaEligible: true,
@@ -133,12 +134,17 @@ export function transitStandIn(q, who) {
   const trips = [];
   const tripById = (id) => trips.find((t) => t.id === id) || null;
   const tripNo = {};
-  const addTrip = (key, vehicle, routeName, origin, destination, depHours, durMins, fare, status, metadata = null) => {
+  // parseTierFaresGhs (services/transitFares): { VIP: '180' } -> { VIP: '180.00' }; an empty tier is left out (it pays the trip fare).
+  const tierFaresOk = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+    && Object.values(v).every((x) => x === null || x === '' || (/^\d+(\.\d{1,2})?$/.test(String(x).trim()) && Number(x) > 0));
+  const tierFaresText = (v) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== '').map(([k, x]) => [k, Number(x).toFixed(2)]));
+  // A trip priced in cedis carries fareGhs (a fixture: ten cedis to a fixture dollar, typed by the operator); an older dollar trip has none (null).
+  const addTrip = (key, vehicle, routeName, origin, destination, depHours, durMins, fare, status, metadata = null, legacy = false) => {
     const n = trips.length + 1;
     const dep = inHours(depHours);
     const t = {
       id: uid(2, n), businessProfileId: BP, vehicleId: vehicle.id, routeName, origin, destination, departureAt: dep,
-      arrivalAt: durMins ? iso(new Date(dep).getTime() + durMins * 60_000) : null, fareUsdc: usdc(fare),
+      arrivalAt: durMins ? iso(new Date(dep).getTime() + durMins * 60_000) : null, fareUsdc: usdc(fare), fareGhs: legacy ? null : (fare * 10).toFixed(2),
       availableSeats: 0, status, metadata, createdAt: daysAgo(30 + n), updatedAt: daysAgo(1),
     };
     trips.push(t);
@@ -152,10 +158,11 @@ export function transitStandIn(q, who) {
     const t = tripNo[tripKey];
     const n = bookings.length + 1;
     bookings.push({
-      id: uid(3, n), tripId: t.id, customerId: PAX[pax].id, status, escrowStatus,
-      seats: seatIds.map((seatId, i) => ({ seatId, passengerName: i === 0 ? PAX[pax].name : (extra.companions && extra.companions[i - 1]) || null })),
+      id: uid(3, n), tripId: t.id, customerId: pax === null ? null : PAX[pax].id, status, escrowStatus,
+      seats: seatIds.map((seatId, i) => ({ seatId, passengerName: i === 0 ? (pax === null ? null : PAX[pax].name) : (extra.companions && extra.companions[i - 1]) || null })),
       amount: extra.amount ?? Number(t.fareUsdc) * seatIds.length,
-      bookingRef: `TRN-${String(new Date(t.departureAt).getUTCMonth() + 1).padStart(2, '0')}${String(new Date(t.departureAt).getUTCDate()).padStart(2, '0')}-${hex(n * 40503, 4).toUpperCase()}`,
+      amountGhs: extra.amountGhs ?? (t.fareGhs == null ? null : ((extra.amount ?? Number(t.fareUsdc) * seatIds.length) * 10).toFixed(2)),
+      bookingRef: extra.bookingRef ?? `TRN-${String(new Date(t.departureAt).getUTCMonth() + 1).padStart(2, '0')}${String(new Date(t.departureAt).getUTCDate()).padStart(2, '0')}-${hex(n * 40503, 4).toUpperCase()}`,
       createdAt: hoursAgo(120 - n), updatedAt: hoursAgo(60 - n), metadata: extra.metadata ?? null,
       checkedInAt: extra.checkedInAt ?? null, pickupTime: extra.checkedInAt ?? null,
     });
@@ -180,7 +187,7 @@ export function transitStandIn(q, who) {
   const addTemplate = (name, origin, destination, fare, mins, vehicle, times, notes = null) => {
     const n = templates.length + 1;
     templates.push({
-      id: uid(8, n), businessProfileId: BP, name, origin, destination, typicalFareUsdc: usdc(fare), typicalDurationMins: mins,
+      id: uid(8, n), businessProfileId: BP, name, origin, destination, typicalFareUsdc: usdc(fare), typicalFareGhs: (fare * 10).toFixed(2), typicalDurationMins: mins,
       vehicleId: vehicle ? vehicle.id : null, defaultDepartureTimes: times, notes, isActive: true,
       createdAt: daysAgo(90 - n * 8), updatedAt: daysAgo(5 + n),
     });
@@ -191,7 +198,7 @@ export function transitStandIn(q, who) {
     const n = maint.length + 1;
     maint.push({
       id: uid(4, n), businessProfileId: BP, vehicleId: vehicle.id, type, status, scheduledDate: daysAgo(-schedDays, 9),
-      completedDate: o.completedDate ?? null, description, cost: usdc(cost), costGhs: null, serviceProvider: o.provider ?? null,
+      completedDate: o.completedDate ?? null, description, cost: usdc(cost), costGhs: o.costGhs ?? null, serviceProvider: o.provider ?? null,
       odometerAtService: o.odometer ?? null, nextServiceDue: o.nextDue ?? null, partsCost: usdc(o.parts ?? 0), laborCost: usdc(o.labor ?? 0),
       notes: o.notes ?? null, createdAt: daysAgo(40 - n), updatedAt: daysAgo(3),
     });
@@ -233,12 +240,14 @@ export function transitStandIn(q, who) {
     addEmployee('Kojo Appiah', 404, 'DRIVER', 'Relief driver');
     addEmployee('Fiifi Ansah', 405, 'MANAGER', 'Depot manager');
     addEmployee('Nana Kwabena Owusu-Ansah Agyeman-Badu', 406, 'DRIVER', 'Long-distance driver');
+    addEmployee('Selorm Agbeko', 407, 'DRIVER', 'Driver', 'SUSPENDED');
+    addEmployee('Dela Kumah', 408, 'STAFF', 'Loader');
 
     // Trips: [key, vehicle, route, from, to, hours from now, minutes, fare, status]
-    addTrip('t1', bus, 'Accra - Kumasi Express', 'Accra Neoplan Station', 'Kumasi Asafo Terminal', 0.5, 270, 12, 'BOARDING', { tierFares: { VIP: 18, STANDARD: 14 } });
+    addTrip('t1', bus, 'Accra - Kumasi Express', 'Accra Neoplan Station', 'Kumasi Asafo Terminal', 0.5, 270, 12, 'BOARDING', { tierFares: { VIP: 18, STANDARD: 14 }, tierFaresGhs: { VIP: '180.00', STANDARD: '140.00' } });
     addTrip('t2', coaster, 'Accra - Cape Coast Shuttle', 'Accra Kaneshie', 'Cape Coast Pedu', 3, 165, 9, 'SCHEDULED');
     addTrip('t3', tour, 'Kumasi - Tamale Overnight', 'Kumasi Kejetia', 'Tamale Central', 20, 420, 22.5, 'SCHEDULED');
-    addTrip('t4', hiace, 'Accra - Takoradi Daily', 'Accra Circle', 'Takoradi Market Circle', 26, null, 14, 'SCHEDULED');
+    addTrip('t4', hiace, 'Accra - Takoradi Daily', 'Accra Circle', 'Takoradi Market Circle', 26, null, 14, 'SCHEDULED', null, true);
     addTrip('t5', h1, 'Accra - Ho Weekend (Delayed 30m)', 'Accra Madina', 'Ho Bankoe', 30, 240, 10, 'DELAYED');
     addTrip('t6', bus, 'Accra - Tema Commuter', 'Accra Circle', 'Tema Station', -2, 60, 3, 'DEPARTED');
     addTrip('t7', tour, 'Accra - Kumasi Express', 'Accra Neoplan Station', 'Kumasi Asafo Terminal', -26, 270, 12, 'COMPLETED');
@@ -264,6 +273,12 @@ export function transitStandIn(q, who) {
     addBooking('t1', 8, ['6D'], 'CANCELLED', 'REFUNDED');
     addBooking('t1', 9, ['7A', '7B', '7C'], 'CONFIRMED', 'FUNDED', { companions: ['Esi Boateng', 'Kojo Boateng'] });
     addBooking('t1', 10, ['8B'], 'PENDING', null);
+    if (q.has('countertickets')) {
+      // As services/transitCounterSaleService.js sellForCash writes them: no customer, no escrow, no USDC.
+      const counterSale = (name, code) => ({ channel: 'COUNTER', paidBy: 'CASH', soldBy: OWNER_ID, soldAt: minutesAgo(50), buyer: { name, phone: null }, ticket: { code } });
+      addBooking('t1', null, ['9A', '9B'], 'CONFIRMED', null, { amount: 0, amountGhs: '240.00', bookingRef: 'TRN-0A1B2C3D', metadata: counterSale('Efua Sarpong', 'ABC234') });
+      addBooking('t1', null, ['9C'], 'CONFIRMED', null, { amount: 0, amountGhs: '120.00', bookingRef: 'TRN-4E5F6A7B', metadata: counterSale('Yaw Mensah', 'XYZ789') });
+    }
     // t6: on the road
     addBooking('t6', 11, ['9A'], 'COMPLETED', 'RELEASED', { metadata: board('QR_TOKEN', 130) });
     addBooking('t6', 12, ['9B'], 'IN_PROGRESS', 'FUNDED', { metadata: board('QR_TOKEN', 118), checkedInAt: minutesAgo(118) });
@@ -322,7 +337,7 @@ export function transitStandIn(q, who) {
 
     // Maintenance
     addMaint(bus, 'SCHEDULED', 'SCHEDULED', 5, 'Oil change, filters and brake inspection', 180, { provider: 'Kwik Motors, Spintex' });
-    addMaint(coaster, 'SCHEDULED', 'SCHEDULED', -6, 'Gearbox service and clutch adjustment', 640, { provider: 'Anamon Auto Works', odometer: 182400 });     // overdue
+    addMaint(coaster, 'SCHEDULED', 'SCHEDULED', -6, 'Gearbox service and clutch adjustment', 640, { provider: 'Anamon Auto Works', odometer: 182400, costGhs: '6400.00' });     // overdue
     addMaint(tour, 'UNSCHEDULED', 'SCHEDULED', 2, 'Air-conditioning compressor repair', 520);
     addMaint(h1, 'EMERGENCY', 'IN_PROGRESS', -1, 'Radiator hose burst: emergency repair', 95, { provider: 'Madina Garage' });
     addMaint(bus, 'SCHEDULED', 'COMPLETED', -30, 'Tyre rotation and alignment', 95, { completedDate: daysAgo(30, 15), provider: 'Kwik Motors, Spintex', parts: 40, labor: 55 });
@@ -454,16 +469,19 @@ export function transitStandIn(q, who) {
     const boarding = meta.boarding || null;
     const payout = meta.payout || null;
     const inWindow = nowMs >= dep - WINDOW_MS && nowMs <= dep + WINDOW_MS;
-    const payment = paymentOf(b.escrowStatus);
+    const counterCash = meta.channel === 'COUNTER' && meta.paidBy === 'CASH';
+    const payment = counterCash ? 'CASH' : paymentOf(b.escrowStatus);
     return {
       id: b.id, bookingRef: b.bookingRef, status: b.status, tripId: b.tripId, origin: trip.origin, destination: trip.destination,
       departureAt: iso(dep), seats: b.seats.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName || null })),
-      amountUsdc: Number(b.amount), payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED',
+      amountUsdc: Number(b.amount), amountGhs: b.amountGhs ?? null, payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED' || payment === 'CASH',
+      channel: meta.channel === 'COUNTER' ? 'COUNTER' : 'APP', buyerName: b.customerId == null ? (meta.buyer?.name || null) : null,
       passenger: passengerCard(paxById(b.customerId)),
       boarding: boarding ? { method: boarding.method || null, at: boarding.at || null, passengerConfirmedAt: boarding.passengerConfirmedAt || null } : null,
       payout: payout ? { heldUntil: payout.heldUntil || null, releasedAt: payout.releasedAt || null } : null,
       boardingWindow: { opensAt: iso(dep - WINDOW_MS), closesAt: iso(dep + WINDOW_MS) },
-      canBoardById: b.status === 'CONFIRMED' && inWindow && policy.allowIdCheck,
+      canBoardById: b.status === 'CONFIRMED' && inWindow && policy.allowIdCheck && b.customerId != null,
+      canBoardByTicket: b.status === 'CONFIRMED' && inWindow && counterCash,
     };
   };
   const buildManifest = (trip) => {
@@ -473,7 +491,7 @@ export function transitStandIn(q, who) {
     const passengers = list.map((b) => bookingView(b, trip, nowMs));
     const seats = passengers.flatMap((p) => p.seats.map((s) => ({
       seatId: s.seatId, passengerName: s.passengerName, bookingId: p.id, bookingRef: p.bookingRef, status: p.status,
-      azamanId: p.passenger ? p.passenger.azamanId : null, displayName: p.passenger ? (p.passenger.displayName || p.passenger.username) : null,
+      azamanId: p.passenger ? p.passenger.azamanId : null, displayName: p.passenger ? (p.passenger.displayName || p.passenger.username) : (p.buyerName || null), channel: p.channel,
     }))).sort((a, b) => a.seatId.localeCompare(b.seatId, undefined, { numeric: true }));
     const count = (...st) => passengers.filter((p) => st.includes(p.status)).length;
     const dep = new Date(trip.departureAt).getTime();
@@ -519,16 +537,57 @@ export function transitStandIn(q, who) {
       seatMap: map ? { layout: map.layout, rows: map.rows, cols: map.cols, updatedAt: map.updatedAt } : null,
     };
   };
+  // services/businessOS/employeeFields.js EMPLOYEE_PEER_SELECT: who it is, never pay, contacts or an email.
   const withEmployee = (a) => {
     const e = employeeById(a.employeeId);
-    const { _user, ...row } = e || {};
-    return { ...a, employee: e ? { ...row, user: { username: _user.username, email: _user.email } } : null, trip: a.tripId ? tripById(a.tripId) : null, vehicle: a.vehicleId ? vehicleById(a.vehicleId) : null };
+    const peer = e && { id: e.id, role: e.role, title: e.title, department: e.department, status: e.status, userId: e.userId, user: { id: e.userId, username: e._user.username } };
+    return { ...a, employee: peer, trip: a.tripId ? tripById(a.tripId) : null, vehicle: a.vehicleId ? vehicleById(a.vehicleId) : null };
   };
   const parcelRow = (c) => ({ ...c, transitTrip: (({ origin, destination, departureAt, routeName }) => ({ origin, destination, departureAt, routeName }))(tripById(c.transitTripId) || {}) });
 
   // ── the routes ──────────────────────────────────────────────────────────────
   const routes = [];
   const add = (verb, pattern, feed, answer) => routes.push({ verb, pattern, feed, answer });
+
+  // The browser harness uses a small, isolated departure so cash and reprints
+  // can be exercised without a payment provider or a real passenger.
+  const tickets = [];
+  const station = (verb, path, fn) => add(verb, new RegExp('^/api/business-os/transit/counter/' + path + '$'), 'counter', gated(['transit.counter.sell'], fn));
+  const departure = { id: 'desk-trip', origin: 'Accra', destination: 'Kumasi', routeName: 'Accra Express',
+    status: 'SCHEDULED', fareGhs: '30.00', capacity: 8, vehicle: { licensePlate: 'GR-1234-20', type: 'BUS' }, sellable: true };
+  const counterSeats = () => Array.from({length: 8}, (_, i) => {
+    const row = Math.floor(i / 2) + 1;
+    const seatId = row + (i % 2 ? 'B' : 'A');
+    const sold = tickets.some(t => t.seats.some(s => s.seatId === seatId));
+    return {seatId, row, col: 1 + i % 2, type: i % 2 ? 'AISLE' : 'WINDOW', fareGhs: '30.00', status: sold ? 'OCCUPIED' : 'AVAILABLE'};
+  });
+  station('GET', 'setup', () => ok({success:true, currency:'GHS', paidBy:['CASH'], sms:{available:false}}));
+  station('GET', 'trips', (m,b,url) => {
+    const day = search(url).get('date');
+    departure.departureAt = day + 'T23:59:00.000Z';
+    return ok({success:true, trips:empty || day !== nowIso().slice(0,10) ? [] : [{...departure, availableSeats:counterSeats().filter(s=>s.status==='AVAILABLE').length}]});
+  });
+  station('GET', 'trips/desk-trip/seats', () => {
+    const seats = counterSeats();
+    return ok({success:true, tripId:departure.id, seats, totalSeats:8, availableCount:seats.filter(s=>s.status==='AVAILABLE').length});
+  });
+  station('POST', 'sales', (m,b) => {
+    const free = counterSeats().filter(s => s.status === 'AVAILABLE');
+    if (b.tripId !== departure.id || !b.seatIds.length || b.seatIds.some(id => !free.some(s => s.seatId === id))) return conflict('Read the seats again.', {code:'SEATS_TAKEN'});
+    const totalGhs = (30*b.seatIds.length).toFixed(2);
+    if (b.expectedTotalGhs !== totalGhs) return conflict('The fare changed.', {code:'PRICE_CHANGED'});
+    const bookingRef = 'TRN-' + hex(seq,8).toUpperCase();
+    const ticket = {...departure, bookingId:fresh(40), bookingRef, code:'ABC234', qr:'AZT1.' + bookingRef + '.ABC234',
+      seats:b.seatIds.map(seatId => ({seatId})), buyerName:b.buyerName, status:'CONFIRMED', currency:'GHS', totalGhs, paidBy:'CASH', soldAt:nowIso(), businessName:who.bizProfile.businessName};
+    tickets.push(ticket);
+    return {status:201,body:{success:true,booking:{id:ticket.bookingId,bookingRef,status:ticket.status},ticket,sms:{status:'NOT_ASKED'}}};
+  });
+  station('GET', 'sales/([^/]+)/ticket', m => {
+    const ticket = tickets.find(t => t.bookingId === m[1]);
+    return ticket ? ok({success:true,ticket}) : notFound('Ticket not found.');
+  });
+  add('GET', /^\/api\/business-os\/transit\/manifests\/desk-trip$/, 'manifest', gated(['transit.manifests.view'], () =>
+    ok({success:true,manifest:{passengers:tickets.map(t=>({id:t.bookingId,bookingRef:t.bookingRef,buyerName:t.buyerName,status:t.status,seats:t.seats,channel:'COUNTER'}))}})));
 
   // ═══ Fleet ═══
   // routes/businessOSRoutes.js GET /api/business-os/transit/fleet — requirePermission('transit.fleet.view'); { success, fleet: [...] } (TransitOpsService.getFleetOverview)
@@ -606,6 +665,7 @@ export function transitStandIn(q, who) {
     if (b.status !== undefined && !['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE'].includes(b.status)) {
       return prismaInvalid('vehicleMaintenance.update', 'Invalid value for argument `status`. Expected MaintenanceStatus.');
     }
+    if (journals.has(r.id)) return { status: 409, body: { success: false, message: 'This service has a journal. Complete it from the journal.' } };
     if (b.status !== undefined) r.status = b.status;
     if (b.status === 'COMPLETED') {
       r.completedDate = b.completedDate ? iso(b.completedDate) : nowIso();
@@ -614,6 +674,108 @@ export function transitStandIn(q, who) {
     if (b.notes) r.description = b.notes;
     r.updatedAt = nowIso();
     return ok({ success: true, record: r });
+  }));
+
+  // GET and POST /api/business-os/transit/fleet/maintenance/:id/journal — requirePermission('transit.maintenance.manage'); { success, journal }. Approve and decline are the owner's; a step made on an older version is refused.
+  const journals = new Map(); // record id -> { version, status, events, actualGhs }, once there is an entry
+  const receipts = new Map(); // 'record id:revision' -> [{ mime, image, actor, at, reason }], the first receipt and then each correction, in memory only
+  const journalOf = (r) => {
+    const kept = journals.get(r.id) || { version: 0, status: r.status === 'COMPLETED' ? 'COMPLETED' : 'OPEN', events: [], actualGhs: null };
+    return {
+      recordId: r.id, owner: Boolean(isOwner), ...kept,
+      events: kept.events.map((e) => {
+        const all = receipts.get(`${r.id}:${e.revision}`) || [];
+        return {
+          ...e, hasReceipt: all.length > 0, receiptVersion: all.length || null,
+          receiptCorrections: all.slice(1).map(({ actor, at, reason }, i) => ({ version: i + 2, actor, at, reason })),
+        };
+      }),
+    };
+  };
+  const JOURNAL_STEPS = {
+    QUOTE: { from: ['OPEN', 'QUOTED', 'DECLINED'], to: 'QUOTED' }, APPROVE: { from: ['QUOTED'], to: 'APPROVED' },
+    DECLINE: { from: ['QUOTED'], to: 'DECLINED' }, COMPLETE: { from: ['OPEN', 'APPROVED'], to: 'COMPLETED' },
+  };
+  add('GET', /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal$/, 'maintenance-journal', gated(['transit.maintenance.manage'], (m) => {
+    const r = maint.find((x) => x.id === m[1]);
+    return r ? ok({ success: true, journal: journalOf(r) }) : invalid('Maintenance record not found.');
+  }));
+  add('POST', /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal$/, 'maintenance-journal-write', gated(['transit.maintenance.manage'], (m, b) => {
+    const r = maint.find((x) => x.id === m[1]);
+    if (!r) return invalid('Maintenance record not found.');
+    const now = journalOf(r);
+    const step = JOURNAL_STEPS[b.action];
+    if (!step) return invalid('Unknown journal action.');
+    if (['APPROVE', 'DECLINE'].includes(b.action) && !isOwner) return { status: 403, body: { success: false, message: 'Only the owner can decide on a quote.' } };
+    if (b.version !== now.version || !step.from.includes(now.status)) return { status: 409, body: { success: false, message: 'The journal changed. Read it again.' } };
+    const priced = ['QUOTE', 'COMPLETE'].includes(b.action);
+    if (priced && (!/^\d+(\.\d{1,2})?$/.test(b.amountGhs) || (b.action === 'QUOTE' && !(Number(b.amountGhs) > 0)))) return invalid('The amount is not valid.');
+    if (b.action === 'QUOTE' && !b.workshop) return invalid('The workshop is required.');
+    const event = { revision: now.version + 1, action: b.action, actor: isOwner ? 'Owner' : 'Staff', at: nowIso(), amountGhs: priced ? b.amountGhs : null, workshop: b.workshop ?? null, note: b.note ?? null };
+    r.journalVersion = now.version + 1;
+    journals.set(r.id, { version: now.version + 1, status: step.to, events: [...now.events, event], actualGhs: b.action === 'COMPLETE' ? b.amountGhs : null });
+    if (b.action === 'COMPLETE') Object.assign(r, { status: 'COMPLETED', completedDate: nowIso(), costGhs: b.amountGhs, updatedAt: nowIso() });
+    return ok({ success: true, journal: journalOf(r) });
+  }));
+
+  // routes/repairReceiptRoutes.js GET and POST /api/business-os/transit/fleet/maintenance/:id/journal/:revision/receipt — an admin looking in is refused, then requirePermission('transit.maintenance.manage'). One receipt for a QUOTE or COMPLETE entry; POST .../receipt/correction is the owner's, adds the right one with a reason and keeps the earlier ones, which only the owner can open (?version=). The server also decodes and re-encodes the picture; here only its first bytes are checked.
+  const RECEIPT = /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal\/([^/]+)\/receipt$/;
+  const CORRECTION = /^\/api\/business-os\/transit\/fleet\/maintenance\/([^/]+)\/journal\/([^/]+)\/receipt\/correction$/;
+  const receiptRefusal = (status, code, message) => ({ status, body: { success: false, code, message } });
+  const workplaceOnly = (fn) => (m, b, url) => (isAdmin
+    ? { status: 403, body: { success: false, message: 'Use a workplace account.' } }
+    : gated(['transit.maintenance.manage'], fn)(m, b, url));
+  const receiptEntry = (m) => {
+    if (!/^[1-9]\d{0,9}$/.test(m[2])) return { refusal: receiptRefusal(400, 'INVALID_REVISION', 'Choose a service entry.') };
+    const event = journals.get(m[1])?.events.find((e) => e.revision === Number(m[2]) && ['QUOTE', 'COMPLETE'].includes(e.action));
+    return event ? { key: `${m[1]}:${m[2]}` } : { refusal: receiptRefusal(404, 'RECEIPT_UNAVAILABLE', 'This receipt is unavailable.') };
+  };
+  const base64Of = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  add('GET', RECEIPT, 'maintenance-receipt', workplaceOnly((m, b, url) => {
+    const { key, refusal } = receiptEntry(m);
+    if (refusal) return refusal;
+    const all = receipts.get(key) || [];
+    const asked = search(url).get('version');
+    if (asked !== null && !/^[1-9]\d{0,9}$/.test(asked)) return receiptRefusal(400, 'INVALID_VERSION', 'Choose a receipt version.');
+    const version = asked === null ? all.length : Number(asked);
+    const kept = all[version - 1];
+    if (!kept) return receiptRefusal(404, 'RECEIPT_UNAVAILABLE', 'This receipt is unavailable.');
+    if (version < all.length && !isOwner) return receiptRefusal(403, 'OWNER_REQUIRED', 'Only the business owner can open a corrected receipt.');
+    return ok({ success: true, revision: Number(m[2]), version, mime: kept.mime, image: kept.image });
+  }));
+  const receiptWrite = (keep) => workplaceOnly(async (m, b) => {
+    const files = b instanceof FormData ? b.getAll('receipt') : [];
+    const file = files.length === 1 && typeof files[0] !== 'string' ? files[0] : null;
+    const bad = (status) => receiptRefusal(status, 'INVALID_RECEIPT', 'Choose a JPEG or PNG receipt up to 3 MB.');
+    if (file && file.size > 3 * 1024 * 1024) return bad(413);
+    const image = file ? await base64Of(file) : '';
+    const starts = { 'image/jpeg': '/9j/', 'image/png': 'iVBORw0KGgo' }[file?.type];
+    if (!starts || !image.startsWith(starts)) return bad(400);
+    const { key, refusal } = receiptEntry(m);
+    if (refusal) return refusal;
+    return keep(key, { mime: file.type, image, actor: isOwner ? 'Owner' : 'Staff', at: nowIso() }, Number(m[2]), b);
+  });
+  add('POST', RECEIPT, 'maintenance-receipt-write', receiptWrite((key, picture, revision) => {
+    if (receipts.has(key)) return receiptRefusal(409, 'RECEIPT_EXISTS', 'This entry already has a receipt. Refresh the journal.');
+    receipts.set(key, [picture]);
+    return ok({ success: true, revision, hasReceipt: true });
+  }));
+  add('POST', CORRECTION, 'maintenance-receipt-correction', receiptWrite((key, picture, revision, b) => {
+    const all = receipts.get(key) || [];
+    const expected = String(b.get('expectedVersion') ?? '');
+    const reason = String(b.get('reason') ?? '').trim();
+    if (!isOwner) return receiptRefusal(403, 'OWNER_REQUIRED', 'Only the business owner can correct a receipt.');
+    if (!/^[1-9]\d{0,9}$/.test(expected)) return receiptRefusal(400, 'INVALID_VERSION', 'Open the current receipt before correcting it.');
+    if (!reason || reason.length > 300) return receiptRefusal(400, 'INVALID_REASON', 'Say why this receipt is being corrected, in at most 300 characters.');
+    if (!all.length) return receiptRefusal(404, 'RECEIPT_UNAVAILABLE', 'This receipt is unavailable.');
+    if (Number(expected) !== all.length) return receiptRefusal(409, 'RECEIPT_CHANGED', 'This receipt was corrected meanwhile. Refresh the journal and open it again.');
+    receipts.set(key, [...all, { ...picture, reason }]);
+    return ok({ success: true, revision, version: all.length + 1, hasReceipt: true });
   }));
 
   // routes/businessOSRoutes.js GET /api/business-os/transit/maintenance/overdue — requirePermission('transit.maintenance.manage'); { success, overdue: [{ id (the VEHICLE's id), make, model, licensePlate, overdueSince }] }; active vehicles with a SCHEDULED record dated in the past
@@ -628,7 +790,23 @@ export function transitStandIn(q, who) {
   }));
 
   // ═══ Drivers ═══
-  // routes/businessOSRoutes.js GET /api/business-os/transit/drivers — requirePermission('transit.drivers.manage'); { success, roster: [assignments with employee{user{username,email}}, trip, vehicle] } (TransitOpsService.getDriverRoster); honours startDate+endDate, employeeId, vehicleId; ?month= is ignored
+  // The staff harness with driver=1 uses the first driver's active assignments.
+  add('GET', /^\/api\/business-os\/transit\/drivers\/my-schedule$/, 'my-schedule', () => {
+    const schedule = assignments.filter(a => q.get('driver') === '1' && a.employeeId === employees[0].id
+      && ['ASSIGNED', 'CHECKED_IN', 'ON_DUTY'].includes(a.status)).map(a => {
+      const t = tripById(a.tripId);
+      const v = vehicleById(a.vehicleId);
+      return {
+        id: a.id, businessProfileId: BP, status: a.status, role: a.role, assignmentDate: a.assignmentDate,
+        trip: t ? { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination,
+          departureAt: t.departureAt, arrivalAt: t.arrivalAt ?? null, status: t.status } : null,
+        vehicle: v ? { licensePlate: v.licensePlate ?? null } : null,
+      };
+    }).filter(a => !['CANCELLED', 'ARRIVED', 'COMPLETED'].includes(a.trip?.status));
+    return ok({ success: true, schedule });
+  });
+
+  // routes/businessOSRoutes.js GET /api/business-os/transit/drivers — requirePermission('transit.drivers.manage'); { success, roster: [assignments with employee (EMPLOYEE_PEER_SELECT), trip, vehicle] } (TransitOpsService.getDriverRoster); honours startDate+endDate, employeeId, vehicleId; ?month= is ignored
   add('GET', /^\/api\/business-os\/transit\/drivers$/, 'drivers', gated(['transit.drivers.manage'], (m, b, url) => {
     const s = search(url);
     const start = s.get('startDate'); const end = s.get('endDate');
@@ -639,6 +817,42 @@ export function transitStandIn(q, who) {
       .map(withEmployee);
     return ok({ success: true, roster });
   }));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/drivers/assign — requirePermission('transit.drivers.manage'); 201 { success, assignment } with employee, trip and vehicle (TransitOpsService.assignDriver). A plain Error is 400; a closed trip or an overlapping one is 409. As there: the employee's status is not checked, a driver already on the trip is not mentioned, and a trip without an arrival time is never a clash
+  add('POST', /^\/api\/business-os\/transit\/drivers\/assign$/, 'drivers-assign', gated(['transit.drivers.manage'], (m, b) => {
+    const closed = ['CANCELLED', 'ARRIVED', 'COMPLETED'];
+    if (!b.employeeId) return prismaInvalid('businessEmployee.findUnique', 'Argument `where` needs at least one of `id` arguments.');
+    const e = employeeById(b.employeeId);
+    if (!e) return invalid('Employee not found.');
+    if (!['DRIVER', 'MANAGER'].includes(e.role)) return invalid('Only drivers or managers can be assigned to trips.');
+    const trip = b.tripId ? tripById(b.tripId) : null;
+    if (b.tripId && !trip) return invalid('Trip not found for this business.');
+    if (trip && closed.includes(trip.status)) return conflict('Cannot assign a driver to a closed trip.');
+    if (b.vehicleId && !vehicleById(b.vehicleId)) return invalid('Vehicle not found for this business.');
+    if (trip && trip.arrivalAt && assignments.some((a) => {
+      const t = a.employeeId === e.id && ['ASSIGNED', 'CHECKED_IN', 'ON_DUTY'].includes(a.status) ? tripById(a.tripId) : null;
+      return t && t.arrivalAt && !closed.includes(t.status) && new Date(t.departureAt) < new Date(trip.arrivalAt) && new Date(t.arrivalAt) > new Date(trip.departureAt);
+    })) return conflict('Driver has a conflicting trip at this time.');
+    const date = new Date(b.assignmentDate);
+    if (Number.isNaN(date.getTime())) return prismaInvalid('driverAssignment.create', 'Invalid value for argument `assignmentDate`: Provided Date object is invalid. Expected Date.');
+    const row = {
+      id: fresh(5), businessProfileId: BP, tripId: trip ? trip.id : null, vehicleId: b.vehicleId ?? null, employeeId: e.id, userId: e.userId,
+      assignmentDate: date.toISOString(), role: b.role ?? 'DRIVER', shiftLabel: null, status: 'ASSIGNED', checkedInAt: null, startedAt: null, completedAt: null,
+      routeName: null, departureTime: null, createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    assignments.push(row);
+    return created({ success: true, assignment: withEmployee(row) });
+  }));
+
+  // routes/businessOSRoutes.js GET /api/business-os/employees?status=ACTIVE — requirePermission('employees.view'); { success, employees: [BusinessEmployee + user { id, username, email }] }, no PIN hash, pay only with a payroll right (left out here).
+  // Only this exact question, which the driver dialog asks, is answered here: the team page's list is growth.js's.
+  routes.push({
+    verb: 'GET', pattern: /^\/api\/business-os\/employees\?status=ACTIVE$/, full: true, feed: 'transit-team',
+    answer: gated(['employees.view'], () => ok({
+      success: true,
+      employees: employees.filter((e) => e.status === 'ACTIVE').map(({ _user, payrollType, salaryAmount, hourlyRate, paymentPreference, accruedWages, withdrawnEarly, ewaEligible, pinCode, ...e }) => ({ ...e, user: { id: e.userId, ..._user } })),
+    })),
+  });
 
   // routes/businessOSRoutes.js PATCH /api/business-os/transit/drivers/:id/status — requirePermission('transit.drivers.manage'); { success, assignment } (the bare row); unknown id is 400 'Assignment not found.'; any status string is stored
   add('PATCH', /^\/api\/business-os\/transit\/drivers\/([^/]+)\/status$/, 'drivers-write', gated(['transit.drivers.manage'], (m, b) => {
@@ -656,6 +870,111 @@ export function transitStandIn(q, who) {
   add('GET', /^\/api\/business-os\/transit\/trips$/, 'ops-trips', gated(['transit.trips.view'], () => ok(
     [...trips].sort((a, b) => new Date(b.departureAt) - new Date(a.departureAt)).slice(0, 100),
   )));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/status — requirePermission(['transit.trips.manage',
+  // 'transit.manifests.manage']); services/transitTripStatusService.js: { status: BOARDING|DELAYED|DEPARTED|ARRIVED, minutes, reason,
+  // eventId }. A delay needs whole minutes 1..720 and a reason. Order: BOARDING from SCHEDULED/ACTIVE/DELAYED/BOARDING;
+  // DEPARTED from those; DELAYED from those or DEPARTED (on the road the status stays DEPARTED); ARRIVED only from DEPARTED.
+  // 409 STATUS_NOT_ALLOWED with { trip: { id, status } }; a repeated eventId is { replayed: true } and tells nobody.
+  // 200 { success, replayed, passengersTold, settlement, trip: { ...row, delay, boardingAt, departedAt, arrivedAt, settleAfter } }.
+  // ARRIVED is 409 ARRIVED_TOO_SOON { earliestAt } sooner than GlobalSettings.rideArrivalMinMinutes after departure. It settles at
+  // once for someone who manages trips (settlement { settled, failed, money }); a conductor's arrival is settlement
+  // { scheduled: true, settleAfter } and settles at trip.settleAfter (GlobalSettings.rideSettleDelayMinutes) unless settled sooner.
+  // routes/businessOSRoutes.js GET /api/business-os/transit/trips/:id/report — requirePermission(['transit.trips.view',
+  // 'transit.trips.manage']); services/transitTripSettlement.js tripReport: { success, report: { trip{...settledAt}, seats{capacity,
+  // sold, app, counter, boarded, notBoarded, cancelled}, bookings{...}, money{currency:'GHS', sold, released, held, counterCash,
+  // amountUnknown} } }. A booking with no cedi amount makes every total it belongs to null (amountUnknown counts them); counter
+  // figures are null until counter sales are recorded. trip.settleAfter is when a conductor's arrival settles.
+  // 404 'Trip not found.' for another business's trip.
+  const settledAt = {};
+  const reportOf = (t) => {
+    const live = bookings.filter((b) => b.tripId === t.id && ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW'].includes(b.status));
+    const seatsOf = (rows) => rows.reduce((n, b) => n + b.seats.length, 0);
+    const counter = live.filter((b) => b.metadata?.channel === 'COUNTER');
+    const boarded = live.filter((b) => b.status === 'IN_PROGRESS' || b.status === 'COMPLETED');
+    const fare = t.fareGhs == null ? null : Number(t.fareGhs);
+    // A trip from before cedi fares: its bookings have no cedi amount, so its totals are unknown (null), never 0.
+    const cash = (rows) => (rows.length && fare == null ? null : rows.reduce((n, b) => n + fare * b.seats.length, 0).toFixed(2));
+    const paidOut = live.filter((b) => b.status === 'COMPLETED');
+    return {
+      trip: { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status, settledAt: settledAt[t.id] || null, settleAfter: t.metadata?.settleAfter || null },
+      seats: { capacity: (vehicleById(t.vehicleId) || {}).capacity ?? null, sold: seatsOf(live), app: seatsOf(live) - seatsOf(counter), counter: null, boarded: seatsOf(boarded), notBoarded: seatsOf(live) - seatsOf(boarded), cancelled: seatsOf(bookings.filter((b) => b.tripId === t.id && b.status === 'CANCELLED')) },
+      bookings: { sold: live.length, app: live.length - counter.length, counter: null, noShow: live.filter((b) => b.status === 'NO_SHOW').length },
+      money: { currency: 'GHS', sold: cash(live), released: cash(paidOut), held: cash(live.filter((b) => b.status !== 'COMPLETED')), counterCash: null, amountUnknown: fare == null ? live.length : 0 },
+    };
+  };
+  add('GET', /^\/api\/business-os\/transit\/trips\/([^/]+)\/report$/, 'trips-report', gated(['transit.trips.view', 'transit.trips.manage'], (m) => {
+    const t = tripById(m[1]);
+    return t ? ok({ success: true, report: reportOf(t) }) : notFound('Trip not found.');
+  }));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/settle — requirePermission('transit.trips.manage'); 409
+  // NOT_ARRIVED before arrival; { success, tripId, settled: [{ bookingId, bookingRef, outcome: RELEASED|HELD|NOT_RELEASED|COMPLETED|FAILED }], report }.
+  // Boarded (IN_PROGRESS) bookings complete; safe to repeat.
+  add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/settle$/, 'trips-settle', gated(['transit.trips.manage'], (m) => {
+    const t = tripById(m[1]);
+    if (!t) return notFound('Trip not found.');
+    if (!['ARRIVED', 'COMPLETED'].includes(t.status)) return conflict('A trip is settled when it has arrived.', { code: 'NOT_ARRIVED' });
+    const settled = bookings.filter((b) => b.tripId === t.id && b.status === 'IN_PROGRESS').map((b) => {
+      b.status = 'COMPLETED';
+      return { bookingId: b.id, bookingRef: b.bookingRef, outcome: 'RELEASED' };
+    });
+    settledAt[t.id] = nowIso();
+    return ok({ success: true, tripId: t.id, settled, report: reportOf(t) });
+  }));
+
+  // routes/businessOSRoutes.js GET /api/business-os/transit/manifests/:tripId/export — requirePermission('transit.manifests.view');
+  // text/csv, a row per seat: Seat, Passenger, Booked by, AZM-ID, Booking, Status, Paid, Boarded at.
+  add('GET', /^\/api\/business-os\/transit\/manifests\/([^/]+)\/export$/, 'manifest-export', gated(['transit.manifests.view'], (m) => {
+    const t = tripById(m[1]);
+    if (!t) return notFound('Trip not found.');
+    const rows = [['Seat', 'Passenger', 'Booked by', 'AZM-ID', 'Booking', 'Status', 'Paid', 'Boarded at']];
+    for (const b of bookings.filter((x) => x.tripId === t.id)) for (const s of b.seats) rows.push([s.seatId, s.passengerName || '', '', '', b.bookingRef, b.status, '', '']);
+    return { status: 200, text: `${rows.map((r) => r.join(',')).join('\r\n')}\r\n`, contentType: 'text/csv; charset=utf-8' };
+  }));
+
+  const tapsSeen = new Set();
+  add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/status$/, 'trips-status', gated(['transit.trips.manage', 'transit.manifests.manage'], (m, b) => {
+    const event = String(b.status || '').toUpperCase();
+    const before = ['SCHEDULED', 'ACTIVE', 'DELAYED', 'BOARDING'];
+    const from = { BOARDING: before, DEPARTED: before, DELAYED: [...before, 'DEPARTED'], ARRIVED: ['DEPARTED'] }[event];
+    if (!from) return invalid('status must be one of BOARDING, DELAYED, DEPARTED, ARRIVED.', { code: 'STATUS_INVALID' });
+    const reason = b.reason == null ? '' : String(b.reason).trim().slice(0, 200);
+    if (event === 'DELAYED') {
+      const mins = Number(b.minutes);
+      if (!Number.isInteger(mins) || mins < 1 || mins > 720) return invalid('minutes must be a whole number from 1 to 720.', { code: 'DELAY_MINUTES_INVALID' });
+      if (!reason) return invalid('Say why the coach is late: every passenger is told.', { code: 'DELAY_REASON_REQUIRED' });
+    }
+    const t = tripById(m[1]);
+    if (!t) return notFound('Trip not found.');
+    const view = () => ({ ...t, delay: t.metadata?.delay || null, boardingAt: t.metadata?.boardingAt || null, departedAt: t.metadata?.departedAt || null, arrivedAt: t.metadata?.arrivedAt || null, settleAfter: t.metadata?.settleAfter || null });
+    if (b.eventId && tapsSeen.has(b.eventId)) return ok({ success: true, replayed: true, passengersTold: 0, trip: view() });
+    if (!from.includes(t.status)) return conflict(`This trip is ${t.status.toLowerCase()}; it cannot be marked ${event.toLowerCase()} now.`, { code: 'STATUS_NOT_ALLOWED', trip: { id: t.id, status: t.status } });
+    if (b.eventId) tapsSeen.add(b.eventId);
+    const meta = { ...(t.metadata || {}) };
+    if (event === 'DELAYED') {
+      meta.delay = { reason, minutes: Number(b.minutes), onRoad: t.status === 'DEPARTED', at: nowIso() };
+      if (t.status !== 'DEPARTED' && t.status !== 'BOARDING') t.status = 'DELAYED';
+    } else {
+      t.status = event;
+      meta[{ BOARDING: 'boardingAt', DEPARTED: 'departedAt', ARRIVED: 'arrivedAt' }[event]] = nowIso();
+      if (event === 'ARRIVED') meta.settleAfter = new Date(Date.now() + 60 * 60000).toISOString();
+    }
+    t.metadata = meta;
+    t.updatedAt = nowIso();
+    const live = ['PENDING', 'CONFIRMED', 'IN_PROGRESS'];
+    const passengersTold = bookings.filter((x) => x.tripId === t.id && live.includes(x.status)).length;
+    let settlement = null;
+    if (event === 'ARRIVED' && (isOwner || holds('transit.trips.manage'))) {
+      const settled = bookings.filter((x) => x.tripId === t.id && x.status === 'IN_PROGRESS');
+      settled.forEach((x) => { x.status = 'COMPLETED'; });
+      settledAt[t.id] = nowIso();
+      settlement = { settled: settled.length, failed: 0, money: reportOf(t).money };
+    } else if (event === 'ARRIVED') {
+      settlement = { scheduled: true, settleAfter: meta.settleAfter };
+    }
+    return ok({ success: true, replayed: false, passengersTold, settlement, trip: view() });
+  }));
 
   // routes/businessOSRoutes.js POST /api/business-os/transit/trips/:id/cancel — requirePermission('transit.trips.manage'); cancels AT ONCE and refunds (services/transitTripCancellationService.js): { success, message, cancelled, tripId, tripStatus, summary{...}, bookings:[{ bookingId, customerId, amountUsdc, outcome, escrowStatus }] }; 404 'Trip not found'
   add('POST', /^\/api\/business-os\/transit\/trips\/([^/]+)\/cancel$/, 'trips-write', gated(['transit.trips.manage'], (m) => {
@@ -681,7 +1000,7 @@ export function transitStandIn(q, who) {
     }
     if (b.vehicleId && !vehicleById(b.vehicleId)) return invalid('Foreign key constraint violated on the constraint: `TransitRouteTemplate_vehicleId_fkey`');
     const tpl = {
-      id: fresh(8), businessProfileId: BP, name: b.name, origin: b.origin, destination: b.destination, typicalFareUsdc: usdc(b.typicalFareUsdc || 0),
+      id: fresh(8), businessProfileId: BP, name: b.name, origin: b.origin, destination: b.destination, typicalFareUsdc: usdc(b.typicalFareUsdc || 0), typicalFareGhs: b.typicalFareGhs == null || b.typicalFareGhs === '' ? null : Number(b.typicalFareGhs).toFixed(2),
       typicalDurationMins: b.typicalDurationMins || null, vehicleId: b.vehicleId || null, defaultDepartureTimes: b.defaultDepartureTimes || null,
       notes: b.notes || null, isActive: true, createdAt: nowIso(), updatedAt: nowIso(),
     };
@@ -717,7 +1036,7 @@ export function transitStandIn(q, who) {
         const trip = {
           id: fresh(2), businessProfileId: BP, vehicleId: tpl.vehicleId, routeName: tpl.name, origin: tpl.origin, destination: tpl.destination,
           departureAt: dep.toISOString(), arrivalAt: tpl.typicalDurationMins ? new Date(dep.getTime() + tpl.typicalDurationMins * 60_000).toISOString() : null,
-          fareUsdc: tpl.typicalFareUsdc, availableSeats: (vehicleById(tpl.vehicleId) || {}).capacity || 0, status: 'SCHEDULED', metadata: null,
+          fareUsdc: tpl.typicalFareUsdc, fareGhs: tpl.typicalFareGhs, availableSeats: (vehicleById(tpl.vehicleId) || {}).capacity || 0, status: 'SCHEDULED', metadata: null,
           createdAt: nowIso(), updatedAt: nowIso(),
         };
         trips.push(trip);
@@ -731,13 +1050,15 @@ export function transitStandIn(q, who) {
   // controllers/marketplaceController.js createTransitTrip POST /api/marketplace/business/trips — owner or staff with transit.trips.manage, else 404 'Business profile not found.'; 400 'Missing required fields.'; 403 vehicle not this business's; 201 { success, trip }. status is ignored (a new trip is SCHEDULED)
   add('POST', /^\/api\/marketplace\/business\/trips$/, 'trips-write', (m, b) => {
     if (!actorOk('transit.trips.manage')) return noProfile();
-    if (!b.vehicleId || !b.routeName || !b.origin || !b.destination || !b.departureAt || !b.fareUsdc) return invalid('Missing required fields.');
+    if (!b.vehicleId || !b.routeName || !b.origin || !b.destination || !b.departureAt || (b.fareGhs == null && !b.fareUsdc)) return invalid('Missing required fields.');
+    if (b.fareGhs != null && !(/^\d+(\.\d{1,2})?$/.test(String(b.fareGhs).trim()) && Number(b.fareGhs) > 0)) return invalid('The fare must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.', { code: 'FARE_INVALID' });
+    if (b.tierFaresGhs != null && !tierFaresOk(b.tierFaresGhs)) return invalid('A tier fare must be an amount in cedis with at most 2 decimals.', { code: 'FARE_INVALID' });
     const v = vehicleById(b.vehicleId);
     if (!v) return refused('Vehicle not found for this business.');
     const trip = {
       id: fresh(2), businessProfileId: BP, vehicleId: v.id, routeName: b.routeName, origin: b.origin, destination: b.destination,
-      departureAt: iso(b.departureAt), arrivalAt: b.arrivalAt ? iso(b.arrivalAt) : null, fareUsdc: usdc(parseFloat(b.fareUsdc)),
-      availableSeats: seatsFor(v.id), status: 'SCHEDULED', metadata: null, createdAt: nowIso(), updatedAt: nowIso(),
+      departureAt: iso(b.departureAt), arrivalAt: b.arrivalAt ? iso(b.arrivalAt) : null, fareUsdc: usdc(parseFloat(b.fareUsdc) || 0), fareGhs: b.fareGhs != null ? Number(b.fareGhs).toFixed(2) : null,
+      availableSeats: seatsFor(v.id), status: 'SCHEDULED', metadata: b.tierFaresGhs ? { tierFaresGhs: tierFaresText(b.tierFaresGhs) } : null, createdAt: nowIso(), updatedAt: nowIso(),
     };
     trips.push(trip);
     return created({ success: true, trip });
@@ -757,6 +1078,14 @@ export function transitStandIn(q, who) {
     if (b.departureAt !== undefined) data.departureAt = new Date(b.departureAt);
     if (b.arrivalAt !== undefined) data.arrivalAt = b.arrivalAt ? new Date(b.arrivalAt) : null;
     if (b.fareUsdc !== undefined) data.fareUsdc = parseFloat(b.fareUsdc);
+    if (b.fareGhs !== undefined) {
+      if (!(/^\d+(\.\d{1,2})?$/.test(String(b.fareGhs).trim()) && Number(b.fareGhs) > 0)) return invalid('The fare must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.', { code: 'FARE_INVALID' });
+      data.fareGhs = Number(b.fareGhs).toFixed(2);
+    }
+    if (b.tierFaresGhs !== undefined) {
+      if (!tierFaresOk(b.tierFaresGhs)) return invalid('A tier fare must be an amount in cedis with at most 2 decimals.', { code: 'FARE_INVALID' });
+      data.metadata = { ...(trip.metadata || {}), tierFaresGhs: tierFaresText(b.tierFaresGhs) };
+    }
     if (status !== undefined && !cancelling) data.status = status;
     if (data.departureAt && data.departureAt.getTime() !== new Date(trip.departureAt).getTime()) {
       if (Number.isNaN(data.departureAt.getTime())) return invalid('departureAt is not a valid date.', { code: 'DEPARTURE_INVALID' });
@@ -801,7 +1130,8 @@ export function transitStandIn(q, who) {
     return ok({
       success: true, seatMap: map, bookedSeats: showNames ? booked.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName })) : booked.map((s) => ({ seatId: s.seatId })),
       rows: map ? map.rows : 0, cols: map ? map.cols : 0, vehicleCapacity: v ? v.capacity : 0, fareUsdc: trip.fareUsdc,
-      tierFares: (trip.metadata && trip.metadata.tierFares) || {}, seatTiers: SEAT_TIERS, tripId: trip.id, routeName: trip.routeName,
+      tierFares: (trip.metadata && trip.metadata.tierFares) || {},
+      fareGhs: trip.fareGhs ?? null, tierFaresGhs: (trip.metadata && trip.metadata.tierFaresGhs) || {}, seatTiers: SEAT_TIERS, tripId: trip.id, routeName: trip.routeName,
     });
   });
 
@@ -837,6 +1167,7 @@ export function transitStandIn(q, who) {
     const given = normalizeAzamanId(b.azamanId);
     if (!given) return invalid("Enter the passenger's AZM-ID.");
     if (!policy.allowIdCheck) return conflict('Your business boards by QR code only. You can change this in boarding settings.');
+    if (booking.customerId == null) return conflict('This ticket was sold at the counter. Board it by scanning the ticket code.');
     const customer = paxById(booking.customerId);
     if (!customer || normalizeAzamanId(customer.azamanId || '') !== given) return conflict('That AZM-ID is not the passenger on this booking.');
     if (booking.status === 'IN_PROGRESS') return conflict('This passenger is already boarded.');
@@ -858,6 +1189,28 @@ export function transitStandIn(q, who) {
     return ok({
       success: true, booking: bookingRow(booking), method: 'ID_CHECK', paid, payoutHoldHours: paid ? 24 : 0, payoutHeldUntil: paid ? holdUntil : null,
       businessName: who.bizProfile.businessName || null, trip: { departureAt: trip.departureAt },
+    });
+  }));
+
+  // routes/businessOSRoutes.js POST /api/business-os/transit/manifests/board-ticket — requirePermission('transit.manifests.manage'); { ticket } or { bookingRef, code }; { success, method, booking: { id, bookingRef, status, tripId, checkedInAt }, seats, buyerName, paidBy }; refusals { success:false, code, message } (transitCounterSaleService.boardCounterTicket). An unknown reference and a wrong code read the same. scannedAt (a phone's offline scan) is not followed, and the desk-trip's own tickets are not boarded here
+  add('POST', /^\/api\/business-os\/transit\/manifests\/board-ticket$/, 'boarding', gated(['transit.manifests.manage'], (m, b) => {
+    const text = (v) => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+    const qr = b.ticket ? /^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$/.exec(text(b.ticket)) : [null, text(b.bookingRef), text(b.code)];
+    if (!qr || !qr[1] || !qr[2]) return invalid('That is not a counter ticket.', { code: 'BAD_TICKET' });
+    const booking = bookings.find((x) => x.bookingRef === qr[1] && x.metadata?.channel === 'COUNTER');
+    if (!booking || booking.metadata.ticket?.code !== qr[2]) return { status: 404, body: { success: false, code: 'TICKET_NOT_FOUND', message: 'No ticket matches that code.' } };
+    if (booking.status === 'IN_PROGRESS') return conflict('This passenger is already boarded.', { code: 'ALREADY_BOARDED' });
+    if (booking.status !== 'CONFIRMED') return conflict(`This ticket is ${booking.status.toLowerCase()}.`, { code: 'NOT_BOARDABLE' });
+    const trip = tripById(booking.tripId);
+    if (['CANCELLED', 'COMPLETED', 'ARRIVED'].includes(trip.status)) return conflict(`This trip is ${trip.status.toLowerCase()}.`, { code: 'TRIP_UNAVAILABLE' });
+    const dep = new Date(trip.departureAt).getTime();
+    if (Date.now() < dep - WINDOW_MS) return conflict('Boarding opens an hour before departure.', { code: 'BOARDING_NOT_OPEN' });
+    if (Date.now() > dep + WINDOW_MS) return conflict('The boarding window for this trip has closed.', { code: 'BOARDING_CLOSED' });
+    const at = nowIso();
+    Object.assign(booking, { status: 'IN_PROGRESS', checkedInAt: at, pickupTime: at, updatedAt: at, metadata: { ...booking.metadata, boarding: { method: 'COUNTER_TICKET', at, by: OWNER_ID } } });
+    return ok({
+      success: true, method: 'COUNTER_TICKET', booking: { id: booking.id, bookingRef: booking.bookingRef, status: 'IN_PROGRESS', tripId: booking.tripId, checkedInAt: at },
+      seats: booking.seats, buyerName: booking.metadata.buyer?.name || null, paidBy: booking.metadata.paidBy || null,
     });
   }));
 
@@ -948,10 +1301,17 @@ export function transitStandIn(q, who) {
     return ok({ success: true, message: `Reassigned ${passengerCount} passengers and ${cargoCount} cargo items to replacement vehicle`, newTripId: next.id, passengerCount, cargoCount });
   }));
 
-  // NOT answered here, on purpose: GET /api/marketplace/business/trips (the TransitTrips and TransitCargo trip list).
-  // home.js answers it with { success, trips } and a 403/404 rule. On the real server the route in
-  // routes/marketplaceRoutes.js line 100 comes AFTER router.get('/business/:bizId') on line 51, which
-  // matches "trips" as a bizId, finds no such business and answers 404 { success: false, message:
-  // 'Business not found.' } without calling next(). The handler (listMyTransitTrips) is never reached.
-  return { routes };
+  // The marketplace list and dispatch operations must refer to the same trip IDs.
+  const tripList = {
+    verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+    answer: (_, __, url) => {
+      if (!actorOk('transit.trips.view', 'transit.trips.manage')) return noProfile();
+      const status = new URL(url || '/', 'http://localhost').searchParams.get('status');
+      return ok({ success: true, trips: trips.filter((t) => !status || t.status === status).map((t) => ({
+        ...t, vehicle: vehicleById(t.vehicleId),
+        _count: { bookings: bookings.filter((b) => b.tripId === t.id).length, seats: heldSeats(t.id) },
+      })), nextCursor: null });
+    },
+  };
+  return { routes, tripList };
 }

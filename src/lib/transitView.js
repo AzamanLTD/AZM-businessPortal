@@ -12,7 +12,7 @@
 import { useCallback } from 'react';
 import { usePermission } from '@/hooks/usePermission';
 import { formatDateTime } from '@/lib/utils';
-import { fromUsdc } from '@/lib/cedi';
+import { fmtGhs } from '@/lib/cedi';
 
 // ── numbers and money ───────────────────────────────────────────────────────
 
@@ -24,16 +24,55 @@ export function toNum(v) {
 }
 
 /**
- * A transit figure the server keeps in USDC (`fareUsdc`, `priceUsdc`, `cost`),
- * shown in cedis at `rate`: "≈ GH₵ 156.25", or a dash without a rate
- * (src/lib/cedi.js). A store owner never sees the USDC number.
+ * A transit figure in cedis, as the server sent it (`fareGhs`,
+ * `typicalFareGhs`, `amountGhs`, `costGhs`): "GH₵ 156.25", or a dash when the
+ * server sent none. Nothing is converted from dollars here, and an unknown
+ * figure is never 0.
  */
-export function usd(v, rate) {
-  return fromUsdc(toNum(v), rate);
+export function ghs(v) {
+  return fmtGhs(v);
+}
+
+/**
+ * A cedi amount typed into a fare box: more than 0, at most two decimals, as
+ * the server takes it. The exact text to send, or null.
+ */
+export function cediFare(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  return Number(t) > 0 ? t : null;
+}
+
+/** A cedi amount typed into a cost box: as `cediFare`, but 0 is taken when `allowZero`. The exact text, or null. */
+export function cediAmount(text, { allowZero = false } = {}) {
+  const t = String(text ?? '').trim();
+  if (!allowZero) return cediFare(t);
+  return /^\d+(\.\d{1,2})?$/.test(t) ? t : null;
 }
 
 /** A sum of the numbers that are there. */
 export const sumOf = (list, pick) => list.reduce((s, x) => s + (toNum(pick(x)) || 0), 0);
+
+/**
+ * A total of a figure the server sends on every row, or null when any row
+ * left it out: a total with a hole in it is not a total, and a missing
+ * figure is never counted as 0. An empty list sums to 0 (nothing to count).
+ */
+export function sumKnown(list, pick) {
+  let total = 0;
+  for (const x of list) {
+    const n = toNum(pick(x));
+    if (n === null) return null;
+    total += n;
+  }
+  return total;
+}
+
+/** A sumKnown total as text: "—" when unknown, "At least …" when the list may be cut short. */
+export function totalText(total, capped = false) {
+  if (total === null || total === undefined) return '—';
+  return `${capped ? 'At least ' : ''}${total.toLocaleString('en-US')}`;
+}
 
 // ── dates ───────────────────────────────────────────────────────────────────
 
@@ -94,6 +133,7 @@ export const TRIP_STATUS = {
   CANCELLED: { label: 'Cancelled', tone: 'stop' },
   DELAYED: { label: 'Delayed', tone: 'hold' },
   ACTIVE: { label: 'Replacement trip', tone: 'cool' },
+  ARRIVED: { label: 'Arrived', tone: 'go' },
 };
 export const tripStatus = (s) => TRIP_STATUS[String(s || '').toUpperCase()] || { label: humanize(s) || 'Unknown', tone: 'neutral' };
 

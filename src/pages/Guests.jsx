@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, Search, Users } from 'lucide-react';
+import { Copy, Search, Users } from '@/components/icons';
 import { marketplaceApi } from '@/lib/marketplaceApi';
 import { Avatar, Button, Card, CardBody, Empty, Failed, Input, PageHead, Skel, StatCard } from '@/components/instrument';
 import { toast } from '@/lib/toast';

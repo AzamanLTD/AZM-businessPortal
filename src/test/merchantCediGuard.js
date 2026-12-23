@@ -17,26 +17,10 @@ const SCHEMA = 'blocked on schema: the server field stores USDC and has no cedi 
 export const ALLOW = [
   { file: 'pages/Finance.jsx', line: 'label="Amount (USDC)"', why: `recurring expense amount: RecurringExpenseTemplate.amount, ${SCHEMA}` },
 
-  { file: 'components/commerce/ProductEditor.jsx', line: 'label="Price (USDC)"', why: `BusinessProduct.priceUsdc is required; the cedi price (priceGhs) is set separately. ${SCHEMA}` },
-  { file: 'components/commerce/ProductOptionRows.jsx', line: 'added to the base price, in USDC', why: `variant price changes are stored against priceUsdc. ${SCHEMA}` },
-  { file: 'components/commerce/ProductBulkPriceDialog.jsx', line: "'no USDC price'", why: `the bulk change moves priceUsdc only. ${SCHEMA}` },
-  { file: 'components/commerce/ProductBulkPriceDialog.jsx', line: 'Moves the USDC price of every item', why: `the bulk change moves priceUsdc only. ${SCHEMA}` },
-  { file: 'lib/productsModel.js', line: 'The price in USDC must be more than 0', why: `check on the priceUsdc input. ${SCHEMA}` },
-
-  { file: 'components/commerce/RetailProductTable.jsx', line: 'in USDC.', why: `BusinessProduct.costPrice. ${SCHEMA}` },
-  { file: 'components/commerce/RetailProductTable.jsx', line: 'label="Cost price (USDC)"', why: `BusinessProduct.costPrice. ${SCHEMA}` },
-  { file: 'components/commerce/RetailPurchaseOrders.jsx', line: '(cost in USDC)', why: `PurchaseOrderItem.unitCost. ${SCHEMA}` },
-
-  { file: 'components/transit/TripSeatMap.jsx', line: 'at most 10,000 USDC', why: `per-tier fares are stored as USDC. ${SCHEMA}` },
-  { file: 'components/transit/TripSeatMap.jsx', line: 'fare (USDC)', why: `per-tier fares are stored as USDC. ${SCHEMA}` },
-  { file: 'pages/TransitTrips.jsx', line: 'more than 0 USDC', why: `TransitTrip.fareUsdc / TransitRouteTemplate.typicalFareUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitTrips.jsx', line: 'label="Fare (USDC)"', why: `TransitTrip.fareUsdc / TransitRouteTemplate.typicalFareUsdc. ${SCHEMA}` },
   { file: 'pages/TransitCargo.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitCargo.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitFleet.jsx', line: 'an amount in USDC', why: `VehicleMaintenance.cost (costGhs exists but no route writes it). ${SCHEMA}` },
-  { file: 'pages/TransitFleet.jsx', line: 'label="Cost (USDC, optional)"', why: `VehicleMaintenance.cost (costGhs exists but no route writes it). ${SCHEMA}` },
 
   { file: 'pages/Marketing.jsx', line: "'Fixed amount off (USDC)'", why: `BusinessPromotion.discountValue. ${SCHEMA}` },
   { file: 'pages/Marketing.jsx', line: "'Amount off (USDC)'", why: `BusinessPromotion.discountValue. ${SCHEMA}` },

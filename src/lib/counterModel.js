@@ -8,9 +8,8 @@
  *     is closed at the counter with cash;
  *   - an in-app tab (currency null on the server, from before every new tab
  *     was a cedi tab) is priced from the item's dollar price and is paid by
- *     the guest in the Azaman app. Its figures are SHOWN in cedis, converted
- *     at the server rate and marked ≈ (src/lib/cedi.js); they are never
- *     shown as dollars.
+ *     the guest in the Azaman app. The server keeps no cedi figure
+ *     for it and the portal never converts, so its money is shown as a dash.
  *
  * The two never mix: a cedi tab cannot be paid in the app, and there is no
  * conversion between the price lists. So an item with no confirmed cedi
@@ -20,8 +19,6 @@
  * Money here is whole minor units (pesewas for cedis) in BigInt. Nothing is
  * ever added up as a floating-point number.
  */
-
-import { fromUsdc } from './cedi';
 
 const DP = { GHS: 2, USDC: 8 };
 
@@ -58,19 +55,18 @@ export function minorToString(minor, currency) {
 const grouped = (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /**
- * 'GH₵ 1,250.00' for a cedi amount. A dollar amount (an in-app tab) is shown
- * as its cedi value at `rate`, '≈ GH₵ 156.25', or a dash with no rate: never
- * as dollars. The sum itself stays exact in minor units; only the shown
- * conversion is a float.
+ * 'GH₵ 1,250.00' for a cedi amount. An amount the server holds only in
+ * dollars (an in-app tab from before every tab was a cedi tab) has no cedi
+ * figure on the server and is never converted here: it is a dash.
  */
-export function money(minor, currency, rate = null) {
+export function money(minor, currency) {
   if (minor == null) return '—';
   if (currency === 'GHS') {
     const negative = minor < 0n;
     const abs = negative ? -minor : minor;
     return `${negative ? '-' : ''}GH₵ ${grouped((abs / 100n).toString())}.${(abs % 100n).toString().padStart(2, '0')}`;
   }
-  return fromUsdc(Number(minor) / 1e8, rate);
+  return '—';
 }
 
 /** The product's price in the tab's currency, in minor units, or null if it has none. */
@@ -234,4 +230,78 @@ export function byBillRequest(tabs) {
   const asked = tabs.filter((t) => t.billRequestedAt)
     .sort((a, b) => new Date(a.billRequestedAt) - new Date(b.billRequestedAt));
   return [...asked, ...tabs.filter((t) => !t.billRequestedAt)];
+}
+
+// ── Shared bills ────────────────────────────────────────────────────────────
+// Friends at one table share one tab: the person who scanned first is the
+// host (tab.customer), later scanners are guests (tab.guests). Once the bill
+// is sent to their app it can be split, and each part is paid in the app,
+// sometimes by a friend in someone's name. GET /api/dine-in/tabs and
+// /tabs/:id carry it as tab.guests, tab.sharedBill (money as cedi strings)
+// and tab.sharedBillsEnabled (AZM-backend feat/shared-bills).
+
+const at = (person) => (person?.username ? `@${person.username}` : 'A guest');
+
+const SPLIT_WORDS = { WHOLE: 'One bill', EVEN: 'Split evenly', BY_ITEM: 'Split by item', CUSTOM: 'Custom amounts' };
+
+/** Guests still at the table (not removed, not left). */
+export function tableGuests(tab) {
+  return (Array.isArray(tab?.guests) ? tab.guests : []).filter((g) => g && g.status === 'ACTIVE');
+}
+
+/** Who put a line on the tab, when more than one person is at the table. */
+export function orderedBy(tab, item) {
+  const guests = tableGuests(tab);
+  if (!guests.length || item?.addedBy == null) return null;
+  const id = Number(item.addedBy);
+  if (tab?.customerId != null && Number(tab.customerId) === id) return at(tab.customer);
+  const guest = (tab.guests || []).find((g) => Number(g.id) === id);
+  return guest ? at(guest) : null;
+}
+
+/**
+ * The table's shared bill, ready to show: each part with its state, and each
+ * payment said the way the guest would ("Paid by @kofi for @ama").
+ */
+export function sharedBillOf(tab) {
+  const bill = tab?.sharedBill;
+  if (!bill || typeof bill !== 'object') return null;
+  const shares = (bill.shares || []).map((s) => ({
+    id: s.id,
+    who: at(s.person),
+    amount: toMinor(s.amountGhs, 'GHS'),
+    paid: s.status === 'PAID',
+    line: s.status !== 'PAID'
+      ? 'To pay'
+      : s.paidByFriend
+        ? `Paid by ${at(s.paidBy)} for ${at(s.person)}`
+        : 'Paid',
+  }));
+  const payments = (bill.payments || []).map((p) => ({
+    id: p.id,
+    receiptRef: p.receiptRef || null,
+    amount: toMinor(p.amountGhs, 'GHS'),
+    fee: toMinor(p.feeGhs, 'GHS'),
+    business: toMinor(p.businessReceivesGhs, 'GHS'),
+    line: p.onBehalf ? `Paid by ${at(p.paidBy)} for ${at(p.paidFor)}` : `Paid by ${at(p.paidBy)}`,
+  }));
+  return {
+    split: SPLIT_WORDS[bill.splitMode] || 'One bill',
+    total: toMinor(bill.totalGhs, 'GHS'),
+    paid: toMinor(bill.paidGhs, 'GHS'),
+    remaining: toMinor(bill.remainingGhs, 'GHS'),
+    settled: bill.status === 'PAID',
+    shares,
+    payments,
+  };
+}
+
+/**
+ * A cedi table tab of an Azaman guest can have its bill sent to their app
+ * (to split and pay there) while shared bills are switched on. A walk-in has
+ * no app; it is closed with cash.
+ */
+export function canSendCediBill(tab) {
+  return !!tab && tab.sharedBillsEnabled === true && tab.status === 'OPEN'
+    && tabCurrency(tab) === 'GHS' && !isWalkIn(tab) && tab.customerId != null;
 }

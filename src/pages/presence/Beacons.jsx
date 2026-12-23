@@ -21,19 +21,18 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Copy, Pencil, Plus, Radar, RefreshCw, RotateCw, Trash2 } from 'lucide-react';
+import { ChevronDown, Copy, Pencil, Plus, Radar, RefreshCw, RotateCcw, Trash2 } from '@/components/icons';
 
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, Switch, Tabs, Tag,
 } from '@/components/instrument';
 import { useAuth } from '@/lib/AuthContext';
-import { locations as locApi } from '@/lib/api';
 import { useMay } from '@/lib/growthShared';
 import { refusalWords } from '@/lib/refusal';
 import { toast } from '@/lib/toast';
 import {
   BEACONS_MANAGE, FRAME_TYPES, PRESENCE_KEY, PRESENCE_VIEW, beaconErrorText, beaconsAt, beaconsKey, checkEdit, checkRegister,
-  checkRotate, displayUuid, frameLabel, lastSeenText, presenceApi, readBeacons, readPresentNow,
+  checkRotate, displayUuid, frameLabel, lastSeenText, presenceFor, readBeacons, readPresentNow,
 } from '@/lib/presence';
 
 /** The rights GET /api/business/locations answers (controllers/businessLocationController.js listMyLocations). */
@@ -103,7 +102,7 @@ function BeaconRow({ beacon, canWrite, onEdit, onRotate, onRetire }) {
           {canWrite && (
             <>
               <Button size="xs" variant="ghost" icon={Pencil} onClick={onEdit}>Edit</Button>
-              <Button size="xs" variant="ghost" icon={RotateCw} onClick={onRotate}>Rotate</Button>
+              <Button size="xs" variant="ghost" icon={RotateCcw} onClick={onRotate}>Rotate</Button>
               <Button size="xs" variant="ghost" icon={Trash2} onClick={onRetire}>Retire</Button>
             </>
           )}
@@ -295,7 +294,7 @@ function RotateDialog({ beacon, onClose, mutation }) {
     <Dialog open onClose={close} title={`Rotate the IDs of ${beacon.label}?`} width={480}>
       <form onSubmit={submit} noValidate style={{ display: 'grid', gap: 14 }} data-testid="rotate-form">
         <div className="i-banner i-banner--hold" role="note">
-          <RotateCw size={16} strokeWidth={1.75} aria-hidden />
+          <RotateCcw size={16} strokeWidth={1.75} aria-hidden />
           <div className="i-banner__body">
             The current IDs stop matching <span className="i-strong">the moment you rotate</span>. Until the device on the wall is
             reprogrammed with the new IDs, no phone will be matched to it.
@@ -342,18 +341,18 @@ function RetireDialog({ beacon, onClose, mutation }) {
 // GET /api/business/locations for the owner and staff with a location right
 // (an admin looking in is refused it), else present-now's for presence.view.
 
-function useFallbackLocations({ needed, may, isAdminView }) {
+function useFallbackLocations({ businessId, needed, may, isAdminView }) {
   const fromBusiness = !isAdminView && may(LOCATION_READ);
   const fromPresence = !fromBusiness && may(PRESENCE_VIEW);
   const query = useQuery({
-    queryKey: [PRESENCE_KEY, 'locations', fromBusiness ? 'business' : 'presence'],
+    queryKey: [PRESENCE_KEY, 'locations', businessId, fromBusiness ? 'business' : 'presence'],
     queryFn: async () => {
       if (fromBusiness) {
-        const body = await locApi.list();
+        const body = await presenceFor(businessId).locations();
         if (!Array.isArray(body?.locations)) throw new Error('The locations could not be read.');
         return body.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: l.isActive !== false }));
       }
-      const now = readPresentNow(await presenceApi.presentNow());
+      const now = readPresentNow(await presenceFor(businessId).presentNow());
       return now.locations.map((l) => ({ id: l.id, label: l.label || 'Unnamed location', isActive: true }));
     },
     enabled: needed && (fromBusiness || fromPresence),
@@ -365,6 +364,11 @@ function useFallbackLocations({ needed, may, isAdminView }) {
 // ── The page ────────────────────────────────────────────────────────────────
 
 export default function Beacons() {
+  const businessId = useAuth()?.bizProfile?.id;
+  return businessId ? <WorkplaceBeacons key={businessId} businessId={businessId} /> : null;
+}
+
+function WorkplaceBeacons({ businessId }) {
   const qc = useQueryClient();
   const { isAdminView } = useAuth() || {};
   const { ready, may } = useMay();
@@ -375,15 +379,15 @@ export default function Beacons() {
   // Every beacon of the business, with its locations: one request, asked
   // again after each change.
   const listQ = useQuery({
-    queryKey: beaconsKey('all'),
-    queryFn: async () => readBeacons(await presenceApi.beacons()),
+    queryKey: [...beaconsKey('all'), businessId],
+    queryFn: async () => readBeacons(await presenceFor(businessId).beacons()),
     enabled: ready,
     retry: false,
   });
   const list = listQ.data;
   const presenceOff = list?.enabled === false;
   const needFallback = Boolean(list?.enabled) && list.locations === null;
-  const fallback = useFallbackLocations({ needed: needFallback, may, isAdminView });
+  const fallback = useFallbackLocations({ businessId, needed: needFallback, may, isAdminView });
   const locations = (needFallback ? fallback.query.data : list?.locations) || [];
 
   const [picked, setPicked] = useState('');
@@ -401,19 +405,19 @@ export default function Beacons() {
 
   const refresh = () => qc.invalidateQueries({ queryKey: [PRESENCE_KEY, 'beacons'] });
   const register = useMutation({
-    mutationFn: (body) => presenceApi.register(body),
+    mutationFn: (body) => presenceFor(businessId).register(body),
     onSuccess: () => { toast.go('Beacon registered. Program the device with the IDs on its row.'); refresh(); },
   });
   const update = useMutation({
-    mutationFn: ({ id, body }) => presenceApi.update(id, body),
+    mutationFn: ({ id, body }) => presenceFor(businessId).update(id, body),
     onSuccess: () => { toast.go('Beacon saved'); refresh(); },
   });
   const rotate = useMutation({
-    mutationFn: ({ id, body }) => presenceApi.rotate(id, body),
+    mutationFn: ({ id, body }) => presenceFor(businessId).rotate(id, body),
     onSuccess: () => { toast.go('New IDs issued. Reprogram the device with them.'); refresh(); },
   });
   const retire = useMutation({
-    mutationFn: (id) => presenceApi.retire(id),
+    mutationFn: (id) => presenceFor(businessId).retire(id),
     onSuccess: () => { toast.go('Beacon retired'); refresh(); },
   });
 

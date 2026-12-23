@@ -49,12 +49,17 @@ const NONE = Object.freeze([]);
 /** The react-query key of one person's rights in one business. */
 export const rightsKey = (bizId, userId) => [RIGHTS_KEY, bizId || 'none', userId];
 
-async function fetchRights() {
-  const data = await request('/api/business-os/employees/me');
+async function fetchRights(bizId, userId) {
+  const data = await request('/api/business-os/employees/me',
+    bizId ? { headers: { 'x-azaman-business': bizId } } : {});
+
   // Definitive server answer: this account is not an active employee of any
   // business → no permissions.
   if (!data?.employee) return NONE;
   const emp = data.employee;
+  if ((bizId && emp.businessProfileId != null && emp.businessProfileId !== bizId)
+      || (emp.userId != null && emp.userId !== userId)
+      || (emp.status != null && emp.status !== 'ACTIVE')) return NONE;
   // r26/P0-6: the backend returns effectivePermissions — the exact set
   // requirePermission() enforces. Prefer it; fall back to the stored set only
   // for older backend builds.
@@ -124,7 +129,7 @@ export function usePermission() {
   // person to sign in on the same till.
   const query = useQuery({
     queryKey: rightsKey(bizId, user?.id ?? null),
-    queryFn: fetchRights,
+    queryFn: () => fetchRights(bizId, user.id),
     enabled: Boolean(user?.id) && !ownerLike,
     staleTime: STALE_MS,
     retry: false,

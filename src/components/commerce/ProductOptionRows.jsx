@@ -1,8 +1,8 @@
 /**
  * Sizes and types, and add-on groups, for one product. A price change is in
- * USDC and may be negative ("-1.50"); the server stores it as given.
+ * cedis and may be negative ("-1.50"); it is sent as exact text with at most two decimals.
  */
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, Trash2, X } from '@/components/icons';
 
 import { Button, Input, Well } from '@/components/instrument';
 
@@ -21,23 +21,69 @@ function Head({ title, hint, action }) {
   );
 }
 
+const arms = { shoulder: 'Shoulder breadth', arm: 'Arm length', upperArm: 'Upper arm' };
+const guides = {
+  shirts: { chest: 'Bust or chest', waist: 'Waist', ...arms },
+  trousers: { waist: 'Waist', hips: 'Hips', inseam: 'Inside leg', thigh: 'Thigh' },
+  shoes: { length: 'Longer foot length', width: 'Foot width' },
+  dresses: { chest: 'Bust or chest', waist: 'Waist', hips: 'Hips', ...arms },
+};
+/** The app gives customers the same directions, so both sides measure alike. */
+const directions = {
+  shoulder: 'Across the back, from one shoulder point to the other.',
+  arm: 'From the shoulder point, over the bent elbow, to the wrist.',
+  upperArm: 'Around the fullest part of the relaxed upper arm.',
+  thigh: 'Around the fullest part of the thigh.',
+};
+
+function BodyRanges({ row, onChange }) {
+  const kind = row.bodyKind || '';
+  const measurements = row.measurements || {};
+  return (
+    <details style={{ flexBasis: '100%', paddingBottom: 8 }} open={Boolean(kind) || undefined}>
+      <summary className="i-small" style={{ cursor: 'pointer' }}>Body size guide for {row.name || 'this option'}</summary>
+      <p className="i-small">Use customer measurements in centimetres, not garment dimensions. Leave both ends blank to skip a measurement. Use the same category for all sizes.</p>
+      <label className="i-label">Sizing category
+        <select className="i-input" value={kind} onChange={e => onChange({ bodyKind: e.target.value, measurements: {} })}>
+          <option value="">No guide</option>
+          {Object.keys(guides).map(k => <option value={k} key={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}
+        </select>
+      </label>
+      {Object.entries(guides[kind] || {}).map(([point, title]) => (
+        <div key={point} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 8 }}>
+          {directions[point] && <p className="i-small" style={{ gridColumn: '1 / -1', margin: 0 }}>{title}: {directions[point]}</p>}
+          {['min', 'max'].map((side, i) => (
+            <Input key={side} label={title + ' ' + side + ' (cm)'} type="text" inputMode="decimal"
+              value={measurements[point]?.[i] ?? ''} onChange={e => {
+                const pair = [...(measurements[point] || ['', ''])];
+                pair[i] = e.target.value;
+                onChange({ measurements: { ...measurements, [point]: pair } });
+              }} />
+          ))}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 /** Sizes and types: a name and a change to the base price. */
-export function VariantRows({ rows, onChange }) {
+export function VariantRows({ rows, onChange, retail }) {
   return (
     <Well style={{ display: 'grid', gap: 12, padding: 16 }} data-testid="variant-rows">
       <Head
-        title="Sizes and types" hint="For example Small, Regular, Large. The change is added to the base price, in USDC."
+        title="Sizes and types" hint="For example Small, Regular, Large. The change is added to the base price, in cedis."
         action={<Button size="sm" icon={Plus} onClick={() => onChange([...rows, { name: '', priceDelta: '0' }])}>Add a size or type</Button>}
       />
       {rows.map((row, i) => (
-        <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div key={i} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: '1 1 160px', minWidth: 0 }}>
             <Input aria-label={`Size or type ${i + 1} name`} placeholder="Name" value={row.name} maxLength={100} onChange={(e) => onChange(swap(rows, i, { name: e.target.value }))} />
           </div>
           <div style={{ flex: '0 0 120px' }}>
-            <Input aria-label={`Size or type ${i + 1} price change`} type="number" step="0.01" placeholder="+0.00" value={row.priceDelta} onChange={(e) => onChange(swap(rows, i, { priceDelta: e.target.value }))} />
+            <Input aria-label={`Size or type ${i + 1} price change`} type="text" inputMode="decimal" placeholder="+0.00" value={row.priceDelta} onChange={(e) => onChange(swap(rows, i, { priceDelta: e.target.value }))} />
           </div>
           <Button iconOnly variant="ghost" size="sm" icon={Trash2} aria-label={`Remove size or type ${i + 1}`} onClick={() => onChange(drop(rows, i))} />
+          {(retail || row.bodyKind) && <BodyRanges row={row} onChange={patch => onChange(swap(rows, i, patch))} />}
         </div>
       ))}
     </Well>
@@ -72,7 +118,7 @@ export function ModifierGroupRows({ groups, onChange }) {
                     onChange={(e) => change(gi, { options: swap(group.options, oi, { name: e.target.value }) })} />
                 </div>
                 <div style={{ flex: '0 0 110px' }}>
-                  <Input aria-label={`Group ${gi + 1} choice ${oi + 1} price change`} type="number" step="0.01" placeholder="+0.00" value={option.priceDelta}
+                  <Input aria-label={`Group ${gi + 1} choice ${oi + 1} price change`} type="text" inputMode="decimal" placeholder="+0.00" value={option.priceDelta}
                     onChange={(e) => change(gi, { options: swap(group.options, oi, { priceDelta: e.target.value }) })} />
                 </div>
                 <Button iconOnly variant="ghost" size="sm" icon={X} aria-label={`Remove group ${gi + 1} choice ${oi + 1}`} onClick={() => change(gi, { options: drop(group.options, oi) })} />

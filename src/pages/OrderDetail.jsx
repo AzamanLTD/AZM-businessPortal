@@ -21,7 +21,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronLeft, CornerUpLeft, Edit3, RefreshCw, SearchX, Truck } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, CornerUpLeft, Edit3, RefreshCw, SearchX, Truck } from '@/components/icons';
 
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';

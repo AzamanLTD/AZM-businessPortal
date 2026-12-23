@@ -18,7 +18,7 @@
 //   ?kyb=PENDING|REJECTED|UNVERIFIED|VERIFIED   the business's verification state
 //
 // ?fail=<feed> turns every route of that feed into a 500. Feeds: analytics,
-// promotions, promo-write, ads, ads-write, followers, broadcasts, showcase, showcase-write,
+// public-locations, promotions, promo-write, ads, ads-write, followers, broadcasts, showcase, showcase-write,
 // versions, storefront, sfanalytics, tables, rooms, routes, profile, oracle,
 // locations, location-write, loctables, exceptions, groups, msg-config,
 // msg-prefs, msg-stats, msg-write, templates, team, team-write, notif-prefs,
@@ -477,6 +477,8 @@ export function growthStandIn(q, who) {
     locRow(5, { label: 'Community 1 Branch with a very long name that has to wrap over two lines on a card', address: 'Plot 14, Community 1 Shopping Centre, off the Tema Motorway roundabout', city: 'Tema', region: 'Greater Accra', latitude: 5.6698, longitude: 0.0166, operatingHours: hours('10:00', '23:00', '10:00-23:00'), galleryUrls: [img(330, 'Tema'), img(160, 'Tema 2')] }),
     locRow(6, { label: 'Tamale pop-up (closed)', address: 'Lamashegu, Tamale', city: 'Tamale', region: 'Northern', latitude: 9.4034, longitude: -0.8424, operatingHours: hours('08:00', '17:00', 'closed'), isActive: false }),
   ];
+  // A fuel business keeps some shelf stock at one station (BusinessProduct.locationId); the rest names no branch.
+  if (type === 'FUEL' && !empty) who.products?.filter((p) => ['r1', 'r4', 'r5'].includes(p.id)).forEach((p) => { p.locationId = locations[0].id; });
   let tables = empty ? [] : [
     ...['Table 1', 'Table 2', 'Table 3', 'Table 4', 'Table 5', 'Table 6', 'Table 7', 'Table 8', 'VIP Room', 'Patio 1', 'Patio 2'].map((label, i) => ({ id: uuid(4100 + i), locationId: locations[0].id, label, isActive: true, metadata: null, createdAt: daysAgo(280 - i) })),
     ...['Counter 1', 'Counter 2', 'Table A', 'Table B', 'Table C'].map((label, i) => ({ id: uuid(4200 + i), locationId: locations[1].id, label, isActive: true, metadata: null, createdAt: daysAgo(250 - i) })),
@@ -1316,6 +1318,16 @@ export function growthStandIn(q, who) {
       : ok({
         success: true,
         business: { ...profile, escrowProtectionAvailable: escrowAvailable(), user: { id: bizProfile.userId, username: 'abby', profilePictureUrl: null, azamanId: 'AZM-ABBY-20', kycStatus: 'VERIFIED' } },
+      }))),
+
+    // routes/businessRoutes.js GET /api/business/:bizId/locations → controllers/businessLocationController.js getPublicLocations — public; 404 'Business not found.' for an unknown or suspended one; { success, locations } (active only, primary first, with tables and upcomingHoursExceptions; no note, no createdAt)
+    r('GET', /^\/api\/business\/(BIZ-[^/]+)\/locations$/, 'public-locations', (m) => (m[1] !== bizProfile.bizId || profile.isSuspended
+      ? notFound('Business not found.')
+      : ok({
+        success: true,
+        locations: locations.filter((l) => l.isActive)
+          .sort((a, b) => (Number(b.isPrimary) - Number(a.isPrimary)) || (new Date(a.createdAt) - new Date(b.createdAt)))
+          .map((l) => ({ id: l.id, label: l.label, address: l.address, city: l.city, region: l.region, country: l.country, latitude: l.latitude, longitude: l.longitude, phoneNumber: l.phoneNumber, operatingHours: l.operatingHours, galleryUrls: l.galleryUrls, isPrimary: l.isPrimary, upcomingHoursExceptions: [] })),
       }))),
 
     // ═════════ Verification (KYB) ═════════

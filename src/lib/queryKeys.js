@@ -17,7 +17,12 @@ export const qk = {
     ledger:     (businessId, range) => ['finance', businessId, 'ledger', range],
     settlement: (businessId) => ['finance', businessId, 'settlement'],
   },
-  kitchen: { tickets: (businessId) => ['kitchen', businessId, 'tickets'] },
+  kitchen: {
+    tickets: (businessId) => ['kitchen', businessId, 'tickets'],
+    soldOut: (businessId) => ['kitchen', businessId, 'sold-out'],
+    stats:   (businessId) => ['kitchen', businessId, 'stats'],
+    staff:   (businessId) => ['kitchen', businessId, 'staff'],
+  },
   rooms:    { all: (businessId) => ['rooms', businessId] },
   fleet:    { vehicles: (businessId) => ['fleet', businessId, 'vehicles'] },
   invoices: {
@@ -26,5 +31,10 @@ export const qk = {
   },
   notifications: { all: (businessId) => ['notifications', businessId] },
   employees:     { all: (businessId) => ['employees', businessId] },
+  teamChat: {
+    members: (businessId, userId) => ['team-chat', businessId, userId, 'members'],
+    thread:  (businessId, userId, memberId) => ['team-chat', businessId, userId, 'thread', memberId],
+    unread:  (userId) => ['team-unread', userId],
+  },
   products:      { all: (businessId) => ['products', businessId] },
 };

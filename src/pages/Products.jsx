@@ -20,18 +20,19 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from 'lucide-react';
+import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from '@/components/icons';
 
 import { Button, Card, Empty, Input, PageHead, Select, Skel, StatCard, Tabs } from '@/components/instrument';
 import { products as productsApi, locations as locationsApi, request } from '@/lib/api';
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
+import { businessTypeOf, sellingWords } from '@/lib/capabilities';
 import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import {
   LOCATION_READ, MENU_READ, MENU_WORK, NO_SECTION, QUERY, SOLD_OUT_READ, SOLD_OUT_WORK, STOCK_READ, STOCK_WORK,
-  duplicateBody, filterProducts, readSections, readSoldOut, reorderSections, sectionsInBranch, sortedSections,
+  arrangedOrder, draggedOrder, duplicateBody, filterProducts, readSections, readSoldOut, sectionsInBranch, sortedSections,
   soldOutSet, isSoldOut, walkProducts,
 } from '@/lib/productsModel';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -42,9 +43,10 @@ import ProductEditor from '@/components/commerce/ProductEditor';
 import ProductSectionDialog from '@/components/commerce/ProductSectionDialog';
 import ProductBulkPriceDialog from '@/components/commerce/ProductBulkPriceDialog';
 import ProductConfirm from '@/components/commerce/ProductConfirm';
+import ShopShelfPreview from '@/components/commerce/ShopShelfPreview';
+import MenuGuestPreview from '@/components/commerce/MenuGuestPreview';
 
 const TITLE = 'Products';
-const LEDE = 'What you sell: the menu’s sections, each item with its price, and what is sold out.';
 /** The catalogue routes refuse someone who acts for no business with these rights as 404 'Business profile not found.' */
 const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.test(error?.message || '')
   ? { statusCode: 403, message: error.message }
@@ -52,7 +54,11 @@ const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.t
 
 export default function Products() {
   const qc = useQueryClient();
-  const { isAdminView } = useAuth() || {};
+  const { isAdminView, bizProfile } = useAuth() || {};
+  // A restaurant sells a menu; a shop, a catalogue (src/lib/capabilities.js).
+  const kind = bizProfile ? businessTypeOf(bizProfile) : null;
+  const words = sellingWords(kind);
+  const CustomerPreview = kind === 'RETAIL' ? ShopShelfPreview : MenuGuestPreview;
   const { hasPermission, status: rightsStatus } = usePermission();
   const resolving = rightsStatus === 'unresolved';
   // 'unavailable' is "not known": the page asks, and the server's answer is shown as it comes.
@@ -68,6 +74,7 @@ export default function Products() {
   const [sectionId, setSectionId] = useState('');
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
+  const [pane, setPane] = useState('items');          // items | guest: the working list, or the menu as a guest sees it
   const [editor, setEditor] = useState(null);           // { product | null, n }
   const [sectionDialog, setSectionDialog] = useState(null); // { section | null, n }
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -140,11 +147,18 @@ export default function Products() {
   const mark = useMutation({
     mutationFn: ({ product, is86ed }) => restaurantOpsApi.toggle86({ productId: product.id, is86ed }),
     onSuccess: (_, { product, is86ed }) => { toast.go(is86ed ? `${product.name} is sold out` : `${product.name} is on sale again`); refresh(); },
-    onError: (err, { product }) => toast.stop(`${product.name} was not changed`, { description: err.message }),
+    onError: (err, { product }) => {
+      refresh();
+      toast.stop(`Check availability for ${product.name}`, { description: err.message });
+    },
   });
   const duplicate = useMutation({
-    mutationFn: (product) => productsApi.create(duplicateBody(product)),
-    onSuccess: (_, product) => { toast.go(`Copied ${product.name}`, { description: 'Its ingredients and cedi price were not copied.' }); refresh(); },
+    mutationFn: (product) => {
+      const copy = duplicateBody(product);
+      if (copy.error) throw new Error(copy.error);
+      return productsApi.create(copy.body);
+    },
+    onSuccess: (_, product) => { toast.go(`Copied ${product.name}`, { description: 'Its ingredients were not copied.' }); refresh(); },
     onError: (err, product) => toast.stop(`${product.name} was not copied`, { description: err.message }),
   });
   const deactivate = useMutation({
@@ -161,13 +175,25 @@ export default function Products() {
     },
     onError: (err) => setConfirm((c) => c && { ...c, error: err.message || 'The section was not removed.' }),
   });
-  const move = useMutation({
-    mutationFn: async ({ section, direction }) => {
-      for (const change of reorderSections(allSections, section.id, direction)) {
-        await request(`/api/business/catalog/sections/${change.id}`, { method: 'PATCH', body: JSON.stringify({ displayOrder: change.to }) });
-      }
-    },
-    onError: (err) => toast.stop('The section order was not fully changed', { description: err.message }),
+  // The whole order goes in one request, written in one transaction: a
+  // failure changes nothing.
+  const arrange = useMutation({
+    mutationFn: (orderedIds) => restaurantOpsApi.arrangeSections(orderedIds),
+    onError: (err) => toast.stop('The section order was not changed', { description: err.message }),
+    onSettled: refresh,
+  });
+  const moveSection = (section, direction) => {
+    const order = arrangedOrder(allSections, sections, section.id, direction);
+    if (order) arrange.mutate(order);
+  };
+  const dropSection = (fromId, toId) => {
+    const order = draggedOrder(allSections, fromId, toId);
+    if (order) arrange.mutate(order);
+  };
+  const feature = useMutation({
+    mutationFn: ({ section, featured }) => restaurantOpsApi.featureSection(section.id, featured),
+    onSuccess: (_, { section, featured }) => toast.go(featured ? `${section.name} is your featured shelf` : `${section.name} is no longer featured`),
+    onError: (err, { section }) => toast.stop(`${section.name} was not changed`, { description: err.message }),
     onSettled: refresh,
   });
 
@@ -175,7 +201,7 @@ export default function Products() {
   if (isAdminView) {
     return (
       <div data-testid="products-page">
-        <PageHead title={TITLE} lede={LEDE} />
+        <PageHead title={TITLE} lede={words.lede} />
         <OwnerOnlyRefusal label="The product catalog" testId="products-owner-only" />
       </div>
     );
@@ -184,7 +210,7 @@ export default function Products() {
   if (!resolving && !can.read) {
     return (
       <div data-testid="products-page">
-        <PageHead title={TITLE} lede={LEDE} />
+        <PageHead title={TITLE} lede={words.lede} />
         <Card><QueryFailed error={{ statusCode: 403 }} what="the products" right={MENU_READ} testId="products-refused" /></Card>
       </div>
     );
@@ -193,7 +219,7 @@ export default function Products() {
   const loading = resolving || catalog.isLoading;
   const sectionsLoading = resolving || sectionsQuery.isLoading;
   const soldOutFigure = can.soldOutRead
-    ? { loading: resolving || soldOutQuery.isLoading, failed: soldOutQuery.isError, value: soldOutQuery.data?.length, hint: 'Marked sold out on the menu' }
+    ? { loading: resolving || soldOutQuery.isLoading, failed: soldOutQuery.isError, value: soldOutQuery.data?.length, hint: `Marked sold out on the ${words.place}` }
     : { loading, failed: catalog.isError, value: products.filter((p) => p.isAvailable === false).length, hint: 'From the items loaded' };
   const sectionsReady = !sectionsLoading && !sectionsQuery.isError;
   const nextOrder = allSections.reduce((max, s) => Math.max(max, s.displayOrder || 0), 0) + 1;
@@ -205,7 +231,7 @@ export default function Products() {
     <div data-testid="products-page">
       <PageHead
         title={TITLE}
-        lede={LEDE}
+        lede={words.lede}
         actions={can.work && (
           <>
             <Button icon={FolderPlus} onClick={() => openSection()} disabled={!sectionsReady}>Add a section</Button>
@@ -220,7 +246,7 @@ export default function Products() {
           label="Products" icon={Package} testId="figure-products" loading={loading} failed={catalog.isError}
           value={`${fmtCount(products.length)}${complete ? '' : '+'}`}
           hint={!complete ? `The first ${fmtCount(products.length)} loaded; there are more`
-            : tally.inactive ? `${fmtCount(tally.inactive)} off the menu` : products.length ? 'All on the menu' : undefined}
+            : tally.inactive ? `${fmtCount(tally.inactive)} ${words.offLabel}` : products.length ? words.allOn : undefined}
         />
         <StatCard
           label="Sold out" icon={PackageX} testId="figure-sold-out" loading={soldOutFigure.loading} failed={soldOutFigure.failed}
@@ -241,14 +267,31 @@ export default function Products() {
             allCount={catalog.data ? products.length : null}
             looseCount={catalog.data ? products.filter((p) => !p.catalogSectionId).length : 0}
             selected={sectionId} onSelect={setSectionId}
-            canEdit={can.work} busy={move.isPending}
+            canEdit={can.work} busy={arrange.isPending || feature.isPending}
             onAdd={() => openSection()} onEdit={(s) => openSection(s)}
             onRemove={(s) => setConfirm({ kind: 'section', row: s })}
-            onMove={(section, direction) => move.mutate({ section, direction })}
+            onMove={moveSection} onDropOn={dropSection}
+            onFeature={(section, featured) => feature.mutate({ section, featured })}
           />
         </aside>
 
         <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 16 }}>
+          <Tabs
+            label={words.view} value={pane} onValueChange={setPane}
+            options={[{ value: 'items', label: 'Items' }, { value: 'guest', label: words.guest }]}
+          />
+          {pane === 'guest' ? (
+            catalog.isError ? (
+              <Card><QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="guest-preview-failed" /></Card>
+            ) : loading || sectionsLoading ? (
+              <Skel h={320} style={{ borderRadius: 'var(--r5)' }} />
+            ) : (
+              <CustomerPreview
+                sections={sections} products={products} ids={ids}
+                branchName={branch ? locations.find((l) => l.id === branch)?.label : null}
+              />
+            )
+          ) : (<>
           <div className="i-toolbar" style={{ alignItems: 'center' }}>
             <Tabs
               label="Show" value={status} onValueChange={setStatus}
@@ -256,7 +299,7 @@ export default function Products() {
                 { value: 'all', label: 'All' },
                 { value: 'onsale', label: 'On sale', count: catalog.data ? tally.onsale : null },
                 { value: 'soldout', label: 'Sold out', count: catalog.data ? tally.soldout : null },
-                { value: 'inactive', label: 'Off the menu', count: catalog.data ? tally.inactive : null },
+                { value: 'inactive', label: words.off, count: catalog.data ? tally.inactive : null },
               ]}
             />
             <div style={{ flex: '1 1 180px', minWidth: 150 }}>
@@ -317,6 +360,7 @@ export default function Products() {
               </div>
             </>
           )}
+          </>)}
         </section>
       </div>
 
@@ -347,7 +391,7 @@ export default function Products() {
       )}
       {confirm?.kind === 'product' && (
         <ProductConfirm
-          title={`Take ${confirm.row.name} off the menu?`} confirmLabel="Take off the menu"
+          title={`Take ${confirm.row.name} off the ${words.place}?`} confirmLabel={`Take off the ${words.place}`}
           busy={deactivate.isPending} error={confirm.error}
           onConfirm={() => deactivate.mutate(confirm.row)} onClose={() => setConfirm(null)}
         >

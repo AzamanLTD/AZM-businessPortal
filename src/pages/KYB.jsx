@@ -9,8 +9,9 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Loader2, Upload, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Loader2, Upload, XCircle } from '@/components/icons';
 import { kyb as kybApi } from '@/lib/api';
+import PaymentReview from '@/components/shop/PaymentReview';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardBody, PageHead, Tag, Button, Input, Failed, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
@@ -86,6 +87,7 @@ export default function KYB() {
 
   return (
     <div style={PAGE_STYLE}>
+      {!isAdminView && <PaymentReview />}
       <PageHead title="Verification" lede="Send your business documents to unlock public orders and posting on the marketplace." />
 
       {!owner ? (

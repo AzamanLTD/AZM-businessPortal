@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { KITCHEN_STATUSES, kitchenSummary, ticketsFrom } from './kitchenBoard';
+import { KITCHEN_STATUSES, kitchenSummary, moreHandedOver, railColumns, ticketAge, ticketsFrom, waitingTickets } from './kitchenBoard';
 
 const ticket = (over) => ({
   id: 'k1', ticketNumber: 1, status: 'NEW', station: 'HOT', isRush: false, sentAt: '2026-11-28T20:00:00Z',
@@ -36,8 +36,14 @@ describe('the figures over the board', () => {
       ticket({ id: 'c', status: 'SERVED', sentAt: '2026-11-28T19:00:00Z' }),                                   // not being cooked
     ];
     expect(kitchenSummary(stats, tickets, now)).toEqual({
-      avgTicketTime: 14, activeCount: 2, queueCount: { GRILL: 2, BAR: 1 }, longestWait: 25,
+      avgTicketTime: 14, activeCount: 2, queueCount: { GRILL: 2, BAR: 1 }, rushCount: 0, longestWait: 25,
     });
+  });
+
+  it('leaves tickets that are not in the kitchen, or already on the pass, out of the cooking figures', () => {
+    const tickets = ['PENDING', 'HELD', 'READY'].map((status) => ticket({ id: status, status, isRush: true }));
+    expect(kitchenSummary(stats, tickets, now)).toMatchObject({ activeCount: 0, queueCount: {}, rushCount: 0, longestWait: null });
+    expect(kitchenSummary(stats, [...tickets, ticket({ isRush: true })], now).rushCount).toBe(1);
   });
 
   it('says nothing is waiting, not "0 minutes", when nothing is', () => {
@@ -50,6 +56,24 @@ describe('the figures over the board', () => {
   it('has no average when the server has none', () => {
     expect(kitchenSummary({ success: true, stats: { avgPrepTimeMinutes: 0 } }, [], now).avgTicketTime).toBeNull();
     expect(kitchenSummary(undefined, [], now).avgTicketTime).toBeNull();
+  });
+});
+
+describe('the order on the rail', () => {
+  const at = (id, status, minute, isRush = false) => ticket({ id, status, isRush, sentAt: `2026-11-28T20:${minute}:00Z` });
+  const ids = (list) => list.map((t) => t.id);
+
+  it('puts rush tickets first in every working column, then the oldest', () => {
+    const three = (status) => [at('new', status, '20'), at('old', status, '05'), at('rush', status, '25', true)];
+    const cols = railColumns({ cooking: [...three('NEW'), ...three('PREPARING')], ready: three('READY') });
+    for (const col of cols.slice(0, 3)) expect(ids(col.tickets)).toEqual(['rush', 'old', 'new']);
+  });
+
+  it('keeps PENDING and HELD tickets out of the working columns and lists them as waiting, rush first', () => {
+    const live = [at('p', 'PENDING', '01'), at('h', 'HELD', '09', true), at('n', 'NEW', '02')];
+    expect(railColumns({ cooking: live }).flatMap((c) => ids(c.tickets))).toEqual(['n']);
+    expect(ids(waitingTickets(live))).toEqual(['h', 'p']);
+    expect(waitingTickets(undefined)).toEqual([]);
   });
 });
 
@@ -111,5 +135,43 @@ describe('the kitchen calls, as the server takes them', () => {
     await api.marketplaceApi.cashCloseDineInTab({ tabId: 'tab-1', cashReceived: '420.00', idempotencyKey: 'key-1' });
     expect(calls[0]).toMatchObject({ path: '/api/business-os/pos/cash-close-tab', method: 'POST' });
     expect(calls[0].body).toEqual({ tabId: 'tab-1', cashReceived: '420.00', idempotencyKey: 'key-1', currency: 'GHS' });
+  });
+});
+
+describe('a ticket\'s age against its target', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const ago = (m) => new Date(now - m * 60_000).toISOString();
+
+  it('takes the target from targetPrepMinutes, over target at or past it', () => {
+    const t = (m, target) => ticketAge({ status: 'PREPARING', sentAt: ago(m), targetPrepMinutes: target }, now);
+    expect(t(5, 20)).toMatchObject({ target: 20, over: false, tone: 'fresh' });
+    expect(t(12, 20)).toMatchObject({ over: false, tone: 'cream' });
+    expect(t(20, 20)).toMatchObject({ over: true, tone: 'amber' });
+  });
+
+  it('has no target, and no claim, when targetPrepMinutes is null or 0, never a zero', () => {
+    for (const given of [null, 0, undefined, '']) {
+      const age = ticketAge({ status: 'NEW', sentAt: ago(90), targetPrepMinutes: given }, now);
+      expect(age.target).toBeNull();
+      expect(age.over).toBe(false);
+      expect(age.tone).toBe('fresh');
+    }
+  });
+
+  it('reads an older server that sends only prepTimeMinutes', () => {
+    expect(ticketAge({ status: 'NEW', sentAt: ago(30), prepTimeMinutes: 20 }, now)).toMatchObject({ target: 20, over: true });
+  });
+
+  it('counts the stage from kitchenStateSince, else from the stored stage time, else gives null', () => {
+    expect(ticketAge({ status: 'PREPARING', sentAt: ago(30), startedAt: ago(10), kitchenStateSince: ago(7) }, now).stageMinutes).toBe(7);
+    expect(ticketAge({ status: 'PREPARING', sentAt: ago(30), startedAt: ago(10) }, now).stageMinutes).toBe(10);
+    expect(ticketAge({ status: 'READY', sentAt: ago(30), readyAt: ago(2) }, now).stageMinutes).toBe(2);
+    expect(ticketAge({ status: 'PREPARING' }, now).stageMinutes).toBeNull();
+    expect(ticketAge({ status: 'SERVED', sentAt: ago(30), servedAt: ago(5) }, now).stageMinutes).toBeNull();
+  });
+
+  it('steps the handed-over list up to the server\'s limit of 200', () => {
+    expect(moreHandedOver(8)).toBe(24);
+    expect(moreHandedOver(190)).toBe(200);
   });
 });

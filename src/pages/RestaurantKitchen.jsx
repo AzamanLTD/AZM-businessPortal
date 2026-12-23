@@ -5,26 +5,37 @@
  *
  * Read as the server sends it (routes/businessOSRoutes.js, restaurant/kds*):
  *   - the board is { board: { allOrders, byStation, totalActive, rushCount } }, ONE status
- *     at a time (or the cooking tickets, NEW and PREPARING, when none is asked for);
+ *     at a time (or the live board, PENDING, HELD, NEW, PREPARING and READY, when none is asked for),
+ *     rush tickets first;
  *   - a ticket and its items only move forward: NEW, PREPARING, READY, SERVED;
+ *   - a PENDING ticket (a waiter has not confirmed it) or a HELD one (queued by a kitchen hold) is not
+ *     in the kitchen: it is shown with its reason and no step, because the server refuses to move it;
  *   - a chef is a CHEF or MANAGER, listed by GET /employees (employees.view);
- *   - selling a dish out is POST /restaurant/toggle-86 { productId, is86ed } (restaurant.menu.manage).
+ *   - selling a dish out is POST /restaurant/toggle-86 { productId, is86ed } (restaurant.menu.manage);
+ *     a colleague's change is found by asking the list again (hooks/useKitchenSoldOut.js);
+ *   - every request names the workplace on screen (x-azaman-business) and every cached answer is
+ *     kept under it, so a late answer or a switch never shows one kitchen's work in another's.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ChefHat, Clock, AlertTriangle, Volume2, VolumeX, Maximize2, Minimize2, RefreshCw, Search, Ban, Flame,
-} from 'lucide-react';
+} from '@/components/icons';
 import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { usePaneActive } from '@/lib/paneActive';
 import { getSocket } from '@/lib/socket';
-import { kitchenSummary, ticketsFrom } from '@/lib/kitchenBoard';
+import { qk } from '@/lib/queryKeys';
+import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
+import KitchenRail from '@/components/kitchen/KitchenRail';
+import { useAuth } from '@/lib/AuthContext';
+import { useKitchenSoldOut } from '@/hooks/useKitchenSoldOut';
 
 const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
-const STATUS_TONE = { NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
-const STATUS_WORD = { NEW: 'New', PREPARING: 'Cooking', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancelled' };
+const STATUS_TONE = { PENDING: WAITING.PENDING.tone, HELD: WAITING.HELD.tone, NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
+const STATUS_WORD = { PENDING: WAITING.PENDING.word, HELD: WAITING.HELD.word, NEW: 'New', PREPARING: 'Cooking', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancelled' };
 /** The server's capitals (GRILL, PEANUT, NO PEPPER) as words; anything with lower case is left as it was written. */
 const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
 /** A station chip: a pill, the chosen one on the business's soft tint. Tall enough for a finger. */
@@ -69,7 +80,9 @@ const playAlertSound = (type = 'new-order') => {
 /**
  * How long a ticket has been in the kitchen. A ticket still being cooked (or
  * waiting to be served) runs against its target when the server has one; a
- * finished one shows how long it took.
+ * finished one shows how long it took. One that is not in the kitchen yet shows
+ * how long it has waited, with no target and no alert: the server starts its
+ * clock again when it is confirmed or released.
  */
 export function TicketTimer({ ticket, onThreshold }) {
   const finished = ticket.status === 'SERVED' || ticket.status === 'CANCELLED';
@@ -84,7 +97,8 @@ export function TicketTimer({ ticket, onThreshold }) {
   const end = ticket.status === 'SERVED' ? ticket.servedAt : ticket.status === 'CANCELLED' ? null : now;
   const seconds = end ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : 0;
   const mins = Math.floor(seconds / 60);
-  const target = ticket.prepTimeMinutes || null;
+  const waiting = isWaiting(ticket);
+  const target = waiting ? null : ticket.targetPrepMinutes || ticket.prepTimeMinutes || null;
   const late = Boolean(end) && !finished && target != null && mins >= target;
   const warning = Boolean(end) && !finished && !late && target != null && mins >= target * 0.75;
 
@@ -99,7 +113,7 @@ export function TicketTimer({ ticket, onThreshold }) {
 
   if (!end) return null;
 
-  const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished ? 'var(--text-3)' : 'var(--go)';
+  const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished || waiting ? 'var(--text-3)' : 'var(--go)';
   return (
     <span
       className="i-num"
@@ -115,48 +129,66 @@ export function TicketTimer({ ticket, onThreshold }) {
 
 export default function RestaurantKitchen() {
   const queryClient = useQueryClient();
+  const businessId = useAuth()?.bizProfile?.id;
   const view = useRight('restaurant.kitchen.view');
   const manage = useRight('restaurant.kitchen.manage').can;
   const chefList = useRight('employees.view');
   const menuView = useRight('restaurant.menu.view');
   const sellOut = useRight('restaurant.menu.manage').can;
+  // Nothing is asked until the workplace is known: a request naming none is answered for the person's default one.
+  const paneActive = usePaneActive();
+  const ask = paneActive && view.ask && Boolean(businessId);
+  const settling = view.pending || !businessId;
+  const current = useRef(businessId);
+  current.current = businessId;
 
+  const [mode, setMode] = useState('rail');    // rail (opens first) | tickets
   const [tab, setTab] = useState('active');   // active | served | all
   const [station, setStation] = useState('ALL');
   const [search, setSearch] = useState('');
   const [kiosk, setKiosk] = useState(false);
   const [sound, setSound] = useState(true);
+  // How many handed-over tickets are asked for (the server trims the list; an older one sends them all).
+  const [servedLimit, setServedLimit] = useState(HANDED_OVER_SHOWN);
 
-  // The tickets being cooked: asked on every tab, because the figures above the board are about
+  // The live board: asked on every tab, because the figures below the board are about
   // them whichever tab is open.
   const cooking = useQuery({
-    queryKey: ['kitchenOrders', 'cooking'],
-    queryFn: () => restaurantApi.kitchenOrders({}),
+    queryKey: [...qk.kitchen.tickets(businessId), 'cooking'],
+    queryFn: () => restaurantApi.kitchenOrders({ businessId }),
     refetchInterval: 15000,
-    enabled: view.ask,
+    enabled: ask,
   });
   const history = useQuery({
-    queryKey: ['kitchenOrders', 'history', tab],
-    queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL' }),
+    queryKey: [...qk.kitchen.tickets(businessId), 'history', tab, servedLimit],
+    queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL', limit: servedLimit, businessId }),
     refetchInterval: 15000,
-    enabled: view.ask && tab !== 'active',
+    enabled: ask && tab !== 'active',
+  });
+  // The rail's other two columns, asked only while the rail is open: the ready tickets, and the last ones handed over.
+  const railReady = useQuery({
+    queryKey: [...qk.kitchen.tickets(businessId), 'rail', 'READY'],
+    queryFn: () => restaurantApi.kitchenOrders({ status: 'READY', businessId }),
+    refetchInterval: 15000,
+    enabled: ask && mode === 'rail',
+  });
+  const railServed = useQuery({
+    queryKey: [...qk.kitchen.tickets(businessId), 'rail', 'SERVED', servedLimit],
+    queryFn: () => restaurantApi.kitchenOrders({ status: 'SERVED', limit: servedLimit, businessId }),
+    refetchInterval: 15000,
+    enabled: ask && mode === 'rail',
   });
   const stats = useQuery({
-    queryKey: ['kdsStats'],
-    queryFn: () => restaurantApi.getKitchenStats(),
+    queryKey: qk.kitchen.stats(businessId),
+    queryFn: () => restaurantApi.getKitchenStats(businessId),
     refetchInterval: 15000,
-    enabled: view.ask,
+    enabled: ask,
   });
   // Who can be given a ticket: only for someone who may hand tickets out and read the staff list.
   const staff = useQuery({
-    queryKey: ['employees', 'kitchen'],
-    queryFn: () => employeeApi.getEmployees(),
-    enabled: manage && chefList.can,
-  });
-  const soldOut = useQuery({
-    queryKey: ['kitchen-86ed'],
-    queryFn: () => restaurantApi.get86edItems(),
-    enabled: sellOut && menuView.can,
+    queryKey: qk.kitchen.staff(businessId),
+    queryFn: () => employeeApi.getEmployees(businessId),
+    enabled: manage && chefList.can && Boolean(businessId),
   });
 
   const chefs = useMemo(
@@ -167,7 +199,6 @@ export default function RestaurantKitchen() {
     const found = (staff.data?.employees || []).find((e) => e.id === id);
     return found ? (found.user?.username || found.title || 'Chef') : null;
   };
-  const soldOutIds = useMemo(() => new Set((soldOut.data?.items || []).map((p) => p.id)), [soldOut.data]);
 
   const board = tab === 'active' ? cooking : history;
   const shown = ticketsFrom(board.data);
@@ -189,52 +220,105 @@ export default function RestaurantKitchen() {
   const summary = kitchenSummary(stats.data, ticketsFrom(cooking.data));
   const counts = stats.data?.stats;
 
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['kitchenOrders'] });
-    queryClient.invalidateQueries({ queryKey: ['kdsStats'] });
-  };
+  // Read one workplace's board again. An answer already on its way was read before the change, so it is
+  // dropped first: a first load would otherwise be joined instead of asked again.
+  const refresh = (at) => [qk.kitchen.tickets(at), qk.kitchen.stats(at)].forEach(async (queryKey) => {
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.invalidateQueries({ queryKey });
+  });
   const refused = (err, did) => toast.stop(err.statusCode === 403 ? `You do not have the right to ${did}. ${err.message}` : `Could not ${did}: ${err.message}`);
 
+  // Each change carries the workplace it was pressed in (`at`). Its answer refreshes that workplace's board,
+  // and is told only while that workplace is still the one on screen.
+  const told = (at, tell) => { if (current.current === at) tell(); };
   const bump = useMutation({
-    mutationFn: (id) => restaurantApi.bumpKitchenOrder(id),
-    onSuccess: () => { toast.go('Ticket moved on'); refresh(); },
-    onError: (err) => refused(err, 'move this ticket on'),
+    mutationFn: ({ at, orderId }) => restaurantApi.bumpKitchenOrder(orderId, at),
+    onSuccess: (_data, { at }) => { told(at, () => toast.go('Ticket moved on')); refresh(at); },
+    onError: (err, { at }) => told(at, () => refused(err, 'move this ticket on')),
   });
   const itemStep = useMutation({
-    mutationFn: ({ orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status),
-    onSuccess: refresh,
-    onError: (err) => refused(err, 'change this item'),
+    mutationFn: ({ at, orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status, at),
+    onSuccess: (_data, { at }) => refresh(at),
+    onError: (err, { at }) => told(at, () => refused(err, 'change this item')),
   });
   const assign = useMutation({
-    mutationFn: ({ orderId, employeeId }) => restaurantApi.assignChef(orderId, employeeId),
-    onSuccess: () => { toast.go('Chef assigned'); refresh(); },
-    onError: (err) => refused(err, 'assign this chef'),
+    mutationFn: ({ at, orderId, employeeId }) => restaurantApi.assignChef(orderId, employeeId, at),
+    onSuccess: (_data, { at }) => { told(at, () => toast.go('Chef assigned')); refresh(at); },
+    onError: (err, { at }) => told(at, () => refused(err, 'assign this chef')),
   });
-  const sellOutMutation = useMutation({
-    mutationFn: ({ productId, is86ed }) => restaurantApi.toggle86({ productId, is86ed }),
-    onSuccess: (res, vars) => {
-      toast.go(vars.is86ed ? 'Dish sold out' : 'Dish back on the menu');
-      queryClient.invalidateQueries({ queryKey: ['kitchen-86ed'] });
-    },
-    onError: (err) => refused(err, 'change this dish'),
+  const running = (change) => (change.isPending && change.variables.at === businessId ? change.variables : null);
+  const movingId = running(bump)?.orderId ?? null;
+  const steppingId = running(itemStep)?.itemId ?? null;
+  const dishes = useMemo(
+    () => new Map(shown.flatMap((t) => t.items || []).filter((i) => i.productId).map((i) => [i.productId, i.name || 'A dish'])),
+    [shown],
+  );
+  // The marks are on the ticket cards only, so the rail does not ask for them.
+  const soldOut = useKitchenSoldOut({
+    businessId, canRead: sellOut && menuView.can, showing: mode === 'tickets', dishes,
+    onRefused: (err) => refused(err, 'change this dish'),
   });
 
   const onThreshold = (type) => { if (sound) playAlertSound(type === 'overtime' ? 'rush' : 'warning'); };
 
-  // New and changed tickets arrive over the socket.
+  const followBoard = ask && cooking.error?.statusCode !== 403;
+  // This room carries no tickets. Read the board again under the current
+  // rights, coalescing bursts without postponing the first read indefinitely.
   useEffect(() => {
+    if (!followBoard) return undefined;
     const socket = getSocket();
     if (!socket) return undefined;
-    const onNew = (ticket) => {
+    const selection = { businessProfileId: businessId };
+    let active = true;
+    let nextRead = 0;
+    let timer;
+    const changed = (event) => {
+      if (!active || event?.businessProfileId !== businessId || timer != null) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!active || document.hidden || current.current !== businessId) return;
+        // A rail refresh reads four feeds. Keep room for normal staff actions.
+        nextRead = Date.now() + 8000;
+        refresh(businessId);
+      }, Math.max(250, nextRead - Date.now()));
+    };
+    const join = () => {
+      socket.timeout(5000).emit('join_kitchen_board', selection, (error, ack) => {
+        // Close the gap between the initial HTTP read and joining the room.
+        if (!error && ack?.ok === true) changed(ack);
+      });
+    };
+    socket.on('connect', join);
+    socket.on('kitchen_board_changed', changed);
+    if (socket.connected) join();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      socket.off('connect', join);
+      socket.off('kitchen_board_changed', changed);
+      if (socket.connected) socket.emit('leave_kitchen_board', selection);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followBoard, businessId, queryClient]);
+
+  // New and changed tickets arrive over the socket as { businessProfileId, locationId, order }
+  // (AZM-backend docs/live-events.md). Another workplace's are not this board's news.
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket || !businessId) return undefined;
+    const onUpdated = (event) => { if (event?.businessProfileId === businessId) refresh(businessId); };
+    const onNew = (event) => {
+      if (event?.businessProfileId !== businessId) return;
+      const ticket = event.order;
       if (sound) playAlertSound(ticket?.isRush ? 'rush' : 'new-order');
       toast.neutral(`New ticket #${ticket?.ticketNumber ?? ''}${ticket?.tableNumber ? ` for ${ticket.tableNumber}` : ''}`);
-      refresh();
+      refresh(businessId);
     };
     socket.on('kds_new_order', onNew);
-    socket.on('kds_order_updated', refresh);
-    return () => { socket.off('kds_new_order', onNew); socket.off('kds_order_updated', refresh); };
+    socket.on('kds_order_updated', onUpdated);
+    return () => { socket.off('kds_new_order', onNew); socket.off('kds_order_updated', onUpdated); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sound, queryClient]);
+  }, [sound, queryClient, businessId]);
 
   useEffect(() => { if (station !== 'ALL' && !stations.includes(station)) setStation('ALL'); }, [stations, station]);
 
@@ -262,58 +346,50 @@ export default function RestaurantKitchen() {
           <>
             <Button variant="ghost" size="sm" iconOnly icon={sound ? Volume2 : VolumeX} aria-label={sound ? 'Mute alerts' : 'Unmute alerts'} title={sound ? 'Mute alerts' : 'Unmute alerts'} onClick={() => setSound(!sound)} />
             <Button variant="ghost" size="sm" iconOnly icon={kiosk ? Minimize2 : Maximize2} aria-label={kiosk ? 'Leave full screen' : 'Full screen'} title={kiosk ? 'Leave full screen' : 'Full screen'} onClick={() => setKiosk(!kiosk)} />
-            <Button variant="default" size="sm" icon={RefreshCw} busy={board.isFetching} onClick={refresh}>Refresh</Button>
+            <Button variant="default" size="sm" icon={RefreshCw} busy={board.isFetching} onClick={() => { refresh(businessId); queryClient.invalidateQueries({ queryKey: qk.kitchen.soldOut(businessId) }); }}>Refresh</Button>
           </>
         )}
       >
         <Tabs
-          value={tab}
-          onValueChange={setTab}
-          label="Which tickets"
+          value={mode}
+          onValueChange={setMode}
+          label="Kitchen view"
           options={[
-            { value: 'active', label: 'Cooking', count: counts ? counts.newCount + counts.preparingCount : undefined },
-            { value: 'served', label: 'Served' },
-            { value: 'all', label: 'All tickets' },
+            { value: 'tickets', label: 'Tickets' },
+            { value: 'rail', label: 'Rail' },
           ]}
         />
+        {mode === 'tickets' && (
+          <div style={{ marginTop: 8 }}>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              label="Which tickets"
+              options={[
+                { value: 'active', label: 'Active', count: cooking.isError || !cooking.data ? undefined : ticketsFrom(cooking.data).length },
+                { value: 'served', label: 'Served' },
+                { value: 'all', label: 'All tickets' },
+              ]}
+            />
+          </div>
+        )}
       </PageHead>
 
-      <div className="i-stat-row" style={{ marginBottom: 16 }}>
-        <StatCard
-          label="Cooking now" icon={ChefHat}
-          value={counts ? counts.newCount + counts.preparingCount : null}
-          hint={counts ? `${counts.readyCount} ready to serve` : undefined}
-          loading={stats.isLoading || view.pending} failed={stats.isError}
+      {mode === 'rail' ? (
+        <KitchenRail
+          canMove={manage}
+          movingId={movingId}
+          onMove={(ticket) => bump.mutate({ at: businessId, orderId: ticket.id })}
+          servedShown={servedLimit}
+          onShowMore={setServedLimit}
+          sources={{
+            cooking: { tickets: ticketsFrom(cooking.data), loading: settling || cooking.isLoading, failed: cooking.isError, onRetry: () => cooking.refetch() },
+            ready: { tickets: ticketsFrom(railReady.data), loading: settling || railReady.isLoading, failed: railReady.isError, onRetry: () => railReady.refetch() },
+            served: { tickets: ticketsFrom(railServed.data), loading: settling || railServed.isLoading, failed: railServed.isError, onRetry: () => railServed.refetch() },
+          }}
         />
-        <StatCard
-          label="Longest wait" icon={Clock}
-          value={summary.longestWait == null ? '—' : `${summary.longestWait} min`}
-          hint={summary.longestWait == null ? 'Nothing is waiting' : 'Oldest ticket still cooking'}
-          tone={summary.longestWait != null && summary.longestWait >= 20 ? 'hold' : 'neutral'}
-          loading={cooking.isLoading || view.pending} failed={cooking.isError}
-        />
-        <StatCard
-          label="Rush tickets" icon={Flame}
-          value={cooking.data?.board?.rushCount ?? 0}
-          tone={(cooking.data?.board?.rushCount ?? 0) > 0 ? 'stop' : 'neutral'}
-          hint="Among the tickets cooking"
-          loading={cooking.isLoading || view.pending} failed={cooking.isError}
-        />
-        <StatCard
-          label="Average prep time" icon={Clock}
-          value={summary.avgTicketTime == null ? '—' : `${summary.avgTicketTime} min`}
-          hint={summary.avgTicketTime == null ? 'No ticket has been finished yet' : 'From sent to ready, every ticket'}
-          loading={stats.isLoading || view.pending} failed={stats.isError}
-        />
-      </div>
-
-      {Object.keys(summary.queueCount).length > 0 && !cooking.isError && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }} aria-label="Tickets cooking at each station">
-          <span className="i-caption" style={{ marginRight: 4 }}>At each station</span>
-          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{asWords(name)}: <span className="i-num">{count}</span></Tag>))}
-        </div>
-      )}
-
+      ) : (
+      <>
       <div className="i-toolbar" style={{ alignItems: 'center', marginBottom: 16 }}>
         <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
           <Input icon={Search} placeholder="Ticket, table, server or dish" aria-label="Search tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -329,7 +405,17 @@ export default function RestaurantKitchen() {
         )}
       </div>
 
-      {view.pending || board.isLoading ? (
+      {soldOut.failed && (
+        <div className="i-banner i-banner--hold" role="status" data-testid="kitchen-sold-out-failed" style={{ marginBottom: 16 }}>
+          <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+          <div className="i-banner__body">
+            {soldOut.known ? 'Sold-out dishes could not be checked just now, so the marks below may be out of date.' : 'Sold-out dishes could not be loaded, so none are marked below.'}
+          </div>
+          <Button size="sm" busy={soldOut.checking} onClick={soldOut.retry}>Try again</Button>
+        </div>
+      )}
+
+      {settling || board.isLoading ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
           {[0, 1, 2, 3].map((i) => <Skel key={i} h={260} style={{ borderRadius: 'var(--r5)' }} />)}
         </div>
@@ -369,6 +455,11 @@ export default function RestaurantKitchen() {
                   </div>
                 </CardHead>
 
+                {isWaiting(order) && (
+                  <div className="i-small" data-testid={`ticket-reason-${order.ticketNumber}`} style={{ padding: '10px 20px', borderBottom: '1px solid var(--line)' }}>
+                    {WAITING[order.status].reason}
+                  </div>
+                )}
                 {order.allergyAlerts?.length > 0 && (
                   <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--stop-bg)', borderBottom: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '600 14px/1.35 var(--font)' }}>
                     <AlertTriangle size={16} strokeWidth={1.75} style={{ flex: 'none' }} />
@@ -384,7 +475,7 @@ export default function RestaurantKitchen() {
                 <CardBody style={{ padding: 0 }}>
                   {items.map((item) => {
                     const itemNext = nextOf(item.status);
-                    const isOut = item.productId && soldOutIds.has(item.productId);
+                    const isOut = item.productId && soldOut.ids.has(item.productId);
                     return (
                       <div key={item.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '12px 20px', borderBottom: '1px solid var(--line)', opacity: item.status === 'SERVED' || item.status === 'CANCELLED' ? 0.6 : 1 }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -401,14 +492,15 @@ export default function RestaurantKitchen() {
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', flex: 'none' }}>
                           {manage && open && itemNext && (
-                            <Button size="sm" busy={itemStep.isPending && itemStep.variables?.itemId === item.id} onClick={() => itemStep.mutate({ orderId: order.id, itemId: item.id, status: itemNext })}>
+                            <Button size="sm" busy={steppingId === item.id} onClick={() => itemStep.mutate({ at: businessId, orderId: order.id, itemId: item.id, status: itemNext })}>
                               {ITEM_STEP[item.status]}
                             </Button>
                           )}
                           {sellOut && item.productId && (
-                            <Button size="sm" variant="ghost" busy={sellOutMutation.isPending && sellOutMutation.variables?.productId === item.productId}
+                            <Button size="sm" variant="ghost" busy={soldOut.isChanging(item.productId)}
                               title={isOut ? 'Put this dish back on the menu' : 'Sell this dish out'}
-                              onClick={() => sellOutMutation.mutate({ productId: item.productId, is86ed: !isOut })}>
+                              aria-label={isOut ? `Back on: put ${item.name} back on the menu` : `86: sell ${item.name} out`}
+                              onClick={() => soldOut.change(item.productId, item.name || 'The dish', !isOut)}>
                               {isOut ? 'Back on' : '86'}
                             </Button>
                           )}
@@ -425,7 +517,7 @@ export default function RestaurantKitchen() {
                         aria-label={`Chef for ticket ${order.ticketNumber}`}
                         value={order.employeeId || ''}
                         style={{ maxWidth: 180 }}
-                        onChange={(e) => { if (e.target.value) assign.mutate({ orderId: order.id, employeeId: e.target.value }); }}
+                        onChange={(e) => { if (e.target.value) assign.mutate({ at: businessId, orderId: order.id, employeeId: e.target.value }); }}
                       >
                         <option value="">Assign a chef</option>
                         {chefs.map((chef) => <option key={chef.id} value={chef.id}>{chef.user?.username || chef.title || chef.id}</option>)}
@@ -435,7 +527,7 @@ export default function RestaurantKitchen() {
                     ) : null}
                   </div>
                   {manage && step && (
-                    <Button size="lg" busy={bump.isPending && bump.variables === order.id} onClick={() => bump.mutate(order.id)}>
+                    <Button size="lg" busy={movingId === order.id} onClick={() => bump.mutate({ at: businessId, orderId: order.id })}>
                       {step}
                     </Button>
                   )}
@@ -450,6 +542,50 @@ export default function RestaurantKitchen() {
               </Card>
             );
           })}
+        </div>
+      )}
+      {tab === 'served' && !history.isLoading && !history.isError && (ticketsFrom(history.data).length >= servedLimit) && servedLimit < HANDED_OVER_MAX && (
+        <div style={{ marginTop: 14 }}>
+          <Button size="sm" onClick={() => setServedLimit(moreHandedOver(servedLimit))} data-testid="served-more">Show more</Button>
+        </div>
+      )}
+      </>
+      )}
+
+      {/* The figures come after the tickets, so the work is what the kitchen reaches first. */}
+      <div className="i-stat-row" style={{ marginTop: 20 }}>
+        <StatCard
+          label="Cooking now" icon={ChefHat}
+          value={counts ? counts.newCount + counts.preparingCount : null}
+          hint={counts ? `${counts.readyCount} ready to serve` : undefined}
+          loading={stats.isLoading || settling} failed={stats.isError}
+        />
+        <StatCard
+          label="Longest wait" icon={Clock}
+          value={summary.longestWait == null ? '—' : `${summary.longestWait} min`}
+          hint={summary.longestWait == null ? 'Nothing is cooking' : 'Oldest ticket still cooking'}
+          tone={summary.longestWait != null && summary.longestWait >= 20 ? 'hold' : 'neutral'}
+          loading={cooking.isLoading || settling} failed={cooking.isError}
+        />
+        <StatCard
+          label="Rush tickets" icon={Flame}
+          value={cooking.data ? summary.rushCount : '—'}
+          tone={summary.rushCount > 0 ? 'stop' : 'neutral'}
+          hint="Among the tickets cooking"
+          loading={cooking.isLoading || settling} failed={cooking.isError}
+        />
+        <StatCard
+          label="Average prep time" icon={Clock}
+          value={summary.avgTicketTime == null ? '—' : `${summary.avgTicketTime} min`}
+          hint={summary.avgTicketTime == null ? 'No ticket has been finished yet' : 'From sent to ready, every ticket'}
+          loading={stats.isLoading || settling} failed={stats.isError}
+        />
+      </div>
+
+      {Object.keys(summary.queueCount).length > 0 && !cooking.isError && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 12 }} aria-label="Tickets cooking at each station">
+          <span className="i-caption" style={{ marginRight: 4 }}>At each station</span>
+          {Object.entries(summary.queueCount).map(([name, count]) => (<Tag key={name}>{asWords(name)}: <span className="i-num">{count}</span></Tag>))}
         </div>
       )}
     </div>

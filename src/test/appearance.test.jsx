@@ -43,10 +43,12 @@ beforeEach(() => {
 });
 
 describe('the business’s look', () => {
-  it('starts in the colour of its trade, and says so', () => {
+  it('starts in the neutral Ink look, marks it as the starting look, and says so', () => {
     mount();
-    expect(screen.getByTestId('look-harmattan')).toHaveAttribute('aria-pressed', 'true');
-    expect(token('--accent')).toBe('#d9622b');
+    expect(screen.getByTestId('look-ink')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('look-default')).toHaveTextContent(/The starting look/);
+    expect(screen.getByTestId('look-ink')).toContainElement(screen.getByTestId('look-default'));
+    expect(token('--accent')).toBe('#1a1815');
     expect(status()).toHaveTextContent(/Kente Bites is in its starting look/);
     expect(screen.getByTestId('look-reset')).toBeDisabled();
   });
@@ -92,7 +94,7 @@ describe('the business’s look', () => {
     fireEvent.change(screen.getByLabelText('Colour as a hex code'), { target: { value: '#ffd400' } });
     expect(token('--accent')).toBe('#ffd400');
     expect(contrast(token('--accent'), token('--accent-text'))).toBeGreaterThanOrEqual(4.5);
-    expect(screen.getByTestId('look-harmattan')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('look-ink')).toHaveAttribute('aria-pressed', 'false');
     // Half-typed, it is not a colour and nothing changes.
     fireEvent.change(screen.getByLabelText('Colour as a hex code'), { target: { value: '#12' } });
     expect(token('--accent')).toBe('#ffd400');
@@ -144,7 +146,7 @@ describe('the business’s look', () => {
     expect(screen.getByTestId('look-reset')).not.toBeDisabled();
     fireEvent.click(screen.getByTestId('look-reset'));
     await waitFor(() => expect(api.clearPortalLook).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(token('--accent')).toBe('#d9622b'));
+    await waitFor(() => expect(token('--accent')).toBe('#1a1815'));
     expect(status()).toHaveTextContent(/Saved\./);
   });
 
@@ -166,7 +168,34 @@ describe('the business’s look', () => {
     first.unmount();
     auth.bizProfile = { id: 'biz-10', businessName: 'Volta Stays', category: 'HOTEL', businessMeta: null };
     mount();
-    expect(token('--accent')).toBe('#1f5fd0'); // a hotel's starting look, not the restaurant's
+    expect(token('--accent')).toBe('#1a1815'); // no look saved for this business: the neutral starting look, whatever its trade
+  });
+});
+
+describe('the neutral starting look', () => {
+  it('a business that saved a look keeps it exactly, whatever its trade', () => {
+    auth.bizProfile = { id: 'biz-11', businessName: 'Volta Stays', category: 'HOTEL', businessMeta: { portalLook: presetLook('harmattan') } };
+    mount();
+    expect(token('--accent')).toBe('#d9622b');
+    expect(screen.getByTestId('look-harmattan')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('look-ink')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('a business can still pick any other look from the starting one', async () => {
+    mount();
+    for (const id of ['harmattan', 'atlantic', 'kakum', 'hibiscus', 'gold-coast', 'indigo', 'lagoon', 'cocoa', 'azaman', 'ink']) {
+      expect(screen.getByTestId(`look-${id}`)).not.toBeDisabled();
+    }
+    fireEvent.click(screen.getByTestId('look-lagoon'));
+    expect(token('--accent')).toBe('#0f9b8e');
+    await waitFor(() => expect(api.savePortalLook).toHaveBeenCalledWith(presetLook('lagoon')), { timeout: 2000 });
+  });
+
+  it('the starting look is readable in dark as well', () => {
+    window.localStorage.setItem('az-comfort', JSON.stringify({ mode: 'dark' }));
+    mount();
+    expect(contrast(token('--accent'), token('--accent-text'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('--accent-ink'), '#34312e')).toBeGreaterThanOrEqual(4.5);
   });
 });
 

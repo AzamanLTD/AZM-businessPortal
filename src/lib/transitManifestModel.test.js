@@ -1,22 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { manifestSummary, passengerName, bookingStatusLabel, manifestTrips, cargoTotals } from './transitManifestModel';
+import {
+  manifestSummary, passengerName, bookingStatusLabel, manifestTrips, cargoTotals, confirmsTicketBoarding, isBoarded, ticketCode,
+} from './transitManifestModel';
 
 describe('manifestSummary', () => {
   it('reads the backend counts and the fares still held', () => {
     const s = manifestSummary({
       counts: { booked: 4, boarded: 1, waiting: 3, noShow: 0 },
       passengers: [
-        { payment: 'HELD', amountUsdc: 12.5 },
-        { payment: 'HELD', amountUsdc: '7.5' },
-        { payment: 'PAID_OUT', amountUsdc: 10 },
-        { payment: 'UNPAID', amountUsdc: 10 },
+        { payment: 'HELD', amountGhs: '125.00', amountUsdc: 12.5 },
+        { payment: 'HELD', amountGhs: '75.50', amountUsdc: '7.5' },
+        { payment: 'PAID_OUT', amountGhs: '100.00', amountUsdc: 10 },
+        { payment: 'UNPAID', amountGhs: '100.00', amountUsdc: 10 },
+        { payment: 'CASH', amountGhs: '60.00', amountUsdc: 0 },
       ],
     });
-    expect(s).toEqual({ booked: 4, boarded: 1, waiting: 3, noShow: 0, progressPct: 25, heldUsdc: 20 });
+    expect(s).toEqual({ booked: 4, boarded: 1, waiting: 3, noShow: 0, progressPct: 25, heldGhs: 200.5 });
   });
 
-  it('is all zeros for an empty or missing manifest', () => {
-    expect(manifestSummary(null)).toEqual({ booked: 0, boarded: 0, waiting: 0, noShow: 0, progressPct: 0, heldUsdc: 0 });
+  it('is not a total when a held fare has no cedi amount: unknown, never a smaller sum or 0', () => {
+    const s = manifestSummary({
+      counts: { booked: 2, boarded: 0, waiting: 2, noShow: 0 },
+      passengers: [{ payment: 'HELD', amountGhs: '125.00' }, { payment: 'HELD', amountGhs: null, amountUsdc: 7.5 }],
+    });
+    expect(s.heldGhs).toBeNull();
+    // Nothing held is a real nothing.
+    expect(manifestSummary({ counts: {}, passengers: [{ payment: 'PAID_OUT', amountGhs: null }] }).heldGhs).toBe(0);
+  });
+
+  it('has no held total for a missing manifest, and counts of zero', () => {
+    expect(manifestSummary(null)).toEqual({ booked: 0, boarded: 0, waiting: 0, noShow: 0, progressPct: 0, heldGhs: null });
   });
 });
 
@@ -26,6 +39,35 @@ describe('passengerName', () => {
     expect(passengerName({ passenger: { username: 'ama' } })).toBe('ama');
     expect(passengerName({ passenger: null, seats: [{ seatId: '1A', passengerName: 'Kofi' }] })).toBe('Kofi');
     expect(passengerName({})).toBe('Passenger');
+  });
+
+  it('names a counter ticket by its buyer, who has no account', () => {
+    expect(passengerName({ passenger: null, buyerName: 'Efua Sarpong', seats: [{ seatId: '1A', passengerName: 'Kofi' }] })).toBe('Efua Sarpong');
+    expect(passengerName({ passenger: null, buyerName: null, seats: [{ seatId: '1A', passengerName: 'Kofi' }] })).toBe('Kofi');
+    expect(passengerName({ passenger: { username: 'ama' }, buyerName: null })).toBe('ama');
+  });
+});
+
+describe('boarding a counter ticket', () => {
+  it('reads a code as it is typed or said, and refuses what is not one', () => {
+    expect(ticketCode(' abc 234 ')).toBe('ABC234');
+    for (const bad of ['', null, undefined, 'ABC23', 'ABC2345', 'ABC-23', 'TRN-0A1B2C3D']) expect(ticketCode(bad)).toBeNull();
+  });
+
+  it('is confirmed only by an answer about the same booking on the same trip', () => {
+    const row = { id: 'b1', bookingRef: 'TRN-0A1B2C3D', tripId: 't1' };
+    const booking = { ...row, status: 'IN_PROGRESS' };
+    const answer = { success: true, method: 'COUNTER_TICKET', booking };
+    expect(confirmsTicketBoarding(answer, row)).toBe(true);
+    for (const wrong of [
+      null, {}, { success: true }, { ...answer, success: false }, { ...answer, method: 'ID_CHECK' },
+      ...[{ id: 'b2' }, { bookingRef: 'TRN-FFFFFFFF' }, { tripId: 't2' }, { status: 'CONFIRMED' }].map((x) => ({ ...answer, booking: { ...booking, ...x } })),
+    ]) expect(confirmsTicketBoarding(wrong, row)).toBe(false);
+  });
+
+  it('counts a passenger as boarded while travelling and after', () => {
+    expect(['CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'NO_SHOW'].map((status) => isBoarded({ status }))).toEqual([false, true, true, false]);
+    expect(isBoarded(undefined)).toBe(false);
   });
 });
 
@@ -47,5 +89,5 @@ it('lists trips from a day ago onward, soonest first', () => {
 });
 
 it('adds cargo amounts sent as decimal strings', () => {
-  expect(cargoTotals([{ weightKg: '2.5', priceUsdc: '3.00' }, { weightKg: 1, priceUsdc: null }])).toEqual({ weightKg: 3.5, revenueUsdc: 3 });
+  expect(cargoTotals([{ weightKg: '2.5', priceUsdc: '3.00' }, { weightKg: 1, priceUsdc: null }])).toEqual({ weightKg: 3.5 });
 });

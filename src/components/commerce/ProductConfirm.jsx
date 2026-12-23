@@ -3,7 +3,7 @@
  * section, taking a product off the menu. A dialog of the kit, not the
  * browser's confirm box; it says what will and will not happen.
  */
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle } from '@/components/icons';
 
 import { Button, Dialog } from '@/components/instrument';
 

@@ -1,13 +1,22 @@
+import { cleanHex, contrast } from '@/lib/look/color';
+
+function labelInk(background) {
+  const hex = cleanHex(background);
+  return hex && contrast(hex, '#000000') > contrast(hex, '#ffffff') ? '#000000' : '#ffffff';
+}
+
 // src/components/storefront/StorefrontPhonePreview.jsx
 // Real, per-widget preview that mirrors how Flutter renders each tile.
 // Every widget type has its own mini-renderer that uses the tile's actual props.
 // Widget types aligned with backend seedWidgetCatalog.js
 import { Card } from '@/components/instrument';
+import CollectionPreview from './CollectionPreview';
 import RetailCollectionBoxPreview from './RetailCollectionBoxPreview';
+import { useCollectionCatalogue } from '@/hooks/useCollectionCatalogue';
 import { useState } from 'react';
 import { buildSandboxedPreviewDocument } from '@/lib/storefrontPreviewSanitizer';
 import { cssUrl, safeImageUrl, safeUrl } from '@/lib/safeUrl';
-import { Smartphone, Star, MapPin, Phone, MessageCircle, ShoppingBag, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "lucide-react";
+import { Smartphone, Star, MapPin, Phone, MessageCircle, Image, Users, Clock, ChevronRight, Play, ExternalLink, Globe, BarChart, Hash, Code, Sparkles, Instagram, TrendingUp } from "@/components/icons";
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 
 const previewTokens = STOREFRONT_STUDIO_TOKENS.studio.preview;
@@ -65,28 +74,8 @@ function QuickInfoBar({ props, business, tokens }) {
   );
 }
 
-function ProductGrid({ props, tokens }) {
-  const accent = themeColor(tokens, 'accent', '#6C4FD1');
-  const surface = themeColor(tokens, 'surface', '#f8f8f8');
-  const cols = props.columns || 2;
-  const count = Math.min(props.maxItems || 4, 4);
-  const items = Array.from({ length: count });
-  return (
-    <div style={{ paddingLeft: spacing('block'), paddingRight: spacing('block'), paddingTop: spacing('block'), paddingBottom: spacing('tight') }}>
-      {props.title && <p style={{ fontSize: typePx('section'), fontWeight: 700, color: themeColor(tokens, 'textPrimary', '#111'), marginBottom: px(previewTokens.productGrid.titleBottomGapDp) }}>{props.title}</p>}
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, columnGap: px(previewTokens.productGrid.crossAxisSpacingDp), rowGap: px(previewTokens.productGrid.mainAxisSpacingDp) }}>
-        {items.map((_, i) => (
-          <div key={i} style={{ borderRadius: px(previewTokens.productGrid.cardRadiusDp), overflow: 'hidden', background: surface, aspectRatio: previewTokens.productGrid.childAspectRatio }}>
-            <div style={{ height: '55%', background: `${accent}22`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ShoppingBag size={px(previewTokens.productGrid.iconDp)} color={accent} /></div>
-            <div style={{ padding: px(previewTokens.productGrid.cardPaddingDp) }}>
-              <div style={{ height: typePx('micro'), background: `${accent}30`, borderRadius: px(previewTokens.productGrid.placeholderRadiusDp), marginBottom: px(previewTokens.productGrid.placeholderGapDp) }} />
-              {props.showPrice && <div style={{ height: px(previewTokens.productGrid.priceBarHeightDp), width: '60%', background: `${accent}50`, borderRadius: px(previewTokens.productGrid.placeholderRadiusDp) }} />}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+function ProductGrid({ props, tokens, catalogue }) {
+  return <CollectionPreview props={props} tokens={tokens} catalogue={catalogue} />;
 }
 
 function ReviewCarousel({ props, tokens }) {
@@ -166,8 +155,8 @@ function LocationMap({ props, tokens }) {
           {Array.from({ length: 5 }, (_, i) => <line key={`h-${i}`} x1="0" y1={`${(i + 1) * 10}%`} x2="100%" y2={`${(i + 1) * 10}%`} stroke="#888" strokeWidth="0.5" />)}
           {Array.from({ length: 4 }, (_, i) => <line key={`v-${i}`} x1={`${(i + 1) * 20}%`} y1="0" x2={`${(i + 1) * 20}%`} y2="100%" stroke="#888" strokeWidth="0.5" />)}
         </svg>
-        <div style={{ zIndex: 1, width: locationPx('pinDp'), height: locationPx('pinDp'), borderRadius: '50% 50% 50% 0', background: accent, transform: 'rotate(-45deg)', boxShadow: `0 ${locationPx('shadowYDp')}px ${locationPx('shadowBlurDp')}px ${accent}80` }} />
-        <div style={{ position: 'absolute', left: locationPx('badgeLeftDp'), bottom: locationPx('badgeBottomDp'), display: 'flex', alignItems: 'center', gap: locationPx('badgeGapDp'), paddingLeft: locationPx('badgePaddingHorizontalDp'), paddingRight: locationPx('badgePaddingHorizontalDp'), paddingTop: locationPx('badgePaddingVerticalDp'), paddingBottom: locationPx('badgePaddingVerticalDp'), borderRadius: locationPx('badgeRadiusDp'), background: '#fff', boxShadow: `0 ${locationPx('badgeShadowYDp')}px ${locationPx('badgeShadowBlurDp')}px rgba(0,0,0,0.12)` }}>
+        <div style={{ zIndex: 1, width: locationPx('pinDp'), height: locationPx('pinDp'), borderRadius: '50% 50% 50% 0', background: accent, transform: 'rotate(-45deg)' }} />
+        <div style={{ position: 'absolute', left: locationPx('badgeLeftDp'), bottom: locationPx('badgeBottomDp'), display: 'flex', alignItems: 'center', gap: locationPx('badgeGapDp'), paddingLeft: locationPx('badgePaddingHorizontalDp'), paddingRight: locationPx('badgePaddingHorizontalDp'), paddingTop: locationPx('badgePaddingVerticalDp'), paddingBottom: locationPx('badgePaddingVerticalDp'), borderRadius: locationPx('badgeRadiusDp'), background: '#fff', borderWidth: locationPx('badgeBorderWidthDp'), borderStyle: 'solid', borderColor: 'rgba(0,0,0,0.12)' }}>
           <MapPin size={typePx('caption')} color={accent} />
           <span style={{ fontSize: locationPx('badgeFontSizeDp'), color: tokens.textSecondary || '#888' }}>View on Maps</span>
         </div>
@@ -180,11 +169,11 @@ function ActionButtons({ props, tokens }) {
   const accent = tokens.accent || '#6C4FD1';
   const customLabel = typeof props.customLabel === 'string' && props.customLabel.trim() ? props.customLabel.trim() : null;
   const btns = [];
-  if (props.showOrder)  btns.push({ label: customLabel || 'Order Now', bg: accent, color: '#fff' });
-  if (props.showBook)   btns.push({ label: 'Book', bg: accent, color: '#fff' });
+  if (props.showOrder)  btns.push({ label: customLabel || 'Order Now', bg: accent, color: labelInk(accent) });
+  if (props.showBook)   btns.push({ label: 'Book', bg: accent, color: labelInk(accent) });
   if (props.showFollow) btns.push({ label: 'Follow', bg: `${accent}20`, color: accent });
   if (props.showShare)  btns.push({ label: 'Share', bg: '#f0f0f0', color: '#555' });
-  if (btns.length === 0) btns.push({ label: customLabel || 'Order Now', bg: accent, color: '#fff' });
+  if (btns.length === 0) btns.push({ label: customLabel || 'Order Now', bg: accent, color: labelInk(accent) });
   return (
     <div style={{ paddingLeft: actionPx('horizontalPaddingDp'), paddingRight: actionPx('horizontalPaddingDp'), paddingTop: actionPx('topPaddingDp'), paddingBottom: actionPx('bottomPaddingDp'), display: 'flex', gap: actionPx('itemGapDp'), flexWrap: 'wrap' }}>
       {btns.map(({ label, bg, color }, i) => (
@@ -413,12 +402,16 @@ function getNavTabs(businessType) {
 
 export default function StorefrontPhonePreview({ draft, theme, widgets, business, businessType, selectedTileId, onSelectTile, editorMode = false, onDropTile }) {
   const [dropTarget, setDropTarget] = useState(null);
-  const tokens  = theme?.tokenSet || {};
+  // Mirror the public renderer. A saved accent overrides the page theme.
+  const savedAccent = /^#[0-9a-f]{6}$/i.test(business?.brandAccentColor) ? business.brandAccentColor : null;
+  const tokens = savedAccent ? { ...theme?.tokenSet, accent: savedAccent } : theme?.tokenSet || {};
   const accent  = tokens.accent    || 'var(--f-tint-color)';
   const bg      = tokens.background || '#ffffff';
   const surface = tokens.surface    || '#f8f8f8';
   const textPrimary = tokens.textPrimary || '#111111';
   const tiles   = draft?.layoutJson?.tiles || [];
+  // A collection shows the business's real items, as the app will.
+  const catalogue = useCollectionCatalogue(business?.id, tiles.some((t) => t.widgetType === 'product_grid'));
 
   // Sort tiles by row position so they appear in layout order
   const sortedTiles = [...tiles].sort((a, b) => (a.position?.row ?? 0) - (b.position?.row ?? 0));
@@ -459,16 +452,16 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
   const deviceFrame = (
   <div
     data-testid="studio-device-frame"
-    className="shadow-2xl mx-auto"
+    className="mx-auto"
     style={{
-      borderColor: 'var(--f-surface-raised)', borderWidth: framePx('borderWidthDp'), borderStyle: 'solid',
+      borderColor: 'var(--f-line-strong)', borderWidth: framePx('borderWidthDp'), borderStyle: 'solid',
       borderRadius: framePx('radiusDp'), width: framePx('widthDp'), height: framePx('heightDp'), background: bg,
       overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain',
     }}
   >
     {/* Status bar */}
     <div className="flex justify-between items-center"
-      style={{ paddingLeft: chromePx('statusBarHorizontalPaddingDp'), paddingRight: chromePx('statusBarHorizontalPaddingDp'), paddingTop: chromePx('statusBarVerticalPaddingDp'), paddingBottom: chromePx('statusBarVerticalPaddingDp'), fontSize: chromePx('statusBarFontSizeDp'), background: accent, color: '#fff' }}>
+      style={{ paddingLeft: chromePx('statusBarHorizontalPaddingDp'), paddingRight: chromePx('statusBarHorizontalPaddingDp'), paddingTop: chromePx('statusBarVerticalPaddingDp'), paddingBottom: chromePx('statusBarVerticalPaddingDp'), fontSize: chromePx('statusBarFontSizeDp'), background: accent, color: labelInk(accent) }}>
       <span className="font-semibold">9:41</span>
       <div style={{ display: 'flex', gap: chromePx('statusBarIconGapDp') }}>
         <span>●●●</span><span>WiFi</span><span>100%</span>
@@ -481,7 +474,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
         <img src={safeImageUrl(businessInfo.logoUrl)} alt="" style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', objectFit: 'cover', margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px` }} />
       ) : (
         <div style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', background: accent, margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: '#fff' }}>
+          <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: labelInk(accent) }}>
             {(businessInfo.name || 'B').charAt(0).toUpperCase()}
           </span>
         </div>
@@ -532,9 +525,9 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
                 }}
               >
                 {selected && (
-                  <div style={{ position: 'absolute', top: selectionPx('badgeTopDp'), right: selectionPx('badgeRightDp'), zIndex: 5, fontSize: fallbackPx('titleFontSizeDp'), fontWeight: 800, color: '#fff', background: accent, borderRadius: selectionPx('badgeRadiusDp'), paddingTop: selectionPx('badgeVerticalPaddingDp'), paddingRight: selectionPx('badgeHorizontalPaddingDp'), paddingBottom: selectionPx('badgeVerticalPaddingDp'), paddingLeft: selectionPx('badgeHorizontalPaddingDp'), pointerEvents: 'none' }}>Editing</div>
+                  <div style={{ position: 'absolute', top: selectionPx('badgeTopDp'), right: selectionPx('badgeRightDp'), zIndex: 5, fontSize: fallbackPx('titleFontSizeDp'), fontWeight: 800, color: labelInk(accent), background: accent, borderRadius: selectionPx('badgeRadiusDp'), paddingTop: selectionPx('badgeVerticalPaddingDp'), paddingRight: selectionPx('badgeHorizontalPaddingDp'), paddingBottom: selectionPx('badgeVerticalPaddingDp'), paddingLeft: selectionPx('badgeHorizontalPaddingDp'), pointerEvents: 'none' }}>Editing</div>
                 )}
-                <Renderer props={tile.props || {}} business={businessInfo} tokens={tokens} />
+                <Renderer props={tile.props || {}} business={businessInfo} tokens={tokens} catalogue={catalogue} />
               </div>
               {isAfter && <div style={{ height: selectionPx('dropMarkerHeightDp'), marginLeft: selectionPx('dropMarkerMarginHorizontalDp'), marginRight: selectionPx('dropMarkerMarginHorizontalDp'), borderRadius: selectionPx('dropMarkerRadiusDp'), background: accent }} aria-hidden="true" />}
             </div>

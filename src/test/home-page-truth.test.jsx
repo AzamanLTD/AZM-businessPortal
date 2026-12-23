@@ -63,7 +63,7 @@ let asked;
  * scoped to the business. `failing` feeds answer 500; `odd` feeds answer 200 in
  * a shape the route never sends.
  */
-function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [] } = {}) {
+function serve({ till = false, rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [], uncounted = false } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   // resolveBusinessActor: the owner or staff with the right; an admin is not an actor.
@@ -72,6 +72,7 @@ function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips
   const refused = (message = 'You do not have permission for this.') => json(403, { success: false, message });
   const need = (key) => json(403, { success: false, message: `You do not have permission to perform this action. Required: ${key}`, requiredPermission: key });
   const routes = [
+    [/\/business-os\/pos\/settlement/, 'settlement', () => json(200, {success: true, available: till, methods: till ? ['CASH'] : [], currency: till ? 'GHS' : null})],
     // requirePermission('finance.view') (a scoped admin passes)
     [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : need('finance.view'))],
     // routes/businessOSRoutes.js GET /finance/escrow-held — finance.view; the business's SmartEscrows still held,
@@ -152,7 +153,8 @@ function serve({ rights = null, admin = false, failing = [], odd = [], manyTrips
           { id: 'tr0', origin: 'Accra', destination: 'Tema', routeName: 'Accra-Tema', departureAt: new Date(Date.now() - 26 * 3600_000).toISOString(), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
         ];
       const status = new URLSearchParams(path.split('?')[1] || '').get('status');
-      const trips = (status ? all.filter((t) => t.status === status) : all).sort((a, b) => a.departureAt.localeCompare(b.departureAt)).slice(0, 100);
+      const counted = uncounted ? all.map((t) => (t.id === 'tr2' ? { ...t, _count: { bookings: 4 } } : t)) : all;
+      const trips = (status ? counted.filter((t) => t.status === status) : counted).sort((a, b) => a.departureAt.localeCompare(b.departureAt)).slice(0, 100);
       return json(200, { success: true, trips });
     }],
     // requirePermission('retail.view') only
@@ -434,7 +436,9 @@ describe('someone on the team', () => {
     expect(screen.getByTestId('money-hero-staff')).toBeInTheDocument();
 
     const tiles = within(screen.getByTestId('home-tiles')).getAllByRole('link').map((a) => a.getAttribute('href'));
-    expect(tiles).toEqual(['/restaurant-kitchen', '/reservations?new=true']);
+    const daily = within(screen.getByRole('navigation', { name: 'Daily tools' })).getAllByRole('link');
+    expect(daily.map(a => a.getAttribute('href'))).toEqual(['/restaurant-kitchen', '/reservations', '/orders']);
+    expect(tiles).toEqual(['/reservations?new=true']);
 
     // The server answers staff holding a reservation right with the real counts (main), so they are shown.
     const reservations = await screen.findByTestId('home-reservation-kpis');
@@ -513,7 +517,9 @@ describe('someone on the team', () => {
     open({ as: 'staff' });
     expect(await screen.findByTestId('money-hero-staff')).toBeInTheDocument();
     await waitFor(() => expect(askedFor('/employees/me')).toBe(true));
-    await waitFor(() => expect(within(screen.getByTestId('home-tiles')).getAllByRole('link')).toHaveLength(1));
+    const tools = await screen.findByRole('navigation', { name: 'Daily tools' });
+    expect(within(tools).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/restaurant-kitchen']);
+    expect(screen.queryByTestId('home-tiles')).toBeNull();
     expect(askedFor('/finance/')).toBe(false);
     expect(screen.queryByTestId('money-hero-earned')).toBeNull();
   });
@@ -587,6 +593,16 @@ describe('today, by the kind of business', () => {
     expect(tripAsks.filter((p) => p.endsWith('?status=BOARDING'))).toHaveLength(1);
     expect(tripAsks).toHaveLength(2);
     expect(screen.getByTestId('home-active-trips').textContent).toMatch(/Active trips\s*2Scheduled \+ boarding/);
+  });
+
+  it('a trip the server did not count seats for shows seats taken as a dash, on the figure and on its own row', async () => {
+    serve({ uncounted: true });
+    open({ type: 'TRANSIT' });
+    const second = await screen.findByTestId('departure-tr2');
+    expect(second.textContent).toContain('Seats taken: —');
+    expect(second.textContent).not.toMatch(/0 seats? taken/);
+    await waitFor(() => expect(screen.getByTestId('home-seats-taken').textContent).toContain('—'));
+    expect(screen.getByTestId('home-seats-taken').textContent).not.toMatch(/\b37\b|\b31\b/);
   });
 
   it('a full answer from the server (100 trips) is "100+" and "at least", never an exact count', async () => {
@@ -672,4 +688,26 @@ describe('today, by the kind of business', () => {
     // The others are unaffected.
     await waitFor(() => expect(screen.getByTestId('today-tabs').textContent).toMatch(/Open tabs\s*3/));
   }, 10_000);
+});
+
+describe('Daily tools on Today', () => {
+  it.each([['RETAIL','Open point of sale'],['RESTAURANT','Takeaway till']])('opens the confirmed %s cash till', async (type, name) => {
+    serve({ till: true });
+    open({ type });
+    expect(await screen.findByRole('link', { name })).toHaveAttribute('href', '/pos');
+    expect(screen.getByRole('link', { name: 'Business setup' })).toHaveAttribute('href', '/onboarding');
+  });
+  it.each([['HOTEL','Open front desk','/hotel-front-desk'],['TRANSIT','Open trips','/transit'],['FUEL','Station details and hours','/locations']])('uses %s operations without requesting shop settlement', async (type, name, to) => {
+    serve({ till: true });
+    open({ type });
+    expect(await screen.findByRole('link', { name })).toHaveAttribute('href', to);
+    expect(askedFor('pos/settlement')).toBe(false);
+  });
+  it('keeps owner setup and the till out of the stock clerk view', async () => {
+    serve({rights: ['retail.view'], till: true});
+    open({type:'RETAIL', as:'staff'});
+    expect(await screen.findByRole('link', {name:'Products and stock'})).toHaveAttribute('href','/products');
+    expect(screen.queryByText('Business setup')).toBeNull();
+    expect(askedFor('pos/settlement')).toBe(false);
+  });
 });

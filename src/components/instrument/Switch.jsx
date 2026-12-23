@@ -1,7 +1,9 @@
-export function Switch({ checked, onChange, disabled }) {
+export function Switch({ checked, onChange, disabled, label }) {
   return (
     <button
+      type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange?.(!checked)}
@@ -14,7 +16,7 @@ export function Switch({ checked, onChange, disabled }) {
       <span style={{
         position: 'absolute', top: 2, left: checked ? 18 : 2,
         width: 16, height: 16, borderRadius: '50%', background: '#fff',
-        transition: 'left 0.15s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+        transition: 'left 0.15s',
       }} />
     </button>
   );

@@ -8,7 +8,7 @@
  */
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle } from '@/components/icons';
 
 import { Button, Dialog, Input, Select, Textarea } from '@/components/instrument';
 import { request } from '@/lib/api';

@@ -9,7 +9,7 @@
 // helper. The server has no route for closing an account.
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Download, Pause, Play, TriangleAlert } from 'lucide-react';
+import { Download, Pause, Play, TriangleAlert } from '@/components/icons';
 import { businessOS } from '@/lib/api';
 import { getAccessToken } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';

@@ -7,7 +7,7 @@
  * (businessInvoiceController.voidInvoice).
  */
 import { useState } from 'react';
-import { Ban, Mail } from 'lucide-react';
+import { Ban, Mail } from '@/components/icons';
 import { Button, Input } from '@/components/instrument';
 
 /** `refs` are the invoice references about to be voided. */

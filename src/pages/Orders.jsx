@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Ban, CheckCircle2, Clock, Coins, LayoutGrid, List, RefreshCw, Search, ShoppingBag, Truck, TriangleAlert, X,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
@@ -37,6 +37,8 @@ import {
 } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import PaymentReview from '@/components/shop/PaymentReview';
+import ShopOrdersPanel from '@/components/shop/ShopOrdersPanel';
 
 const VIEWS = [{ value: 'kanban', label: 'Kanban', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }];
 const STATUS_OPTIONS = [{ value: '', label: 'All statuses' }, ...ORDER_STATUSES.map((s) => ({ value: s.value, label: s.label }))];
@@ -337,6 +339,10 @@ export default function Orders() {
       ) : (
         <>
           {mayRead && figures()}
+
+          {/* Pickup and delivery: the steps after checkout, live. */}
+          <PaymentReview />
+          {asks && <ShopOrdersPanel can={can} />}
 
           <section className="i-section" style={{ marginTop: 32 }}>
             <div className="i-section__head">

@@ -8,6 +8,11 @@
  *     USDC; `canBoardById` already says whether the window is open and ID checks are allowed
  *   - POST .../transit/manifests/board (transit.manifests.manage) { bookingId, azamanId }: the server
  *     refuses a wrong AZM-ID, a closed window and an already boarded passenger, in its own words
+ *   - a ticket sold at the counter has no account behind it (passenger null, buyerName, payment CASH) and
+ *     boards by the code on it: `canBoardByTicket`, POST .../transit/manifests/board-ticket
+ *     (transit.manifests.manage) { bookingRef, code }. The reference is the chosen row's; the code comes
+ *     from the passenger and is never shown or filled in here. The server boards a ticket once, so after a
+ *     request with no answer the manifest is read again to learn what happened
  *   - parcels: GET .../transit/cargo?tripId= (transit.cargo.view) sends { success, parcels }
  *   - emergency reassignment (transit.trips.manage) CANCELS the trip and moves its passengers
  * The manifest and the parcels are asked for separately: a missing right on one does not hide the other.
@@ -19,16 +24,22 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowRight, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
-} from 'lucide-react';
+} from '@/components/icons';
 import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
 import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { usePaneActive } from '@/lib/paneActive';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
-import { cargoTotals, bookingStatusLabel, manifestSummary, manifestTrips, passengerName, toNumber } from '@/lib/transitManifestModel';
-import { clock, humanize, isOpenTrip, serverSaid, usd, useRights, vehicleName, when } from '@/lib/transitView';
-import { useCediRate } from '@/lib/CediRate';
+import {
+  cargoTotals, bookingStatusLabel, confirmsTicketBoarding, isBoarded, manifestSummary, manifestTrips, passengerName, ticketCode, toNumber,
+} from '@/lib/transitManifestModel';
+import { saleOutcome } from '@/lib/transitCounterModel';
+import { useAuth } from '@/lib/AuthContext';
+import { clock, humanize, isOpenTrip, serverSaid, ghs, useRights, vehicleName, when } from '@/lib/transitView';
 
 // The app keeps the previous answer on screen while a new one loads; for one trip's
 // passengers and parcels that would put trip A's data under trip B's name.
@@ -46,6 +57,7 @@ const FLOW = ['PENDING', 'LOADED', 'IN_TRANSIT', 'DELIVERED'];
 const PAYMENT = {
   HELD: { label: 'Fare held', tone: 'hold' },
   PAID_OUT: { label: 'Fare paid out', tone: 'go' },
+  CASH: { label: 'Paid in cash', tone: 'go' },
   UNPAID: { label: 'Not paid in the app', tone: 'neutral' },
   REPORTED: { label: 'Fare reported', tone: 'stop' },
   REFUNDED: { label: 'Refunded', tone: 'neutral' },
@@ -59,6 +71,14 @@ const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', ga
 const CHIP = { maxWidth: '100%', height: 'auto', minHeight: 'var(--h-sm)', padding: '6px 14px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.3 };
 // The trip chosen among the others: the business colour's tint behind it, its ink on the words.
 const CHOSEN = { ...CHIP, '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-line': 'var(--accent-ink)', '--btn-fg': 'var(--accent-ink)' };
+const seatsOf = (p) => (p.seats || []).map((s) => s.seatId).join(', ') || '—';
+
+async function readManifest(tripId) {
+  const answer = await transitOpsApi.liveManifest(tripId);
+  if (!answer || typeof answer.manifest !== 'object' || answer.manifest === null) throw new Error('The server answered the manifest in a shape this page does not know.');
+  return answer.manifest;
+}
+
 // A row that lets its end fall below its words on a narrow screen, and the end itself wrap there.
 const ROW = { flexWrap: 'wrap', rowGap: 8 };
 const END = { flex: '0 1 auto', minWidth: 0, flexWrap: 'wrap', rowGap: 6 };
@@ -83,12 +103,13 @@ function useDepartureCountdown(departureAt) {
 }
 
 export default function TransitManifests() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { ready, can } = useRights();
   const mayTrips = can('transit.trips.view');
   const mayManifest = can('transit.manifests.view');
-  const mayBoard = can('transit.manifests.manage');
+  const { isAdminView } = useAuth();
+  const inUse = usePaneActive();
+  const mayBoard = !isAdminView && can('transit.manifests.manage');
   const mayCargo = can('transit.cargo.view');
   const mayMoveCargo = can('transit.cargo.manage');
   const mayReassign = can('transit.trips.manage');
@@ -100,6 +121,10 @@ export default function TransitManifests() {
   const [azamanId, setAzamanId] = useState('');
   const [boardError, setBoardError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The counter ticket being boarded: { row, tripId, code, busy, error, state }. `state` is null while the
+  // code is being typed, 'unknown' when it is not known whether the ticket boarded, or 'listed' when the
+  // answer was lost and the manifest read afterwards shows it boarded (`row` is then that newer row).
+  const [ticket, setTicket] = useState(null);
   const [parcelForm, setParcelForm] = useState(null);
   const [parcelError, setParcelError] = useState('');
   const [moving, setMoving] = useState(null);
@@ -108,6 +133,7 @@ export default function TransitManifests() {
   const [reassignError, setReassignError] = useState('');
 
   const tripsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-ops-trips'],
     queryFn: async () => {
       const answer = await transitOpsApi.trips();
@@ -121,18 +147,18 @@ export default function TransitManifests() {
   const trip = trips.find((t) => t.id === selectedTrip) || null;
 
   const manifestQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-manifest', selectedTrip],
-    queryFn: async () => {
-      const answer = await transitOpsApi.liveManifest(selectedTrip);
-      if (!answer || typeof answer.manifest !== 'object' || answer.manifest === null) throw new Error('The server answered the manifest in a shape this page does not know.');
-      return answer.manifest;
-    },
+    queryFn: () => readManifest(selectedTrip),
     enabled: ready && Boolean(selectedTrip) && mayManifest,
+    // Passengers board themselves by QR: the manifest in use is read again every 30 seconds.
+    refetchInterval: inUse ? 30_000 : false,
     placeholderData: NO_PLACEHOLDER,
   });
   const manifest = manifestQ.data || null;
 
   const cargoQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-manifest-cargo', selectedTrip],
     queryFn: async () => {
       const answer = await cargoApi.list({ tripId: selectedTrip });
@@ -153,9 +179,11 @@ export default function TransitManifests() {
     setBoardTarget(null);
     setAzamanId('');
     setBoardError('');
+    setTicket(null);
   }, [selectedTrip]);
 
   const fleetQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-fleet-for-manifest'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
@@ -173,7 +201,7 @@ export default function TransitManifests() {
 
   const countdown = useDepartureCountdown(manifest?.trip?.departureAt || trip?.departureAt);
   const summary = manifestSummary(manifest);
-  const { weightKg: totalWeight, revenueUsdc: cargoValue } = cargoTotals(parcels);
+  const { weightKg: totalWeight } = cargoTotals(parcels);
 
   // ── actions ─────────────────────────────────────────────────────────────
   const board = async () => {
@@ -192,6 +220,50 @@ export default function TransitManifests() {
     }
     setBusy(false);
   };
+
+  // After a boarding with no usable answer: what the manifest says now, read afresh.
+  const checkTicket = async (t) => {
+    setTicket({ ...t, busy: true, error: '' });
+    const queryKey = ['transit-manifest', t.tripId];
+    try {
+      // A read already under way may have started before the boarding: it is not the answer.
+      await qc.cancelQueries({ queryKey });
+      const now = await qc.fetchQuery({ ...ASK_NOW, queryKey, queryFn: () => readManifest(t.tripId), staleTime: 0, retry: false });
+      const row = (now.passengers || []).find((p) => p.id === t.row.id);
+      if (isBoarded(row)) setTicket({ ...t, row, busy: false, error: '', state: 'listed' });
+      else if (row?.status === 'CONFIRMED') {
+        setTicket({ ...t, row, busy: false, state: null, error: 'The server did not confirm the boarding, and the manifest still shows this passenger waiting. Try again; a ticket boards only once.' });
+      } else {
+        setTicket({ ...t, busy: false, state: 'unknown', error: row ? `The manifest now shows this ticket as ${bookingStatusLabel(row.status)}.` : 'This ticket is no longer on this trip\'s manifest.' });
+      }
+    } catch (e) {
+      setTicket({ ...t, busy: false, state: 'unknown', error: serverSaid(e, 'The manifest could not be read.') });
+    }
+  };
+
+  const boardTicket = async (event) => {
+    event.preventDefault();
+    const t = ticket;
+    if (!mayBoard || !t || t.busy || t.state) return;
+    const code = ticketCode(t.code);
+    if (!code) { setTicket({ ...t, error: 'The code is the six letters and numbers on the ticket.' }); return; }
+    setTicket({ ...t, busy: true, error: '' });
+    let answer;
+    try {
+      answer = await transitOpsApi.boardTicket({ bookingRef: t.row.bookingRef, code });
+    } catch (e) {
+      if (saleOutcome(e) === 'unknown') { await checkTicket(t); return; }
+      // The server's own words: no such code, already boarded, outside the boarding window.
+      setTicket({ ...t, busy: false, error: serverSaid(e, 'This ticket could not be boarded.') });
+      if (e.statusCode === 409) refreshManifest(); // the row on screen is out of date
+      return;
+    }
+    if (!confirmsTicketBoarding(answer, { id: t.row.id, bookingRef: t.row.bookingRef, tripId: t.tripId })) { await checkTicket(t); return; }
+    toast.go(`${passengerName(t.row)} boarded`);
+    setTicket(null);
+    refreshManifest();
+  };
+  const closeTicket = () => { if (!ticket?.busy) setTicket(null); };
 
   const addParcel = async () => {
     const f = parcelForm;
@@ -258,7 +330,7 @@ export default function TransitManifests() {
   const chooser = () => {
     if (!ready) return <Skel style={{ height: 40 }} />;
     if (!mayTrips) return <NoRight what="the trips" right="transit.trips.view" />;
-    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
+    if (isLost(tripsQ)) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
     if (tripsQ.isLoading) return <Skel style={{ height: 40 }} />;
     if (trips.length === 0) return <Card><Empty icon={Ticket} title="No trips from yesterday on" body="Trips are made under Trips; the manifest of each shows here." /></Card>;
     return (
@@ -280,14 +352,14 @@ export default function TransitManifests() {
 
   const passengersTab = () => {
     if (!mayManifest) return <NoRight what="the manifest" right="transit.manifests.view" />;
-    if (manifestQ.isError) return <Card><LoadFailed query={manifestQ} subject="the manifest" /></Card>;
+    if (isLost(manifestQ)) return <Card><LoadFailed query={manifestQ} subject="the manifest" /></Card>;
     const loading = manifestQ.isLoading;
     const passengers = manifest?.passengers || [];
     return (
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-stat-row">
           <StatCard label="Passengers" icon={Users} value={`${summary.boarded}/${summary.booked}`} hint={`${summary.waiting} not yet boarded${summary.noShow > 0 ? `, ${summary.noShow} no-show` : ''}`} loading={loading} />
-          <StatCard label="Fares held" icon={DollarSign} value={usd(summary.heldUsdc, rate)} hint="Paid in Azaman, released after the trip. In cedis at the current rate" loading={loading} />
+          <StatCard label="Fares held" icon={DollarSign} value={ghs(summary.heldGhs)} hint="Paid in Azaman, released after the trip" loading={loading} />
           <StatCard
             label="Boarding" icon={QrCode} value={`${summary.progressPct}%`} loading={loading}
             hint={manifest?.boardingWindow ? `Opens ${clock(manifest.boardingWindow.opensAt)}, closes ${clock(manifest.boardingWindow.closesAt)}` : undefined}
@@ -298,6 +370,7 @@ export default function TransitManifests() {
             <h3 className="i-h3">Passenger manifest</h3>
             <span className="i-small">
               {manifest?.policy?.allowIdCheck ? 'Board by QR scan in the app, or by ID check here.' : 'This business boards by QR scan only.'}
+              {passengers.some((p) => p.channel === 'COUNTER') ? ' Counter tickets board by the code on the ticket.' : ''}
             </span>
           </CardHead>
           {loading ? <CardBody><Skel style={{ height: 160 }} /></CardBody> : passengers.length === 0 ? (
@@ -317,7 +390,7 @@ export default function TransitManifests() {
                             {p.passenger?.idVerified && <Shield size={16} strokeWidth={1.75} aria-label="ID verified" style={{ display: 'inline-block', marginLeft: 6, color: 'var(--go)', verticalAlign: '-3px' }} />}
                           </div>
                           <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
-                            Seat {(p.seats || []).map((s) => s.seatId).join(', ') || '—'} · <Code>{p.bookingRef}</Code>
+                            Seat {seatsOf(p)} · <Code>{p.bookingRef}</Code>
                             {p.passenger?.azamanId ? <> · <Code>{p.passenger.azamanId}</Code></> : ''}
                             {p.passenger?.legalName ? ` · ID name: ${p.passenger.legalName}` : ''}
                           </div>
@@ -327,11 +400,14 @@ export default function TransitManifests() {
                         </div>
                       </div>
                       <div className="i-row__end" style={END}>
-                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.amountUsdc, rate)}</span>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{ghs(p.amountGhs)}</span>
                         <Tag tone={pay.tone}>{pay.label}</Tag>
                         <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
                         {p.canBoardById && mayBoard && (
                           <Button size="sm" onClick={() => { setBoardTarget(p); setAzamanId(''); setBoardError(''); }}>Board by ID</Button>
+                        )}
+                        {p.canBoardByTicket && mayBoard && (
+                          <Button size="sm" aria-label={`Board ${passengerName(p)} by ticket code`} onClick={() => setTicket({ row: p, tripId: selectedTrip, code: '', busy: false, error: '', state: null })}>Board by ticket</Button>
                         )}
                       </div>
                     </div>
@@ -347,14 +423,14 @@ export default function TransitManifests() {
 
   const cargoTab = () => {
     if (!mayCargo) return <NoRight what="the parcels" right="transit.cargo.view" />;
-    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
+    if (isLost(cargoQ)) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
     const loading = cargoQ.isLoading;
     return (
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-stat-row">
           <StatCard label="Parcels" icon={Package} value={parcels.length} loading={loading} />
           <StatCard label="Total weight" icon={Scale} value={`${totalWeight.toFixed(1)} kg`} loading={loading} />
-          <StatCard label="Cargo value" icon={DollarSign} value={usd(cargoValue, rate)} hint="In cedis at the current rate" loading={loading} />
+          <StatCard label="Cargo value" icon={DollarSign} value="—" hint="The server keeps no cedi price for a parcel yet" loading={loading} />
         </div>
         <Card>
           <CardHead>
@@ -382,7 +458,6 @@ export default function TransitManifests() {
                         <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
                           {toNumber(p.weightKg)} kg to {p.receiverName}
                           {p.receiverPhone && <><Phone size={14} strokeWidth={1.75} aria-hidden style={{ display: 'inline-block', margin: '0 4px 0 8px', verticalAlign: '-2px' }} />{p.receiverPhone}</>}
-                          {toNumber(p.priceUsdc) > 0 && <span className="i-num" style={{ marginLeft: 10, color: 'var(--text-2)', fontWeight: 500 }}>{usd(p.priceUsdc, rate)}</span>}
                         </div>
                       </div>
                       <div className="i-row__end">
@@ -419,12 +494,13 @@ export default function TransitManifests() {
             <p className="i-section__lede">Trips leaving from yesterday on, soonest first.</p>
           </div>
         </div>
+        <OutOfDate query={tripsQ} subject="The trip list" />
         {chooser()}
       </section>
 
       <section className="i-section" style={{ marginTop: 32 }}>
         {!selectedTrip ? (
-          ready && mayTrips && !tripsQ.isError && !tripsQ.isLoading && trips.length > 0
+          ready && mayTrips && !isLost(tripsQ) && !tripsQ.isLoading && trips.length > 0
             ? <Card><Empty icon={Ticket} title="Choose a trip" body="Pick a trip above to see its live manifest." /></Card> : null
         ) : (
           <>
@@ -446,6 +522,7 @@ export default function TransitManifests() {
                 ]}
               />
             </div>
+            {tab === 'passengers' ? <OutOfDate query={manifestQ} subject="The manifest" /> : <OutOfDate query={cargoQ} subject="The parcels" />}
             {tab === 'passengers' ? passengersTab() : cargoTab()}
           </>
         )}
@@ -473,6 +550,47 @@ export default function TransitManifests() {
               <Button variant="primary" busy={busy} disabled={!azamanId.trim()} onClick={board}>Board passenger</Button>
             </div>
           </div>
+        )}
+      </Dialog>
+
+      {/* Board by the code on a counter ticket */}
+      <Dialog containFocus open={mayBoard && Boolean(ticket)} onClose={closeTicket} title="Board by ticket code" width={460}>
+        {ticket && (
+          <form onSubmit={boardTicket} style={{ display: 'grid', gap: 14 }}>
+            <div style={{ minWidth: 0 }}>
+              <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{passengerName(ticket.row)}</div>
+              <div className="i-small">Seat {seatsOf(ticket.row)} · <Code>{ticket.row.bookingRef}</Code></div>
+            </div>
+            {ticket.state === 'listed' && (
+              <Notice tone="cool" icon={Ticket} role="status" title="The manifest shows this ticket boarded">
+                The answer to your request was lost, so the manifest was read again. It shows this ticket boarded at {when(ticket.row.boarding?.at)}. If that was not you just now, check who is in the seat.
+              </Notice>
+            )}
+            {ticket.state === 'unknown' && (
+              <Notice tone="hold" icon={AlertTriangle} role="alert" title="It is not known whether this ticket boarded">
+                {ticket.error && <div>{ticket.error}</div>}
+                Check the manifest before letting the passenger on.
+              </Notice>
+            )}
+            {!ticket.state && (
+              <>
+                <p className="i-text" style={{ margin: 0 }}>
+                  Check that the reference on the passenger's ticket is the one above, then enter the code they show or read to you.
+                </p>
+                {ticket.error && <FormProblem>{ticket.error}</FormProblem>}
+                <Input
+                  label="Ticket code" hint="Six letters and numbers, printed on the ticket." value={ticket.code} disabled={ticket.busy}
+                  autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                  onChange={(e) => setTicket({ ...ticket, code: e.target.value, error: '' })}
+                />
+              </>
+            )}
+            <div style={FOOT}>
+              <Button type="button" variant="ghost" disabled={ticket.busy} onClick={closeTicket}>{ticket.state ? 'Close' : 'Cancel'}</Button>
+              {ticket.state === 'unknown' && <Button type="button" variant="primary" busy={ticket.busy} onClick={() => checkTicket(ticket)}>Check the manifest</Button>}
+              {!ticket.state && <Button type="submit" variant="primary" busy={ticket.busy} disabled={!ticket.code.trim()}>Board passenger</Button>}
+            </div>
+          </form>
         )}
       </Dialog>
 
@@ -526,7 +644,7 @@ export default function TransitManifests() {
                 )}
           <div style={FOOT}>
             <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
-            <Button variant="danger" busy={busy} disabled={!replacement} onClick={reassign}>Move the trip now</Button>
+            <Button variant="danger" busy={busy} disabled={tripsQ.isError || fleetQ.isError || manifestQ.isError || !replacement} onClick={reassign}>Move the trip now</Button>
           </div>
         </div>
       </Dialog>

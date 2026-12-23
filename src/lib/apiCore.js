@@ -11,25 +11,43 @@ const REQUEST_TIMEOUT_MS = 30_000;
 let accessToken = null;
 let refreshPromise = null;
 
+// Explicit sign-in or sign-out starts a different session. Renewal keeps it.
+let generation = 0;
+function contextChanged() {
+  return Object.assign(new Error('Your session or business changed. Check the current page before trying again.'), {
+    code: 'REQUEST_CONTEXT_CHANGED',
+  });
+}
+function beginSession() {
+  generation += 1;
+  refreshPromise = null;
+}
 export function setAccessToken(token) {
+  beginSession();
+  applyToken(token);
+}
+function applyToken(token) {
   accessToken = token || null;
   if (accessToken) updateSocketToken(accessToken);
 }
 export function getAccessToken() { return accessToken; }
 export function clearAccessToken() {
+  beginSession();
   accessToken = null;
   disconnectSocket();
 }
 
-async function fetchWithTimeout(url, options) {
+// options.timeoutMs: a longer wait for a call that sends a file over a slow connection.
+async function fetchWithTimeout(url, { timeoutMs = REQUEST_TIMEOUT_MS, ...options }) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try { return await fetch(url, { ...options, signal: controller.signal }); }
   finally { clearTimeout(timer); }
 }
 
 async function refreshSession() {
   if (!refreshPromise) {
+    const started = generation;
     refreshPromise = fetchWithTimeout(`${BASE_URL}/api/auth/business-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -38,10 +56,11 @@ async function refreshSession() {
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.accessToken) throw new Error('Session refresh failed');
-        setAccessToken(data.accessToken);
+        if (generation !== started) throw contextChanged();
+        applyToken(data.accessToken);
         return data;
       })
-      .finally(() => { refreshPromise = null; });
+      .finally(() => { if (generation === started) refreshPromise = null; });
   }
   return refreshPromise;
 }
@@ -49,11 +68,12 @@ async function refreshSession() {
 export function restoreBusinessSession() { return refreshSession(); }
 
 export async function logoutBusinessSession() {
-  try {
-    await fetchWithTimeout(`${BASE_URL}/api/auth/business-session/logout`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-    });
-  } finally { clearAccessToken(); }
+  // Retire the old session immediately. A late logout response must never
+  // clear a newer login. The logout endpoint uses the session cookie.
+  clearAccessToken();
+  await fetchWithTimeout(`${BASE_URL}/api/auth/business-session/logout`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+  });
 }
 
 import { invalidatePermissionCache } from './permissionCache';
@@ -83,6 +103,14 @@ export async function request(path, options = {}) {
   const isLoginCall = path.startsWith('/api/auth/login');
   const isSessionCall = path.startsWith('/api/auth/business-session');
 
+  const started = generation;
+  const adminBizId = localStorage.getItem('admin_selected_biz');
+  function checkContext() {
+    if (generation !== started || adminBizId !== localStorage.getItem('admin_selected_biz')) {
+      throw contextChanged();
+    }
+  }
+
   async function send(token) {
     // Preserve caller headers for non-security concerns, but make authentication
     // and business selection authoritative. A caller must not be able to
@@ -98,7 +126,6 @@ export async function request(path, options = {}) {
     }
     if (token) headers.set('Authorization', `Bearer ${token}`);
     else headers.delete('Authorization');
-    const adminBizId = localStorage.getItem('admin_selected_biz');
     if (adminBizId) headers.set('x-admin-business-id', adminBizId);
     else headers.delete('x-admin-business-id');
 
@@ -109,16 +136,30 @@ export async function request(path, options = {}) {
     });
   }
 
+  // options.asText: a file (a CSV export). An OK answer is returned as text;
+  // a refusal is still read as the server's JSON error.
+  const read = (r) => (options.asText && r.ok
+    ? r.text().then((text) => ({ text }))
+    : r.json().catch(() => ({ message: r.statusText })));
   let res = await send(accessToken);
-  let data = await res.json().catch(() => ({ message: res.statusText }));
+  let data = await read(res);
+  if (res.status === 401) checkContext();
   const secondFactor = asksSecondFactor(path, res.status, data);
   if (res.status === 401 && !isLoginCall && !isSessionCall && accessToken && !secondFactor) {
+    let renewed = false;
     try {
       await refreshSession();
-      res = await send(accessToken);
-      data = await res.json().catch(() => ({ message: res.statusText }));
+      renewed = true;
+    } catch {
+      checkContext();
+      // Preserve the original refusal for the normal sign-out path below.
     }
-    catch { clearAccessToken(); }
+    checkContext();
+    if (renewed && accessToken) {
+      res = await send(accessToken);
+      data = await read(res);
+      if (res.status === 401) checkContext();
+    }
   }
 
   if (!res.ok) {
@@ -164,5 +205,5 @@ export async function request(path, options = {}) {
     }
     throw err;
   }
-  return data;
+  return options.asText ? data.text : data;
 }

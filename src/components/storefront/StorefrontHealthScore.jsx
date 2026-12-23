@@ -1,7 +1,7 @@
 // src/components/storefront/StorefrontHealthScore.jsx
 // Live storefront scoring panel — evaluates completeness and suggests improvements.
 import { Card, Tag } from '@/components/instrument';
-import { Check, X, TrendingUp, AlertTriangle, Lightbulb } from 'lucide-react';
+import { Check, X, TrendingUp, AlertTriangle, Lightbulb } from '@/components/icons';
 
 // ── Scoring Rules ─────────────────────────────────────────────────────
 // Each rule checks whether the storefront has an essential element.
@@ -93,7 +93,6 @@ function getEnhancementTips(tiles, businessType) {
       icon: TrendingUp,
       title: 'Add video content',
       desc: 'Storefronts with video see 2x more engagement. Try the video player widget.',
-      tier: 'NITRO_BRONZE',
     });
   }
   if (!hasSocial && widgetCount >= 5) {
@@ -101,7 +100,6 @@ function getEnhancementTips(tiles, businessType) {
       icon: TrendingUp,
       title: 'Connect your social feed',
       desc: 'Show your latest Instagram posts to keep your storefront fresh and active.',
-      tier: 'NITRO_BRONZE',
     });
   }
   if (!hasStats && widgetCount >= 5) {
@@ -109,7 +107,6 @@ function getEnhancementTips(tiles, businessType) {
       icon: TrendingUp,
       title: 'Show live stats',
       desc: 'Display follower count, orders, or rating to build trust at a glance.',
-      tier: 'NITRO_SILVER',
     });
   }
   if (widgetCount >= 6 && businessType === 'RESTAURANT') {
@@ -117,7 +114,6 @@ function getEnhancementTips(tiles, businessType) {
       icon: Lightbulb,
       title: 'Pro tip for restaurants',
       desc: 'Put your best-looking food photo in the hero header — it\'s the #1 driver of menu orders.',
-      tier: null,
     });
   }
   if (widgetCount >= 6 && businessType === 'HOTEL') {
@@ -125,7 +121,6 @@ function getEnhancementTips(tiles, businessType) {
       icon: Lightbulb,
       title: 'Pro tip for hotels',
       desc: 'Use the showcase gallery before the product grid — guests browse rooms visually first.',
-      tier: null,
     });
   }
   return tips.slice(0, 3);
@@ -145,12 +140,6 @@ function getScoreLabel(score) {
   if (score >= 20) return 'Getting started';
   return 'Empty';
 }
-
-// 'NITRO_BRONZE' → 'Bronze'
-const tierWord = (tier) => {
-  const text = String(tier || '').replace('NITRO_', '').toLowerCase();
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
 
 export default function StorefrontHealthScore({ draft, businessType }) {
   const tiles = draft?.layoutJson?.tiles || [];
@@ -238,7 +227,6 @@ export default function StorefrontHealthScore({ draft, businessType }) {
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <p style={{ margin: 0, font: '500 13px/1.4 var(--font)', color: 'var(--text)' }}>{tip.title}</p>
-                  {tip.tier && <Tag>{tierWord(tip.tier)}</Tag>}
                 </div>
                 <p className="i-small" style={{ margin: '2px 0 0' }}>{tip.desc}</p>
               </div>

@@ -10,11 +10,13 @@
  *   - an assignment's status is ASSIGNED, CHECKED_IN, ON_DUTY, COMPLETED or CANCELLED
  *   - POST .../irops/reassign (transit.trips.manage) CANCELS the source trip and moves its confirmed
  *     passengers and its unloaded parcels onto a new trip on the chosen (active) vehicle
- *   - no route in the portal makes an assignment: drivers are put on trips from elsewhere
+ *   - Staff can assign drivers on the Trips page. This page shows the resulting roster.
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Bus, CalendarDays, CheckCircle2, Clock, Truck, Users, XCircle } from 'lucide-react';
+import { AlertCircle, Bus, CalendarDays, CheckCircle2, Clock, Truck, Users, XCircle } from '@/components/icons';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, Dialog, Empty, PageHead, Select, Skel, StatCard, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
@@ -54,6 +56,7 @@ export default function TransitDrivers() {
   const from = localDay(0);
   const to = localDay(DAYS_AHEAD);
   const rosterQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-roster', from, to],
     queryFn: async () => {
       const answer = await transitOpsApi.drivers({ startDate: from, endDate: to });
@@ -62,10 +65,11 @@ export default function TransitDrivers() {
     },
     enabled: ready && mayView,
   });
-  const roster = rosterQ.data || [];
+  const roster = isLost(rosterQ) ? [] : rosterQ.data || [];
   const refresh = () => qc.invalidateQueries({ queryKey: ['transit-roster'] });
 
   const fleetQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-fleet-for-reassign'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
@@ -101,6 +105,7 @@ export default function TransitDrivers() {
   };
 
   const reassign = useMutation({
+    ...SEND_NOW,
     mutationFn: (body) => transitOpsApi.iropsReassign(body),
     onSuccess: (answer) => {
       toast.go(answer?.message || 'Trip reassigned');
@@ -113,14 +118,14 @@ export default function TransitDrivers() {
 
   // ── what is shown ───────────────────────────────────────────────────────
   const loading = !ready || rosterQ.isLoading;
-  const failed = rosterQ.isError;
+  const failed = isLost(rosterQ);
   const onDuty = today.filter((a) => a.status === 'CHECKED_IN' || a.status === 'ON_DUTY').length;
   const done = today.filter((a) => a.status === 'COMPLETED').length;
 
   const board = () => {
     if (!ready) return <Skel style={{ height: 220 }} />;
     if (!mayView) return <NoRight what="the drivers" right="transit.drivers.manage" />;
-    if (rosterQ.isError) return <Card><LoadFailed query={rosterQ} subject="the roster" /></Card>;
+    if (isLost(rosterQ)) return <Card><LoadFailed query={rosterQ} subject="the roster" /></Card>;
     if (rosterQ.isLoading) return <Skel style={{ height: 220 }} />;
     if (byDriver.size === 0) {
       return <Card><Empty icon={Users} title="Nobody is rostered today" body="No driver is assigned to a trip for today." /></Card>;
@@ -188,7 +193,7 @@ export default function TransitDrivers() {
   };
 
   const ahead = () => {
-    if (!ready || !mayView || rosterQ.isError || rosterQ.isLoading) return null;
+    if (!ready || !mayView || isLost(rosterQ) || rosterQ.isLoading) return null;
     return (
       <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
@@ -245,6 +250,8 @@ export default function TransitDrivers() {
         </div>
       )}
 
+      <OutOfDate query={rosterQ} subject="The roster" style={{ marginTop: 16 }} />
+
       <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
           <div>
@@ -263,6 +270,8 @@ export default function TransitDrivers() {
             This cancels the trip you choose and moves its confirmed passengers and its parcels not yet on the road onto a new trip on the vehicle you choose.
           </Notice>
           {problem && <FormProblem>{problem}</FormProblem>}
+          {isLost(rosterQ) && <LoadFailed query={rosterQ} subject="the trips to move" inline />}
+          <OutOfDate query={rosterQ} subject="The list of trips" />
           <Select
             label="Trip to move"
             value={form.sourceTripId}
@@ -270,7 +279,7 @@ export default function TransitDrivers() {
             // The trips listed span the next days: each says its date as well as its time.
             options={[{ value: '', label: 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: `${t.routeName}, ${when(t.departureAt)}` }))]}
           />
-          {openTrips.length === 0 && ready && !rosterQ.isLoading && (
+          {openTrips.length === 0 && ready && !rosterQ.isLoading && !failed && (
             <p className="i-small" style={{ margin: 0 }}>Only trips with a driver assigned in the next {DAYS_AHEAD} days are listed here.</p>
           )}
           {!mayFleet ? <NoRight what="the vehicles" right="transit.fleet.view" />
@@ -286,7 +295,7 @@ export default function TransitDrivers() {
                 )}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
-            <Button variant="danger" busy={reassign.isPending} disabled={!form.sourceTripId || !form.targetVehicleId} onClick={submitReassign}>Move the trip now</Button>
+            <Button variant="danger" busy={reassign.isPending} disabled={rosterQ.isError || fleetQ.isError || !form.sourceTripId || !form.targetVehicleId} onClick={submitReassign}>Move the trip now</Button>
           </div>
         </div>
       </Dialog>

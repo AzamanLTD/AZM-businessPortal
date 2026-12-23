@@ -15,13 +15,13 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '@/components/icons';
 
 import { barCategories, locate, sectionHref } from '@/lib/nav';
 import { useTheme } from '@/lib/theme';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { BottomBar, SideNav, TopNav } from './Bars';
-import { HeaderTools, StripTools, pop, useDismiss } from './DeskTools';
+import { MobilePages, HeaderTools, StripTools, pop, useDismiss } from './DeskTools';
 import { AnimatePresence, m } from './motion';
 import { pageFor } from './pages';
 import { Workspace } from './Workspace';
@@ -90,6 +90,7 @@ export function Desk({
   return (
     <div
       className="az-app"
+      data-counter={currentTo === '/transit-counter' || undefined}
       data-side={hasSide ? (collapsed ? 'collapsed' : 'open') : undefined}
       data-bar={bar.length > 1 || undefined}
     >
@@ -119,6 +120,8 @@ export function Desk({
           </AnimatePresence>
         </div>
 
+        <MobilePages nav={nav} category={category} stack={stack} currentTo={currentTo}
+          openKeys={openKeys} refusal={refusal} title={here?.item.label || pageFor(location.pathname)?.label || brandName} />
         <TopNav category={category} sectionId={section?.id || null} pathname={location.pathname} refusal={refusal} />
 
         <div className="az-header__end">

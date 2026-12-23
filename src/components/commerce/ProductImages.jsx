@@ -3,7 +3,7 @@
  * link pasted in. The server keeps only the address.
  */
 import { useState } from 'react';
-import { ImagePlus, X } from 'lucide-react';
+import { ImagePlus, X } from '@/components/icons';
 
 import { Button, Input } from '@/components/instrument';
 import { toast } from '@/lib/toast';

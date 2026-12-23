@@ -6,7 +6,7 @@
  * with: /orders/42 is the Orders page, and opening it does not open a second
  * sheet. Money is one page with several addresses (its tabs).
  */
-import { LayoutGrid, Package } from 'lucide-react';
+import { LayoutGrid, Package } from '@/components/icons';
 import { DOMAINS } from '@/lib/nav';
 
 /** Pages the bars do not list but the portal has. */
@@ -16,7 +16,8 @@ const UNLISTED = [
 ];
 
 /** What a sheet is called when the bar's word reads oddly on a tab. */
-const TAB_LABEL = { '/': 'Home', '/finance': 'Money', '/storefront': 'Storefront editor', '/transit-fleet': 'Fleet' };
+// /products is the restaurant's Menu in its bar and everyone else's Products; the page is titled Products.
+const TAB_LABEL = { '/': 'Home', '/finance': 'Money', '/storefront': 'Storefront editor', '/transit-fleet': 'Fleet', '/products': 'Products' };
 
 const MONEY = '/finance';
 const isMoney = (path) => path === MONEY || path.startsWith(`${MONEY}/`);
@@ -60,7 +61,10 @@ export function pageFor(pathname) {
   return best;
 }
 
-export const pageByKey = (key) => BY_KEY[key] || null;
+export const pageByKey = (key, kind) => {
+  const page = BY_KEY[key] || null;
+  return kind === 'FUEL' && key === '/pos' ? { ...page, label: 'Station desk' } : page;
+};
 
 /** What to write after a sheet's name when it is showing something inside the page. */
 export function crumbFor(page, pathname) {

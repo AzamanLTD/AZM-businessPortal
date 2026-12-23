@@ -17,13 +17,14 @@
  */
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Radar } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
+import { Radar } from '@/components/icons';
 
 import { Card, CardHead, CardBody, Failed, Tag } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
 import { refusalWords } from '@/lib/refusal';
 import {
-  PRESENCE_VIEW, PRESENT_NOW_REFRESH_MS, clockText, presenceApi, presentNowKey, readPresentNow, signalText, sinceText,
+  PRESENCE_VIEW, PRESENT_NOW_REFRESH_MS, clockText, presenceFor, presentNowKey, readPresentNow, signalText, sinceText,
 } from '@/lib/presence';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -95,13 +96,18 @@ function Group({ title, count, children, note }) {
  * @param {string} [props.testId]
  * @param {object} [props.style]
  */
-export default function PresentNowPanel({ title = 'Here now', testId = 'present-now', style }) {
+export default function PresentNowPanel(props) {
+  const businessId = useAuth()?.bizProfile?.id;
+  return businessId ? <WorkplacePanel key={businessId} {...props} businessId={businessId} /> : null;
+}
+
+function WorkplacePanel({ businessId, title = 'Here now', testId = 'present-now', style }) {
   const view = usePresenceView();
   const [locationId, setLocationId] = useState('');
 
   const query = useQuery({
-    queryKey: presentNowKey(locationId),
-    queryFn: async () => readPresentNow(await presenceApi.presentNow(locationId || undefined)),
+    queryKey: [...presentNowKey(locationId), businessId],
+    queryFn: async () => readPresentNow(await presenceFor(businessId).presentNow(locationId || undefined)),
     enabled: view === 'ask',
     refetchInterval: PRESENT_NOW_REFRESH_MS,
     retry: false,

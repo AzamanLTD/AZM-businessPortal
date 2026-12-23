@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { Card, Button, Tag, Input, PageHead, StatCard, Empty } from '@/components/instrument';
-import { Search, MapPin, ShieldAlert, RefreshCw } from 'lucide-react';
+import { Search, MapPin, ShieldAlert, RefreshCw } from '@/components/icons';
 import { PAGE_STYLE } from '@/lib/growthShared';
 
 const CATEGORY_ORDER = [
@@ -156,7 +156,7 @@ export default function AdminMarketplace() {
 
       {/* Headline metrics — every category, not just the four big verticals */}
       <div className="i-stat-row">
-        <StatCard label="Total registered" value={adminBusinesses?.length ?? 0} />
+        <StatCard label="Total registered" value={adminBusinesses ? adminBusinesses.length : '—'} />
         {Object.entries(stats).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([cat, n]) => (
           <StatCard key={cat} label={typeLabel(cat)} value={n} hint={<span className="i-code" style={CODE}>{cat}</span>} />
         ))}

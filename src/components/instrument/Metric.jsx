@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import NumberFlow from '@number-flow/react';
 import { Spark } from './Sparkline';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight } from '@/components/icons';
 
 export function Metric({ label, value, unit, delta, series, precision, loading }) {
   const [hasMounted, setHasMounted] = useState(false);

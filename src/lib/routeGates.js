@@ -13,6 +13,7 @@ export const ROUTE_GATES = [
   // Staff holding a read right are answered (businessOrderController
   // ORDER_READ, businessProductController PRODUCT_READ).
   { path: '/orders',              permission: ['orders.view', 'orders.manage'] },
+  { path: '/order-report',        permission: ['orders.view', 'orders.manage'] },
   { path: '/products',            permission: ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'] },
   // Staff with reservation or front-desk rights act for the business
   // (backend services/businessActor): the list is answered to any of
@@ -25,6 +26,7 @@ export const ROUTE_GATES = [
   { path: '/presence/beacons',   permission: 'presence.beacons.manage' },
   { path: '/notifications',      ownerOnly: true },
   { path: '/checkin',            permission: 'reservations.manage' },
+  { path: '/onboarding',         ownerOnly: true },
   { path: '/kyb',                ownerOnly: true },
   { path: '/employees',          permission: 'employees.view' },
   { path: '/scheduling',        permission: 'shifts.view' },
@@ -34,6 +36,9 @@ export const ROUTE_GATES = [
   { path: '/dine-in',            permission: 'restaurant.dinein.manage' },
   { path: '/guests',            permission: 'restaurant.dinein.manage' },
   { path: '/restaurant-tables',   permission: 'restaurant.tables.manage' },
+  { path: '/restaurant-table-codes', permission: 'restaurant.tables.manage' },
+  // GET /api/dine-in/reports answers the reports right or analytics.
+  { path: '/restaurant-reports',  permission: ['restaurant.reports.view', 'analytics.view'] },
   { path: '/restaurant-kitchen',  permission: 'restaurant.kitchen.view' },
   { path: '/restaurant-inventory', permission: 'restaurant.inventory.view' },
   { path: '/retail-inventory',    permission: 'retail.view' },
@@ -44,11 +49,15 @@ export const ROUTE_GATES = [
   { path: '/transit',             permission: ['transit.trips.view', 'transit.trips.manage'] },
   { path: '/transit-fleet',       permission: 'transit.fleet.view' },
   { path: '/transit-drivers',     permission: 'transit.drivers.manage' },
+  { path: '/transit-counter',     permission: 'transit.counter.sell' },
   { path: '/transit-manifests',   permission: 'transit.manifests.view' },
   { path: '/transit-cargo',       permission: 'transit.cargo.view' },
   // Web ordering reads marketing.view only (the longer path wins over /marketing).
   { path: '/marketing/web-ordering', permission: 'marketing.view' },
-  { path: '/marketing', permission: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },
+  // Rewards: the program is read with marketing.view or promotions.manage, the till
+  // also answers orders.manage (routes/storeRewardsRoutes.js), so any of the three opens the page.
+  { path: '/marketing/rewards', permission: ['marketing.view', 'marketing.promotions.manage', 'orders.manage'] },
+  { path: '/marketing', permission: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish'] },
   { path: '/showcase', permission: ['marketing.view', 'marketing.publish', 'showcase.manage', 'storefront.manage'] },
   // Reviews: the list, replies and disputes are on /api/business-os (staff with
   // a review right); sharing a review as a story stays with the owner.
@@ -64,6 +73,7 @@ export const ROUTE_GATES = [
   // A hotel's stay terms: anyone acting for the business reads them; the
   // page lets only settings.manage save (as the backend does).
   { path: '/settings/stays',      permission: 'settings.manage' },
+  { path: '/settings/devices',    permission: 'devices.manage' },
   { path: '/settings/developer',  permission: 'settings.manage' },
 ];
 

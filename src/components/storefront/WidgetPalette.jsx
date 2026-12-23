@@ -1,6 +1,6 @@
 // src/components/storefront/WidgetPalette.jsx
-import { Tag, Failed } from '@/components/instrument';
-import { Lock, Plus, Layers } from 'lucide-react';
+import { Failed } from '@/components/instrument';
+import { Plus, Layers } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 // 'COMMERCE' → 'Commerce', 'BRONZE' → 'Bronze': server words shown as words.
@@ -102,7 +102,7 @@ const WIDGET_ORDER_BY_TYPE = {
   GENERAL: ['hero_header', 'quick_info_bar', 'product_grid', 'action_buttons', 'showcase_gallery', 'review_carousel', 'contact_card', 'location_map', 'promo_banner', 'video_player', 'social_feed', 'live_stats', 'animated_counter', 'custom_html', 'gradient_hero'],
 };
 
-export default function WidgetPalette({ widgets, eligibility, onAdd, isLocked, businessType = 'GENERAL', failed = null, onRetry }) {
+export default function WidgetPalette({ widgets, onAdd, businessType = 'GENERAL', failed = null, onRetry }) {
   const categories = ['HEADER', 'CONTENT', 'COMMERCE', 'SOCIAL', 'MEDIA'];
   const subtitles = WIDGET_SUBTITLES[businessType] || WIDGET_SUBTITLES.GENERAL;
   const orderPref = WIDGET_ORDER_BY_TYPE[businessType] || WIDGET_ORDER_BY_TYPE.GENERAL;
@@ -152,26 +152,21 @@ export default function WidgetPalette({ widgets, eligibility, onAdd, isLocked, b
             <p className="i-caption mb-2">{sentence(cat)}</p>
             <div className="space-y-2">
               {catWidgets.map(widget => {
-                const locked = isLocked ? isLocked(widget.widgetType) : false;
                 const subtitle = subtitles[widget.widgetType];
                 return (
                   <button
                     key={widget.id || widget.widgetType}
                     type="button"
-                    disabled={locked}
                     onClick={() => onAdd(widget.widgetType, widget.defaultProps || {})}
                     className={cn(
                       'w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors',
                       'border border-[color:var(--line)] bg-[var(--surface)] rounded-[var(--r4)]',
-                      locked ? 'opacity-50 cursor-not-allowed' : 'hover:border-[color:var(--line-firm)]'
+                      'hover:border-[color:var(--line-firm)]'
                     )}
                   >
                     <div className="w-8 h-8 flex items-center justify-center flex-shrink-0"
                       style={{ background: 'var(--surface-sunk)', color: 'var(--text-2)', borderRadius: 'var(--r2)' }}>
-                      {locked
-                        ? <Lock size={16} strokeWidth={1.75} />
-                        : <Plus size={16} strokeWidth={1.75} />
-                      }
+                      <Plus size={16} strokeWidth={1.75} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="truncate" style={{ margin: 0, font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>
@@ -183,9 +178,6 @@ export default function WidgetPalette({ widgets, eligibility, onAdd, isLocked, b
                         </p>
                       )}
                     </div>
-                    {widget.minAzmStake > 0 && (
-                      <Tag>{sentence((widget.tier || '').replace('NITRO_', '')) || 'Pro'}</Tag>
-                    )}
                   </button>
                 );
               })}

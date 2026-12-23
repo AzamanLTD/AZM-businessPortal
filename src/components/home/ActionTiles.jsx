@@ -7,19 +7,17 @@
  */
 import { Link } from 'react-router-dom';
 import { gateFor } from '@/lib/routeGates';
+import { pageAvailable } from '@/lib/capabilities';
 import {
-  Bus, Route, QrCode, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
+  Bus, Route, Utensils, ChefHat, ConciergeBell, Hotel, Sparkles, Users,
   Package, CalendarPlus, UserPlus, Megaphone, Receipt,
-} from 'lucide-react';
+} from '@/components/icons';
 
 /** Every tile the home page can offer. `perm` is any-of; `ownerOnly` needs the owner. */
 export const HOME_TILES = {
   TRANSIT: [
     { to: '/transit', label: 'Trips', desc: 'Departures and seats sold', icon: Route, perm: ['transit.trips.view', 'transit.trips.manage'] },
     { to: '/transit-manifests', label: 'Manifests', desc: 'Who is on each trip', icon: Bus, perm: ['transit.manifests.view', 'transit.manifests.manage'] },
-    // Staff check in for the business only with reservations.manage
-    // (marketplaceController _checkInActor); a manifest right alone does not.
-    { to: '/checkin', label: 'Board passengers', desc: 'Scan a ticket or find a passenger', icon: QrCode, perm: ['reservations.manage'] },
   ],
   RESTAURANT: [
     // The counter's own right: the page is gated on it, so a tile shown for
@@ -34,10 +32,7 @@ export const HOME_TILES = {
     // The guest book is the counter's (dineInController getGuests: restaurant.dinein.manage).
     { to: '/guests', label: 'Guests', desc: 'Who has had a tab here', icon: Users, perm: ['restaurant.dinein.manage'] },
   ],
-  // The till (/pos) is left out on purpose. The server refuses every new
-  // point-of-sale order today (POS_SETTLEMENT_NOT_ENABLED), so a tile saying
-  // "Take a payment" led to a sale that could not be completed. It comes
-  // back when the server can record a till sale.
+  // DailyTools checks cash availability before offering the till.
   ALL: [
     { to: '/products?new=true', label: 'Add a product', desc: 'Name, price and photo', icon: Package, perm: ['restaurant.menu.manage', 'retail.manage'] },
     { to: '/reservations?new=true', label: 'New reservation', desc: 'Book a guest in', icon: CalendarPlus, perm: ['reservations.manage'] },
@@ -74,7 +69,7 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
     if (seen.has(path)) continue;
     if (tile.ownerOnly ? !isOwner : !(isOwner || can(tile.perm))) continue;
     if (!gateLetsIn(path, can, isOwner)) continue;
-    if (!available(path)) continue;
+    if (!available(path) || !pageAvailable(type, path)) continue;
     seen.add(path);
     out.push(tile);
     if (out.length >= limit) break;

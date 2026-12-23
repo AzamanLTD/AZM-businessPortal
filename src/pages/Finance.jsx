@@ -29,7 +29,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Banknote, Download, Plus, Receipt, RotateCcw, Scale, Shield, Trash2, Wallet,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { financeApi } from '@/lib/marketplaceApi';
 import { orders as ordersApi } from '@/lib/api';
@@ -434,9 +434,9 @@ export function pnlInCedis(current, prior, rate) {
     return {
       income,
       expenses,
-      totalIncome: cediFigure({ ghs: g.totalIncome ?? null, usdc: p.totalIncome ?? 0 }, rate),
-      totalExpenses: cediFigure({ ghs: g.totalExpenses ?? null, usdc: p.totalExpenses ?? 0 }, rate),
-      netProfit: cediFigure({ ghs: g.netProfit ?? null, usdc: p.netProfit ?? 0 }, rate),
+      totalIncome: cediFigure({ ghs: g.totalIncome ?? null, usdc: p.totalIncome ?? null }, rate),
+      totalExpenses: cediFigure({ ghs: g.totalExpenses ?? null, usdc: p.totalExpenses ?? null }, rate),
+      netProfit: cediFigure({ ghs: g.netProfit ?? null, usdc: p.netProfit ?? null }, rate),
     };
   };
   return { now: side(current), before: side(prior) };

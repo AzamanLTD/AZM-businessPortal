@@ -53,6 +53,7 @@ function startServer(search = '', { olderServer = false } = {}) {
   sent = [];
   const spy = vi.fn(async (input, init = {}) => {
     sent.push({
+      workplace: new Headers(init.headers).get('x-azaman-business'),
       method: (init.method || 'GET').toUpperCase(),
       path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''),
       body: init.body ? JSON.parse(init.body) : undefined,
@@ -195,9 +196,11 @@ describe('beacons page', () => {
   });
 
   it('lists the beacons of a location with their IDs, when each was last seen, and the retired ones apart', async () => {
-    mount(<Beacons />, startServer('presence=on'));
+    const home = startServer('presence=on');
+    mount(<Beacons />, home);
     const rows = await screen.findAllByTestId('beacon-row');
     expect(rows).toHaveLength(3);
+    expect(asked('GET', /presence\/beacons$/)[0].workplace).toBe(String(home.bizProfile.id));
     // One request: the business's beacons and its locations together.
     expect(asked('GET', /presence\/beacons$/)).toHaveLength(1);
     expect(asked('GET', /^\/api\/business\/locations/)).toHaveLength(0);

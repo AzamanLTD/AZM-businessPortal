@@ -14,27 +14,36 @@
  * (components/desk/pages.js) read.
  *
  * `perm` is the exact key the server's requirePermission() checks for that
- * page; `ownerOnly` marks pages the server answers for the owner only;
- * `vertical` lists the kinds of business that have the page. Hiding a page
- * here only spares a person a refusal: the server decides either way.
+ * page; `ownerOnly` marks pages the server answers for the owner only.
+ * Which kinds of business have a page is src/lib/capabilities.js, the one
+ * list: a page it does not give a kind is never in that kind's bars, however
+ * it is placed here. `vertical` on a section or page is only where it is
+ * drawn (so a page two sections could hold is not listed twice);
+ * the nav test fails when it names a kind that does not have the page.
+ * Hiding a page here only spares a person a refusal: the server decides either way.
  */
 
 import {
-  Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
+  BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
-  Megaphone, MessageSquare, Package, Palette, Plane, Radar, Receipt, Route, Scale,
-  Settings, ShieldCheck, Sparkles, Star, Store, TrendingUp, Truck, UserCog,
+  Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Radar, Receipt, Route, Scale,
+  Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
-} from 'lucide-react';
+} from '@/components/icons';
+import { pageAvailable } from '@/lib/capabilities';
 
 const RESERVATIONS_READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
 const ORDERS_READ = ['orders.view', 'orders.manage'];
-/** Every kind of business but a hotel, which keeps its reservations at the front desk. */
-const NOT_HOTEL = ['RESTAURANT', 'TRANSIT', 'RETAIL', 'SERVICES', 'GENERAL'];
+/** Where a hotel's reservations are drawn: at the front desk, not under Orders. */
+const NOT_HOTEL = ['RESTAURANT', 'SERVICES'];
 
 const reservations = { to: '/reservations', label: 'Reservations', icon: CalendarCheck, perm: RESERVATIONS_READ };
 const orders = { to: '/orders', label: 'Orders', icon: Receipt, perm: ORDERS_READ };
-const products = { to: '/retail-inventory', label: 'Products', icon: Package, perm: 'retail.view' };
+const stockLevels = { to: '/retail-inventory', label: 'Stock', icon: Boxes, perm: 'retail.view', vertical: ['RETAIL', 'GENERAL'] };
+const CATALOGUE_READ = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'];
+/** What a restaurant sells is its menu; what anyone else sells is its products. */
+const menu = { to: '/products', label: 'Menu', icon: UtensilsCrossed, perm: CATALOGUE_READ };
+const catalogue = { to: '/products', label: 'Products', icon: Package, perm: CATALOGUE_READ };
 const stock = { to: '/restaurant-inventory', label: 'Stock', icon: Boxes, perm: 'restaurant.inventory.view' };
 const tabs = { to: '/dine-in', label: 'Tabs', icon: ChefHat, perm: 'restaurant.dinein.manage' };
 
@@ -47,6 +56,11 @@ export const DOMAINS = [
       ] },
       { id: 'messages', label: 'Messages', icon: MessageSquare, items: [
         { to: '/messages', label: 'Messages', icon: MessageSquare, perm: 'customers.messages' },
+      ] },
+      // Private messages between colleagues, apart from the customers' chats. No
+      // right is needed: working at the business is enough (businessOSTeamChatRoutes).
+      { id: 'team-chat', label: 'Team chat', icon: MessageCircle, waitingNoun: 'unread', items: [
+        { to: '/team-chat', label: 'Team chat', icon: MessageCircle, count: 'teamChat' },
       ] },
       // Owner-only on main (bizNotificationController.js:21).
       { id: 'notifications', label: 'Notifications', icon: Bell, items: [
@@ -70,14 +84,14 @@ export const DOMAINS = [
         { to: '/hotel-rooms', label: 'Rooms', icon: BedDouble, perm: 'hotel.rooms.view' },
         { to: '/hotel-housekeeping', label: 'Housekeeping', icon: Sparkles, perm: 'hotel.housekeeping.manage' },
       ] },
-      { id: 'dining', label: 'Dining', icon: ChefHat, vertical: ['HOTEL'], items: [tabs, stock] },
 
-      { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT', 'RETAIL'], items: [
+      { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT', 'RETAIL', 'FUEL'], items: [
         { to: '/pos', label: 'Point of sale', icon: Store, perm: 'orders.manage' },
       ] },
 
       { id: 'trips', label: 'Trips', icon: Route, vertical: ['TRANSIT'], items: [
         { to: '/transit', label: 'Trips', icon: Route, perm: ['transit.trips.view', 'transit.trips.manage'] },
+        { to: '/transit-counter', label: 'Ticket counter', icon: Bus, perm: 'transit.counter.sell' },
         { to: '/transit-manifests', label: 'Manifests', icon: ClipboardList, perm: 'transit.manifests.view' },
       ] },
       { id: 'fleet', label: 'Fleet', icon: Bus, vertical: ['TRANSIT'], items: [
@@ -90,18 +104,21 @@ export const DOMAINS = [
 
       { id: 'orders', label: 'Orders', icon: Receipt, items: [
         orders,
+        { to: '/order-report', label: 'Daily report', icon: BarChart3, perm: ORDERS_READ },
         { ...reservations, vertical: NOT_HOTEL },
       ] },
 
       { id: 'floor', label: 'Floor', icon: ClipboardList, vertical: ['RESTAURANT'], items: [
         { to: '/restaurant-tables', label: 'Floor plan', icon: ClipboardList, perm: 'restaurant.tables.manage' },
         tabs,
+        { to: '/restaurant-table-codes', label: 'Table codes', icon: QrCode, perm: 'restaurant.tables.manage' },
+        { to: '/restaurant-reports', label: 'Reports', icon: BarChart3, perm: ['restaurant.reports.view', 'analytics.view'] },
       ] },
       { id: 'kitchen', label: 'Kitchen', icon: ChefHat, vertical: ['RESTAURANT'], items: [
         { to: '/restaurant-kitchen', label: 'Kitchen', icon: ChefHat, perm: 'restaurant.kitchen.view' },
       ] },
-      { id: 'stock', label: 'Stock', icon: Boxes, vertical: ['RESTAURANT'], items: [stock, products] },
-      { id: 'products', label: 'Products', icon: Package, vertical: ['HOTEL', 'TRANSIT', 'RETAIL', 'SERVICES', 'GENERAL'], items: [products] },
+      { id: 'stock', label: 'Stock', icon: Boxes, vertical: ['RESTAURANT'], items: [stock, menu] },
+      { id: 'products', label: 'Products', icon: Package, vertical: ['RETAIL', 'SERVICES', 'GENERAL'], items: [catalogue, stockLevels] },
     ],
   },
   {
@@ -141,8 +158,8 @@ export const DOMAINS = [
       { id: 'payroll', label: 'Payroll', icon: Banknote, items: [
         { to: '/payroll', label: 'Payroll', icon: Banknote, perm: 'payroll.view' },
       ] },
-      // The guest book's route admits hotels and restaurants only (App.jsx).
-      { id: 'guests', label: 'Guests', icon: Users, vertical: ['HOTEL', 'RESTAURANT'], items: [
+      // The guest book is the dining room's: capabilities.js gives it to restaurants only.
+      { id: 'guests', label: 'Guests', icon: Users, items: [
         { to: '/guests', label: 'Guest book', icon: Users, perm: 'restaurant.dinein.manage' },
       ] },
     ],
@@ -156,8 +173,9 @@ export const DOMAINS = [
         { to: '/storefront/analytics', label: 'Traffic', icon: LineChart, perm: 'storefront.manage' },
       ] },
       { id: 'marketing', label: 'Marketing', icon: Megaphone, items: [
-        { to: '/marketing', label: 'Campaigns', icon: Megaphone, perm: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast'] },
+        { to: '/marketing', label: 'Campaigns', icon: Megaphone, perm: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish'] },
         { to: '/marketing/web-ordering', label: 'Web ordering', icon: Store, perm: 'marketing.view' },
+        { to: '/marketing/rewards', label: 'Rewards', icon: Ticket, perm: ['marketing.view', 'marketing.promotions.manage', 'orders.manage'] },
       ] },
       { id: 'reviews', label: 'Reviews', icon: Star, items: [
         { to: '/reviews', label: 'Reviews', icon: Star, perm: ['marketing.view', 'reviews.view', 'reviews.respond'] },
@@ -177,13 +195,15 @@ export const DOMAINS = [
       { id: 'business', label: 'Business', icon: Building2, items: [
         { to: '/settings', label: 'Profile and brand', icon: Settings },
         { to: '/settings/appearance', label: 'Appearance', icon: Palette },
+        { to: '/onboarding', label: 'Business setup', icon: ClipboardList, ownerOnly: true },
         { to: '/locations', label: 'Locations', icon: Building2, perm: 'locations.manage' },
         // Azaman Presence: register and rotate the Bluetooth beacons of each location.
         { to: '/presence/beacons', label: 'Beacons', icon: Radar, perm: 'presence.beacons.manage' },
         { to: '/groups', label: 'Business groups', icon: Building2 },
       ] },
       { id: 'platform', label: 'Platform', icon: Webhook, items: [
-        { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, vertical: ['HOTEL'], perm: 'settings.manage' },
+        { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, perm: 'settings.manage' },
+        { to: '/settings/devices', label: 'Paired phones', icon: Smartphone, perm: 'devices.manage' },
         { to: '/settings/messaging', label: 'Messaging', icon: MessageSquare, perm: 'settings.manage' },
         { to: '/settings/developer', label: 'Developer', icon: Webhook, perm: 'settings.manage' },
         { to: '/kyb', label: 'Verification', icon: ShieldCheck, ownerOnly: true },
@@ -204,6 +224,7 @@ export const DOMAINS = [
 export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {} }) {
   const allow = (n) =>
     (!n.vertical || n.vertical.includes(businessType)) &&
+    (!n.to || pageAvailable(businessType, n.to)) &&
     (n.ownerOnly ? (isOwner || isAdminView) : true) &&
     (!n.perm || isOwner || isAdminView || hasPermission(n.perm));
 
@@ -216,7 +237,8 @@ export function resolveNav({ businessType, hasPermission, isOwner, isAdminView =
         .filter(allow)
         .map((g) => ({
           ...g,
-          items: g.items.filter(allow).map((i) => ({ ...i, badge: i.count ? counts[i.count] : undefined })),
+          label: businessType === 'FUEL' && g.id === 'till' ? 'Stations' : g.label,
+          items: g.items.filter(allow).map((i) => ({ ...i, label: businessType === 'FUEL' && i.to === '/pos' ? 'Station desk' : i.label, badge: i.count ? counts[i.count] : undefined })),
         }))
         .filter((g) => g.items.length),
     }))

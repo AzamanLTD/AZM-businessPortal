@@ -42,16 +42,6 @@ export function formatDateTime(ts) {
   return new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export const ORDER_STATUS_META = {
-  AWAITING_PAYMENT: { label: 'Awaiting Payment', color: '#f59e0b', bg: '#f59e0b1a' },
-  PAID:             { label: 'Paid',              color: '#4f8ef7', bg: '#4f8ef71a' },
-  DELIVERED:        { label: 'Delivered',         color: '#a78bfa', bg: '#a78bfa1a' },
-  COMPLETED:        { label: 'Completed',         color: '#00d97e', bg: '#00d97e1a' },
-  DISPUTED:         { label: 'Disputed',          color: '#f43f5e', bg: '#f43f5e1a' },
-  REFUNDED:         { label: 'Refunded',          color: '#7b7b9a', bg: '#7b7b9a1a' },
-  CANCELLED:        { label: 'Cancelled',         color: '#4a4a6a', bg: '#4a4a6a1a' },
-};
-
 export const KYB_STATUS_META = {
   // Status colours from the kit's tokens, so they hold in light and dark.
   UNVERIFIED: { label: 'Not started',   color: 'var(--text-2)', bg: 'var(--surface-sunk)' },

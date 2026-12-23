@@ -1,3 +1,5 @@
+import { businessTypeOf } from '@/lib/capabilities';
+import { useAuth } from '@/lib/AuthContext';
 /**
  * The stack of sheets on the desk.
  *
@@ -14,7 +16,7 @@ import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState,
 } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 
 import { AnimatePresence, m } from './motion';
 import { crumbFor, pageByKey, pageFor } from './pages';
@@ -102,7 +104,7 @@ const sameFigure = (a, b) => a === b || (!!a && !!b && a.state === b.state && a.
 function PaneView({
   pane, active, isHome, arrive, figure, overflow, renderPage, onOpen, onClose, onNavigate, onPeek,
 }) {
-  const page = pageByKey(pane.key);
+  const page = pageByKey(pane.key, businessTypeOf(useAuth()?.bizProfile));
   // A sheet laid down now starts as a spine and opens on the next frame, so
   // it is seen to slide open. Sheets there from the start are simply there.
   const [settled, setSettled] = useState(!arrive);
@@ -187,7 +189,8 @@ const samePane = (a, b) => a.pane === b.pane && a.active === b.active && a.isHom
 const Pane = memo(PaneView, samePane);
 
 function Peek({ peek, figure }) {
-  const page = peek ? pageByKey(peek.key) : null;
+  const kind = businessTypeOf(useAuth()?.bizProfile);
+  const page = peek ? pageByKey(peek.key, kind) : null;
   return (
     <AnimatePresence>
       {page && (

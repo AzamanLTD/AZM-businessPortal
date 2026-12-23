@@ -46,12 +46,11 @@ describe('amounts are whole minor units, never floats', () => {
     expect(minorToString(42000n, 'GHS')).toBe('420.00');
   });
 
-  it('shows cedis exactly, and a USDC tab as its cedi value at the rate, never dollars', () => {
+  it('shows cedis exactly, and a USDC tab as a dash: nothing is converted, nothing is dollars', () => {
     expect(money(125_000n, 'GHS')).toBe('GH₵ 1,250.00');
     expect(money(7n, 'GHS')).toBe('GH₵ 0.07');
-    expect(money(1_332_500_000n, 'USDC', 10)).toBe('≈ GH₵ 133.25');
-    expect(money(1_332_400_000n, 'USDC', 10)).toBe('≈ GH₵ 133.24');
-    expect(money(1_332_500_000n, 'USDC')).toBe('—'); // no rate: a dash, never dollars
+    expect(money(1_332_500_000n, 'USDC', 10)).toBe('—'); // a rate is never used to convert
+    expect(money(1_332_500_000n, 'USDC')).toBe('—');
     expect(money(null, 'GHS')).toBe('—');
   });
 });
@@ -98,7 +97,8 @@ describe('totals', () => {
       { quantity: 1, unitPriceUsdc: '8.00000000', lineTotalUsdc: '8.00000000', unitPriceGhs: null, lineTotalGhs: null },
       { quantity: 2, unitPriceUsdc: '2.00000000', lineTotalUsdc: '4.00000000', unitPriceGhs: null, lineTotalGhs: null },
     ] };
-    expect(money(tabSubtotal(tab), 'USDC', 12.5)).toBe('≈ GH₵ 150.00');
+    expect(tabSubtotal(tab)).toBe(1_200_000_000n);
+    expect(money(tabSubtotal(tab), 'USDC')).toBe('—');
   });
 });
 

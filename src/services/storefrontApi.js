@@ -2,20 +2,41 @@
 // All authenticated endpoints use /me/* — the backend resolves businessProfileId from the JWT.
 // Public endpoints use /:businessProfileId/* for unauthenticated access.
 import { request } from '@/lib/apiCore';
+import { workplaceRequest } from '@/lib/workplaceRequest';
 
 const BASE = '/api/storefront';
 
-async function sfRequest(path, options) {
+// Backend wraps responses in { success, data } — unwrap transparently
+const unwrapped = (send) => async (path, options) => {
+  const response = await send(path, options);
+  return response?.data !== undefined ? response.data : response;
+};
+
+// An admin acts on the business chosen in this browser: every request carries
+// that choice, over anything the caller names. If it changed (in another tab)
+// while a page was still open, that page's work must not go to the new one.
+function currentEditor() {
   try {
-    const response = await request(path, options);
-    // Backend wraps responses in { success, data } — unwrap transparently
-    return response?.data !== undefined ? response.data : response;
-  } catch (err) {
-    throw err;
+    const stored = localStorage.getItem('biz_user');
+    if (!stored) return null;
+    const id = JSON.parse(stored)?.id;
+    if (id != null) return String(id);
+  } catch { /* Unreadable identity must never match a previous session. */ }
+  return Symbol('unknown editor');
+}
+
+function stillChosen(businessId, editor) {
+  if (currentEditor() !== editor) {
+    throw new Error('Nothing was sent because the signed-in person changed. Open the editor again.');
+  }
+  let chosen = null;
+  try { chosen = localStorage.getItem('admin_selected_biz'); } catch { /* no storage: no choice to check */ }
+  if (chosen && chosen !== businessId) {
+    throw new Error('Nothing was sent: another business has since been chosen in this browser. Go back to this one to continue.');
   }
 }
 
-export const storefrontApi = {
+const endpoints = (send, sfRequest = unwrapped(send)) => ({
   // ── PUBLIC (no auth — uses businessProfileId in URL) ──────────────────────
   /** Render the published storefront for a business (used by Flutter + public web) */
   getPublishedLayout: (businessProfileId) =>
@@ -93,7 +114,8 @@ export const storefrontApi = {
   // ── EXPERIENCE STUDIO ─────────────────────────────────────────────────────
   /**
    * The business's effective experience settings:
-   * { category, blueprint, defaults, presets, navigationModes, ... }.
+   * { category, blueprint, draftUpdatedAt, defaults, presets, navigationModes, ... }.
+   * draftUpdatedAt is the version of the draft these settings belong to.
    * (Removed by mistake in 0885c0b0; the Studio page could not load without it.)
    */
   getExperience: () => sfRequest(`${BASE}/me/experience`),
@@ -101,19 +123,32 @@ export const storefrontApi = {
   /**
    * Save the blueprint through PUT /me/experience: the server normalizes it
    * for the business's category and writes it into the draft's layout in a
-   * locked transaction, keeping the tiles. The draft's updatedAt, read just
-   * before, makes a save on top of another editor's newer draft a 409.
-   * (It used to PUT the whole layout to /me/draft, whose schema drops
-   * `experience`, so a Studio save was silently lost.)
+   * locked transaction, keeping the tiles. `expectedUpdatedAt` is the
+   * draftUpdatedAt the settings were loaded with, so a save on top of another
+   * editor's newer draft is a 409. (It used to be read again just before the
+   * save, which always named the newest draft and so refused nothing.)
+   * Returns the settings as saved with their new version.
    */
-  saveExperience: async (blueprint) => {
-    const draft = await sfRequest(`${BASE}/me/draft`);
-    return sfRequest(`${BASE}/me/experience`, {
+  saveExperience: async (blueprint, expectedUpdatedAt) => {
+    if (!expectedUpdatedAt) {
+      throw new Error('Nothing was saved: the version of these settings is not known. Load Experience Studio again.');
+    }
+    const answer = await send(`${BASE}/me/experience`, {
       method: 'PUT',
-      body: JSON.stringify({
-        ...(blueprint && typeof blueprint === 'object' ? blueprint : {}),
-        ...(draft?.updatedAt ? { expectedUpdatedAt: draft.updatedAt } : {}),
-      }),
+      body: JSON.stringify({ ...blueprint, expectedUpdatedAt }),
     });
+    return { blueprint: answer.data, draftUpdatedAt: answer.draftUpdatedAt };
+  },
+});
+
+export const storefrontApi = {
+  ...endpoints(request),
+
+  /** The same calls for one business, named on every request (x-azaman-business). */
+  at: (businessId) => {
+    if (!businessId) return storefrontApi;
+    const editor = currentEditor();
+    const send = workplaceRequest(request, businessId);
+    return endpoints((path, options) => { stillChosen(businessId, editor); return send(path, options); });
   },
 };

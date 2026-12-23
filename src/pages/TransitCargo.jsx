@@ -15,7 +15,7 @@
  */
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, Link as LinkIcon, Package, Plus, Truck } from 'lucide-react';
+import { CheckCircle2, Clock, Link as LinkIcon, Package, Plus, Truck } from '@/components/icons';
 import { cargoApi, transit as transitApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
@@ -23,10 +23,11 @@ import {
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
-import { isOpenTrip, serverSaid, toNum, usd, useRights, when } from '@/lib/transitView';
+import { isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
-import { useCediRate } from '@/lib/CediRate';
 
 const COLUMNS = [
   { key: 'PENDING', label: 'Waiting', tone: 'neutral' },
@@ -51,7 +52,6 @@ const FACT = { display: 'flex', alignItems: 'center', gap: 6 };
 const tripLabel = (t) => `${t.origin} to ${t.destination}, ${when(t.departureAt)}`;
 
 export default function TransitCargo() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const { isAdminView } = useAuth();
   const { ready, can } = useRights();
@@ -70,6 +70,7 @@ export default function TransitCargo() {
   const [proofError, setProofError] = useState('');
 
   const cargoQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-cargo', filterTrip, filterStatus],
     queryFn: async () => {
       const params = {};
@@ -84,6 +85,7 @@ export default function TransitCargo() {
   const parcels = cargoQ.data || [];
 
   const tripsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-trips'],
     queryFn: async () => {
       const answer = await transitApi.list();
@@ -154,13 +156,13 @@ export default function TransitCargo() {
 
   // ── what is shown ───────────────────────────────────────────────────────
   const loading = !ready || cargoQ.isLoading;
-  const failed = cargoQ.isError;
+  const failed = isLost(cargoQ);
   const inStatus = (...s) => parcels.filter((p) => s.includes(p.status)).length;
 
   const board = () => {
     if (!ready) return <Skel style={{ height: 260 }} />;
     if (!mayView) return <NoRight what="the cargo" right="transit.cargo.view" />;
-    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
+    if (isLost(cargoQ)) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
     if (cargoQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (parcels.length === 0) {
       return (
@@ -198,7 +200,7 @@ export default function TransitCargo() {
                       <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{p.description}</div>
                       <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: 'var(--text-2)' }}>
                         <span className="i-num">{toNum(p.weightKg) == null ? '—' : `${toNum(p.weightKg)} kg`}</span>
-                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{usd(p.priceUsdc, rate)}</span>
+                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>—</span>
                       </div>
                       {p.transitTrip && (
                         <div className="i-small">{p.transitTrip.routeName || `${p.transitTrip.origin} to ${p.transitTrip.destination}`}, {when(p.transitTrip.departureAt)}</div>
@@ -291,6 +293,7 @@ export default function TransitCargo() {
             <p className="i-section__lede">Each parcel moves one step at a time; delivery is closed with its proof.</p>
           </div>
         </div>
+        <OutOfDate query={cargoQ} subject="The parcels" />
         {board()}
       </section>
 

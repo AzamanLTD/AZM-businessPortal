@@ -24,11 +24,12 @@ export function homeStandIn(q) {
   const OWNER_ID = 20;
   const isOwner = as === 'owner';
   const isAdmin = as === 'admin';
-  const user = { id: isOwner ? OWNER_ID : 77, role: isAdmin ? 'ADMIN' : 'USER' };
+  // `emp=3` signs in as the hotel's employee 3 (hotel.js: user 600 + n), who may have tasks of their own.
+  const user = { id: isOwner ? OWNER_ID : q.has('emp') ? 600 + Number(q.get('emp')) : 77, role: isAdmin ? 'ADMIN' : 'USER' };
   // GET /api/business/me gives staff their employer's profile; `userId` is the
   // owner's, which is how the portal knows this person is not the owner.
   const bizProfile = {
-    id: 'biz-1', bizId: 'BIZ-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen',
+    id: 'biz-1', bizId: 'BIZ-1', userId: OWNER_ID, businessName: q.has('fashion') && type === 'RETAIL' ? 'Studio Lane' : 'Chef Abby Kitchen',
     // `category` is the column the server sends; the portal maps it to a kind of business.
     category: type, business_type: type, businessType: type, kybStatus: 'VERIFIED',
   };
@@ -110,7 +111,7 @@ export function homeStandIn(q) {
     // one place in the harness that answers it, so `?as=staff&rights=…` is what the portal sees.
     [/\/api\/business-os\/employees\/me/, null, () => ok(isOwner || isAdmin
       ? { success: true, employee: null }
-      : { success: true, employee: { id: 'emp-1', role: 'STAFF', effectivePermissions: rights } })],
+      : { success: true, employee: { id: 'emp-1', businessProfileId: bizProfile.id, userId: user.id, status: 'ACTIVE', role: q.get('driver') === '1' ? 'DRIVER' : 'STAFF', effectivePermissions: rights } })],
     // routes/businessOSRoutes.js:2684-2708 — requirePermission('invoices.view') (a scoped admin passes; invoices.manage
     // alone does not); counted from the invoices commerce.js lists (invoiceRows.js invoiceStats), so they agree.
     [/\/api\/business-os\/invoices\/stats/, 'invoices', () => (holds('invoices.view')
@@ -145,10 +146,10 @@ export function homeStandIn(q) {
     [/\/api\/marketplace\/business\/trips/, 'trips', (url) => {
       if (!holds('transit.trips.view', 'transit.trips.manage')) return { status: 404, body: { success: false, message: 'Business profile not found.' } };
       const all = empty ? [] : [
-        { id: 't1', routeName: 'Accra - Kumasi', origin: 'Accra', destination: 'Kumasi', departureAt: inHours(2), status: 'SCHEDULED', fareUsdc: '12', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
-        { id: 't2', routeName: 'Accra - Cape Coast', origin: 'Accra', destination: 'Cape Coast', departureAt: inHours(5), status: 'SCHEDULED', fareUsdc: '9', vehicle: { capacity: 30 }, _count: { bookings: 22, seats: 30 } },
-        { id: 't4', routeName: 'Accra - Tamale', origin: 'Accra', destination: 'Tamale', departureAt: inHours(26), status: 'SCHEDULED', fareUsdc: '20', vehicle: null, _count: { bookings: 4, seats: 6 } },
-        { id: 't3', routeName: 'Accra - Tema', origin: 'Accra', destination: 'Tema', departureAt: inHours(-26), status: 'COMPLETED', fareUsdc: '3', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
+        { id: 't1', routeName: 'Accra - Kumasi', origin: 'Accra', destination: 'Kumasi', departureAt: inHours(2), status: 'SCHEDULED', fareUsdc: '12', fareGhs: '120.00', vehicle: { capacity: 45 }, _count: { bookings: 20, seats: 31 } },
+        { id: 't2', routeName: 'Accra - Cape Coast', origin: 'Accra', destination: 'Cape Coast', departureAt: inHours(5), status: 'SCHEDULED', fareUsdc: '9', fareGhs: '90.00', vehicle: { capacity: 30 }, _count: { bookings: 22, seats: 30 } },
+        { id: 't4', routeName: 'Accra - Tamale', origin: 'Accra', destination: 'Tamale', departureAt: inHours(26), status: 'SCHEDULED', fareUsdc: '20', fareGhs: '200.00', vehicle: null, _count: { bookings: 4, seats: 6 } },
+        { id: 't3', routeName: 'Accra - Tema', origin: 'Accra', destination: 'Tema', departureAt: inHours(-26), status: 'COMPLETED', fareUsdc: '3', fareGhs: '30.00', vehicle: { capacity: 30 }, _count: { bookings: 30, seats: 30 } },
       ];
       const status = new URL(url, 'http://localhost').searchParams.get('status');
       return ok({ success: true, trips: status ? all.filter((t) => t.status === status) : all });

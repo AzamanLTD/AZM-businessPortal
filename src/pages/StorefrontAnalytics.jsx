@@ -13,8 +13,9 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
-import { BarChart2, Eye, MousePointerClick, ShoppingBag, Target, Users } from 'lucide-react';
-import { storefrontApi } from '@/services/storefrontApi';
+import { BarChart2, Eye, MousePointerClick, ShoppingBag, Target, Users } from '@/components/icons';
+import { storefrontAt } from '@/lib/storefrontWorkplace';
+import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tabs } from '@/components/instrument';
 import { NoRight, Problem } from '@/components/growth/Problem';
 import { num, count, useMay, statusOf, isRefusal, PAGE_STYLE } from '@/lib/growthShared';
@@ -38,7 +39,8 @@ const words = (s) => {
 // Charts: the figures in the business colour, a second series in quiet ink,
 // the grid faint, the axis words quiet.
 const AXIS = { fill: 'var(--text-3)', fontSize: 13 };
-const SECOND = 'var(--text-3)';
+// Views are the focus series and carry the accent; taps stay in neutral ink, dashed on the line chart so the two differ by more than colour.
+const SECOND = 'var(--text-2)';
 
 function Tip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
@@ -100,13 +102,18 @@ function Shares({ rows }) {
 }
 
 export default function StorefrontAnalytics() {
+  const { bizProfile, user, isAdminView } = useAuth();
+  const businessId = bizProfile?.id;
   const { ready, may } = useMay();
   const cedi = useCedi();
   const [days, setDays] = useState(30);
   const canSee = may('storefront.manage');
 
   const q = useQuery({
-    queryKey: ['storefront-analytics', days], queryFn: () => storefrontApi.getAnalytics(days), enabled: ready && canSee, retry: false,
+    queryKey: ['storefront-analytics', businessId, user?.id, isAdminView, days],
+    queryFn: () => storefrontAt(businessId).getAnalytics(days),
+    enabled: Boolean(businessId) && ready && canSee, retry: false,
+    placeholderData: () => undefined,
   });
   const a = q.data || null;
   const summary = a?.summary || {};
@@ -122,7 +129,8 @@ export default function StorefrontAnalytics() {
   const sources = useMemo(() => Object.entries(a?.trafficSources || {}).map(([k, v]) => ({ name: SOURCE_NAMES[k] || words(k), value: v })), [a]);
   const events = useMemo(() => Object.entries(a?.byEventType || {}).sort(([, x], [, y]) => y - x), [a]);
 
-  if (ready && !canSee) {
+  if (!businessId || !ready) return <Skel h={260} />;
+  if (!canSee) {
     return (
       <div style={PAGE_STYLE}>
         <PageHead title="Traffic" lede="Views, taps and orders from your published storefront." />
@@ -195,7 +203,7 @@ export default function StorefrontAnalytics() {
                       <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} width={40} />
                       <Tooltip content={<Tip />} cursor={{ stroke: 'var(--line-firm)' }} />
                       <Area type="monotone" dataKey="views" name="Views" stroke="var(--accent)" fill="none" strokeWidth={2} dot={false} />
-                      <Area type="monotone" dataKey="clicks" name="Taps" stroke={SECOND} fill="none" strokeWidth={2} dot={false} />
+                      <Area type="monotone" dataKey="clicks" name="Taps" stroke={SECOND} fill="none" strokeWidth={2} strokeDasharray="5 4" dot={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </CardBody>

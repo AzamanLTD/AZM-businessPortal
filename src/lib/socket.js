@@ -60,6 +60,22 @@ export function joinUserRoom(userId) {
   socket?.emit('join_user_room', { userId });
 }
 
+/**
+ * The store's orders room: new store orders (`shop_order_new`) and step
+ * changes (`shop_order_updated`). The server decides the room from the
+ * signed-in person's own business and their orders rights; the answer comes
+ * back through the ack ({ ok, rooms } or { ok: false, code }).
+ */
+export function joinBusinessOrders(ack) {
+  if (!socket) return false;
+  socket.emit('join_business_orders', {}, typeof ack === 'function' ? ack : () => {});
+  return true;
+}
+
+export function leaveBusinessOrders() {
+  socket?.emit('leave_business_orders', {});
+}
+
 export function getSocket() {
   return socket;
 }
