@@ -1,12 +1,13 @@
-// The storefront a customer opens, in one of the 21 layouts, drawn from what
+// The storefront a customer opens, in one of the layouts, drawn from what
 // the business has on the server. Every layout is its own arrangement; they
 // share only an item's picture and the page an item opens into. Nothing here
 // buys or books, and nothing is invented to fill a space.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BedDouble, BusFront, ChevronRight, Clock, Fuel, MapPin, Phone, Plus, Search, ShoppingBag, UtensilsCrossed } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { arrange, layoutItems, layoutOf, paletteColours, picksItems } from '@/lib/storefrontPresentation';
+import { arrange, isPumpLayout, layoutItems, layoutOf, paletteColours, picksItems } from '@/lib/storefrontPresentation';
 import { priceOnPhoto, stylingFits } from '@/lib/storefrontStyling';
+import PumpPreview from './PumpPreview';
 import './layouts.css';
 
 const VERTICAL = {
@@ -180,7 +181,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   const cover = (x, words) => press(x, <>{pic(x)}<span className="sfl-legend"><span className="sfl-tag">{name}</span><strong className="sfl-serif">{words}</strong><span>{x.title} · {cost(x)}</span></span></>, 'sfl-cover');
   const head = (tone, more) => <header className={`sfl-pad sfl-${tone}`}><h3>{title}</h3>{more}</header>;
 
-  // ── The 21 arrangements ───────────────────────────────────────────────────
+  // ── The arrangements ──────────────────────────────────────────────────────
   const LAYOUT = {
     lookbook: () => <>
       {style ? styledCover(items[0], words(items[0])) : cover(items[0], title)}
@@ -319,6 +320,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
     if (!layout) return <p className="sfl-pad">This portal does not know the saved layout. Choose another to preview it.</p>;
     if (open) return <Opened item={open} figure={cost(open)} back={layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
     if (!items.length) return <div className="sfl-pad sfl-none"><Icon size={30} strokeWidth={1.5} /><p>{vertical.empty}</p></div>;
+    if (isPumpLayout(template)) return <PumpPreview template={template} title={title} stations={items} showAddress={showDescription} />;
     return LAYOUT[template]();
   };
 

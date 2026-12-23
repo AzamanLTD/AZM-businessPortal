@@ -7,6 +7,7 @@
 //
 // It moves what the business already has. It never changes a price, a unit or
 // an hour. The rules here are those of services/experienceBlueprintService.js.
+import { isPumpLayout } from '@/lib/storefrontPresentation';
 import { stableJson } from '@/lib/storefrontVersions';
 
 const PRICES = Object.freeze({ aligned: 'Aligned', below: 'Below', tag: 'Paper tag', overlay: 'Photo label' });
@@ -41,17 +42,18 @@ const allowed = (template) => ({
   photo: IN_WORDS.includes(template) ? ['original'] : Object.keys(PHOTOS).filter(v => v !== 'whole' || shopPhotos.includes(template)),
 });
 
-/** The styling is one the server accepts for this template. */
+/** The styling is one this template can draw. The pump layouts have no details to style. */
 export function stylingFits(styling, template) {
-  if (!styling || styling.version !== 1 || Object.keys(styling).length !== 5) return false;
+  if (!styling || isPumpLayout(template) || styling.version !== 1 || Object.keys(styling).length !== 5) return false;
   const can = allowed(template);
   return Object.keys(CHOICES).every((field) => can[field].includes(styling[field]))
     && !(priceOnPhoto(styling) && needsClearFrame(styling.photo));
 }
 
-/** The same choices on another template; one it cannot draw becomes the plainest it can. */
+/** The same choices on another template; one it cannot draw becomes the plainest it can, and a pump layout has none. */
 export function fitStyling(styling, template) {
   if (!styling) return styling;
+  if (isPumpLayout(template)) return null;
   const can = allowed(template);
   const photo = can.photo.includes(styling.photo) ? styling.photo : 'original';
   const price = can.price.includes(styling.price) && !(priceOnPhoto(styling) && needsClearFrame(photo)) ? styling.price : 'aligned';

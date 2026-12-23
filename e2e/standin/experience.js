@@ -33,7 +33,7 @@ const TEMPLATES = {
   FOOD_BEVERAGE: ['dishbook', 'counter', 'tasting', 'combos', 'cafe', 'market'],
   HOSPITALITY: ['tower', 'villas', 'retreat'],
   LOGISTICS: ['departures', 'route', 'fleet'],
-  FUEL: ['station', 'services', 'finder'],
+  FUEL: ['station', 'services', 'finder', 'pump_board', 'pump_ticket'],
 };
 const FIELDS = ['version', 'template', 'palette', 'heading', 'selection', 'media', 'density', 'showDescription'];
 const UNSAFE_HEADING = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u;
@@ -69,7 +69,7 @@ export function stylingProblem(value, template) {
   if (onPhoto && value.photo === 'hidden') return `styling.price "${value.price}" needs a photo that is shown.`;
   if (!template) return null;
   if (onPhoto && !['lookbook', 'drop', 'spotlight', 'boutique', 'dishbook', 'cafe'].includes(template)) return `styling.price "${value.price}" is not available for the ${template} template.`;
-  if (value.photo !== 'original' && ['tasting', 'departures', 'route', 'station', 'services', 'finder'].includes(template)) return `styling.photo must be original for the ${template} template.`;
+  if (value.photo !== 'original' && ['tasting', 'departures', 'route', 'station', 'services', 'finder', 'pump_board', 'pump_ticket'].includes(template)) return `styling.photo must be original for the ${template} template.`;
   return null;
 }
 

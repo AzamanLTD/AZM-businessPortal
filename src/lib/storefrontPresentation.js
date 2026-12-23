@@ -45,6 +45,14 @@ export const LAYOUTS = Object.freeze({
     layout('fleet', 'Vehicle first', 'See the vehicle and compare available departures.', 'Meet your ride'),
   ],
   FUEL: [
+    layout('pump_board', 'Pump board', 'Large number keys for the pump, then fuel and amount.', 'Which pump are you at?', false),
+    layout('pump_ticket', 'Pump ticket', 'Pump number, fuel and amount on one quick page.', 'Your fuel request', false),
+  ],
+});
+
+/** Layouts a business may still have saved. They are drawn and named as before, and never offered to one that has not. */
+export const EARLIER_LAYOUTS = Object.freeze({
+  FUEL: [
     layout('station', 'Station board', 'Lead with the hours and the location.', '', false),
     layout('services', 'Services', 'Start from what a customer needs, then find a station for it.', 'What do you need?', false),
     layout('finder', 'Find a branch', 'Choose an area and compare branch hours.', 'Choose your area', false),
@@ -66,12 +74,15 @@ export const SELECTION_MAX = 12;
 
 const key = (category) => String(category || '').trim().toUpperCase();
 export const layoutsFor = (category) => LAYOUTS[key(category)] || [];
-export const layoutOf = (category, template) => layoutsFor(category).find((l) => l.key === template) || null;
+export const earlierLayoutOf = (category, template) => (EARLIER_LAYOUTS[key(category)] || []).find((l) => l.key === template) || null;
+export const layoutOf = (category, template) => layoutsFor(category).find((l) => l.key === template) || earlierLayoutOf(category, template);
+/** The Fuel layouts that take a pump request, with no items, photos or detail styling. */
+export const isPumpLayout = (template) => ['pump_board', 'pump_ticket'].includes(template);
 /** Only a shop's products and a restaurant's dishes can be put in an order. */
 export const picksItems = (category) => ['RETAIL', 'FOOD_BEVERAGE'].includes(key(category));
 
 export const newPresentation = (template) => ({
-  version: 1, template, palette: 'brand', heading: '', selection: [],
+  version: 1, template, palette: isPumpLayout(template) ? 'forest' : 'brand', heading: '', selection: [],
   media: ['lookbook', 'boutique'].includes(template) ? 'portrait'
     : ['villas', 'retreat', 'fleet', 'tower'].includes(template) ? 'landscape' : 'square',
   density: ['counter', 'catalogue', 'aisles', 'departures'].includes(template) ? 'compact' : 'airy',

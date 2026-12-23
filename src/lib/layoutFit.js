@@ -29,9 +29,7 @@ export function layoutFit(category, subcategory, items, source) {
       if (routes.size > 1) return suggest('route', 'Group departures by their start and end points.');
       return pictured === count ? suggest('fleet', 'Show the vehicles alongside departure times.') : suggest('departures', 'Line up departure times and fares for comparison.');
     }
-    case 'FUEL':
-      if (groups.size > 1) return suggest('finder', 'Help drivers choose an area before comparing hours.');
-      return items.some(item => item.products?.length) ? suggest('services', 'Show what each branch offers alongside directions.') : suggest('station', 'Put the address and opening hours first.');
+    // Fuel: nothing a station has recorded favours one pump layout over the other.
     default: return null;
   }
 }
