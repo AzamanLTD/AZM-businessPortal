@@ -170,3 +170,16 @@
 .pc-refresh span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .counter-departures summary > span:last-child { white-space:nowrap; }
 .counter-departures > summary span[role=heading] { font:inherit; }
+
+/* The button that empties a search box takes room only when there is something to empty. */
+.pc .i-input:placeholder-shown::-webkit-search-cancel-button { display: none; }
+
+/* The narrowest phones: long station names leave the room to the seats and the list. */
+@media (max-width: 359px) {
+  .pc__head--band .pc__title h1 { font-size: 18px; letter-spacing: -0.01em; }
+  .pc-find .i-input { padding-inline: 10px; }
+  .pc-seat small { letter-spacing: -0.03em; }
+  .pc-trip { grid-template-columns: 58px minmax(0, 1fr); row-gap: 6px; padding: 12px 0; }
+  .pc-trip__time { align-self: start; padding-top: 1px; }
+  .pc-trip__fare { grid-column: 2; display: flex; align-items: center; justify-content: space-between; }
+}

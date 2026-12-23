@@ -21,7 +21,7 @@
  * On a phone the same sale is taken one step to a screen (departure, seats, buyer and
  * cash) and tickets are found on a screen of their own: components/transit/PhoneCounter.jsx.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Banknote, Bus, RefreshCw, Search, Ticket } from '@/components/icons';
 import {
@@ -64,6 +64,7 @@ export default function TransitCounter() {
   const [find, setFind] = useState('');
   const [tripId, setTripId] = useState(null);
   const [chosen, setChosen] = useState([]);
+  const [gone, setGone] = useState([]);              // chosen seats that someone else took, until the seller chooses again
   const [buyer, setBuyer] = useState(BLANK_BUYER);
   const [problem, setProblem] = useState('');
   const retrySale = useRef(null);
@@ -104,6 +105,15 @@ export default function TransitCounter() {
   // A seat chosen and then sold or held by someone else (the map is read again) drops out, and says so.
   const lost = seatsQ.data ? chosen.filter((id) => !isPickable(seatById.get(id))) : [];
   const picked = chosen.filter((id) => !lost.includes(id));
+  // Once dropped, a seat stays dropped: if it comes free again (a hold that ran out), it must not
+  // slip back into the sale and change the total. A sale with no answer keeps its seats until it is checked.
+  const lostKey = unknown ? '' : lost.join(',');
+  useEffect(() => {
+    if (!lostKey) return;
+    const ids = lostKey.split(',');
+    setGone((was) => [...new Set([...was, ...ids])]);
+    setChosen((c) => c.filter((id) => !ids.includes(id)));
+  }, [lostKey]);
   const total = picked.length ? totalPesewas(seats, picked) : null;
 
   // Looking for a ticket on a phone never changes the departure being sold.
@@ -127,15 +137,17 @@ export default function TransitCounter() {
     if (unknown) return;
     setTripId(t.id);
     setChosen([]);
+    setGone([]);
     setProblem('');
   };
   const changeDay = (e) => {
     setDate(e.target.value);
     setFindTripId(null);
-    if (!unknown) { setTripId(null); setChosen([]); }
+    if (!unknown) { setTripId(null); setChosen([]); setGone([]); }
   };
   const toggleSeat = (id) => {
     setProblem('');
+    setGone([]);
     setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   };
 
@@ -179,6 +191,7 @@ export default function TransitCounter() {
       remember(t);
       showTicket(answer.ticket, answer.sms, true);
       setChosen([]);
+      setGone([]);
       setBuyer(BLANK_BUYER);
       setStep('seats');
       refreshSeats();
@@ -217,6 +230,7 @@ export default function TransitCounter() {
         toast.go('The sale did go through');
         loadTicket.mutate(out.found.id);
         setChosen([]);
+        setGone([]);
         setBuyer(BLANK_BUYER);
         setStep('seats');
         return;
@@ -289,9 +303,10 @@ export default function TransitCounter() {
       {trip && (isHeld(seatsQ) ? 'Selling waits until the seats are read again.' : 'Refresh departures before taking cash.')}
     </OutOfDate>
   );
-  const lostNotice = () => lost.length > 0 && (
+  // Not beside a sale with no answer: its own seats may be the ones now shown as taken.
+  const lostNotice = () => gone.length > 0 && !unknown && (
     <Notice tone="hold" icon={AlertTriangle} role="status">
-      Seat{lost.length > 1 ? 's' : ''} {lost.join(', ')} {lost.length > 1 ? 'were' : 'was'} just taken and {lost.length > 1 ? 'are' : 'is'} no longer chosen.
+      Seat{gone.length > 1 ? 's' : ''} {gone.join(', ')} {gone.length > 1 ? 'were' : 'was'} just taken and {gone.length > 1 ? 'are' : 'is'} no longer chosen.
     </Notice>
   );
 
@@ -540,7 +555,7 @@ export default function TransitCounter() {
               <small>{seatCount}</small>
               <b data-testid="counter-total">{total === null ? '—' : ghs(pesewasText(total))}</b>
             </span>
-            <Button className="pc__go" disabled={!picked.length || total === null} onClick={() => setStep('buyer')}>Continue</Button>
+            <Button className="pc__go" disabled={!picked.length || total === null || Boolean(unknown)} onClick={() => { setGone([]); setStep('buyer'); }}>Continue</Button>
           </>
         )}
       >
@@ -666,7 +681,7 @@ export default function TransitCounter() {
         onConfirm={doSell}
       >
         <p style={{ margin: 0 }}>
-          <span className="i-strong">{buyer.name.trim()}</span> pays <span className="i-strong">{total === null ? '—' : ghs(pesewasText(total))}</span> cash for
+          <span className="i-strong">{buyer.name.trim()}</span> pays <span className="i-strong" style={{ whiteSpace: 'nowrap' }}>{total === null ? '—' : ghs(pesewasText(total))}</span> cash for
           seat{picked.length > 1 ? 's' : ''} {picked.join(', ')} on {trip ? `${trip.origin} to ${trip.destination}, ${when(trip.departureAt)}` : '—'}.
         </p>
         {saleBlocked || !trip

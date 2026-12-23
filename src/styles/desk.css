@@ -656,6 +656,8 @@
   .az-app[data-counter] .az-pane[data-active='true'] .az-pane__scroll { padding: 0; }
   .az-app .az-bar__link { padding-inline: 1px; }
   .az-bar .az-bar__list > li[data-area="operations"] { flex-grow: 1.36; }
+  /* The button is 48px around an 18px bell: the count sits on the bell, not on the picture beside it. */
+  .az-header__end .az-icon-btn__count { top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--surface); }
   .az-header .az-account > .az-avatar { width: 48px; height: 48px; border-radius: 16px; }
   .az-header .az-menu__item { min-height: 48px; }
   .az-header .az-phone-pages span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
@@ -663,9 +665,17 @@
   .az-issued-ticket { padding: 12px; }
   .az-issued-ticket__detail { justify-content: center; gap: 10px !important; }
   .az-issued-ticket__detail > div:last-child { overflow-wrap: anywhere; min-width: min(200px, 100%) !important; }
+  .az-issued-ticket__detail > div:last-child > div > :first-child { flex: none; }
+  .az-issued-ticket__detail > div:last-child > div > :last-child { min-width: 0; text-align: right; }
   .az-issued-ticket__actions .i-btn { padding-inline: 12px; }
-  .az-issued-ticket__actions { position: sticky; bottom: 0; background: var(--surface); }
+  .az-issued-ticket__actions { position: sticky; bottom: 0; padding-block: 8px; background: var(--surface); }
 
+}
+/* The narrowest phones: the whole ticket, with what was paid, above its buttons. */
+@media screen and (max-width: 359px) {
+  .az-issued-ticket { gap: 6px !important; }
+  .az-issued-ticket__detail { gap: 4px !important; }
+  .az-issued-ticket__detail > div:last-child { gap: 2px !important; }
 }
 @media (max-width: 767px) {
   /* The mobile bar already names the desk. Keep its heading for readers. */

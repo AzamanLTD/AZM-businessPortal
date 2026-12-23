@@ -6,7 +6,7 @@
 // sale here as they do on the wide page; looking for a ticket leaves the sale in hand alone.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -153,6 +153,41 @@ describe('the Ride counter on a phone', () => {
     expect(screen.queryByTestId('counter-ticket')).toBeNull();
   });
 
+  it('keeps a seat that was taken out of the sale when it comes free again', async () => {
+    open();
+    await toSeats();
+    fireEvent.click(await screen.findByRole('button', { name: /Seat 1A: free/ }));
+    press(/Seat 1D: free/);
+    server.taken = ['1D'];
+    press('Read the seats again');
+    expect(await screen.findByText(/Seat 1D was just taken/)).toBeTruthy();
+    server.taken = [];
+    press('Read the seats again');
+    expect(await screen.findByRole('button', { name: /Seat 1D: free/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('counter-total').textContent).toMatch(/30\.00/);
+    // The notice stays until the seller has chosen again.
+    expect(screen.getByText(/Seat 1D was just taken/)).toBeTruthy();
+    press(/Seat 1D: free/);
+    expect(screen.queryByText(/just taken/)).toBeNull();
+    expect(screen.getByTestId('counter-total').textContent).toMatch(/75\.50/);
+  });
+
+  it('says again which rows are in view when a notice changes the room for them', async () => {
+    let room = 300;
+    let resized;
+    vi.stubGlobal('ResizeObserver', class { constructor(tell) { resized = tell; } observe() {} disconnect() {} });
+    const high = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => room);
+    const all = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => 400);
+    try {
+      open();
+      await toSeats();
+      expect(await screen.findByText('Rows 1–2 of 2')).toBeTruthy();
+      room = 200;
+      act(() => resized());
+      expect(screen.getByText('Rows 1–1 of 2')).toBeTruthy();
+    } finally { high.mockRestore(); all.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
   it('holds a sale with no answer on every step until it is checked', async () => {
     server.sale = () => 'drop';
     open();
@@ -164,6 +199,7 @@ describe('the Ride counter on a phone', () => {
     press('Back to seats');
     expect(screen.getByText(words)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Seat 2A: free/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     press('Back to departures');
     expect(screen.getByText(words)).toBeTruthy();
     expect(screen.getByText('Accra to Ho').closest('button')).toBeDisabled();

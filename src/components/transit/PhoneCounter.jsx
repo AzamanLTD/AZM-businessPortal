@@ -56,7 +56,7 @@ export function PhoneStep({ name, title, lede, onBack, backLabel, action, band =
 }
 
 /** What the trip on sale is, in the band over the seats and over the buyer. */
-export const tripLine = (trip) => [clock(trip.departureAt), trip.vehicle?.licensePlate, trip.sellable ? ghs(trip.fareGhs) : 'No cedi fare'].filter(Boolean).join(' · ');
+export const tripLine = (trip) => [clock(trip.departureAt), trip.vehicle?.licensePlate, trip.sellable ? ghs(trip.fareGhs).replace(/\s/g, '\u00a0') : 'No cedi fare'].filter(Boolean).join(' · ');
 
 /** The colours of the seats, in words. */
 export function CoachLegend() {
@@ -89,8 +89,11 @@ export function Coach({ desktop, cells, look, locked, onToggle }) {
   }, [plan.rows]);
   useLayoutEffect(() => {
     measure();
+    // The seats also gain and lose room when a notice, or the line under them, comes and goes.
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (watch && box.current) watch.observe(box.current);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => { watch?.disconnect(); window.removeEventListener('resize', measure); };
   }, [measure]);
 
   return (
