@@ -256,3 +256,52 @@ export function StripTools({ stack, section, currentTo, refusal, openKeys }) {
     </>
   );
 }
+
+
+// On a phone, the page title opens both the current section and the other
+// desks. The task can then use the entire area below the single header.
+export function MobilePages({ nav, category, stack, currentTo, openKeys, refusal, title }) {
+  const kind = businessTypeOf(useAuth()?.bizProfile);
+  const [open, setOpen] = useState(false);
+  const panes = stack?.panes || [];
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger className="az-phone-pages" aria-label={`Pages, ${title}`}>
+        <span>{title}</span><Layers size={16} aria-hidden />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="i-scrim" />
+        <Dialog.Content className="az-phone-menu" aria-describedby={undefined}>
+          <div className="az-phone-head">
+            <Dialog.Title>Pages</Dialog.Title>
+            <Dialog.Close className="az-icon-btn" aria-label="Close pages"><X size={18} /></Dialog.Close>
+          </div>
+          {panes.length > 0 && <div className="az-phone-open">
+            <p className="az-sidenav__title">Open now</p>
+            {panes.map((pane, index) => {
+              const page = pageByKey(pane.key, kind);
+              if (!page) return null;
+              return <div key={pane.key} className="az-menu__row">
+                <button className="az-menu__item" type="button" aria-current={pane.key === stack.activeKey ? 'page' : undefined}
+                  onClick={() => { setOpen(false); stack.open(pane.key); }}>
+                  <page.icon size={18} />{page.label}
+                </button>
+                {index > 0 && <button className="az-icon-btn" type="button" aria-label={`Close ${page.label}`}
+                  onClick={() => stack.close(pane.key)}><X size={16} /></button>}
+              </div>;
+            })}
+          </div>}
+          {nav.map((area) => (
+            <details key={area.id} open={area.id === category?.id}>
+              <summary>{area.label}</summary>
+              {area.groups.map((section) => (
+                <SideNav key={section.id} section={section} currentTo={currentTo}
+                  refusal={refusal} openKeys={openKeys} inSheet onChosen={() => setOpen(false)} />
+              ))}
+            </details>
+          ))}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

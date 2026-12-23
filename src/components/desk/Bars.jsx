@@ -224,7 +224,7 @@ export function BottomBar({ categories, currentId, lastIn, refusal }) {
           const first = category.groups.map((s) => sectionHref(s, refusal)).find(Boolean) || null;
           const waiting = category.groups.some((s) => s.items.some((i) => i.badge > 0));
           return (
-            <li key={category.id}>
+            <li key={category.id} data-area={category.id}>
               {/* Another category opens where it was left; the one in use
                   goes back to its first section, as a tab bar does. */}
               <BarLink

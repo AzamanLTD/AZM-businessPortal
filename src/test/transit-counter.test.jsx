@@ -90,6 +90,22 @@ async function chooseTripAndSeats() {
 const sales = () => asked.filter((r) => r.path === '/api/business-os/transit/counter/sales');
 
 describe('the Ride counter', () => {
+  it('keeps the sale and returns focus when the clerk rechecks the same departure', async () => {
+    open();
+    await chooseTripAndSeats();
+    const list = screen.getByTestId('counter-trips');
+    const panel = list.closest('details');
+    expect(panel.open).toBe(false);
+    expect(screen.getByTestId('coach-seats')).toBeVisible();
+    fireEvent.click(panel.querySelector('summary'));
+    fireEvent.click(within(list).getByText(/Accra to Kumasi/).closest('button'));
+    expect(panel.open).toBe(false);
+    expect(panel.querySelector('summary')).toHaveFocus();
+    expect(screen.getByTestId('counter-total').textContent).toMatch(/60\.00/);
+    expect(screen.getByLabelText("Buyer's name")).toHaveValue('Ama Mensah');
+    expect(sales()).toHaveLength(0);
+  });
+
   it('sells for cash with the total the buyer was told, and shows the ticket only once the server sold it', async () => {
     open();
     await chooseTripAndSeats();
