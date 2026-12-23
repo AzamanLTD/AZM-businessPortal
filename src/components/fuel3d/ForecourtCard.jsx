@@ -9,6 +9,8 @@
  *   not-served  "not reported to Azaman yet": says so, draws nothing
  *   loading     a placeholder
  *   failed      said as a failure, with a retry
+ *               (one of the two reads failing leaves the other drawn, and a read
+ *               that failed after it answered keeps its answer, marked with its time)
  *   ready       the flat forecourt by default; 3D only for a person who chose it,
  *               and never where 3D cannot run (see twinBlocker). A pump with no
  *               state, or a tank with no reading, is a dash and never idle or empty.
@@ -19,6 +21,8 @@ import { Fuel } from '@/components/icons';
 import { Card, CardBody, CardHead, Empty, Failed, Skel, Tag } from '@/components/instrument';
 import { TwinViewToggle, readView, saveView } from '@/stage';
 import { useTwinGate } from '@/stage/useTwinGate';
+import { isHeld } from '@/lib/liveRead';
+import OutOfDate from '@/components/OutOfDate';
 import { useAuth } from '@/lib/AuthContext';
 import FlatForecourt from './FlatForecourt';
 import { forecourtCounts, forecourtOf } from './fuelModel';
@@ -50,15 +54,17 @@ function Ready({ feed }) {
   const counts = useMemo(() => forecourtCounts({ pumps: feed.pumps, tanks: feed.tanks }), [feed.pumps, feed.tanks]);
   const nothing = (feed.pumps?.length || 0) + (feed.tanks?.length || 0) === 0;
 
+  const staleParts = ['Pump readings', 'Tank readings'].filter((_, index) => isHeld(feed.queries?.[index]));
   const missing = [feed.pumps === null ? 'pumps' : null, feed.tanks === null ? 'tanks' : null].filter(Boolean);
   const toggle = nothing ? null : <TwinViewToggle label="Forecourt view" view={showing3d ? '3d' : '2d'} blocker={blocker} onChange={setView} what="See the forecourt in 3D" />;
 
   return (
     <Shell right={toggle}>
+      <OutOfDate query={feed.queries} subject={staleParts.length === 1 ? staleParts[0] : 'The forecourt'} style={{ marginBottom: 12 }} />
       {missing.length > 0 && (
-        <p className="i-small" role="status" data-testid="forecourt-partial" style={{ margin: '0 0 10px' }}>The {missing.join(' and ')} could not be read, so they are not drawn here.</p>
+        <Failed inline testId="forecourt-partial" title={`The ${missing.join(' and ')} could not be read, so they are not drawn here.`} onRetry={feed.retry} />
       )}
-      {nothing ? (
+      {nothing && missing.length > 0 ? null : nothing ? (
         <Empty icon={Fuel} title="No pumps or tanks set up yet" body="Pumps and tanks the station reports appear here." />
       ) : (
         <>
@@ -67,7 +73,7 @@ function Ready({ feed }) {
             {counts.offline > 0 && <Tag tone="neutral">{counts.offline} offline</Tag>}
             {counts.issues > 0 && <Tag tone="stop">{counts.issues} with an issue</Tag>}
             {counts.unknownPumps > 0 && <Tag tone="neutral">{counts.unknownPumps} with a state not known</Tag>}
-            {feed.tanks !== null && <Tag tone={counts.lowTanks > 0 ? 'hold' : 'neutral'}>{counts.lowTanks} low tanks</Tag>}
+            {feed.tanks !== null && <Tag tone={counts.lowTanks > 0 ? 'hold' : 'neutral'}>{counts.lowTanks} low {counts.lowTanks === 1 ? 'tank' : 'tanks'}</Tag>}
             {counts.unknownTanks > 0 && <Tag tone="neutral">{counts.unknownTanks} with no reading</Tag>}
           </div>
           {showing3d ? (

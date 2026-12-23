@@ -52,15 +52,15 @@ export function LoadFailed({ query, subject, inline = false, unavailable = false
 
 /** A step before something that cannot be taken back. */
 export function ConfirmDialog({
-  open, title, children, confirmLabel = 'Confirm', cancelLabel = 'Go back', danger = false, busy = false, onConfirm, onClose, width = 440,
+  open, title, children, confirmLabel = 'Confirm', cancelLabel = 'Go back', danger = false, busy = false, disabled = false, onConfirm, onClose, width = 440,
 }) {
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} title={title} width={width}>
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-text" style={{ display: 'grid', gap: 8 }}>{children}</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} busy={busy}>{confirmLabel}</Button>
+          <Button style={{ minHeight: 48 }} variant="ghost" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
+          <Button style={{ minHeight: 48 }} variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={disabled} busy={busy}>{confirmLabel}</Button>
         </div>
       </div>
     </Dialog>

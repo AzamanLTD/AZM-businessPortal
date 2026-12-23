@@ -30,6 +30,8 @@ import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Spar
 import { employeeApi, hotelOpsApiFor } from '@/lib/marketplaceApi';
 import { isSentBack, sentBackReason } from '@/lib/housekeepingState';
 import { useAuth } from '@/lib/AuthContext';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { toast } from '@/lib/toast';
@@ -79,6 +81,7 @@ function HotelHousekeepingBoard({ businessId }) {
 
   // ── What the server holds ────────────────────────────────────────────────
   const boardQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelBoard', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => readBoard(await hotelOpsApi.getHousekeepingTasks()),
@@ -89,6 +92,7 @@ function HotelHousekeepingBoard({ businessId }) {
 
   // Only people who may read the team are asked for it.
   const employeesQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelEmployees', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => readEmployees(await employeeApi.list({}, businessId)),
@@ -100,6 +104,7 @@ function HotelHousekeepingBoard({ businessId }) {
   // Someone who can be given tasks can also take one. The team list says which
   // row is theirs; without the right to read it, their own employment does.
   const meQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelMyEmployment', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => (await employeeApi.me(businessId))?.employee || null,
@@ -111,6 +116,7 @@ function HotelHousekeepingBoard({ businessId }) {
     : (meQuery.data && ASSIGNABLE_ROLES.includes(meQuery.data.role) ? meQuery.data : null);
 
   const roomsQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelRooms', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => readRooms(await hotelOpsApi.getRooms()),
@@ -118,6 +124,7 @@ function HotelHousekeepingBoard({ businessId }) {
     staleTime: 30_000,
   });
   const templatesQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelTemplates', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => readTemplates(await hotelOpsApi.getHousekeepingTemplates()),
@@ -134,11 +141,13 @@ function HotelHousekeepingBoard({ businessId }) {
   // ── Changes ──────────────────────────────────────────────────────────────
   // A refusal often means the task moved on (taken over, finished), so the board is read again.
   const assignMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: ({ taskId, employeeId }) => hotelOpsApi.assignTask(taskId, employeeId),
     onSuccess: () => { toast.go('Assigned, and started'); refresh(); },
     onError: (error) => { toast.stop(error.message || 'The task was not assigned.'); refresh(); },
   });
   const tickMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: async ({ taskId, index, done }) => {
       const answer = await hotelOpsApi.setChecklistItem(taskId, index, done);
       // The last tick completes the task on the server, but leaves its room
@@ -157,6 +166,7 @@ function HotelHousekeepingBoard({ businessId }) {
     onError: (error) => { toast.stop(error.message || 'The checklist item was not saved.'); refresh(); },
   });
   const completeMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: async ({ taskId, notes, selfInspect }) => {
       await hotelOpsApi.completeTask(taskId, notes ? { notes } : undefined);
       if (!selfInspect) return { inspected: null };
@@ -171,6 +181,7 @@ function HotelHousekeepingBoard({ businessId }) {
     onError: (error) => { toast.stop(error.message || 'The task was not marked done.'); refresh(); },
   });
   const inspectMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: ({ taskId, passed, notes }) => hotelOpsApi.inspectTask(taskId, { passed, notes }),
     onSuccess: (_a, { passed }) => { toast.go(passed ? 'Passed inspection' : 'Failed, and sent back to housekeeping'); refresh(); },
     onError: (error) => toast.stop(error.message || 'The inspection was not recorded.'),
@@ -185,9 +196,9 @@ function HotelHousekeepingBoard({ businessId }) {
     );
   }
 
-  const failure = boardQuery.isError ? loadFailure(boardQuery.error, { what: 'the housekeeping board', right: 'the housekeeping right (Manage housekeeping)' }) : null;
+  const failure = isLost(boardQuery) ? loadFailure(boardQuery.error, { what: 'the housekeeping board', right: 'the housekeeping right (Manage housekeeping)' }) : null;
   const loading = can.board && boardQuery.isLoading;
-  const failedFigures = boardQuery.isError || !can.board;
+  const failedFigures = Boolean(failure) || !can.board;
 
   // ── Filters ──────────────────────────────────────────────────────────────
   const floors = [...new Set(tasks.map((t) => t.room?.floor ?? null))].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
@@ -221,6 +232,8 @@ function HotelHousekeepingBoard({ businessId }) {
           <StatCard label="Overdue" icon={AlertTriangle} tone={tasks.some((t) => isOverdue(t, now)) ? 'stop' : undefined} value={tasks.filter((t) => isOverdue(t, now)).length} hint="past their target time" loading={loading} failed={failedFigures} />
         </div>
         )}
+
+        {can.board && <OutOfDate query={boardQuery} subject="The housekeeping board" />}
 
         {can.board && !failure && (
           <div className="i-toolbar">
@@ -549,6 +562,7 @@ function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onC
   const templates = templatesQuery.data || {};
   const rooms = roomsQuery.data || [];
   const create = useMutation({
+    ...SEND_NOW,
     mutationFn: () => {
       const lines = form.useTemplate ? (templates[form.taskType] || []) : form.custom.split('\n').map((x) => x.trim()).filter(Boolean);
       return hotelOpsApi.createTask({

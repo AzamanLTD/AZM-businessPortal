@@ -1,7 +1,9 @@
-import { QueryClient } from '@tanstack/react-query';
+import { forgetRefusedRead } from './liveRead';
+import { QueryCache, QueryClient } from '@tanstack/react-query';
 import { installRealtimeQueryBridge } from './realtimeQueryBridge';
 
 export const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: forgetRefusedRead }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,

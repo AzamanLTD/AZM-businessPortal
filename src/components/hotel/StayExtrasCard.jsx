@@ -10,6 +10,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock } from '@/components/icons';
 
 import { request } from '@/lib/api';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { toast } from '@/lib/toast';
 import { loadFailure } from '@/lib/hotelModel';
 import { extrasBody, formOf, readExtras } from '@/lib/stayExtrasModel';
@@ -40,6 +42,7 @@ function Offer({ title, timeLabel, form, setForm, disabled, testid }) {
 export default function StayExtrasCard({ canRead, canEdit }) {
   const qc = useQueryClient();
   const query = useQuery({
+    ...ASK_NOW,
     queryKey: ['stayExtras'],
     queryFn: async () => {
       const x = readExtras(await request(PATH));
@@ -58,6 +61,7 @@ export default function StayExtrasCard({ canRead, canEdit }) {
 
   const check = useMemo(() => extrasBody({ late, early }), [late, early]);
   const save = useMutation({
+    ...SEND_NOW,
     mutationFn: () => request(PATH, { method: 'PUT', body: JSON.stringify(check.body) }),
     onSuccess: (a) => {
       const x = readExtras(a);
@@ -68,7 +72,7 @@ export default function StayExtrasCard({ canRead, canEdit }) {
     onError: (e) => toast.stop(e.message || 'Could not save.'),
   });
 
-  const failure = query.isError ? loadFailure(query.error, { what: 'late checkout and early check-in', right: 'the rates or front desk right' }) : null;
+  const failure = isLost(query) ? loadFailure(query.error, { what: 'late checkout and early check-in', right: 'the rates or front desk right' }) : null;
   return (
     <Card>
       <CardHead>
@@ -85,11 +89,12 @@ export default function StayExtrasCard({ canRead, canEdit }) {
             <Failed inline title={failure.title} onRetry={failure.refused ? undefined : () => query.refetch()} />
           ) : (
             <>
+              <OutOfDate query={query} subject="Late checkout and early check-in" />
               <Offer title="Late checkout" timeLabel="Until" form={late} setForm={setLate} disabled={!canEdit} testid="stay-extras-late" />
               <Offer title="Early check-in" timeLabel="From" form={early} setForm={setEarly} disabled={!canEdit} testid="stay-extras-early" />
               {check.error && <p className="i-small" role="alert" style={{ color: 'var(--stop)' }}>{check.error}</p>}
               {canEdit ? (
-                <div><Button variant="primary" onClick={() => save.mutate()} busy={save.isPending} disabled={!check.body}>{save.isPending ? 'Saving…' : 'Save'}</Button></div>
+                <div><Button variant="primary" onClick={() => save.mutate()} busy={save.isPending} disabled={!check.body || query.isError}>{save.isPending ? 'Saving…' : 'Save'}</Button></div>
               ) : (
                 <p className="i-small">Only someone with the rates right can change these.</p>
               )}

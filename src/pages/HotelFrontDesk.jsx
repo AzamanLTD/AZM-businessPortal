@@ -20,6 +20,8 @@ import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, Rec
 
 import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
 import {
@@ -84,6 +86,7 @@ export default function HotelFrontDesk() {
 
   // ── What the server holds ────────────────────────────────────────────────
   const overviewQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelFrontDesk', date],
     queryFn: async () => readOverview(await hotelOpsApi.getFrontDesk({ date })),
     enabled: can.read && !resolving,
@@ -96,11 +99,12 @@ export default function HotelFrontDesk() {
   const rackDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(date, i)), [date]);
   const racks = useQueries({
     queries: rackDates.map((d, i) => ({
+      ...ASK_NOW,
       queryKey: ['hotelRack', d],
       queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
       enabled: can.rooms && !resolving && (i === 0 || tab === 'rack'),
       staleTime: 20_000,
-      refetchInterval: inUse && i === 0 ? 60_000 : false,
+      refetchInterval: inUse && (i === 0 || tab === 'rack') ? 60_000 : false,
     })),
   });
   const firstRack = racks[0];
@@ -115,6 +119,7 @@ export default function HotelFrontDesk() {
   const nowDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today]);
   const nowRacks = useQueries({
     queries: nowDates.map((d, i) => ({
+      ...ASK_NOW,
       queryKey: ['hotelRack', d],
       queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
       enabled: can.rooms && !resolving && (i === 0 || walkInFor !== null),
@@ -148,6 +153,7 @@ export default function HotelFrontDesk() {
   };
 
   const checkInMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: (stay) => reservationsApi.checkIn(stay.id),
     onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked in`); refresh(); },
     onError: (error, stay) => {
@@ -164,6 +170,7 @@ export default function HotelFrontDesk() {
     },
   });
   const checkOutMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: (stay) => reservationsApi.checkOut(stay.id),
     onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked out`); setLeaving(null); refresh(); },
     onError: (error, stay) => {
@@ -191,12 +198,17 @@ export default function HotelFrontDesk() {
     );
   }
 
-  const overviewFailure = overviewQuery.isError ? loadFailure(overviewQuery.error, { what: "today's front desk", right: 'the front desk right (Front desk operations or View guests)' }) : null;
-  const rackFailure = racks.some((q) => q.isError)
-    ? loadFailure(racks.find((q) => q.isError).error, { what: 'the room rack', right: 'the rooms right (View rooms)' }) : null;
+  const overviewFailure = isLost(overviewQuery) ? loadFailure(overviewQuery.error, { what: "today's front desk", right: 'the front desk right (Front desk operations or View guests)' }) : null;
+  // The first day names the rooms: without it there is no rack. Another day that
+  // could not be read is a column of "?", and the days that were read stay.
+  const rackDenied = racks.find((q) => isLost(q) && q.error?.statusCode === 403);
+  const rackFailure = isLost(firstRack) || rackDenied
+    ? loadFailure((rackDenied || firstRack).error, { what: 'the room rack', right: 'the rooms right (View rooms)' }) : null;
   const rackLoading = racks.some((q, i) => (i === 0 || tab === 'rack') && q.isLoading);
 
-  const figures = overviewQuery.isError || overviewQuery.isLoading || !can.read ? null : overview;
+  const daysMissing = racks.filter((q, i) => i > 0 && isLost(q));
+
+  const figures = isLost(overviewQuery) || overviewQuery.isLoading || !can.read ? null : overview;
 
   return (
     <div data-testid="front-desk">
@@ -205,7 +217,7 @@ export default function HotelFrontDesk() {
         lede="Arrivals, guests in the house, departures and the room rack."
         actions={(
           <>
-            <Button icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>
+            {(tab === 'rack' || overviewFailure?.refused || !overviewQuery.isError) && <Button style={{ minHeight: 48 }} icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>}
             {can.walkIn && <Button variant="primary" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Book a walk-in</Button>}
           </>
         )}
@@ -221,19 +233,24 @@ export default function HotelFrontDesk() {
           {!isToday && <Button variant="ghost" onClick={() => setDate(todayUtc())}>Back to today</Button>}
         </div>
 
+        {can.read && overviewFailure && (
+          <Card><CardBody><Failed title={overviewFailure.title} body={overviewFailure.body}
+            onRetry={overviewFailure.refused ? undefined : () => overviewQuery.refetch()} /></CardBody></Card>
+        )}
+        {can.read && <OutOfDate query={overviewQuery} subject="The front desk" />}
         {can.read && (
         <div className="i-stat-row">
-          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals ?? '—'} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse ?? '—'} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="Departures" icon={LogOut} value={figures?.departures ?? '—'} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms ?? '—'} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals ?? '—'} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
+          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse ?? '—'} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
+          <StatCard label="Departures" icon={LogOut} value={figures?.departures ?? '—'} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
+          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms ?? '—'} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
         </div>
         )}
 
-        {tab === 'today' && (
+        {tab === 'today' && !(can.read && overviewFailure) && (
           <TodayLists
-            can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading} failure={overviewFailure}
-            noRight={!can.read} onRetry={() => overviewQuery.refetch()}
+            can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading}
+            noRight={!can.read}
             busy={checkInMutation.isPending || checkOutMutation.isPending}
             checkingIn={checkInMutation.isPending ? checkInMutation.variables?.id : null} qrOnly={qrOnly}
             onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
@@ -259,7 +276,14 @@ export default function HotelFrontDesk() {
             ) : rooms.length === 0 ? (
               <Card><Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms on the Rooms page and they appear here." action={<Link to="/hotel-rooms" className="i-btn i-btn--sm">Go to Rooms</Link>} /></Card>
             ) : (
-              <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday ? (room) => setWalkInFor(room.id) : null} />
+              <>
+                <OutOfDate query={racks} subject={racks.every(isHeld) ? 'The room rack' : 'Part of the room rack'} />
+                {daysMissing.length > 0 && (
+                  <Failed inline testId="rack-days-missing" onRetry={() => daysMissing.forEach((q) => q.refetch())}
+                    title={`${daysMissing.length === 1 ? 'One day' : `${daysMissing.length} days`} could not be loaded just now, marked "?" below.`} />
+                )}
+                <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday && !firstRack.isError ? (room) => setWalkInFor(room.id) : null} />
+              </>
             )}
           </section>
         )}
@@ -278,19 +302,16 @@ export default function HotelFrontDesk() {
         onMoved={() => { setMoving(null); refresh(); }}
       />
       <CheckOutDialog stay={leaving} busy={checkOutMutation.isPending} onClose={() => setLeaving(null)} onConfirm={() => checkOut(leaving)} />
-      <RoomBillDialog stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
+      <RoomBillDialog key={billFor?.id} stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
     </div>
   );
 }
 
 // ── Today ────────────────────────────────────────────────────────────────────
 
-function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onRetry, busy, checkingIn, qrOnly, onCheckIn, onCheckOut, onMove, onBill }) {
+function TodayLists({ can, isAdminView, overview, loading, noRight, busy, checkingIn, qrOnly, onCheckIn, onCheckOut, onMove, onBill }) {
   if (noRight) {
     return <Card><CardBody><Failed title="You do not have access to today's front desk." body="It needs the front desk right (Front desk operations or View guests). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>;
-  }
-  if (failure) {
-    return <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : onRetry} /></CardBody></Card>;
   }
   const stats = overview;
   return (
@@ -444,7 +465,7 @@ function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) 
           </td>
           {dates.map((d, i) => {
             const there = racks[i].data?.find((r) => r.id === room.id);
-            if (racks[i].isError || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
+            if (isLost(racks[i]) || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
             const cell = rackCell(there, Date.parse(`${d}T00:00:00Z`), { today: i === 0 && isToday });
             const [bg, ink, edge] = cellColour(cell.kind);
             const named = cell.stay ? guestNames[cell.stay.id] : null;
@@ -554,6 +575,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
 
   // The server books a walk-in for a user id; the front desk knows the AZM-ID, and the check-in search gives the id.
   const find = useMutation({
+    ...SEND_NOW,
     mutationFn: () => checkInApi.searchByAzamanId(azamanId.trim()),
     onSuccess: (answer) => {
       const customer = answer && answer.customer;
@@ -575,6 +597,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   );
 
   const book = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.walkIn({
       customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined, roomId,
       nights, ...(form.deposit === '' ? {} : { depositGhs: cediAmount(form.deposit) }), notes: form.notes.trim() || undefined,
@@ -684,6 +707,7 @@ function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onRe
     if (stay && newRoomId && !roomsLoading && !roomsUnavailable && !target) setNewRoomId('');
   }, [stay, newRoomId, roomsLoading, roomsUnavailable, target]);
   const move = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.moveRoom(stay.id, { newRoomId, reason: reason.trim() }),
     onSuccess: () => {
       toast.go(`${guestOf(stay) || 'The guest'} is moved${target ? ` to room ${target.roomNumber}` : ''}`);

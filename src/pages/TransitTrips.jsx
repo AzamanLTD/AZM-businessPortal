@@ -34,6 +34,8 @@ import {
   Button, Card, CardBody, Dialog, Empty, Input, PageHead, Progress, Select, Skel, StatCard, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
@@ -125,6 +127,7 @@ export default function TransitTrips() {
   const [genError, setGenError] = useState('');
 
   const tripsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-trips'],
     queryFn: async () => asList(await transitApi.list(), 'trips', 'the trip list'),
     enabled: ready && !isAdminView && mayList,
@@ -135,12 +138,14 @@ export default function TransitTrips() {
   // for by status rather than counted from the 100 rows that came back.
   const listCapped = trips.length >= TRIP_ANSWER_CAP;
   const openQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-trips', 'open'],
     queryFn: () => tripsByStatus(transitApi.list, OPEN_TRIP_STATUSES),
     enabled: ready && !isAdminView && mayList && listCapped,
   });
 
   const fleetQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['fleet-vehicles'],
     queryFn: async () => asList(await transitOpsApi.fleet(), 'fleet', 'the fleet'),
     enabled: ready && mayFleet && (form === 'create' || Boolean(templateForm)),
@@ -155,6 +160,7 @@ export default function TransitTrips() {
   ];
 
   const templatesQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['route-templates'],
     queryFn: async () => asList(await transitOpsApi.routeTemplates(), 'templates', 'the route templates'),
     enabled: ready && mayList && (templatesOpen || generateOpen),
@@ -177,6 +183,7 @@ export default function TransitTrips() {
   };
 
   const saveTrip = useMutation({
+    ...SEND_NOW,
     mutationFn: ({ trip, body }) => (trip === 'create' ? transitApi.create(body) : transitApi.update(trip.id, body)),
     onSuccess: (_, { trip }) => { toast.go(trip === 'create' ? 'Trip created' : 'Trip updated'); refreshTrips(); closeForm(); },
     onError: (e) => setFormError(serverSaid(e, 'The trip could not be saved.')),
@@ -212,6 +219,7 @@ export default function TransitTrips() {
   };
 
   const removeTrip = useMutation({
+    ...SEND_NOW,
     mutationFn: (id) => transitApi.remove(id),
     onSuccess: () => { toast.go('Trip deleted'); setDeleteFor(null); refreshTrips(); },
     onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be deleted.')); setDeleteFor(null); },
@@ -219,6 +227,7 @@ export default function TransitTrips() {
 
   // Cancelling refunds every paid fare and cannot be taken back, so it is asked first and only then done.
   const cancelTrip = useMutation({
+    ...SEND_NOW,
     mutationFn: (id) => transitOpsApi.cancelTrip(id),
     onSuccess: (answer) => { toast.go(answer?.message || 'Trip cancelled'); setCancelFor(null); refreshTrips(); },
     onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be cancelled.')); refreshTrips(); },
@@ -232,6 +241,7 @@ export default function TransitTrips() {
     setDelay({ minutes: '', reason: '' });
   };
   const delayTrip = useMutation({
+    ...SEND_NOW,
     mutationFn: ({ id, ...body }) => transitOpsApi.tripStatus(id, { status: 'DELAYED', ...body }),
     onSuccess: (answer) => { toast.go(`Delay sent${toldText(answer?.passengersTold)}`); setDelayFor(null); refreshTrips(); },
     onError: (e) => setDelayError(serverSaid(e, 'The delay could not be sent.')),
@@ -247,6 +257,7 @@ export default function TransitTrips() {
 
   // Boarding, departed, arrived: asked first (every passenger is told), then sent once.
   const tapTrip = useMutation({
+    ...SEND_NOW,
     mutationFn: ({ trip, status, eventId }) => transitOpsApi.tripStatus(trip.id, { status, eventId }),
     onSuccess: (answer, { status }) => {
       // A conductor's arrival pays nobody yet: the trip settles at settleAfter unless a manager settles sooner.
@@ -260,11 +271,13 @@ export default function TransitTrips() {
 
   // ── the trip report, settling again, the passenger list ─────────────────
   const report = useQuery({
+    ...ASK_NOW,
     queryKey: ['trip-report', reportFor?.id],
     queryFn: () => transitOpsApi.tripReport(reportFor.id).then((r) => r.report),
     enabled: Boolean(reportFor),
   });
   const settle = useMutation({
+    ...SEND_NOW,
     mutationFn: (trip) => transitOpsApi.settleTrip(trip.id),
     onSuccess: (answer) => {
       const failed = (answer?.settled || []).filter((x) => x.outcome === 'FAILED').length;
@@ -275,6 +288,7 @@ export default function TransitTrips() {
     onError: (e) => toast.stop(serverSaid(e, 'The trip could not be settled.')),
   });
   const downloadList = useMutation({
+    ...SEND_NOW,
     mutationFn: (trip) => transitOpsApi.passengerListCsv(trip.id).then((csv) => ({ csv, trip })),
     onSuccess: ({ csv, trip }) => {
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -291,6 +305,7 @@ export default function TransitTrips() {
 
   // ── templates ───────────────────────────────────────────────────────────
   const saveTemplate = useMutation({
+    ...SEND_NOW,
     mutationFn: (body) => transitOpsApi.createRouteTemplate(body),
     onSuccess: () => { toast.go('Route template created'); setTemplateForm(null); qc.invalidateQueries({ queryKey: ['route-templates'] }); },
     onError: (e) => setTemplateError(serverSaid(e, 'The template could not be saved.')),
@@ -312,11 +327,13 @@ export default function TransitTrips() {
     });
   };
   const dropTemplate = useMutation({
+    ...SEND_NOW,
     mutationFn: (id) => transitOpsApi.deleteRouteTemplate(id),
     onSuccess: () => { toast.go('Route template deleted'); setDeleteTemplate(null); qc.invalidateQueries({ queryKey: ['route-templates'] }); },
     onError: (e) => { toast.stop(serverSaid(e, 'The template could not be deleted.')); setDeleteTemplate(null); },
   });
   const generate = useMutation({
+    ...SEND_NOW,
     mutationFn: (body) => transitOpsApi.generateTrips(body),
     onSuccess: (answer) => { toast.go(`${answer?.count ?? 0} trips made`); setGenerateOpen(false); refreshTrips(); },
     onError: (e) => setGenError(serverSaid(e, 'The trips could not be made.')),
@@ -362,9 +379,9 @@ export default function TransitTrips() {
     if (!ready) return null;
     if (!mayList) return null;
     const loading = tripsQ.isLoading;
-    const failed = tripsQ.isError;
+    const failed = isLost(tripsQ);
     const openLoading = loading || (listCapped && openQ.isLoading);
-    const openFailed = failed || (listCapped && (openQ.isError || openUnreadable));
+    const openFailed = failed || (listCapped && (isLost(openQ) || openUnreadable));
     return (
       <div className="i-stat-row">
         <StatCard label="Trips" icon={Bus} testId="trips-count" value={countText(trips.length, listCapped)}
@@ -381,7 +398,7 @@ export default function TransitTrips() {
     if (isAdminView) return <OwnerOnlyRefusal label="The trip list" testId="transit-trips-owner-only" />;
     if (!ready) return <Skel style={{ height: 240 }} />;
     if (!mayList) return <NoRight what="trips" right="transit.trips.view" />;
-    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the trip list" unavailable /></Card>;
+    if (isLost(tripsQ)) return <Card><LoadFailed query={tripsQ} subject="the trip list" unavailable /></Card>;
     if (tripsQ.isLoading) return <Skel style={{ height: 240 }} />;
     if (trips.length === 0) {
       return (
@@ -517,9 +534,10 @@ export default function TransitTrips() {
         )}
       />
 
+      <OutOfDate query={[tripsQ, openQ]} subject="The trip list" style={{ marginBlock: 16 }} />
       {figures()}
 
-      {RIDE_3D_ENABLED && ready && mayList && !isAdminView && tripsQ.isSuccess && (
+      {RIDE_3D_ENABLED && ready && mayList && !isAdminView && tripsQ.data && !isLost(tripsQ) && (
         <div style={{ marginTop: 32 }}><RideRouteBoard trips={trips} capped={listCapped} /></div>
       )}
 
@@ -638,7 +656,7 @@ export default function TransitTrips() {
         confirmLabel="Cancel the trip and refund"
         cancelLabel="Keep the trip"
         danger
-        busy={cancelTrip.isPending}
+        disabled={tripsQ.isError} busy={cancelTrip.isPending}
         onClose={() => setCancelFor(null)}
         onConfirm={() => cancelTrip.mutate(cancelFor.id)}
       >
@@ -655,7 +673,7 @@ export default function TransitTrips() {
         confirmLabel="Delete trip"
         cancelLabel="Keep the trip"
         danger
-        busy={removeTrip.isPending}
+        disabled={tripsQ.isError} busy={removeTrip.isPending}
         onClose={() => setDeleteFor(null)}
         onConfirm={() => removeTrip.mutate(deleteFor.id)}
       >
@@ -667,7 +685,7 @@ export default function TransitTrips() {
         <TripReport
           report={report.data}
           loading={report.isLoading}
-          failed={report.isError ? serverSaid(report.error, 'The report could not be loaded.') : null}
+          query={report}
           trip={reportFor}
           maySettle={mayEditTrips}
           mayExport={mayExport}
@@ -759,8 +777,8 @@ export default function TransitTrips() {
 }
 
 /** An arrived (or running) trip in numbers, with the passenger list and Settle again. */
-function TripReport({ report, loading, failed, trip, maySettle, mayExport, settling, downloading, onSettle, onDownload }) {
-  if (failed) return <FormProblem>{failed}</FormProblem>;
+function TripReport({ report, loading, query, trip, maySettle, mayExport, settling, downloading, onSettle, onDownload }) {
+  if (isLost(query)) return <LoadFailed query={query} subject="the trip report" />;
   const seats = report?.seats || {};
   const money = report?.money || {};
   const cedi = (v) => (v == null ? '—' : `GH₵ ${Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -773,6 +791,7 @@ function TripReport({ report, loading, failed, trip, maySettle, mayExport, settl
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 };
   return (
     <div style={{ display: 'grid', gap: 14 }} data-testid="trip-report">
+      <OutOfDate query={query} subject="The trip report" />
       <div style={grid}>
         <StatCard size="sm" label="Seats sold" icon={Armchair} loading={loading} testId="report-seats"
           value={seats.capacity ? `${count(seats.sold)} / ${seats.capacity}` : count(seats.sold)} />
@@ -806,7 +825,7 @@ function TripReport({ report, loading, failed, trip, maySettle, mayExport, settl
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
         {mayExport && <Button variant="ghost" icon={Printer} onClick={() => window.print()}>Print</Button>}
         {mayExport && <Button variant="ghost" icon={Download} busy={downloading} onClick={onDownload}>Passenger list (CSV)</Button>}
-        {maySettle && arrived && <Button icon={Flag} busy={settling} onClick={onSettle}>{settledAt ? 'Settle again' : 'Settle now'}</Button>}
+        {maySettle && arrived && <Button icon={Flag} disabled={query.isError} busy={settling} onClick={onSettle}>{settledAt ? 'Settle again' : 'Settle now'}</Button>}
       </div>
     </div>
   );

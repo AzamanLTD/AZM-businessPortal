@@ -23,6 +23,8 @@ import {
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import { isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
@@ -68,6 +70,7 @@ export default function TransitCargo() {
   const [proofError, setProofError] = useState('');
 
   const cargoQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-cargo', filterTrip, filterStatus],
     queryFn: async () => {
       const params = {};
@@ -82,6 +85,7 @@ export default function TransitCargo() {
   const parcels = cargoQ.data || [];
 
   const tripsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-trips'],
     queryFn: async () => {
       const answer = await transitApi.list();
@@ -152,13 +156,13 @@ export default function TransitCargo() {
 
   // ── what is shown ───────────────────────────────────────────────────────
   const loading = !ready || cargoQ.isLoading;
-  const failed = cargoQ.isError;
+  const failed = isLost(cargoQ);
   const inStatus = (...s) => parcels.filter((p) => s.includes(p.status)).length;
 
   const board = () => {
     if (!ready) return <Skel style={{ height: 260 }} />;
     if (!mayView) return <NoRight what="the cargo" right="transit.cargo.view" />;
-    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
+    if (isLost(cargoQ)) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
     if (cargoQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (parcels.length === 0) {
       return (
@@ -289,6 +293,7 @@ export default function TransitCargo() {
             <p className="i-section__lede">Each parcel moves one step at a time; delivery is closed with its proof.</p>
           </div>
         </div>
+        <OutOfDate query={cargoQ} subject="The parcels" />
         {board()}
       </section>
 

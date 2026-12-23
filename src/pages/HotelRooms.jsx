@@ -21,6 +21,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, BedDouble, CheckCircle2, Layers, Plus, TrendingUp, Wrench } from '@/components/icons';
 
 import { hotelOpsApi } from '@/lib/marketplaceApi';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
 import {
@@ -64,6 +66,7 @@ export default function HotelRooms() {
 
   // ── What the server holds ────────────────────────────────────────────────
   const roomsQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelRooms'],
     queryFn: async () => readRooms(await hotelOpsApi.getRooms()),
     enabled: can.view && !resolving,
@@ -72,6 +75,7 @@ export default function HotelRooms() {
   });
   const rooms = roomsQuery.data || [];
   const calendarQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelRateCalendar'],
     queryFn: async () => readRateCalendar(await hotelOpsApi.getRateCalendar(14)),
     enabled: tab === 'rates' && can.rates && !resolving,
@@ -103,9 +107,9 @@ export default function HotelRooms() {
     );
   }
 
-  const failure = roomsQuery.isError ? loadFailure(roomsQuery.error, { what: 'the rooms', right: 'the rooms right (View rooms)' }) : null;
+  const failure = isLost(roomsQuery) ? loadFailure(roomsQuery.error, { what: 'the rooms', right: 'the rooms right (View rooms)' }) : null;
   const loading = can.view && roomsQuery.isLoading;
-  const failedFigures = roomsQuery.isError || !can.view;
+  const failedFigures = Boolean(failure) || !can.view;
 
   // What stands in for the rooms when they cannot be shown (no right, failed, loading, none yet): the same on both tabs.
   const roomsGate = !can.view ? (
@@ -138,6 +142,7 @@ export default function HotelRooms() {
       </PageHead>
 
       <div className="i-stack">
+        {can.view && <OutOfDate query={roomsQuery} subject="The list of rooms" />}
         {tab === 'rooms' && (
           <>
             {can.view && (
@@ -211,7 +216,7 @@ export default function HotelRooms() {
 
         {tab === 'rates' && (
           <RateCalendar
-            query={calendarQuery} rooms={rooms} roomsReady={!!roomsQuery.data} onCell={(roomType, date, cell) => setRateCell({ roomType, date, cell })}
+            query={calendarQuery} rooms={rooms} roomsReady={!!roomsQuery.data && !roomsQuery.isError} onCell={(roomType, date, cell) => setRateCell({ roomType, date, cell })}
             onWeekend={() => setWeekendOpen(true)}
           />
         )}
@@ -222,7 +227,7 @@ export default function HotelRooms() {
       <RoomDialog room={editing} canManage={can.manage} types={types} onClose={() => { setEditingId(null); setBlocking(false); }} onChanged={refresh} onBlock={() => setBlocking(true)} />
       <BlockDialog room={blocking ? editing : null} onClose={() => setBlocking(false)} />
       <RateDialog cell={rateCell} onClose={() => setRateCell(null)} onChanged={() => queryClient.invalidateQueries({ queryKey: ['hotelRateCalendar'] })} />
-      <WeekendDialog open={weekendOpen} onClose={() => setWeekendOpen(false)} calendar={calendarQuery.data} rooms={rooms}
+      <WeekendDialog blocked={roomsQuery.isError || calendarQuery.isError} open={weekendOpen} onClose={() => setWeekendOpen(false)} calendar={calendarQuery.data} rooms={rooms}
         onChanged={() => queryClient.invalidateQueries({ queryKey: ['hotelRateCalendar'] })} />
     </div>
   );
@@ -231,7 +236,7 @@ export default function HotelRooms() {
 // ── Rate calendar ────────────────────────────────────────────────────────────
 
 function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
-  const failure = query.isError ? loadFailure(query.error, { what: 'the rate calendar', right: 'the rates right (Manage rate calendar)' }) : null;
+  const failure = isLost(query) ? loadFailure(query.error, { what: 'the rate calendar', right: 'the rates right (Manage rate calendar)' }) : null;
   const data = query.data;
   return (
     <section className="i-section" aria-label="Rate calendar">
@@ -240,8 +245,9 @@ function RateCalendar({ query, rooms, roomsReady, onCell, onWeekend }) {
           <h2 className="i-h2">Rate calendar</h2>
           <p className="i-section__lede">The price per night for the next 14 days. Click a night to set a custom rate for that room type.</p>
         </div>
-        {data && roomsReady && <Button icon={TrendingUp} onClick={onWeekend} disabled={weekendJobsFor(data, rooms).length === 0}>Weekends +20%</Button>}
+        {data && roomsReady && <Button icon={TrendingUp} onClick={onWeekend} disabled={query.isError || weekendJobsFor(data, rooms).length === 0}>Weekends +20%</Button>}
       </div>
+      <OutOfDate query={query} subject="The rate calendar">Weekend rates cannot be set in one go until it is read again.</OutOfDate>
       {failure ? (
         <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : () => query.refetch()} /></CardBody></Card>
       ) : query.isLoading || !data ? (
@@ -293,11 +299,13 @@ function RateDialog({ cell, onClose, onChanged }) {
   const [note, setNote] = useState('');
   useEffect(() => { if (cell) { setPrice(cell.cell?.priceGhs == null ? '' : String(cell.cell.priceGhs)); setNote(cell.cell?.overrideNote || ''); } }, [cell]);
   const save = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.upsertRateOverride({ roomType: cell.roomType, date: cell.date, priceGhs: cediAmount(price), ...(note.trim() ? { note: note.trim() } : {}) }),
     onSuccess: () => { toast.go('Rate saved'); onChanged(); onClose(); },
     onError: (error) => toast.stop(error.message || 'The rate was not saved.'),
   });
   const remove = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.deleteRateOverride(cell.cell.overrideId),
     onSuccess: () => { toast.go('Back to the standard rate'); onChanged(); onClose(); },
     onError: (error) => toast.stop(error.message || 'The custom rate was not removed.'),
@@ -323,9 +331,10 @@ function RateDialog({ cell, onClose, onChanged }) {
   );
 }
 
-function WeekendDialog({ open, onClose, calendar, rooms, onChanged }) {
+function WeekendDialog({ blocked, open, onClose, calendar, rooms, onChanged }) {
   const jobs = useMemo(() => weekendJobsFor(calendar, rooms), [calendar, rooms]);
   const run = useMutation({
+    ...SEND_NOW,
     mutationFn: async () => {
       let done = 0; let refused = null;
       for (const job of jobs) {
@@ -349,7 +358,8 @@ function WeekendDialog({ open, onClose, calendar, rooms, onChanged }) {
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={run.isPending} disabled={jobs.length === 0} onClick={() => run.mutate()}>Set the rates</Button>
+          {blocked && <span role="alert">Refresh rooms and rates before saving.</span>}
+          <Button variant="primary" busy={run.isPending} disabled={blocked || jobs.length === 0} onClick={() => run.mutate()}>Set the rates</Button>
         </div>
       </div>
     </Dialog>
@@ -388,6 +398,7 @@ function AddRoomDialog({ open, onClose, types, onDone }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const close = () => { setForm(blankRoom); onClose(); };
   const create = useMutation({
+    ...SEND_NOW,
     // createRoom reads these: number, floor, type, cedi base price, capacity, amenities.
     mutationFn: () => hotelOpsApi.createRoom({
       roomNumber: form.roomNumber.trim(), floor: parseInt(form.floor, 10), roomType: form.roomType,
@@ -425,6 +436,7 @@ function BulkDialog({ open, onClose, types, onDone }) {
   const close = () => { setForm(blank); onClose(); };
   const total = Number(form.endNumber) - Number(form.startNumber) + 1;
   const create = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.bulkCreateRooms({
       startNumber: parseInt(form.startNumber, 10), endNumber: parseInt(form.endNumber, 10), roomType: form.roomType,
       floor: parseInt(form.floor, 10), basePriceGhs: cediAmount(form.basePrice), capacity: parseInt(form.capacity, 10) || 2,
@@ -467,11 +479,13 @@ function RoomDialog({ room, canManage, types, onClose, onChanged, onBlock }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const status = useMutation({
+    ...SEND_NOW,
     mutationFn: (next) => hotelOpsApi.updateRoomStatus(room.id, next),
     onSuccess: (_a, next) => { toast.go(`Room ${room.roomNumber} is now ${roomStatus(next).label.toLowerCase()}`); onChanged(); },
     onError: (error) => toast.stop(error.message || 'The status was not changed.'),
   });
   const save = useMutation({
+    ...SEND_NOW,
     // updateRoom refuses a body that carries `status`; only the room's own details go.
     mutationFn: () => hotelOpsApi.updateRoom(room.id, {
       roomNumber: form.roomNumber.trim(), roomType: form.roomType, floor: form.floor === '' ? null : parseInt(form.floor, 10),
@@ -533,6 +547,7 @@ function BlockDialog({ room, onClose }) {
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const close = () => { setForm({ startDate: '', endDate: '', reason: '' }); onClose(); };
   const block = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.blockRoom(room.id, { startDate: form.startDate, endDate: form.endDate, reason: form.reason.trim() }),
     onSuccess: () => { toast.go(`Room ${room.roomNumber} is blocked for those dates`); close(); },
     onError: (error) => toast.stop(`The block was not saved: ${error.message || 'the server refused it'}`),

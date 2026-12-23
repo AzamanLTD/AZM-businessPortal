@@ -21,7 +21,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { forgetRefusedRead } from '@/lib/liveRead';
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domMax } from 'motion/react';
 
 import '../src/styles/instrument.css';
@@ -126,7 +127,7 @@ const auth = {
 };
 
 createRoot(document.getElementById('root')).render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
+  <QueryClientProvider client={new QueryClient({ queryCache: new QueryCache({ onError: forgetRefusedRead }), defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
     <AuthContext.Provider value={auth}>
       <LazyMotion features={domMax} strict>
         <ThemeProvider>
