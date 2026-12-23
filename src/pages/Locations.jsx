@@ -14,7 +14,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronDown, ChevronUp, Clock, ImagePlus, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, Clock, ImagePlus, MapPin, Pencil, Plus, Trash2, X } from '@/components/icons';
 import { locations as locApi, businessOS } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
@@ -23,6 +23,8 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError, formatDateOnly, PAGE_STYLE } from '@/lib/growthShared';
+import { businessTypeOf } from '@/lib/capabilities';
+import { parseCoordinate } from '@/onboarding/placeModel';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { hasCoordinates, readCoordinates } from '@/lib/locationCoordinates';
 
@@ -59,7 +61,10 @@ function Holidays({ loc }) {
   const [adding, setAdding] = useState(false);
   const [exc, setExc] = useState({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' });
   const q = useQuery({ queryKey: ['hours-exceptions', loc.id], queryFn: () => businessOS.getHoursExceptions(loc.id), retry: false });
-  const refresh = () => qc.invalidateQueries({ queryKey: ['hours-exceptions', loc.id] });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['hours-exceptions', loc.id] });
+    qc.invalidateQueries({ queryKey: ['station-desk'] });
+  };
   const add = useMutation({
     mutationFn: () => businessOS.addHoursException(loc.id, exc),
     onSuccess: () => { toast.go('Holiday hours added'); refresh(); setAdding(false); setExc({ date: '', isClosed: false, openTime: '09:00', closeTime: '17:00', note: '' }); },
@@ -110,7 +115,16 @@ function Holidays({ loc }) {
   );
 }
 
-function LocationCard({ loc, canManage, canTables, canTablesRead, onEdit, onDeactivate }) {
+function StationPin({ loc }) {
+  const lat = parseCoordinate(String(loc.latitude ?? '').trim(), 90);
+  const lng = parseCoordinate(String(loc.longitude ?? '').trim(), 180);
+  if (lat === null || lng === null) return <span className="i-small">Map pin unavailable</span>;
+  return <a className="i-btn i-btn--outline" style={{ minHeight: 48 }} target="_blank" rel="noopener noreferrer"
+    aria-label={`Check ${loc.label} in Google Maps (opens a new tab)`}
+    href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}>Check map pin</a>;
+}
+
+function LocationCard({ loc, station, dining, canManage, canTables, canTablesRead, onEdit, onDeactivate }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState('');
@@ -154,17 +168,19 @@ function LocationCard({ loc, canManage, canTables, canTablesRead, onEdit, onDeac
           <div className="i-small" style={{ display: 'flex', gap: '6px 16px', flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Clock size={16} strokeWidth={1.75} /> {summary(loc.operatingHours)}</span>
             <span className="i-num" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ImagePlus size={16} strokeWidth={1.75} /> {gallery} photo{gallery === 1 ? '' : 's'}</span>
-            <span className="i-num">{(loc.tables || []).length} table{(loc.tables || []).length === 1 ? '' : 's'}</span>
+            {dining && <span className="i-num">{(loc.tables || []).length} table{(loc.tables || []).length === 1 ? '' : 's'}</span>}
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {station && loc.phoneNumber && <span className="i-text" style={{ alignSelf: 'center' }}>{loc.phoneNumber}</span>}
+            {station && <StationPin loc={loc} />}
             {canManage && <Button size="sm" icon={Pencil} onClick={onEdit}>Edit</Button>}
-            {(canTablesRead || canManage) && <Button size="sm" icon={open ? ChevronUp : ChevronDown} onClick={() => setOpen((o) => !o)}>Tables and holidays</Button>}
+            {(canTablesRead || canManage) && <Button size="sm" icon={open ? ChevronUp : ChevronDown} onClick={() => setOpen((o) => !o)}>{dining ? 'Tables and holidays' : 'Holiday hours'}</Button>}
             {canManage && loc.isActive && <Button size="sm" variant="danger" icon={Trash2} onClick={onDeactivate}>Deactivate</Button>}
           </div>
           {open && (
             <div style={{ display: 'grid', gap: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
               {canManage && <Holidays loc={loc} />}
-              <div style={{ display: 'grid', gap: 8 }}>
+              {dining && <div style={{ display: 'grid', gap: 8 }}>
                 <span className="i-caption">Tables</span>
                 {!canTablesRead ? <NoRight what="the tables" right={TABLE_READ} />
                   : tablesQ.isError ? <Problem error={tablesQ.error} what="the tables" right={TABLE_READ} onRetry={() => tablesQ.refetch()} />
@@ -188,7 +204,7 @@ function LocationCard({ loc, canManage, canTables, canTablesRead, onEdit, onDeac
                     <Button icon={Plus} busy={addTable.isPending} onClick={() => (label.trim() ? addTable.mutate() : toast.stop('Give the table a name.'))}>Add a table</Button>
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           )}
         </div>
@@ -199,12 +215,15 @@ function LocationCard({ loc, canManage, canTables, canTablesRead, onEdit, onDeac
 
 export default function Locations() {
   const qc = useQueryClient();
-  const { isAdminView } = useAuth() || {};
+  const { isAdminView, bizProfile } = useAuth() || {};
+  const kind = businessTypeOf(bizProfile);
+  const dining = kind === 'RESTAURANT';
+  const station = kind === 'FUEL';
   const { ready, may } = useMay();
   const canList = may(LIST_RIGHTS) && !isAdminView;
   const canManage = may('locations.manage') && !isAdminView;
   const canTables = may(TABLE_WRITE) && !isAdminView;
-  const canTablesRead = may(TABLE_READ) && !isAdminView;
+  const canTablesRead = dining && may(TABLE_READ) && !isAdminView;
 
   const [modal, setModal] = useState(null); // null | 'create' | a location
   const [form, setForm] = useState(BLANK);
@@ -212,8 +231,12 @@ export default function Locations() {
   const [uploading, setUploading] = useState(false);
 
   const q = useQuery({ queryKey: ['biz-locations'], queryFn: () => locApi.list(), enabled: ready && canList, retry: false });
-  const locs = q.data?.locations || [];
-  const refresh = () => qc.invalidateQueries({ queryKey: ['biz-locations'] });
+  const locs = q.data?.success !== false && Array.isArray(q.data?.locations) ? q.data.locations : null;
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['biz-locations'] });
+    qc.invalidateQueries({ queryKey: ['station-desk'] });
+    qc.invalidateQueries({ queryKey: ['build-place', 'locations', bizProfile?.id] });
+  };
 
   const create = useMutation({
     mutationFn: (d) => locApi.create(d),
@@ -271,7 +294,7 @@ export default function Locations() {
   const body = isAdminView ? <OwnerOnlyRefusal label="Locations" testId="locations-owner-only" />
     : ready && !canList ? <NoRight what="the locations" right={LIST_RIGHTS} inline={false} testId="locations-no-right" />
       : q.isLoading || !ready ? <div style={GRID}><Skel h={196} style={{ borderRadius: 'var(--r5)' }} /><Skel h={196} style={{ borderRadius: 'var(--r5)' }} /></div>
-        : q.isError ? <Card><Problem error={q.error} what="the locations" right={LIST_RIGHTS} inline={false} onRetry={() => q.refetch()} testId="locations-failed" /></Card>
+        : q.isError || !locs ? <Card><Problem error={q.error} what="the locations" right={LIST_RIGHTS} inline={false} onRetry={() => q.refetch()} testId="locations-failed" /></Card>
           : locs.length === 0 ? (
             <Card>
               <Empty
@@ -283,7 +306,7 @@ export default function Locations() {
             <div style={GRID}>
               {locs.map((loc) => (
                 <LocationCard
-                  key={loc.id} loc={loc} canManage={canManage} canTables={canTables} canTablesRead={canTablesRead}
+                  key={loc.id} loc={loc} station={station} dining={dining} canManage={canManage} canTables={canTables} canTablesRead={canTablesRead}
                   onEdit={() => openEdit(loc)} onDeactivate={() => { if (window.confirm(`Deactivate "${loc.label}"? It stays on the list as deactivated.`)) deactivate.mutate(loc.id); }}
                 />
               ))}
@@ -294,7 +317,10 @@ export default function Locations() {
   return (
     <div style={PAGE_STYLE}>
       <PageHead
-        title="Locations" lede="Your branches: where customers find you, when you are open, and the tables at each."
+        title={station ? 'Fuel stations' : 'Locations'}
+        lede={station ? 'Check each station pin, phone number and opening hours before customers travel. Fuel purchases are unavailable.'
+          : dining ? 'Your branches: where customers find you, when you are open, and the tables at each.'
+            : 'Manage the address, photos and opening hours for each branch.'}
         actions={canManage ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate}>Add location</Button> : null}
       />
       {body}

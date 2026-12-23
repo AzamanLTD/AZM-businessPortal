@@ -235,6 +235,94 @@ export function registerOrdersTests() {
       });
     });
 
+    // ── (f) pickup and delivery: steps and handover ──────────────────────────
+    // e2e/standin/commerce.js shop rows: s1 new pickup, pay at the store, GH₵ 1,850.00;
+    // s2 accepted delivery, paid, to 12 Oxford St; s3 ready pickup, paid, kept in USDC (no amount).
+    // The stand-in's pickup code is 246810.
+    describe('pickup and delivery', () => {
+      const panel = () => screen.findByTestId('shop-orders-panel', {}, { timeout: 4000 });
+      const tile = (id) => screen.findByTestId(`shop-order-${id}`, {}, { timeout: 4000 });
+
+      it('lays the store orders out by step, with pickup or delivery, payment and the address', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await panel();
+        const s1 = await tile('s1');
+        expect(within(s1).getByText('Pickup')).toBeTruthy();
+        expect(within(s1).getByText('Pay at the store')).toBeTruthy();
+        expect(within(s1).getByText('GH₵ 1,850.00')).toBeTruthy();
+        expect(within(screen.getByRole('region', { name: 'New' })).getByTestId('shop-order-s1')).toBeTruthy();
+        const s2 = screen.getByTestId('shop-order-s2');
+        expect(within(s2).getByText('Delivery')).toBeTruthy();
+        expect(s2.textContent).toContain('12 Oxford St, Osu, Accra');
+        expect(within(screen.getByRole('region', { name: 'Accepted' })).getByTestId('shop-order-s2')).toBeTruthy();
+        // A USDC-kept order shows no dollar figure to the merchant.
+        expect(screen.getByTestId('shop-order-s3').textContent).not.toMatch(/\$|USDC/);
+        expect(asked('/api/business-os/shop/orders?view=open')).toBe(true);
+      });
+
+      it('moves an order one step forward', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const s1 = await tile('s1');
+        const sent = recordBodies();
+        fireEvent.click(within(s1).getByRole('button', { name: 'Accept' }));
+        await waitFor(() => expect(askedWith('POST', '/api/business-os/shop/orders/s1/stage')).toBe(true));
+        expect(sent.find((x) => x.url.includes('/s1/stage')).body).toEqual({ stage: 'ACCEPTED' });
+        await waitFor(() => expect(within(screen.getByRole('region', { name: 'Accepted' })).getByTestId('shop-order-s1')).toBeTruthy());
+      });
+
+      it('hands over only with the right code, and asks for the payment at the store', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const s1 = await tile('s1');
+        fireEvent.click(within(s1).getByRole('button', { name: /Hand over/ }));
+        const code = await screen.findByTestId('handover-code');
+        const give = () => within(screen.getByRole('dialog')).getByRole('button', { name: /^Hand over$/ });
+        fireEvent.change(code, { target: { value: '1234' } });
+        expect(give().disabled).toBe(true);
+        fireEvent.change(code, { target: { value: '111 111' } });
+        // Paid at the store: not until the payment is ticked.
+        expect(give().disabled).toBe(true);
+        fireEvent.click(screen.getByTestId('handover-collected'));
+        fireEvent.click(give());
+        expect((await screen.findByRole('alert')).textContent).toMatch(/does not match/);
+        fireEvent.change(code, { target: { value: '246810' } });
+        fireEvent.click(give());
+        await waitFor(() => expect(screen.queryByTestId('shop-order-s1')).toBeNull());
+      });
+
+      it('a scanned QR opens that order ready to hand over', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await tile('s3');
+        fireEvent.change(screen.getByTestId('shop-scan'), { target: { value: 'azaman-pickup:v1:s3:246810' } });
+        fireEvent.submit(screen.getByTestId('shop-scan').closest('form'));
+        const code = await screen.findByTestId('handover-code');
+        expect(code.value).toBe('azaman-pickup:v1:s3:246810');
+        expect(screen.queryByTestId('handover-collected')).toBeNull(); // paid already
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Hand over$/ }));
+        await waitFor(() => expect(askedWith('POST', '/api/business-os/shop/orders/s3/handover')).toBe(true));
+        await waitFor(() => expect(screen.queryByTestId('shop-order-s3')).toBeNull());
+      });
+
+      it('the store switches pickup or delivery, never both off', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await panel();
+        const delivery = await screen.findByRole('switch', { name: /Delivery/ }, { timeout: 4000 }).catch(() => null)
+          || (await screen.findAllByRole('switch'))[1];
+        fireEvent.click(delivery);
+        await waitFor(() => expect(askedWith('PATCH', '/api/business-os/shop/fulfilment-settings')).toBe(true));
+        await waitFor(() => expect(screen.getAllByRole('switch')[1].getAttribute('aria-checked')).toBe('false'));
+        fireEvent.click(screen.getAllByRole('switch')[0]);
+        await waitFor(() => expect(screen.getAllByRole('switch')[0].getAttribute('aria-checked')).toBe('true'));
+      });
+
+      it('someone who may only read sees the steps but no buttons and no switches', async () => {
+        mountPage(Orders, { route: '/orders', as: 'staff', rights: 'orders.view' });
+        const s1 = await tile('s1');
+        expect(within(s1).queryByRole('button')).toBeNull();
+        expect(screen.queryByTestId('shop-scan')).toBeNull();
+        expect(screen.queryAllByRole('switch')).toHaveLength(0);
+      });
+    });
+
     // ── (e) admin view ───────────────────────────────────────────────────────
     describe('admin view', () => {
       it('shows the refusals and never asks for the order feed', async () => {

@@ -50,6 +50,7 @@ const ALL_RIGHTS = [
   'invoices.view', 'invoices.manage', 'invoices.void', 'finance.view', 'finance.export', 'finance.ledger.manage', 'finance.payouts.manage',
   'marketing.view', 'marketing.publish', 'marketing.promotions.manage', 'reviews.view', 'reviews.respond', 'showcase.manage',
   'followers.broadcast', 'customers.messages', 'storefront.manage', 'notifications.view', 'analytics.view', 'retail.view', 'retail.manage',
+  'hotel.folio.view', 'hotel.folio.post', 'hotel.folio.settle',
 ];
 
 // Role templates (config/permissionTemplates.js), as the employees' stored sets.
@@ -122,10 +123,26 @@ export function hotelStandIn(q, who) {
   const qs = (url) => new URL(url, 'http://stand.in').searchParams;
 
   // ── Rooms (prisma HotelRoom) ───────────────────────────────────────────────
+  // parseGhsRate (services/hotelPricingService): a positive cedi amount with at most two decimals, or empty.
+  const ghsText = (v) => (v === undefined || v === null || v === '' ? null : Number(v).toFixed(2));
+  const ghsProblem = (body, keys) => {
+    for (const k of keys) {
+      const v = body[k];
+      if (v === undefined || v === null || v === '') continue;
+      const text = typeof v === 'number' ? String(v) : v;
+      if (typeof text !== 'string' || !/^\d{1,16}(\.\d{1,2})?$/.test(text.trim())) return `${k} must be a cedi amount with at most two decimals (for example 450.00).`;
+      if (!(Number(text) > 0)) return `${k} must be more than zero. Leave it empty if there is no cedi price.`;
+    }
+    return null;
+  };
+  // Fixture cedi rates: ten cedis to a fixture dollar (the hotel typed these in cedis; the portal never converts).
+  const ghsOf = (usd) => (usd == null || usd === 0 ? null : (Number(usd) * 10).toFixed(2));
   const makeRoom = (n, roomNumber, floor, roomType, status, basePriceUsdc, weekendPriceUsdc, o = {}) => ({
     id: uuid(NS.room, n), businessProfileId: BIZ, locationId: null,
     roomNumber, roomType, floor, capacity: o.capacity ?? 2, bedConfig: o.bedConfig ?? null, status,
     basePriceUsdc, weekendPriceUsdc, amenities: o.amenities ?? [], imageUrls: [],
+    // The hotel's own nightly cedi rates (HotelRoom.basePriceGhs / weekendPriceGhs): a Decimal(20,2), sent as text, null when none is set.
+    basePriceGhs: o.baseGhs === undefined ? ghsOf(basePriceUsdc) : o.baseGhs, weekendPriceGhs: o.weekendGhs === undefined ? ghsOf(weekendPriceUsdc) : o.weekendGhs,
     currentReservationId: null, checkedInAt: null, checkoutDueAt: null,
     lastInspectedAt: o.inspected ?? null, notes: o.notes ?? null, createdAt: day(-120), updatedAt: day(-1),
   });
@@ -170,6 +187,9 @@ export function hotelStandIn(q, who) {
     businessProfileId: BIZ, locationId: null, customerId: o.cust, serviceItemId: o.room ? roomOf(o.room).id : null,
     status: o.status, startDatetime: o.start, endDatetime: o.end, partySize: o.party ?? 2,
     amountUsdc: o.amount, depositUsdc: o.deposit ?? 0, cancellationPolicy: null,
+    // A cedi stay carries its money in amountGhs/depositGhs (currency 'GHS'); an older dollar stay has none (null).
+    currency: o.legacy ? null : 'GHS',
+    amountGhs: o.legacy || !o.amount ? null : (o.amount * 10).toFixed(2), depositGhs: o.legacy || !o.deposit ? null : (o.deposit * 10).toFixed(2),
     customerNotes: o.notes ?? null, businessNotes: o.bnotes ?? null,
     confirmedAt: o.confirmedAt ?? null, cancelledAt: o.cancelledAt ?? null,
     checkedInAt: o.checkedInAt ?? null, checkedOutAt: o.checkedOutAt ?? null,
@@ -200,7 +220,7 @@ export function hotelStandIn(q, who) {
       makeStay(6, { ref: 'RES-0D7E5A13', cust: 306, room: '302', status: 'CHECKED_IN', start: ago(4 * HOUR), end: new Date(Date.now() + 44 * HOUR).toISOString(), party: 1, amount: 240, checkedInAt: ago(4 * HOUR), customerNotes: 'Phone: +233244000111. Quiet room request', meta: desk('+233244000111') }),
       makeStay(7, { ref: 'RES-C2A94F70', cust: 317, room: '304', status: 'CHECKED_IN', start: day(-2), end: day(0), party: 2, amount: 640, escrow: uuid(NS.escrow, 7), checkedInAt: at(-2, 13, 45), confirmedAt: at(-12, 9, 0), meta: app() }),
       // A stay with no room recorded, checked in with no arrival time, past its check-out day
-      makeStay(8, { ref: 'RES-47F08B3E', cust: 307, room: null, status: 'CHECKED_IN', start: day(-5), end: day(-1), party: 1, amount: 300, createdAt: day(-5) }),
+      makeStay(8, { ref: 'RES-47F08B3E', cust: 307, room: null, legacy: true, status: 'CHECKED_IN', start: day(-5), end: day(-1), party: 1, amount: 300, createdAt: day(-5) }),
       // Arriving today
       makeStay(9, { ref: 'RES-E5B61C09', cust: 308, room: '202', status: 'CONFIRMED', start: day(0), end: day(2), party: 2, amount: 130, deposit: 20, confirmedAt: at(-3, 10, 0), meta: { channel: 'APP' } }),
       makeStay(10, { ref: 'RES-1A8D3F52', cust: 309, room: '301', status: 'CONFIRMED', start: day(0), end: day(2), party: 2, amount: 300, escrow: uuid(NS.escrow, 10), confirmedAt: at(-2, 8, 30), meta: app() }),
@@ -231,6 +251,66 @@ export function hotelStandIn(q, who) {
   const isPaidStay = (s) => Boolean(s && s.metadata && typeof s.metadata === 'object' && s.metadata.paidStay === true);
   const HELD = ['FUNDED', 'IN_PROGRESS', 'PENDING_SETTLEMENT'];
   const heldMoney = (s) => Boolean(s && s.escrowId && HELD.includes(escrows[s.escrowId]));
+
+  // ── Room bills (AzamanLTD/AZM-backend#474, services/stayFolioService) ──────
+  // One cedi dine-in tab per checked-in stay (DineInTab.reservationId). The
+  // cedi walk-in in room 205 (stay 5, guest 305) has one open: the nights,
+  // dinner the guest ordered to the room, and the minibar.
+  const folioOn = !(q && q.has('folio-off'));
+  const bills = {};
+  const money = (n) => (Math.round(n * 100) / 100).toFixed(2);
+  const billLine = (id, name, total, o = {}) => ({
+    id, name, quantity: o.quantity ?? 1, unitPriceGhs: money(total / (o.quantity ?? 1)), lineTotalGhs: money(total),
+    addedAt: o.at ?? day(-1), orderedBy: o.by ?? null, postedByHotel: !o.by,
+  });
+  if (!empty && stays[4]) {
+    bills[stays[4].id] = {
+      tabId: 'tab-room-205', status: 'OPEN', paymentMethod: null, companions: [],
+      items: [
+        billLine('rb-1', 'Room 205 · 5 nights', 7500),
+        billLine('rb-2', 'Jollof with chicken', 170, { quantity: 2, by: { id: 305, username: guestById(305).username, profilePictureUrl: null } }),
+        billLine('rb-3', 'Minibar', 45),
+      ],
+    };
+  }
+  // Restaurant tables open in cedis (GET /api/dine-in/tabs), one of which the desk can charge to a room.
+  const tableTabs = empty ? [] : [
+    { id: 'tab-t3', businessProfileId: BIZ, tableId: 'table-3', guestLabel: 'T3', status: 'OPEN', currency: 'GHS', reservationId: null,
+      customer: null, items: [{ id: 't3-1', name: 'Lunch at the Pool Bar', quantity: 1, lineTotalGhs: '96.50' }] },
+  ];
+  const billView = (s) => {
+    const b = bills[s.id];
+    const room = s.serviceItemId ? roomById(s.serviceItemId) : null;
+    const base = {
+      reservationId: s.id, reservationStatus: s.status,
+      room: room ? { id: room.id, roomNumber: room.roomNumber, floor: room.floor } : null,
+      label: room ? `Room ${room.roomNumber}` : 'Your room', enabled: folioOn,
+    };
+    if (!b) return { ...base, status: 'NONE', tabId: null, items: [], totals: null, settled: false };
+    const sub = b.items.reduce((t, i) => t + Number(i.lineTotalGhs), 0);
+    return {
+      ...base, tabId: b.tabId, status: b.status, settled: !['OPEN', 'FINALIZED'].includes(b.status), paymentMethod: b.paymentMethod,
+      host: { id: s.customerId, username: (guestById(s.customerId) || {}).username || null, profilePictureUrl: null }, companions: b.companions,
+      items: b.items, totals: { subtotalGhs: money(sub), taxTotalGhs: '0.00', totalGhs: money(sub) },
+    };
+  };
+  const billOpen = (s) => Boolean(bills[s.id] && ['OPEN', 'FINALIZED'].includes(bills[s.id].status) && bills[s.id].items.length);
+  const folioOff = { status: 403, body: { success: false, code: 'STAY_FOLIO_DISABLED', message: 'Room bills are not switched on yet.' } };
+  // staffStay: another business's stay, or none, is 404 RESERVATION_NOT_FOUND
+  const folioStay = (id) => { const s = stayById(id); return s && s.businessProfileId === BIZ ? s : null; };
+  const notThisStay = { status: 404, body: { success: false, code: 'RESERVATION_NOT_FOUND', message: 'Stay not found.' } };
+  // ensureRoomBill: a stay that is not checked in has no bill (409 STAY_NOT_CHECKED_IN)
+  const openBill = (s) => {
+    if (bills[s.id]) return bills[s.id];
+    if (s.status !== 'CHECKED_IN') return null;
+    bills[s.id] = { tabId: `tab-room-${s.id.slice(0, 6)}`, status: 'OPEN', paymentMethod: null, companions: [], items: [] };
+    return bills[s.id];
+  };
+  const notCheckedIn = { status: 409, body: { success: false, code: 'STAY_NOT_CHECKED_IN', message: 'The room bill opens when the guest checks in.' } };
+  const billClosed = { status: 409, body: { success: false, code: 'BILL_CLOSED', message: 'This room bill has been brought or settled.' } };
+  let lineSeq = 100;
+  // businessMeta.stayExtras (services/stayRequestService.hotelExtras): the hotel offers late checkout; early check-in is not set yet.
+  let stayExtras = { lateCheckout: { priceGhs: '150.00', until: '14:00' }, earlyCheckIn: null };
 
   // ── People who work here (prisma BusinessEmployee, listEmployees includes user) ──
   // The server sends every scalar of the row, hashed pin included (null here).
@@ -308,10 +388,10 @@ export function hotelStandIn(q, who) {
 
   // ── Rate overrides and blocks (prisma HotelRateOverride, HotelRoomBlock) ────
   let overrides = empty ? [] : [
-    { id: uuid(NS.rate, 1), businessProfileId: BIZ, roomType: 'SUITE', roomId: null, date: day(2), priceUsdc: 150, note: 'Event weekend', createdAt: day(-5), updatedAt: day(-5) },
-    { id: uuid(NS.rate, 2), businessProfileId: BIZ, roomType: 'STANDARD', roomId: null, date: day(5), priceUsdc: 60, note: null, createdAt: day(-4), updatedAt: day(-4) },
-    { id: uuid(NS.rate, 3), businessProfileId: BIZ, roomType: 'DELUXE', roomId: null, date: day(6), priceUsdc: 95, note: 'Homecoming week', createdAt: day(-4), updatedAt: day(-2) },
-    { id: uuid(NS.rate, 4), businessProfileId: BIZ, roomType: null, roomId: null, date: day(9), priceUsdc: 99.5, note: 'Applies to every type', createdAt: day(-1), updatedAt: day(-1) },
+    { id: uuid(NS.rate, 1), businessProfileId: BIZ, roomType: 'SUITE', roomId: null, date: day(2), priceUsdc: 150, priceGhs: '1500.00', note: 'Event weekend', createdAt: day(-5), updatedAt: day(-5) },
+    { id: uuid(NS.rate, 2), businessProfileId: BIZ, roomType: 'STANDARD', roomId: null, date: day(5), priceUsdc: 60, priceGhs: '600.00', note: null, createdAt: day(-4), updatedAt: day(-4) },
+    { id: uuid(NS.rate, 3), businessProfileId: BIZ, roomType: 'DELUXE', roomId: null, date: day(6), priceUsdc: 95, priceGhs: '950.00', note: 'Homecoming week', createdAt: day(-4), updatedAt: day(-2) },
+    { id: uuid(NS.rate, 4), businessProfileId: BIZ, roomType: null, roomId: null, date: day(9), priceUsdc: 99.5, priceGhs: '995.00', note: 'Applies to every type', createdAt: day(-1), updatedAt: day(-1) },
   ];
   const blocks = [];
 
@@ -441,6 +521,7 @@ export function hotelStandIn(q, who) {
         const override = overrides.find((o) => o.date.slice(0, 10) === date && (o.roomType === rt || o.roomType === null));
         const base = firstOfType.get(rt);
         cells[rt] = {
+          priceGhs: override ? override.priceGhs ?? null : (isWeekend && base.weekendPriceGhs != null ? base.weekendPriceGhs : base.basePriceGhs),
           price: override ? override.priceUsdc : (isWeekend && base.weekendPriceUsdc ? base.weekendPriceUsdc : base.basePriceUsdc),
           hasOverride: !!override, overrideNote: (override && override.note) || null, overrideId: override ? override.id : null,
         };
@@ -492,6 +573,7 @@ export function hotelStandIn(q, who) {
   // ── The routes ──────────────────────────────────────────────────────────────
   const route = (verb, pattern, feed, answer) => ({ verb, pattern, feed, answer });
   const OPS = '/api/business-os/hotel';
+  const taskRefused = (status, code, message) => ({ status, body: { success: false, code, message } });
   const routes = [
     // ── reads ──
     // routes/businessOSRoutes.js:825 GET /api/business-os/hotel/rooms — requirePermission('hotel.rooms.view'); { success, rooms: [HotelRoom] } ordered floor, roomNumber; honours ?status ?roomType ?locationId; ?floor reaches an Int column as text and Prisma refuses it (400)
@@ -525,7 +607,7 @@ export function hotelStandIn(q, who) {
       list = [...list].sort((a, c) => (STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(c.status)) || (ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(c.role)) || (new Date(c.hireDate) - new Date(a.hireDate)));
       return ok({ success: true, employees: list });
     })),
-    // routes/businessRoutes.js:236 GET /api/business/checkin/recent — protect, forCheckIns (owner, staff holding a reservations or front-desk right, or a scoped admin; else 403 "You do not have permission to see this business's check-ins."); a BARE ARRAY of CHECKED_IN rows { id, reservationRef, customerId, startDatetime, partySize, amountUsdc, checkedInAt, updatedAt }, latest arrival first, nulls last; ?limit 1-100 (20), ?skip
+    // routes/businessRoutes.js:236 GET /api/business/checkin/recent — protect, forCheckIns (owner, staff holding a reservations or front-desk right, or a scoped admin; else 403 "You do not have permission to see this business's check-ins."); a BARE ARRAY of CHECKED_IN rows { id, reservationRef, customerId, startDatetime, partySize, amountUsdc, currency, amountGhs, checkedInAt, updatedAt }, latest arrival first, nulls last; ?limit 1-100 (20), ?skip
     route('GET', /^\/api\/business\/checkin\/recent$/, 'checkins', (m, b, url) => {
       if (!holds(...RESERVATION_READ)) return { status: 403, body: { success: false, message: "You do not have permission to see this business's check-ins." } };
       const p = qs(url);
@@ -534,7 +616,7 @@ export function hotelStandIn(q, who) {
       const rows = stays.filter((s) => s.status === 'CHECKED_IN')
         .sort((a, c) => ((c.checkedInAt ? new Date(c.checkedInAt).getTime() : -Infinity) - (a.checkedInAt ? new Date(a.checkedInAt).getTime() : -Infinity)) || (new Date(c.updatedAt) - new Date(a.updatedAt)))
         .slice(skip, skip + limit)
-        .map((s) => ({ id: s.id, reservationRef: s.reservationRef, customerId: s.customerId, startDatetime: s.startDatetime, partySize: s.partySize, amountUsdc: s.amountUsdc, checkedInAt: s.checkedInAt, updatedAt: s.updatedAt }));
+        .map((s) => ({ id: s.id, reservationRef: s.reservationRef, customerId: s.customerId, startDatetime: s.startDatetime, partySize: s.partySize, amountUsdc: s.amountUsdc, currency: s.currency, amountGhs: s.amountGhs, checkedInAt: s.checkedInAt, updatedAt: s.updatedAt }));
       return ok(rows);
     }),
     // routes/marketplaceRoutes.js:139 GET /api/marketplace/checkin/search?azamanId= — protect; 400 'azamanId required'; owner or staff with reservations.manage find the business, anyone else is answered 400 'Business profile not found.'; { customer, reservations: [Reservation + paid], idCheckAllowed } (no `success`), plus transitBookings and boardingPolicy for the owner
@@ -556,10 +638,11 @@ export function hotelStandIn(q, who) {
     // ── rooms ──
     // routes/businessOSRoutes.js:832 POST /api/business-os/hotel/rooms — requirePermission('hotel.rooms.manage'); 201 { success, room }; createRoom reads { roomNumber, floor, roomType, basePrice, capacity, amenities, description, locationId } and nothing else (bedConfig, weekendPriceUsdc, notes, status are dropped); a body with basePriceUsdc only makes basePriceUsdc NaN and Prisma refuses (400, message text approximated)
     route('POST', new RegExp(`^${OPS}/rooms$`), 'hotel-room-create', gate(['hotel.rooms.manage'], (m, body) => {
-      const basePrice = parseFloat(body.basePrice);
-      if (Number.isNaN(basePrice)) return invalid('Invalid `prisma.hotelRoom.create()` invocation: Argument `basePriceUsdc` is invalid (NaN).');
+      const badGhs = ghsProblem(body, ['basePriceGhs', 'weekendPriceGhs']);
+      if (badGhs) return invalid(badGhs);
+      const basePrice = Number.parseFloat(body.basePrice);
       if (rooms.some((r) => r.roomNumber === body.roomNumber)) return invalid('Invalid `prisma.hotelRoom.create()` invocation: Unique constraint failed on the fields: (`businessProfileId`,`roomNumber`)');
-      const room = { ...makeRoom(rooms.length + 100, body.roomNumber, body.floor ?? null, body.roomType, 'AVAILABLE', basePrice, null, { capacity: body.capacity ?? 2, amenities: body.amenities ?? [] }), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const room = { ...makeRoom(rooms.length + 100, body.roomNumber, body.floor ?? null, body.roomType, 'AVAILABLE', Number.isFinite(basePrice) && basePrice > 0 ? basePrice : 0, null, { capacity: body.capacity ?? 2, amenities: body.amenities ?? [], baseGhs: ghsText(body.basePriceGhs), weekendGhs: ghsText(body.weekendPriceGhs) }), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       rooms.push(room);
       return created({ success: true, room });
     })),
@@ -581,6 +664,11 @@ export function hotelStandIn(q, who) {
       ['roomNumber', 'roomType', 'floor', 'capacity', 'bedConfig', 'basePriceUsdc', 'weekendPriceUsdc', 'amenities', 'notes'].forEach((k) => { if (body[k] !== undefined) room[k] = body[k]; });
       if (body.basePrice) room.basePriceUsdc = parseFloat(body.basePrice);
       if (body.weekendPrice) room.weekendPriceUsdc = parseFloat(body.weekendPrice);
+      const badGhs = ghsProblem(body, ['basePriceGhs', 'weekendPriceGhs']);
+      if (badGhs) return invalid(badGhs);
+      // Cedi rates: undefined leaves them, null or '' clears them (parseGhsRate).
+      if (body.basePriceGhs !== undefined) room.basePriceGhs = ghsText(body.basePriceGhs);
+      if (body.weekendPriceGhs !== undefined) room.weekendPriceGhs = ghsText(body.weekendPriceGhs);
       room.updatedAt = new Date().toISOString();
       return ok({ data: room });
     })),
@@ -593,7 +681,7 @@ export function hotelStandIn(q, who) {
       let count = 0;
       for (let n = start; n <= end; n += 1) {
         if (rooms.some((r) => r.roomNumber === String(n))) continue;
-        rooms.push({ ...makeRoom(rooms.length + 100, String(n), body.floor ? parseInt(body.floor, 10) : null, body.roomType || 'STANDARD', 'AVAILABLE', parseFloat(body.basePrice) || 0, body.weekendPrice ? parseFloat(body.weekendPrice) : null, { capacity: parseInt(body.capacity, 10) || 2 }), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+        rooms.push({ ...makeRoom(rooms.length + 100, String(n), body.floor ? parseInt(body.floor, 10) : null, body.roomType || 'STANDARD', 'AVAILABLE', parseFloat(body.basePrice) || 0, body.weekendPrice ? parseFloat(body.weekendPrice) : null, { capacity: parseInt(body.capacity, 10) || 2, baseGhs: ghsText(body.basePriceGhs), weekendGhs: ghsText(body.weekendPriceGhs) }), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
         count += 1;
       }
       return ok({ data: { count } });
@@ -615,10 +703,15 @@ export function hotelStandIn(q, who) {
       if (Number.isNaN(d.getTime())) return invalid('Invalid `prisma.hotelRateOverride.findFirst()` invocation: Provided Date object is invalid. Expected Date.');
       const dateIso = `${d.toISOString().slice(0, 10)}T00:00:00.000Z`;
       const roomType = body.roomType || null;
+      const badGhs = ghsProblem(body, ['priceGhs']);
+      if (badGhs) return invalid(badGhs);
+      const priceGhs = ghsText(body.priceGhs);
+      const usdc = parseFloat(body.priceUsdc);
+      if (!priceGhs && !(usdc > 0)) return invalid('Set the price for that night in cedis.');
       let row = overrides.find((o) => o.roomType === roomType && o.roomId === null && o.date === dateIso);
-      if (row) Object.assign(row, { priceUsdc: parseFloat(body.priceUsdc), note: body.note ?? row.note, updatedAt: new Date().toISOString() });
+      if (row) Object.assign(row, { priceUsdc: usdc > 0 ? usdc : null, priceGhs, note: body.note ?? row.note, updatedAt: new Date().toISOString() });
       else {
-        row = { id: uuid(NS.rate, overrides.length + 1), businessProfileId: BIZ, roomType, roomId: null, date: dateIso, priceUsdc: parseFloat(body.priceUsdc), note: body.note ?? null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        row = { id: uuid(NS.rate, overrides.length + 1), businessProfileId: BIZ, roomType, roomId: null, date: dateIso, priceUsdc: usdc > 0 ? usdc : null, priceGhs, note: body.note ?? null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
         overrides.push(row);
       }
       return ok({ data: row });
@@ -637,50 +730,56 @@ export function hotelStandIn(q, who) {
       Object.assign(t, { employeeId: e.id, userId: e.userId, status: 'IN_PROGRESS', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       return ok({ success: true, task: t });
     })),
-    // routes/businessOSRoutes.js:869 PATCH /api/business-os/hotel/housekeeping/:id/checklist — requirePermission('hotel.housekeeping.manage'); reads ONLY { itemIndex, done } from the body (anything else is ignored), sets that item's done, and flips the task to COMPLETED when every item is done (an empty list counts); { success, task }
+    // routes/businessOSRoutes.js PATCH /api/business-os/hotel/housekeeping/:id/checklist — requirePermission('hotel.housekeeping.manage'); hotelOpsService.updateChecklist reads ONLY { itemIndex, done }, answers 409 NOT_YOUR_TASK unless the task's userId is the caller's and it is IN_PROGRESS, 400 INVALID_CHECKLIST_ITEM for a bad item or state, and flips the task to COMPLETED when every item is done; { success, task }
     route('PATCH', new RegExp(`^${OPS}/housekeeping/([^/]+)/checklist$`), 'hk-checklist', gate(['hotel.housekeeping.manage'], (m, body) => {
       const t = taskById(m[1]);
       if (!t) return invalid('Task not found.');
-      if (!Array.isArray(t.checklistItems)) return invalid('task.checklistItems is not iterable');
-      const list = [...t.checklistItems];
+      if (t.userId !== who.user.id || t.status !== 'IN_PROGRESS') return taskRefused(409, 'NOT_YOUR_TASK', 'The task changed or is no longer yours. Refresh your rooms.');
       const { itemIndex, done } = body;
-      if (itemIndex >= 0 && itemIndex < list.length) list[itemIndex] = { ...list[itemIndex], done };
+      if (!Number.isInteger(itemIndex) || !t.checklistItems[itemIndex] || typeof done !== 'boolean') return taskRefused(400, 'INVALID_CHECKLIST_ITEM', 'Choose a checklist item and its checked state.');
+      const list = [...t.checklistItems];
+      list[itemIndex] = { ...list[itemIndex], done };
       const allDone = list.every((item) => item.done);
       Object.assign(t, { checklistItems: list, ...(allDone ? { status: 'COMPLETED', completedAt: new Date().toISOString() } : {}), updatedAt: new Date().toISOString() });
       return ok({ success: true, task: t });
     })),
-    // routes/businessOSRoutes.js:876 POST /api/business-os/hotel/housekeeping/:id/complete — requirePermission('hotel.housekeeping.manage'); { success, task }; status COMPLETED, completedAt, photoProofUrl -> afterPhotoUrl, notes -> description; a room in CLEANING with no holding stay becomes AVAILABLE
+    // routes/businessOSRoutes.js POST /api/business-os/hotel/housekeeping/:id/complete — requirePermission('hotel.housekeeping.manage'); hotelStaffService.completeTask: { success, task }. On a COMPLETED task with nothing to add it only repeats the room step, for anyone on the team; otherwise 409 NOT_YOUR_TASK unless the task is the caller's and IN_PROGRESS. notes are added to the description, photoProofUrl -> afterPhotoUrl; a room in CLEANING with no holding stay becomes AVAILABLE
     route('POST', new RegExp(`^${OPS}/housekeeping/([^/]+)/complete$`), 'hk-complete', gate(['hotel.housekeeping.manage'], (m, body) => {
+      if (who.isAdmin) return taskRefused(403, 'NOT_ON_THE_TEAM', "Only a member of this hotel's team has rooms to look after.");
       const t = taskById(m[1]);
-      if (!t) return invalid('Task not found.');
+      if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
+      const notes = String(body.notes ?? '').trim();
+      if (t.status !== 'COMPLETED' || notes || body.photoProofUrl) {
+        if (t.userId !== who.user.id || t.status !== 'IN_PROGRESS') return taskRefused(409, 'NOT_YOUR_TASK', 'Only a task you have started can be finished here.');
+        Object.assign(t, {
+          status: 'COMPLETED', completedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+          ...(body.photoProofUrl ? { afterPhotoUrl: body.photoProofUrl } : {}), ...(notes ? { description: [t.description, notes].filter(Boolean).join(' · ') } : {}),
+        });
+      }
       const room = roomById(t.roomId);
-      if (!room) return invalid('Task room not found for this business.');
-      Object.assign(t, {
-        status: 'COMPLETED', completedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-        ...(body.photoProofUrl !== undefined ? { afterPhotoUrl: body.photoProofUrl } : {}), ...(body.notes !== undefined ? { description: body.notes } : {}),
-      });
       if (room.status === 'CLEANING' && !room.currentReservationId) room.status = 'AVAILABLE';
       return ok({ success: true, task: t });
     })),
-    // routes/businessOSRoutes.js:883 POST /api/business-os/hotel/housekeeping/:id/inspect — requirePermission('hotel.housekeeping.inspect') (a housekeeper does not hold it); { success, task }; passed -> INSPECTED, failed -> stored as IN_PROGRESS but the answer is the FAILED snapshot; no check on the task's current status
+    // routes/businessOSRoutes.js POST /api/business-os/hotel/housekeeping/:id/inspect — requirePermission('hotel.housekeeping.inspect') (a housekeeper does not hold it); hotelOpsService.inspectCompletedTask: { success, task }; passed -> INSPECTED, failed -> IN_PROGRESS again and needs a reason (400 REASON_REQUIRED); 409 NOT_READY_TO_INSPECT unless the task is COMPLETED
     route('POST', new RegExp(`^${OPS}/housekeeping/([^/]+)/inspect$`), 'hk-inspect', gate(['hotel.housekeeping.inspect'], (m, body) => {
+      const { passed } = body;
+      const reason = String(body.notes ?? '').trim();
+      if (typeof passed !== 'boolean') return taskRefused(400, 'INSPECTION_RESULT_REQUIRED', 'Say whether the task passed or failed.');
+      if (!passed && !reason) return taskRefused(400, 'REASON_REQUIRED', 'Say why it failed, so it can be put right.');
       const t = taskById(m[1]);
-      if (!t) return invalid('Task not found.');
-      const passed = body.passed;
+      if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
+      if (t.status !== 'COMPLETED') return taskRefused(409, 'NOT_READY_TO_INSPECT', 'Only a finished task that has not been inspected yet can be inspected.');
       const now = new Date().toISOString();
-      Object.assign(t, {
-        status: passed ? 'INSPECTED' : 'FAILED', inspectedAt: now, updatedAt: now,
-        ...(body.notes !== undefined ? { inspectionNote: body.notes } : {}), ...(passed !== undefined ? { inspectionPassed: passed } : {}),
-      });
-      const snapshot = { ...t };
-      if (!passed) t.status = 'IN_PROGRESS';
-      return ok({ success: true, task: snapshot });
+      Object.assign(t, { status: passed ? 'INSPECTED' : 'IN_PROGRESS', inspectedAt: now, updatedAt: now, inspectionNote: reason || null, inspectionPassed: passed });
+      return ok({ success: true, task: t });
     })),
 
     // ── front desk ──
     // routes/businessOSRoutes.js:958 POST /api/business-os/hotel/front-desk/walk-in — requirePermission('hotel.front_desk.manage'); { data: Reservation } (status CHECKED_IN); createWalkIn reads { customerId (a user id), phone, roomId, nights, depositUsdc, notes }: with no customerId it refuses 400 'A registered Azaman customer is required for a walk-in booking.'
     route('POST', new RegExp(`^${OPS}/front-desk/walk-in$`), 'walkin', gate(['hotel.front_desk.manage'], (m, body) => {
-      const { customerId, phone, roomId, nights, depositUsdc, notes } = body;
+      const { customerId, phone, roomId, nights, depositUsdc, depositGhs, notes } = body;
+      const badGhs = ghsProblem(body, ['depositGhs']);
+      if (badGhs) return invalid(badGhs);
       if (!customerId) return invalid('A registered Azaman customer is required for a walk-in booking.');
       const room = roomById(roomId);
       const customer = guestById(customerId);
@@ -691,7 +790,7 @@ export function hotelStandIn(q, who) {
       const start = new Date().toISOString();
       const end = new Date(Date.now() + (parseInt(nights, 10) || 1) * DAY).toISOString();
       const stay = {
-        ...makeStay(stays.length + 100, { ref: `RES-${(0xA5C3E1 + stays.length * 7919).toString(16).toUpperCase().padStart(16, '0')}`, cust: customerId, room: room.roomNumber, status: 'CHECKED_IN', start, end, party: 1, amount: room.basePriceUsdc * n, deposit: depositUsdc ? Number(depositUsdc) : 0, checkedInAt: start, customerNotes: `Phone: ${phone || 'N/A'}. ${notes || ''}`.trim(), meta: { channel: 'FRONT_DESK', phone } }),
+        ...makeStay(stays.length + 100, { ref: `RES-${(0xA5C3E1 + stays.length * 7919).toString(16).toUpperCase().padStart(16, '0')}`, cust: customerId, room: room.roomNumber, status: 'CHECKED_IN', start, end, party: 1, amount: room.basePriceGhs ? Number(room.basePriceGhs) * n / 10 : room.basePriceUsdc * n, legacy: !room.basePriceGhs, deposit: depositGhs ? Number(depositGhs) / 10 : depositUsdc ? Number(depositUsdc) : 0, checkedInAt: start, customerNotes: `Phone: ${phone || 'N/A'}. ${notes || ''}`.trim(), meta: { channel: 'FRONT_DESK', phone } }),
         createdAt: start, updatedAt: start,
       };
       stays.push(stay);
@@ -716,6 +815,89 @@ export function hotelStandIn(q, who) {
     })),
 
     // ── reservations (the legacy owner-style lifecycle) ──
+    // routes/businessOSStayFolioRoutes.js GET /api/business-os/hotel/stay-extras — requirePermission(['hotel.rates.manage','hotel.front_desk.manage']); { success, data: { lateCheckout: { priceGhs, until } | null, earlyCheckIn: { priceGhs, from } | null } }
+    route('GET', new RegExp(`^${OPS}/stay-extras$`), 'stay-extras', gate(['hotel.rates.manage', 'hotel.front_desk.manage'], () => ok({ success: true, data: stayExtras }))),
+    // PUT .../stay-extras — hotel.rates.manage; services/stayRequestService.setHotelExtras: a price above 0 as an exact cedi string, a time HH:MM, or null
+    route('PUT', new RegExp(`^${OPS}/stay-extras$`), 'stay-extras-save', gate(['hotel.rates.manage'], (m, body) => {
+      const read = (o, key, what) => {
+        if (o == null) return { v: null };
+        if (typeof o.priceGhs !== 'string' || !/^\d{1,7}(\.\d{1,2})?$/.test(o.priceGhs.trim()) || !(Number(o.priceGhs) > 0)) {
+          return { e: invalid(`The ${what} price is an exact cedi amount above 0, like 150 or 150.50, sent as a string.`, { code: 'INVALID_PRICE' }) };
+        }
+        if (typeof o[key] !== 'string' || !/^([01]\d|2[0-3]):([0-5]\d)$/.test(o[key])) return { e: invalid(`The ${what} time is a time of day, like 14:00.`, { code: 'INVALID_TIME' }) };
+        return { v: { priceGhs: Number(o.priceGhs).toFixed(2), [key]: o[key] } };
+      };
+      const l = read(body.lateCheckout, 'until', 'late checkout');
+      if (l.e) return l.e;
+      const e = read(body.earlyCheckIn, 'from', 'early check-in');
+      if (e.e) return e.e;
+      stayExtras = { lateCheckout: l.v, earlyCheckIn: e.v };
+      return ok({ success: true, data: stayExtras });
+    })),
+    // routes/businessOSStayFolioRoutes.js GET /api/business-os/hotel/stays/:reservationId/bill — requirePermission('hotel.folio.view'); { success, data: bill }
+    route('GET', new RegExp(`^${OPS}/stays/([^/]+)/bill$`), 'room-bill', gate(['hotel.folio.view'], (m) => {
+      const s = folioStay(m[1]);
+      return s ? ok({ success: true, data: billView(s) }) : notThisStay;
+    })),
+    // POST .../charges { name, priceGhs (exact cedis, a string) | productId, quantity 1-99 } — hotel.folio.post; 201 { success, data: bill }
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/charges$`), 'room-bill-charge', gate(['hotel.folio.post'], (m, body) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const qty = Number(body.quantity ?? 1);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) return invalid('Quantity must be a whole number from 1 to 99.', { code: 'INVALID_INPUT' });
+      if (!String(body.name || '').trim()) return invalid('Say what the charge is for.', { code: 'INVALID_INPUT' });
+      if (typeof body.priceGhs !== 'string' || !/^\d+(\.\d{1,2})?$/.test(body.priceGhs.trim())) {
+        return invalid('priceGhs must be an exact GHS amount with at most 2 decimals, sent as a string.', { code: 'INVALID_INPUT' });
+      }
+      const b = openBill(s);
+      if (!b) return notCheckedIn;
+      if (b.status !== 'OPEN') return billClosed;
+      lineSeq += 1;
+      b.items.push(billLine(`rb-${lineSeq}`, String(body.name).trim(), Number(body.priceGhs) * qty, { quantity: qty, at: new Date().toISOString() }));
+      return { status: 201, body: { success: true, data: billView(s) } };
+    })),
+    // POST .../charge-table { tabId } — hotel.folio.post; the table's lines move onto the room bill, its tab closes (paymentMethod ROOM); { success, moved, data: bill }
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/charge-table$`), 'room-bill-table', gate(['hotel.folio.post'], (m, body) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const t = tableTabs.find((x) => x.id === body.tabId);
+      if (!t) return { status: 404, body: { success: false, code: 'TAB_NOT_FOUND', message: 'Tab not found.' } };
+      if (t.status !== 'OPEN') return { status: 409, body: { success: false, code: 'TAB_NOT_OPEN', message: 'Only a table whose bill has not been brought can be charged to a room.' } };
+      const b = openBill(s);
+      if (!b) return notCheckedIn;
+      if (b.status !== 'OPEN') return billClosed;
+      t.items.forEach((i) => b.items.push(billLine(`rb-${i.id}`, i.name, Number(i.lineTotalGhs), { quantity: i.quantity })));
+      const moved = t.items.length;
+      Object.assign(t, { status: 'CLOSED', paymentMethod: 'ROOM', items: [] });
+      return ok({ success: true, moved, data: billView(s) });
+    })),
+    // POST .../finalize — hotel.folio.settle; the bill is brought (FINALIZED); { success, data: bill }
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/finalize$`), 'room-bill-finalize', gate(['hotel.folio.settle'], (m) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const b = bills[s.id];
+      if (!b) return { status: 404, body: { success: false, code: 'ROOM_BILL_NOT_FOUND', message: 'This stay has no room bill.' } };
+      if (b.status !== 'OPEN') return { status: 409, body: { success: false, code: 'BILL_CLOSED', message: 'This room bill has already been brought or settled.' } };
+      b.status = 'FINALIZED';
+      return ok({ success: true, data: billView(s) });
+    })),
+    // POST .../settle-cash { cashReceived, tipAmount, idempotencyKey } — hotel.folio.settle; DineInCashCloseService: OPEN only (else 409 TAB_ALREADY_CLOSED), 400 INSUFFICIENT_CASH; ends PAID
+    route('POST', new RegExp(`^${OPS}/stays/([^/]+)/settle-cash$`), 'room-bill-cash', gate(['hotel.folio.settle'], (m, body) => {
+      if (!folioOn) return folioOff;
+      const s = folioStay(m[1]);
+      if (!s) return notThisStay;
+      const b = bills[s.id];
+      if (!b) return { status: 404, body: { success: false, code: 'ROOM_BILL_NOT_FOUND', message: 'This stay has no room bill.' } };
+      if (b.status !== 'OPEN') return { status: 409, body: { success: false, code: 'TAB_ALREADY_CLOSED', message: `Tab is ${b.status}, not OPEN.` } };
+      const total = billView(s).totals.totalGhs;
+      if (body.cashReceived != null && Number(body.cashReceived) < Number(total)) return { status: 400, body: { success: false, code: 'INSUFFICIENT_CASH', message: 'Cash received is less than the bill.' } };
+      Object.assign(b, { status: 'PAID', paymentMethod: 'CASH' });
+      const change = body.cashReceived != null ? money(Number(body.cashReceived) - Number(total)) : '0.00';
+      return ok({ success: true, currency: 'GHS', subtotal: total, taxTotal: '0.00', grandTotal: total, change, data: billView(s) });
+    })),
     // controllers/reservationController.js:516 PATCH /api/reservations/:reservationId/checkin — protect; owner or staff with reservations.manage / hotel.front_desk.manage (an admin is refused 403 NOT_PERMITTED); a stay paid in the app is refused 409 QR_CHECKIN_REQUIRED; { success, reservation }; the room and housekeeping are not touched
     route('PATCH', /^\/api\/reservations\/([^/]+)\/checkin$/, 'checkin', (m) => {
       if (!actor(RESERVATION_WORK)) return { status: 403, body: { success: false, code: 'NOT_PERMITTED', message: 'You do not have permission to manage reservations for this business.' } };
@@ -730,6 +912,10 @@ export function hotelStandIn(q, who) {
       if (!s) return { status: 404, body: { success: false, message: 'Reservation not found.' } };
       if (s.status === 'CHECKED_OUT') return ok({ success: true, reservation: s });
       if (s.status !== 'CHECKED_IN') return { status: 409, body: { success: false, message: `Reservation is ${s.status}, cannot check out.` } };
+      // services/stayFolioService.assertSettledForCheckout: an unpaid room bill holds checkout
+      if (billOpen(s)) {
+        return { status: 409, body: { success: false, code: 'ROOM_BILL_OPEN', message: 'The room bill is not settled yet. Bring the bill, or settle it at the desk, before checking out.', tabId: bills[s.id].tabId, billStatus: bills[s.id].status } };
+      }
       Object.assign(s, { status: 'CHECKED_OUT', checkedOutAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       return ok({ success: true, reservation: s });
     }),
@@ -808,7 +994,12 @@ export function hotelStandIn(q, who) {
 
   // The front desk, the housekeeping board and the check-in count, from the same state.
   // The harnesses load these ahead of every other stand-in.
+  const signedInAs = () => employees.find((e) => e.userId === who.user?.id && e.status === 'ACTIVE');
   const shadowed = [
+    // GET /api/business-os/employees/me for a hotel employee signed in with `emp=`; everyone else is home.js's.
+    ...(signedInAs() ? [route('GET', /^\/api\/business-os\/employees\/me$/, null, () => ok({
+      success: true, employee: signedInAs() && { ...signedInAs(), permissions: ALL_RIGHTS.filter((k) => holds(k)), effectivePermissions: ALL_RIGHTS.filter((k) => holds(k)) },
+    }))] : []),
     // routes/businessOSRoutes.js:891 GET /api/business-os/hotel/front-desk?date= — requirePermission(['hotel.front_desk.manage','hotel.guests.view']); { success, overview: { date, arrivals, departures, inHouse, availableRooms, arrivalList, departureList, inHouseList } }; a missing or bad ?date makes Prisma refuse (400 { success, message }, not 500)
     route('GET', new RegExp(`^${OPS}/front-desk$`), 'frontdesk', gate(['hotel.front_desk.manage', 'hotel.guests.view'], (m, b, url) => {
       const overview = frontDeskOverview(qs(url).get('date'));
@@ -827,5 +1018,13 @@ export function hotelStandIn(q, who) {
     }),
   ];
 
-  return { routes, shadowed };
+  // The restaurant's open tables as the room bill reads them, with every scalar the
+  // server sends (currency, tableId, reservationId). home.js keeps a thinner copy for
+  // the dashboard; a harness that charges tables to rooms loads this one ahead of it.
+  const tables = [
+    // routes/dineInRoutes.js GET /api/dine-in/tabs — restaurant.dinein.manage; { success, tabs } OPEN and FINALIZED, every scalar (currency, tableId, reservationId)
+    route('GET', /^\/api\/dine-in\/tabs$/, 'dine-in-tabs', gate(['restaurant.dinein.manage'], () => ok({ success: true, tabs: tableTabs.filter((t) => t.status !== 'CLOSED') }))),
+  ];
+
+  return { routes, shadowed, tables };
 }

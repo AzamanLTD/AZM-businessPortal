@@ -8,7 +8,7 @@
 // them to.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -23,6 +23,15 @@ import { CediRateProvider } from '@/lib/CediRate';
 
 const toast = vi.hoisted(() => ({ go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast }));
+// A paired phone's scans arrive on the portal user's socket (device_scan).
+const phone = vi.hoisted(() => {
+  const handlers = new Map();
+  return {
+    handlers,
+    socket: { on: (e, h) => handlers.set(e, h), off: (e, h) => { if (handlers.get(e) === h) handlers.delete(e); } },
+  };
+});
+vi.mock('@/lib/socket', () => ({ getSocket: () => phone.socket }));
 
 const { default: POS, ReceiptModal, tillSellable } = await import('@/pages/POS');
 const { notRecordedKey } = await import('@/lib/posOutbox');
@@ -147,7 +156,7 @@ describe('the till', () => {
     localStorage.clear();
   });
 
-  it('a receipt prints a server total recorded in USDC as its cedi value, marked ≈, never as dollars', () => {
+  it('a receipt for a sale the server recorded in dollars shows a dash, never a converted figure or dollars', () => {
     render(
       <LazyMotion features={domAnimation}>
         <CediRateProvider rate={15}><ReceiptModal bizName="Chef Abby Kitchen" onClose={() => {}} order={{
@@ -156,18 +165,19 @@ describe('the till', () => {
         }} /></CediRateProvider>
       </LazyMotion>,
     );
-    // Recorded in USDC by the server: its cedi value at the rate (15), marked ≈, never dollars.
-    expect(screen.getByTestId('receipt-total').textContent).toBe('≈ GH₵ 51.00');
-    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/value in cedis at the current rate/);
+    // Recorded in dollars by the server: no cedi figure was sent, so a dash; the rate (15) is not used.
+    expect(screen.getByTestId('receipt-total').textContent).toBe('—');
+    expect(screen.getByTestId('receipt-currency-note').textContent).toMatch(/no cedi figure/);
     expect(screen.getByTestId('receipt-currency-note').textContent).not.toMatch(/USDC|\$/);
   });
 
   it('offers no item the server would refuse: out of stock, sold at one branch, sold out, no cedi price', async () => {
-    // Every menu item keeps the column default, 0 tracked (catalogRows.js): the server refuses each at the till.
+    // A menu item nobody counts (stockQty null, catalogRows.js) is sold; counted stock at 0 is refused.
     mount();
     await waitFor(() => expect(item('Kelewele')).toBeTruthy());
-    expect(item('Kelewele').disabled).toBe(true);
-    expect(item('Kelewele').textContent).toContain('Out of stock');
+    expect(item('Kelewele').disabled).toBe(false);
+    expect(item('Kelewele').textContent).not.toContain('Out of stock');
+    expect(item('Black soap').disabled).toBe(true);
     expect(item('Black soap').textContent).toContain('Out of stock');
     // Counted stock is shown, and the cart holds no more than is left.
     expect(item('Shea butter 250g').textContent).toContain('2 in stock');
@@ -214,6 +224,18 @@ describe('the till', () => {
     expect(find).toHaveValue('');
     expect(screen.getByRole('button', { name: 'One more Kente strip scarf' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Charge/ })).toHaveTextContent('GH₵ 369.00');
+  });
+
+  it('a paired phone scans an item into the till; an unknown code lands in the find field', async () => {
+    mount('type=RETAIL&till=open');
+    const find = await screen.findByRole('textbox', { name: 'Search items' });
+    await waitFor(() => expect(item('Kente strip scarf')).toBeTruthy());
+    act(() => phone.handlers.get('device_scan')({ kind: 'BARCODE', value: '6291003040031', staffName: 'esi' }));
+    expect(await screen.findByRole('button', { name: 'One more Kente strip scarf' })).toBeInTheDocument();
+    expect(toast.go).toHaveBeenCalledWith("Kente strip scarf added from esi's phone");
+    act(() => phone.handlers.get('device_scan')({ kind: 'QR', value: 'AZM-PAY-77', staffName: 'esi' }));
+    expect(find).toHaveValue('AZM-PAY-77');
+    expect(toast.neutral).toHaveBeenCalledWith("No item has the code AZM-PAY-77 (from esi's phone).");
   });
 
   it('says the menu is not open to someone without a menu right, not "No items found"', async () => {

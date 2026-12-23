@@ -24,11 +24,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // (current main). This is the authority: if a portal key is not in here, the
 // backend can never grant it and gating on it over-hides a real capability.
 const BACKEND_CATALOG = [
-  'analytics.view', 'audit.view', 'employees.create', 'employees.permissions',
+  'analytics.view', 'audit.view', 'devices.manage', 'employees.create', 'employees.permissions',
   'employees.terminate', 'employees.update', 'employees.view', 'ewa.approve',
   'ewa.manage', 'feedback.give', 'feedback.view', 'finance.export',
   'finance.ledger.manage', 'finance.payouts.manage', 'finance.view',
-  'followers.broadcast', 'customers.messages', 'hotel.front_desk.manage', 'hotel.guests.view',
+  'followers.broadcast', 'customers.messages', 'hotel.folio.post', 'hotel.folio.settle', 'hotel.folio.view',
+  'hotel.front_desk.manage', 'hotel.guests.view',
   'hotel.housekeeping.inspect', 'hotel.housekeeping.manage', 'hotel.rates.manage',
   'hotel.rooms.manage', 'hotel.rooms.view', 'invoices.manage', 'invoices.view',
   'invoices.void', 'locations.manage', 'marketing.promotions.manage',
@@ -38,11 +39,13 @@ const BACKEND_CATALOG = [
   'reservations.view', 'restaurant.dinein.manage', 'restaurant.inventory.manage',
   'restaurant.inventory.view', 'restaurant.kitchen.manage',
   'restaurant.kitchen.view', 'restaurant.menu.manage', 'restaurant.menu.view',
+  // AZM-backend #466 (waiter floor) and #469 (restaurant reports).
+  'restaurant.floor.serve', 'restaurant.floor.assign', 'restaurant.reports.view',
   'restaurant.tables.manage', 'retail.manage', 'retail.view', 'reviews.respond',
   'reviews.view', 'settings.manage', 'shifts.approve_swap',
   'shifts.approve_timeoff', 'shifts.create', 'shifts.delete', 'shifts.publish',
   'shifts.update', 'shifts.view', 'showcase.manage', 'storefront.manage',
-  'transit.cargo.manage', 'transit.cargo.view',
+  'transit.cargo.manage', 'transit.cargo.view', 'transit.counter.sell',
   'transit.drivers.manage', 'transit.fleet.manage', 'transit.fleet.view',
   'transit.maintenance.manage', 'transit.manifests.manage',
   'transit.manifests.view', 'transit.trips.manage', 'transit.trips.view',

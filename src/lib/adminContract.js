@@ -88,6 +88,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   // looking in is answered (checked 30 Nov against main).
   '/transit-fleet': { level: 'supported' },
   '/transit-drivers': { level: 'supported' },
+  '/transit-counter': { level: 'owner-only' },
   '/transit-manifests': { level: 'supported' },
   '/transit-cargo': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
   '/transit': { level: 'mixed', ownerOnly: ['legacy trips', 'seat maps'] },
@@ -95,8 +96,14 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/restaurant-kitchen': { level: 'supported' },
   '/restaurant-inventory': { level: 'supported' },
   '/restaurant-tables': { level: 'mixed', ownerOnly: ['locations', 'tables'] },
+  // The switches are the owner's own profile; the codes and reports are
+  // Business OS / dine-in routes.
+  '/restaurant-table-codes': { level: 'mixed', ownerOnly: ['dine-in switches'] },
+  '/restaurant-reports': { level: 'supported' },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
+  // GET /api/business/order-report resolves the scoped business (services/businessActor).
+  '/order-report': { level: 'supported' },
   '/orders': { level: 'mixed', ownerOnly: ['legacy order feed'] },
   '/orders/:id': { level: 'mixed', ownerOnly: ['legacy order feed'] },
   '/invoices': { level: 'mixed', ownerOnly: ['legacy invoice feed', 'customer lookup', 'locations'] },
@@ -115,9 +122,20 @@ export const ADMIN_ROUTE_CONTRACT = {
   // /policy/penalties find the business by the caller and answer an admin
   // "Business profile not found." (checked against the server, 30 Nov).
   '/settings/stays': { level: 'owner-only' },
+  // Rewards: the server's routes name the business in the address and would answer an admin looking in,
+  // but the till and the vouchers are the business's own to act on, so the portal does not offer them
+  // in admin view.
+  '/marketing/rewards': { level: 'owner-only' },
+  // Pairing a phone sends its scans to the portal user who showed the code;
+  // an admin looking in has no phone to pair.
+  '/settings/devices': { level: 'owner-only' },
   '/notifications': { level: 'owner-only' },
+  // Team messages belong to the two people in them: the server refuses an admin
+  // looking in (routes/businessOSTeamChatRoutes.js, TEAM_CHAT_PRIVATE).
+  '/team-chat': { level: 'owner-only', reason: 'Team messages are private to the people in them. An admin looking in cannot read or send them.' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
+  '/onboarding': { level: 'owner-only' },
   '/kyb': { level: 'owner-only' },
   '/locations': { level: 'owner-only' },
   // The review feed, its counts and replies are on /api/business-os and

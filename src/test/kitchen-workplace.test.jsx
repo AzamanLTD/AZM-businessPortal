@@ -1,0 +1,300 @@
+// The kitchen of someone with two workplaces: every ticket, figure and staff
+// request names the one on screen, and nothing asked for or changed in one is
+// ever shown in the other. The page is mounted for real; only `fetch` and the
+// socket are replaced.
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LazyMotion, domAnimation } from 'motion/react';
+
+import { AuthContext } from '@/lib/AuthContext';
+import { ToastHost } from '@/lib/toast';
+import RestaurantKitchen from '@/pages/RestaurantKitchen';
+
+const live = vi.hoisted(() => ({ socket: null }));
+vi.mock('@/lib/socket', async (original) => ({ ...(await original()), getSocket: () => live.socket }));
+
+const OSU = { id: 'biz-osu', userId: 1, businessName: 'Osu Kitchen', category: 'FOOD_BEVERAGE' };
+const TEMA = { id: 'biz-tema', userId: 1, businessName: 'Tema Kitchen', category: 'FOOD_BEVERAGE' };
+const NAMES = { [OSU.id]: 'Osu', [TEMA.id]: 'Tema' };
+const NEXT = { NEW: 'PREPARING', PREPARING: 'READY', READY: 'SERVED' };
+
+const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+const settle = () => act(() => new Promise((r) => { setTimeout(r, 30); }));
+const says = () => document.querySelector('[aria-live="polite"]').textContent;
+
+let db;       // workplace id -> its tickets
+let calls;    // { method, path, business, body }
+let held;     // (call) => a promise the answer waits for, or nothing
+
+const ticket = (business, number, status) => ({
+  id: `${business}-t${number}`, businessProfileId: business, ticketNumber: number, status, tableNumber: `${NAMES[business]} table ${number}`,
+  sentAt: new Date(Date.now() - 60_000).toISOString(), employeeId: null, allergyAlerts: [],
+  items: [{ id: `${business}-i${number}`, name: `${NAMES[business]} dish ${number}`, quantity: 1, status, station: 'GRILL', modifiers: [], productId: null }],
+});
+
+function respond({ method, path, business, body }) {
+  const mine = db[business] || [];
+  const url = new URL(path, 'http://x');
+  const at = url.pathname.replace('/api/business-os', '');
+  if (at === '/restaurant/kds') {
+    const status = url.searchParams.get('status');
+    const allOrders = mine.filter((t) => (status ? t.status === status : ['NEW', 'PREPARING', 'READY'].includes(t.status)));
+    return [200, { success: true, board: { allOrders: structuredClone(allOrders) } }];
+  }
+  if (at === '/restaurant/kds/stats') {
+    const count = (s) => mine.filter((t) => t.status === s).length;
+    return [200, { success: true, stats: { newCount: count('NEW'), preparingCount: count('PREPARING'), readyCount: count('READY'), avgPrepTimeMinutes: business === OSU.id ? 11 : 22 } }];
+  }
+  if (at === '/employees') {
+    return [200, { success: true, employees: [{ id: `${business}-chef`, status: 'ACTIVE', role: 'CHEF', user: { username: `${NAMES[business]} chef` } }] }];
+  }
+  if (at === '/restaurant/86ed-items') return [200, { success: true, items: [] }];
+  const [, id, action] = /^\/restaurant\/kds\/([^/]+)\/(bump|item-status|assign-chef)$/.exec(at) || [];
+  const found = mine.find((t) => t.id === id);
+  if (method === 'GET' || !found) return [400, { success: false, message: 'Kitchen order not found.' }];
+  if (action === 'bump') found.status = NEXT[found.status];
+  if (action === 'item-status') found.items[0].status = body.status;
+  if (action === 'assign-chef') found.employeeId = body.employeeId;
+  return [200, { success: true, order: found }];
+}
+
+function open(business = OSU) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } } });
+  const tree = (bizProfile) => (
+    <QueryClientProvider client={client}>
+      <AuthContext.Provider value={{ user: { id: 1 }, bizProfile, isAdmin: false, isOwner: true, authed: true }}>
+        <LazyMotion features={domAnimation}>
+          <MemoryRouter><RestaurantKitchen /><ToastHost /></MemoryRouter>
+        </LazyMotion>
+      </AuthContext.Provider>
+    </QueryClientProvider>
+  );
+  const view = render(tree(business));
+  return { show: (next) => view.rerender(tree(next)) };
+}
+const rail = (status) => within(screen.getByTestId(`rail-${status}`));
+const move = (step, number) => screen.getByRole('button', { name: `${step}, ticket ${number}` });
+const asked = (business, method = 'GET') => calls.filter((c) => c.business === business && c.method === method);
+
+beforeEach(() => {
+  if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  if (!window.matchMedia) window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  window.localStorage.removeItem('admin_selected_biz');
+  db = {
+    [OSU.id]: [ticket(OSU.id, 1, 'NEW'), ticket(OSU.id, 2, 'READY')],
+    [TEMA.id]: [ticket(TEMA.id, 1, 'NEW')],
+  };
+  calls = [];
+  held = () => undefined;
+  vi.stubGlobal('fetch', vi.fn(async (input, init = {}) => {
+    const call = {
+      method: init.method || 'GET', path: String(input).replace(/^https?:\/\/[^/]+/, ''),
+      business: new Headers(init.headers).get('x-azaman-business'), body: init.body ? JSON.parse(init.body) : null,
+    };
+    calls.push(call);
+    // A read is answered as things stood when it was asked; a write happens when it is let through.
+    const read = call.method === 'GET' ? respond(call) : null;
+    const forced = await held(call);
+    const [status, body] = forced || read || respond(call);
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  }));
+});
+afterEach(() => { cleanup(); live.socket = null; vi.unstubAllGlobals(); });
+
+describe('the workplace every kitchen request names', () => {
+  it('is on each read: the board, the rails, the figures, the staff and all three ticket tabs', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Served' }));
+    await settle();
+    fireEvent.click(screen.getByRole('tab', { name: 'All tickets' }));
+    await settle();
+    const paths = calls.map((c) => c.path.replace('/api/business-os', ''));
+    expect(paths).toEqual(expect.arrayContaining([
+      '/restaurant/kds', '/restaurant/kds?status=READY', '/restaurant/kds?status=CANCELLED', '/restaurant/kds/stats', '/employees',
+    ]));
+    expect(paths.some((p) => p.startsWith('/restaurant/kds?status=SERVED&limit='))).toBe(true);
+    expect(calls.filter((c) => c.business !== OSU.id)).toEqual([]);
+  });
+
+  it('is on each write: moving a ticket, moving an item, giving it to a chef', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const card = within(await screen.findByTestId('ticket-1'));
+    fireEvent.change(await card.findByLabelText('Chef for ticket 1'), { target: { value: 'biz-osu-chef' } });
+    await settle();
+    fireEvent.click(card.getByRole('button', { name: 'Start' }));
+    await settle();
+    fireEvent.click(card.getByRole('button', { name: 'Start cooking' }));
+    await settle();
+    expect(calls.filter((c) => c.method !== 'GET').map(({ method, path, business, body }) => [method, path.split('/').pop(), business, body])).toEqual([
+      ['POST', 'assign-chef', OSU.id, { employeeId: 'biz-osu-chef' }],
+      ['PATCH', 'item-status', OSU.id, { itemId: 'biz-osu-i1', status: 'PREPARING' }],
+      ['POST', 'bump', OSU.id, null],
+    ]);
+  });
+
+  it('must be known first: with none, nothing is asked and no rail says it is empty', async () => {
+    const page = open(null);
+    await settle();
+    // The person's own rights are the shared permission hook's to ask for.
+    expect(calls.filter((c) => !c.path.endsWith('/employees/me'))).toEqual([]);
+    expect(screen.queryByText('No tickets.')).toBeNull();
+    page.show(OSU);
+    expect(await screen.findByText('Osu table 1')).toBeTruthy();
+  });
+});
+
+describe('a switch of workplace', () => {
+  it('shows neither the last kitchen\'s tickets, figures and chefs nor an empty board while the next loads', async () => {
+    const page = open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    await screen.findByText('Osu table 1');
+    await screen.findByText('Osu chef');
+    expect(screen.getByText('11 min')).toBeTruthy();
+
+    const theirs = deferred();
+    held = (c) => (c.business === TEMA.id ? theirs.promise : undefined);
+    page.show(TEMA);
+    await settle();
+    for (const old of ['Osu table 1', 'Osu chef', '11 min']) expect(screen.queryByText(old)).toBeNull();
+    expect(screen.queryByText('The kitchen board is clear')).toBeNull();
+
+    theirs.resolve();
+    expect(await screen.findByText('Tema table 1')).toBeTruthy();
+    expect(await screen.findByText('Tema chef')).toBeTruthy();
+    expect(screen.getByText('22 min')).toBeTruthy();
+  });
+
+  it('is not undone by the last kitchen\'s answers landing late', async () => {
+    const late = deferred();
+    held = (c) => (c.business === OSU.id ? late.promise : undefined);
+    const page = open();
+    await settle();
+    page.show(TEMA);
+    await screen.findByText('Tema table 1');
+    late.resolve();
+    await settle();
+    expect(screen.queryByText(/^Osu/)).toBeNull();
+    expect(screen.getByText('Tema table 1')).toBeTruthy();
+    expect(screen.getByText('22 min')).toBeTruthy();
+  });
+
+  it('leaves a change with the kitchen it was pressed in: nothing said or reread here, and fresh there', async () => {
+    const page = open();
+    await screen.findByText('Osu table 1');
+    const answered = deferred();
+    held = (c) => (c.method === 'POST' ? answered.promise : undefined);
+    fireEvent.click(move('Start cooking', 1));
+    await settle();
+    page.show(TEMA);
+    await screen.findByText('Tema table 1');
+    expect(move('Start cooking', 1)).toBeEnabled();
+    const before = calls.length;
+    answered.resolve();
+    await settle();
+    expect(asked(OSU.id, 'POST')).toHaveLength(1);
+    expect(asked(TEMA.id, 'POST')).toHaveLength(0);
+    expect(calls.length).toBe(before);
+    expect(says()).toBe('');
+
+    page.show(OSU);
+    await waitFor(() => expect(rail('PREPARING').getByText('Osu table 1')).toBeTruthy());
+  });
+
+  it('does not blame this kitchen for a change the other one refused', async () => {
+    const page = open();
+    await screen.findByText('Osu table 1');
+    const answered = deferred();
+    held = (c) => (c.method === 'POST' ? answered.promise : undefined);
+    fireEvent.click(move('Start cooking', 1));
+    await settle();
+    page.show(TEMA);
+    await screen.findByText('Tema table 1');
+    answered.resolve([400, { success: false, message: 'Invalid status transition' }]);
+    await settle();
+    expect(says()).toBe('');
+  });
+});
+
+it('drops a first answer read before a change and landing after it', async () => {
+  const early = deferred();
+  held = (c) => (c.path.includes('status=SERVED') ? early.promise : undefined);
+  open();
+  await screen.findByText('Osu table 2');
+  held = () => undefined;
+  fireEvent.click(await screen.findByRole('button', { name: 'Hand over, ticket 2' }));
+  await waitFor(() => expect(rail('SERVED').getByText('Osu table 2')).toBeTruthy());
+  early.resolve();
+  await settle();
+  expect(rail('SERVED').getByText('Osu table 2')).toBeTruthy();
+});
+
+it('hears only the tickets of the workplace on screen, and reads them as the server sends them', async () => {
+  const handlers = new Map();
+  live.socket = { connected: true, timeout() { return this; }, emit() {}, on: (e, fn) => handlers.set(e, fn), off: (e) => handlers.delete(e) };
+  const page = open();
+  await screen.findByText('Osu table 1');
+  await settle();
+  const event = (order) => ({ businessProfileId: order.businessProfileId, locationId: null, order });
+  const osu = ticket(OSU.id, 3, 'NEW');
+  const tema = ticket(TEMA.id, 9, 'NEW');
+
+  const before = calls.length;
+  act(() => { handlers.get('kds_new_order')(event(tema)); handlers.get('kds_order_updated')(event(tema)); });
+  await settle();
+  expect(calls.length).toBe(before);
+  expect(says()).toBe('');
+
+  db[OSU.id].push(osu);
+  act(() => handlers.get('kds_new_order')(event(osu)));
+  expect(await rail('NEW').findByText('Osu table 3')).toBeTruthy();
+  expect(says()).toContain('New ticket #3 for Osu table 3');
+
+  page.show(TEMA);
+  await screen.findByText('Tema table 1');
+  await settle();
+  const after = calls.length;
+  act(() => handlers.get('kds_order_updated')(event(osu)));
+  await settle();
+  expect(calls.length).toBe(after);
+});
+
+it('coalesces board signals, leaves on switch and rejoins only the selected job', async () => {
+  const handlers = new Map();
+  const emit = vi.fn();
+  live.socket = {
+    connected: true, timeout() { return this; }, emit,
+    on: (e, fn) => handlers.set(e, fn), off: (e, fn) => { if (handlers.get(e) === fn) handlers.delete(e); },
+  };
+  const page = open();
+  await screen.findByText('Osu table 1');
+  const osu = { businessProfileId: OSU.id };
+  const tema = { businessProfileId: TEMA.id };
+  expect(emit).toHaveBeenCalledWith('join_kitchen_board', osu, expect.any(Function));
+  const signal = handlers.get('kitchen_board_changed');
+  const reads = () => calls.filter(c => c.path.endsWith('/kds/stats')).length;
+  const before = reads();
+  db[OSU.id].push(ticket(OSU.id, 8, 'NEW'));
+  act(() => { for (let i = 0; i < 10; i++) signal(osu); });
+  expect(await rail('NEW').findByText('Osu table 8')).toBeTruthy();
+  expect(reads()).toBe(before + 1);
+  act(() => signal(osu));
+  page.show(TEMA);
+  await screen.findByText('Tema table 1');
+  expect(emit).toHaveBeenCalledWith('leave_kitchen_board', osu);
+  emit.mockClear();
+  act(() => handlers.get('connect')());
+  expect(emit).toHaveBeenCalledWith('join_kitchen_board', tema, expect.any(Function));
+  const after = reads();
+  act(() => { signal(osu); handlers.get('kitchen_board_changed')(osu); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
+  expect(reads()).toBe(after);
+  cleanup();
+  expect(emit).toHaveBeenCalledWith('leave_kitchen_board', tema);
+  expect(handlers.has('kitchen_board_changed')).toBe(false);
+});

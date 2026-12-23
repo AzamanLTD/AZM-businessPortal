@@ -1,3 +1,5 @@
+// `itemChoices`: the business sells items with options and a quantity (dishes,
+// products). A room or a seat has neither, so those switches are not offered.
 const CATEGORY_EXPERIENCE_POLICY = Object.freeze({
   FOOD_BEVERAGE: Object.freeze({
     presets: ['DINING_JOURNEY'],
@@ -5,6 +7,7 @@ const CATEGORY_EXPERIENCE_POLICY = Object.freeze({
     detailPresentations: ['MORPH', 'DISH_DOSSIER'],
     commitStyles: ['MATERIAL', 'PAPER_RIP'],
     persistentTray: true,
+    itemChoices: true,
     context: Object.freeze({ tableNumber: true, serviceMode: true, passenger: false }),
   }),
   RESTAURANT: Object.freeze({
@@ -13,6 +16,7 @@ const CATEGORY_EXPERIENCE_POLICY = Object.freeze({
     detailPresentations: ['MORPH', 'DISH_DOSSIER'],
     commitStyles: ['MATERIAL', 'PAPER_RIP'],
     persistentTray: true,
+    itemChoices: true,
     context: Object.freeze({ tableNumber: true, serviceMode: true, passenger: false }),
   }),
   RETAIL: Object.freeze({
@@ -21,6 +25,7 @@ const CATEGORY_EXPERIENCE_POLICY = Object.freeze({
     detailPresentations: ['MORPH', 'PRODUCT_DOSSIER'],
     commitStyles: ['MATERIAL', 'LIFT_INTO_TRAY'],
     persistentTray: true,
+    itemChoices: true,
     context: Object.freeze({ tableNumber: false, serviceMode: false, passenger: false }),
   }),
   HOSPITALITY: Object.freeze({

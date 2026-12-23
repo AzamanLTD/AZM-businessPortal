@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, Lock, Unlock } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, Lock, Unlock } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { getStudioParentId } from '@/lib/storefrontStudioTree';
 

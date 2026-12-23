@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { CloudOff, RotateCcw } from 'lucide-react';
+import { CloudOff, RotateCcw } from '@/components/icons';
 
 /**
  * Nothing here yet: a fact about the business, said plainly, with the next
@@ -47,7 +47,7 @@ export function Failed({
         <CloudOff size={15} style={{ flex: 'none' }} />
         <span style={{ flex: 1, minWidth: 0 }}>{title}</span>
         {onRetry && (
-          <button type="button" className="i-btn i-btn--ghost i-btn--sm" onClick={onRetry}>
+          <button type="button" className="i-btn i-btn--ghost i-btn--sm" style={{ minHeight: 48 }} onClick={onRetry}>
             <RotateCcw size={14} strokeWidth={1.75} /> Try again
           </button>
         )}
@@ -60,7 +60,7 @@ export function Failed({
       <div className="i-failed__title">{title}</div>
       {body && <div className="i-failed__body">{body}</div>}
       {onRetry && (
-        <button type="button" className="i-btn i-btn--sm" style={{ marginTop: 6 }} onClick={onRetry}>
+        <button type="button" className="i-btn i-btn--sm" style={{ marginTop: 6, minHeight: 48 }} onClick={onRetry}>
           <RotateCcw size={14} strokeWidth={1.75} /> Try again
         </button>
       )}

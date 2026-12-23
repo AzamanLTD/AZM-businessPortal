@@ -95,6 +95,17 @@ describe('Settings: a stored category not in the list', () => {
 });
 
 describe('ProductTour on react-joyride 3', () => {
+  it('teaches only rendered areas and remembers the person and business separately', async () => {
+    const { visibleTourSteps, markTourComplete, shouldShowTour } = await import('@/components/instrument/ProductTour');
+    render(<nav data-tour="main-nav"><span className="az-bar__label">Home</span><span className="az-bar__label">Operations</span></nav>);
+    const text = visibleTourSteps('dashboard').map((s) => s.content).join(' ');
+    expect(text).toContain('Home and Operations');
+    expect(text).not.toMatch(/Money|People|Growth/);
+    markTourComplete('dashboard', 'shop-a:1');
+    expect(shouldShowTour('dashboard', 'shop-a:1')).toBe(false);
+    expect(shouldShowTour('dashboard', 'shop-a:2')).toBe(true);
+    expect(shouldShowTour('dashboard', 'shop-b:1')).toBe(true);
+  });
   beforeEach(() => { window.localStorage.clear(); });
   it('a skipped tour is remembered and closes', async () => {
     const { ProductTour, shouldShowTour } = await import('@/components/instrument/ProductTour');

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
-import { Eye, EyeOff, AlertCircle, Check } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle, Check } from '@/components/icons';
 import { Button, Card, CardBody, Input } from '@/components/instrument';
 
 // What the portal is for, said on the brand panel.

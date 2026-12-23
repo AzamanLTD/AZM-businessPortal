@@ -24,7 +24,7 @@
 // The editor may still narrow their own rights (the server allows it).
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
+import { Mail, Pencil, Trash2, UserPlus, Users } from '@/components/icons';
 import { businessOSEmployees, businessOS } from '@/lib/api';
 import { Avatar, Card, Button, Input, Tag, Dialog, Empty, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';

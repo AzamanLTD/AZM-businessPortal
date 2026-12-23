@@ -201,6 +201,58 @@ describe('Campaigns', () => {
     expect(body.startDate).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(lines()).toContain(`200 POST /api/business-os/marketing/promotions`);
   });
+  it('previews the actual story picture and caption and posts the same picture', async () => {
+    const view = mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    const logoUrl = 'https://pictures.example/mark.png';
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, logoUrl } }));
+    expect(screen.getByAltText('Story picture').getAttribute('src')).toBe(logoUrl);
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: '  Lunch set ' } });
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'Rice and fish' } });
+    fireEvent.change(screen.getByLabelText('Button label'), { target: { value: 'See menu' } });
+    expect(screen.getByText('Lunch set \u2014 Rice and fish | See menu')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Post the ad' }));
+    await waitFor(() => expect(title.value).toBe(''));
+    expect(sent.find((r) => r.method === 'POST' && r.url.endsWith('/ad-posts')).body).toMatchObject({
+      title: 'Lunch set', bodyText: 'Rice and fish', mediaUrl: logoUrl, ctaLabel: 'See menu',
+    });
+  });
+
+  it('keeps the ad draft when a successful response cannot confirm a linked story', async () => {
+    const view = mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, logoUrl: 'https://images.example/logo.png' } }));
+    const serveRequest = window.fetch;
+    window.fetch = async (url, init) => {
+      const response = await serveRequest(url, init);
+      if (init?.method === 'POST' && String(url).endsWith('/ad-posts')) {
+        return Response.json({ ...await response.json(), storyId: null }, { status: 201 });
+      }
+      return response;
+    };
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'New menu' } });
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'See the specials' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post the ad' }));
+    expect(await screen.findByText(/Posting could not be confirmed/)).toBeTruthy();
+    expect(title.value).toBe('New menu');
+  });
+
+  it('needs a picture and clears the draft when the merchant changes', async () => {
+    const view = mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Private draft' } });
+    for (const logoUrl of [null, 'http://example.com/a.jpg', 'https://name@example.com/a.jpg']) {
+      view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, logoUrl } }));
+      expect(screen.getByRole('button', { name: 'Post the ad' }).disabled).toBe(true);
+      expect(screen.queryByAltText('Story picture')).toBeNull();
+    }
+    view.rerenderAuth((a) => ({ ...a, bizProfile: { ...a.bizProfile, id: 'another-store' } }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
+    expect(screen.getByLabelText('Title').value).toBe('');
+  });
+
   it('the ads come from /api/ad-posts, and past broadcasts say they are not available', async () => {
     mount(Marketing);
     await waitFor(() => expect(screen.getByTestId('promotions-table')).toBeTruthy());
@@ -221,6 +273,24 @@ describe('Campaigns', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Ads' }));
     await waitFor(() => expect(screen.getByText('Jollof and chicken, GH₵ 60 until 3pm')).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+  it('opens Ads for a publisher without requesting private lists', async () => {
+    mount(Marketing, { as: 'staff', rights: 'marketing.publish' });
+    expect(await screen.findByRole('button', { name: 'Post the ad' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Brand colour' })).toBeNull();
+    expect(screen.queryByTestId('followers-stat')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Broadcasts' })).toBeNull();
+    expect(screen.queryByTestId('new-promotion')).toBeNull();
+    expect(asked('/api/business-os/marketing/promotions')).toBe(false);
+    expect(asked('/api/business-os/marketing/followers')).toBe(false);
+    expect(asked('/api/business-os/marketing/broadcast/history')).toBe(false);
+  });
+  it('lands a broadcast-only worker on the message composer', async () => {
+    mount(Marketing, { as: 'staff', rights: 'followers.broadcast' });
+    expect(await screen.findByText('Message your followers')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
+    expect(screen.queryByTestId('new-promotion')).toBeNull();
   });
   it('staff without a marketing right are not asked for anything', async () => {
     mount(Marketing, { as: 'staff', rights: 'orders.view' });
@@ -272,6 +342,20 @@ describe('Web ordering', () => {
 });
 
 describe('Traffic', () => {
+  it('clears the old report on a workplace switch and reads the new business', async () => {
+    const view = mount(StorefrontAnalytics, { extra: 'ideal=1' });
+    await waitFor(() => expect(within(tile('Orders placed')).getByText('42')).toBeTruthy());
+    const reads = () => sent.filter(r => r.url.includes('/storefront/me/analytics'));
+    let first;
+    view.rerenderAuth(a => {
+      first = a.bizProfile.id;
+      return { ...a, bizProfile: { ...a.bizProfile, id: 'another-shop' } };
+    });
+    expect(screen.queryByText('42')).toBeNull();
+    await waitFor(() => expect(reads().map(r => new Headers(r.headers).get('x-azaman-business')))
+      .toEqual([first, 'another-shop']));
+  });
+
   it('says it is not available yet while the server cannot find the business (it answers 400 to everyone)', async () => {
     mount(StorefrontAnalytics);
     await waitFor(() => expect(screen.getByTestId('traffic-failed').textContent).toMatch(/not available yet/));
@@ -341,6 +425,55 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await waitFor(() => expect(document.querySelector('a[href="https://chefabby.example/"]')).toBeTruthy());
   });
+  describe('the public page preview shows the business socially, never its trade volume', () => {
+    const social = (label) => within(screen.getByTestId(`social-${label}`));
+    const open = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      await waitFor(() => expect(screen.getByTestId('profile-social')).toBeTruthy());
+    };
+    it('shows rating, followers, Seal, member since and completed orders from the server, and no volume', async () => {
+      mount(Settings);
+      await open();
+      expect(social('Rating').getByText('4.6')).toBeTruthy();
+      expect(social('Rating').getByText('58 reviews')).toBeTruthy();
+      await waitFor(() => expect(social('Followers').getByText('214')).toBeTruthy());
+      expect(social('Followers').getByText('27 new this month')).toBeTruthy();
+      expect(social('Seal').getByText('Verified')).toBeTruthy();
+      expect(social('Member since').getByText(/^[A-Z][a-z]{2} \d{4}$/)).toBeTruthy();
+      expect(social('Completed orders').getByText('371')).toBeTruthy();
+      const text = screen.getByTestId('profile-social').textContent;
+      expect(text).not.toMatch(/Volume|38,?210|USDC|GH₵|\$/);
+      expect(screen.queryByText('Volume')).toBeNull();
+    });
+    it('the open-or-closed tile comes from the public hours, and is Open or Closed, not a dash', async () => {
+      mount(Settings);
+      await open();
+      await waitFor(() => expect(['Open', 'Closed']).toContain(social('Right now').getByText(/^(Open|Closed)$/).textContent));
+      expect(asked('/api/business/BIZ-1/locations')).toBe(true);
+    });
+    it('a business with no reviews and no followers shows dashes, not zeros', async () => {
+      mount(Settings, { empty: true });
+      await open();
+      expect(social('Rating').getByText('—')).toBeTruthy();
+      expect(social('Rating').getByText('No reviews yet')).toBeTruthy();
+      await waitFor(() => expect(asked('/api/business-os/marketing/followers')).toBe(true));
+      expect(social('Right now').getByText('—')).toBeTruthy();
+      expect(screen.getByTestId('profile-social').textContent).not.toMatch(/4\.6|0\.0/);
+    });
+    it('staff who may not read followers are not asked, and see a dash', async () => {
+      mount(Settings, { as: 'staff', rights: 'audit.view' });
+      await open();
+      expect(social('Followers').getByText('—')).toBeTruthy();
+      expect(asked('/api/business-os/marketing/followers')).toBe(false);
+    });
+    it('a failed follower count is a dash, never 0', async () => {
+      mount(Settings, { fail: 'followers' });
+      await open();
+      await waitFor(() => expect(asked('/api/business-os/marketing/followers')).toBe(true));
+      expect(social('Followers').getByText('—')).toBeTruthy();
+      expect(social('Followers').queryByText('0')).toBeNull();
+    });
+  });
   it('the export is fetched with the session token, not "Bearer null"', async () => {
     setAccessToken('session-token');
     URL.createObjectURL = vi.fn(() => 'blob:export');
@@ -354,6 +487,17 @@ describe('Settings', () => {
 });
 
 describe('Locations', () => {
+  it('shows a station pin and special hours without asking for restaurant tables', async () => {
+    mount(Locations, { extra: 'type=FUEL' });
+    const pin = await screen.findByRole('link', { name: /Check Osu Branch in Google Maps/ });
+    expect(pin).toHaveAttribute('href', 'https://www.google.com/maps/search/?api=1&query=5.556,-0.1769');
+    expect(screen.getByText('Fuel stations')).toBeTruthy();
+    expect(screen.queryByText('Tables and holidays')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', {name:'Holiday hours'})[0]);
+    await screen.findByText('Holiday and special hours');
+    expect(screen.queryByText('Add a table')).toBeNull();
+    expect(lines().some((l) => l.includes('/tables'))).toBe(false);
+  });
   it('lists the branches with their labels and tables', async () => {
     mount(Locations);
     await waitFor(() => expect(screen.getByText('Osu Branch')).toBeTruthy());

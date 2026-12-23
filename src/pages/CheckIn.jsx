@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2, Clock, IdCard, QrCode, Search, UserCheck, Users,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { usePaneActive } from '@/lib/paneActive';
@@ -28,7 +28,8 @@ import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel, StatCard, Tabs, Tag, Well,
 } from '@/components/instrument';
 import { RESERVATION_READ, loadFailure, readRecentCheckIns, useRights } from '@/lib/hotelModel';
-import { Cedi } from '@/lib/CediRate';
+import { fmtGhs } from '@/lib/cedi';
+import { fmtCount } from '@/lib/commerceMoney';
 import { safeImageUrl } from '@/lib/safeUrl';
 
 // The search answers { customer: { username, azamanId, profilePictureUrl },
@@ -179,9 +180,9 @@ export default function CheckIn() {
       <div className="i-stack">
         {canRead && (
           <div className="i-stat-row" data-testid="checkin-counts">
-            <StatCard label="Checked in today" icon={UserCheck} value={fmt(stats.todayCount ?? 0, 0)} hint="guests" loading={statsLoading} failed={statsFailed} />
-            <StatCard label="Last 7 days" icon={Clock} value={fmt(stats.weekCount ?? 0, 0)} hint="guests" loading={statsLoading} failed={statsFailed} />
-            <StatCard label="Last 30 days" icon={Users} value={fmt(stats.monthCount ?? 0, 0)} hint="guests" loading={statsLoading} failed={statsFailed} />
+            <StatCard label="Checked in today" icon={UserCheck} value={fmtCount(stats.todayCount)} hint="guests" loading={statsLoading} failed={statsFailed} />
+            <StatCard label="Last 7 days" icon={Clock} value={fmtCount(stats.weekCount)} hint="guests" loading={statsLoading} failed={statsFailed} />
+            <StatCard label="Last 30 days" icon={Users} value={fmtCount(stats.monthCount)} hint="guests" loading={statsLoading} failed={statsFailed} />
           </div>
         )}
 
@@ -246,7 +247,7 @@ export default function CheckIn() {
                         <td><Code>{ci.reservationRef}</Code></td>
                         <td data-numeric>{ci.partySize ?? '—'}</td>
                         <td title={ci.checkedInAt ? formatDateTime(ci.checkedInAt) : undefined}>{ci.checkedInAt ? relativeTime(ci.checkedInAt) : 'Time not recorded'}</td>
-                        <td data-numeric><Cedi usdc={ci.amountUsdc} /></td>
+                        <td data-numeric>{fmtGhs(ci.amountGhs)}</td>
                       </tr>
                     ))}
                   </tbody>

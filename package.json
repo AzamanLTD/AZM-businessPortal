@@ -8,6 +8,7 @@
     "build": "vite build",
     "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview",
+    "demo": "vite --mode demo --port 5191 --strictPort --open /e2e/demo.html",
     "test": "vitest run",
     "test:real": "vitest run --config vitest.real.config.js",
     "test:rendered": "playwright test"
@@ -43,7 +44,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "lucide-react": "^0.475.0",
     "motion": "^12.43.0",
     "qrcode.react": "^4.2.0",
     "react": "^18.2.0",

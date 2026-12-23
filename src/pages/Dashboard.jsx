@@ -1,3 +1,5 @@
+import StationDesk from '@/components/home/StationDesk';
+import { DailyTools, useDailyTools } from '@/components/home/DailyTools';
 /**
  * Home: the business today, in the figures the server really sends.
  *
@@ -38,17 +40,19 @@ import {
   ShoppingBag, TrendingUp, Clock, CheckCircle2, AlertTriangle,
   ChevronRight, Package, FileCheck, Receipt, DollarSign, Bus,
   Users, CalendarCheck, QrCode, Star, Utensils, Hotel, Lock, ShieldAlert, Wallet,
-} from 'lucide-react';
+} from '@/components/icons';
 import '@/styles/home.css';
 
 import { orders as ordersApi, request } from '@/lib/api';
 import { transit as transitApi, financeApi } from '@/lib/marketplaceApi';
 import { askUpcomingTrips, countText } from '@/lib/todayFeeds';
+import { sumKnown, totalText } from '@/lib/transitView';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
+import { hasWidget } from '@/lib/capabilities';
 import { fmtCount, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
-import { RATE_UNAVAILABLE, cediFigure, fmtGhs, showCedi } from '@/lib/cedi';
+import { RATE_UNAVAILABLE, fmtGhs, showCedi } from '@/lib/cedi';
 import { useCedi } from '@/lib/CediRate';
 import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/ordersModel';
 
@@ -56,13 +60,19 @@ import { Card, CardHead, CardBody, Tag, Skel, Empty, Failed, PageHead, StatCard 
 import { usePermission } from '@/hooks/usePermission';
 import { refusalWords } from '@/lib/refusal';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
+import MyShift, { useMyWork } from '@/components/home/MyShift';
+import MyJourneys from '@/components/home/MyJourneys';
+import FloorAttention from '@/components/home/FloorAttention';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
 import {
-  REVIEW_COUNTS, RESERVATION_COUNTS, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
-  reservationFigures, revenueByDay, reviewFigures, rightsText, takenToday, teamFigures,
+  REVIEW_COUNTS, RESERVATION_COUNTS, cediByDay, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
+  reservationFigures, revenueByDay, reviewFigures, rightsText, takenToday, teamFigures, todayFigure,
 } from '@/components/home/homeFigures';
+
+// Kept exported from here: the tests and the old callers import them from this page.
+export { cediByDay, todayFigure };
 
 // ── What needs attention: one list ──────────────────────────────────────────
 const RISK_ICONS = {
@@ -269,7 +279,7 @@ function KpiCard({ label, value, hint, deltaTone, icon, state = 'ready', right, 
 // ── Main Dashboard ──────────────────────────────────────────────────────────
 export default function Dashboard() {
   const { isAdminView, bizProfile } = useAuth();
-  const typeConfig = getTypeConfig(bizProfile?.business_type);
+  const typeConfig = getTypeConfig(bizProfile);
 
   // ── Who is looking, and what they may be shown ─────────────────────────
   // The owner sees every figure. Staff are asked a figure only with the right
@@ -290,10 +300,10 @@ export default function Dashboard() {
   const canSeeInvoices = may('invoices.view');
   const canSeeTrips = !isAdminView && may(['transit.trips.view', 'transit.trips.manage']);
   // The reservation row is for the kinds of business that take bookings.
-  const takesBookings = ['RESTAURANT', 'HOTEL', 'SERVICES'].includes(typeConfig.type) && typeConfig.navItems.includes('reservations');
+  const takesBookings = hasWidget(typeConfig.type, 'reservations-pending');
   const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
   // The check-in count is of reservations checked in (not transit passengers).
-  const canSeeCheckIns = canSeeReservations && typeConfig.navItems.includes('checkin');
+  const canSeeCheckIns = canSeeReservations && hasWidget(typeConfig.type, 'check-ins');
   const canSeeReviews = may(REVIEW_COUNTS);
   const canSeeTeam = may('analytics.view');
   const canSeeAlerts = may('analytics.view');
@@ -312,7 +322,7 @@ export default function Dashboard() {
   const tripsQ = useQuery({
     // The same key as the "today" strip's departures, so the trips are asked for once.
     queryKey: ['home-today', 'trips'], queryFn: () => askUpcomingTrips(transitApi.list),
-    enabled: canSeeTrips && typeConfig.type === 'TRANSIT',
+    enabled: canSeeTrips && hasWidget(typeConfig.type, 'trip-figures'),
   });
 
   // ── Money (the first card) ──────────────────────────────────────────────
@@ -341,7 +351,7 @@ export default function Dashboard() {
   const checkIns = feedOf(checkInQ, checkInFigures, canSeeCheckIns);
   const reviews = feedOf(reviewQ, reviewFigures, canSeeReviews);
   const team = feedOf(teamQ, teamFigures, canSeeTeam);
-  const trips = feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null), canSeeTrips && typeConfig.type === 'TRANSIT');
+  const trips = feedOf(tripsQ, (a) => (Array.isArray(a?.trips) ? a.trips : null), canSeeTrips && hasWidget(typeConfig.type, 'trip-figures'));
   const tripsCapped = Boolean(tripsQ.data?.capped);
 
   const stats = orders.data;
@@ -352,20 +362,26 @@ export default function Dashboard() {
   const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
 
   // ── Jump to: this person's places, by business type and by right ───────
-  const tiles = tilesFor(typeConfig.type, hasPermission, isTheOwner);
+  const shortcuts = useDailyTools(typeConfig.type);
+  // Keep task-specific links such as creating a booking beside the bookings list.
+  const tiles = tilesFor(typeConfig.type, hasPermission, isTheOwner)
+    .filter(tile => !shortcuts.some(tool => tool.to === tile.to))
+    .filter(tile => tile.to !== '/transit-manifests' || isTheOwner || hasPermission('transit.trips.view'));
   const heroActions = [
     // Not the till: the server refuses every new till sale today, so the
     // card does not lead with a payment that cannot be taken. Where there
     // is a counter (table tabs, closed with cash or paid in the app), that
     // is the first thing to do.
-    ['RESTAURANT', 'HOTEL'].includes(typeConfig.type) && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
+    hasWidget(typeConfig.type, 'open-the-counter') && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
   ].filter(Boolean);
+  // Someone who works here has their shift on this page, whatever else is open to them.
+  const hasShift = ['loading', 'staff'].includes(useMyWork().state) && hasWidget(typeConfig.type, 'my-shift');
   // Someone on the team whose rights are known and open nothing on this page.
-  const nothingOpen = !isOwner && !isAdminView && rightsStatus === 'resolved'
-    && tiles.length === 0 && heroActions.length === 0
+  const nothingOpen = !isOwner && !isAdminView && !hasShift && rightsStatus === 'resolved'
+    && shortcuts.length === 0 && tiles.length === 0 && heroActions.length === 0
     && !canSeeOrders && !canSeeInvoices && !canSeeTrips && !canSeeTeam && !canSeeReservations && !canSeeReviews;
 
   const tripList = trips.data || [];
@@ -394,7 +410,7 @@ export default function Dashboard() {
     subtitle: 'A customer opened a dispute on the payment',
   }] : [];
 
-  const showTrips = typeConfig.type === 'TRANSIT';
+  const showTrips = hasWidget(typeConfig.type, 'trip-figures');
   const showTotals = isAdminView || canSeeOrders || canSeeInvoices || canSeeReservations || canSeeTrips;
   const ready = (feed) => feed.state === 'loading' || feed.state === 'ready';
 
@@ -406,9 +422,15 @@ export default function Dashboard() {
           <Link to="/orders" className="i-btn i-btn--sm">View all orders</Link>
         )}
       >
+        <DailyTools shortcuts={shortcuts} />
         {/* Jump to: quick actions, as small chips */}
         {!isAdminView && tiles.length > 0 && <ActionTiles tiles={tiles} />}
       </PageHead>
+
+      {!isAdminView && typeConfig.type === 'FUEL' && <StationDesk />}
+      {hasWidget(typeConfig.type, 'my-shift') && <MyShift />}
+      {typeConfig.type === 'TRANSIT' && <MyJourneys />}
+      {typeConfig.type === 'RESTAURANT' && <FloorAttention />}
 
       {/* KYB banner (owner call-to-action; KYB is owner-only) */}
       {needsKyb && isTheOwner && (
@@ -529,7 +551,7 @@ export default function Dashboard() {
                           value={countText(tripList.length, tripsCapped)}
                           hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
                         <KpiCard label="Seats taken" testId="home-seats-taken"
-                          value={`${tripsCapped ? 'At least ' : ''}${fmtCount(tripList.reduce((s, t) => s + (Number(t._count?.seats) || 0), 0))}`}
+                          value={totalText(sumKnown(tripList, (t) => t._count?.seats), tripsCapped)}
                           hint="On scheduled and boarding trips" icon={Users} state={trips.state} />
                         {/* No revenue card here: seats times the base fare is not what was paid (seat tiers, discounts).
                             No check-in card either: the check-in count is of reservations, not of passengers. */}
@@ -675,21 +697,6 @@ export default function Dashboard() {
   );
 }
 
-/**
- * "Money in today" as a cedi figure: cedi sales as they are, the rest
- * converted at the rate (≈). A day with no completed sale is a real nothing
- * and says so; a day the server did not send is no figure at all.
- */
-export function todayFigure(today, rate) {
-  if (!today) return { value: '—', hint: "Today's takings were not in the server's answer" };
-  if (!(today.GHS > 0) && !(today.USDC > 0)) return { value: 'None yet', hint: 'No order completed today' };
-  const f = cediFigure({ ghs: today.GHS, usdc: today.USDC }, rate);
-  return {
-    value: showCedi(f),
-    hint: f.unavailable ? RATE_UNAVAILABLE : 'From orders completed today',
-  };
-}
-
 // ── One recent order: what the server sends for it, as a table row ─────────
 function RecentOrder({ order }) {
   const { rate } = useCedi();
@@ -714,26 +721,6 @@ function RecentOrder({ order }) {
 }
 
 // ── Revenue by day, in cedis ────────────────────────────────────────────────
-/**
- * The days in cedis: each day's cedi sales plus its other sales at the rate.
- * Returns { days: [{ date, label, value }], total: figure } or null when a
- * day needs converting and there is no rate.
- */
-export function cediByDay(daily, rate) {
-  if (!daily) return null;
-  let approx = false;
-  let total = 0;
-  const days = [];
-  for (const d of daily.days) {
-    const f = cediFigure({ ghs: d.GHS, usdc: d.USDC }, rate);
-    if (f.unavailable) return null;
-    approx = approx || f.approx;
-    total += f.amount || 0;
-    days.push({ date: d.date, label: d.label, value: f.amount || 0 });
-  }
-  return { days, total: { amount: total, approx, unavailable: false } };
-}
-
 const compact = (v) => Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const TICK = { fill: 'var(--text-3)', fontSize: 11 };
 

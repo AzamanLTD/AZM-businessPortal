@@ -53,7 +53,7 @@ function tabRow(over) {
 }
 
 /** A server for one person. `rights` null is the owner. */
-function serve({ rights = null, failing = [], refuseItem = null, dropCashOnce = false } = {}) {
+function serve({ rights = null, failing = [], refuseItem = null, dropCashOnce = false, menuPage } = {}) {
   serverOptions = { dropCashOnce };
   const owner = rights === null;
   const holds = (...keys) => owner || keys.some((k) => rights.includes(k));
@@ -146,6 +146,7 @@ function serve({ rights = null, failing = [], refuseItem = null, dropCashOnce = 
     const method = (init.method || 'GET').toUpperCase();
     const body = init.body ? JSON.parse(init.body) : null;
     asked.push({ method, path, full, body });
+    if (menuPage && path === '/api/business/products') return menuPage(new URL(full, 'http://localhost').searchParams, json);
     for (const [verb, pattern, answer] of routes) {
       const m = verb === method ? pattern.exec(path) : null;
       if (!m) continue;
@@ -189,6 +190,45 @@ beforeEach(() => {
   tabs = [cashTab, appTab];
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('finding dishes on a large menu', () => {
+  it('finds the 601st dish with reversed search words without drawing the whole menu', async () => {
+    serve({ menuPage: (params, json) => {
+      const page = Number(params.get('cursor'));
+      return json(200, page === 12 ? { products: [PRODUCTS[1]], hasMore: false } : {
+        products: Array.from({ length: 50 }, (_, i) => ({ ...PRODUCTS[0], id: 'dish-' + (page * 50 + i) })),
+        hasMore: true, nextCursor: String(page + 1),
+      });
+    } });
+    open();
+    await screen.findByTestId('menu-item-dish-0');
+    expect(await screen.findByText('Show more items (481 left)')).toBeInTheDocument();
+    expect(screen.queryByTestId('menu-item-p2')).toBeNull();
+    const showSearch = screen.queryByRole('button', { name: 'Find an item' });
+    if (showSearch) fireEvent.click(showSearch);
+    fireEvent.change(screen.getByLabelText('Find an item'), { target: { value: 'special waakye' } });
+    expect(await screen.findByTestId('menu-item-p2')).toBeInTheDocument();
+  });
+
+  it('keeps earlier dishes and retries when the next cursor is missing', async () => {
+    let complete = false;
+    serve({ menuPage: (_, json) => json(200, { products: complete ? PRODUCTS : [PRODUCTS[0]], hasMore: !complete }) });
+    open();
+    expect(await screen.findByText('Only part of the menu loaded.')).toBeInTheDocument();
+    expect(screen.getByTestId('menu-item-p1')).toBeInTheDocument();
+    complete = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('menu-item-p2')).toBeInTheDocument();
+    expect(screen.queryByText('Only part of the menu loaded.')).toBeNull();
+  });
+
+  it('refuses a malformed first page without telling the team its menu is empty', async () => {
+    serve({ menuPage: (_, json) => json(200, { success: true }) });
+    open();
+    expect(await screen.findByTestId('menu-failed')).toBeInTheDocument();
+    expect(screen.queryByText('No items on the menu yet')).toBeNull();
+  });
+});
 
 describe('the order line', () => {
   it('shows each open tab with its table\'s own name, the table that asked for the bill first', async () => {
@@ -364,8 +404,8 @@ describe('a tab paid in the app', () => {
     fireEvent.click(await screen.findByTestId('send-bill'));
     await waitFor(() => expect(posts('/finalize')).toHaveLength(1));
     expect(await screen.findByTestId('tab-awaiting-app')).toBeInTheDocument();
-    // A tab kept in USDC is billed to the owner in cedis at the rate (10).
-    expect(screen.getByTestId('tab-bill').textContent).toBe('≈ GH₵ 123.00');
+    // A tab kept in dollars has no cedi figure on the server: a dash, never a conversion.
+    expect(screen.getByTestId('tab-bill').textContent).toBe('—');
     expect(screen.queryByTestId('send-bill')).toBeNull();
   });
 });

@@ -12,6 +12,7 @@
 //   /e2e/desk-harness.html?as=admin           an Azaman admin looking in
 //   /e2e/desk-harness.html?look=atlantic      start from a ready-made look
 //   /e2e/desk-harness.html?theme=dark
+//   /e2e/desk-harness.html?tier=full|lite|still
 //   /e2e/desk-harness.html?fresh=1            forget the look and the open sheets first
 //
 // The address of the page in use is after the '#', so Back and Forward work.
@@ -20,7 +21,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { forgetRefusedRead } from '@/lib/liveRead';
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domMax } from 'motion/react';
 
 import '../src/styles/instrument.css';
@@ -39,6 +41,8 @@ import { transitStandIn } from './standin/transit';
 import { commerceStandIn } from './standin/commerce';
 import { peopleStandIn } from './standin/people';
 import { growthStandIn } from './standin/growth';
+import { fuelStandIn } from './standin/fuel';
+import { storefrontStandIn } from './standin/storefront';
 import { serve } from './standin/serve';
 
 const q = new URLSearchParams(window.location.search);
@@ -75,14 +79,20 @@ const lookRoute = (verb) => ({
 // products, tax presets, orders and invoices are built once by home.js and
 // shared (`home.who`), so every stand-in answers from the same rows.
 const hotel = hotelStandIn(q, home.who);
+const transit = transitStandIn(q, home.who);
+const ride = home.who.type === 'TRANSIT';
 const areas = [
-  ...hotel.shadowed, ...counter.routes, ...home.routes,
+  ...hotel.shadowed, ...counter.routes, ...(ride ? [transit.tripList] : []), ...home.routes,
+  // The active employee list must come from the same workplace as the trips.
+  ...(ride ? transit.routes : []),
   ...hotel.routes,
   ...restaurantStandIn(q, home.who).routes,
-  ...transitStandIn(q, home.who).routes,
+  ...(ride ? [] : transit.routes),
   ...commerceStandIn(q, home.who).routes,
   ...peopleStandIn(q, home.who).routes,
   ...growthStandIn(q, home.who).routes,
+  ...fuelStandIn(q).routes,
+  ...storefrontStandIn(q, home.who).routes,
 ];
 serve([unread, lookRoute('PUT'), lookRoute('DELETE'), ...areas], { failing: home.failing, delay: 90 });
 
@@ -98,6 +108,7 @@ if (q.get('look') && presetLook(q.get('look'))) {
 const savedLook = JSON.parse(window.localStorage.getItem(LOOK_KEY) || 'null');
 home.bizProfile.businessMeta = savedLook ? { portalLook: savedLook } : null;
 const bizKey = home.bizProfile.id;
+if (q.get('tier')) window.localStorage.setItem('azaman_visual_tier_override', q.get('tier'));
 if (q.get('theme')) {
   const comfort = JSON.parse(window.localStorage.getItem('az-comfort') || '{}');
   window.localStorage.setItem('az-comfort', JSON.stringify({ ...comfort, mode: q.get('theme') }));
@@ -116,7 +127,7 @@ const auth = {
 };
 
 createRoot(document.getElementById('root')).render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
+  <QueryClientProvider client={new QueryClient({ queryCache: new QueryCache({ onError: forgetRefusedRead }), defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
     <AuthContext.Provider value={auth}>
       <LazyMotion features={domMax} strict>
         <ThemeProvider>

@@ -18,9 +18,10 @@ import { homeStandIn } from '../../e2e/standin/home';
 import { counterStandIn } from '../../e2e/standin/counter';
 import { restaurantStandIn } from '../../e2e/standin/restaurant';
 import { serve } from '../../e2e/standin/serve';
-import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState, usd } from '@/lib/restaurantModel';
+import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState } from '@/lib/restaurantModel';
 
 import RestaurantKitchen, { TicketTimer } from '@/pages/RestaurantKitchen';
+import { railColumns, ticketAge } from '@/lib/kitchenBoard';
 import RestaurantTables from '@/pages/RestaurantTables';
 import RestaurantInventory from '@/pages/RestaurantInventory';
 import Guests from '@/pages/Guests';
@@ -37,7 +38,7 @@ const hit = (verb, path) => lines().some((l) => { const [, v, p] = l.split(' ');
 const touched = (fragment) => lines().some((l) => l.split(' ')[2]?.includes(fragment));
 const bodyOf = (verb, path) => sent.find((s) => s.method === verb && s.url.split('?')[0].endsWith(path))?.body;
 
-function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', extra = '' } = {}) {
+function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', extra = '', first = [] } = {}) {
   invalidatePermissionCache();
   try { window.localStorage.removeItem('admin_selected_biz'); } catch { /* none */ }
   const q = new URLSearchParams(extra);
@@ -52,7 +53,7 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', e
   // The harness's own unread count: the owner's only.
   const unread = { verb: 'GET', pattern: /\/api\/business\/notifications\/unread-count$/, feed: 'unread',
     answer: () => (home.isOwner ? { status: 200, body: { success: true, count: 3 } } : { status: 403, body: { success: false, message: 'You do not own a business profile.' } }) };
-  serve([unread, ...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });
+  serve([...first, unread, ...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });
 
   sent = [];
   const served = window.fetch;
@@ -96,15 +97,15 @@ describe('what the pages share', () => {
   it('writes money in cedis only, from a number or an exact string', () => {
     expect(cedi(1250)).toBe('GH₵ 1,250.00');
     expect(cedi('25.50')).toBe('GH₵ 25.50');
-    expect(usd(12.5, 10)).toBe('≈ GH₵ 125.00');
-    expect(usd(12.5)).toBe('—'); // no rate: a dash, never dollars
     expect(moneyIn('95.00', 'GHS')).toBe('GH₵ 95.00');
-    expect(moneyIn(6.5, 'USDC', 10)).toBe('≈ GH₵ 65.00');
+    // Held in dollars by the server: no cedi figure, so a dash. A rate is never used to convert.
+    expect(moneyIn(6.5, 'USDC', 10)).toBe('—');
+    expect(moneyIn(6.5, null)).toBe('—');
   });
 
   it('says nothing was sent with a dash, never a zero', () => {
     expect(cedi(null)).toBe('—');
-    expect(usd(undefined)).toBe('—');
+    expect(moneyIn(undefined, 'GHS')).toBe('—');
     expect(asNumber('')).toBeNull();
   });
 
@@ -139,6 +140,14 @@ describe('what the pages share', () => {
 });
 
 describe('Kitchen', () => {
+  // The kitchen opens on the rail; these tests are about the ticket cards, so they open the Tickets view first.
+  const mountTickets = async (opts) => {
+    mount(RestaurantKitchen, opts);
+    // A page that refuses the person has no views to choose between.
+    const tab = await screen.findByRole('tab', { name: 'Tickets' }, { timeout: 2500 }).catch(() => null);
+    if (tab) fireEvent.click(tab);
+  };
+
   it('a ticket timer survives its ticket being cancelled (the same hooks on every render)', () => {
     const sentAt = new Date(Date.now() - 5 * 60_000).toISOString();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -152,7 +161,7 @@ describe('Kitchen', () => {
   });
 
   it('shows the tickets with their items, and the figures the server counted', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     expect(await screen.findByText('#7')).toBeTruthy();
     expect(screen.getByText('Table 6')).toBeTruthy();
     expect(screen.getAllByText('Jollof rice with grilled chicken').length).toBeGreaterThan(0);
@@ -162,7 +171,7 @@ describe('Kitchen', () => {
   });
 
   it('shows the served tickets on their own tab, from the status the server takes', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getByRole('tab', { name: /Served/ }));
     expect(await screen.findByText('Table 3')).toBeTruthy();
@@ -172,7 +181,7 @@ describe('Kitchen', () => {
   });
 
   it('moves a ticket on with the bump route and an item with its own step', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getAllByText('Start cooking')[0]);
     await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/kds/k1/bump')).toBe(true));
@@ -182,7 +191,7 @@ describe('Kitchen', () => {
   });
 
   it('sells a dish out by its product id, as the server reads it', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getAllByText('86')[0]);
     await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/toggle-86')).toBe(true));
@@ -190,7 +199,7 @@ describe('Kitchen', () => {
   });
 
   it('lists only chefs and managers to give a ticket to, by their user name', async () => {
-    mount(RestaurantKitchen);
+    await mountTickets();
     await screen.findByText('#7');
     const select = (await screen.findAllByLabelText(/Chef for ticket 7/))[0];
     const names = within(select).getAllByRole('option').map((o) => o.textContent);
@@ -201,7 +210,7 @@ describe('Kitchen', () => {
   });
 
   it('says a board that failed failed, and no figure is a zero', async () => {
-    mount(RestaurantKitchen, { fail: 'kitchen' });
+    await mountTickets({ fail: 'kitchen' });
     expect(await screen.findByTestId('kitchen-failed')).toBeTruthy();
     expect(screen.queryByText(/kitchen board is clear/i)).toBeNull();
     expect(tile('Longest wait').textContent).toMatch(/Could not be loaded just now/);
@@ -209,14 +218,14 @@ describe('Kitchen', () => {
   });
 
   it('says figures that failed failed', async () => {
-    mount(RestaurantKitchen, { fail: 'kdsstats' });
+    await mountTickets({ fail: 'kdsstats' });
     await screen.findByText('#7');
     await waitFor(() => expect(tile('Cooking now').textContent).toMatch(/Could not be loaded just now/));
     expect(tile('Average prep time').textContent).toMatch(/Could not be loaded just now/);
   });
 
   it('gives staff who may only look no buttons, and does not ask for the staff list or the sold-out list', async () => {
-    mount(RestaurantKitchen, { as: 'staff', rights: 'restaurant.kitchen.view' });
+    await mountTickets({ as: 'staff', rights: 'restaurant.kitchen.view' });
     await screen.findByText('#7');
     expect(screen.queryByText('Start cooking')).toBeNull();
     expect(screen.queryByText('86')).toBeNull();
@@ -225,16 +234,195 @@ describe('Kitchen', () => {
   });
 
   it('does not ask staff without the right, and names the right', async () => {
-    mount(RestaurantKitchen, { as: 'staff', rights: 'orders.view' });
+    await mountTickets({ as: 'staff', rights: 'orders.view' });
     expect(await screen.findByText(/do not have access to the kitchen/i)).toBeTruthy();
     expect(screen.getByText(/restaurant\.kitchen\.view/)).toBeTruthy();
     expect(touched('restaurant/kds')).toBe(false);
   });
 
   it('is a clear board, not a failure, for a business with no tickets', async () => {
-    mount(RestaurantKitchen, { empty: true });
+    await mountTickets({ empty: true });
     expect(await screen.findByText(/kitchen board is clear/i)).toBeTruthy();
     expect(screen.queryByTestId('kitchen-failed')).toBeNull();
+  });
+});
+
+describe('Kitchen rail', () => {
+  const openRail = async (opts) => {
+    mount(RestaurantKitchen, opts);
+    return screen.findByTestId('kitchen-rail');
+  };
+
+  it('opens on the rail, with Tickets as the second view', async () => {
+    await openRail();
+    expect(screen.getByRole('tab', { name: 'Rail' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Tickets' }).getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('puts each ticket on the rail for its status, from what the server answered', async () => {
+    const rail = await openRail();
+    await waitFor(() => expect(within(screen.getByTestId('rail-READY')).getByTestId('rail-ticket-k4')).toBeTruthy());
+    expect(within(screen.getByTestId('rail-NEW')).getByTestId('rail-ticket-k1')).toBeTruthy();
+    expect(within(screen.getByTestId('rail-PREPARING')).getByTestId('rail-ticket-k2')).toBeTruthy();
+    await waitFor(() => expect(within(screen.getByTestId('rail-SERVED')).getByTestId('rail-ticket-k6')).toBeTruthy());
+    expect(within(rail).getByRole('heading', { name: /Handed over/ })).toBeTruthy();
+    expect(touched('kds?status=READY')).toBe(true);
+    expect(touched('kds?status=SERVED')).toBe(true);
+  });
+
+  it('asks the server to move a ticket on and leaves it where the server says it is until the board is read again', async () => {
+    await openRail();
+    const reads = () => lines().filter((l) => /GET \/api\/business-os\/restaurant\/kds$/.test(l)).length;
+    const before = reads();
+    fireEvent.click(await screen.findByRole('button', { name: 'Start cooking, ticket 7' }));
+    await waitFor(() => expect(lines().some((l) => /POST \/api\/business-os\/restaurant\/kds\/k1\/bump$/.test(l))).toBe(true));
+    // The board is read again after the answer; the ticket sits in the column the server reports (the stand-in's board does not follow a bump).
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 5000 });
+    expect(within(screen.getByTestId('rail-NEW')).getByTestId('rail-ticket-k1')).toBeTruthy();
+    expect(within(screen.getByTestId('rail-PREPARING')).queryByTestId('rail-ticket-k1')).toBeNull();
+  });
+
+  it('gives staff who may only look no buttons', async () => {
+    await openRail({ as: 'staff', rights: 'restaurant.kitchen.view' });
+    await waitFor(() => expect(screen.getByTestId('rail-ticket-k1')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /ticket 7/ })).toBeNull();
+  });
+
+  it('says a rail that failed failed, not "No tickets"', async () => {
+    mount(RestaurantKitchen, { fail: 'kitchen' });
+    await screen.findByTestId('kitchen-rail');
+    await waitFor(() => expect(screen.getAllByText(/could not be loaded just now/i).length).toBeGreaterThan(0));
+    expect(within(screen.getByTestId('rail-NEW')).queryByText('No tickets.')).toBeNull();
+  });
+
+  it('sorts the columns and ages the paper from the server\'s own times', () => {
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    const ago = (m) => new Date(now - m * 60_000).toISOString();
+    const cooking = [
+      { id: 'b', status: 'NEW', sentAt: ago(2) }, { id: 'a', status: 'NEW', sentAt: ago(9) }, { id: 'c', status: 'PREPARING', sentAt: ago(5) },
+    ];
+    const served = [{ id: 's1', status: 'SERVED', servedAt: ago(30) }, { id: 's2', status: 'SERVED', servedAt: ago(10) }, { id: 's3', status: 'SERVED' }];
+    const cols = railColumns({ cooking, ready: [{ id: 'r', status: 'READY' }], served }, 2);
+    expect(cols.map((c) => c.label)).toEqual(['New', 'Cooking', 'Ready', 'Handed over']);
+    expect(cols[0].tickets.map((t) => t.id)).toEqual(['a', 'b']);
+    expect(cols[3].tickets.map((t) => t.id)).toEqual(['s2', 's1']);
+    const t = (minutes, prep) => ticketAge({ status: 'PREPARING', sentAt: ago(minutes), prepTimeMinutes: prep }, now);
+    expect(t(2, 20).tone).toBe('fresh');
+    expect(t(10, 20).tone).toBe('cream');
+    expect(t(20, 20).tone).toBe('amber');
+    expect(t(90, null).tone).toBe('fresh');          // no target from the server: no colour claim
+    expect(ticketAge({ status: 'NEW' }, now).minutes).toBeNull();   // no time given: a dash, not 0
+    expect(ticketAge({ status: 'SERVED', sentAt: ago(40), servedAt: ago(10) }, now).minutes).toBe(30);
+  });
+});
+
+describe('Kitchen rail: target time, stage time and the handed-over list', () => {
+  const openRail = async (opts) => { mount(RestaurantKitchen, opts); return screen.findByTestId('kitchen-rail'); };
+
+  it('shows the target beside the elapsed time, and a dash (never 0) where the server has none', async () => {
+    await openRail();
+    await waitFor(() => expect(screen.getByTestId('rail-target-k1')).toBeTruthy());
+    expect(screen.getByTestId('rail-target-k1').textContent).toBe('/ 15');      // k1: 24 min against 15, targetPrepMinutes 15
+    expect(screen.getByTestId('rail-target-k3').textContent).toBe('/ —');       // k3: targetPrepMinutes null
+    expect(screen.getByTestId('rail-ticket-k3').textContent).not.toMatch(/\/ 0/);
+  });
+
+  it('says "Over target time" in words, with a warning icon, not by colour alone', async () => {
+    await openRail();
+    const over = await screen.findByTestId('rail-over-k1');                      // 24 min against 15
+    expect(over.textContent).toBe('Over target time');
+    expect(over.querySelector('svg')).toBeTruthy();
+    expect(screen.getByTestId('rail-ticket-k1').getAttribute('data-tone')).toBe('amber');
+    expect(screen.queryByTestId('rail-over-k3')).toBeNull();                     // no target: no claim
+  });
+
+  it('counts the time in this stage from the stage the server stored', async () => {
+    await openRail();
+    await waitFor(() => expect(screen.getByTestId('rail-stage-k2')).toBeTruthy());
+    expect(screen.getByTestId('rail-stage-k2').textContent).toMatch(/In this stage\s*[34] min/);   // k2 started 4 min ago
+    expect(screen.getByTestId('rail-stage-k4').textContent).toMatch(/Ready for\s*3 min/);
+  });
+
+  it('asks for the handed-over list with a limit, and Show more asks for more', async () => {
+    await openRail();
+    await waitFor(() => expect(within(screen.getByTestId('rail-SERVED')).getByTestId('rail-ticket-k6')).toBeTruthy());
+    expect(lines().some((l) => /GET \/api\/business-os\/restaurant\/kds\?status=SERVED&limit=8$/.test(l))).toBe(true);
+    // Newest handed over first, 8 asked and 8 came back: there may be more.
+    fireEvent.click(screen.getByTestId('rail-served-more'));
+    await waitFor(() => expect(lines().some((l) => /status=SERVED&limit=24$/.test(l))).toBe(true));
+  });
+
+  it('shows no Show more when the server sent fewer than were asked for', async () => {
+    await openRail();
+    fireEvent.click(await screen.findByTestId('rail-served-more'));
+    await waitFor(() => expect(lines().some((l) => /status=SERVED&limit=24$/.test(l))).toBe(true));
+    await waitFor(() => expect(screen.queryByTestId('rail-served-more')).toBeNull());   // 8 came back for 24 asked
+  });
+
+  it('reads a server from before the new fields: dashes for the target, no break, all handed-over tickets', async () => {
+    await openRail({ extra: 'oldserver=1' });
+    await waitFor(() => expect(within(screen.getByTestId('rail-SERVED')).getByTestId('rail-ticket-k6')).toBeTruthy());
+    expect(screen.getByTestId('rail-target-k3').textContent).toBe('/ —');
+    expect(screen.getByTestId('rail-stage-k2')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
+});
+
+describe('Kitchen tickets that are not in the kitchen yet', () => {
+  const row = (id, n, status, over = {}) => ({
+    id, ticketNumber: n, status, tableNumber: `Table ${n}`, serverName: null, station: 'HOT', isRush: false, allergyAlerts: [],
+    sentAt: new Date(Date.now() - 30 * 60_000).toISOString(), targetPrepMinutes: 10, employeeId: null,
+    items: [{ id: `${id}-1`, name: 'Kelewele', quantity: 1, station: 'FRY', status, modifiers: [], productId: null }], ...over,
+  });
+  // The live board as getKDSBoard sends it: rush first, then ticket number, PENDING and HELD among the rest.
+  const live = [row('h', 23, 'HELD', { isRush: true }), row('p', 21, 'PENDING'), row('n', 22, 'NEW')];
+  const first = [{ verb: 'GET', pattern: /\/restaurant\/kds$/, feed: 'kitchen',
+    answer: () => ({ status: 200, body: { success: true, board: { allOrders: live, byStation: {}, totalActive: 3, rushCount: 1 } } }) }];
+
+  it('hangs them on a Waiting rail, rush first, with the reason and no button', async () => {
+    mount(RestaurantKitchen, { first });
+    const rail = await screen.findByTestId('rail-WAITING');
+    expect(within(rail).getAllByTestId(/^rail-ticket-/).map((el) => el.dataset.testid)).toEqual(['rail-ticket-h', 'rail-ticket-p']);
+    expect(within(rail).getByTestId('rail-ticket-h').textContent).toMatch(/On hold.*Queued by a kitchen hold until it is released/);
+    expect(within(rail).getByTestId('rail-ticket-p').textContent).toMatch(/To confirm.*Waiting for a waiter to confirm it/);
+    expect(within(rail).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Start cooking, ticket 22' })).toBeTruthy();
+  });
+
+  it('has no Waiting rail when nothing waits', async () => {
+    mount(RestaurantKitchen);
+    await screen.findByTestId('rail-ticket-k1');
+    expect(screen.queryByTestId('rail-WAITING')).toBeNull();
+  });
+
+  it('shows them among the tickets with the reason, no step, no chef and no overtime', async () => {
+    mount(RestaurantKitchen, { first });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const held = await screen.findByTestId('ticket-23');
+    const pending = screen.getByTestId('ticket-21');
+    expect(within(held).getByText('On hold')).toBeTruthy();
+    expect(within(held).getByTestId('ticket-reason-23').textContent).toMatch(/until it is released/);
+    expect(within(pending).getByText('To confirm')).toBeTruthy();
+    expect(within(pending).getByTestId('ticket-reason-21').textContent).toMatch(/waiter to confirm/);
+    // Once the chef list is in, the ticket being cooked has a chef to pick and a step; these have neither.
+    expect(await screen.findByLabelText('Chef for ticket 22')).toBeTruthy();
+    for (const card of [held, pending]) {
+      expect(within(card).queryAllByRole('button')).toHaveLength(0);
+      expect(within(card).queryByRole('combobox')).toBeNull();
+      expect(card.textContent).not.toMatch(/\/ 10m/);
+    }
+    expect(within(screen.getByTestId('ticket-22')).getByRole('button', { name: 'Start cooking' })).toBeTruthy();
+    // Rush first, as the server sent them.
+    expect(screen.getAllByTestId(/^ticket-\d+$/).map((el) => el.dataset.testid)).toEqual(['ticket-23', 'ticket-21', 'ticket-22']);
+    expect(screen.getByRole('tab', { name: /Active/ }).textContent).toMatch(/3/);
+  });
+
+  it('puts the tickets before the figures in both views', async () => {
+    mount(RestaurantKitchen, { first });
+    const before = (el) => Boolean(el.compareDocumentPosition(tile('Cooking now')) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(await screen.findByRole('button', { name: 'Start cooking, ticket 22' }))).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+    expect(before(await screen.findByTestId('ticket-22'))).toBe(true);
   });
 });
 
@@ -251,13 +439,16 @@ describe('Floor plan', () => {
     expect(screen.getByText('Osu branch')).toBeTruthy();
   });
 
-  it('shows a cedi tab in cedis and a USDC tab as its cedi value, from the tab already on the table', async () => {
+  it('shows a cedi tab in cedis and a dollar-only tab as dashes, from the tab already on the table', async () => {
     mount(RestaurantTables);
     fireEvent.click(await screen.findByTestId('table-t6'));
     expect(await screen.findByText(/Jollof rice with grilled chicken/)).toBeTruthy();
     expect(screen.getByText('GH₵ 251.50')).toBeTruthy();
     fireEvent.click(screen.getByTestId('table-t4'));
-    expect(await screen.findByText('≈ GH₵ 120.00')).toBeTruthy();
+    // A tab the server keeps only in dollars has no cedi figure: a dash, never a conversion.
+    await waitFor(() => expect(screen.getByTestId('tab-total').textContent).toBe('—'));
+    expect(screen.getAllByText('—', { selector: 'td' }).length).toBeGreaterThanOrEqual(2); // every line and the total
+    expect(document.body.textContent).not.toMatch(/≈/);
     expect(touched('/api/dine-in/tabs/')).toBe(false);
   });
 
@@ -368,13 +559,14 @@ describe('Stock', () => {
     expect(tile('Stock value').textContent).toMatch(/GH₵/);
   });
 
-  it('shows a dish\'s price in cedis beside its cost in cedis, and works out no margin', async () => {
+  it('shows a dish\'s cedi price (a dash while the server sends none) beside its cost in cedis, and works out no margin', async () => {
     mount(RestaurantInventory);
     await screen.findByTestId('stock-inv-1');
     fireEvent.click(screen.getByRole('tab', { name: 'Recipes' }));
     const dish = await screen.findByTestId('dish-p1');
-    expect(dish.textContent).toMatch(/≈ GH₵ 65\.00/); // no cedi price set: its USDC price, converted
-    expect(dish.textContent).not.toMatch(/\$|USDC/);
+    // The recipes answer carries no cedi price, so "Sells for" is a dash: the dollar price is not converted.
+    expect(dish.textContent).not.toMatch(/≈|\$|USDC|GH₵ 65/);
+    expect(dish.textContent).toContain('—');
     expect(dish.textContent).toMatch(/GH₵ 23\.5[89]/);
     expect(screen.queryByText(/%/)).toBeNull();
     fireEvent.click(dish);
@@ -509,6 +701,77 @@ describe('Guest book', () => {
 });
 
 describe('Messages', () => {
+  it('removes the previous chat and holds Send until the selected thread loads', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    const earlier = 'Hello, is the restaurant open on Sunday?';
+    await screen.findByText(earlier);
+    const served = window.fetch;
+    let release;
+    const wait = new Promise((resolve) => { release = resolve; });
+    window.fetch = async (url, init) => {
+      if (String(url?.url ?? url).includes('/direct-messages/thread')) await wait;
+      return served(url, init);
+    };
+    try {
+      fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+      expect(screen.queryByText(earlier)).toBeNull();
+      expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('true');
+      const input = screen.getByLabelText('Message');
+      fireEvent.change(input, { target: { value: 'Please confirm' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true);
+      expect(hit('POST', '/api/direct-messages/send')).toBe(false);
+      release();
+      await screen.findByText(/This chat could not be opened/);
+      expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true);
+    } finally {
+      release();
+      window.fetch = served;
+    }
+  });
+
+  it('keeps an unsent answer with the customer who asked the question', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'We have the blue shirt in medium.' } });
+    fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+    expect(screen.getByLabelText('Message').value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(hit('POST', '/api/direct-messages/send')).toBe(false);
+    fireEvent.click(screen.getByTestId('chat-301'));
+    expect(screen.getByLabelText('Message').value).toBe('We have the blue shirt in medium.');
+  });
+
+  it('a delayed acknowledgement clears only the customer draft that was sent', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    await screen.findByText('Hello, is the restaurant open on Sunday?');
+    const served = window.fetch;
+    let release;
+    const wait = new Promise((resolve) => { release = resolve; });
+    window.fetch = async (input, init) => {
+      const response = await served(input, init);
+      if (String(input?.url ?? input).endsWith('/direct-messages/send')) await wait;
+      return response;
+    };
+    try {
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'The medium is available.' } });
+      fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+      await waitFor(() => expect(hit('POST', '/api/direct-messages/send')).toBe(true));
+      fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'A separate answer' } });
+      release();
+      await waitFor(() => expect((screen.getByTestId('chat-301')).textContent).toContain('The medium is available.'));
+      expect(screen.getByLabelText('Message').value).toBe('A separate answer');
+      fireEvent.click(screen.getByTestId('chat-301'));
+      expect(screen.getByLabelText('Message').value).toBe('');
+    } finally {
+      release();
+      window.fetch = served;
+    }
+  });
+
   it('lists the chats with their last message and time, from the fields the server sends', async () => {
     mount(Messages);
     const chat = await screen.findByTestId('chat-301');

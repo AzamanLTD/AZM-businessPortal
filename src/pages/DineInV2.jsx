@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Plus } from 'lucide-react';
+import { Ban, Plus } from '@/components/icons';
 
 import { marketplaceApi, restaurantOpsApi, bookingOpsApi } from '../lib/marketplaceApi';
 import { products as productsApi, locations as locationsApi } from '../lib/api';
@@ -29,6 +29,7 @@ import {
 } from '@/lib/counterModel';
 import OrderLine from '@/components/counter/OrderLine';
 import MenuGrid from '@/components/counter/MenuGrid';
+import { loadCatalog } from '@/lib/posCatalog';
 import TabPanel from '@/components/counter/TabPanel';
 import { CashCloseDialog, OpenTabDialog } from '@/components/counter/CounterDialogs';
 import { useRoom } from '@/components/counter/useRoom';
@@ -38,19 +39,6 @@ import '@/styles/counter.css';
 export { openTabsFrom, byBillRequest };
 
 const MENU_RIGHTS = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'];
-
-/** Every page of the menu (the server gives 50 at a time), up to a sane bound. */
-async function wholeMenu(locationId) {
-  const all = [];
-  let cursor;
-  for (let page = 0; page < 12; page += 1) {
-    const answer = await productsApi.list({ limit: 50, isActive: 'true', ...(locationId ? { locationId } : {}), ...(cursor ? { cursor } : {}) });
-    all.push(...(answer?.products || []));
-    if (!answer?.hasMore || !answer?.nextCursor) break;
-    cursor = answer.nextCursor;
-  }
-  return all;
-}
 
 export default function DineInV2() {
   const queryClient = useQueryClient();
@@ -109,6 +97,7 @@ export default function DineInV2() {
 
   const tabQuery = useQuery({
     queryKey: ['dineInTab', selectedTabId],
+    placeholderData: () => undefined,
     queryFn: async () => tabFrom(await marketplaceApi.getDineInTab(selectedTabId)),
     enabled: can.manage && !!selectedTabId,
   });
@@ -117,15 +106,32 @@ export default function DineInV2() {
 
   // The menu is the picked tab's branch's menu; with no tab picked, the whole one.
   const menuLocationId = selectedTabId ? (tab?.locationId || selectedTabSummary?.locationId || '') : '';
+  const menuKey = ['dineInProducts', bizProfile?.id, menuLocationId];
   const menuQuery = useQuery({
-    queryKey: ['dineInProducts', menuLocationId],
-    queryFn: () => wholeMenu(menuLocationId),
+    queryKey: menuKey,
+    placeholderData: () => undefined,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const held = () => queryClient.getQueryData(menuKey);
+      const menu = await loadCatalog(params => productsApi.list({
+        ...params, ...(menuLocationId ? { locationId: menuLocationId } : {}),
+      }), {
+        signal,
+        onProgress: page => {
+          if (!held()?.complete && page.products.length > (held()?.products.length ?? 0)) {
+            queryClient.setQueryData(menuKey, page);
+          }
+        },
+      });
+      if (!menu.complete && held()?.complete) throw new Error('Incomplete menu refresh');
+      return menu;
+    },
     // The product catalog finds the business by who asks: an admin looking in
     // is refused it, so it is not asked for (src/lib/adminContract.js).
     enabled: can.manage && canSeeMenu && !isAdminView,
     staleTime: 60_000,
   });
-  const products = menuQuery.data || [];
+  const products = menuQuery.data?.products || [];
 
   // The business's default tax, for telling the guest what is due. Only
   // people who may read it ask; for the rest it is "added when closed".
@@ -260,7 +266,7 @@ export default function DineInV2() {
     );
   }
 
-  const menuRefused = !canSeeMenu || isAdminView || menuQuery.error?.statusCode === 403;
+  const menuRefused = !canSeeMenu || isAdminView || [401, 403].includes(menuQuery.error?.statusCode);
   const locked = !selectedTabId
     ? 'Pick a tab, or open one, to start adding items.'
     : tab && tab.status !== 'OPEN'
@@ -284,7 +290,10 @@ export default function DineInV2() {
       </section>
 
       <div className="pos-body">
-        <MenuGrid products={products} loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuRefused} refused={menuRefused}
+        <MenuGrid key={JSON.stringify(menuKey)} products={menuRefused ? [] : products}
+          loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuQuery.data} refused={menuRefused}
+          partial={menuQuery.data?.complete === false} refreshing={menuQuery.isFetching}
+          stale={menuQuery.isError && !!menuQuery.data} retry={() => menuQuery.refetch()}
           // GET /api/business/products finds the business by who is asking
           // (the owner or their staff): an admin looking in is refused it.
           refusedWhy={isAdminView ? (

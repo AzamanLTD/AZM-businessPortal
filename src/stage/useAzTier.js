@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { computeTier, readOverride, writeOverride } from './tier';
+import { TIER_CHANGED_EVENT, computeTier, readOverride, writeOverride } from './tier';
 import { detectWebGL2 } from './useWebGL2';
 
 function prefersReducedMotion() {
@@ -37,9 +37,11 @@ export function useAzTier() {
     const refresh = () => setTier(snapshot());
     mq?.addEventListener?.('change', refresh);
     window.addEventListener('storage', refresh);
+    window.addEventListener(TIER_CHANGED_EVENT, refresh);
     return () => {
       mq?.removeEventListener?.('change', refresh);
       window.removeEventListener('storage', refresh);
+      window.removeEventListener(TIER_CHANGED_EVENT, refresh);
     };
   }, []);
 

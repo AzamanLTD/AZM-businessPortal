@@ -1,3 +1,5 @@
+import { businessTypeOf } from '@/lib/capabilities';
+import { useAuth } from '@/lib/AuthContext';
 /**
  * The tools around the bars.
  *
@@ -10,7 +12,7 @@ import { Link } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Bell, Keyboard, Layers, LogOut, Moon, Palette, PanelLeft, Search, Settings, Sun, X,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { useCommandPalette } from '@/lib/command';
 import { MODES } from '@/lib/look/looks';
@@ -179,6 +181,7 @@ export function HeaderTools({
 }
 
 function OpenPages({ stack }) {
+  const kind = businessTypeOf(useAuth()?.bizProfile);
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const panes = stack?.panes || [];
@@ -193,7 +196,7 @@ function OpenPages({ stack }) {
           <m.div className="az-menu az-menu--end" {...pop}>
             <p className="az-menu__label">Open pages</p>
             {panes.map((pane) => {
-              const page = pageByKey(pane.key);
+              const page = pageByKey(pane.key, kind);
               if (!page) return null;
               return (
                 <div key={pane.key} className="az-menu__row" data-on={pane.key === stack.activeKey || undefined}>
@@ -251,5 +254,54 @@ export function StripTools({ stack, section, currentTo, refusal, openKeys }) {
       {section ? <SectionPages section={section} currentTo={currentTo} refusal={refusal} openKeys={openKeys} /> : null}
       <OpenPages stack={stack} />
     </>
+  );
+}
+
+
+// On a phone, the page title opens both the current section and the other
+// desks. The task can then use the entire area below the single header.
+export function MobilePages({ nav, category, stack, currentTo, openKeys, refusal, title }) {
+  const kind = businessTypeOf(useAuth()?.bizProfile);
+  const [open, setOpen] = useState(false);
+  const panes = stack?.panes || [];
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger className="az-phone-pages" aria-label={`Pages, ${title}`}>
+        <span>{title}</span><Layers size={16} aria-hidden />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="i-scrim" />
+        <Dialog.Content className="az-phone-menu" aria-describedby={undefined}>
+          <div className="az-phone-head">
+            <Dialog.Title>Pages</Dialog.Title>
+            <Dialog.Close className="az-icon-btn" aria-label="Close pages"><X size={18} /></Dialog.Close>
+          </div>
+          {panes.length > 0 && <div className="az-phone-open">
+            <p className="az-sidenav__title">Open now</p>
+            {panes.map((pane, index) => {
+              const page = pageByKey(pane.key, kind);
+              if (!page) return null;
+              return <div key={pane.key} className="az-menu__row">
+                <button className="az-menu__item" type="button" aria-current={pane.key === stack.activeKey ? 'page' : undefined}
+                  onClick={() => { setOpen(false); stack.open(pane.key); }}>
+                  <page.icon size={18} />{page.label}
+                </button>
+                {index > 0 && <button className="az-icon-btn" type="button" aria-label={`Close ${page.label}`}
+                  onClick={() => stack.close(pane.key)}><X size={16} /></button>}
+              </div>;
+            })}
+          </div>}
+          {nav.map((area) => (
+            <details key={area.id} open={area.id === category?.id}>
+              <summary>{area.label}</summary>
+              {area.groups.map((section) => (
+                <SideNav key={section.id} section={section} currentTo={currentTo}
+                  refusal={refusal} openKeys={openKeys} inSheet onChosen={() => setOpen(false)} />
+              ))}
+            </details>
+          ))}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

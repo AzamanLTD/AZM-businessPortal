@@ -1,6 +1,6 @@
 // src/components/storefront/ThemePicker.jsx
 import { Tag } from '@/components/instrument';
-import { Check, Palette } from 'lucide-react';
+import { Check, Palette } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 // Map business types to theme categories for "Recommended" badges

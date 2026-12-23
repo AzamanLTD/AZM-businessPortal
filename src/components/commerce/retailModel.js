@@ -7,10 +7,23 @@
  *     SUBMITTED; RECEIVED and CANCELLED are final; receiving adds each line's
  *     quantity to its product's stock, and only for a line tied to a product
  *     (`productId`); a line typed in by name alone changes no stock;
+ *   - a line with `unitsPerPack` was ordered in packs: its `quantity` is packs
+ *     and its `unitCostGhs` is the cost of one pack; stock moves by
+ *     quantity x unitsPerPack. Without it, quantity is single units;
  *   - stock counts are OPEN | COUNTED | RECONCILED; a count's items carry only
  *     `productId`, never the product's name;
- *   - money on these rows (costPrice, unitCost, lineTotal, totalCost) is USDC.
+ *   - `stockQty` is what can still be sold. `reservedQty` is the units set aside
+ *     for app orders awaiting handover: they are ALREADY off `stockQty` and must
+ *     never be subtracted again. null means not known (or not tracked);
+ *   - cost is kept in cedis: a product's `costPriceGhs`, a purchase order line's
+ *     `unitCostGhs` and `lineTotalGhs`, an order's `totalCostGhs` (exact pesewas;
+ *     JSON numbers or 2dp strings). They are sent as exact 2dp strings. Older
+ *     rows have only the USDC columns (costPrice, unitCost, lineTotal, totalCost):
+ *     those are never shown, and never converted; the row says it has no cedi
+ *     cost yet.
  */
+
+import { fmtCount } from '@/lib/commerceMoney';
 
 /** A server list, or an empty one when the answer is not the list we asked for. */
 export const asList = (value) => (Array.isArray(value) ? value : []);
@@ -30,6 +43,39 @@ export const COUNT_STATUS = {
   COUNTED: { label: 'Counted', tone: 'neutral' },
   RECONCILED: { label: 'Reconciled', tone: 'go' },
 };
+
+/**
+ * A stock count line against what the product has now. An open count's lines
+ * carry `currentQty` and `stockState` (SAME | CHANGED | NOT_TRACKED | MISSING);
+ * a closed count's do not, and stand as they were recorded.
+ *   counted   the figure entered, or null
+ *   now       the figure to count against
+ *   moved     the product's figure is not the one on the line
+ *   recount   it was counted, then its stock moved: count it again
+ *   unusable  why it cannot be counted at all, or null
+ */
+export function countLine(item) {
+  const counted = item.countedQty ?? null;
+  const moved = item.stockState === 'CHANGED';
+  return {
+    counted,
+    now: moved ? item.currentQty : item.systemQty,
+    moved,
+    recount: moved && counted !== null,
+    unusable: { NOT_TRACKED: 'Its stock is no longer tracked.', MISSING: 'It is no longer in your shop.' }[item.stockState] || null,
+  };
+}
+
+/**
+ * Units of a product set aside for orders awaiting handover, from the
+ * reserved-stock feed, or null when not known. The feed says which stock figure
+ * its own belongs to; when the product on the page has another one, stock moved
+ * between the two reads and the pair would not add up, so nothing is claimed.
+ */
+export function reservedUnits(product, feed) {
+  const row = asList(feed?.items).find((r) => r.id === product?.id);
+  return row && row.stockQty === product.stockQty ? row.reservedQty ?? null : null;
+}
 
 /** A status as words and a tone; a status this page does not know is shown as the server sent it. */
 export const statusOf = (table, status) => table[status] || { label: status || '—', tone: 'neutral' };
@@ -78,10 +124,49 @@ export function wholeNumber(text) {
   return Number.parseInt(t, 10);
 }
 
+/** The most units the server takes on one line ordered in packs. */
+export const MAX_PACK_LINE_UNITS = 1_000_000;
+
+/** "5 packs of 24"; one pack is "1 pack of 24". */
+export const packsText = (count, size) => `${fmtCount(count)} ${count === 1 ? 'pack' : 'packs'} of ${fmtCount(size)}`;
+
+/** "120 units"; one is "1 unit". */
+export const unitCountText = (n) => `${fmtCount(n)} ${n === 1 ? 'unit' : 'units'}`;
+
+/** How many single units a purchase order line is, whether it was ordered in packs or not. */
+export const unitsOfLine = (line) => line.quantity * (line.unitsPerPack || 1);
+
 /** An amount typed into a field: the number, or null when it is blank or not a number. */
 export function amountNumber(text) {
   const t = String(text ?? '').trim();
   if (!/^-?\d*\.?\d+$/.test(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/** What an older row, whose only cost is not in cedis, shows instead of a figure. */
+export const NO_CEDI_COST = 'No cedi cost yet';
+
+/** True when the server sent a figure in this field (0 is a figure; null and '' are not). */
+export const hasFigure = (value) => value !== null && value !== undefined && value !== '';
+
+/**
+ * A cedi amount typed into a field, in whole pesewas: "12.5" is 1250. null when
+ * it is blank, negative, not a number or finer than a pesewa (never rounded).
+ */
+export function pesewasOf(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(t)) return null;
+  const [whole, frac = ''] = t.split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+}
+
+/** Whole pesewas as the exact string the server takes: 1250 is "12.50". */
+export const pesewasText = (pesewas) => `${Math.floor(pesewas / 100)}.${String(pesewas % 100).padStart(2, '0')}`;
+
+/** A cedi figure from the server (number or exact string) as field text: 50.4 is "50.40"; '' when there is none. */
+export function cediFieldText(value) {
+  if (!hasFigure(value)) return '';
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? pesewasText(Math.round(n * 100)) : '';
 }

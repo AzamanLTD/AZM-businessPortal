@@ -9,11 +9,13 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { Trash2, Plus, Image, Info, ShoppingBag, Star, Phone, MapPin, MousePointerClick, Video, BadgePercent, Instagram, BarChart, Hash, Code, Sparkles, Layers, Move } from 'lucide-react';
+import { Trash2, Plus, Image, Info, ShoppingBag, Star, Phone, MapPin, MousePointerClick, Video, BadgePercent, Instagram, BarChart, Hash, Code, Sparkles, Layers, Move } from '@/components/icons';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/instrument';
 import { STOREFRONT_STUDIO_TOKENS } from '@/lib/storefrontStudioTokens';
 import { clampGridPosition, commitGridPosition, connectedGroupIds, gridGeometry, magneticSnap } from '@/lib/storefrontStudioDrag';
+import { sectionName } from '@/lib/storefrontLayout';
+import { isTilePositionAvailable } from '@/lib/storefrontLayoutCollision';
 
 const WIDGET_ICONS = {
   hero_header: Image,
@@ -40,12 +42,6 @@ const GAP = STOREFRONT_STUDIO_TOKENS.studio.canvas.gapDp * STOREFRONT_STUDIO_TOK
 const SETTLE_MS = STOREFRONT_STUDIO_TOKENS.snap.settleDurationMs;
 
 const samePosition = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
-// 'hero_header' → 'Hero header'
-const widgetName = (type) => {
-  const text = String(type || '').replace(/_/g, ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
 
 export default function StorefrontCanvas({
   draft, theme, selectedTileId, onSelectTile, onUpdateTile, onRemoveTile, onReorderTiles,
@@ -145,8 +141,13 @@ export default function StorefrontCanvas({
         tileId: dragState.tileId,
         canvasWidth,
       });
-      const colDelta = snappedRoot.col - dragState.origCol;
-      const rowDelta = snappedRoot.row - dragState.origRow;
+      // Sections that touch move as one: the first to reach an edge stops all.
+      const members = Object.values(dragState.originalPositions);
+      const colDelta = Math.max(-Math.min(...members.map((m) => m.col)), Math.min(
+        snappedRoot.col - dragState.origCol,
+        ...members.map((m) => GRID_COLS - m.col - m.colSpan),
+      ));
+      const rowDelta = Math.max(-Math.min(...members.map((m) => m.row)), snappedRoot.row - dragState.origRow);
       nextPreview = Object.fromEntries(dragState.groupIds.map((id) => {
         const original = dragState.originalPositions[id];
         return [id, clampGridPosition({
@@ -183,15 +184,22 @@ export default function StorefrontCanvas({
     } catch {
       // Browser may have released capture already.
     }
-    for (const id of dragState.groupIds) {
-      const nextPosition = preview[id];
-      const originalPosition = dragState.originalPositions[id];
-      if (nextPosition && !samePosition(nextPosition, originalPosition)) {
-        onUpdateTile(id, { position: commitGridPosition(nextPosition) });
+    const next = Object.fromEntries(dragState.groupIds.filter((id) => preview[id]).map((id) => [id, commitGridPosition(preview[id])]));
+    const changed = Object.keys(next).filter((id) => !samePosition(next[id], commitGridPosition(dragState.originalPositions[id])));
+    if (dragState.groupIds.length > 1) {
+      // One edit for the whole group. Sent one by one, each was fitted around
+      // the others' old places, which pulled the group apart. Where it would
+      // lie over another section, it goes back.
+      const others = tiles.filter((tile) => !next[tile.id]);
+      const fits = Object.values(next).every((position) => isTilePositionAvailable(others, null, position));
+      if (changed.length && fits) {
+        onReorderTiles(tiles.map((tile) => (next[tile.id] ? { ...tile, position: next[tile.id] } : tile)));
       }
+    } else if (changed.length) {
+      onUpdateTile(dragState.tileId, { position: next[dragState.tileId] });
     }
     clearDrag();
-  }, [clearDrag, dragState, onUpdateTile]);
+  }, [clearDrag, dragState, onReorderTiles, onUpdateTile, tiles]);
 
   const handlePointerCancel = useCallback((e) => {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
@@ -337,7 +345,7 @@ export default function StorefrontCanvas({
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="truncate" style={{ margin: 0, font: '600 14px/1.35 var(--font)', color: 'var(--text)' }}>
-                      {widgetName(tile.widgetType)}
+                      {sectionName(tile.widgetType)}
                     </p>
                     {/* A one-row tile has room for its name only. */}
                     {!compact && tile.props?.title && (

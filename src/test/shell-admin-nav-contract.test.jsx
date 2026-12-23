@@ -95,7 +95,7 @@ describe('Three bars, one level each', () => {
   it('the top bar holds the sections of the category in use, the one on screen marked as the page', () => {
     renderDesk(navProps());
     expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'true');
-    expect(within(top()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Today', 'Messages', 'Notifications']);
+    expect(within(top()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Today', 'Messages', 'Team chat', 'Notifications']);
     expect(linkIn(top(), '/')).toHaveAttribute('aria-current', 'page');
     expect(linkIn(top(), '/notifications').className).not.toMatch(/is-disabled/);
     // Today is one page: no side bar.
@@ -121,9 +121,12 @@ describe('Three bars, one level each', () => {
       return out;
     };
     expect(sections('RESTAURANT')).toEqual(['Till', 'Orders', 'Floor', 'Kitchen', 'Stock']);
-    expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Dining', 'Orders', 'Products']);
-    expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders', 'Products']);
+    // A hotel and a ride business sell rooms and seats, not shelves: no Products section (capabilities.js).
+    expect(sections('HOTEL')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Orders']);
+    expect(sections('TRANSIT')).toEqual(['Trips', 'Fleet', 'Cargo', 'Orders']);
     expect(sections('RETAIL')).toEqual(['Till', 'Orders', 'Products']);
+    // Fuel staff open station details and hours. Fuel sales are unavailable.
+    expect(sections('FUEL')).toEqual(['Stations', 'Orders']);
   });
 
   it('settings open from the account menu, with their own sections, and no category lit', () => {
@@ -168,7 +171,8 @@ describe('Admin-view contract, in every bar', () => {
     const messages = linkIn(top(), '/messages');
     expect(messages.className).not.toMatch(/is-disabled/);
     expect(messages.getAttribute('title')).toBe(null);
-    const notifications = top().querySelector('a[aria-disabled="true"]');
+    const notifications = within(top()).getByText('Notifications').closest('a');
+    expect(notifications).toHaveAttribute('aria-disabled', 'true');
     expect(notifications).toHaveTextContent('Notifications');
     expect(notifications.className).toMatch(/is-disabled/);
     expect(notifications.getAttribute('title')).toMatch(/only authorizes the business owner/);
@@ -176,7 +180,7 @@ describe('Admin-view contract, in every bar', () => {
 
   it('top bar: a switched-off section never navigates, and lays no sheet on the desk', () => {
     renderDesk(navProps({ isAdminView: true }));
-    press(top().querySelector('a[aria-disabled="true"]'));
+    press(within(top()).getByText('Notifications').closest('a'));
     expect(where()).toBe('/');
     expect(screen.queryByTestId('pane-/notifications')).toBeNull();
   });

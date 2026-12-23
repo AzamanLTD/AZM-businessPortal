@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import Flat2D from './Flat2D';
 import { useAzTier } from './useAzTier';
+import TwinBoundary from './TwinBoundary';
 
 // The 3D engine (three, fiber, drei, postprocessing) loads only when a twin is actually shown in 3D.
 const AzStage = lazy(() => import('./AzStage'));
@@ -15,8 +16,10 @@ export default function StageGate({ flat, flatLabel, children, ...stageProps }) 
     return <Flat2D label={flatLabel} reason="still">{flat}</Flat2D>;
   }
   return (
-    <Suspense fallback={<Flat2D label={flatLabel} reason="loading">{flat}</Flat2D>}>
-      <AzStage tier={tier} {...stageProps}>{children}</AzStage>
-    </Suspense>
+    <TwinBoundary>
+      <Suspense fallback={<Flat2D label={flatLabel} reason="loading">{flat}</Flat2D>}>
+        <AzStage tier={tier} {...stageProps}>{children}</AzStage>
+      </Suspense>
+    </TwinBoundary>
   );
 }

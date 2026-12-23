@@ -5,9 +5,10 @@ import { TooltipProvider } from './TooltipProvider';
 import { BusinessDesk } from '@/components/desk/BusinessDesk';
 import { CommandProvider } from '@/lib/command';
 import { useAuth } from '@/lib/AuthContext';
-import { getBusinessType } from '@/lib/businessTypes';
+import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
+import { useTeamUnread } from '@/hooks/useTeamUnread';
 import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
 import BusinessMovedNotice from '@/components/BusinessMovedNotice';
@@ -29,6 +30,10 @@ export function Layout({ renderPage, home = '/', only }) {
   // The unread count is the owner's: staff and an admin looking in are refused
   // it, so it is not asked for them.
   const { data: notifData } = useBizNotifications({ count: !!isOwner && !isAdminView });
+  // Team messages waiting here, for the owner and for staff who are clocked in.
+  const teamUnread = useTeamUnread({
+    businessId: bizProfile?.id, userId: user?.id, enabled: !isAdmin && !isAdminView && !only,
+  });
   const location = useLocation();
 
   // ── Guided product tour ──────────────────────────────────────────
@@ -42,28 +47,30 @@ export function Layout({ renderPage, home = '/', only }) {
       : location.pathname.startsWith('/employees')
         ? 'employees'
         : null;
+  const scope = `${selectedBusinessId || bizProfile?.id || bizProfile?.bizId || 'none'}:${user?.id ?? 'me'}`;
   const [tourRun, setTourRun] = useState(false);
   useEffect(() => {
-    if (!tourName || !shouldShowTour(tourName)) return undefined;
+    if (!tourName || !shouldShowTour(tourName, scope)) return undefined;
     const t = setTimeout(() => setTourRun(true), 1200);
     return () => { clearTimeout(t); setTourRun(false); };
-  }, [tourName]);
+  }, [tourName, scope]);
 
   const navProps = useMemo(() => ({
-    businessType: getBusinessType(bizProfile?.category || bizProfile?.businessType || bizProfile?.business_type || 'GENERAL'),
+    businessType: businessTypeOf(bizProfile),
     hasPermission,
     isOwner,
     isAdmin,
     isAdminView,
     bizProfile,
-    // The menu shows one count: unread alerts, the only one the server sends
-    // (GET /api/business/notifications/unread-count). The figures for right now
+    // The menu shows two counts: unread alerts (GET /api/business/notifications/
+    // unread-count) and, on duty only, unread team messages. The figures for right now
     // (tickets cooking, arrivals, rooms to clean, trips) are on the pages'
     // spines, from the pages' own feeds.
     counts: {
       notifications: notifData?.count,
+      teamChat: teamUnread,
     },
-  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData]);
+  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData, teamUnread]);
 
   // A page as it lies in a sheet: admin view's honesty about what the server
   // will answer, and a crash in one page that stays in that page.
@@ -77,9 +84,6 @@ export function Layout({ renderPage, home = '/', only }) {
     </SectionBoundary>
   ), [renderPage]);
 
-  // Whose desk: one business, one person. Another business is another desk,
-  // so no sheet of one business is ever left lying under another's name.
-  const scope = `${selectedBusinessId || bizProfile?.id || bizProfile?.bizId || 'none'}:${user?.id ?? 'me'}`;
 
   return (
     <CommandProvider>
@@ -97,6 +101,8 @@ export function Layout({ renderPage, home = '/', only }) {
           renderPage={renderSheet}
         />
         <ProductTour
+          key={`tour:${scope}`}
+          scope={scope}
           tourName={tourName}
           run={tourRun}
           onClose={() => setTourRun(false)}

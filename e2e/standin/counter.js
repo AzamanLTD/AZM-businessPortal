@@ -38,11 +38,12 @@ export function counterStandIn(q, who = null) {
   const products = who?.products || buildProductRows({ empty: q.has('empty'), bizId: bizProfile.id, bizName: bizProfile.businessName });
   // ?branches=2: a second branch, East Legon, and two menu items sold only there.
   const twoBranches = q.get('branches') === '2';
-  if (twoBranches && !who?.products) {
+  // The shared catalogue and a standalone counter use the same branch assignments.
+  if (twoBranches) {
     for (const p of products) if (p.id === 'p5' || p.id === 'p6') p.locationId = 'loc-2';
   }
   // ?stock=untracked: the menu's stock is not counted (stockQty null, as an owner can set it); ?stock=N:
-  // N of each menu item left. Without it every menu item keeps the column default, 0 (see catalogRows.js).
+  // N of each menu item left. Without it no menu item is counted (stockQty null, see catalogRows.js).
   const stock = q.get('stock');
   if (stock != null) {
     for (const p of products) if (p.category !== 'RETAIL') p.stockQty = stock === 'untracked' ? null : Number(stock);
@@ -277,8 +278,9 @@ export function counterStandIn(q, who = null) {
       };
     }],
     // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods }
-    ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', () => (holds('orders.manage')
-      ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'] } : { success: true, available: false, currency: null, methods: [] })
+    ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', (m, body, url) => (holds('orders.manage')
+      ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'],
+        ...(url.includes('includeTax=1') ? { taxRules: taxPresets.filter(t => t.isDefault).map(t => ({ type: t.type, value: String(t.value) })) } : {}) } : { success: true, available: false, currency: null, methods: [] })
       : refused())]] : []),
     // routes/businessOSRoutes.js + services/businessOS/dineInCashCloseService.js — orders.manage
     ['POST', /^\/api\/business-os\/pos\/cash-close-tab$/, 'cash', (m, body) => {

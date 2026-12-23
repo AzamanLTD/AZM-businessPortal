@@ -16,7 +16,7 @@
  */
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CalendarCheck, DollarSign, Eye, EyeOff, Info, MessageSquare, Phone, Send, ShoppingBag, Star, XCircle } from 'lucide-react';
+import { Bell, CalendarCheck, DollarSign, Eye, EyeOff, Info, MessageSquare, Phone, Send, ShoppingBag, Star, XCircle } from '@/components/icons';
 import { request } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, PageHead, StatCard, Button, Input, Select, Tag, Switch, Skel } from '@/components/instrument';

@@ -12,7 +12,7 @@
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen } from '@/components/icons';
 
 import { sectionHref } from '@/lib/nav';
 
@@ -112,6 +112,8 @@ export function TopNav({ category, sectionId, pathname, refusal }) {
         {category.groups.map((section) => {
           const on = section.id === sectionId;
           const to = sectionHref(section, refusal);
+          // Only a section that names what waits (lib/nav.js) says so here.
+          const waiting = section.waitingNoun ? section.items.reduce((n, i) => n + (i.badge > 0 ? i.badge : 0), 0) : 0;
           return (
             <BarLink
               key={section.id}
@@ -122,6 +124,12 @@ export function TopNav({ category, sectionId, pathname, refusal }) {
               data-on={on ? 'true' : undefined}
             >
               {section.label}
+              {waiting > 0 ? (
+                <>
+                  <span className="az-topnav__count i-num" aria-hidden>{waiting > 99 ? '99+' : waiting}</span>
+                  <span className="sr-only">, {waiting} {section.waitingNoun}</span>
+                </>
+              ) : null}
             </BarLink>
           );
         })}
@@ -216,7 +224,7 @@ export function BottomBar({ categories, currentId, lastIn, refusal }) {
           const first = category.groups.map((s) => sectionHref(s, refusal)).find(Boolean) || null;
           const waiting = category.groups.some((s) => s.items.some((i) => i.badge > 0));
           return (
-            <li key={category.id}>
+            <li key={category.id} data-area={category.id}>
               {/* Another category opens where it was left; the one in use
                   goes back to its first section, as a tab bar does. */}
               <BarLink

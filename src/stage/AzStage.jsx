@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Environment, Lightformer, PerformanceMonitor } from '@react-three/drei';
-import { EffectComposer, SMAA } from '@react-three/postprocessing';
+import { EffectComposer, SMAA, ToneMapping } from '@react-three/postprocessing';
 import { AgXToneMapping } from 'three';
 import AzCamera from './AzCamera';
 import { lightForTime } from './azLight';
@@ -20,9 +20,10 @@ import { lightForTime } from './azLight';
  * bake AO into their GLBs (W.2) instead.
  *
  * Props: cameraMode 'plan'|'walk', tier 'full'|'lite', now (Date, defaults to the clock),
+ * fit ({ width, depth } of the room in metres: frames both cameras and the shadow box),
  * children (the twin's scene).
  */
-export default function AzStage({ cameraMode = 'walk', tier = 'full', now, children, className, style }) {
+export default function AzStage({ cameraMode = 'walk', tier = 'full', now, fit, children, className, style }) {
   const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
   const [dprCap, setDprCap] = useState(tier === 'full' ? 2 : 1);
   const [post, setPost] = useState(tier === 'full');
@@ -42,6 +43,8 @@ export default function AzStage({ cameraMode = 'walk', tier = 'full', now, child
   }, [now]);
 
   const sun = lightForTime(clock);
+  // The light's shadow box covers the whole room (default: a 10 m square).
+  const shadowReach = Math.max(5, (Math.max(fit?.width || 0, fit?.depth || 0) / 2) * 1.1);
   const dpr = tier === 'full' ? [1, dprCap] : [1, 1];
 
   return (
@@ -56,7 +59,7 @@ export default function AzStage({ cameraMode = 'walk', tier = 'full', now, child
           onDecline={() => { setDprCap(1); setPost(false); }}
           onIncline={() => { if (tier === 'full') setDprCap(2); }}
         />
-        <AzCamera mode={cameraMode} />
+        <AzCamera mode={cameraMode} fit={fit} />
         <hemisphereLight args={['#ffffff', '#c9c4bb', 0.35]} />
         <directionalLight
           position={sun.direction.map((v) => v * 12)}
@@ -64,6 +67,11 @@ export default function AzStage({ cameraMode = 'walk', tier = 'full', now, child
           intensity={sun.intensity * 1.6}
           castShadow={tier === 'full'}
           shadow-mapSize={[1024, 1024]}
+          shadow-camera-left={-shadowReach}
+          shadow-camera-right={shadowReach}
+          shadow-camera-top={shadowReach}
+          shadow-camera-bottom={-shadowReach}
+          shadow-camera-far={shadowReach * 6}
         />
         <Suspense fallback={null}>
           {/* Studio light drawn in code: a big soft top panel and two side strips. Nothing is downloaded. */}
@@ -75,7 +83,10 @@ export default function AzStage({ cameraMode = 'walk', tier = 'full', now, child
           {children}
         </Suspense>
         {post && (
+          // The composer switches the renderer's tone mapping off, so AgX is applied here (its default mode)
+          // and the Full and Lite tiers show the same colours. Tone mapping first, then anti-aliasing.
           <EffectComposer multisampling={0}>
+            <ToneMapping />
             <SMAA />
           </EffectComposer>
         )}

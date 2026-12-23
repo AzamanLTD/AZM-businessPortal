@@ -84,6 +84,10 @@
   transition: color 150ms var(--ease);
 }
 .az-topnav__link[data-on] { color: var(--surface); }
+.az-topnav__count {
+  min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; display: inline-grid; place-items: center;
+  border-radius: var(--rp); background: var(--surface-sunk); color: var(--text); font: 500 12px/1 var(--font);
+}
 .az-topnav__link.is-disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ── Header tools ────────────────────────────────────────────────────────── */
@@ -432,18 +436,20 @@
 
 /* ── Jump: type a page's name and go ─────────────────────────────────────── */
 .az-scrim { position: fixed; inset: 0; z-index: 70; background: oklch(0.15 0.01 var(--n-h) / 0.4); }
+.az-jump-panel__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.az-jump-panel .az-jump-panel__ask button { width: 48px; height: 48px; flex: none; }
 .az-jump-panel {
   position: fixed; top: 13vh; left: 50%; translate: -50% 0; z-index: 81;
   width: min(600px, 92vw); overflow: hidden;
   border-radius: 20px; border: 1px solid var(--line); background: var(--surface-raise); box-shadow: var(--shadow-float);
 }
-.az-jump-panel__ask { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); color: var(--text-3); }
+.az-jump-panel__ask { display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 18px; border-bottom: 1px solid var(--line); color: var(--text-3); }
 .az-jump-panel [cmdk-input] { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 16px/1.2 var(--font); }
 .az-jump-panel [cmdk-input]::placeholder { color: var(--text-3); }
 .az-jump-panel [cmdk-list] { max-height: min(420px, 60vh); overflow-y: auto; padding: 6px 8px 10px; }
 .az-jump-panel [cmdk-group-heading] { padding: 12px 10px 6px; font: 500 13px/1 var(--font); color: var(--text-3); }
 .az-jump-panel [cmdk-item] {
-  display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 10px;
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 10px;
   border-radius: 10px; color: var(--text-2); font: 500 14px/1 var(--font); cursor: pointer;
 }
 .az-jump-panel [cmdk-item][data-selected='true'] { background: var(--surface-sunk); color: var(--text); }
@@ -611,3 +617,71 @@
 
 /* The jump field is the panel's own focus: no ring around it inside the panel. */
 .az-jump-panel [cmdk-input]:focus-visible { box-shadow: none; }
+
+/* The mobile task bar replaces the tab, sections and page strip. The same
+   navigation map powers the title menu and the desktop bars. */
+.az-phone-pages { display: none; }
+.az-phone-menu {
+  position: fixed; inset: 0 auto 0 0; width: min(100%, 390px); z-index: 81;
+  overflow: auto; overscroll-behavior: contain; padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+  background: var(--surface-raise); color: var(--text);
+}
+.az-phone-head { position: sticky; top: 0; z-index: 1; background: inherit; display: flex; align-items: center; justify-content: space-between; min-height: 56px; }
+.az-phone-head h2 { font: 600 20px/1.2 var(--font); }
+.az-phone-menu .az-icon-btn { width: 48px; height: 48px; }
+.az-phone-menu .az-menu__item, .az-phone-menu .az-sidenav__link { min-height: 48px; }
+.az-phone-menu .az-sidenav { display: flex; }
+.az-phone-menu details { border-top: 1px solid var(--line); }
+.az-phone-menu summary { cursor: pointer; padding: 14px 4px; min-height: 48px; font: 600 16px/1.3 var(--font); }
+.az-phone-open { margin-bottom: 12px; }
+@media screen and (max-width: 767px) {
+  .az-app { --strip-h: 0px; --header-h: 56px; --gutter: 8px; }
+  .az-header { padding: 4px 8px; gap: 2px; flex-wrap: nowrap; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .az-header__start { order: 1; flex: 0 0 48px; }
+  .az-header__end { order: 3; flex: none; gap: 0; }
+  .az-header .az-brand { width: 48px; height: 48px; padding: 6px; }
+  .az-header .az-brand__name, .az-header .az-brand__chev, .az-header .az-topnav, .az-header .az-theme-btn,
+  .az-main > .az-strip, .az-pane > .az-pane__tab { display: none; }
+  .az-phone-pages {
+    display: flex; order: 2; gap: 6px; flex: 1; min-width: 0; align-items: center;
+    min-height: 48px; padding: 0 4px; background: none; border: 0; color: var(--text);
+    font: 600 16px/1.2 var(--font); text-align: left; cursor: pointer;
+  }
+  .az-phone-pages span { overflow: hidden; text-overflow: ellipsis; }
+  .az-phone-pages svg { flex: none; }
+  .az-header .az-search, .az-header__end > .az-icon-btn { width: 48px; height: 48px; background: transparent; border: 0; }
+  .az-body { padding: 0; }
+  .az-app .az-main .az-stack .az-pane[data-active='true'] .az-pane__sheet { border: 0; border-radius: 0; }
+  .az-app[data-counter] .az-bar { display: none; }
+  .az-app[data-counter] .az-pane[data-active='true'] .az-pane__scroll { padding: 0; }
+  .az-app .az-bar__link { padding-inline: 1px; }
+  .az-bar .az-bar__list > li[data-area="operations"] { flex-grow: 1.36; }
+  /* The button is 48px around an 18px bell: the count sits on the bell, not on the picture beside it. */
+  .az-header__end .az-icon-btn__count { top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--surface); }
+  .az-header .az-account > .az-avatar { width: 48px; height: 48px; border-radius: 16px; }
+  .az-header .az-menu__item { min-height: 48px; }
+  .az-header .az-phone-pages span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .i-dialog__body:has(.az-issued-ticket) { padding: 0 8px 8px; }
+  .az-issued-ticket { padding: 12px; }
+  .az-issued-ticket__detail { justify-content: center; gap: 10px !important; }
+  .az-issued-ticket__detail > div:last-child { overflow-wrap: anywhere; min-width: min(200px, 100%) !important; }
+  .az-issued-ticket__detail > div:last-child > div > :first-child { flex: none; }
+  .az-issued-ticket__detail > div:last-child > div > :last-child { min-width: 0; text-align: right; }
+  .az-issued-ticket__actions .i-btn { padding-inline: 12px; }
+  .az-issued-ticket__actions { position: sticky; bottom: 0; padding-block: 8px; background: var(--surface); }
+
+}
+/* The narrowest phones: the whole ticket, with what was paid, above its buttons. */
+@media screen and (max-width: 359px) {
+  .az-issued-ticket { gap: 6px !important; }
+  .az-issued-ticket__detail { gap: 4px !important; }
+  .az-issued-ticket__detail > div:last-child { gap: 2px !important; }
+}
+@media (max-width: 767px) {
+  /* The mobile bar already names the desk. Keep its heading for readers. */
+  .az-app [data-testid="front-desk"] > .i-page-head .i-page-head__text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .az-app [data-testid="front-desk"] > .i-page-head { gap: 8px; margin-bottom: 10px; }
+  .az-app [data-testid="front-desk"] > .i-page-head .i-btn { min-height: 48px; }
+}

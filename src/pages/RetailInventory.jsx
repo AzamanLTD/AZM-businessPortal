@@ -14,10 +14,10 @@
  * someone who holds its right, and never draws a request that has not answered,
  * or that failed, as an empty list, a zero or "healthy".
  *
- * The tabs live in src/components/commerce/Retail*.jsx.
+ * The Shelves tab is the shop as an aisle and shelf map (RetailShelves). The tabs live in src/components/commerce/Retail*.jsx.
  */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Building2, ClipboardCheck, Package, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, Building2, ClipboardCheck, History, Layers, Package, ShoppingCart } from '@/components/icons';
 
 import { Card, PageHead, StatCard, Tabs } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
@@ -25,13 +25,15 @@ import { useAuth } from '@/lib/AuthContext';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import RetailOverview from '@/components/commerce/RetailOverview';
+import RetailShelves from '@/components/commerce/RetailShelves';
 import RetailProductTable from '@/components/commerce/RetailProductTable';
 import RetailSuppliers from '@/components/commerce/RetailSuppliers';
 import RetailPurchaseOrders from '@/components/commerce/RetailPurchaseOrders';
 import RetailStockCounts from '@/components/commerce/RetailStockCounts';
+import RetailStockMovements from '@/components/commerce/RetailStockMovements';
 import { asList, nameLookup } from '@/components/commerce/retailModel';
 import {
-  useCatalogue, useLowStock, usePurchaseOrders, useStockCounts, useSuppliers,
+  useCatalogue, useLowStock, usePurchaseOrders, useReservedStock, useStockCounts, useSuppliers,
 } from '@/components/commerce/retailQueries';
 
 const LEDE = 'Stock levels, barcodes, suppliers and purchase orders for what you sell.';
@@ -39,6 +41,13 @@ const LEDE = 'Stock levels, barcodes, suppliers and purchase orders for what you
 const PRODUCT_READ = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.view', 'retail.manage'];
 
 export default function RetailInventory() {
+  const auth = useAuth();
+  const businessId = auth?.bizProfile?.id;
+  const scope = JSON.stringify([businessId, auth?.user?.id]);
+  return <RetailInventoryBoard key={scope} />;
+}
+
+function RetailInventoryBoard() {
   const { hasPermission, status } = usePermission();
   const { isAdminView } = useAuth() || {};
   const adminView = Boolean(isAdminView);
@@ -54,6 +63,7 @@ export default function RetailInventory() {
   const live = !resolving;
 
   const lowStock = useLowStock(live && canRead);
+  const reserved = useReservedStock(live && canRead);
   const suppliers = useSuppliers(live && canRead);
   const orders = usePurchaseOrders(live && canRead);
   const counts = useStockCounts(live && canRead);
@@ -102,9 +112,11 @@ export default function RetailInventory() {
 
   const tabs = [
     { value: 'overview', label: 'Overview', icon: Package, count: ready(lowStock) ? lowItems.length : undefined },
+    { value: 'shelves', label: 'Shelves', icon: Layers },
     { value: 'suppliers', label: 'Suppliers', icon: Building2 },
     { value: 'orders', label: 'Purchase orders', icon: ShoppingCart, count: ready(orders) ? waiting : undefined },
     { value: 'counts', label: 'Stock counts', icon: ClipboardCheck, count: ready(counts) ? openCounts : undefined },
+    { value: 'history', label: 'History', icon: History },
   ];
 
   return (
@@ -133,12 +145,14 @@ export default function RetailInventory() {
       </div>
 
       <div>
-        {tab === 'overview' && <RetailOverview lowStock={lowStock} catalogue={catalogue} adminView={adminView} canEdit={canManage} />}
+        {tab === 'overview' && <RetailOverview lowStock={lowStock} catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} />}
+        {tab === 'shelves' && <RetailShelves catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} canProducts={canProducts} />}
         {tab === 'suppliers' && <RetailSuppliers query={suppliers} canManage={canManage} />}
         {tab === 'orders' && (
           <RetailPurchaseOrders query={orders} suppliers={suppliers} catalogue={catalogue} adminView={adminView} canManage={canManage} />
         )}
         {tab === 'counts' && <RetailStockCounts query={counts} names={names} canManage={canManage} />}
+        {tab === 'history' && <RetailStockMovements enabled={live && canRead} />}
       </div>
     </div>
   );

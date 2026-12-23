@@ -13,11 +13,12 @@
 // no relations (services/businessProductService.js listProducts includes none),
 // with `priceGhs` attached by the list (an exact 2dp string, or null when no
 // cedi price is confirmed; never converted from USDC). Decimal columns
-// (priceUsdc, totalRevenue, costPrice) are JSON NUMBERS (src/config/
+// (priceUsdc, totalRevenue, costPrice, costPriceGhs) are JSON NUMBERS (src/config/
 // baseServices.js:13). `category` is the BusinessCategory enum, so food and
-// drink are both FOOD_BEVERAGE. createProduct never sets stockQty, so every
-// menu item keeps the column default: 0, tracked, with lowStockThreshold 5 —
-// which puts every menu item on the low-stock list (businessOSRoutes.js:5165-5181).
+// drink are both FOOD_BEVERAGE. stockQty has no default since migration
+// 20261207170000_retail_stock_release_and_untracked_default: a product is
+// not tracked (null) until the owner counts it. outOfStockDisplay defaults to
+// SHOW_SOLD_OUT (services/productStockDisplay.js).
 // =============================================================================
 
 import { daysAgo } from './kit.js';
@@ -25,6 +26,14 @@ import { daysAgo } from './kit.js';
 const img = (hue) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><rect width='160' height='160' fill='hsl(${hue} 45% 82%)'/><circle cx='80' cy='80' r='46' fill='hsl(${hue} 55% 62%)'/></svg>`)}`;
 
 /** A product row maker for one business: product(id, name, priceUsdc, extras). */
+// services/productStockDisplay.js merchantStockFields: what the merchant's own product list adds.
+export function merchantStockFields(stockQty, threshold) {
+  const lowStockAt = Number.isInteger(threshold) && threshold > 0 ? threshold : 5;
+  let stockLevel = 'UNTRACKED';
+  if (stockQty !== null && stockQty !== undefined) stockLevel = stockQty <= 0 ? 'OUT' : stockQty <= lowStockAt ? 'LOW' : 'OK';
+  return { stockLevel, lowStockAt };
+}
+
 export function productFactory({ bizId = 'biz-1', bizName = 'Chef Abby Kitchen' } = {}) {
   return (id, name, priceUsdc, over = {}) => ({
     id, businessProfileId: bizId, name, description: over.description ?? null, priceUsdc,
@@ -36,8 +45,12 @@ export function productFactory({ bizId = 'biz-1', bizName = 'Chef Abby Kitchen' 
     catalogSectionId: over.section ?? null, isAvailable: over.isAvailable ?? true,
     preparationMins: over.prep ?? null, tags: over.tags ?? [],
     sku: over.sku ?? null, barcode: over.barcode ?? null, costPrice: over.costPrice ?? null,
-    // The column default, 0 (tracked, at zero), unless the row is retail stock.
-    stockQty: over.stockQty === undefined ? 0 : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
+    // The cedi cost (2026-12-08); an older row may have only the USDC costPrice.
+    costPriceGhs: over.costPriceGhs ?? null,
+    // Not tracked (null) unless the row is counted stock.
+    stockQty: over.stockQty === undefined ? null : over.stockQty, lowStockThreshold: over.threshold ?? 5, supplierId: over.supplierId ?? null,
+    ...merchantStockFields(over.stockQty === undefined ? null : over.stockQty, over.threshold ?? 5),
+    outOfStockDisplay: over.outOfStockDisplay ?? 'SHOW_SOLD_OUT',
     calorieCount: over.calories ?? null, variants: over.variants ?? [], modifierGroups: over.modifierGroups ?? [],
     createdAt: daysAgo(over.age ?? 60), updatedAt: daysAgo(over.age ? over.age - 2 : 20),
   });
@@ -61,13 +74,13 @@ export function buildProductRows({ empty = false, bizId = 'biz-1', bizName = 'Ch
     product('p10', 'Bofrot (3 pieces)', 1.2, { hue: 36, section: 'sec-5', description: 'Golden doughnuts, dusted with sugar.', prep: 8, tags: ['NEW'], totalOrders: 27, totalRevenue: 32.4, age: 30 }),
     product('p11', 'Inactive: seasonal ofam stew tasting platter for two with all the trimmings', 14, { section: 'sec-3', isActive: false, isAvailable: false, totalOrders: 3, totalRevenue: 42, age: 120 }),
     // retail stock
-    product('r1', 'Shea butter 250g', 9, { category: 'RETAIL', sku: 'SB-250', barcode: '6291003040017', costPrice: 4.2, stockQty: 2, threshold: 5, supplierId: 'sup-1', age: 150 }),
-    product('r2', 'Black soap', 3.5, { category: 'RETAIL', sku: 'BS-1', barcode: '6291003040024', costPrice: 1.4, stockQty: 0, threshold: 5, supplierId: 'sup-1', age: 150 }),
-    product('r3', 'Kente strip scarf', 24, { category: 'RETAIL', sku: 'KS-01', barcode: '6291003040031', costPrice: 11, stockQty: 14, threshold: 4, supplierId: 'sup-2', age: 120 }),
-    product('r4', 'Cocoa powder 500g', 7.5, { category: 'RETAIL', sku: 'CP-500', barcode: '6291003040048', costPrice: 3.6, stockQty: 31, threshold: 10, supplierId: 'sup-3', age: 110 }),
-    product('r5', 'Palm oil 1L', 4, { category: 'RETAIL', sku: 'PO-1L', costPrice: 2.1, stockQty: 6, threshold: 8, supplierId: 'sup-3', age: 110 }),
-    product('r6', 'Raffia market basket', 16, { category: 'RETAIL', sku: 'RB-02', barcode: '6291003040055', costPrice: 7, stockQty: 9, threshold: 3, supplierId: 'sup-2', age: 100 }),
-    product('r7', 'Krobo bead necklace', 12, { category: 'RETAIL', sku: 'BN-07', costPrice: 5.5, stockQty: 22, threshold: 5, supplierId: 'sup-2', age: 100 }),
+    product('r1', 'Shea butter 250g', 9, { category: 'RETAIL', sku: 'SB-250', barcode: '6291003040017', costPrice: 4.2, costPriceGhs: 50.4, stockQty: 2, threshold: 5, supplierId: 'sup-1', age: 150 }),
+    product('r2', 'Black soap', 3.5, { category: 'RETAIL', sku: 'BS-1', barcode: '6291003040024', costPrice: 1.4, costPriceGhs: 16.8, stockQty: 0, threshold: 5, supplierId: 'sup-1', age: 150 }),
+    product('r3', 'Kente strip scarf', 24, { category: 'RETAIL', sku: 'KS-01', barcode: '6291003040031', costPrice: 11, costPriceGhs: 132, stockQty: 14, threshold: 4, supplierId: 'sup-2', age: 120 }),
+    product('r4', 'Cocoa powder 500g', 7.5, { category: 'RETAIL', sku: 'CP-500', barcode: '6291003040048', costPrice: 3.6, costPriceGhs: 43.2, stockQty: 31, threshold: 10, supplierId: 'sup-3', age: 110 }),
+    product('r5', 'Palm oil 1L', 4, { category: 'RETAIL', sku: 'PO-1L', costPrice: 2.1, costPriceGhs: 25.2, stockQty: 6, threshold: 8, supplierId: 'sup-3', age: 110 }),
+    product('r6', 'Raffia market basket', 16, { category: 'RETAIL', sku: 'RB-02', barcode: '6291003040055', costPrice: 7, costPriceGhs: 84, stockQty: 9, threshold: 3, supplierId: 'sup-2', age: 100 }),
+    product('r7', 'Krobo bead necklace', 12, { category: 'RETAIL', sku: 'BN-07', costPrice: 5.5, costPriceGhs: 66, stockQty: 22, threshold: 5, supplierId: 'sup-2', age: 100 }),
     product('r8', 'Dried hibiscus (sobolo) 250g', 3, { category: 'RETAIL', sku: 'DH-250', barcode: '6291003040062', costPrice: 1.3, stockQty: 40, threshold: 12, supplierId: 'sup-3', age: 90 }),
   ];
 }
@@ -82,7 +95,8 @@ export const CEDI_PRICES = {
   // retail stock: r8 has none
   r1: '135.00', r2: '52.00', r3: '360.00', r4: '112.00', r5: '60.00', r6: '240.00', r7: '180.00',
 };
-export const withCediPrice = (row) => ({ ...row, priceGhs: CEDI_PRICES[row.id] ?? null });
+// A price set through the server's routes (the row's own `priceGhs`) wins over the seeded one.
+export const withCediPrice = (row) => ({ ...row, priceGhs: row.priceGhs !== undefined ? row.priceGhs : CEDI_PRICES[row.id] ?? null });
 
 /**
  * GET /api/business/products, as services/businessProductService.js listProducts
@@ -115,6 +129,14 @@ export function listProducts(rows, p) {
   return { products, hasMore, nextCursor: hasMore ? products[products.length - 1].id : null };
 }
 
+/** Units set aside for app orders awaiting handover: already off stockQty, null for a product nobody counts. */
+const SET_ASIDE = { r1: 3, r4: 12 };
+export const reservedQtyOf = (row) => (!row || row.stockQty === null ? null : SET_ASIDE[row.id] ?? 0);
+
+/** GET /api/business-os/retail/reserved-stock: every tracked product, with the stock figure the units belong to. */
+export const reservedStock = (rows) => rows.filter((r) => r.stockQty !== null)
+  .map((r) => ({ id: r.id, stockQty: r.stockQty, reservedQty: reservedQtyOf(r) }));
+
 /**
  * GET /api/business-os/retail/low-stock (routes/businessOSRoutes.js:5165-5181):
  * active products with a stock count at or under their threshold (a threshold
@@ -122,7 +144,7 @@ export function listProducts(rows, p) {
  */
 export const lowStock = (rows) => rows
   .filter((r) => r.isActive && r.stockQty !== null && (r.stockQty || 0) <= (r.lowStockThreshold || 5))
-  .map(({ id, name, sku, stockQty, lowStockThreshold, priceUsdc }) => ({ id, name, sku, stockQty, lowStockThreshold, priceUsdc }));
+  .map(({ id, name, sku, stockQty, lowStockThreshold, priceUsdc }) => ({ id, name, sku, stockQty, lowStockThreshold, priceUsdc, reservedQty: reservedQtyOf({ id, stockQty }) }));
 
 /**
  * The business's tax presets (BusinessTaxPreset rows: `value` is a Decimal, so

@@ -7,7 +7,7 @@
  * The picture is the product's Photo Studio cut-out when it has one (it sits
  * whole on its plate), else its first photo, else its initials.
  */
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus } from '@/components/icons';
 
 import { safeImageUrl } from '@/lib/safeUrl';
 

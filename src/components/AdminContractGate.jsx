@@ -26,7 +26,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { Card } from '@/components/instrument';
 import { Link, useLocation } from 'react-router-dom';
-import { ShieldAlert, ArrowLeft, Info } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, Info } from '@/components/icons';
 
 // Codes (a file, a header) in the code face, quiet.
 const code = { color: 'var(--text-2)' };
@@ -45,7 +45,7 @@ function RefusalCard({ route, contract }) {
             {(contract.level === 'owner-only') && 'Not available in admin view'}
           </h2>
           <p className="i-text" style={{ margin: 0, maxWidth: 520 }}>
-            {contract.level === 'unverified' ? (
+            {contract.reason ? contract.reason : contract.level === 'unverified' ? (
               <>
                 This route has not been verified against the backend admin contract yet. Until a
                 route is certified (in <code className="i-code" style={code}>src/lib/adminContract.js</code>), admin view fails

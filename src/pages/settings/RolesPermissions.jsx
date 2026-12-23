@@ -8,7 +8,7 @@
 // listed, which the page says.
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Lock, Save } from 'lucide-react';
+import { Check, Lock, Save } from '@/components/icons';
 import { businessOS } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, Button, Input, Tag, Switch, Tabs, Skel, Empty } from '@/components/instrument';

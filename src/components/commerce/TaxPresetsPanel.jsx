@@ -15,7 +15,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Percent, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Percent, Plus, Trash2 } from '@/components/icons';
 
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, CardHead, Empty, Failed, Input, Select, Skel, Tag } from '@/components/instrument';

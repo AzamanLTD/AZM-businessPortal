@@ -6,29 +6,30 @@
  * reason.
  */
 import { useMemo, useState } from 'react';
-import { Ban, Search, UtensilsCrossed, X } from 'lucide-react';
+import { Ban, Search, UtensilsCrossed, X } from '@/components/icons';
 
 import { Button, Skel, Empty, Failed } from '@/components/instrument';
 import { money, priceFor, sellable } from '@/lib/counterModel';
-import { useCediRate } from '@/lib/CediRate';
 import CategoryRail, { categoryWords } from './CategoryRail';
 import ItemTile from './ItemTile';
+import { searchProducts } from '@/lib/posCatalog';
 
 /**
  * @param {object} props
  * @param {Array} props.products
- * @param {'GHS'|'USDC'} props.currency     the tab's currency (an in-app tab's prices are shown in cedis at the rate)
+ * @param {'GHS'|'USDC'} props.currency     the tab's currency (an in-app tab has no cedi prices and shows a dash)
  * @param {Record<string, number>} props.quantities   productId → quantity on this round
  * @param {(product: object, quantity: number) => void} props.onQuantity
  * @param {string|null} props.locked        why nothing can be added right now, or null
  */
-export default function MenuGrid({ products, loading, failed, refused, refusedWhy = null, currency, quantities, onQuantity, locked, room = 'mid' }) {
-  const { rate } = useCediRate();
+export default function MenuGrid({ products, loading, failed, refused, refusedWhy = null, currency, quantities, onQuantity, locked, room = 'mid',
+  partial, refreshing, stale, retry }) {
   // How many items there are is known only once the menu has arrived: a
   // refused or failed menu has no count, not 0.
   const counted = !loading && !failed && !refused;
   const [category, setCategory] = useState('ALL');
   const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(120);
 
   const categories = useMemo(() => {
     const counts = new Map();
@@ -36,11 +37,10 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [products]);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return products.filter((p) => (category === 'ALL' || (p.category || 'OTHER') === category)
-      && (!q || p.name?.toLowerCase().includes(q)));
-  }, [products, category, query]);
+  const matches = useMemo(() => searchProducts(products, query), [products, query]);
+  const active = categories.some(([id]) => id === category) ? category : 'ALL';
+  const visible = active === 'ALL' ? matches : matches.filter(p => (p.category || 'OTHER') === active);
+  const changeCategory = id => { setCategory(id); setLimit(120); };
 
   let content;
   if (loading) {
@@ -57,18 +57,20 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
       </div>
     );
   } else if (failed) {
-    content = <Failed inline testId="menu-failed" title={<><strong className="i-strong">The menu could not be loaded.</strong> Refresh to try again.</>} />;
+    content = <><Failed inline testId="menu-failed" title="The menu could not be loaded." />
+      <Button onClick={retry} disabled={refreshing}>Try again</Button></>;
   } else if (visible.length === 0) {
     content = (
       <div className="i-card">
-        <Empty icon={UtensilsCrossed} title={products.length ? 'Nothing matches' : 'No items on the menu yet'}
-          body={products.length ? 'Try another word or category.' : 'Add items in Products, with a cedi price for cash sales.'} />
+        <Empty icon={UtensilsCrossed} title={partial ? 'No match in the items loaded' : products.length ? 'Nothing matches' : 'No items on the menu yet'}
+          body={products.length || partial ? 'Try another word or category.' : 'Add items in Products, with a cedi price for cash sales.'} />
+        {matches.length > 0 && <Button onClick={() => changeCategory('ALL')}>Show matches in all categories</Button>}
       </div>
     );
   } else {
     content = (
       <div className="pos-grid">
-        {visible.map((product) => {
+        {visible.slice(0, limit).map((product) => {
           const quantity = quantities[product.id] || 0;
           const can = sellable(product, currency);
           const price = priceFor(product, currency);
@@ -76,7 +78,7 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
             <ItemTile key={product.id} product={product} testId={`menu-item-${product.id}`}
               category={categoryWords(product.category)}
               // A sold-out item still says what it costs; one with no price says nothing for one.
-              price={can.ok || (product.isAvailable === false && price != null) ? money(price, currency, rate) : ''}
+              price={can.ok || (product.isAvailable === false && price != null) ? money(price, currency) : ''}
               quantity={quantity} why={can.ok ? null : can.why} locked={!!locked}
               onAdd={() => onQuantity(product, quantity + 1)} onLess={() => onQuantity(product, quantity - 1)} />
           );
@@ -89,11 +91,11 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
   // that opens into the field; with room for a rail it is always open.
   const [searching, setSearching] = useState(false);
   const wide = room === 'wide';
-  const closeSearch = () => { setQuery(''); setSearching(false); };
+  const closeSearch = () => { setQuery(''); setSearching(false); setLimit(120); };
   const find = (
     <label className="pos-menu__find">
       <Search size={16} strokeWidth={1.75} style={{ position: 'absolute', left: 12, top: '50%', translate: '0 -50%', color: 'var(--text-3)', pointerEvents: 'none' }} />
-      <input className="i-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an item"
+      <input className="i-input" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(120); }} placeholder="Find an item"
         aria-label="Find an item" autoFocus={!wide && searching}
         onKeyDown={(e) => { if (e.key === 'Escape' && !wide) closeSearch(); }}
         style={{ paddingLeft: 36, paddingRight: query || !wide ? 44 : undefined, height: 'var(--h-lg)' }} />
@@ -104,7 +106,8 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
       )}
     </label>
   );
-  const rail = <CategoryRail categories={counted ? categories : []} total={counted ? products.length : null} value={category} onChange={setCategory} />;
+  const rail = <CategoryRail categories={!counted ? [] : partial ? categories.map(([id]) => [id, null]) : categories}
+    total={counted && !partial ? products.length : null} value={active} onChange={changeCategory} />;
 
   return (
     <section aria-label="Menu" data-testid="counter-menu" className="pos-menu">
@@ -123,7 +126,14 @@ export default function MenuGrid({ products, loading, failed, refused, refusedWh
       )}
       <div className="pos-menu__main">
         {locked && counted && <div data-testid="menu-locked" className="pos-menu__locked i-small">{locked}</div>}
-        <div className="pos-menu__scroll">{content}</div>
+        {counted && (partial || stale) && <div className="i-banner" role="status">
+          <span>{partial ? (refreshing ? 'Loading more menu items…' : 'Only part of the menu loaded.') : 'Showing an earlier menu. Prices may have changed.'}</span>
+          {!refreshing && <Button onClick={retry}>Try again</Button>}
+        </div>}
+        <div className="pos-menu__scroll">
+          {content}
+          {counted && visible.length > limit && <Button onClick={() => setLimit(n => n + 120)}>Show more items ({visible.length - limit} left)</Button>}
+        </div>
       </div>
     </section>
   );

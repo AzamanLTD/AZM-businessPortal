@@ -38,4 +38,13 @@ describe('charts use neutral ink with one accent focus', () => {
     expect(src).not.toMatch(/<Bar [^>]*fill="var\(--accent\)"/);
     expect(src).toContain("i === leader ? 'var(--accent)'");
   });
+
+  it('Today: the same neutral line, the accent only on the latest point, no wash, no stars', () => {
+    const src = readFileSync(resolve(__dirname, '..', 'components', 'today', 'Panes.jsx'), 'utf8');
+    expect(src).not.toContain('fillOpacity');
+    expect(src).not.toMatch(/<Area [^>]*fill="var\(--accent\)"/);
+    expect(src).toMatch(/<Area [^>]*stroke="var\(--text-2\)"/);
+    expect(src).toContain('index === series.days.length - 1');
+    expect(src).not.toMatch(/<Star key=/);
+  });
 });

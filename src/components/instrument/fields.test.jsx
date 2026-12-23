@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import fs from 'node:fs';
-import { Search } from 'lucide-react';
+import { Search } from '@/components/icons';
 
 import { Input } from './Input';
 import { Select } from './Select';

@@ -8,28 +8,32 @@
  *     /checkout, for the owner and staff only (an admin looking in is refused).
  *     A stay paid in the Azaman app is checked in by the guest's QR or an ID
  *     check on the Check-in page, never by hand;
- *   - checking out closes the stay. It does not mark the room dirty or make a
- *     cleaning task; that is said on the dialog, not promised;
+ *   - checking out closes the stay, marks the room as needing cleaning and gives
+ *     housekeeping a checkout clean; it waits while the room bill is unpaid;
  *   - a walk-in is booked for a guest with an Azaman account, whose id the
  *     check-in search gives from their AZM-ID.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, RefreshCw, Search } from 'lucide-react';
+import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, ReceiptText, RefreshCw, Search } from '@/components/icons';
 
 import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import {
-  RACK_KINDS, RESERVATION_WORK, addDays, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
-  rackCell, readOverview, readRack, roomLine, roomTypeLabel, stayLine, todayUtc, useRights, weekdayLabel, whenLabel,
+  RACK_KINDS, RESERVATION_WORK, addDays, cediAmount, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
+  rackCell, readOverview, readRack, roomLine, roomStatus, roomTypeLabel, stayLine, todayUtc, useRights, walkInClash, walkInEnd, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
-import { Cedi } from '@/lib/CediRate';
+import { fmtGhs } from '@/lib/cedi';
+import RoomBillDialog from '@/components/hotel/RoomBillDialog';
+import { isRoomBillOpen } from '@/lib/roomBillModel';
 
 // A guest in one of the day's lists: who, where, when, then what can be done.
 const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 20px' };
@@ -60,6 +64,8 @@ export default function HotelFrontDesk() {
   const [walkInFor, setWalkInFor] = useState(null);     // null closed; '' or a room id when open
   const [moving, setMoving] = useState(null);           // the stay being moved
   const [leaving, setLeaving] = useState(null);         // the stay being checked out
+  const [billFor, setBillFor] = useState(null);         // the stay whose room bill is open
+  const [qrOnly, setQrOnly] = useState(() => new Set()); // stays the server said are checked in by QR or ID only
 
   const can = {
     read: allowed(['hotel.front_desk.manage', 'hotel.guests.view']),
@@ -69,10 +75,18 @@ export default function HotelFrontDesk() {
     move: allowed('hotel.front_desk.manage'),
     // a walk-in needs the front-desk right, and the guest's account id, which the check-in search gives to the owner and reservations.manage
     walkIn: allowed('hotel.front_desk.manage') && allowed('reservations.manage') && !isAdminView,
+    // The room bill (AzamanLTD/AZM-backend#474): each right on its own, so a
+    // member of staff can be given only what their job needs.
+    folio: {
+      view: allowed('hotel.folio.view'),
+      post: allowed('hotel.folio.post') && !isAdminView,
+      settle: allowed('hotel.folio.settle') && !isAdminView,
+    },
   };
 
   // ── What the server holds ────────────────────────────────────────────────
   const overviewQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['hotelFrontDesk', date],
     queryFn: async () => readOverview(await hotelOpsApi.getFrontDesk({ date })),
     enabled: can.read && !resolving,
@@ -85,16 +99,36 @@ export default function HotelFrontDesk() {
   const rackDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(date, i)), [date]);
   const racks = useQueries({
     queries: rackDates.map((d, i) => ({
+      ...ASK_NOW,
       queryKey: ['hotelRack', d],
       queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
       enabled: can.rooms && !resolving && (i === 0 || tab === 'rack'),
       staleTime: 20_000,
-      refetchInterval: inUse && i === 0 ? 60_000 : false,
+      refetchInterval: inUse && (i === 0 || tab === 'rack') ? 60_000 : false,
     })),
   });
   const firstRack = racks[0];
   const rooms = firstRack.data || [];
-  const freeRooms = rooms.filter(isFreeToday);
+
+  // A walk-in and a room move happen now, whatever day the desk is looking
+  // at: their rooms come from today's rack, and a walk-in's nights from the
+  // week starting today. These share the cache with the rack above when the
+  // desk is on today, so nothing is asked twice.
+  const today = todayUtc();
+  const isToday = date === today;
+  const nowDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today]);
+  const nowRacks = useQueries({
+    queries: nowDates.map((d, i) => ({
+      ...ASK_NOW,
+      queryKey: ['hotelRack', d],
+      queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
+      enabled: can.rooms && !resolving && (i === 0 || walkInFor !== null),
+      staleTime: 20_000,
+    })),
+  });
+  const nowRack = nowRacks[0];
+  const freeRooms = (nowRack.data || []).filter(isFreeToday);
+  const refreshRooms = () => queryClient.invalidateQueries({ queryKey: ['hotelRack'] });
 
   // The rack knows a stay by its reference; the day's lists know who it is.
   const guestNames = useMemo(() => {
@@ -119,14 +153,38 @@ export default function HotelFrontDesk() {
   };
 
   const checkInMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: (stay) => reservationsApi.checkIn(stay.id),
     onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked in`); refresh(); },
-    onError: (error) => toast.stop(error.message || 'The check-in was refused.'),
+    onError: (error, stay) => {
+      // The server's answer moves the desk on: a stay paid in the app goes
+      // to the QR or ID check; a stay that changed under the desk (checked
+      // in elsewhere, cancelled, no longer found) is read again.
+      if (error?.code === 'QR_CHECKIN_REQUIRED') {
+        setQrOnly((prev) => new Set(prev).add(stay.id));
+        toast.stop("This stay is paid in the app: check the guest in by their QR or an ID check.");
+        return;
+      }
+      toast.stop(error.message || 'The check-in was refused.');
+      if (error?.statusCode === 404 || error?.statusCode === 409) refresh();
+    },
   });
   const checkOutMutation = useMutation({
+    ...SEND_NOW,
     mutationFn: (stay) => reservationsApi.checkOut(stay.id),
     onSuccess: (_a, stay) => { toast.go(`${guestOf(stay) || 'The guest'} is checked out`); setLeaving(null); refresh(); },
-    onError: (error) => toast.stop(error.message || 'The check-out was refused.'),
+    onError: (error, stay) => {
+      // The server holds checkout while the room bill is unpaid: say so and
+      // open the bill, so the desk can bring it or take cash.
+      if (isRoomBillOpen(error)) {
+        toast.stop('The room bill is not paid yet. Bring the bill for the app, or take cash, then check out.');
+        setLeaving(null);
+        if (can.folio.view) setBillFor(stay);
+        return;
+      }
+      toast.stop(error.message || 'The check-out was refused.');
+      if (error?.statusCode === 404 || error?.statusCode === 409) { setLeaving(null); refresh(); }
+    },
   });
   const checkIn = (stay) => { if (!legacyMutationRefused()) checkInMutation.mutate(stay); };
   const checkOut = (stay) => { if (!legacyMutationRefused()) checkOutMutation.mutate(stay); };
@@ -140,13 +198,17 @@ export default function HotelFrontDesk() {
     );
   }
 
-  const overviewFailure = overviewQuery.isError ? loadFailure(overviewQuery.error, { what: "today's front desk", right: 'the front desk right (Front desk operations or View guests)' }) : null;
-  const rackFailure = racks.some((q) => q.isError)
-    ? loadFailure(racks.find((q) => q.isError).error, { what: 'the room rack', right: 'the rooms right (View rooms)' }) : null;
+  const overviewFailure = isLost(overviewQuery) ? loadFailure(overviewQuery.error, { what: "today's front desk", right: 'the front desk right (Front desk operations or View guests)' }) : null;
+  // The first day names the rooms: without it there is no rack. Another day that
+  // could not be read is a column of "?", and the days that were read stay.
+  const rackDenied = racks.find((q) => isLost(q) && q.error?.statusCode === 403);
+  const rackFailure = isLost(firstRack) || rackDenied
+    ? loadFailure((rackDenied || firstRack).error, { what: 'the room rack', right: 'the rooms right (View rooms)' }) : null;
   const rackLoading = racks.some((q, i) => (i === 0 || tab === 'rack') && q.isLoading);
-  const isToday = date === todayUtc();
 
-  const figures = overviewQuery.isError || overviewQuery.isLoading || !can.read ? null : overview;
+  const daysMissing = racks.filter((q, i) => i > 0 && isLost(q));
+
+  const figures = isLost(overviewQuery) || overviewQuery.isLoading || !can.read ? null : overview;
 
   return (
     <div data-testid="front-desk">
@@ -155,7 +217,7 @@ export default function HotelFrontDesk() {
         lede="Arrivals, guests in the house, departures and the room rack."
         actions={(
           <>
-            <Button icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>
+            {(tab === 'rack' || overviewFailure?.refused || !overviewQuery.isError) && <Button style={{ minHeight: 48 }} icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>}
             {can.walkIn && <Button variant="primary" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Book a walk-in</Button>}
           </>
         )}
@@ -171,21 +233,28 @@ export default function HotelFrontDesk() {
           {!isToday && <Button variant="ghost" onClick={() => setDate(todayUtc())}>Back to today</Button>}
         </div>
 
+        {can.read && overviewFailure && (
+          <Card><CardBody><Failed title={overviewFailure.title} body={overviewFailure.body}
+            onRetry={overviewFailure.refused ? undefined : () => overviewQuery.refetch()} /></CardBody></Card>
+        )}
+        {can.read && <OutOfDate query={overviewQuery} subject="The front desk" />}
         {can.read && (
         <div className="i-stat-row">
-          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="Departures" icon={LogOut} value={figures?.departures} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
-          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={overviewQuery.isError || !can.read} />
+          <StatCard label="Arrivals" icon={LogIn} value={figures?.arrivals ?? '—'} hint="expected on this day" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
+          <StatCard label="In the house" icon={BedDouble} value={figures?.inHouse ?? '—'} hint="checked in now" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
+          <StatCard label="Departures" icon={LogOut} value={figures?.departures ?? '—'} hint="due out on this day" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
+          <StatCard label="Rooms available" icon={Calendar} tone="go" value={figures?.availableRooms ?? '—'} hint="status Available now" loading={can.read && overviewQuery.isLoading} failed={isLost(overviewQuery) || !can.read} />
         </div>
         )}
 
-        {tab === 'today' && (
+        {tab === 'today' && !(can.read && overviewFailure) && (
           <TodayLists
-            can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading} failure={overviewFailure}
-            noRight={!can.read} onRetry={() => overviewQuery.refetch()}
+            can={can} isAdminView={isAdminView} overview={overview} loading={overviewQuery.isLoading}
+            noRight={!can.read}
             busy={checkInMutation.isPending || checkOutMutation.isPending}
+            checkingIn={checkInMutation.isPending ? checkInMutation.variables?.id : null} qrOnly={qrOnly}
             onCheckIn={checkIn} onCheckOut={(stay) => setLeaving(stay)} onMove={(stay) => setMoving(stay)}
+            onBill={can.folio.view ? (stay) => setBillFor(stay) : null}
           />
         )}
 
@@ -207,7 +276,14 @@ export default function HotelFrontDesk() {
             ) : rooms.length === 0 ? (
               <Card><Empty icon={BedDouble} title="No rooms yet" body="Add the hotel's rooms on the Rooms page and they appear here." action={<Link to="/hotel-rooms" className="i-btn i-btn--sm">Go to Rooms</Link>} /></Card>
             ) : (
-              <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday ? (room) => setWalkInFor(room.id) : null} />
+              <>
+                <OutOfDate query={racks} subject={racks.every(isHeld) ? 'The room rack' : 'Part of the room rack'} />
+                {daysMissing.length > 0 && (
+                  <Failed inline testId="rack-days-missing" onRetry={() => daysMissing.forEach((q) => q.refetch())}
+                    title={`${daysMissing.length === 1 ? 'One day' : `${daysMissing.length} days`} could not be loaded just now, marked "?" below.`} />
+                )}
+                <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday && !firstRack.isError ? (room) => setWalkInFor(room.id) : null} />
+              </>
             )}
           </section>
         )}
@@ -215,26 +291,27 @@ export default function HotelFrontDesk() {
 
       <WalkInDialog
         open={walkInFor !== null} presetRoomId={walkInFor || ''} onClose={() => setWalkInFor(null)}
-        rooms={freeRooms} roomsLoading={firstRack.isLoading} roomsUnavailable={!can.rooms || firstRack.isError}
-        onBooked={() => { setWalkInFor(null); refresh(); }}
+        rooms={freeRooms} roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
+        nightDays={nowRacks.map((q) => q.data)} onRetryRooms={can.rooms ? refreshRooms : null} onRoomsStale={refreshRooms}
+        onBooked={refresh}
+        onOpenBill={can.folio.view ? (stay) => { setWalkInFor(null); setBillFor(stay); } : null}
       />
       <MoveDialog
-        stay={moving} onClose={() => setMoving(null)} rooms={freeRooms} roomsLoading={firstRack.isLoading} roomsUnavailable={!can.rooms || firstRack.isError}
+        stay={moving} onClose={() => setMoving(null)} rooms={freeRooms} roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
+        onRetryRooms={can.rooms ? refreshRooms : null} onRoomsStale={refreshRooms}
         onMoved={() => { setMoving(null); refresh(); }}
       />
       <CheckOutDialog stay={leaving} busy={checkOutMutation.isPending} onClose={() => setLeaving(null)} onConfirm={() => checkOut(leaving)} />
+      <RoomBillDialog key={billFor?.id} stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
     </div>
   );
 }
 
 // ── Today ────────────────────────────────────────────────────────────────────
 
-function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onRetry, busy, onCheckIn, onCheckOut, onMove }) {
+function TodayLists({ can, isAdminView, overview, loading, noRight, busy, checkingIn, qrOnly, onCheckIn, onCheckOut, onMove, onBill }) {
   if (noRight) {
     return <Card><CardBody><Failed title="You do not have access to today's front desk." body="It needs the front desk right (Front desk operations or View guests). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>;
-  }
-  if (failure) {
-    return <Card><CardBody><Failed title={failure.title} body={failure.body} onRetry={failure.refused ? undefined : onRetry} /></CardBody></Card>;
   }
   const stats = overview;
   return (
@@ -249,11 +326,11 @@ function TodayLists({ can, isAdminView, overview, loading, failure, noRight, onR
       )}
       <div className="i-grid-3">
         <GuestColumn title="Arrivals" icon={LogIn} count={stats?.arrivals} loading={loading} stays={stats?.arrivalList} empty={{ title: 'No arrivals', body: 'Nobody is expected on this day.' }}
-          render={(stay) => <ArrivalRow key={stay.id} stay={stay} can={can} adminView={isAdminView} busy={busy} onCheckIn={onCheckIn} />} />
+          render={(stay) => <ArrivalRow key={stay.id} stay={stay} can={can} adminView={isAdminView} busy={busy} checkingIn={checkingIn === stay.id} qrOnly={qrOnly.has(stay.id)} onCheckIn={onCheckIn} />} />
         <GuestColumn title="In the house" icon={BedDouble} count={stats?.inHouse} loading={loading} stays={stats?.inHouseList} empty={{ title: 'Nobody in the house', body: 'No guest is checked in right now.' }}
-          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={onMove} />} />
+          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={onMove} onBill={onBill} />} />
         <GuestColumn title="Departures" icon={LogOut} count={stats?.departures} loading={loading} stays={stats?.departureList} empty={{ title: 'No departures', body: 'Nobody is due out on this day.' }}
-          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={null} due />} />
+          render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={null} onBill={onBill} due />} />
       </div>
     </>
   );
@@ -266,7 +343,7 @@ function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <Icon size={16} strokeWidth={1.75} style={{ color: 'var(--text-3)' }} /> {title}
         </span>
-        {!loading && <span className="i-count">{count ?? 0}</span>}
+        {!loading && <span className="i-count">{count ?? '—'}</span>}
       </CardHead>
       {loading ? <div style={{ padding: 20 }}><Skel className="h-24" /></div>
         : (stays || []).length === 0 ? <Empty title={empty.title} body={empty.body} />
@@ -276,17 +353,18 @@ function GuestColumn({ title, icon: Icon, count, loading, stays, empty, render }
 }
 
 function StayMoney({ stay }) {
-  const deposit = Number(stay.depositUsdc);
+  const deposit = Number(stay.depositGhs);
   return (
     <span className="i-small i-num">
-      Stay <Cedi usdc={stay.amountUsdc} />{deposit > 0 && <> · deposit <Cedi usdc={deposit} /></>}
+      Stay {fmtGhs(stay.amountGhs)}{deposit > 0 && <> · deposit {fmtGhs(stay.depositGhs)}</>}
     </span>
   );
 }
 
-function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
-  const paid = isPaidInApp(stay);
+function ArrivalRow({ stay, can, adminView, busy, checkingIn, qrOnly, onCheckIn }) {
+  const paid = isPaidInApp(stay) || qrOnly;
   const pending = stay.status === 'PENDING';
+  const readiness = stay.room && roomStatus(stay.room.status);
   return (
     <div className="i-row" style={ROW} data-testid="arrival-row">
       <div className="i-row__main">
@@ -295,6 +373,7 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
         <div className="i-row__meta">{stayLine(stay)}</div>
       </div>
       <div style={TAGS}>
+        {readiness && <Tag tone={readiness.tone}>Room now: {stay.room.status ? readiness.label : '\u2014'}</Tag>}
         {paid && <Tag tone="go">Paid in the app</Tag>}
         {pending && <Tag tone="hold">Awaiting confirmation</Tag>}
         <StayMoney stay={stay} />
@@ -303,10 +382,12 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
       <div style={ACTIONS}>
         {pending ? (
           <span className="i-small">Confirm this booking on Reservations before check-in.</span>
+        ) : stay.room?.status && stay.room.status !== 'AVAILABLE' ? (
+          <span className="i-small">Check-in opens when this room is available.</span>
         ) : paid ? (
           <Link to="/checkin" className="i-btn i-btn--sm">Check in by QR or ID</Link>
         ) : (
-          <Button size="sm" icon={LogIn} disabled={!can.act || busy} onClick={() => onCheckIn(stay)}
+          <Button size="sm" icon={LogIn} busy={checkingIn} disabled={!can.act || busy} onClick={() => onCheckIn(stay)}
             title={adminView ? 'Checking in is for the owner and staff.' : undefined}>
             Check in
           </Button>
@@ -316,7 +397,7 @@ function ArrivalRow({ stay, can, adminView, busy, onCheckIn }) {
   );
 }
 
-function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
+function HouseRow({ stay, can, adminView, onCheckOut, onMove, onBill, due = false }) {
   const overdue = new Date(stay.endDatetime).getTime() < Date.parse(`${todayUtc()}T00:00:00Z`);
   return (
     <div className="i-row" style={ROW} data-testid={due ? 'departure-row' : 'house-row'}>
@@ -336,6 +417,7 @@ function HouseRow({ stay, can, adminView, onCheckOut, onMove, due = false }) {
           Check out
         </Button>
         {onMove && can.move && <Button size="sm" variant="ghost" icon={Move} onClick={() => onMove(stay)}>Move room</Button>}
+        {onBill && <Button size="sm" variant="ghost" icon={ReceiptText} onClick={() => onBill(stay)} data-testid="room-bill-open">Room bill</Button>}
       </div>
     </div>
   );
@@ -383,7 +465,7 @@ function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) 
           </td>
           {dates.map((d, i) => {
             const there = racks[i].data?.find((r) => r.id === room.id);
-            if (racks[i].isError || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
+            if (isLost(racks[i]) || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
             const cell = rackCell(there, Date.parse(`${d}T00:00:00Z`), { today: i === 0 && isToday });
             const [bg, ink, edge] = cellColour(cell.kind);
             const named = cell.stay ? guestNames[cell.stay.id] : null;
@@ -422,55 +504,171 @@ const roomOptions = (rooms, none) => [
   ...rooms.map((r) => ({ value: r.id, label: `Room ${r.roomNumber} · ${roomTypeLabel(r.roomType)}${r.floor != null ? ` · floor ${r.floor}` : ''}` })),
 ];
 
-function RoomsNote({ loading, unavailable, count }) {
+function RoomsNote({ loading, unavailable, count, onRetry }) {
   if (loading) return <p className="i-small">Loading the rooms…</p>;
-  if (unavailable) return <p className="i-small" style={{ color: 'var(--stop)' }}>The rooms could not be loaded, or you do not have the rooms right (View rooms). Without them a room cannot be chosen.</p>;
+  if (unavailable) {
+    return (
+      <div className="i-small" style={{ color: 'var(--stop)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }} data-testid="rooms-unavailable">
+        <span>The rooms could not be loaded, or you do not have the rooms right (View rooms). Without them a room cannot be chosen.</span>
+        {onRetry && <Button type="button" size="sm" variant="ghost" icon={RefreshCw} onClick={onRetry}>Try again</Button>}
+      </div>
+    );
+  }
   if (count === 0) return <p className="i-small">No room is free right now: a room must have the status Available and no stay due today.</p>;
   return null;
 }
 
-function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsUnavailable, onBooked }) {
+/** A refusal said inside the dialog, beside what it is about, as well as in a toast. */
+const DialogError = ({ children, testId }) => (
+  <p role="alert" className="i-small" style={{ color: 'var(--stop)' }} data-testid={testId}>{children}</p>
+);
+
+const untilLabel = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+const BLANK_WALK_IN = { roomId: '', nights: 1, deposit: '', phone: '', notes: '' };
+
+/** What the nights ahead say about the room chosen, from the rack of the week starting today. */
+function NightsNote({ clash, roomNumber, onFit }) {
+  if (clash.state === 'clash') {
+    const what = clash.status === 'PENDING' ? 'a booking awaiting confirmation' : clash.status === 'CHECKED_IN' ? 'a guest in the house' : 'a confirmed booking';
+    return (
+      <div role="alert" className="i-small" style={{ color: 'var(--stop)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }} data-testid="walk-in-clash">
+        <span>
+          Room {roomNumber} has {what} from {untilLabel(clash.from)}.{' '}
+          {clash.maxNights > 0
+            ? `It is free for at most ${clash.maxNights} night${clash.maxNights === 1 ? '' : 's'} from now: choose fewer nights or another room.`
+            : 'It is not free now: choose another room.'}
+        </span>
+        {clash.maxNights > 0 && onFit && (
+          <Button type="button" size="sm" variant="ghost" onClick={() => onFit(clash.maxNights)}>
+            Book {clash.maxNights} night{clash.maxNights === 1 ? '' : 's'}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (clash.state === 'unknown') return <p className="i-small">Checking the nights ahead on the rack…</p>;
+  if (clash.state === 'beyond') return <p className="i-small">The rack shows this week only: the server checks the nights after it when you book.</p>;
+  return null;
+}
+
+function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsUnavailable, nightDays, onRetryRooms, onRoomsStale, onBooked, onOpenBill }) {
   const [azamanId, setAzamanId] = useState('');
   const [guest, setGuest] = useState(null);
   const [lookupError, setLookupError] = useState(null);
-  const [form, setForm] = useState({ roomId: '', nights: 1, deposit: '', phone: '', notes: '' });
+  const [bookError, setBookError] = useState(null);
+  const [booked, setBooked] = useState(null);          // the stay as the server confirmed it
+  const [form, setForm] = useState(BLANK_WALK_IN);
   const roomId = form.roomId;
   useEffect(() => { if (open) setForm((f) => ({ ...f, roomId: presetRoomId })); }, [open, presetRoomId]);
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const set = (key) => (e) => { setBookError(null); setForm((f) => ({ ...f, [key]: e.target.value })); };
 
-  const close = () => { setAzamanId(''); setGuest(null); setLookupError(null); setForm({ roomId: '', nights: 1, deposit: '', phone: '', notes: '' }); onClose(); };
+  // A room that stopped being free (taken by someone else, read again after
+  // a refusal) is no longer a choice: clear it rather than send it.
+  const chosen = rooms.find((r) => r.id === roomId) || null;
+  useEffect(() => {
+    if (open && !booked && roomId && !roomsLoading && !roomsUnavailable && !chosen) setForm((f) => ({ ...f, roomId: '' }));
+  }, [open, booked, roomId, roomsLoading, roomsUnavailable, chosen]);
+
+  const close = () => {
+    setAzamanId(''); setGuest(null); setLookupError(null); setBookError(null); setBooked(null); setForm(BLANK_WALK_IN); onClose();
+  };
 
   // The server books a walk-in for a user id; the front desk knows the AZM-ID, and the check-in search gives the id.
   const find = useMutation({
+    ...SEND_NOW,
     mutationFn: () => checkInApi.searchByAzamanId(azamanId.trim()),
     onSuccess: (answer) => {
       const customer = answer && answer.customer;
       if (!customer || customer.id == null) { setGuest(null); setLookupError('The server did not say who this guest is.'); return; }
       setGuest(customer); setLookupError(null);
     },
-    onError: (error) => { setGuest(null); setLookupError(error.message || 'No guest was found.'); },
+    onError: (error) => {
+      setGuest(null);
+      setLookupError(error?.statusCode === 404 ? `No Azaman account has the AZM-ID ${azamanId.trim()}. Check it with the guest.` : (error.message || 'No guest was found.'));
+    },
   });
+  const findGuest = () => { if (azamanId.trim() && !find.isPending) find.mutate(); };
+
+  const nights = Number(form.nights);
+  const nightsOk = Number.isInteger(nights) && nights >= 1;
+  const clash = useMemo(
+    () => (chosen && nightsOk ? walkInClash(nightDays, chosen.id, nights) : { state: 'clear' }),
+    [chosen, nightsOk, nights, nightDays],
+  );
+
   const book = useMutation({
+    ...SEND_NOW,
     mutationFn: () => hotelOpsApi.walkIn({
       customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined, roomId,
-      nights: Number(form.nights), depositUsdc: form.deposit === '' ? 0 : Number(form.deposit), notes: form.notes.trim() || undefined,
+      nights, ...(form.deposit === '' ? {} : { depositGhs: cediAmount(form.deposit) }), notes: form.notes.trim() || undefined,
     }),
-    onSuccess: () => { toast.go(`${guest.username || 'The guest'} is booked in`); close(); onBooked(); },
-    onError: (error) => toast.stop(error.message || 'The walk-in could not be booked.'),
+    onSuccess: (answer) => {
+      const stay = answer?.data;
+      toast.go(`${guest.username || 'The guest'} is booked in`);
+      onBooked();
+      // The server's own stay, with the room and guest the desk chose, for the next step.
+      setBooked(stay && stay.id ? {
+        ...stay,
+        customer: stay.customer || { username: guest.username },
+        room: stay.room || (chosen ? { id: chosen.id, roomNumber: chosen.roomNumber, roomType: chosen.roomType, floor: chosen.floor, status: 'OCCUPIED' } : null),
+      } : { id: null, customer: { username: guest.username }, room: chosen });
+    },
+    onError: (error) => {
+      const message = error.message || 'The walk-in could not be booked.';
+      setBookError(message);
+      toast.stop(message);
+      // The room may have been taken or closed meanwhile: read the rooms again.
+      onRoomsStale?.();
+    },
   });
 
-  const ready = guest && roomId && Number(form.nights) >= 1 && (form.deposit === '' || Number(form.deposit) >= 0);
+  if (booked) {
+    const until = booked.endDatetime ? Date.parse(booked.endDatetime) : null;
+    return (
+      <Dialog open={open} onClose={close} title="Walk-in booked" width={480}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="walk-in-booked">
+          <p className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CheckCircle2 size={16} strokeWidth={1.75} style={{ color: 'var(--go)', flex: 'none' }} />
+            <span><span className="i-strong">{guestOf(booked) || 'The guest'}</span> is checked in{booked.room ? ` to room ${booked.room.roomNumber}` : ''}.</span>
+          </p>
+          <dl className="i-kv">
+            <dt>Reference</dt><dd>{booked.reservationRef ? <Code>{booked.reservationRef}</Code> : '—'}</dd>
+            <dt>Until</dt><dd>{until ? untilLabel(until) : '—'}</dd>
+            <dt>Stay price</dt><dd className="i-num">{fmtGhs(booked.amountGhs)}</dd>
+          </dl>
+          <p className="i-small">Charges for the stay go on the room bill. It is paid before check-out.</p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button type="button" variant="ghost" onClick={close}>Done</Button>
+            {onOpenBill && booked.id && (
+              <Button type="button" variant="primary" icon={ReceiptText} data-testid="walk-in-open-bill"
+                onClick={() => { const stay = booked; close(); onOpenBill(stay); }}>
+                Open the room bill
+              </Button>
+            )}
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
+
+  const ready = guest && chosen && nightsOk && clash.state !== 'clash' && (form.deposit === '' || cediAmount(form.deposit) !== null);
+  const endsAt = nightsOk ? walkInEnd(nights) : null;
   return (
     <Dialog open={open} onClose={close} title="Walk-in booking" width={480}>
-      <form onSubmit={(e) => { e.preventDefault(); if (ready) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (ready && !book.isPending) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <p className="i-text">The guest is checked in now. They need an Azaman account.</p>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
           <div style={{ flex: 1 }}>
-            <Input label="Guest's AZM-ID" placeholder="AZM-000000123" value={azamanId} onChange={(e) => { setAzamanId(e.target.value); setGuest(null); }} />
+            <Input
+              label="Guest's AZM-ID" placeholder="AZM-000000123" value={azamanId}
+              onChange={(e) => { setAzamanId(e.target.value); setGuest(null); setLookupError(null); }}
+              // Enter here finds the guest; it does not send the booking.
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); findGuest(); } }}
+            />
           </div>
-          <Button type="button" icon={Search} disabled={!azamanId.trim() || find.isPending} onClick={() => find.mutate()}>Find guest</Button>
+          <Button type="button" icon={Search} busy={find.isPending} disabled={!azamanId.trim()} onClick={findGuest}>Find guest</Button>
         </div>
-        {lookupError && <p role="alert" className="i-small" style={{ color: 'var(--stop)' }}>{lookupError}</p>}
+        {lookupError && <DialogError testId="walk-in-lookup-error">{lookupError}</DialogError>}
         {guest && (
           <p className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }} data-testid="walk-in-guest">
             <CheckCircle2 size={16} strokeWidth={1.75} style={{ color: 'var(--go)', flex: 'none' }} />
@@ -478,13 +676,16 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
           </p>
         )}
         <Select label="Room" value={roomId} onChange={set('roomId')} options={roomOptions(rooms, 'Choose a room')} />
-        <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} />
+        <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} onRetry={onRetryRooms} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <Input label="Nights" type="number" min={1} value={form.nights} onChange={set('nights')} />
-          <Input label="Deposit taken ($)" type="number" min={0} step="any" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
+          <Input label="Nights" type="number" min={1} step={1} value={form.nights} onChange={set('nights')}
+            hint={endsAt ? `Until ${untilLabel(endsAt)}` : 'A whole number of nights, 1 or more.'} />
+          <Input label="Deposit taken (GH₵)" type="number" min={0} step="0.01" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
         </div>
+        {chosen && nightsOk && <NightsNote clash={clash} roomNumber={chosen.roomNumber} onFit={(n) => setForm((f) => ({ ...f, nights: n }))} />}
         <Input label="Phone" placeholder="+233…" value={form.phone} onChange={set('phone')} />
         <Textarea label="Notes" placeholder="e.g. quiet room, extra towels" value={form.notes} onChange={set('notes')} />
+        {bookError && <DialogError testId="walk-in-error">{bookError}</DialogError>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
           <Button type="submit" variant="primary" busy={book.isPending} disabled={!ready}>Book and check in</Button>
@@ -494,29 +695,45 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   );
 }
 
-function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onMoved }) {
+function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onRetryRooms, onRoomsStale, onMoved }) {
   const [newRoomId, setNewRoomId] = useState('');
   const [reason, setReason] = useState('');
-  const close = () => { setNewRoomId(''); setReason(''); onClose(); };
-  const move = useMutation({
-    mutationFn: () => hotelOpsApi.moveRoom(stay.id, { newRoomId, reason: reason.trim() }),
-    onSuccess: () => { toast.go(`${guestOf(stay) || 'The guest'} is moved`); setNewRoomId(''); setReason(''); onMoved(); },
-    onError: (error) => toast.stop(error.message || 'The move was refused.'),
-  });
+  const [moveError, setMoveError] = useState(null);
+  const close = () => { setNewRoomId(''); setReason(''); setMoveError(null); onClose(); };
   const choices = rooms.filter((r) => r.id !== stay?.room?.id);
+  const target = choices.find((r) => r.id === newRoomId) || null;
+  // A room that stopped being free is no longer a choice.
+  useEffect(() => {
+    if (stay && newRoomId && !roomsLoading && !roomsUnavailable && !target) setNewRoomId('');
+  }, [stay, newRoomId, roomsLoading, roomsUnavailable, target]);
+  const move = useMutation({
+    ...SEND_NOW,
+    mutationFn: () => hotelOpsApi.moveRoom(stay.id, { newRoomId, reason: reason.trim() }),
+    onSuccess: () => {
+      toast.go(`${guestOf(stay) || 'The guest'} is moved${target ? ` to room ${target.roomNumber}` : ''}`);
+      setNewRoomId(''); setReason(''); setMoveError(null); onMoved();
+    },
+    onError: (error) => {
+      const message = error.message || 'The move was refused.';
+      setMoveError(message);
+      toast.stop(message);
+      onRoomsStale?.();
+    },
+  });
   return (
     <Dialog open={!!stay} onClose={close} title="Move to another room" width={440}>
       {stay && (
-        <form onSubmit={(e) => { e.preventDefault(); if (newRoomId && reason.trim()) move.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <form onSubmit={(e) => { e.preventDefault(); if (target && reason.trim() && !move.isPending) move.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="i-text">
             <strong className="i-strong">{guestOf(stay) || 'Guest'}</strong> is in {stay.room ? `room ${stay.room.roomNumber}` : 'no room yet'}. The room they leave is marked dirty.
           </div>
-          <Select label="New room" value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} options={roomOptions(choices, 'Choose a room')} />
-          <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={choices.length} />
+          <Select label="New room" value={newRoomId} onChange={(e) => { setMoveError(null); setNewRoomId(e.target.value); }} options={roomOptions(choices, 'Choose a room')} />
+          <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={choices.length} onRetry={onRetryRooms} />
           <Input label="Reason" placeholder="e.g. AC fault, guest request" value={reason} onChange={(e) => setReason(e.target.value)} />
+          {moveError && <DialogError testId="move-error">{moveError}</DialogError>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={move.isPending} disabled={!newRoomId || !reason.trim()}>Move guest</Button>
+            <Button type="submit" variant="primary" busy={move.isPending} disabled={!target || !reason.trim()}>Move guest</Button>
           </div>
         </form>
       )}
@@ -525,7 +742,7 @@ function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onMo
 }
 
 function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
-  const deposit = Number(stay?.depositUsdc);
+  const deposit = Number(stay?.depositGhs);
   return (
     <Dialog open={!!stay} onClose={onClose} title="Check out" width={440}>
       {stay && (
@@ -535,13 +752,14 @@ function CheckOutDialog({ stay, busy, onClose, onConfirm }) {
           </p>
           <dl className="i-kv">
             <dt>Stay</dt><dd>{stayLine(stay)}</dd>
-            <dt>Stay price</dt><dd className="i-num"><Cedi usdc={stay.amountUsdc} /></dd>
-            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num"><Cedi usdc={deposit} /></dd></>)}
+            <dt>Stay price</dt><dd className="i-num">{fmtGhs(stay.amountGhs)}</dd>
+            {deposit > 0 && (<><dt>Deposit</dt><dd className="i-num">{fmtGhs(stay.depositGhs)}</dd></>)}
             <dt>Payment</dt>
             <dd>{isPaidInApp(stay) ? 'Paid in the Azaman app.' : 'Not paid in the app: settle anything owed at the desk.'}</dd>
           </dl>
           <p className="i-small">
-            Checking out closes the stay. It does not mark the room dirty or give housekeeping a task yet: set the room from Rooms.
+            Checking out closes the stay, marks the room as needing cleaning and gives housekeeping a checkout clean.
+            If the guest has an unpaid room bill, checkout waits until it is paid.
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>

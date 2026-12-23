@@ -34,7 +34,27 @@ export function floor3dBlocker(win = typeof window === 'undefined' ? undefined :
   return null;
 }
 
+/**
+ * Why the stage is on its Still tier (the flat plan is shown instead of 3D):
+ * the person asked for reduced motion, the browser has no WebGL2, or the
+ * person chose Still for visual quality.
+ */
+export function stillReason(win = typeof window === 'undefined' ? undefined : window) {
+  if (!win) return 'unsupported';
+  try {
+    if (win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return 'reduced-motion';
+  } catch { /* no matchMedia: carry on */ }
+  try {
+    const gl = win.document.createElement('canvas').getContext('webgl2');
+    if (!gl) return 'no-webgl';
+  } catch {
+    return 'no-webgl';
+  }
+  return 'chosen';
+}
+
 export const BLOCKER_TEXT = {
+  chosen: 'The 3D view is off because the visual quality is set to Still.',
   'reduced-motion': 'The 3D view is off because this device asks for reduced motion.',
   'weak-device': 'The 3D view is off on this device to keep the page quick.',
   'no-webgl': 'This browser cannot draw the 3D view.',

@@ -75,7 +75,7 @@ export function restaurantStandIn(q, who) {
   // KITCHEN: tickets (KitchenOrder + KitchenOrderItem)
   // ═══════════════════════════════════════════════════════════════════════════
   const KDS_FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];            // RestaurantOpsService.ORDER_FLOW
-  const KDS_STATUSES = [...KDS_FLOW, 'CANCELLED'];                       // enum KitchenOrderStatus
+  const KDS_STATUSES = ['PENDING', 'HELD', ...KDS_FLOW, 'CANCELLED'];                     // enum KitchenOrderStatus
   const KDS_ACTIVE = ['NEW', 'PREPARING'];                               // the board with no status asked for
   const ticket = (spec) => {
     const sent = spec.sent;
@@ -144,9 +144,27 @@ export function restaurantStandIn(q, who) {
     if (status && !KDS_STATUSES.includes(status)) {
       return fail(400, `Invalid \`this.prisma.kitchenOrder.findMany()\` invocation: Invalid value for argument \`status\`. Expected KitchenOrderStatus.`);
     }
-    const orders = tickets
+    // ?oldserver=1 answers as a server from before backend #494 did: no targetPrepMinutes, and ?since= / ?limit= are ignored.
+    const older = q.get('oldserver') === '1';
+    const served = status === 'SERVED';
+    let since = null;
+    let limit = null;
+    if (!older && p.get('since')) {
+      since = new Date(p.get('since'));
+      if (Number.isNaN(since.getTime())) return fail(400, 'since must be a date and time.', { code: 'INVALID_INPUT' });
+    }
+    if (!older && p.get('limit')) {
+      limit = Number(p.get('limit'));
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) return fail(400, 'limit must be a whole number from 1 to 200.', { code: 'INVALID_INPUT' });
+    }
+    // services/businessOS/restaurantOpsService.js getKDSBoard: a served list is newest handed over first; targetPrepMinutes is the ticket's own target, else null.
+    let orders = tickets
       .filter((t) => (status ? t.status === status : KDS_ACTIVE.includes(t.status)) && (!locationId || t.locationId === locationId))
-      .sort((a, b) => (a.isRush && !b.isRush ? -1 : !a.isRush && b.isRush ? 1 : a.ticketNumber - b.ticketNumber));
+      .filter((t) => !since || new Date(served ? t.servedAt : t.sentAt) >= since)
+      .sort((a, b) => (served ? new Date(b.servedAt || 0) - new Date(a.servedAt || 0)
+        : a.isRush && !b.isRush ? -1 : !a.isRush && b.isRush ? 1 : a.ticketNumber - b.ticketNumber));
+    if (limit) orders = orders.slice(0, limit);
+    orders = orders.map((o) => (older ? { ...o } : { ...o, targetPrepMinutes: o.prepTimeMinutes ?? null }));
     const byStation = {};
     orders.forEach((order) => {
       (order.items || []).forEach((item) => {
@@ -431,7 +449,7 @@ export function restaurantStandIn(q, who) {
   const routes = [
     // ── Kitchen display ─────────────────────────────────────────────────────
     // routes/businessOSRoutes.js GET /api/business-os/restaurant/kds?status=… — requirePermission('restaurant.kitchen.view');
-    // { success, board:{ allOrders, byStation, totalActive, rushCount } }. ONE status (NEW|PREPARING|READY|SERVED|CANCELLED) or none.
+    // { success, board:{ allOrders, byStation, totalActive, rushCount } }. ONE status (PENDING|HELD|NEW|PREPARING|READY|SERVED|CANCELLED) or none.
     // home.js also matches this path WITH a query (its pattern ends in `(\?|$)`), so this is not reached while home.js is asked first.
     { verb: 'GET', pattern: /^\/api\/business-os\/restaurant\/kds\?(?:[^#]*&)?status=/, full: true, feed: 'kitchen',
       answer: when(['restaurant.kitchen.view'], (m, body, url) => kdsBoard(url)) },

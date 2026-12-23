@@ -1,14 +1,17 @@
-import { QueryClient, keepPreviousData } from '@tanstack/react-query';
+import { forgetRefusedRead } from './liveRead';
+import { QueryCache, QueryClient } from '@tanstack/react-query';
 import { installRealtimeQueryBridge } from './realtimeQueryBridge';
 
 export const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: forgetRefusedRead }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,
       gcTime: 5 * 60_000,
       refetchOnWindowFocus: true,
       retry: (count, err) => err?.status >= 500 && count < 2,
-      placeholderData: keepPreviousData,
+      // A changed key may mean a different customer, table or pay period.
+      // Only a pager that verifies its own scope may retain previous rows.
     },
     mutations: { retry: 0 },
   },

@@ -9,20 +9,22 @@
  *                            someone else needs shifts.approve_timeoff. Leave
  *                            dates are whole days, stored as midnight UTC.
  *   - GET /feedback          a SUMMARY of ratings per person, not a list of reviews
- *   - GET /feedback/for/:id  the reviews about one person
- *   - POST /feedback         { toEmployeeId, rating, tags, comment }: a review is
+ *   - GET /feedback/for/:id  the reviews about one person. giverEmployee is null
+ *                            unless isAnonymous is false; isAnonymous null is an
+ *                            older review whose choice was never recorded
+ *   - POST /feedback         { toEmployeeId, rating, tags, comment, isAnonymous }: a review is
  *                            given from the caller's own staff record, which the
  *                            server finds; a body naming another giver is refused
  * A person is known by their username (the server holds no full name).
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, CheckCircle2, Clock, Lock, MessageSquare, Plus, Siren, Star, XCircle } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, Clock, Lock, MessageSquare, Plus, Siren, Star, XCircle } from '@/components/icons';
 
 import { employeeApi, feedbackApi, timeOffApi } from '@/lib/marketplaceApi';
 import { dateOnly, failure, personName, said, useRights } from '@/lib/peopleKit';
 import {
-  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
+  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 
@@ -49,6 +51,11 @@ const monthOf = (iso) => String(iso || '').slice(0, 7); // the stored day is mid
 const daysIn = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 86_400_000) + 1);
 const roleWords = (e) => e?.title || (e?.role ? e.role.charAt(0) + e.role.slice(1).toLowerCase() : '');
 const rated = (n) => Number(n).toFixed(1);
+/** Who gave a review: a name only when the server says it was given by name. */
+const giverOf = (f) => {
+  if (f.isAnonymous === false) return personName(f.giverEmployee?.user);
+  return f.isAnonymous === true ? 'Anonymous' : 'Name not shown';
+};
 
 /** A toggle (a mark, a star): the business colour behind it when it is on. */
 const chosenLook = {
@@ -483,7 +490,7 @@ function FeedbackTab({ summaryQ, aboutQ, meQ, peopleQ, canGive, selectedId, onSe
                 {aboutQ.data.map((f) => (
                   <div key={f.id} data-testid="review" className="i-row" style={{ padding: '14px 20px', display: 'grid', justifyContent: 'stretch', alignItems: 'start', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span className="i-row__title">{personName(f.giverEmployee?.user)}</span>
+                      <span className="i-row__title">{giverOf(f)}</span>
                       <span className="i-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 14, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>
                         <Star size={16} strokeWidth={1.75} aria-hidden /> {f.rating} / 5
                       </span>
@@ -508,12 +515,19 @@ function GiveDialog({ receiverId, receiverName, onClose, onGiven }) {
   const [rating, setRating] = useState(5);
   const [tags, setTags] = useState([]);
   const [comment, setComment] = useState('');
+  const [isAnonymous, setIsAnonymous] = useState(false);
   const [error, setError] = useState(null);
   const send = useMutation({
     // The giver is not sent: the server takes it from who is asking (their
     // own staff record in this business) and refuses a body naming anyone else.
-    mutationFn: () => feedbackApi.give({ toEmployeeId: receiverId, rating, tags, comment: comment.trim() }),
-    onSuccess: () => { toast.go('Feedback sent'); onGiven(); },
+    mutationFn: () => feedbackApi.give({ toEmployeeId: receiverId, rating, tags, comment: comment.trim(), isAnonymous }),
+    onSuccess: (answer) => {
+      // "Anonymous" is said only when the server confirms it kept that choice.
+      if (!isAnonymous) toast.go('Feedback sent');
+      else if (answer?.feedback?.isAnonymous === true) toast.go('Feedback sent anonymously');
+      else toast.stop('Feedback sent, but the server did not confirm that your name is hidden.');
+      onGiven();
+    },
     onError: (e) => setError(said(e, 'The feedback was not sent.')),
   });
   const toggle = (t) => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
@@ -539,6 +553,16 @@ function GiveDialog({ receiverId, receiverName, onClose, onGiven }) {
         </div>
         <Textarea label="Comment" value={comment} onChange={(e) => setComment(e.target.value)}
           hint="Covers the last 30 days." placeholder="What went well, and what could be better" />
+        <div>
+          <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, color: 'var(--text)' }}>
+            <Switch checked={isAnonymous} onChange={setIsAnonymous} disabled={send.isPending} /> Give this anonymously
+          </label>
+          <span className="i-small">
+            {isAnonymous
+              ? 'Your name is not shown to anyone in the business, the owner included. What you write may still give you away.'
+              : 'Your name is shown beside this review.'}
+          </span>
+        </div>
         {error && <Failed inline title={error} />}
         <div style={actionsRow}>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

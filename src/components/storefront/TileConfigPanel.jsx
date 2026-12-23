@@ -2,9 +2,11 @@
 // Schema-driven tile configuration panel — reads the widget's configSchema
 // from the backend catalog and renders the appropriate input for each property.
 import { Button, Card, Switch, Tag } from '@/components/instrument';
-import { Trash2, Settings, Upload, Loader2 } from 'lucide-react';
+import { Trash2, Settings, Upload, Loader2 } from '@/components/icons';
+import CollectionSettings, { COLLECTION_KEYS } from './CollectionSettings';
+import { cardStyleOf, picksOf } from '@/lib/storefrontCollection';
 import { useRef, useState } from 'react';
-import { storefrontApi } from '@/services/storefrontApi';
+import { storefrontAt } from '@/lib/storefrontWorkplace';
 import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 
@@ -62,7 +64,37 @@ const FIELD_LABELS = {
 // Fields that support file upload
 const UPLOADABLE_FIELDS = new Set(['mediaUrl', 'videoUrl', 'posterUrl']);
 
-function ConfigField({ fieldKey, schemaProp, value, onChange }) {
+// A number as it is typed. The box may be empty or half typed; only a number
+// the setting allows reaches the draft, and leaving the box shows what it holds.
+function NumberInput({ id, schemaProp, value, onChange }) {
+  const [typed, setTyped] = useState(null); // { text, value }: the text, and the setting it stands for
+  const integer = schemaProp.type === 'integer';
+
+  const change = (text) => {
+    const number = text.trim() === '' ? NaN : Number(text);
+    if (!Number.isFinite(number)) { setTyped({ text, value }); return; }
+    const next = Math.min(schemaProp.maximum ?? Infinity, Math.max(schemaProp.minimum ?? -Infinity, integer ? Math.trunc(number) : number));
+    setTyped({ text, value: next });
+    onChange(next);
+  };
+
+  return (
+    <input
+      id={id}
+      type="number"
+      // An undo, or another draft, changes the setting under the text: show it.
+      value={typed && typed.value === value ? typed.text : value ?? schemaProp.default ?? ''}
+      min={schemaProp.minimum}
+      max={schemaProp.maximum}
+      step={integer ? '1' : '0.1'}
+      onChange={(e) => change(e.target.value)}
+      onBlur={() => setTyped(null)}
+      className="i-input i-num"
+    />
+  );
+}
+
+function ConfigField({ fieldKey, schemaProp, value, onChange, businessId }) {
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const label = FIELD_LABELS[fieldKey] || fieldKey.replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, s => s.toUpperCase());
@@ -76,11 +108,15 @@ function ConfigField({ fieldKey, schemaProp, value, onChange }) {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const result = await storefrontApi.uploadMedia(formData);
-      onChange({ [fieldKey]: result.url });
-      toast({ title: 'Upload complete', description: 'Media uploaded successfully.' });
+      const result = await storefrontAt(businessId).uploadMedia(formData);
+      if (!result?.url) throw new Error('The server did not return the file.');
+      if (onChange({ [fieldKey]: result.url }) === false) {
+        toast.stop('Upload not used', { description: 'The section it was for is no longer open in the editor.' });
+      } else {
+        toast.go('Upload complete', { description: 'It is in your draft. Publish when you want customers to see it.' });
+      }
     } catch (err) {
-      toast({ title: 'Upload failed', description: err.message, variant: 'destructive' });
+      toast.stop('Upload failed', { description: err?.message || 'The file did not reach the server.' });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -107,12 +143,13 @@ function ConfigField({ fieldKey, schemaProp, value, onChange }) {
         <select
           id={fieldId}
           value={value ?? schemaProp.default ?? ''}
-          onChange={e => onChange({ [fieldKey]: e.target.value })}
+          // The schema's own value, so a number stays a number.
+          onChange={e => onChange({ [fieldKey]: schemaProp.enum.find(opt => String(opt) === e.target.value) })}
           className="i-input"
           style={{ cursor: 'pointer', appearance: 'auto' }}
         >
           {schemaProp.enum.map(opt => (
-            <option key={opt} value={opt}>{opt.charAt(0).toUpperCase() + opt.slice(1)}</option>
+            <option key={opt} value={opt}>{String(opt).charAt(0).toUpperCase() + String(opt).slice(1)}</option>
           ))}
         </select>
       </div>
@@ -124,16 +161,7 @@ function ConfigField({ fieldKey, schemaProp, value, onChange }) {
     return (
       <div className="i-field">
         <label className="i-label" htmlFor={fieldId}>{label}</label>
-        <input
-          id={fieldId}
-          type="number"
-          value={value ?? schemaProp.default ?? 0}
-          min={schemaProp.minimum}
-          max={schemaProp.maximum}
-          step={type === 'number' ? '0.1' : '1'}
-          onChange={e => onChange({ [fieldKey]: type === 'integer' ? parseInt(e.target.value) : parseFloat(e.target.value) })}
-          className="i-input i-num"
-        />
+        <NumberInput id={fieldId} schemaProp={schemaProp} value={value} onChange={(next) => onChange({ [fieldKey]: next })} />
       </div>
     );
   }
@@ -259,13 +287,22 @@ function ConfigField({ fieldKey, schemaProp, value, onChange }) {
   );
 }
 
-export default function TileConfigPanel({ tile, widget, onUpdate, onRemove }) {
+export default function TileConfigPanel({ tile, widget, onUpdate, onRemove, businessId }) {
   const props = tile?.props || {};
   const schema = widget?.configSchema?.properties || {};
   // Use schema keys if available, otherwise fall back to props keys
-  const editableKeys = Object.keys(schema).length > 0
+  const listedKeys = Object.keys(schema).length > 0
     ? Object.keys(schema)
     : Object.keys(props).filter(k => typeof props[k] === 'string' || typeof props[k] === 'number' || typeof props[k] === 'boolean');
+  // A product collection has its own controls for its look and its items. A
+  // setting that would change nothing is not offered: columns belong to the
+  // grid, and a hand-picked list is as long as its picks.
+  const isCollection = tile?.widgetType === 'product_grid';
+  const editableKeys = isCollection
+    ? listedKeys.filter((k) => !COLLECTION_KEYS.has(k)
+      && !(k === 'columns' && cardStyleOf(props) !== 'grid')
+      && !(k === 'maxItems' && picksOf(props).length > 0))
+    : listedKeys;
 
   return (
     <div className="p-4 space-y-4">
@@ -276,7 +313,8 @@ export default function TileConfigPanel({ tile, widget, onUpdate, onRemove }) {
         </div>
         <Tag>{widget?.displayName || tile?.widgetType}</Tag>
       </div>
-      <Card className="p-4 space-y-4">
+      {isCollection && <CollectionSettings props={props} onChange={onUpdate} businessId={businessId} />}
+      {!(isCollection && editableKeys.length === 0) && <Card className="p-4 space-y-4">
         {editableKeys.length === 0 ? (
           <p className="i-small text-center" style={{ margin: 0 }}>
             No configurable properties for this widget.
@@ -289,10 +327,11 @@ export default function TileConfigPanel({ tile, widget, onUpdate, onRemove }) {
               schemaProp={schema[key]}
               value={props[key]}
               onChange={onUpdate}
+              businessId={businessId}
             />
           ))
         )}
-      </Card>
+      </Card>}
       <Button variant="danger" icon={Trash2} onClick={onRemove} className="w-full">
         Remove widget
       </Button>

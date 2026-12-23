@@ -13,14 +13,17 @@
  *   GET .../hotel/room-rack      { success, rack: [HotelRoom + reservation | null, isOccupied, guestName] }
  *   GET .../hotel/housekeeping   { success, board: { pending, inProgress, completed, inspected, failed } }
  *   GET .../hotel/rooms          { success, rooms: [HotelRoom] }
- *   GET .../hotel/rate-calendar  { data: { roomTypes, calendar: [{ date, isWeekend, cells: { TYPE: { price, hasOverride, overrideNote, overrideId } } }] } }
+ *   GET .../hotel/rate-calendar  { data: { roomTypes, calendar: [{ date, isWeekend, cells: { TYPE: { priceGhs, hasOverride, overrideNote, overrideId } } }] } }
  *   GET /api/business-os/employees  { success, employees: [BusinessEmployee + user { id, username, email }] }
  *   GET /api/business/checkin/recent   a bare array of CHECKED_IN reservations (a few columns)
  *
- * Money (a stay's amountUsdc, a room's basePriceUsdc) is kept in USDC by the
- * server; the pages show it in cedis through <Cedi usdc> (src/lib/CediRate.jsx).
+ * Money is shown in cedis from the server's own cedi fields (a stay's
+ * amountGhs and depositGhs, a room's basePriceGhs and weekendPriceGhs, a rate
+ * night's priceGhs). Where the server sent none the page shows a dash: the
+ * portal never converts a dollar figure.
  */
 import { usePermission } from '@/hooks/usePermission';
+import { isSentBack } from './housekeepingState';
 import { businessRefusal } from './refusal';
 
 export const DAY = 86_400_000;
@@ -59,7 +62,7 @@ export function loadFailure(error, { what, right }) {
 
 // ── Money ────────────────────────────────────────────────────────────────────
 
-/* Money is shown in cedis by the pages (<Cedi usdc> from src/lib/CediRate.jsx). */
+/* Money is shown in cedis by the pages (fmtGhs from src/lib/cedi.js), from the server's cedi fields only. */
 
 // ── Dates: a stay is whole UTC days ──────────────────────────────────────────
 
@@ -138,10 +141,12 @@ export function readOverview(answer) {
   const o = answer && answer.overview;
   if (!o || typeof o !== 'object') throw shapeError('the front desk');
   const list = (v) => (Array.isArray(v) ? v : []);
+  // A figure the server did not send stays null (the page draws a dash); a real 0 stays 0.
+  const figure = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   return {
     date: o.date,
-    arrivals: Number(o.arrivals) || 0, departures: Number(o.departures) || 0, inHouse: Number(o.inHouse) || 0,
-    availableRooms: Number(o.availableRooms) || 0,
+    arrivals: figure(o.arrivals), departures: figure(o.departures), inHouse: figure(o.inHouse),
+    availableRooms: figure(o.availableRooms),
     arrivalList: list(o.arrivalList), departureList: list(o.departureList), inHouseList: list(o.inHouseList),
   };
 }
@@ -192,14 +197,20 @@ export function readBoard(answer) {
 
 // ── Housekeeping ─────────────────────────────────────────────────────────────
 
-/** Columns, in the order the work moves. The server's statuses: PENDING, IN_PROGRESS, COMPLETED, INSPECTED, FAILED. */
+/**
+ * Columns: cleans an inspector sent back first, then the order the work moves.
+ * The keys are the server's statuses, but a sent-back clean is IN_PROGRESS
+ * there (see isSentBack), so ask columnOf where a task belongs.
+ */
 export const TASK_COLUMNS = [
+  { key: 'FAILED', label: 'Sent back', tone: 'stop' },
   { key: 'PENDING', label: 'To do', tone: 'neutral' },
   { key: 'IN_PROGRESS', label: 'In progress', tone: 'cool' },
   { key: 'COMPLETED', label: 'Done, to inspect', tone: 'hold' },
   { key: 'INSPECTED', label: 'Inspected', tone: 'go' },
-  { key: 'FAILED', label: 'Failed', tone: 'stop' },
 ];
+/** The column a task is shown in; every task is in exactly one. */
+export const columnOf = (task) => (isSentBack(task) ? 'FAILED' : task.status);
 
 /** Target minutes for each kind of task (the portal's own working targets; the server has none). */
 export const TASK_TYPES = {
@@ -207,7 +218,15 @@ export const TASK_TYPES = {
   DAILY_REFRESH: { label: 'Daily refresh', minutes: 30 },
   DEEP_CLEAN: { label: 'Deep clean', minutes: 90 },
   INSPECTION: { label: 'Inspection', minutes: 20 },
+  // Asked for by a guest in the app (services/stayRequestService): the task
+  // carries the stay, and its description the guest's own words.
+  GUEST_TOWELS: { label: 'Guest: fresh towels', minutes: 15, guest: true },
+  GUEST_HOUSEKEEPING: { label: 'Guest: clean the room', minutes: 30, guest: true },
+  GUEST_AMENITY: { label: 'Guest: something for the room', minutes: 20, guest: true },
+  MAINTENANCE: { label: 'Repair', minutes: 60, guest: true },
 };
+/** The kinds staff create on the board themselves (guests ask for the others). */
+export const STAFF_TASK_TYPES = Object.fromEntries(Object.entries(TASK_TYPES).filter(([, t]) => !t.guest));
 export const taskTypeLabel = (type) => TASK_TYPES[type]?.label || roomTypeLabel(type);
 
 /** 1 is urgent, 5 is normal (the column's own comment). */
@@ -271,16 +290,81 @@ export function rackCell(room, dayStart, { today }) {
   return { kind: 'free', stay: null };
 }
 
+// ── Walk-ins ─────────────────────────────────────────────────────────────────
+
+/**
+ * When a walk-in booked now ends. The server's createWalkIn starts the stay
+ * at the moment of booking and ends it the same time of day `nights` days
+ * later, not at a checkout hour.
+ */
+export const walkInEnd = (nights, now = Date.now()) => now + Math.max(1, parseInt(nights, 10) || 1) * DAY;
+
+/**
+ * Whether a walk-in of `nights` in `roomId`, booked at `now`, meets another
+ * stay, read from the rack days starting today (`days[i]` is the rack for
+ * today + i, or undefined while it is not loaded). The server refuses a
+ * walk-in that overlaps any pending, confirmed or checked-in stay
+ * (hotelRoomAvailability.findOverlappingStay: start < end and end > start),
+ * so the same test is made here, on the stays' exact times.
+ *
+ * Returns one of:
+ *   { state: 'clash', from, status, maxNights } the earliest stay met, and how
+ *        many whole nights fit before it (0: the room is not free now);
+ *   { state: 'beyond', checkedNights } no stay in the days the rack covers,
+ *        but the stay runs past them (the server checks the rest);
+ *   { state: 'unknown' } a day it runs through is not loaded yet;
+ *   { state: 'clear' } no stay in any day it runs through.
+ * A closure (room block) is not on the rack: the server answers for those.
+ */
+export function walkInClash(days, roomId, nights, now = Date.now()) {
+  if (!roomId) return { state: 'clear' };
+  const end = walkInEnd(nights, now);
+  const firstDay = Date.parse(`${new Date(now).toISOString().split('T')[0]}T00:00:00Z`);
+  let clash = null;
+  let unknown = false;
+  let beyond = false;
+  for (let i = 0; firstDay + i * DAY < end; i += 1) {
+    if (i >= days.length) { beyond = true; break; }
+    const rack = days[i];
+    if (!Array.isArray(rack)) { unknown = true; continue; }
+    const stay = rack.find((r) => r.id === roomId)?.reservation;
+    if (!stay) continue;
+    const start = Date.parse(stay.startDatetime);
+    const finish = Date.parse(stay.endDatetime);
+    if (start < end && finish > now && (!clash || start < clash.from)) clash = { from: start, status: stay.status };
+  }
+  if (clash) return { state: 'clash', ...clash, maxNights: Math.max(0, Math.floor((clash.from - now) / DAY)) };
+  if (unknown) return { state: 'unknown' };
+  if (beyond) return { state: 'beyond', checkedNights: days.length };
+  return { state: 'clear' };
+}
+
 // ── Rates ────────────────────────────────────────────────────────────────────
 
-/** The weekend nights with no custom rate, each with a rate a fifth above its room type's base price. */
+/**
+ * A cedi amount typed into a rate box: more than 0 with at most two
+ * decimals, as the server takes it. Returns the exact text to send, or null.
+ */
+export function cediAmount(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\d{1,16}(\.\d{1,2})?$/.test(t)) return null;
+  return Number(t) > 0 ? t : null;
+}
+
+/**
+ * The weekend nights with no custom rate, each with a cedi rate a fifth above
+ * its room type's base cedi price. A room type with no cedi base price is left
+ * out: nothing is worked out from a missing price.
+ */
 export function weekendJobsFor(calendar, rooms) {
   const jobs = [];
   (calendar?.roomTypes || []).forEach((roomType) => {
-    const base = rooms.find((r) => r.roomType === roomType)?.basePriceUsdc;
-    if (base == null) return;
+    const raw = rooms.find((r) => r.roomType === roomType && r.basePriceGhs != null && r.basePriceGhs !== '')?.basePriceGhs;
+    const base = Number(raw);
+    if (raw == null || !Number.isFinite(base) || base <= 0) return;
+    const raised = (Math.round(base * 100 * 1.2) / 100).toFixed(2);
     (calendar.calendar || []).filter((d) => d.isWeekend && !d.cells[roomType]?.hasOverride).forEach((d) => {
-      jobs.push({ roomType, date: d.date, priceUsdc: Math.round(Number(base) * 1.2 * 100) / 100 });
+      jobs.push({ roomType, date: d.date, priceGhs: raised });
     });
   });
   return jobs;

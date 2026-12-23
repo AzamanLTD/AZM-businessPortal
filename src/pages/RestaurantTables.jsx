@@ -9,10 +9,10 @@
  *   - opening a tab, adding to it and taking payment are the counter's (/dine-in), not this page's;
  *   - the layout (PATCH …/tables/:id/metadata) and the waiting list (…/restaurant/waitlist) are saved on the server.
  */
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Ban, Clock, Move, Plus, Trash2, Users, X, Grid3x3, Receipt, Ruler } from 'lucide-react';
+import { Ban, Clock, Move, Plus, Trash2, X, Grid3x3, Receipt, Ruler } from '@/components/icons';
 import { restaurantOpsApi as restaurantApi } from '@/lib/marketplaceApi';
 import { locations as locApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
@@ -22,19 +22,19 @@ import {
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import {
-  asNumber, counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
+  counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
 } from '@/lib/restaurantModel';
-import { useCediRate } from '@/lib/CediRate';
 import {
-  BLOCKER_TEXT, FLOOR_3D_ENABLED, floor3dBlocker, readFloorView, recordedSize, saveFloorView, SIZE_LABEL, tableDimensions,
-  TABLE_SIZES, tileSize,
+  BLOCKER_TEXT, FLOOR_3D_ENABLED, readFloorView, saveFloorView, SIZE_LABEL,
+  TABLE_SIZES,
 } from '@/components/floor3d/floor3dSupport';
+import { aisleText, aisleWarnings, layoutScene, serverStatusOf } from '@/components/floor3d/floorTwinModel';
+import FlatFloorPlan from '@/components/floor3d/FlatFloorPlan';
+import { savedLayoutOf } from '@/components/floor3d/savedLayout';
+import { useTwinGate } from '@/stage/useTwinGate';
 
-// The 3D floor is a separate chunk: nobody downloads three.js unless they open it.
-const FloorScene = lazy(() => import('@/components/floor3d/FloorScene'));
-
-const TILE = 100;
-const defaultSpot = (index) => ({ positionX: 40 + (index % 4) * 140, positionY: 30 + Math.floor(index / 4) * 130 });
+// The 3D floor twin (AzStage, three.js) is a separate chunk: nobody downloads it unless they open it.
+const FloorTwin = lazy(() => import('@/components/floor3d/FloorTwin'));
 const when = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 /** A status's own colour, for its dot and its word on a table. */
 const TONE_INK = { go: 'var(--go)', hold: 'var(--hold)', stop: 'var(--stop)', cool: 'var(--cool)' };
@@ -47,29 +47,29 @@ const chip = (on) => ({
 });
 
 export default function RestaurantTables() {
-  const { rate } = useCediRate();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { isAdminView, user } = useAuth();
   const right = useRight('restaurant.tables.manage');
   const manage = right.can;
 
-  // 2D is the floor plan; 3D is an opt-in view of the same tables.
-  const blocker = useMemo(() => (FLOOR_3D_ENABLED ? floor3dBlocker() : 'off'), []);
+  // 2D is the floor plan; 3D is an opt-in view of the same tables. With reduced motion, no WebGL2 or the
+  // Still quality the stage is on its Still tier and the flat plan is all there is.
+  const { tier, blocker } = useTwinGate(FLOOR_3D_ENABLED);
   const [view, setViewState] = useState(() => (FLOOR_3D_ENABLED ? readFloorView(user?.id) : '2d'));
   const setView = (next) => { setViewState(next); saveFloorView(user?.id, next); };
 
   const [locationId, setLocationId] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [layoutMode, setLayoutMode] = useState(false);
-  const [drag, setDrag] = useState(null);                 // { id, dx, dy, x, y } while a tile is carried
+  const [twinDrag, setTwinDrag] = useState(null);         // { id, x, y, rotation?, moved } while a table is carried in 3D
+  const twinDragRef = useRef(null);
+  const [rejectedId, setRejectedId] = useState(null);     // a table whose change the server refused, shown for a moment
   const [config, setConfig] = useState(null);             // { table, shape, size, seats } in the table dialog
   const [newLabel, setNewLabel] = useState('');
   const [toDelete, setToDelete] = useState(null);
   const [partyOpen, setPartyOpen] = useState(false);
   const [party, setParty] = useState({ partyName: '', phone: '', partySize: '2', quotedWaitMinutes: '' });
-  const canvas = useRef(null);
-  const justMoved = useRef(false);    // the click that ends a drag is not a click on the table
 
   const ask = right.ask && !isAdminView;     // locations and tables are the owner's: refused to an admin looking in
 
@@ -94,12 +94,18 @@ export default function RestaurantTables() {
 
   const refreshTables = () => qc.invalidateQueries({ queryKey: ['restaurant-tables'] });
   const refreshWaitlist = () => qc.invalidateQueries({ queryKey: ['restaurant-waitlist'] });
+  // A change the server refused: that table shows it for a moment (TwinStateFrame), and the toast says why.
+  useEffect(() => {
+    if (!rejectedId) return undefined;
+    const id = setTimeout(() => setRejectedId(null), 3500);
+    return () => clearTimeout(id);
+  }, [rejectedId]);
   const said = (err, did) => toast.stop(err.statusCode === 403 ? `You do not have the right to ${did}. ${err.message}` : (err.message || `Could not ${did}.`));
 
   const setStatus = useMutation({
     mutationFn: ({ id, status }) => restaurantApi.updateTableStatus(id, status),
     onSuccess: () => { toast.go('Table updated'); refreshTables(); },
-    onError: (err) => said(err, 'change this table'),
+    onError: (err, vars) => { setRejectedId(vars.id); said(err, 'change this table'); },
   });
   const addTable = useMutation({
     mutationFn: (label) => locApi.createTable(branchId, label),
@@ -117,7 +123,7 @@ export default function RestaurantTables() {
     onMutate: ({ id, metadata }) => {
       qc.setQueryData(['restaurant-tables', branchId], (old) => (old ? { ...old, tables: old.tables.map((t) => (t.id === id ? { ...t, metadata } : t)) } : old));
     },
-    onError: (err) => { refreshTables(); said(err, 'save the layout'); },
+    onError: (err, vars) => { setRejectedId(vars.id); refreshTables(); said(err, 'save the layout'); },
     onSettled: () => refreshTables(),
   });
   const addParty = useMutation({
@@ -136,25 +142,7 @@ export default function RestaurantTables() {
     onError: (err) => said(err, 'remove this party'),
   });
 
-  const layoutOf = (table, index) => {
-    const spot = savedLayoutOf(table, index);
-    return drag?.id === table.id ? { ...spot, x: drag.x, y: drag.y } : spot;
-  };
-  // The scene's copy: the saved layout only (no drag in 3D), stable between renders.
-  const savedLayoutOf = useCallback((table, index) => {
-    const meta = table.metadata || {};
-    const spot = defaultSpot(index);
-    const shape = meta.shape === 'round' ? 'round' : 'rectangle';
-    const size = recordedSize(meta.size);
-    const seats = asNumber(meta.seats);
-    // The tile is the table and its chairs: it follows the size, and a long table grows with its seats.
-    const { w, h } = tileSize(tableDimensions(shape, size, seats));
-    return {
-      x: asNumber(meta.positionX) ?? spot.positionX,
-      y: asNumber(meta.positionY) ?? spot.positionY,
-      shape, size, seats, w, h,
-    };
-  }, []);
+  // The saved layout only (shared with the Home floor card). Both views draw from it.
   const openConfig = (table, spot) => setConfig({ table, shape: spot.shape, size: spot.size || 'medium', seats: spot.seats ? String(spot.seats) : '' });
   const editFromScene = (id) => {
     const index = tables.findIndex((t) => t.id === id);
@@ -162,26 +150,37 @@ export default function RestaurantTables() {
   };
   const metadataFor = (table, change) => ({ rotation: 0, ...(table.metadata || {}), ...change });
 
-  const startDrag = (event, table, index) => {
-    if (!layoutMode || !manage) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const spot = layoutOf(table, index);
-    setDrag({ id: table.id, dx: event.clientX - box.left, dy: event.clientY - box.top, x: spot.x, y: spot.y, w: spot.w, h: spot.h, moved: false });
+  // Moving or turning a table saves its place on the server; the table shows "updating…" until it answers.
+  const commitSpot = (table, { x, y, rotation }) => {
+    saveLayout.mutate({ id: table.id, metadata: metadataFor(table, { positionX: x, positionY: y, ...(rotation !== undefined ? { rotation } : {}) }) });
   };
-  const moveDrag = (event) => {
-    if (!drag || !canvas.current) return;
-    const box = canvas.current.getBoundingClientRect();
-    const x = Math.round(Math.max(0, Math.min(event.clientX - box.left - drag.dx, box.width - (drag.w ?? TILE))) / 10) * 10;
-    const y = Math.round(Math.max(0, Math.min(event.clientY - box.top - drag.dy, box.height - (drag.h ?? TILE))) / 10) * 10;
-    setDrag({ ...drag, x, y, moved: true });
+  const setCarried = (next) => { twinDragRef.current = next; setTwinDrag(next); };
+  const carriedFor = (id) => {
+    const cur = twinDragRef.current;
+    if (cur?.id === id) return cur;
+    const index = tables.findIndex((t) => t.id === id);
+    const spot = index >= 0 ? savedLayoutOf(tables[index], index) : { x: 0, y: 0 };
+    return { id, x: spot.x, y: spot.y, rotation: spot.rotation, moved: false };
   };
-  const endDrag = () => {
-    justMoved.current = Boolean(drag?.moved);
-    if (drag?.moved) {
-      const table = tables.find((t) => t.id === drag.id);
-      if (table) saveLayout.mutate({ id: table.id, metadata: metadataFor(table, { positionX: drag.x, positionY: drag.y }) });
-    }
-    setDrag(null);
+  const carryTo = (id, spot) => setCarried({ ...carriedFor(id), x: spot.x, y: spot.y, moved: true });
+  const turnTo = (id, rotation) => setCarried({ ...carriedFor(id), rotation, moved: true });
+  const dropCarried = () => {
+    const cur = twinDragRef.current;
+    setCarried(null);
+    const table = cur?.moved ? tables.find((t) => t.id === cur.id) : null;
+    if (table) commitSpot(table, { x: cur.x, y: cur.y, rotation: cur.rotation });
+  };
+
+  const scene = useMemo(() => layoutScene(tables, savedLayoutOf), [tables, savedLayoutOf]);
+  const narrowAisles = useMemo(() => aisleWarnings(scene.items), [scene]);
+  const byId = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables]);
+  // What the server says about a table, and what the person asked for that it has not confirmed yet.
+  const statusOf = useCallback((id) => serverStatusOf(byId.get(id)), [byId]);
+  const pendingOf = (id) => {
+    if (rejectedId === id) return { status: 'rejected' };
+    if (setStatus.isPending && setStatus.variables?.id === id) return { requested: setStatus.variables.status };
+    if (saveLayout.isPending && saveLayout.variables?.id === id) return { requested: 'layout' };
+    return null;
   };
 
   const count = (group) => tables.filter((t) => tableState(t).group === group).length;
@@ -203,7 +202,7 @@ export default function RestaurantTables() {
   const tab = selected?.currentTab ? (selected.dineInTabs || []).find((t) => t.id === selected.currentTab.id) || null : null;
   const total = tab ? tabTotal(tab) : null;
   const state = selected ? tableState(selected) : null;
-  const showing3d = FLOOR_3D_ENABLED && view === '3d' && !blocker && !layoutMode && !loading && !tableFailure && tables.length > 0;
+  const showing3d = FLOOR_3D_ENABLED && view === '3d' && !blocker && !loading && !tableFailure && tables.length > 0;
 
   return (
     <div data-testid="floor-plan">
@@ -243,9 +242,9 @@ export default function RestaurantTables() {
               <CardHead>
                 <div style={{ display: 'grid', gap: 2 }}>
                   <div>Tables</div>
-                  <div className="i-small">{layoutMode ? 'Drag a table to move it. Select one to change its shape, size and seats.' : 'Select a table to see its tab.'}</div>
+                  <div className="i-small">{layoutMode ? 'Drag a table to move it, or focus it and use the arrow keys (R turns it). Select one to change its shape, size and seats.' : 'Select a table to see its tab.'}</div>
                 </div>
-                {FLOOR_3D_ENABLED && !layoutMode && (
+                {FLOOR_3D_ENABLED && (
                   <div role="group" aria-label="Floor view" style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
                     <button type="button" style={chip(view === '2d')} aria-pressed={view === '2d'} onClick={() => setView('2d')}>2D</button>
                     <button
@@ -270,64 +269,39 @@ export default function RestaurantTables() {
                   <Empty icon={Grid3x3} title="No tables on this branch yet" body={manage ? 'Add the first one under “Add or remove tables”.' : 'The owner has not added any tables.'} />
                 ) : showing3d ? (
                   <Suspense fallback={<Skel h={460} />}>
-                    <FloorScene
-                      tables={tables}
-                      layoutOf={savedLayoutOf}
-                      tile={TILE}
-                      stateOf={tableState}
+                    <FloorTwin
+                      scene={scene}
+                      drag={twinDrag}
+                      editing={layoutMode && manage}
+                      tier={tier}
                       selectedId={selectedId}
+                      statusOf={statusOf}
+                      pendingOf={pendingOf}
                       onSelect={setSelectedId}
                       onEdit={manage ? editFromScene : undefined}
+                      onMove={carryTo}
+                      onRotate={turnTo}
+                      onDrop={dropCarried}
                     />
                   </Suspense>
                 ) : (
-                  <div
-                    ref={canvas}
-                    data-testid="floor-canvas"
-                    onMouseMove={moveDrag}
-                    onMouseUp={endDrag}
-                    onMouseLeave={endDrag}
-                    // The dot grid is the floor's own: tables snap to it when they are moved.
-                    style={{ position: 'relative', height: 460, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface-sunk)', backgroundImage: 'radial-gradient(var(--line-firm) 1px, transparent 1px)', backgroundSize: '20px 20px', overflow: 'hidden' }}
-                  >
-                    {tables.map((table, index) => {
-                      const spot = layoutOf(table, index);
-                      const st = tableState(table);
-                      const on = table.id === selectedId;
-                      return (
-                        <button
-                          key={table.id}
-                          type="button"
-                          aria-label={`${table.label}, ${st.label}`}
-                          aria-pressed={on}
-                          data-testid={`table-${table.id}`}
-                          onMouseDown={(e) => startDrag(e, table, index)}
-                          onClick={() => {
-                            if (justMoved.current) { justMoved.current = false; return; }
-                            if (layoutMode && manage) openConfig(table, spot);
-                            setSelectedId(table.id);
-                          }}
-                          // A table is a plain tile: its status is the dot and the word on it, never its fill.
-                          style={{
-                            position: 'absolute', left: spot.x, top: spot.y, width: spot.w, height: spot.h, display: 'flex', flexDirection: 'column',
-                            alignItems: 'center', justifyContent: 'center', gap: spot.h < 100 ? 3 : 5, padding: spot.h < 100 ? 6 : 8, cursor: layoutMode ? 'grab' : 'pointer', userSelect: 'none',
-                            borderRadius: spot.shape === 'round' ? '50%' : 'var(--r4)', font: 'inherit',
-                            border: `1px solid ${on ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
-                            outline: on ? '1px solid var(--accent-ink)' : 'none', outlineOffset: -2,
-                            background: on ? 'var(--accent-soft)' : 'var(--surface)',
-                            color: 'var(--text)', zIndex: drag?.id === table.id ? 5 : 1,
-                          }}
-                        >
-                          <span style={{ font: '600 14px/1.2 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: spot.h < 100 ? 1 : 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', font: '500 13px/1.1 var(--font)', color: TONE_INK[st.tone] || 'var(--text-2)', textAlign: 'center' }}>
-                            <i aria-hidden style={{ width: 6, height: 6, flex: 'none', borderRadius: '50%', background: 'currentColor' }} />{st.label}
-                          </span>
-                          {spot.seats != null && (
-                            <span className="i-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, lineHeight: 1, color: 'var(--text-3)' }}><Users size={14} strokeWidth={1.75} />{spot.seats}</span>
-                          )}
-                        </button>
-                      );
-                    })}
+                  <FlatFloorPlan
+                    tables={tables}
+                    spotOf={savedLayoutOf}
+                    selectedId={selectedId}
+                    editing={layoutMode && manage}
+                    tier={tier}
+                    statusOf={statusOf}
+                    pendingOf={pendingOf}
+                    onSelect={setSelectedId}
+                    onConfigure={openConfig}
+                    onCommit={commitSpot}
+                  />
+                )}
+                {layoutMode && manage && narrowAisles.length > 0 && (
+                  <div role="status" data-testid="aisle-warnings" style={{ marginTop: 12, display: 'grid', gap: 4, padding: '10px 12px', borderRadius: 'var(--r3)', border: '1px solid var(--stop-edge)', background: 'var(--stop-bg)', color: 'var(--stop)', font: '500 13px/1.4 var(--font)' }}>
+                    {narrowAisles.slice(0, 3).map((w) => <div key={`${w.a}:${w.b}`}>{aisleText(w)}</div>)}
+                    {narrowAisles.length > 3 && <div>And {narrowAisles.length - 3} more.</div>}
                   </div>
                 )}
               </CardBody>
@@ -365,14 +339,14 @@ export default function RestaurantTables() {
                                     <td data-numeric style={{ paddingRight: 0 }}>
                                       {total.unpriced.includes(item)
                                         ? <span style={{ color: 'var(--stop)' }}>{total.currency === 'GHS' ? 'No cedi price' : 'No price'}</span>
-                                        : moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency, rate)}
+                                        : moneyIn(total.currency === 'GHS' ? item.lineTotalGhs : item.lineTotalUsdc, total.currency)}
                                     </td>
                                   </tr>
                                 ))}
                                 <tr>
                                   <td style={{ paddingLeft: 0, fontWeight: 600, color: 'var(--text)' }}>Total so far</td>
                                   <td data-numeric style={{ paddingRight: 0, fontWeight: 600 }} data-testid="tab-total">
-                                    {total.total == null ? 'Cannot be given' : moneyIn(total.total, total.currency, rate)}
+                                    {total.total == null ? 'Cannot be given' : moneyIn(total.total, total.currency)}
                                   </td>
                                 </tr>
                                 {total.total == null && (

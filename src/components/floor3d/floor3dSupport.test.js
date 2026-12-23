@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHAIR_GAP, CHAIR_PITCH, chairSpots, floor3dBlocker, MIN_TILE, PX_PER_UNIT, readFloorView, recordedSize, saveFloorView, sceneTables,
-  tableDimensions, tileSize,
+  stillReason, tableDimensions, tileSize,
 } from './floor3dSupport';
 
 const memory = () => {
@@ -157,5 +157,14 @@ describe('chairs per size', () => {
     expect(items[0].dims.width).toBe(tableDimensions('rectangle', 'large', 12).width);
     expect(items[1].x - items[0].x).toBeCloseTo((400 + layoutOf(tables[1]).w / 2 - tileA.w / 2) / PX_PER_UNIT);
     expect(spanX).toBeCloseTo((400 + layoutOf(tables[1]).w) / PX_PER_UNIT);
+  });
+});
+
+describe('why the floor is flat', () => {
+  it('names reduced motion first, then a browser with no WebGL2, then the person\'s own choice', () => {
+    expect(stillReason(fakeWindow({ reduced: true }))).toBe('reduced-motion');
+    expect(stillReason(fakeWindow({ webgl: false }))).toBe('no-webgl');
+    expect(stillReason(fakeWindow())).toBe('chosen');
+    expect(stillReason(null)).toBe('unsupported');
   });
 });

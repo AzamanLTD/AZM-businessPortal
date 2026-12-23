@@ -22,7 +22,7 @@ const tourSteps = {
     },
     {
       target: '[data-tour="main-nav"]',
-      content: 'The bar at the bottom holds the main parts of the business: Home, Operations, Money, People and Growth. The bar at the top moves between the sections of each.',
+      content: 'Use the bottom bar to choose an area, then the top bar to switch tools.',
     },
     {
       target: '[data-tour="notification-bell"]',
@@ -51,14 +51,25 @@ const tourSteps = {
   ],
 };
 
-export function ProductTour({ tourName, run, onClose }) {
-  const declared = tourSteps[tourName] || [];
+export function visibleTourSteps(tourName) {
+  return (tourSteps[tourName] || []).flatMap((step) => {
+    const target = document.querySelector(step.target);
+    if (!target) return [];
+    if (step.target !== '[data-tour="main-nav"]') return [step];
+    const names = Array.from(target.querySelectorAll('.az-bar__label'), (el) => el.textContent.trim()).filter(Boolean);
+    if (!names.length) return [step];
+    const areas = new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
+    return [{ ...step, content: 'Your bottom bar shows ' + areas + '. Choose an area, then use the top bar to switch tools.' }];
+  });
+}
+
+export function ProductTour({ tourName, run, onClose, scope }) {
   const [steps, setSteps] = useState([]);
 
   useEffect(() => {
     if (!run) { setSteps([]); return; }
     // Only keep steps whose anchor is mounted when the tour starts.
-    setSteps(declared.filter(s => document.querySelector(s.target)));
+    setSteps(visibleTourSteps(tourName));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, tourName]);
 
@@ -67,10 +78,10 @@ export function ProductTour({ tourName, run, onClose }) {
   const handleEvent = useCallback((data) => {
     const { status } = data;
     if (status === STATUS.FINISHED || status === STATUS.SKIPPED) {
-      markTourComplete(tourName);
+      markTourComplete(tourName, scope);
       onClose?.();
     }
-  }, [tourName, onClose]);
+  }, [tourName, scope, onClose]);
 
   // No anchors mounted (yet) — nothing to tour, don't leave a dangling run.
   useEffect(() => {
@@ -116,19 +127,21 @@ export function ProductTour({ tourName, run, onClose }) {
   );
 }
 
-export function shouldShowTour(tourName) {
+const tourKey = (tourName, scope) => scope ? JSON.stringify([scope, tourName]) : tourName;
+
+export function shouldShowTour(tourName, scope) {
   try {
     const completed = JSON.parse(localStorage.getItem(TOUR_STORAGE_KEY) || '{}');
-    return !completed[tourName];
+    return !completed[tourKey(tourName, scope)];
   } catch {
     return true;
   }
 }
 
-export function markTourComplete(tourName) {
+export function markTourComplete(tourName, scope) {
   try {
     const completed = JSON.parse(localStorage.getItem(TOUR_STORAGE_KEY) || '{}');
-    completed[tourName] = true;
+    completed[tourKey(tourName, scope)] = true;
     localStorage.setItem(TOUR_STORAGE_KEY, JSON.stringify(completed));
   } catch {
     // Storage unavailable — the tour simply re-runs next visit.

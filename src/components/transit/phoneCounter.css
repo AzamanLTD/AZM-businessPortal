@@ -1,0 +1,185 @@
+/* The station counter on a phone (PhoneCounter.jsx). Drawn only at 767px and under. */
+
+:is(.pc, .counter-desk) {
+  --pc-deep: #073f37;
+  --pc-on-deep: #ffffff;
+  --pc-on-deep-2: #d6e7da;
+  --pc-seat: #ffffff;
+  --pc-seat-text: #202321;
+  --pc-seat-edge: #8f9995;
+  --pc-shell: #dfe4e1;
+  --pc-shell-edge: #adb6b3;
+  --pc-off: #b9bfbd;
+  --pc-off-text: #3a3f3d;
+  --pc-glass: linear-gradient(120deg, #abc7d0 30%, #cfe0e4 30% 34%, #abc7d0 34% 37%, #cfe0e4 37% 39%, #abc7d0 39%);
+  --pc-pick: #073f37;
+  --pc-pick-text: #ffffff;
+
+}
+.pc {
+  /* Fills the sheet it is on, whatever padding the sheet's scroller has. */
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; margin: 0;
+  background: var(--bg); color: var(--text); font: 400 15px/1.45 var(--font);
+}
+.dark :is(.pc, .counter-desk) {
+  --pc-deep: #0b4a40;
+  --pc-seat: #2f3533;
+  --pc-seat-text: #f3f5f3;
+  --pc-seat-edge: #75807b;
+  --pc-shell: #1d2220;
+  --pc-shell-edge: #4b5551;
+  --pc-off: #171a19;
+  --pc-off-text: #a3aca8;
+  --pc-glass: linear-gradient(120deg, #35505a 30%, #456570 30% 34%, #35505a 34% 37%, #456570 37% 39%, #35505a 39%);
+  --pc-pick: #a5dfcb;
+  --pc-pick-text: #06251f;
+}
+
+.pc button { min-height: 48px; }
+.pc .i-input { min-height: 48px; font-size: 16px; }
+.pc button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
+
+/* ── the head ─────────────────────────────────────────────────────────────── */
+.pc__head { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 16px 4px; }
+.pc__title { flex: 1; min-width: 0; }
+.pc__title h1 { margin: 0; font: 650 22px/1.2 var(--font); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.pc__title h1:focus { outline: none; }
+.pc__title p { margin: 3px 0 0; font: 400 13px/1.4 var(--font); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pc__back { flex: none; width: 48px; margin-left: -12px; display: grid; place-items: center; border: 0; border-radius: 14px; background: none; color: inherit; cursor: pointer; }
+.pc__change { flex: none; min-width: 48px; padding: 0 4px; border: 0; background: none; color: inherit; font: 600 14px/1 var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pc__head--band { padding-block: 8px; background: var(--pc-deep); color: var(--pc-on-deep); }
+.pc__head--band .pc__title p { color: var(--pc-on-deep-2); }
+.pc__head--band button:focus-visible { outline-color: #ffffff; outline-offset: -3px; }
+
+/* ── the part that scrolls ────────────────────────────────────────────────── */
+.pc__body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
+.pc__body > * { flex: none; }
+.pc[data-step='seats'] .pc__body { gap: 6px; padding: 8px 12px; }
+
+/* ── the foot ─────────────────────────────────────────────────────────────── */
+.pc__foot {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface); border-top: 1px solid var(--line);
+}
+.pc__sum { min-width: 0; }
+.pc__sum small { display: block; font: 400 13px/1.4 var(--font); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc__sum b { display: block; font: 650 19px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+.pc__go.i-btn { flex: none; height: auto; padding: 0 20px; border-radius: 15px; border-color: transparent; background: var(--pc-deep); color: var(--pc-on-deep); }
+.pc__go.i-btn:disabled { opacity: 1; background: var(--surface-sunk); color: var(--text-3); }
+.pc__go--wide.i-btn { flex: 1; }
+
+/* ── departures ───────────────────────────────────────────────────────────── */
+.pc-find { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.pc-trips > div { border-bottom: 1px solid var(--line); }
+.pc-trip {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: 100%; padding: 14px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.pc-trip:disabled { opacity: 0.5; cursor: default; }
+.pc-trip__time { font: 650 20px/1.1 var(--font); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.pc-trip__to { display: block; font: 600 16px/1.3 var(--font); overflow-wrap: anywhere; }
+.pc-trip__more { display: block; margin-top: 2px; font: 400 13px/1.4 var(--font); color: var(--text-2); }
+.pc-trip__fare { display: grid; justify-items: end; gap: 4px; font: 600 14px/1.2 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── the coach ────────────────────────────────────────────────────────────── */
+.pc-key { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-legend { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.pc-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.pc-legend li::before { content: ''; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--pc-seat-edge); background: var(--pc-seat); }
+.pc-legend li[data-seat='chosen']::before { background: var(--pc-pick); border-color: var(--pc-pick); }
+.pc-legend li[data-seat='sold']::before { background: var(--pc-off); }
+.pc-legend li[data-seat='held']::before { background: var(--pc-off); border-style: dashed; border-color: var(--pc-off-text); }
+
+.pc__body > .pc-coach { flex: 0 1 auto; }
+.pc-coach {
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column;
+  /* Short screens scroll the page rather than squeeze the coach to nothing. */
+  min-height: min(200px, 100%);
+  width: fit-content; min-width: min(220px, 100%); max-width: calc(100% - 16px); margin: 0 auto;
+  padding: 8px 12px; border: 2px solid var(--pc-shell-edge); border-radius: 48px 48px 20px 20px; background: var(--pc-shell);
+}
+.pc-coach::before, .pc-coach::after { content: ''; position: absolute; top: 74px; width: 6px; height: 40px; border-radius: 5px; background: #323a3a; }
+.pc-coach::before { left: -7px; }
+.pc-coach::after { right: -7px; }
+.pc-coach__glass {
+  flex: none; position: relative; display: grid; place-items: center; height: 38px; margin: 0 6px 6px;
+  border-radius: 34px 34px 8px 8px; background: var(--pc-glass); color: #16282d;
+  font: 700 12px/1 var(--font); letter-spacing: 0.12em; text-transform: uppercase;
+}
+.dark .pc-coach__glass { color: #eaf3f5; }
+.pc-coach__wheel { position: absolute; left: 22px; top: 7px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
+.pc-coach__seats { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.pc-coach__grid { display: grid; grid-auto-rows: 64px; column-gap: 5px; justify-content: safe center; }
+.pc-coach__row { align-self: center; text-align: center; font: 500 12px/1 var(--font); color: var(--text-2); }
+.pc-coach__span { flex: none; margin: 0; padding: 6px 0 0; text-align: center; font: 500 12px/1.2 var(--font); color: var(--text-2); }
+
+.pc-seat {
+  position: relative; align-self: center; box-sizing: border-box; width: 100%; min-width: 48px; height: 54px; padding: 0 0 6px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--pc-seat-edge); border-radius: 14px 14px 8px 8px; background: var(--pc-seat); color: var(--pc-seat-text);
+  font: 650 14px/1.1 var(--font); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation;
+}
+/* The cushion's front edge. */
+.pc-seat::after { content: ''; position: absolute; inset: auto 6px 2px; height: 5px; border-radius: 4px; background: currentColor; opacity: 0.18; }
+.pc-seat small { font: 500 11px/1.1 var(--font); }
+.pc-seat[data-seat='chosen'] { background: var(--pc-pick); border-color: var(--pc-pick); color: var(--pc-pick-text); }
+.pc-seat[data-seat='sold'], .pc-seat[data-seat='held'] { background: var(--pc-off); color: var(--pc-off-text); }
+.pc-seat[data-seat='held'] { border-style: dashed; border-color: var(--pc-off-text); }
+.pc-seat:disabled { cursor: default; }
+.pc .pc-seat:focus-visible { outline-offset: -3px; }
+.pc .pc-seat[data-seat='chosen']:focus-visible { outline-color: var(--pc-pick-text); }
+
+.pc-note { margin: 0; text-align: center; font: 400 13px/1.4 var(--font); color: var(--text-2); }
+
+/* ── the buyer ────────────────────────────────────────────────────────────── */
+.pc-bill { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pc-bill span:first-child { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pc-bill span:last-child { flex: none; font: 650 22px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+.pc-switch { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+
+.counter-desk { container-type:inline-size; color:var(--text); }
+.counter-desk summary { cursor:pointer; min-height:48px; }
+.counter-departures > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; border-radius:16px; color:white; background:var(--pc-deep); font:650 20px/1.2 var(--font); }
+.counter-departures summary small { display:block; color:var(--pc-on-deep-2); font:450 14px/1.4 var(--font); }
+.counter-departures summary span:last-child { font:600 14px/1.4 var(--font); }
+.counter-departures[open] > summary { margin-bottom:16px; }
+.counter-work { display:grid; grid-template-columns: minmax(308px,1.2fr) minmax(245px,1fr); align-items:start; gap:24px; }
+.counter-map { display:flex; flex-direction:column; min-width:0; align-items:stretch; }
+.counter-map .pc-coach { max-height:clamp(250px, calc(100dvh - 386px), 680px); min-height:0; }
+.counter-buyer { padding:20px 0; }
+.counter-buyer h2 { margin:0 0 16px; }
+.counter-lookup { margin-top:12px; border-top:1px solid var(--border); }
+.counter-lookup summary { padding-block:14px; font-weight:600; }
+.counter-map .pc-note { margin-top:8px; }
+@container (max-width:580px) { .counter-work { grid-template-columns:1fr; gap:0; } }
+.pc-coach { background:var(--pc-shell); padding-inline:8px; }
+.pc-coach__grid { padding-block:3px; column-gap:4px; }
+.pc-seat { border:0; border-radius:15px 15px 10px 10px; background:transparent; isolation:isolate; padding:0 0 5px; }
+.pc-seat::before { content:''; position:absolute; inset:1px 5px 6px; border-radius:14px 14px 8px 8px; background:var(--pc-seat); border:1px solid var(--pc-seat-edge); box-shadow:0 4px var(--pc-seat-edge); z-index:-1; }
+.pc-seat::after { inset:19px 0 6px; height:auto; background:transparent; border-inline:4px solid var(--pc-seat-edge); opacity:1; }
+.pc-seat[data-seat='chosen'] { background:transparent; --pc-seat:var(--pc-pick); --pc-seat-edge:var(--pc-pick); }
+.pc-seat:is([data-seat='sold'],[data-seat='held']) { background:transparent; --pc-seat:var(--pc-off); cursor:default; }
+.pc-seat[data-seat='held']::before { border-style:dashed; }
+.pc-seat[data-seat='held'] small { font-size:10px; }
+.pc-seat:enabled:hover::before { outline:2px solid var(--pc-pick); }
+.pc-seat[data-seat='chosen']::before { outline:2px solid var(--pc-pick); outline-offset:2px; }
+
+.pc-refresh { display:grid; place-items:center; position:relative; color:var(--text); border:0; background:none; min-width:48px; height:48px; cursor:pointer; }
+.pc-refresh span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.counter-departures summary > span:last-child { white-space:nowrap; }
+.counter-departures > summary span[role=heading] { font:inherit; }
+
+/* The button that empties a search box takes room only when there is something to empty. */
+.pc .i-input:placeholder-shown::-webkit-search-cancel-button { display: none; }
+
+/* The narrowest phones: long station names leave the room to the seats and the list. */
+@media (max-width: 359px) {
+  .pc__head--band .pc__title h1 { font-size: 18px; letter-spacing: -0.01em; }
+  .pc-find .i-input { padding-inline: 10px; }
+  .pc-seat small { letter-spacing: -0.03em; }
+  .pc-trip { grid-template-columns: 58px minmax(0, 1fr); row-gap: 6px; padding: 12px 0; }
+  .pc-trip__time { align-self: start; padding-top: 1px; }
+  .pc-trip__fare { grid-column: 2; display: flex; align-items: center; justify-content: space-between; }
+}

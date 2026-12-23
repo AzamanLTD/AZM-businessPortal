@@ -1,67 +1,64 @@
 /**
- * Business type configuration — drives type-specific dashboards, nav, and widgets.
- * Each business category maps to a "type" that determines which management
- * tools appear in the portal.
+ * Business type configuration: the label, icon and storefront defaults of each
+ * kind of business. Which pages and widgets a kind has is src/lib/capabilities.js.
  *
  * Sentry tenet: "Disable (and explain), don't hide" — features not relevant
  * to a business type are shown but disabled with a tooltip explaining why.
  */
 
+// One neutral accent for every type. The phone preview used to tint itself in
+// a bright colour per type; the portal keeps colour for status, so every type
+// now previews in the same quiet slate.
+const PREVIEW_ACCENT = '#5b6168';
+
 export const BUSINESS_TYPES = {
   TRANSIT: {
     label: 'Transit and transport',
     icon: 'Bus',
-    color: '#4f8ef7',
+    color: PREVIEW_ACCENT,
     category: 'LOGISTICS',
-    navItems: ['transit', 'reservations', 'manifests', 'seatMap', 'fleet', 'drivers', 'retailInventory', 'guests', 'finance'],
     description: 'Manage trips, seat maps, bookings, and passenger check-ins',
   },
   RESTAURANT: {
     label: 'Restaurant',
     icon: 'UtensilsCrossed',
-    color: '#f59e0b',
+    color: PREVIEW_ACCENT,
     category: 'FOOD_BEVERAGE',
-    navItems: ['reservations', 'dineIn', 'kitchen', 'tables', 'inventory', 'retailInventory', 'employees', 'guests', 'marketing', 'finance'],
     description: 'Manage reservations, table availability, dine-in tabs, and guest check-ins',
   },
   HOTEL: {
     label: 'Hotel',
     icon: 'Building2',
-    color: '#a78bfa',
+    color: PREVIEW_ACCENT,
     category: 'HOSPITALITY',
-    navItems: ['reservations', 'checkin', 'frontdesk', 'rooms', 'housekeeping', 'guests', 'marketing', 'finance'],
     description: 'Manage room bookings, showcase gallery, availability, and guest check-ins',
   },
   FUEL: {
     label: 'Fuel station',
     icon: 'Fuel',
-    color: '#f97316',
+    color: PREVIEW_ACCENT,
     category: 'FUEL',
-    navItems: ['finance'],
     description: 'Manage your fuel station, its team and its storefront',
   },
   RETAIL: {
     label: 'Retail',
     icon: 'ShoppingBag',
-    color: '#00d97e',
+    color: PREVIEW_ACCENT,
     category: 'RETAIL',
-    navItems: ['checkin', 'marketing', 'finance'],
     description: 'Manage products, orders, and customer check-ins',
   },
   SERVICES: {
     label: 'Services',
     icon: 'Briefcase',
-    color: '#00b8d9',
+    color: PREVIEW_ACCENT,
     category: 'FREELANCE_SERVICES',
-    navItems: ['reservations', 'checkin'],
     description: 'Manage appointments, bookings, and client check-ins',
   },
   GENERAL: {
     label: 'General business',
     icon: 'Store',
-    color: '#7b7b9a',
+    color: PREVIEW_ACCENT,
     category: 'OTHER',
-    navItems: ['checkin'],
     description: 'Manage orders, products, and customer engagement',
   },
 };
@@ -94,49 +91,20 @@ export function getBusinessType(category) {
 
 /** Resolve configuration from a full business profile or a type/category string. */
 export function getTypeConfig(bizProfileOrType) {
-  const categoryOrType = typeof bizProfileOrType === 'string'
-    ? bizProfileOrType
-    : bizProfileOrType?.category;
-  const type = getBusinessType(categoryOrType);
+  // A profile is read by every field the server may have filled, so the same
+  // business is the same kind of business on every page (src/lib/capabilities.js).
+  let type;
+  if (bizProfileOrType && typeof bizProfileOrType === 'object') {
+    type = 'GENERAL';
+    for (const field of [bizProfileOrType.category, bizProfileOrType.businessType, bizProfileOrType.business_type, bizProfileOrType.type]) {
+      const kind = field ? getBusinessType(field) : 'GENERAL';
+      if (kind !== 'GENERAL') { type = kind; break; }
+    }
+  } else {
+    type = getBusinessType(bizProfileOrType);
+  }
   return { type, ...BUSINESS_TYPES[type] };
 }
-
-/** Check if a business type has a specific feature */
-export function hasFeature(bizProfile, feature) {
-  const config = getTypeConfig(bizProfile);
-  return config.navItems.includes(feature);
-}
-
-// ── Nav item definitions ────────────────────────────────────────────────────
-export const MARKETPLACE_NAV = {
-  transit: { label: 'Transit Trips', icon: 'Bus', to: '/transit' },
-  reservations: { label: 'Reservations', icon: 'CalendarCheck', to: '/reservations' },
-  checkin: { label: 'Check-In', icon: 'QrCode', to: '/checkin' },
-  reviews: { label: 'Reviews', icon: 'Star', to: '/reviews' },
-  dineIn: { label: 'Dine-In Tabs', icon: 'Utensils', to: '/dine-in' },
-  marketing: { label: 'Marketing', icon: 'Megaphone', to: '/marketing' },
-  finance: { label: 'Finance', icon: 'Wallet', to: '/finance' },
-  showcase: { label: 'Showcase', icon: 'showcase', to: '/showcase' },
-  seatMap: { label: 'Seat Map Editor', icon: 'seatMap', to: '/transit' },
-  inventory: { label: 'Inventory', icon: 'Package', to: '/restaurant-inventory' },
-  retailInventory: { label: 'Retail Inventory', icon: 'ShoppingCart', to: '/retail-inventory' },
-  guests: { label: 'Guests', icon: 'guests', to: '/guests' },
-  
-  // Hotel Ops
-  rooms: { label: 'Room Status', icon: 'BedDouble', to: '/hotel-rooms' },
-  housekeeping: { label: 'Housekeeping', icon: 'Sparkles', to: '/hotel-housekeeping' },
-  frontdesk: { label: 'Front Desk', icon: 'BellConcierge', to: '/hotel-front-desk' },
-  
-  // Restaurant Ops
-  kitchen: { label: 'Kitchen (KDS)', icon: 'ChefHat', to: '/restaurant-kitchen' },
-  tables: { label: 'Table Map', icon: 'LayoutDashboard', to: '/restaurant-tables' },
-  
-  // Transit Ops
-  fleet: { label: 'Fleet Status', icon: 'CarFront', to: '/transit-fleet' },
-  drivers: { label: 'Drivers', icon: 'SteeringWheel', to: '/transit-drivers' },
-  manifests: { label: 'Manifests', icon: 'FileSpreadsheet', to: '/transit-manifests' },
-};
-
 
 // ── Business-type-specific widget defaults ─────────────────────────────────
 // When a tile is added, these defaults customize the widget for the business type.

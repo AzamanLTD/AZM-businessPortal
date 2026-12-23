@@ -1,28 +1,27 @@
-import { Image as ImageIcon, ShoppingBag } from 'lucide-react';
+import { Image as ImageIcon, ShoppingBag } from '@/components/icons';
 
 import { STOREFRONT_STUDIO_TOKENS, toPreviewPx } from '@/lib/storefrontStudioTokens';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { fmtGhs, fromUsdc } from '@/lib/cedi';
-import { useCediRate } from '@/lib/CediRate';
+import { fmtGhs } from '@/lib/cedi';
 
 const retailTokens = STOREFRONT_STUDIO_TOKENS.layout.retailCollection;
 
 /**
  * A product's price in cedis, as the storefront shows it to the merchant:
  * the real cedi price (`priceGhs`, or a price sent with currency GHS) as it
- * is, else the USDC price converted at the rate ("≈ GH₵ …"). With no rate a
- * USDC price is a dash; it is never shown in dollars.
+ * is. A price the server holds only in dollars is not converted: it is
+ * "Price unavailable", never a dollar amount and never 0.
  */
-function formatPrice(product, rate = null) {
+function formatPrice(product) {
   if (product?.priceGhs != null && product.priceGhs !== '') return fmtGhs(product.priceGhs);
-  const raw = product?.price ?? product?.priceUsdc;
+  const raw = product?.price;
   const price = typeof raw === 'number' ? raw : Number(raw);
   if (raw === null || raw === undefined || raw === '' || !Number.isFinite(price)) {
     return product?.available === false ? 'Currently unavailable' : 'Price unavailable';
   }
   const currency = String(product?.currency || '').toUpperCase();
   if (currency === 'GHS') return fmtGhs(price);
-  return fromUsdc(price, rate);
+  return 'Price unavailable';
 }
 
 function normalizeProducts(raw) {
@@ -42,7 +41,6 @@ export default function RetailCollectionBoxPreview({ props = {}, tokens = {} }) 
   const collectionTitle = props.title || 'Collection';
   const subtitle = typeof props.subtitle === 'string' ? props.subtitle : '';
   const products = normalizeProducts(props.products);
-  const { rate } = useCediRate();
   const accent = tokens.accent || '#6C4FD1';
   const surface = tokens.surface || '#ffffff';
   const border = tokens.border || '#e5e7eb';
@@ -161,7 +159,7 @@ export default function RetailCollectionBoxPreview({ props = {}, tokens = {} }) 
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}>
-                {product.available ? formatPrice(product, rate) : 'Currently unavailable'}
+                {product.available ? formatPrice(product) : 'Currently unavailable'}
               </p>
             </div>
           </div>

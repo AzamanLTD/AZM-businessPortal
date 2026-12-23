@@ -1,7 +1,7 @@
 // src/components/storefront/StorefrontHealthScore.jsx
 // Live storefront scoring panel — evaluates completeness and suggests improvements.
 import { Card, Tag } from '@/components/instrument';
-import { Check, X, TrendingUp, AlertTriangle, Lightbulb } from 'lucide-react';
+import { Check, X, TrendingUp, AlertTriangle, Lightbulb } from '@/components/icons';
 
 // ── Scoring Rules ─────────────────────────────────────────────────────
 // Each rule checks whether the storefront has an essential element.

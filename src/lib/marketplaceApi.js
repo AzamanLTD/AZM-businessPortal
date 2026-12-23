@@ -1,3 +1,4 @@
+import { workplaceRequest } from './workplaceRequest';
 import { request } from './apiCore';
 import { readReservationStats, readCheckInStats, readReviewStats, readInvoiceStats } from './statsShapes';
 import { KITCHEN_STATUSES } from './kitchenBoard';
@@ -16,9 +17,9 @@ export const transit = {
   // Backend: GET /api/marketplace/business/trips — scoped to the caller's
   // own business (NOT the customer-facing browse endpoint, which mixed in
   // every business's trips).
-  list: (params = {}) => {
+  list: (params = {}, businessId) => {
     const qs = new URLSearchParams(params).toString();
-    return request(`/api/marketplace/business/trips${qs ? `?${qs}` : ''}`);
+    return workplaceRequest(request, businessId)(`/api/marketplace/business/trips${qs ? `?${qs}` : ''}`);
   },
   // Backend: no single-trip GET exists, use list with id filter
   get: (id) => request(`/api/marketplace/business/trips?id=${id}`),
@@ -37,6 +38,11 @@ export const transit = {
   // Backend: GET /api/marketplace/transit/trips/:id/book (not quite - check)
   bookings: (tripId) => request(`/api/marketplace/transit/trips/${tripId}/book`, { method: 'POST' }),
 };
+
+/** The catalogue's sections (menu sections, shop shelves) of the business named: { success, sections }. */
+export const sectionsFor = (businessId) => ({
+  list: () => workplaceRequest(request, businessId)('/api/business/catalog/sections'),
+});
 
 export const reservations = {
   // Backend uses /api/reservations (not /api/business/reservations)
@@ -210,13 +216,17 @@ export const marketplaceApi = {
 // All endpoints are under /api/business-os/ and use the request() function already imported at top of file
 
 // ── Workforce API ────────────────────────────────────────────────────────────
+// Names the workplace a request is for. With none named the server answers for
+// the person's default one.
+const atWorkplace = (businessId) => (businessId ? { headers: { 'x-azaman-business': businessId } } : {});
+
 export const employeeApi = {
   // Employee CRUD
-  list: (params = {}) => {
+  list: (params = {}, businessId) => {
     const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/employees${qs ? `?${qs}` : ''}`);
+    return workplaceRequest(request, businessId)(`/api/business-os/employees${qs ? `?${qs}` : ''}`);
   },
-  getEmployees: () => request('/api/business-os/employees'),
+  getEmployees: (businessId) => request('/api/business-os/employees', atWorkplace(businessId)),
   getEmployee: (id) => request(`/api/business-os/employees/${id}`),
   addEmployee: (data) => request('/api/business-os/employees', { method: 'POST', body: JSON.stringify(data) }),
   create: (data) => request('/api/business-os/employees', { method: 'POST', body: JSON.stringify(data) }),
@@ -232,7 +242,7 @@ export const employeeApi = {
   updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
   permissionTemplates: () => request('/api/business-os/permission-templates'),
   // Self-service (employee's own data)
-  me: () => request('/api/business-os/employees/me'),
+  me: (businessId) => workplaceRequest(request, businessId)('/api/business-os/employees/me'),
   dashboard: () => request('/api/business-os/employees/my-dashboard'),
   myShifts: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
@@ -376,81 +386,110 @@ export const financeApi = {
   deleteLedgerEntry: (id) => request(`/api/business-os/ledger/${id}`, { method: 'DELETE' })
 };
 
-export const hotelOpsApi = {
-  // Rooms
-  getRooms: (params = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/hotel/rooms${qs ? `?${qs}` : ''}`);
-  },
-  rooms: (params = {}) => hotelOpsApi.getRooms(params),  // alias
-  createRoom: (data) => request('/api/business-os/hotel/rooms', { method: 'POST', body: JSON.stringify(data) }),
-  updateRoomStatus: (id, status) => request(`/api/business-os/hotel/rooms/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  getRoomRack: (params = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/hotel/room-rack${qs ? `?${qs}` : ''}`);
-  },
+export function hotelOpsApiFor(businessId) {
+  return buildHotelOpsApi(workplaceRequest(request, businessId));
+}
 
-  // Housekeeping
-  getHousekeepingTasks: (params = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/hotel/housekeeping${qs ? `?${qs}` : ''}`);
-  },
-  housekeeping: (params = {}) => hotelOpsApi.getHousekeepingTasks(params),  // alias
-  assignTask: (id, employeeId) => request(`/api/business-os/hotel/housekeeping/${id}/assign`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
-  updateChecklist: (id, checklist) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ checklist }) }),
-  // The route reads { itemIndex, done } and nothing else (businessOSRoutes.js PATCH /hotel/housekeeping/:id/checklist);
-  // ticking the last item completes the task on the server.
-  setChecklistItem: (id, itemIndex, done) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ itemIndex, done }) }),
-  // data is { photoProofUrl?, notes? }
-  completeTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/complete`, { method: 'POST', ...(data ? { body: JSON.stringify(data) } : {}) }),
-  inspectTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/inspect`, { method: 'POST', body: JSON.stringify(data) }),
-  updateHousekeepingStatus: (id, status) => {
-    // Map simple status to appropriate backend action
-    if (status === 'COMPLETED' || status === 'DONE') return hotelOpsApi.completeTask(id);
-    return hotelOpsApi.updateChecklist(id, { status });
-  },
+function buildHotelOpsApi(request) {
+  const hotelOpsApi = {
+    // Rooms
+    getRooms: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return request(`/api/business-os/hotel/rooms${qs ? `?${qs}` : ''}`);
+    },
+    rooms: (params = {}) => hotelOpsApi.getRooms(params),  // alias
+    createRoom: (data) => request('/api/business-os/hotel/rooms', { method: 'POST', body: JSON.stringify(data) }),
+    updateRoomStatus: (id, status) => request(`/api/business-os/hotel/rooms/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    getRoomRack: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return request(`/api/business-os/hotel/room-rack${qs ? `?${qs}` : ''}`);
+    },
 
-  // Front Desk
-  getFrontDesk: (params = {}) => {
-    const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/hotel/front-desk${qs ? `?${qs}` : ''}`);
-  },
-  arrivals: (date) => hotelOpsApi.getFrontDesk({ type: 'arrivals', date }),
-  departures: (date) => hotelOpsApi.getFrontDesk({ type: 'departures', date }),
-  inHouse: () => hotelOpsApi.getFrontDesk({ type: 'inhouse' }),
+    // Housekeeping
+    getHousekeepingTasks: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return request(`/api/business-os/hotel/housekeeping${qs ? `?${qs}` : ''}`);
+    },
+    housekeeping: (params = {}) => hotelOpsApi.getHousekeepingTasks(params),  // alias
+    assignTask: (id, employeeId) => request(`/api/business-os/hotel/housekeeping/${id}/assign`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
+    updateChecklist: (id, checklist) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ checklist }) }),
+    // The route reads { itemIndex, done } and nothing else (businessOSRoutes.js PATCH /hotel/housekeeping/:id/checklist);
+    // ticking the last item completes the task on the server.
+    setChecklistItem: (id, itemIndex, done) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ itemIndex, done }) }),
+    // data is { photoProofUrl?, notes? }
+    completeTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/complete`, { method: 'POST', ...(data ? { body: JSON.stringify(data) } : {}) }),
+    inspectTask: (id, data) => request(`/api/business-os/hotel/housekeeping/${id}/inspect`, { method: 'POST', body: JSON.stringify(data) }),
+    updateHousekeepingStatus: (id, status) => {
+      // Map simple status to appropriate backend action
+      if (status === 'COMPLETED' || status === 'DONE') return hotelOpsApi.completeTask(id);
+      return hotelOpsApi.updateChecklist(id, { status });
+    },
 
-  // Rate Calendar
-  getRateCalendar: (days = 14) => request(`/api/business-os/hotel/rate-calendar?days=${days}`),
-  upsertRateOverride: (data) => request('/api/business-os/hotel/rate-calendar', { method: 'POST', body: JSON.stringify(data) }),
-  deleteRateOverride: (id) => request(`/api/business-os/hotel/rate-calendar/${id}`, { method: 'DELETE' }),
-  // Room Block
-  blockRoom: (roomId, data) => request(`/api/business-os/hotel/rooms/${roomId}/block`, { method: 'POST', body: JSON.stringify(data) }),
-  deleteRoomBlock: (blockId) => request(`/api/business-os/hotel/rooms/block/${blockId}`, { method: 'DELETE' }),
-  // Room CRUD
-  updateRoom: (id, data) => request(`/api/business-os/hotel/rooms/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-  bulkCreateRooms: (data) => request('/api/business-os/hotel/rooms/bulk', { method: 'POST', body: JSON.stringify(data) }),
-  // Front Desk extended
-  walkIn: (data) => request('/api/business-os/hotel/front-desk/walk-in', { method: 'POST', body: JSON.stringify(data) }),
-  moveRoom: (reservationId, data) => request(`/api/business-os/hotel/front-desk/${reservationId}/move-room`, { method: 'POST', body: JSON.stringify(data) }),
-  // Housekeeping create
-  createTask: (data) => request('/api/business-os/hotel/housekeeping', { method: 'POST', body: JSON.stringify(data) }),
-  // { success, templates: { TASK_TYPE: [string] } }
-  getHousekeepingTemplates: () => request('/api/business-os/hotel/housekeeping/templates'),
+    // Front Desk
+    getFrontDesk: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return request(`/api/business-os/hotel/front-desk${qs ? `?${qs}` : ''}`);
+    },
+    arrivals: (date) => hotelOpsApi.getFrontDesk({ type: 'arrivals', date }),
+    departures: (date) => hotelOpsApi.getFrontDesk({ type: 'departures', date }),
+    inHouse: () => hotelOpsApi.getFrontDesk({ type: 'inhouse' }),
+
+    // Rate Calendar
+    getRateCalendar: (days = 14) => request(`/api/business-os/hotel/rate-calendar?days=${days}`),
+    upsertRateOverride: (data) => request('/api/business-os/hotel/rate-calendar', { method: 'POST', body: JSON.stringify(data) }),
+    deleteRateOverride: (id) => request(`/api/business-os/hotel/rate-calendar/${id}`, { method: 'DELETE' }),
+    // Room Block
+    blockRoom: (roomId, data) => request(`/api/business-os/hotel/rooms/${roomId}/block`, { method: 'POST', body: JSON.stringify(data) }),
+    deleteRoomBlock: (blockId) => request(`/api/business-os/hotel/rooms/block/${blockId}`, { method: 'DELETE' }),
+    // Room CRUD
+    updateRoom: (id, data) => request(`/api/business-os/hotel/rooms/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    bulkCreateRooms: (data) => request('/api/business-os/hotel/rooms/bulk', { method: 'POST', body: JSON.stringify(data) }),
+    // Front Desk extended
+    walkIn: (data) => request('/api/business-os/hotel/front-desk/walk-in', { method: 'POST', body: JSON.stringify(data) }),
+    moveRoom: (reservationId, data) => request(`/api/business-os/hotel/front-desk/${reservationId}/move-room`, { method: 'POST', body: JSON.stringify(data) }),
+    // Housekeeping create
+    createTask: (data) => request('/api/business-os/hotel/housekeeping', { method: 'POST', body: JSON.stringify(data) }),
+    // { success, templates: { TASK_TYPE: [string] } }
+    getHousekeepingTemplates: () => request('/api/business-os/hotel/housekeeping/templates'),
+  };
+  return hotelOpsApi;
+}
+export const hotelOpsApi = buildHotelOpsApi((...args) => request(...args));
+
+// The room bill of a checked-in stay (AzamanLTD/AZM-backend#474,
+// routes/businessOSStayFolioRoutes.js). Every answer carries the bill as
+// { success, data: bill }; refusals are { success, code, message }.
+//   bill: hotel.folio.view · charges / chargeTable: hotel.folio.post ·
+//   finalize / settleCash: hotel.folio.settle
+const stayPath = (reservationId) => `/api/business-os/hotel/stays/${encodeURIComponent(reservationId)}`;
+export const roomBillApi = {
+  get: (reservationId) => request(`${stayPath(reservationId)}/bill`),
+  // { name, priceGhs } (an exact cedi amount as a string) or { productId }, and quantity
+  charge: (reservationId, body) => request(`${stayPath(reservationId)}/charges`, { method: 'POST', body: JSON.stringify(body) }),
+  chargeTable: (reservationId, tabId) => request(`${stayPath(reservationId)}/charge-table`, { method: 'POST', body: JSON.stringify({ tabId }) }),
+  finalize: (reservationId) => request(`${stayPath(reservationId)}/finalize`, { method: 'POST', body: JSON.stringify({}) }),
+  // { cashReceived, tipAmount?, idempotencyKey }
+  settleCash: (reservationId, body) => request(`${stayPath(reservationId)}/settle-cash`, { method: 'POST', body: JSON.stringify(body) }),
 };
 
 export const restaurantOpsApi = {
   // Kitchen Display System
   getKitchenOrders: () => request('/api/business-os/restaurant/kds'),
-  // The server takes ONE status, or none for the tickets being cooked
-  // (NEW and PREPARING). It has no "all": that is asked for status by status
+  // The server takes ONE status, or none for the live board (PENDING, HELD,
+  // NEW, PREPARING and READY). It has no "all": that is asked for status by status
   // and put together here. The old code dropped the status altogether, so the
   // Served and All tabs showed the cooking queue again. `station` is not a
   // server filter and is not sent.
   kitchenOrders: async (params = {}) => {
-    const { status, locationId } = params;
+    const { status, locationId, limit, businessId } = params;
+    // `limit` (1 to 200, newest handed over first) trims the SERVED list only;
+    // an older server ignores it and sends them all.
     const ask = (one) => {
-      const qs = new URLSearchParams({ ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}) }).toString();
-      return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`);
+      const qs = new URLSearchParams({
+        ...(one ? { status: one } : {}), ...(locationId ? { locationId } : {}),
+        ...(one === 'SERVED' && Number.isInteger(limit) && limit > 0 ? { limit: String(Math.min(200, limit)) } : {}),
+      }).toString();
+      return request(`/api/business-os/restaurant/kds${qs ? `?${qs}` : ''}`, atWorkplace(businessId));
     };
     if (status === 'ALL') {
       const boards = await Promise.all(KITCHEN_STATUSES.map(ask));
@@ -461,20 +500,42 @@ export const restaurantOpsApi = {
   },
   createKitchenOrder: (data) => request('/api/business-os/restaurant/kds', { method: 'POST', body: JSON.stringify(data) }),
   updateOrderStatus: (id, status) => request(`/api/business-os/restaurant/kds/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  bumpKitchenOrder: (id) => request(`/api/business-os/restaurant/kds/${id}/bump`, { method: 'POST' }),
-  updateItemStatus: (orderId, itemId, status) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
+  bumpKitchenOrder: (id, businessId) => request(`/api/business-os/restaurant/kds/${id}/bump`, { ...atWorkplace(businessId), method: 'POST' }),
+  updateItemStatus: (orderId, itemId, status, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { ...atWorkplace(businessId), method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
   // The server reads `employeeId` (it was sent as `chefId` and ignored).
-  assignChef: (orderId, employeeId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
-  getKitchenStats: () => request('/api/business-os/restaurant/kds/stats'),
+  assignChef: (orderId, employeeId, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ employeeId }) }),
+  getKitchenStats: (businessId) => request('/api/business-os/restaurant/kds/stats', atWorkplace(businessId)),
 
   // Tables
   getTables: (params) => request(`/api/business-os/restaurant/tables${params?.locationId ? '?locationId=' + params.locationId : ''}`),
   tables: () => restaurantOpsApi.getTables(),  // alias
   updateTableStatus: (id, status) => request(`/api/business-os/restaurant/tables/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  // Table codes (AZM-backend routes/businessOSRoutes.js): { qr: { tableId, label, token, url } }.
+  // Replacing a code retires the printed one at once.
+  getTableQr: (id) => request(`/api/business-os/restaurant/tables/${encodeURIComponent(id)}/qr`),
+  rotateTableQr: (id) => request(`/api/business-os/restaurant/tables/${encodeURIComponent(id)}/qr/rotate`, { method: 'POST', body: '{}' }),
+  // Restaurant reports (AZM-backend services/restaurantReportService.js): paid
+  // cedi bills only; { report: { covers, turns, sellers, waiters, ... } }.
+  getRestaurantReport: ({ from, to, locationId } = {}) => {
+    const qs = new URLSearchParams(Object.entries({ from, to, locationId }).filter(([, v]) => v)).toString();
+    return request(`/api/dine-in/reports${qs ? `?${qs}` : ''}`);
+  },
 
   // 86'd Items
-  get86edItems: () => request('/api/business-os/restaurant/86ed-items'),
-  toggle86: (data) => request('/api/business-os/restaurant/toggle-86', { method: 'POST', body: JSON.stringify(data) }),
+  get86edItems: (businessId) => request('/api/business-os/restaurant/86ed-items', atWorkplace(businessId)),
+  async toggle86({ productId, is86ed, businessId }) {
+    if (typeof productId !== 'string' || !productId.trim() || typeof is86ed !== 'boolean') {
+      throw new Error('Choose a dish and specify whether it is sold out.');
+    }
+    const result = await request('/api/business-os/restaurant/toggle-86', {
+      ...atWorkplace(businessId),
+      method: 'POST', body: JSON.stringify({ productId, is86ed }),
+    });
+    if (result?.success !== true || result.product?.id !== productId || result.product.isAvailable !== !is86ed) {
+      throw new Error('Dish availability unconfirmed. Check the menu before trying again.');
+    }
+    return result;
+  },
 
   // ── Waitlist (Module 04) ────────────────────────────────────────────────
   getWaitlist: (status) => {
@@ -494,6 +555,11 @@ export const restaurantOpsApi = {
   updateSection: (id, data) => request(`/api/business/catalog/sections/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteSection: (id) => request(`/api/business/catalog/sections/${id}`, { method: 'DELETE' }),
   reorderSections: (orderedIds) => request('/api/business-os/restaurant/sections/reorder', { method: 'PATCH', body: JSON.stringify({ orderedIds }) }),
+  // The order of every section in one go (the server checks each is the
+  // business's and writes them in one transaction): menu or retail right.
+  arrangeSections: (orderedIds) => request('/api/business-os/catalog/sections/reorder', { method: 'PATCH', body: JSON.stringify({ orderedIds }) }),
+  // The shop's featured shelf, shown first on the store page; at most one.
+  featureSection: (id, featured) => request(`/api/business-os/catalog/sections/${id}/featured`, { method: 'PATCH', body: JSON.stringify({ featured }) }),
 };
 
 export const transitOpsApi = {
@@ -514,6 +580,28 @@ export const transitOpsApi = {
   },
   createMaintenance: (data) => request('/api/business-os/transit/fleet/maintenance', { method: 'POST', body: JSON.stringify(data) }),
   updateMaintenance: (id, data) => request(`/api/business-os/transit/fleet/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // One record's quotes, decisions and actual cost: both answer { success, journal }. A step is
+  // { version, action: QUOTE | APPROVE | DECLINE | COMPLETE, amountGhs?, workshop?, note? }.
+  maintenanceJournal: (id) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`),
+  addToMaintenanceJournal: (id, step) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal`, { method: 'POST', body: JSON.stringify(step) }),
+  // The private receipt of one QUOTE or COMPLETE entry. It is attached once and never replaced:
+  // POST (multipart, one `receipt`) answers { success, revision, hasReceipt: true }, GET answers
+  // { success, revision, mime, image } with the picture as base64. Neither belongs in any cache.
+  // Without a version, the current receipt. An earlier version is answered to the owner only.
+  maintenanceReceipt: (id, revision, version = null) => request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt${version === null ? '' : `?version=${version}`}`, { cache: 'no-store' }),
+  attachMaintenanceReceipt: (id, revision, file) => {
+    const body = new FormData();
+    body.append('receipt', file, 'receipt'); // the name the file has on this device stays here
+    return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
+  // Owner only. expectedVersion is the version of the receipt that was on the screen; it stays stored.
+  correctMaintenanceReceipt: (id, revision, { file, expectedVersion, reason }) => {
+    const body = new FormData();
+    body.append('receipt', file, 'receipt');
+    body.append('expectedVersion', String(expectedVersion));
+    body.append('reason', reason);
+    return request(`/api/business-os/transit/fleet/maintenance/${encodeURIComponent(id)}/journal/${revision}/receipt/correction`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
 
   // Drivers
   // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the
@@ -540,6 +628,9 @@ export const transitOpsApi = {
   liveManifest: (tripId) => request(`/api/business-os/transit/manifests/${tripId}`),
   // Board by ID check: { bookingId, azamanId } (transit.manifests.manage).
   boardPassenger: (data) => request('/api/business-os/transit/manifests/board', { method: 'POST', body: JSON.stringify(data) }),
+  // Board a ticket sold at the counter by the code on it (transit.manifests.manage). Answers { success, method:
+  // 'COUNTER_TICKET', booking: { id, bookingRef, status, tripId, checkedInAt }, seats, buyerName, paidBy }.
+  boardTicket: ({ bookingRef, code }) => request('/api/business-os/transit/manifests/board-ticket', { method: 'POST', body: JSON.stringify({ bookingRef, code }) }),
 
   // Routes — use transit trips endpoint
   routes: () => request('/api/business/transit/trips'),
@@ -552,6 +643,15 @@ export const transitOpsApi = {
 
   // Module 05: Trip Cancel
   cancelTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
+
+  // Ride: the crew taps (boarding, delayed with minutes and a reason, departed, arrived). Every
+  // passenger is told by the server; eventId makes a retried tap safe.
+  tripStatus: (tripId, body) => request(`/api/business-os/transit/trips/${tripId}/status`, { method: 'POST', body: JSON.stringify(body) }),
+  // Ride: an arrived trip's report (seats, app vs counter, boarded, cedis), settling it again
+  // (safe to repeat), and its passenger list as CSV text.
+  tripReport: (tripId) => request(`/api/business-os/transit/trips/${tripId}/report`),
+  settleTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/settle`, { method: 'POST' }),
+  passengerListCsv: (tripId) => request(`/api/business-os/transit/manifests/${tripId}/export`, { asText: true }),
 
   // Module 05: Maintenance Overdue
   maintenanceOverdue: () => request('/api/business-os/transit/maintenance/overdue'),
@@ -599,30 +699,47 @@ export const inventoryApi = {
 
 
 // ── Phase 3 Retail: Suppliers, Purchase Orders, Stock Counts ────────────────
-export const retailApi = {
-  // Suppliers
-  listSuppliers: () => request('/api/business-os/retail/suppliers'),
-  createSupplier: (data) => request('/api/business-os/retail/suppliers', { method: 'POST', body: JSON.stringify(data) }),
-  updateSupplier: (id, data) => request(`/api/business-os/retail/suppliers/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-  deleteSupplier: (id) => request(`/api/business-os/retail/suppliers/${id}`, { method: 'DELETE' }),
+export function retailApiFor(businessId) {
+  return buildRetailApi(workplaceRequest(request, businessId));
+}
 
-  // Purchase Orders
-  listPurchaseOrders: () => request('/api/business-os/retail/purchase-orders'),
-  createPurchaseOrder: (data) => request('/api/business-os/retail/purchase-orders', { method: 'POST', body: JSON.stringify(data) }),
-  updatePurchaseOrder: (id, data) => request(`/api/business-os/retail/purchase-orders/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+function buildRetailApi(request) {
+  const retailApi = {
+    // Suppliers
+    listSuppliers: () => request('/api/business-os/retail/suppliers'),
+    createSupplier: (data) => request('/api/business-os/retail/suppliers', { method: 'POST', body: JSON.stringify(data) }),
+    updateSupplier: (id, data) => request(`/api/business-os/retail/suppliers/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    deleteSupplier: (id) => request(`/api/business-os/retail/suppliers/${id}`, { method: 'DELETE' }),
 
-  // Stock Counts
-  listStockCounts: () => request('/api/business-os/retail/stock-counts'),
-  createStockCount: (data) => request('/api/business-os/retail/stock-counts', { method: 'POST', body: JSON.stringify(data) }),
-  updateStockCountItem: (countId, itemId, data) => request(`/api/business-os/retail/stock-counts/${countId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(data) }),
-  reconcileStockCount: (id) => request(`/api/business-os/retail/stock-counts/${id}/reconcile`, { method: 'POST' }),
+    // Purchase Orders
+    listPurchaseOrders: () => request('/api/business-os/retail/purchase-orders'),
+    createPurchaseOrder: (data) => request('/api/business-os/retail/purchase-orders', { method: 'POST', body: JSON.stringify(data) }),
+    updatePurchaseOrder: (id, data) => request(`/api/business-os/retail/purchase-orders/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
 
-  // Low Stock
-  lowStock: () => request('/api/business-os/retail/low-stock'),
+    // Stock Counts
+    listStockCounts: () => request('/api/business-os/retail/stock-counts'),
+    createStockCount: (data) => request('/api/business-os/retail/stock-counts', { method: 'POST', body: JSON.stringify(data) }),
+    updateStockCountItem: (countId, itemId, data) => request(`/api/business-os/retail/stock-counts/${countId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    reconcileStockCount: (id) => request(`/api/business-os/retail/stock-counts/${id}/reconcile`, { method: 'POST' }),
 
-  // Product barcode/SKU update
-  updateProductBarcode: (productId, data) => request(`/api/business-os/retail/products/${productId}/barcode`, { method: 'PATCH', body: JSON.stringify(data) }),
-};
+    // Stock history: { type: SALE | RECEIPT | COUNT, productId, limit, cursor }
+    stockMovements: (params = {}) => {
+      const qs = new URLSearchParams(params).toString();
+      return request(`/api/business-os/retail/stock-movements${qs ? `?${qs}` : ''}`);
+    },
+
+    // Units set aside for orders awaiting handover: { items: [{ id, stockQty, reservedQty }] }
+    reservedStock: () => request('/api/business-os/retail/reserved-stock'),
+
+    // Low Stock
+    lowStock: () => request('/api/business-os/retail/low-stock'),
+
+    // Product barcode/SKU update
+    updateProductBarcode: (productId, data) => request(`/api/business-os/retail/products/${productId}/barcode`, { method: 'PATCH', body: JSON.stringify(data) }),
+  };
+  return retailApi;
+}
+export const retailApi = buildRetailApi((...args) => request(...args));
 export default marketplaceApi;
 
 

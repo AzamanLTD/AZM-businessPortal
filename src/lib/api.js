@@ -1,3 +1,4 @@
+import { workplaceRequest } from './workplaceRequest';
 /**
  * Azaman Business Portal — API layer.
  * Access JWTs are held in memory by apiCore; refresh tokens are kept in an
@@ -30,13 +31,24 @@ export const business = {
   getPublic:(bizId) => request(`/api/business/${bizId}`),
 };
 
-export const products = {
-  list:   (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/products${qs ? `?${qs}` : ''}`); },
-  get:    (id)   => request(`/api/business/products/${id}`),
-  create: (data) => request('/api/business/products', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id, data) => request(`/api/business/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-  remove: (id)   => request(`/api/business/products/${id}`, { method: 'DELETE' }),
-};
+export function productsFor(businessId) {
+  return buildProducts(workplaceRequest(request, businessId));
+}
+
+function buildProducts(request) {
+  const products = {
+    list:   (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/products${qs ? `?${qs}` : ''}`); },
+    get:    (id)   => request(`/api/business/products/${id}`),
+    create: (data) => request('/api/business/products', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/api/business/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    remove: (id)   => request(`/api/business/products/${id}`, { method: 'DELETE' }),
+    // Cedi prices, exact 2dp text. `items` is [{ productId, priceGhs, expectedPriceGhs }], at most 200, all or nothing.
+    setPriceGhs: (id, data) => request(`/api/business-os/products/${id}/price-ghs`, { method: 'PUT', body: JSON.stringify(data) }),
+    bulkPriceGhs: (items) => request('/api/business-os/products/price-ghs/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
+  };
+  return products;
+}
+export const products = buildProducts((...args) => request(...args));
 
 export const orders = {
   list:         (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/orders${qs ? `?${qs}` : ''}`); },
@@ -66,6 +78,18 @@ export const orders = {
   markDelivered:(id, deliveryNotes) => request(`/api/business/orders/${id}/delivered`, { method: 'PATCH', body: JSON.stringify({ deliveryNotes }) }),
 };
 
+// Store orders after checkout (backend routes/shopFulfilmentRoutes.js): the
+// steps the customer sees, handover by the customer's pickup code, and the
+// store's own pickup/delivery switches. The pickup code is never in a read.
+export const shopOrders = {
+  list:        (view = 'open') => request(`/api/business-os/shop/orders?view=${view === 'done' ? 'done' : 'open'}`),
+  moveStage:   (id, stage) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify({ stage }) }),
+  handOver:    (id, code, collected) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
+  handOverByQr:(code, collected) => request('/api/business-os/shop/orders/handover', { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
+  settings:    () => request('/api/business-os/shop/fulfilment-settings'),
+  saveSettings:(options) => request('/api/business-os/shop/fulfilment-settings', { method: 'PATCH', body: JSON.stringify(options) }),
+};
+
 export const notifications = {
   list:        (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business/notifications${qs ? `?${qs}` : ''}`); },
   unreadCount: ()   => request('/api/business/notifications/unread-count'),
@@ -77,6 +101,11 @@ export const escrow = {
   getForTicket: (ticketId) => request(`/api/escrow/ticket/${ticketId}`),
   satisfy: (escrowId) => request('/api/escrow/satisfy', { method: 'POST', body: JSON.stringify({ escrowId }) }),
   dispute: (escrowId, reason) => request('/api/escrow/dispute', { method: 'POST', body: JSON.stringify({ escrowId, reason }) }),
+};
+
+/** One day's orders beside the same day last month. No date is today, chosen by the server. */
+export const orderReport = {
+  get: (date) => request(`/api/business/order-report${date ? `?date=${encodeURIComponent(date)}` : ''}`),
 };
 
 export const analytics = {
@@ -149,4 +178,23 @@ export const businessOSEmployees = {
   // A role change reseeds the permission set, so it has its own authority
   // (employees.permissions); the generic PATCH refuses `role`.
   updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+};
+
+// Private messages between two people of one business (routes/businessOSTeamChatRoutes.js).
+// The business is named on every request, so the server never picks another of the person's businesses.
+const teamHeaders = (businessId) => ({ 'x-azaman-business': businessId });
+const teamMember = (memberId) => `/api/business-os/employees/team/${encodeURIComponent(memberId)}`;
+const teamThread = (memberId) => `${teamMember(memberId)}/messages`;
+export const teamChat = {
+  members: (businessId) => request('/api/business-os/employees/team', { headers: teamHeaders(businessId) }),
+  messages: (businessId, memberId) => request(teamThread(memberId), { headers: teamHeaders(businessId) }),
+  send: (businessId, memberId, { text, requestId }) => request(teamThread(memberId), {
+    method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ text, requestId }),
+  }),
+  // messageId: the newest incoming message shown. It and those before it are read.
+  read: (businessId, memberId, messageId) => request(`${teamMember(memberId)}/read`, {
+    method: 'POST', headers: teamHeaders(businessId), body: JSON.stringify({ messageId }),
+  }),
+  // Covers every business the person may write at now, so it names none.
+  unread: () => request('/api/business-os/employees/team/unread'),
 };

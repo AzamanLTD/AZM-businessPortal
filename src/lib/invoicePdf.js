@@ -117,7 +117,7 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
   }
   .invoice-container {
     max-width: 800px; margin: 0 auto; background: #fff;
-    border-radius: 12px; overflow: hidden; box-shadow: 0 2px 20px rgba(0,0,0,0.08);
+    border-radius: 12px; overflow: hidden; border: 1px solid #e5e7eb;
   }
   .invoice-inner { padding: 48px; }
 
@@ -191,17 +191,17 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
   /* Print */
   @media print {
     body { background: #fff; padding: 0; }
-    .invoice-container { box-shadow: none; border-radius: 0; max-width: 100%; }
+    .invoice-container { border: 0; border-radius: 0; max-width: 100%; }
     @page { margin: 0.5in; size: A4; }
     .no-print { display: none; }
   }
   .print-btn {
     position: fixed; top: 20px; right: 20px; z-index: 100;
-    padding: 10px 20px; background: #00d97e; color: #fff; border: none;
+    padding: 10px 20px; background: #1a1a2e; color: #fff; border: none;
     border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0,217,126,0.3); transition: all 0.2s;
   }
-  .print-btn:hover { background: #00c46d; transform: translateY(-1px); }
+  .print-btn:hover { background: #33334d; }
+  .print-btn:focus-visible { outline: 2px solid #1a1a2e; outline-offset: 2px; }
 </style>
 </head>
 <body>

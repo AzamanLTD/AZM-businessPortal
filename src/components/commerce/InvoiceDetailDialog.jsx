@@ -17,7 +17,7 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarClock, Download, Mail, Repeat, Send, Star } from 'lucide-react';
+import { Ban, CalendarClock, Download, Mail, Repeat, Send, Star } from '@/components/icons';
 
 import { invoices as invoicesApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';

@@ -1,0 +1,27 @@
+/* The flat route board: each line a ribbon from its start to its end, vehicles as chips. Tokens only, no glow. */
+.ride-board { display: grid; gap: 12px; padding: 14px; border-radius: var(--r4); border: 1px solid var(--line); background: var(--surface-sunk); }
+.ride-line { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r3); background: var(--surface); border: 1px solid var(--line); }
+.ride-line__name { font: 600 13px/1.3 var(--font); color: var(--text); }
+.ride-line__track { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.ride-post { display: grid; gap: 2px; justify-items: center; font: 500 12px/1.2 var(--font); color: var(--text-2); max-width: 96px; text-align: center; }
+.ride-post::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); }
+.ride-ribbon { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 64px; padding: 0 8px; }
+.ride-ribbon::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--line-firm); z-index: 0; }
+.ride-side { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.ride-side[data-side='end'] { justify-content: flex-end; }
+.ride-chip { display: grid; gap: 3px; min-width: 96px; padding: 7px 10px; text-align: left; font: inherit; color: var(--text); cursor: pointer; border-radius: var(--r3); border: 1px solid var(--line-firm); background: var(--surface-raise, var(--surface)); }
+.ride-chip[aria-pressed='true'] { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); outline-offset: -2px; background: var(--accent-soft); }
+.ride-chip:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.ride-chip[data-known='false'] { border-style: dashed; background: var(--surface); color: var(--text-2); }
+.ride-chip[data-tone='hold'] { border-color: var(--hold-edge); }
+.ride-chip[data-tone='go'] { border-color: var(--go-edge, var(--line-firm)); }
+.ride-chip__top { font: 600 12px/1.2 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.ride-chip__status { font: 500 11px/1.2 var(--font); color: var(--text-2); }
+.ride-chip[data-tone='hold'] .ride-chip__status { color: var(--hold); }
+.ride-chip__seats { display: flex; align-items: center; gap: 6px; font: 500 11px/1 var(--font); color: var(--text-2); }
+.ride-meter { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.ride-meter i { display: block; height: 100%; background: var(--text-3); }
+.ride-chip[data-tone='hold'] .ride-meter i { background: var(--hold); }
+.ride-note { font: 500 12px/1.4 var(--font); color: var(--text-3); }
+.ride-board[data-tier='full'] .ride-chip { transition: border-color 140ms ease, background-color 140ms ease; }
+@media (prefers-reduced-motion: reduce) { .ride-board .ride-chip { transition: none; } }

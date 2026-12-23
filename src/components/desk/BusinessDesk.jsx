@@ -5,7 +5,7 @@
  */
 import { useCallback, useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutGrid } from 'lucide-react';
+import { LayoutGrid } from '@/components/icons';
 
 import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { resolveNav } from '@/lib/nav';
@@ -16,7 +16,8 @@ import { Jump } from './Jump';
 
 /** Why a page is shown but cannot be opened by an admin looking in. */
 export function adminRefusal(to) {
-  const { level } = adminContractFor(to);
+  const { level, reason } = adminContractFor(to);
+  if (reason) return reason;
   if (level === 'unverified') return 'Not yet certified for cross-business viewing (admin view fails closed for unverified routes).';
   if (level === 'mock-only') return 'Preview only — this surface has no live backend yet.';
   return 'Not available in admin view — the server only authorizes the business owner for this surface.';
@@ -83,7 +84,7 @@ export function BusinessDesk({
         only={only}
         renderPage={renderPage}
       />
-      <Jump nav={nav} refusal={refusal} />
+      <Jump nav={nav} businessType={navProps.businessType} refusal={refusal} />
     </>
   );
 }

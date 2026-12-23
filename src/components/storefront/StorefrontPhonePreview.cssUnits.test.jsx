@@ -48,11 +48,18 @@ describe('StorefrontPhonePreview CSS shorthand units (real-browser regression)',
     }
   });
 
-  it('emits unit-suffixed box-shadow lengths on the location pin and badge', () => {
+  // Changed on purpose with the calm pass: the map pin's coloured glow and the
+  // badge's drop shadow are gone (the badge has a 1px border instead), so the
+  // preview draws no shadow there. Any shadow that is ever drawn again must
+  // still carry units, which the loop below keeps checking.
+  it('draws no glow or drop shadow on the location pin and badge, and keeps units on any shadow', () => {
     const { container } = renderPreview();
     const frame = screen.getByTestId('studio-device-frame');
     const shadows = styled(frame, (el) => el.style.boxShadow !== '');
-    expect(shadows.length).toBeGreaterThanOrEqual(2); // map pin + "View on Maps" badge
+    expect(shadows).toHaveLength(0); // map pin + "View on Maps" badge are flat
+    const badge = styled(frame, (el) => el.textContent === 'View on Maps' || (el.style.border && el.style.borderRadius && el.querySelector('span')?.textContent === 'View on Maps'));
+    expect(badge.length).toBeGreaterThanOrEqual(1);
+    expect(frame.className).not.toContain('shadow');
     for (const el of shadows) {
       // Every shadow component length must carry its unit, or the whole
       // declaration is dropped by real browsers.
