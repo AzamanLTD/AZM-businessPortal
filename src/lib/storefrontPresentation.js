@@ -109,18 +109,19 @@ export function paletteColours(palette, business) {
 
 const plain = (blueprint) => {
   if (!blueprint) return blueprint;
-  const { presentation, styling, ...rest } = blueprint;
-  // Styling belongs to a layout: with none there is nothing to style.
-  return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}) } : {}) };
+  const { presentation, styling, components, ...rest } = blueprint;
+  // Styling and components belong to a layout: with none there is nothing to style or build.
+  return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}), ...(components ? { components } : {}) } : {}) };
 };
 /** Two saved settings are the same; a cleared layout and one never chosen are both "none". */
 export const sameExperience = (a, b) => stableJson(plain(a)) === stableJson(plain(b));
 
-/** What to send so that the server ends with `blueprint` over `stored`: leaving a layout or its styling out would keep the stored one. */
+/** What to send so that the server ends with `blueprint` over `stored`: leaving a layout, its styling or its components out would keep the stored one. */
 export function experienceToSend(blueprint, stored) {
   const sent = { ...blueprint };
   if (sent.presentation === undefined && stored?.presentation) sent.presentation = null;
   if ((sent.styling && !sent.presentation) || (!sent.styling && stored?.styling)) sent.styling = null;
+  if ((sent.components && !sent.presentation) || (!sent.components && stored?.components)) sent.components = null;
   return sent;
 }
 

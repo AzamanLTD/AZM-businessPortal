@@ -7,6 +7,8 @@ import { ArrowLeft, ArrowRight, BedDouble, BusFront, ChevronRight, Clock, Fuel, 
 import { safeImageUrl } from '@/lib/safeUrl';
 import { arrange, isPumpLayout, layoutItems, layoutOf, paletteColours, picksItems } from '@/lib/storefrontPresentation';
 import { priceOnPhoto, stylingFits } from '@/lib/storefrontStyling';
+import { accentColour, componentsFit } from '@/lib/storefrontComponents';
+import ComponentStore, { ComponentHeader, Leads } from './ComponentStore';
 import PumpPreview from './PumpPreview';
 import './layouts.css';
 
@@ -67,23 +69,30 @@ function Grow({ items, children }) {
  * @param {object} props
  * @param {object} props.presentation   the layout as saved: { template, palette, heading, … }
  * @param {object|null} [props.styling] how its details are drawn: { price, heading, label, photo }; none keeps the layout's own
+ * @param {object|null} [props.components] the parts the page is built from; they draw it in place of the layout
  * @param {string} props.category       the server's category
  * @param {object} props.business       the business profile: name, logo, brand colour
  * @param {object} props.content        { products, sections, rooms, trips, stations }
  * @param {object} [props.detail]       blueprint.detail: what an opened item shows
  * @param {'loading'|'failed'|''} [props.state]
  */
-export default function LayoutPreview({ presentation, styling, category, business, content, detail, state = '', duration = 220 }) {
+export default function LayoutPreview({ presentation, styling, components, category, business, content, detail, state = '', duration = 220 }) {
   const { template, heading, selection, media, density, showDescription } = presentation;
   const vertical = VERTICAL[category];
   const Icon = vertical.icon;
   const layout = layoutOf(category, template);
-  const style = stylingFits(styling, template) ? styling : null;
+  const parts = componentsFit(components, category) ? components : null;
+  const look = parts ? JSON.stringify(parts) : template;
+  const style = !parts && stylingFits(styling, template) ? styling : null;
   const bare = style?.photo === 'hidden';
   const [group, setGroup] = useState('');
   const [place, setPlace] = useState(0);
   const [openId, setOpenId] = useState(null);
   const [search, setSearch] = useState('');
+  // Only a page built from components: its search is open, and where a header button leads.
+  const [finding, setFinding] = useState(false);
+  const [leads, setLeads] = useState('');
+  const drawn = useRef('');
   const screen = useRef(null);
   const left = useRef({ scroll: 0, id: null });
 
@@ -91,7 +100,9 @@ export default function LayoutPreview({ presentation, styling, category, busines
   const items = useMemo(() => (picksItems(category) ? arrange(all, selection) : all), [all, category, selection]);
   const open = items.find((x) => x.id === openId) || null;
 
-  useEffect(() => { setGroup(''); setPlace(0); setOpenId(null); setSearch(''); if (screen.current) screen.current.scrollTop = 0; }, [template]);
+  useEffect(() => { setGroup(''); setPlace(0); setOpenId(null); setSearch(''); setFinding(false); setLeads(''); if (screen.current) screen.current.scrollTop = 0; }, [template, Boolean(parts)]);
+  // Another part chosen while an item is open closes it, so that the change is seen.
+  useEffect(() => { setOpenId(null); setLeads(''); }, [look]);
   // A piece put first is the piece on show.
   const lead = items[0]?.id;
   useEffect(() => { setPlace(0); }, [lead]);
@@ -102,17 +113,20 @@ export default function LayoutPreview({ presentation, styling, category, busines
     const el = screen.current;
     if (!el) return;
     if (openId) {
-      entered.current = template;
+      if (entered.current) return;
+      entered.current = look;
       el.scrollTop = 0;
       el.querySelector('[data-back]')?.focus({ preventScroll: true });
     } else if (entered.current) {
-      const same = entered.current === template;
+      const same = entered.current === look;
       entered.current = '';
       if (!same) return;
       el.scrollTop = left.current.scroll;
-      [...el.querySelectorAll('[data-item]')].find((b) => b.dataset.item === String(left.current.id))?.focus({ preventScroll: true });
+      // The same item can be a banner and a card: back to the one that was pressed.
+      const pieces = [...el.querySelectorAll('[data-item]')].filter((b) => b.dataset.item === String(left.current.id));
+      (pieces.find((b) => b.className === left.current.piece) || pieces[0])?.focus({ preventScroll: true });
     }
-  }, [openId, template]);
+  }, [openId, look]);
 
   const colours = paletteColours(presentation.palette, business);
   const name = business?.businessName || 'Your business';
@@ -125,7 +139,7 @@ export default function LayoutPreview({ presentation, styling, category, busines
   // ── The pieces an arrangement is made from ────────────────────────────────
   const press = (x, inner, className = '') => (
     <button key={`${className}:${x.id}`} type="button" data-item={x.id} className={`sfl-item ${className}`}
-      onClick={() => { left.current = { scroll: screen.current?.scrollTop || 0, id: x.id }; setOpenId(x.id); }}>{inner}</button>
+      onClick={() => { left.current = { scroll: screen.current?.scrollTop || 0, id: x.id, piece: `sfl-item ${className}` }; setLeads(''); setOpenId(x.id); }}>{inner}</button>
   );
   const photo = (x, className = '') => <Picture item={x} icon={Icon} className={className} />;
   const pic = (x, className = '') => (bare ? null : photo(x, className));
@@ -314,21 +328,38 @@ export default function LayoutPreview({ presentation, styling, category, busines
     </section>,
   };
 
+  // ── The header of a page built from components ────────────────────────────
+  const eat = category === 'FOOD_BEVERAGE';
+  const find = () => {
+    setLeads('');
+    setSearch('');
+    setGroup('');
+    setFinding(Boolean(open) || !finding);
+    left.current = { scroll: 0, id: null };
+    setOpenId(null);
+    if (screen.current) screen.current.scrollTop = 0;
+  };
+  const header = parts && <ComponentHeader components={parts} name={name} branch={content?.stations?.length === 1 ? content.stations[0].label?.trim() : ''} eat={eat}
+    finding={finding && !open} onSearch={find} onCart={() => setLeads('Customers open their cart from here.')} />;
+
   const page = () => {
     if (state === 'loading') return <div className="sfl-pad sfl-wait" role="status" aria-label="Loading your content"><i /><i /><i /></div>;
     if (state === 'failed') return <p className="sfl-pad">Your content could not be loaded, so this layout cannot be shown.</p>;
-    if (!layout) return <p className="sfl-pad">This portal does not know the saved layout. Choose another to preview it.</p>;
-    if (open) return <Opened item={open} figure={cost(open)} back={layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
+    if (!layout && !parts) return <p className="sfl-pad">This portal does not know the saved layout. Choose another to preview it.</p>;
+    if (open) return <Opened item={open} figure={cost(open)} back={parts ? 'your storefront' : layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
     if (!items.length) return <div className="sfl-pad sfl-none"><Icon size={30} strokeWidth={1.5} /><p>{vertical.empty}</p></div>;
+    if (parts) return <ComponentStore components={parts} items={items} title={heading.trim()} eat={eat} group={group} onGroup={setGroup} search={finding ? search : null} onSearch={setSearch}
+      showDescription={showDescription} press={press} photo={photo} cost={(x) => held(cost(x))} drawn={drawn} screen={screen} Grow={Grow} />;
     if (isPumpLayout(template)) return <PumpPreview template={template} title={title} stations={items} showAddress={showDescription} />;
     return LAYOUT[template]();
   };
 
   return (
-    <div ref={screen} className="sfl-phone" data-testid="layout-preview" data-template={template} data-media={media} data-density={density} data-heading={style?.heading} data-photo={style?.photo} role="region" aria-label={`${layout?.title || 'Storefront'} preview`} tabIndex={0}
-      style={{ '--tone': colours.tone, '--wash': colours.wash, '--ratio': RATIO[media] }}>
-      <div className="sfl-top"><span>{logo ? <img src={logo} alt="" /> : <i>{name.trim()[0]?.toUpperCase()}</i>}<b>{name}</b></span><span className="sfl-tag">{vertical.word}</span></div>
+    <div ref={screen} className="sfl-phone" data-testid="layout-preview" data-template={template} data-media={media} data-density={density} data-heading={style?.heading} data-photo={parts ? (styling?.photo === 'whole' ? 'whole' : undefined) : style?.photo} data-body={parts?.body} role="region" aria-label={`${(!parts && layout?.title) || 'Storefront'} preview`} tabIndex={0}
+      style={{ '--tone': colours.tone, '--wash': colours.wash, '--ratio': RATIO[media], ...(parts ? { '--pick': accentColour(presentation.palette, business, category) } : {}) }}>
+      {header || <div className="sfl-top"><span>{logo ? <img src={logo} alt="" /> : <i>{name.trim()[0]?.toUpperCase()}</i>}<b>{name}</b></span><span className="sfl-tag">{vertical.word}</span></div>}
       <div key={`${template}:${openId || ''}`} className="sfl-page" style={{ animationDuration: `${duration}ms` }}>{page()}</div>
+      {parts && <Leads words={leads} onClose={() => setLeads('')} />}
     </div>
   );
 }
