@@ -384,3 +384,117 @@ it('shows only declared calories when the restaurant enables them', () => {
   expect(screen.getByText('360 kcal')).toBeInTheDocument();
   expect(screen.queryByText('0 kcal')).not.toBeInTheDocument();
 });
+
+describe('the swipe banners', () => {
+  const many = Array.from({ length: 13 }, (_, i) => ({ id: `n${i + 1}`, name: `Dish ${i + 1}`, priceGhs: i === 1 ? null : `${i + 1}.00`, catalogSectionId: 's1', stockQty: i === 2 ? 0 : undefined, imageUrls: [`https://photos.test/${i + 1}.jpg`] }));
+  const drawn = (form, products, category = 'FOOD_BEVERAGE') => {
+    const sections = { version: 1, flow: 'rail', price: 'below', forms: { card: form }, blocks: [{ kind: 'products', id: 'products' }] };
+    render(<LayoutPreview presentation={newPresentation('dishbook')} components={newComponents(category)} sections={sections} category={category} business={{ businessName: 'Test shop' }} content={{ products, sections: SECTIONS }} detail={{}} />);
+    return screen.getByTestId('layout-preview');
+  };
+  const banner = (phone, n = 0) => phone.querySelectorAll('.sfc-swipe')[n];
+  const front = (el) => ({
+    words: el.querySelector('.sfc-swipe-words').dataset.item,
+    says: el.querySelector('.sfc-swipe-words').textContent,
+    photo: el.querySelector('[data-place="0"] img')?.getAttribute('src'),
+  });
+  const press = (el, name) => fireEvent.click(within(el).getByRole('button', { name }));
+  const drag = (el, x, y = 0) => {
+    fireEvent(el, new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 100, buttons: 1 }));
+    fireEvent(el, new MouseEvent('pointermove', { bubbles: true, clientX: 200 + x, clientY: 100 + y, buttons: 1 }));
+  };
+
+  it.each(['swipeStack', 'swipeMosaic'])('%s puts six items to a banner in catalogue order, and one alone on an ordinary card', (form) => {
+    for (const category of ['FOOD_BEVERAGE', 'RETAIL']) {
+      const phone = drawn(form, many, category);
+      const groups = [...phone.querySelectorAll('.sfc-swipe')].map((b) => [...b.querySelectorAll('.sfc-swipe-photo')].map((p) => p.dataset.item));
+      expect(groups).toEqual([many.slice(0, 6), many.slice(6, 12)].map((g) => g.map((x) => x.id)));
+      expect([...phone.querySelectorAll('.sfc-card')].map((b) => b.dataset.item)).toEqual(['n13']);
+      expect(banner(phone)).toHaveAttribute('data-form', form);
+      expect(banner(phone).querySelector('.sfc-swipe-store')).toHaveTextContent('Test shop');
+      expect(banner(phone).querySelectorAll('.sfc-swipe-photo:not([aria-hidden])')).toHaveLength(3);
+      cleanup();
+    }
+  });
+
+  it('changes the name, price and photo together, both ways round, and only its own banner', () => {
+    const phone = drawn('swipeStack', many);
+    const el = banner(phone);
+    expect(front(el)).toEqual({ words: 'n1', says: 'Dish 1GH₵ 1.00', photo: 'https://photos.test/1.jpg' });
+    press(el, 'Next item');
+    expect(front(el)).toEqual({ words: 'n2', says: 'Dish 2Price unavailable', photo: 'https://photos.test/2.jpg' });
+    press(el, 'Next item');
+    expect(front(el).says).toBe('Dish 3GH₵ 3.00Sold out');
+    for (let i = 0; i < 3; i += 1) press(el, 'Previous item');
+    expect(front(el)).toEqual({ words: 'n6', says: 'Dish 6GH₵ 6.00', photo: 'https://photos.test/6.jpg' });
+    press(el, 'Next item');
+    expect(front(el).words).toBe('n1');
+    expect(front(banner(phone, 1)).words).toBe('n7');
+  });
+
+  it('holds room for the words of every item, unseen and unread, whichever is in front', () => {
+    const el = banner(drawn('swipeStack', many));
+    const room = () => [...el.querySelectorAll('.sfc-swipe-room')].map((x) => x.textContent);
+    const all = room();
+    expect(all).toHaveLength(6);
+    expect(all.slice(0, 3)).toEqual(['Dish 1GH₵ 1.00', 'Dish 2Price unavailable', 'Dish 3GH₵ 3.00Sold out']);
+    press(el, 'Next item');
+    expect(room()).toEqual(all);
+    for (const x of el.querySelectorAll('.sfc-swipe-room')) expect(x).toHaveAttribute('aria-hidden', 'true');
+    expect(within(el).getAllByRole('button', { name: /^Dish/ })).toHaveLength(1);
+  });
+
+  it('turns once for a sideways swipe, and not for a scroll, a small movement or a pointer that is not down', () => {
+    const el = banner(drawn('swipeMosaic', many));
+    drag(el, -60);
+    fireEvent(el, new MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 100, buttons: 1 }));
+    expect(front(el).words).toBe('n2');
+    // The click that ends the swipe opens nothing.
+    fireEvent.click(el.querySelector('[data-place="0"]'), { detail: 1 });
+    expect(front(el).words).toBe('n2');
+    drag(el, 60);
+    expect(front(el).words).toBe('n1');
+    drag(el, -60, 90);
+    drag(el, -10);
+    fireEvent(el, new MouseEvent('pointermove', { bubbles: true, clientX: 0, clientY: 100, buttons: 0 }));
+    expect(front(el).words).toBe('n1');
+  });
+
+  it('brings a photo behind to the front, opens the one in front, and comes back to it', () => {
+    const phone = drawn('swipeStack', many);
+    press(banner(phone), 'Show Dish 2');
+    expect(front(banner(phone)).words).toBe('n2');
+    expect(phone.querySelector('.sfl-opened')).toBeNull();
+    press(banner(phone), 'Open Dish 2');
+    expect(within(phone).getByRole('heading', { name: 'Dish 2' })).toBeInTheDocument();
+    press(phone, 'Back to your storefront');
+    expect(front(banner(phone)).words).toBe('n2');
+    expect(document.activeElement).toBe(banner(phone).querySelector('[data-place="0"]'));
+    fireEvent.click(banner(phone).querySelector('.sfc-swipe-words'));
+    expect(within(phone).getByRole('heading', { name: 'Dish 2' })).toBeInTheDocument();
+  });
+
+  it('never turns by itself, and stands still for reduced motion', () => {
+    vi.useFakeTimers();
+    try {
+      const el = banner(drawn('swipeStack', many));
+      vi.advanceTimersByTime(60_000);
+      expect(front(el).words).toBe('n1');
+    } finally { vi.useRealTimers(); }
+    const css = fs.readFileSync('src/components/storefront/layouts/components.css', 'utf8');
+    expect(css).toMatch(/prefers-reduced-motion:\s*reduce\)\s*\{\s*\.sfl-phone \.sfc-swipe-photo \{ transition:none/);
+  });
+
+  it.each([['Swipe stack', 'swipeStack'], ['Swipe mosaic', 'swipeMosaic']])('%s is chosen in the Studio, previewed and saved', async (label, form) => {
+    const server = studio();
+    await pick('Build from components');
+    const choice = screen.getByRole('button', { name: label });
+    expect(fs.existsSync(`public${choice.querySelector('img').getAttribute('src')}`)).toBe(true);
+    fireEvent.click(choice);
+    expect(choice).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(banner(screen.getByTestId('layout-preview'))).toHaveAttribute('data-form', form));
+    save();
+    await saved();
+    expect(server.puts[0].sections.forms).toEqual({ card: form });
+  });
+});

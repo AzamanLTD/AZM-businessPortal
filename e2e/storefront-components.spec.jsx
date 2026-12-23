@@ -24,7 +24,7 @@ const shot = async (target, name) => { if (process.env.SHOTS) { await target.pag
 const save = async (page) => { await page.getByRole('button', { name: 'Save experience' }).click(); await expect(page.getByText(/Saved as a storefront draft/).first()).toBeVisible(); };
 
 test.beforeEach(({ page }) => { page.on('dialog', (dialog) => dialog.accept()); });
-async function open(page, type, more) {
+async function open(page, type, more, titles = []) {
   // Resolve the installed font in linked worktrees where Vite cannot serve it.
   await page.route(/\/geist-latin(?:-ext)?-wght-normal\.woff2$/, (route) => route.fulfill({
     path: path.resolve('node_modules/@fontsource-variable/geist/files', path.basename(new URL(route.request().url()).pathname)),
@@ -35,7 +35,8 @@ async function open(page, type, more) {
     return file && fs.existsSync(file) ? route.fulfill({ path: file, contentType: 'image/jpeg' })
       : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><rect width="400" height="500" fill="#c98a4b"/></svg>' });
   });
-  await page.addInitScript(({ names, retail }) => {
+  await page.addInitScript(({ names, retail, titles }) => {
+    const seen = [];
     const read = Response.prototype.json;
     let n = 0;
     const walk = (x) => {
@@ -54,11 +55,15 @@ async function open(page, type, more) {
           x.name = ['Denim jacket', 'Track low', 'Mono watch'][i];
           x.description = ['Indigo wash', 'Low profile', 'Black dial'][i];
         }
+        if (titles.length && x.id && x.name) {
+          if (!seen.includes(x.id)) seen.push(x.id);
+          x.name = titles[seen.indexOf(x.id) % titles.length];
+        }
       }
       Object.values(x).forEach(walk);
     };
     Response.prototype.json = async function json() { const body = await read.call(this); walk(body); return body; };
-  }, { names: SAMPLE[type], retail: type === 'RETAIL' });
+  }, { names: SAMPLE[type], retail: type === 'RETAIL', titles });
   await page.goto('about:blank');
   await page.goto(url(type, more));
   await expect(editor(page)).toBeVisible({ timeout: 20_000 });
@@ -104,6 +109,50 @@ for (const [type, presets] of Object.entries(PRESETS)) {
     expect(await controls(page).locator('img').count()).toBe(21);
     expect(faults).toEqual([]);
   });
+}
+
+for (const type of Object.keys(PRESETS)) {
+  for (const label of ['Swipe stack', 'Swipe mosaic']) {
+    for (const width of [1440, 320]) {
+      test(`${type}: the arrows of a ${label.toLowerCase()} stay put for short and long names, at ${width}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 1900 });
+        await open(page, type, undefined, ['Tee', 'Slow smoked chicken with pepper sauce, plantain and garden salad', 'Woven market bag']);
+        await design(page, 'Build from components');
+        await editor(page).getByRole('button', { name: label, exact: true }).click();
+        const banner = phone(page).locator('.sfc-swipe').first();
+        await expect(banner).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        const next = banner.getByRole('button', { name: 'Next item' });
+        // Measured from the banner's own corner: the page may scroll to reach a button.
+        const measure = () => banner.evaluate((el) => {
+          const from = el.getBoundingClientRect();
+          const at = (x) => { const r = x.getBoundingClientRect(); return [r.left - from.left, r.top - from.top, r.width, r.height].map((n) => Math.round(n * 10) / 10); };
+          return { height: Math.round(from.height * 10) / 10, arrows: [...el.querySelectorAll('.sfc-swipe-turn button')].map(at) };
+        });
+        const words = banner.locator('button.sfc-swipe-words');
+        const count = await banner.locator('.sfc-swipe-photo').count();
+        const before = await measure();
+        const ids = new Set();
+        const names = new Set();
+        const heights = new Set();
+        for (let i = 0; i < count; i += 1) {
+          ids.add(await words.getAttribute('data-item'));
+          names.add(await words.locator('strong').innerText());
+          heights.add(await words.locator('strong').evaluate((el) => el.clientHeight));
+          expect(await measure(), await words.innerText()).toEqual(before);
+          const [text, arrow] = [await words.boundingBox(), await next.boundingBox()];
+          expect(text.y + text.height).toBeLessThanOrEqual(arrow.y);
+          await next.click();
+        }
+        expect(ids.size).toBe(count);
+        // The names really did differ in height.
+        expect(names.size).toBeGreaterThan(1);
+        expect(heights.size).toBeGreaterThan(1);
+        await banner.getByRole('button', { name: 'Previous item' }).click();
+        expect(await measure()).toEqual(before);
+      });
+    }
+  }
 }
 
 test('the header, the categories and the banner work', async ({ page }) => {

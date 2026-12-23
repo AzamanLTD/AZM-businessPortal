@@ -96,6 +96,7 @@ export default function LayoutPreview({ previewPage='store', presentation, styli
   const [finding, setFinding] = useState(false);
   const [leads, setLeads] = useState('');
   const drawn = useRef('');
+  const fronts = useRef({});
   const screen = useRef(null);
   const left = useRef({ scroll: 0, id: null });
 
@@ -140,9 +141,9 @@ export default function LayoutPreview({ previewPage='store', presentation, styli
   const about = (x) => (showDescription && x.description ? <p>{x.description}</p> : null);
 
   // ── The pieces an arrangement is made from ────────────────────────────────
-  const press = (x, inner, className = '') => (
+  const press = (x, inner, className = '', more) => (
     <button key={`${className}:${x.id}`} type="button" data-item={x.id} className={`sfl-item ${className}`}
-      onClick={() => { left.current = { scroll: screen.current?.scrollTop || 0, id: x.id, piece: `sfl-item ${className}` }; setLeads(''); setOpenId(x.id); }}>{inner}</button>
+      onClick={() => { left.current = { scroll: screen.current?.scrollTop || 0, id: x.id, piece: `sfl-item ${className}` }; setLeads(''); setOpenId(x.id); }} {...more}>{inner}</button>
   );
   const photo = (x, className = '') => <Picture item={x} icon={Icon} className={className} />;
   const pic = (x, className = '') => (bare ? null : photo(x, className));
@@ -380,7 +381,7 @@ export default function LayoutPreview({ previewPage='store', presentation, styli
     }
     if (open) return <Opened titleStyle={sections?.forms?.detail} item={open} figure={cost(open)} back={parts ? 'your storefront' : layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
     if (!items.length) return <div className="sfl-pad sfl-none"><Icon size={30} strokeWidth={1.5} /><p>{vertical.empty}</p></div>;
-    if (parts) return <ComponentStore sections={sections} components={parts} items={items} title={heading.trim()} eat={eat} group={group} onGroup={setGroup} search={finding ? search : null} onSearch={setSearch}
+    if (parts) return <ComponentStore name={name} fronts={fronts} sections={sections} components={parts} items={items} title={heading.trim()} eat={eat} group={group} onGroup={setGroup} search={finding ? search : null} onSearch={setSearch}
       showDescription={showDescription} press={press} photo={photo} cost={(x) => held(cost(x))} drawn={drawn} screen={screen} Grow={Grow} />;
     if (isPumpLayout(template)) return <PumpPreview template={template} title={title} stations={items} showAddress={showDescription} />;
     return LAYOUT[template]();
