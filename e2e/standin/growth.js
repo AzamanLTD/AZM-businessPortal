@@ -1017,16 +1017,18 @@ export function growthStandIn(q, who) {
     r('POST', /^\/api\/business\/locations$/, 'location-write', (m, body) => {
       const denial = locActor(['locations.manage']); if (denial) return denial;
       const b = body || {};
-      const lat = parseFloat(b.latitude); const lng = parseFloat(b.longitude);
-      if (Number.isNaN(lat) || lat < -90 || lat > 90) return invalid('Invalid latitude.');
-      if (Number.isNaN(lng) || lng < -180 || lng > 180) return invalid('Invalid longitude.');
+      // Coordinates are optional (backend #484): both missing is an online-only location; one alone is refused.
+      const noPoint = (b.latitude === undefined || b.latitude === null) && (b.longitude === undefined || b.longitude === null);
+      const lat = noPoint ? null : parseFloat(b.latitude); const lng = noPoint ? null : parseFloat(b.longitude);
+      if (!noPoint && (Number.isNaN(lat) || lat < -90 || lat > 90)) return invalid('Invalid latitude.');
+      if (!noPoint && (Number.isNaN(lng) || lng < -180 || lng > 180)) return invalid('Invalid longitude.');
       if (locations.length >= 20) return invalid('Max 20 locations per business.');
       const gallery = Array.isArray(b.galleryUrls) ? b.galleryUrls.slice(0, 10).map((u) => String(u).trim()).filter(Boolean) : [];
       if (b.isPrimary) locations = locations.map((l) => (l.isPrimary ? { ...l, isPrimary: false } : l));
       const loc = locRow(locations.length + 20, {
         id: uuid(4600 + (seq += 1)), label: String(b.label).trim().slice(0, 100), address: String(b.address).trim().slice(0, 255),
         city: b.city ? String(b.city).slice(0, 100) : null, region: b.region ? String(b.region).slice(0, 100) : null, country: b.country ? String(b.country).slice(0, 2) : null,
-        latitude: dec(lat, 7), longitude: dec(lng, 7), phoneNumber: b.phoneNumber ? String(b.phoneNumber).slice(0, 20) : null,
+        latitude: noPoint ? null : dec(lat, 7), longitude: noPoint ? null : dec(lng, 7), phoneNumber: b.phoneNumber ? String(b.phoneNumber).slice(0, 20) : null,
         operatingHours: b.operatingHours || null, galleryUrls: gallery.length ? gallery : null, isPrimary: !!b.isPrimary, isActive: true,
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       });

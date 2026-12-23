@@ -504,6 +504,67 @@ describe('Locations', () => {
     expect(screen.getByText('11 tables')).toBeTruthy();
     expect(screen.getByText('Deactivated')).toBeTruthy();
   });
+  const fillBasics = async () => {
+    await waitFor(() => expect(screen.getByText('Osu Branch')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: /Add location/ })[0]);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Branch name'), { target: { value: 'Online Store' } });
+    fireEvent.change(within(dialog).getByLabelText('Address'), { target: { value: 'Delivers across Accra' } });
+    return dialog;
+  };
+  const posted = () => sent.filter((s) => s.method === 'POST' && s.url.endsWith('/api/business/locations'));
+  it('adds an online-only location with no coordinates, sending none (not 0), and marks it Online only', async () => {
+    mount(Locations);
+    const dialog = await fillBasics();
+    expect(within(dialog).getByLabelText('Latitude (optional)')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add location' }));
+    await waitFor(() => expect(posted().length).toBe(1));
+    expect('latitude' in posted()[0].body).toBe(false);
+    expect('longitude' in posted()[0].body).toBe(false);
+    await waitFor(() => expect(screen.getByText('Online only')).toBeTruthy());
+    expect(screen.getAllByText('Online only').length).toBe(1); // the branches with a point carry no tag
+    // Opening it to edit shows empty, disabled coordinate fields marked with a dash, never 0.
+    let card = screen.getByText('Online Store');
+    while (card.parentElement && within(card).queryAllByRole('button', { name: /Edit/ }).length === 0) card = card.parentElement;
+    fireEvent.click(within(card).getByRole('button', { name: /Edit/ }));
+    const edit = await screen.findByRole('dialog');
+    const lat = within(edit).getByLabelText('Latitude');
+    expect(lat.value).toBe('');
+    expect(lat.getAttribute('placeholder')).toBe('—');
+    expect(lat.disabled).toBe(true);
+    expect(within(edit).getByLabelText('Longitude').value).toBe('');
+  });
+  it('refuses one coordinate without the other and sends nothing', async () => {
+    const { toast } = await import('@/lib/toast');
+    toast.stop.mockClear();
+    mount(Locations);
+    const dialog = await fillBasics();
+    fireEvent.change(within(dialog).getByLabelText('Latitude (optional)'), { target: { value: '5.6037' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add location' }));
+    expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/both the latitude and the longitude/));
+    expect(posted().length).toBe(0);
+  });
+  it('still refuses a latitude out of range', async () => {
+    const { toast } = await import('@/lib/toast');
+    toast.stop.mockClear();
+    mount(Locations);
+    const dialog = await fillBasics();
+    fireEvent.change(within(dialog).getByLabelText('Latitude (optional)'), { target: { value: '95' } });
+    fireEvent.change(within(dialog).getByLabelText('Longitude (optional)'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add location' }));
+    expect(toast.stop).toHaveBeenCalledWith('The latitude must be between -90 and 90.');
+    expect(posted().length).toBe(0);
+  });
+  it('sends a valid pair as numbers', async () => {
+    mount(Locations);
+    const dialog = await fillBasics();
+    fireEvent.change(within(dialog).getByLabelText('Latitude (optional)'), { target: { value: '5.6037' } });
+    fireEvent.change(within(dialog).getByLabelText('Longitude (optional)'), { target: { value: '-0.1870' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add location' }));
+    await waitFor(() => expect(posted().length).toBe(1));
+    expect(posted()[0].body.latitude).toBe(5.6037);
+    expect(posted()[0].body.longitude).toBe(-0.187);
+  });
   it('a failed list is a failure, not "no locations"', async () => {
     mount(Locations, { fail: 'locations' });
     await waitFor(() => expect(screen.getByTestId('locations-failed')).toBeTruthy());

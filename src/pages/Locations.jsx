@@ -26,6 +26,7 @@ import { useMay, plainError, formatDateOnly, PAGE_STYLE } from '@/lib/growthShar
 import { businessTypeOf } from '@/lib/capabilities';
 import { parseCoordinate } from '@/onboarding/placeModel';
 import { safeImageUrl } from '@/lib/safeUrl';
+import { hasCoordinates, readCoordinates } from '@/lib/locationCoordinates';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_LABELS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
@@ -156,6 +157,7 @@ function LocationCard({ loc, station, dining, canManage, canTables, canTablesRea
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="i-h3" style={{ overflowWrap: 'anywhere' }}>{loc.label}</span>
                   {loc.isPrimary && <Tag>Primary</Tag>}
+                  {!hasCoordinates(loc) && <Tag>Online only</Tag>}
                 </div>
                 <div className="i-small">{loc.address}</div>
                 {(loc.city || loc.region) && <div className="i-small">{[loc.city, loc.region].filter(Boolean).join(', ')}</div>}
@@ -254,7 +256,8 @@ export default function Locations() {
 
   const openCreate = () => { setForm(BLANK); setHours(BLANK_HOURS); setModal('create'); };
   const openEdit = (loc) => {
-    setForm({ ...BLANK, ...loc, latitude: String(loc.latitude ?? ''), longitude: String(loc.longitude ?? ''), city: loc.city || '', region: loc.region || '', country: loc.country || '', phoneNumber: loc.phoneNumber || '', galleryUrls: loc.galleryUrls || [] });
+    const has = hasCoordinates(loc);
+    setForm({ ...BLANK, ...loc, latitude: has ? String(loc.latitude) : '', longitude: has ? String(loc.longitude) : '', city: loc.city || '', region: loc.region || '', country: loc.country || '', phoneNumber: loc.phoneNumber || '', galleryUrls: loc.galleryUrls || [] });
     setHours(parseHours(loc.operatingHours));
     setModal(loc);
   };
@@ -277,12 +280,13 @@ export default function Locations() {
     if (!form.label.trim()) return toast.stop('Give the branch a name.');
     if (!form.address.trim()) return toast.stop('Enter the address.');
     const editing = modal !== 'create';
-    const lat = parseCoordinate(form.latitude.trim(), 90); const lng = parseCoordinate(form.longitude.trim(), 180);
-    if (!editing && (lat === null || lng === null)) return toast.stop('Enter the latitude and longitude.');
+    // Coordinates are optional (an online-only location has none) but never half given.
+    const point = editing ? { ok: true, coordinates: null } : readCoordinates(form.latitude, form.longitude);
+    if (!point.ok) return toast.stop(point.error);
     const payload = {
       label: form.label.trim(), address: form.address.trim(), city: form.city, region: form.region, country: form.country, phoneNumber: form.phoneNumber,
       galleryUrls: form.galleryUrls, isPrimary: form.isPrimary, operatingHours: serialize(hours),
-      ...(editing ? {} : { latitude: lat, longitude: lng }),
+      ...(point.coordinates || {}),
     };
     if (editing) update.mutate({ id: modal.id, data: payload }); else create.mutate(payload);
   };
@@ -331,11 +335,13 @@ export default function Locations() {
           </div>
           <Input label="Country" hint="Two letters, such as GH" maxLength={2} value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))} />
           <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-            <Input label="Latitude" placeholder="5.6037" value={form.latitude} onChange={set('latitude')} disabled={editing} />
-            <Input label="Longitude" placeholder="-0.1870" value={form.longitude} onChange={set('longitude')} disabled={editing} />
+            <Input label={editing ? 'Latitude' : 'Latitude (optional)'} placeholder={editing ? '—' : '5.6037'} value={form.latitude} onChange={set('latitude')} disabled={editing} />
+            <Input label={editing ? 'Longitude' : 'Longitude (optional)'} placeholder={editing ? '—' : '-0.1870'} value={form.longitude} onChange={set('longitude')} disabled={editing} />
           </div>
           <p className="i-small" style={{ margin: '-4px 0 0' }}>
-            {editing ? 'The coordinates are fixed when a location is added; the server does not change them.' : 'In Google Maps, right-click the spot and copy the coordinates.'}
+            {editing
+              ? 'The coordinates are fixed when a location is added; the server does not change them.'
+              : 'In Google Maps, right-click the spot and copy the coordinates. Leave both empty for an online-only location with no place to visit.'}
           </p>
           <Input label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} maxLength={20} />
           <div style={{ display: 'grid', gap: 8 }}>
