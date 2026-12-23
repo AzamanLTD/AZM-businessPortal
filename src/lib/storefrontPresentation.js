@@ -109,9 +109,9 @@ export function paletteColours(palette, business) {
 
 const plain = (blueprint) => {
   if (!blueprint) return blueprint;
-  const { presentation, styling, components, ...rest } = blueprint;
+  const { presentation, styling, components, sections, ...rest } = blueprint;
   // Styling and components belong to a layout: with none there is nothing to style or build.
-  return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}), ...(components ? { components } : {}) } : {}) };
+  return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}), ...(components ? { components, ...(sections ? { sections } : {}) } : {}) } : {}) };
 };
 /** Two saved settings are the same; a cleared layout and one never chosen are both "none". */
 export const sameExperience = (a, b) => stableJson(plain(a)) === stableJson(plain(b));
@@ -122,6 +122,7 @@ export function experienceToSend(blueprint, stored) {
   if (sent.presentation === undefined && stored?.presentation) sent.presentation = null;
   if ((sent.styling && !sent.presentation) || (!sent.styling && stored?.styling)) sent.styling = null;
   if ((sent.components && !sent.presentation) || (!sent.components && stored?.components)) sent.components = null;
+  if ((sent.sections && !sent.components) || (!sent.sections && stored?.sections)) sent.sections = null;
   return sent;
 }
 
@@ -242,7 +243,7 @@ export function productItems(products, sections) {
       description: clean(p.description),
       facts: [
         p.preparationMins ? ['Preparation', `${p.preparationMins} min`] : null,
-        p.calorieCount ? ['Calories', `${p.calorieCount} kcal`] : null,
+        Number.isInteger(p.calorieCount) && p.calorieCount >= 0 ? ['Calories', `${p.calorieCount} kcal`] : null,
       ].filter(Boolean),
       images: pictures(p.imageUrls ?? p.images),
     }));

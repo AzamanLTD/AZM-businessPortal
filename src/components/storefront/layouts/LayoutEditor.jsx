@@ -11,6 +11,7 @@ import {
 } from '@/lib/storefrontPresentation';
 import { fitStyling } from '@/lib/storefrontStyling';
 import { accentColour, newComponents } from '@/lib/storefrontComponents';
+import SectionControls from './SectionControls';
 import ComponentControls from './ComponentControls';
 import LayoutPreview from './LayoutPreview';
 import StyleControls from './StyleControls';
@@ -99,7 +100,7 @@ const branchHint = ({ content, branchError }) => {
  * @param {(value: object|null) => void} props.onComponents
  * @param {object} props.source              { state, content, notes, onRetry, error }: the business's own content
  */
-export default function LayoutEditor({ category, value, onChange, styling, onStyling, components, onComponents, business, source, detail, duration }) {
+export default function LayoutEditor({ category, value, onChange, styling, onStyling, components, onComponents, sections, onSections, business, source, detail, duration }) {
   const layouts = layoutsFor(category);
   const name = useId();
   const picker = useRef(null);
@@ -117,15 +118,17 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
   // Components stand on a layout. One added only for that goes again with them,
   // and the merchant's own mix is there if they come back to it.
   const [mix, setMix] = useState(null);
+  const [previewPage,setPreviewPage] = useState('store');
   const build = (on) => {
     if (on) {
       if (!value) onChange(mix?.under || newPresentation(suggested?.template || layouts[0].key));
       onComponents(mix?.components || newComponents(category));
+      if (mix?.sections) onSections?.(mix.sections);
       setMix({ seeded: !value });
     } else {
       if (mix?.seeded) onChange(null);
       onComponents(null);
-      setMix({ components, under: mix?.seeded ? value : null });
+      setMix({ components, sections, under: mix?.seeded ? value : null });
     }
   };
 
@@ -139,7 +142,7 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
   const clear = () => { onChange(null); if (styling) onStyling(null); };
   const sketch = paletteColours(value?.palette || 'forest', business);
   const compared = value && !components && other !== value.template ? layoutOf(category, other) : null;
-  const phone = (presentation) => <LayoutPreview presentation={presentation} styling={fitStyling(styling, presentation.template)} components={components} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
+  const phone = (presentation) => <LayoutPreview previewPage={components ? previewPage : 'store'} presentation={presentation} styling={fitStyling(styling, presentation.template)} components={components} sections={sections} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
   const [preference, setPreference] = useState(null);
   const scope = JSON.stringify([business?.id, category]);
   const kind = preference?.scope === scope ? preference.value : '';
@@ -164,6 +167,7 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
         <div className="sfl-controls" style={{ '--tone': sketch.tone, '--wash': sketch.wash }}>
           {picksItems(category) && <Choices legend="Page design" options={{ layout: 'Ready-made layout', components: 'Build from components' }} value={components ? 'components' : 'layout'} onChange={(v) => build(v === 'components')} />}
           {components && <button type="button" className="sfc-jump" ref={picker} onClick={() => jump(preview)}>Jump to preview</button>}
+          {components && onSections && <SectionControls key={business?.id} businessId={business?.id} category={category} value={sections} onChange={onSections} items={items} />}
           {components ? <ComponentControls category={category} value={components} onChange={onComponents} hints={{ header: components.header === 'split' ? branchHint(source) : '' }} /> : <fieldset>
             <legend>Choose a layout</legend>
             {SHOP_TYPES[category] && <label className="i-small" style={{ display: 'block', marginBottom: 12 }}>
@@ -195,6 +199,16 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
                     {[...layouts, compared].filter((l, i, all) => l && l.key !== value.template && all.indexOf(l) === i).map((l) => <option key={l.key} value={l.key}>{l.title}</option>)}
                   </select>}
                 </div>
+                {components && <label className="sfc-preview-picker">Preview screen
+                  <select className="i-input" style={TALL} value={previewPage} onChange={e=>setPreviewPage(e.target.value)}>
+                    <option value="store">Storefront</option>
+                    <option value="detail">Product detail</option>
+                    <option value="basket">Basket</option>
+                    <option value="checkout">Checkout</option>
+                    <option value="receipt">Order confirmation</option>
+                    <option value="discovery">Discovery</option>
+                  </select>
+                </label>}
                 {phone(value)}
               </section>
               {compared && <section>
