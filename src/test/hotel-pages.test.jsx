@@ -20,6 +20,7 @@ import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
+import { presenceStandIn } from '../../e2e/standin/presence.js';
 import { DAY, STAFF_TASK_TYPES, cediAmount, columnOf, rackCell, readBoard, readOverview, readRack, settableStatuses, taskTypeLabel, walkInClash, weekendJobsFor } from '@/lib/hotelModel';
 import { sentBackReason } from '@/lib/housekeepingState';
 import { CediRateProvider } from '@/lib/CediRate';
@@ -40,7 +41,8 @@ function startServer(search = '') {
   const q = new URLSearchParams(search);
   const home = homeStandIn(q);
   const hotel = hotelStandIn(q, home.who);
-  serve([...hotel.shadowed, ...hotel.tables, ...home.routes, ...hotel.routes], { failing: home.failing });
+  // The front desk carries the Here now panel: Presence answers as the server does (switched off unless ?presence=on).
+  serve([...hotel.shadowed, ...hotel.tables, ...home.routes, ...hotel.routes, ...presenceStandIn(q, home.who).routes], { failing: home.failing });
   const inner = window.fetch;
   sent = [];
   const spy = vi.fn(async (input, init = {}) => {

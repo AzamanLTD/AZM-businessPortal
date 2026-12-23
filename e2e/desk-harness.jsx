@@ -14,6 +14,7 @@
 //   /e2e/desk-harness.html?theme=dark
 //   /e2e/desk-harness.html?tier=full|lite|still
 //   /e2e/desk-harness.html?fresh=1            forget the look and the open sheets first
+//   /e2e/desk-harness.html?presence=on        Azaman Presence switched on (it ships off)
 //
 // The address of the page in use is after the '#', so Back and Forward work.
 // =============================================================================
@@ -41,6 +42,7 @@ import { transitStandIn } from './standin/transit';
 import { commerceStandIn } from './standin/commerce';
 import { peopleStandIn } from './standin/people';
 import { growthStandIn } from './standin/growth';
+import { presenceStandIn } from './standin/presence';
 import { fuelStandIn } from './standin/fuel';
 import { storefrontStandIn } from './standin/storefront';
 import { serve } from './standin/serve';
@@ -91,6 +93,7 @@ const areas = [
   ...commerceStandIn(q, home.who).routes,
   ...peopleStandIn(q, home.who).routes,
   ...growthStandIn(q, home.who).routes,
+  ...presenceStandIn(q, home.who).routes,
   ...fuelStandIn(q).routes,
   ...storefrontStandIn(q, home.who).routes,
 ];

@@ -24,6 +24,7 @@ import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
 import { toast } from '@/lib/toast';
+import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
@@ -257,6 +258,9 @@ export default function HotelFrontDesk() {
             onBill={can.folio.view ? (stay) => setBillFor(stay) : null}
           />
         )}
+
+        {/* Who is in the building (Azaman Presence, presence.view): draws nothing for anyone else. */}
+        {tab === 'today' && <PresentNowPanel title="In the building now" testId="desk-present-now" />}
 
         {tab === 'rack' && (
           <section className="i-section" aria-label="Room rack">

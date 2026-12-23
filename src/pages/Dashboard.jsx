@@ -66,6 +66,7 @@ import FloorAttention from '@/components/home/FloorAttention';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import TodayStrip from '@/components/home/TodayStrip';
+import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
   REVIEW_COUNTS, RESERVATION_COUNTS, cediByDay, checkInFigures, feedOf, funnelOf, invoiceFigures, ordersOf,
   reservationFigures, revenueByDay, reviewFigures, rightsText, takenToday, teamFigures, todayFigure,
@@ -648,6 +649,9 @@ export default function Dashboard() {
           <div style={{ order: 2, minWidth: 0 }}>
             <AttentionList ask={canSeeAlerts} extra={attentionExtra} />
           </div>
+
+          {/* Who is here now (Azaman Presence, presence.view): draws nothing for anyone else. */}
+          <PresentNowPanel testId="home-present-now" style={{ order: 3 }} />
 
           {canSeeReviews && (
             <Card data-testid="home-rating" style={{ order: 6 }}>

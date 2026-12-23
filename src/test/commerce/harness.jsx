@@ -24,6 +24,7 @@ import { counterStandIn } from '../../../e2e/standin/counter';
 import { commerceStandIn } from '../../../e2e/standin/commerce';
 import { serve } from '../../../e2e/standin/serve';
 import { CediRateProvider } from '@/lib/CediRate';
+import { presenceStandIn } from '../../../e2e/standin/presence';
 
 /** Every request the page made, as "<status> <VERB> <path>" (see e2e/standin/serve.js). */
 export const requests = () => window.__harnessRequests || [];
@@ -49,7 +50,8 @@ export function mountPage(Page, {
   const counter = counterStandIn(q, home.who);
   const mine = commerceStandIn(q, home.who);
   // The same order the desk harness serves them in: counter, home, then the commerce pages'.
-  serve([...counter.routes, ...home.routes, ...mine.routes], { failing: home.failing });
+  // The products page carries the Here now panel: Presence answers as the server does (switched off unless ?presence=on).
+  serve([...counter.routes, ...home.routes, ...mine.routes, ...presenceStandIn(q, home.who).routes], { failing: home.failing });
 
   const auth = {
     user: { ...home.user, username: home.isOwner ? 'abby' : 'kofi' },

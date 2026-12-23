@@ -30,6 +30,7 @@ import RetailProductTable from '@/components/commerce/RetailProductTable';
 import RetailSuppliers from '@/components/commerce/RetailSuppliers';
 import RetailPurchaseOrders from '@/components/commerce/RetailPurchaseOrders';
 import RetailStockCounts from '@/components/commerce/RetailStockCounts';
+import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import RetailStockMovements from '@/components/commerce/RetailStockMovements';
 import { asList, nameLookup } from '@/components/commerce/retailModel';
 import {
@@ -144,8 +145,10 @@ function RetailInventoryBoard() {
         />
       </div>
 
-      <div>
+      <div style={{ display: 'grid', gap: 20, minWidth: 0 }}>
         {tab === 'overview' && <RetailOverview lowStock={lowStock} catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} />}
+        {/* Who is in the shop (Azaman Presence, presence.view): draws nothing for anyone else. */}
+        {tab === 'overview' && <PresentNowPanel title="In the shop now" testId="retail-present-now" />}
         {tab === 'shelves' && <RetailShelves catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} canProducts={canProducts} />}
         {tab === 'suppliers' && <RetailSuppliers query={suppliers} canManage={canManage} />}
         {tab === 'orders' && (

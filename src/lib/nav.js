@@ -26,7 +26,7 @@
 import {
   BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
-  Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Receipt, Route, Scale,
+  Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Radar, Receipt, Route, Scale,
   Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from '@/components/icons';
@@ -197,6 +197,8 @@ export const DOMAINS = [
         { to: '/settings/appearance', label: 'Appearance', icon: Palette },
         { to: '/onboarding', label: 'Business setup', icon: ClipboardList, ownerOnly: true },
         { to: '/locations', label: 'Locations', icon: Building2, perm: 'locations.manage' },
+        // Azaman Presence: register and rotate the Bluetooth beacons of each location.
+        { to: '/presence/beacons', label: 'Beacons', icon: Radar, perm: 'presence.beacons.manage' },
         { to: '/groups', label: 'Business groups', icon: Building2 },
       ] },
       { id: 'platform', label: 'Platform', icon: Webhook, items: [

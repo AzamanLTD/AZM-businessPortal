@@ -47,6 +47,7 @@ export const PAGES = {
   '/order-report': ALL,
   '/invoices': ALL,
   '/locations': ALL,
+  '/presence/beacons': ALL,
   '/kyb': ALL,
   '/settings': ALL,
   '/settings/appearance': ALL,
