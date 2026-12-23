@@ -74,7 +74,7 @@ export function CoachLegend() {
  * The coach from above, windscreen at the top: the server's cells at the
  * server's rows and columns. `look(cell)` answers { kind, word } for a seat.
  */
-export function Coach({ cells, look, locked, onToggle }) {
+export function Coach({ desktop, cells, look, locked, onToggle }) {
   const plan = coachPlan(cells);
   const box = useRef(null);
   const [span, setSpan] = useState(null);
@@ -109,22 +109,22 @@ export function Coach({ cells, look, locked, onToggle }) {
           {sortCells(cells).filter((cell) => cell.status !== 'SPACE').map((cell) => {
             const { kind, word } = look(cell);
             const open = kind === 'free' || kind === 'chosen';
+            const Seat = desktop && !open ? 'span' : 'button';
             return (
-              <button
+              <Seat
                 key={cell.seatId}
-                type="button"
+                {...(Seat === 'button' ? { type: 'button', disabled: !open || locked } : { role: 'img' })}
                 className="pc-seat"
                 data-seat={kind}
                 style={{ gridRow: cell.row, gridColumn: plan.track(cell.col) }}
                 title={`Seat ${cell.seatId}: ${word}`}
                 aria-label={`Seat ${cell.seatId}: ${word}`}
                 aria-pressed={open ? kind === 'chosen' : undefined}
-                disabled={!open || locked}
                 onClick={() => onToggle(cell.seatId)}
               >
                 <span>{cell.seatId}</span>
                 <small>{open ? seatFare(cell.fareGhs) : kind === 'sold' ? 'Sold' : cell.status === 'HELD' ? 'Held' : 'Blocked'}</small>
-              </button>
+              </Seat>
             );
           })}
         </div>

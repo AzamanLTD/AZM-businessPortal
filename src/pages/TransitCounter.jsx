@@ -33,19 +33,17 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { Coach, CoachLegend, PhoneStep, tripLine, usePhone } from '@/components/transit/PhoneCounter';
 import CounterTicket from '@/components/transit/CounterTicket';
 import {
-  Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice, SeatButton, SeatGrid, SeatLegend, SpaceCell,
+  Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice,
 } from '@/components/transit/TransitBits';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { clock, ghs, serverSaid, toNum, tripStatus, useRights, when } from '@/lib/transitView';
 import { counterApi } from '@/lib/transitCounterApi';
 import {
-  STALE_SEAT_CODES, counterSales, dayKey, findSale, gridCols, isPickable, matchTrips, pesewasText, readTicket, toPesewas,
+  STALE_SEAT_CODES, counterSales, dayKey, findSale,  isPickable, matchTrips, pesewasText, readTicket, toPesewas,
   saleOutcome, smsText, totalPesewas,
 } from '@/lib/transitCounterModel';
 
-const LEGEND = [{ caption: 'Seats', items: [['FREE', 'Free'], ['CHOSEN', 'Chosen'], ['BOOKED', 'Sold'], ['BLOCKED', 'Held or blocked']] }];
-const COLUMNS = { display: 'grid', gap: 24, gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', alignItems: 'start' };
 const FORM = { display: 'grid', gap: 14 };
 const BLANK_BUYER = { name: '', phone: '', sms: false };
 
@@ -69,6 +67,7 @@ export default function TransitCounter() {
   const [buyer, setBuyer] = useState(BLANK_BUYER);
   const [problem, setProblem] = useState('');
   const retrySale = useRef(null);
+  const departures = useRef(null);
   const [asking, setAsking] = useState(false);       // the "take the cash first" step
   const [unknown, setUnknown] = useState(null);      // a sale with no answer: { tripId, seats, buyerName, note? }
   const [shown, setShown] = useState(null);          // { ticket, smsLine, justSold }
@@ -311,7 +310,6 @@ export default function TransitCounter() {
     const shownTrips = matchTrips(trips, find);
     return (
       <Card>
-        {staleMark({ margin: 12 })}
         <div role="list" aria-label="Departures" data-testid="counter-trips">
           {shownTrips.length === 0 && <p className="i-small" style={{ margin: 0, padding: '14px 20px' }}>No departure matches "{find.trim()}".</p>}
           {shownTrips.map((t) => {
@@ -325,7 +323,13 @@ export default function TransitCounter() {
                   type="button"
                   aria-pressed={on}
                   disabled={Boolean(unknown) && !on}
-                  onClick={() => pickTrip(t)}
+                  onClick={() => {
+                    if (!on) pickTrip(t);
+                    if (departures.current) {
+                      departures.current.open = false;
+                      departures.current.querySelector('summary')?.focus();
+                    }
+                  }}
                   style={{
                     display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, width: '100%', minHeight: 48, padding: '12px 20px', textAlign: 'left',
                     background: on ? 'var(--surface-sunk)' : 'transparent', border: 0, cursor: 'pointer', color: 'inherit', font: 'inherit',
@@ -360,41 +364,32 @@ export default function TransitCounter() {
     return null;
   };
 
-  const seatMap = () => {
-    const instead = noSeats();
-    if (instead) return instead;
-    return (
-      <div style={{ display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <SeatLegend groups={LEGEND} />
-          {!held && <Button style={{ minHeight: 48 }} size="sm" variant="ghost" icon={RefreshCw} busy={seatsQ.isFetching} onClick={refreshSeats}>Read the seats again</Button>}
-        </div>
-        <SeatGrid size={48}
-          cells={seats}
-          cols={gridCols(seats)}
-          renderCell={(cell) => {
-            if (cell.status === 'SPACE') return <SpaceCell />;
-            const on = picked.includes(cell.seatId);
-            const free = isPickable(cell);
-            const word = seatWord(cell, on);
-            return (
-              <SeatButton size={48} pressed={on}
-                cell={cell}
-                paint={on ? 'CHOSEN' : free ? 'FREE' : cell.status === 'OCCUPIED' ? 'BOOKED' : 'BLOCKED'}
-                title={`Seat ${cell.seatId}: ${word}`}
-                disabled={!free || Boolean(unknown)}
-                onClick={free && !unknown ? () => toggleSeat(cell.seatId) : undefined}
-              />
-            );
-          }}
-        />
-        <p className="i-small" style={{ margin: 0 }} data-testid="counter-seats-left">
-          {toNum(seatsQ.data?.availableCount) ?? '—'} of {toNum(seatsQ.data?.totalSeats) ?? '—'} seats free, as the server counts them.
-        </p>
-        {lostNotice()}
+  const coach = () => (
+            <Coach
+              key={trip.id} desktop={!phone}
+              cells={seats}
+              locked={Boolean(unknown)}
+              onToggle={toggleSeat}
+              look={(cell) => {
+                const on = picked.includes(cell.seatId);
+                return { kind: on ? 'chosen' : isPickable(cell) ? 'free' : cell.status === 'OCCUPIED' ? 'sold' : 'held', word: seatWord(cell, on) };
+              }}
+            />
+  );
+
+  const seatMap = () => noSeats() || (
+    <div className="counter-map">
+      <div className="pc-key">
+        <CoachLegend />
+        {!held && <button type="button" className="pc-refresh" aria-label="Read the seats again" title="Read the seats again" onClick={refreshSeats} disabled={seatsQ.isFetching}><RefreshCw size={18} aria-hidden /><span>Read the seats again</span></button>}
       </div>
-    );
-  };
+      {lostNotice()}
+      {coach()}
+      <p className="pc-note" data-testid="counter-seats-left">
+        {toNum(seatsQ.data?.availableCount) ?? '—'} of {toNum(seatsQ.data?.totalSeats) ?? '—'} seats free. Seats are not kept until sold.
+      </p>
+    </div>
+  );
 
   const buyerFields = () => (
     <>
@@ -539,7 +534,6 @@ export default function TransitCounter() {
         lede={tripLine(trip)}
         onBack={() => setStep('trips')}
         backLabel="Back to departures"
-        action={changeTrip}
         foot={!instead && (
           <>
             <span className="pc__sum" aria-live="polite">
@@ -559,16 +553,7 @@ export default function TransitCounter() {
               <CoachLegend />
               {!held && <Button iconOnly variant="ghost" icon={RefreshCw} aria-label="Read the seats again" style={{ width: 48 }} busy={seatsQ.isFetching} onClick={refreshSeats} />}
             </div>
-            <Coach
-              key={trip.id}
-              cells={seats}
-              locked={Boolean(unknown)}
-              onToggle={toggleSeat}
-              look={(cell) => {
-                const on = picked.includes(cell.seatId);
-                return { kind: on ? 'chosen' : isPickable(cell) ? 'free' : cell.status === 'OCCUPIED' ? 'sold' : 'held', word: seatWord(cell, on) };
-              }}
-            />
+            {coach()}
             <p className="pc-note" data-testid="counter-seats-left">
               {toNum(seatsQ.data?.availableCount) ?? '—'} of {toNum(seatsQ.data?.totalSeats) ?? '—'} seats free. Seats are not kept until sold.
             </p>
@@ -630,49 +615,37 @@ export default function TransitCounter() {
 
   return (
     <div>
-      {!onPhone && <PageHead title="Counter" lede="Choose a departure, sell seats for cash or reprint a ticket." />}
+      {!onPhone && (!ready || !maySell) && <PageHead title="Counter" lede="Choose a departure, sell seats for cash or reprint a ticket." />}
 
       {onPhone ? phoneScreen() : !ready ? <Skel style={{ height: 240 }} /> : !maySell ? <NoRight what="the counter" right="transit.counter.sell" /> : (
         <>
           {unknownPanel()}
-          <div style={{ ...COLUMNS, marginTop: unknown ? 16 : 0 }}>
-            <section className="i-section">
-              <div className="i-section__head">
-                <div>
-                  <h2 className="i-h2">1. Departure</h2>
-                  <p className="i-section__lede">Departures still on sale that day.</p>
-                </div>
-              </div>
+          {staleMark({ marginBottom: 12 })}
+          <div className="counter-desk">
+            <details ref={departures} className="counter-departures" open={!trip}>
+              <summary>
+                <span>{trip ? `${trip.origin} to ${trip.destination}` : <span role="heading" aria-level={2}>1. Departure</span>}
+                  {trip && <small>{when(trip.departureAt)} · {trip.vehicle?.licensePlate || trip.routeName || '—'}</small>}
+                </span>
+                <span>{trip ? 'Change' : 'Choose a trip'} ▾</span>
+              </summary>
               <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', marginBottom: 12 }}>
                 <Input label="Day" type="date" value={date} onChange={changeDay} />
                 <Input label="Find a departure" icon={Search} placeholder="Route or plate" value={find} onChange={(e) => setFind(e.target.value)} />
               </div>
               {tripList()}
-            </section>
-
-            <section className="i-section">
-              <div className="i-section__head">
-                <div>
-                  <h2 className="i-h2">2. Seats and buyer</h2>
-                  <p className="i-section__lede">{trip ? `${trip.origin} to ${trip.destination}, ${when(trip.departureAt)}` : 'Pick the seats the buyer pays for.'}</p>
-                </div>
+            </details>
+            {trip && <div className="counter-work">
+              {seatMap()}
+              <div className="counter-buyer">
+                {trip.sellable && <><h2 className="i-h2">Buyer</h2>{saleForm()}</>}
               </div>
-              <div style={{ display: 'grid', gap: 20 }}>
-                {seatMap()}
-                {trip?.sellable && <Card><CardBody>{saleForm()}</CardBody></Card>}
-              </div>
-            </section>
+            </div>}
+            <details className="counter-lookup">
+              <summary>Find a ticket</summary>
+              <Card><CardBody>{ticketLookup()}</CardBody></Card>
+            </details>
           </div>
-
-          <section className="i-section" style={{ marginTop: 32 }}>
-            <div className="i-section__head">
-              <div>
-                <h2 className="i-h2">Find a ticket</h2>
-                <p className="i-section__lede">Open a ticket sold here to reprint it or send it again.</p>
-              </div>
-            </div>
-            <Card><CardBody>{ticketLookup()}</CardBody></Card>
-          </section>
         </>
       )}
 
