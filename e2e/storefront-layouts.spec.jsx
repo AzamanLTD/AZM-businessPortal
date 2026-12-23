@@ -32,6 +32,22 @@ async function open(page, type, more) {
   await expect(editor(page)).toBeVisible({ timeout: 20_000 });
 }
 
+// The earlier Fuel layouts are no longer offered: a business only has one if it saved it before.
+async function store(page, type, template) {
+  const status = await page.evaluate(async (name) => {
+    const endpoint = '/api/storefront/me/experience';
+    const { data } = await (await fetch(endpoint)).json();
+    const presentation = { version: 1, template: name, palette: 'brand', heading: '', selection: [], media: 'square', density: 'airy', showDescription: true };
+    return (await fetch(endpoint, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data.blueprint, presentation, styling: null, expectedUpdatedAt: data.draftUpdatedAt }),
+    })).status;
+  }, template);
+  expect(status).toBe(200);
+  await open(page, type, '');
+}
+const show = (page, type, key, title) => (type === 'FUEL' ? store(page, type, key) : pick(page, title));
+
 for (const [type, layouts] of Object.entries(LAYOUTS)) {
   test(`${type}: each layout opens an item, comes back, and fits`, async ({ page }) => {
     test.setTimeout(90_000);
@@ -40,7 +56,7 @@ for (const [type, layouts] of Object.entries(LAYOUTS)) {
     await page.setViewportSize({ width: 1440, height: 1700 });
     await open(page, type);
     for (const [key, title] of Object.entries(layouts)) {
-      await pick(page, title);
+      await show(page, type, key, title);
       await expect(phone(page)).toHaveAttribute('data-template', key);
       const item = phone(page).locator('[data-item]').first();
       await expect(item).toBeVisible();
@@ -88,12 +104,69 @@ test('a saved layout is there after a reload, and No layout clears it', async ({
 test('fuel services: a need leads to the stations that meet it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1700 });
   await open(page, 'FUEL');
-  await pick(page, 'Services');
+  await store(page, 'FUEL', 'services');
   await phone(page).getByRole('button', { name: /^Buy in store/ }).click();
   await expect(phone(page).getByText('Cocoa powder 500g')).toBeVisible();
   await expect(phone(page).getByText('Raffia market basket')).toHaveCount(0);
   await page.waitForTimeout(300);
   await shot(phone(page), 'fuel-services-products');
+});
+
+test('fuel: both pump layouts end in an unpaid ticket, fit the phone, and are there after a reload', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fits = async (width, what) => {
+    const over = await phone(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(over, `${what} at ${width}`).toBe(0);
+  };
+  const review = phone(page).getByTestId('pump-review');
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 1700 });
+    await open(page, 'FUEL');
+    await expect(editor(page).getByRole('radio', { name: /^(Station board|Services|Find a branch)/ })).toHaveCount(0);
+
+    await pick(page, 'Pump board');
+    await expect(phone(page).getByRole('button', { name: 'Continue' })).toBeDisabled();
+    for (const n of ['1', '2']) await phone(page).getByRole('button', { name: n, exact: true }).click();
+    await page.waitForTimeout(300);
+    await fits(width, 'board');
+    const oneLine = await phone(page).locator('.sfl-station-now b').evaluate((el) => el.getBoundingClientRect().height < 30);
+    expect(oneLine, `the branch name breaks at ${width}`).toBe(true);
+    await shot(phone(page), `fuel-pump-board-${width}`);
+    await phone(page).getByRole('button', { name: 'Continue' }).click();
+    await phone(page).getByRole('button', { name: 'Diesel' }).click();
+    await phone(page).getByRole('button', { name: 'GH₵ 200' }).click();
+    await fits(width, 'board fuel');
+    await shot(phone(page), `fuel-pump-board-fuel-${width}`);
+    await phone(page).getByRole('button', { name: 'Review request' }).click();
+    await expect(review).toContainText('Not paid');
+    await expect(review).toContainText('GH₵ 200.00');
+    await fits(width, 'review');
+    await shot(phone(page), `fuel-pump-review-${width}`);
+
+    await pick(page, 'Pump ticket');
+    await phone(page).getByLabel('Pump number').fill('7');
+    await phone(page).getByRole('button', { name: 'Petrol' }).click();
+    await phone(page).getByRole('button', { name: 'Own amount' }).click();
+    await phone(page).getByLabel('Amount in GH₵').fill('75.50');
+    await phone(page).getByRole('button', { name: 'Switch branch' }).click();
+    await fits(width, 'ticket');
+    await shot(phone(page), `fuel-pump-ticket-${width}`);
+    await phone(page).getByRole('button', { name: 'Close' }).click();
+    await phone(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await shot(phone(page), `fuel-pump-ticket-end-${width}`);
+    await phone(page).getByRole('button', { name: 'Review request' }).click();
+    await expect(review).toContainText('GH₵ 75.50');
+  }
+  await page.getByRole('button', { name: 'Save experience' }).click();
+  await expect(page.getByText(/Saved as a storefront draft/).first()).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await open(page, 'FUEL', '');
+  await expect(editor(page).getByRole('radio', { name: /^Pump ticket/ })).toBeChecked();
+  await expect(phone(page)).toHaveAttribute('data-template', 'pump_ticket');
+  await shot(editor(page), 'fuel-editor');
+  await store(page, 'FUEL', 'station');
+  await expect(editor(page).getByRole('radio', { name: /^Station board/ })).toBeChecked();
+  await shot(editor(page), 'fuel-editor-earlier');
 });
 
 test('two layouts side by side, then one taken', async ({ page }) => {
@@ -129,6 +202,47 @@ test('a competing layout is shown before either is kept', async ({ page }) => {
   await notice.getByRole('button', { name: /Discard mine/ }).click();
   await expect(editor(page).getByRole('radio', { name: /^Drop/ })).toBeChecked();
 });
+
+// A row can fit the phone and still be unreadable: a name squeezed beside its
+// figure breaks inside its words, and a figure that drops to its own line must
+// start where the name does.
+for (const width of [390, 320]) {
+  test(`names and figures stay readable at ${width}`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width, height: 844 });
+    for (const [type, layouts] of Object.entries(LAYOUTS)) {
+      await open(page, type);
+      for (const [key, title] of Object.entries(layouts)) {
+        await show(page, type, key, title);
+        for (const details of ['The layout’s own', 'Style them myself']) {
+          await editor(page).getByRole('radio', { name: details }).check({ force: true });
+          await expect(phone(page).locator('[data-item]').first()).toBeVisible();
+          const faults = await phone(page).evaluate((root) => {
+            const found = [];
+            const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+              if (!node.parentElement.closest('strong, b, h3, h4, .sfl-sum') || node.parentElement.closest('.sr-only')) continue;
+              for (const word of node.data.matchAll(/\S+/g)) {
+                const range = document.createRange();
+                range.setStart(node, word.index);
+                range.setEnd(node, word.index + word[0].length);
+                if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(`broken word: ${word[0]}`);
+              }
+            }
+            for (const figure of root.querySelectorAll('.sfl-name > .sfl-cost')) {
+              const name = figure.previousElementSibling.getBoundingClientRect();
+              const at = figure.getBoundingClientRect();
+              if (at.top >= name.bottom - 1 && at.left > name.left + 2) found.push(`figure away from its name: ${figure.textContent}`);
+            }
+            return found;
+          });
+          expect(faults, `${key}, ${details}`).toEqual([]);
+        }
+        await editor(page).getByRole('radio', { name: 'The layout’s own' }).check({ force: true });
+      }
+    }
+  });
+}
 
 for (const [name, more, size] of [['narrow', '', { width: 390, height: 844 }], ['dark', '&theme=dark', { width: 1440, height: 1000 }]]) {
   test(`the page itself, ${name}`, async ({ page }) => {

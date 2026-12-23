@@ -33,7 +33,7 @@ const TEMPLATES = {
   FOOD_BEVERAGE: ['dishbook', 'counter', 'tasting', 'combos', 'cafe', 'market'],
   HOSPITALITY: ['tower', 'villas', 'retreat'],
   LOGISTICS: ['departures', 'route', 'fleet'],
-  FUEL: ['station', 'services', 'finder'],
+  FUEL: ['station', 'services', 'finder', 'pump_board', 'pump_ticket'],
 };
 const FIELDS = ['version', 'template', 'palette', 'heading', 'selection', 'media', 'density', 'showDescription'];
 const UNSAFE_HEADING = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u;
@@ -54,9 +54,29 @@ export function presentationProblem(value, category) {
   return null;
 }
 
+// experienceBlueprintService.js stylingProblem: how the chosen template is drawn, beside presentation.
+const STYLING = { price: ['aligned', 'below', 'tag', 'overlay'], heading: ['editorial', 'clean', 'bold'], label: ['plain', 'category', 'numbered'], photo: ['original', 'soft', 'whole', 'hidden'] };
+export function stylingProblem(value, template) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'styling must be an object, or null to clear it.';
+  const fields = ['version', ...Object.keys(STYLING)];
+  if (Object.keys(value).some((field) => !fields.includes(field))) return 'styling has a field that is not supported.';
+  const missing = fields.find((field) => !(field in value));
+  if (missing) return `styling.${missing} is required.`;
+  if (value.version !== 1) return 'styling.version must be 1.';
+  for (const [field, allowed] of Object.entries(STYLING)) if (!allowed.includes(value[field])) return `styling.${field} must be one of: ${allowed.join(', ')}.`;
+  const onPhoto = ['tag', 'overlay'].includes(value.price);
+  if (value.photo === 'whole' && (onPhoto || (template && !['lookbook', 'drop', 'spotlight', 'boutique', 'aisles', 'catalogue'].includes(template)))) return 'Whole photos require a Shop layout with the price outside the image.';
+  if (onPhoto && value.photo === 'hidden') return `styling.price "${value.price}" needs a photo that is shown.`;
+  if (!template) return null;
+  if (onPhoto && !['lookbook', 'drop', 'spotlight', 'boutique', 'dishbook', 'cafe'].includes(template)) return `styling.price "${value.price}" is not available for the ${template} template.`;
+  if (value.photo !== 'original' && ['tasting', 'departures', 'route', 'station', 'services', 'finder', 'pump_board', 'pump_ticket'].includes(template)) return `styling.photo must be original for the ${template} template.`;
+  return null;
+}
+
 export function normalizeExperience(input, category) {
   const o = OPTIONS[category] || OPTIONS.DEFAULT;
   const raw = input || {};
+  const presentation = raw.presentation && !presentationProblem(raw.presentation, category) ? raw.presentation : null;
   const context = (key) => o.context[key] && bool(raw.customerContext?.[key], true);
   return {
     schemaVersion: 1,
@@ -70,7 +90,8 @@ export function normalizeExperience(input, category) {
     customerContext: { enabled: bool(raw.customerContext?.enabled, true), tableNumber: context('tableNumber'), serviceMode: context('serviceMode'), passenger: context('passenger') },
     commit: { style: oneOf(raw.commit?.style, o.commits), persistentTray: o.tray && bool(raw.commit?.persistentTray, true) },
     motion: { tempo: TEMPOS.includes(raw.motion?.tempo) ? raw.motion.tempo : 'BALANCED', reducedMotionSafe: true },
-    ...(raw.presentation && !presentationProblem(raw.presentation, category) ? { presentation: raw.presentation } : {}),
+    ...(presentation ? { presentation } : {}),
+    ...(presentation && !stylingProblem(raw.styling, presentation.template) ? { styling: raw.styling } : {}),
   };
 }
 
@@ -114,6 +135,13 @@ export function experienceRoutes(q, who, draft) {
         if (problem) return { status: 400, body: { success: false, code: 'INVALID_PRESENTATION', message: problem } };
       } else if (input.presentation === undefined) {
         input = { ...input, presentation: saved()?.presentation };
+      }
+      // The same three answers for its styling, checked against the layout this save ends with.
+      if (input.styling === undefined) {
+        input = { ...input, styling: saved()?.styling };
+      } else if (input.styling !== null) {
+        const problem = stylingProblem(input.styling, input.presentation?.template);
+        if (problem) return { status: 400, body: { success: false, code: 'INVALID_STYLING', message: problem } };
       }
       const blueprint = normalizeExperience(input, category);
       window.localStorage.setItem(key, JSON.stringify(blueprint));

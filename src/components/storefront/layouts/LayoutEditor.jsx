@@ -7,11 +7,18 @@ import { ArrowDown, ArrowUp, Check, Plus, X } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
 import {
   DENSITIES, HEADING_MAX, MEDIA, PALETTES, SELECTION_MAX,
-  brandTone, headingText, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
+  brandTone, earlierLayoutOf, headingText, isPumpLayout, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
 } from '@/lib/storefrontPresentation';
+import { fitStyling } from '@/lib/storefrontStyling';
 import LayoutPreview from './LayoutPreview';
+import StyleControls from './StyleControls';
+import { layoutFit } from '@/lib/layoutFit';
 import LayoutSketch from './LayoutSketch';
 
+const SHOP_TYPES = {
+  RETAIL: { RETAIL_GROCERIES: 'Groceries', RETAIL_FASHION: 'Fashion', RETAIL_ELECTRONICS: 'Electronics', RETAIL_PHONES: 'Phones', RETAIL_FURNITURE: 'Furniture' },
+  FOOD_BEVERAGE: { CAFE_COFFEE: 'Coffee and drinks', BAKERY: 'Bakery', RESTAURANT_FAST_FOOD: 'Fast food', RESTAURANT_STREET_FOOD: 'Street food', RESTAURANT_FINE_DINING: 'Fine dining' },
+};
 const TALL = { height: 'auto', minHeight: 48 };
 const NEEDS_SECTIONS = ['aisles', 'counter', 'cafe', 'market', 'combos'];
 
@@ -77,23 +84,37 @@ function Picks({ items, selection, onChange, noun, ready }) {
  * @param {object} props
  * @param {object|null} props.value          blueprint.presentation, or null/undefined for none
  * @param {(value: object|null) => void} props.onChange
+ * @param {object|null} props.styling        blueprint.styling, or null/undefined for the layout's own details
+ * @param {(value: object|null) => void} props.onStyling
  * @param {object} props.source              { state, content, notes, onRetry, error }: the business's own content
  */
-export default function LayoutEditor({ category, value, onChange, business, source, detail, duration }) {
+export default function LayoutEditor({ category, value, onChange, styling, onStyling, business, source, detail, duration }) {
   const layouts = layoutsFor(category);
   const name = useId();
   const [other, setOther] = useState('');
   const current = value ? layoutOf(category, value.template) : null;
+  const earlier = value ? earlierLayoutOf(category, value.template) : null;
+  const pump = isPumpLayout(value?.template);
   useEffect(() => { if (!value || other === value.template) setOther(''); }, [value, other]);
 
   const items = useMemo(() => layoutItems(category, source.content), [category, source.content]);
   const set = (field, next) => onChange({ ...value, [field]: next });
   // The shaping stays while another layout is tried on.
-  const choose = (template) => onChange(value ? { ...value, template } : newPresentation(template));
+  const choose = (template) => {
+    onChange(value ? { ...value, template } : newPresentation(template));
+    if (styling) onStyling(fitStyling(styling, template));
+  };
+  const clear = () => { onChange(null); if (styling) onStyling(null); };
   const sketch = paletteColours(value?.palette || 'forest', business);
   const compared = value && other !== value.template ? layoutOf(category, other) : null;
-  const phone = (presentation) => <LayoutPreview presentation={presentation} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
+  const phone = (presentation) => <LayoutPreview presentation={presentation} styling={fitStyling(styling, presentation.template)} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
+  const [preference, setPreference] = useState(null);
+  const scope = JSON.stringify([business?.id, category]);
+  const kind = preference?.scope === scope ? preference.value : '';
+  const fit = layoutFit(category, kind || business?.subcategory, items, source);
+  const suggested = fit && layoutOf(category, fit.template);
   const notes = [
+    pump && 'Try it here: what you enter is not sent or saved. Customers type the pump number and name the fuel themselves, so no pump status, stock or pump price is shown.',
     ...(source.notes || []),
     NEEDS_SECTIONS.includes(value?.template) && !source.state && !source.error && items.length > 0 && !items.some((x) => x.group) && 'Put your items into sections in Products and this layout will use them.',
     value?.template === 'route' && 'Trips record where they start and end, so only those two stops are shown.',
@@ -111,9 +132,21 @@ export default function LayoutEditor({ category, value, onChange, business, sour
         <div className="sfl-controls" style={{ '--tone': sketch.tone, '--wash': sketch.wash }}>
           <fieldset>
             <legend>Choose a layout</legend>
+            {SHOP_TYPES[category] && <label className="i-small" style={{ display: 'block', marginBottom: 12 }}>
+              What do you mainly sell?
+              <select className="i-input" style={TALL} value={kind} onChange={(e) => setPreference({ scope, value: e.target.value })}>
+                <option value="">Use my catalogue</option>
+                {Object.entries(SHOP_TYPES[category]).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+              </select>
+              Only helps suggest a layout here. Your business details stay the same.
+            </label>}
+            {category !== 'FUEL' && <div className="sfl-fit i-small" aria-live="polite">
+              {suggested && <span data-testid="layout-fit">Try <strong>{suggested.title}</strong>. {fit.reason}</span>}
+            </div>}
             <div className="sfl-gallery">
-              <Choice name={name} checked={!value} title="No layout" about="Keep the page customers have today." onChoose={() => onChange(null)} />
+              <Choice name={name} checked={!value} title="No layout" about="Keep the page customers have today." onChoose={clear} />
               {layouts.map((l) => <Choice key={l.key} name={name} checked={value?.template === l.key} title={l.title} about={l.about} onChoose={() => choose(l.key)}><LayoutSketch template={l.key} /></Choice>)}
+              {earlier && <Choice name={name} checked title={earlier.title} about="Your saved layout, from an earlier set. It stays until you choose another and save." onChoose={() => {}}><LayoutSketch template={earlier.key} /></Choice>}
             </div>
           </fieldset>
         </div>
@@ -124,7 +157,7 @@ export default function LayoutEditor({ category, value, onChange, business, sour
                 <div className="sfl-stage-head"><strong className="i-strong">{current?.title || value.template}</strong>
                   <select className="i-input" aria-label="Compare with" value={compared ? other : ''} onChange={(e) => setOther(e.target.value)} style={{ ...TALL, width: 'auto', appearance: 'auto', cursor: 'pointer' }}>
                     <option value="">Compare with…</option>
-                    {layouts.filter((l) => l.key !== value.template).map((l) => <option key={l.key} value={l.key}>{l.title}</option>)}
+                    {[...layouts, compared].filter((l, i, all) => l && l.key !== value.template && all.indexOf(l) === i).map((l) => <option key={l.key} value={l.key}>{l.title}</option>)}
                   </select>
                 </div>
                 {phone(value)}
@@ -147,13 +180,14 @@ export default function LayoutEditor({ category, value, onChange, business, sour
           <Choices legend="Colour" options={PALETTES} value={value.palette} onChange={(v) => set('palette', v)}
             mark={(key) => { const c = paletteColours(key, business); return <i className="sfl-swatch" aria-hidden="true"><b style={{ background: c.tone }} /><b style={{ background: c.wash }} /></i>; }} />
           <div className="sfl-pair">
-            <Choices legend="Picture shape" options={MEDIA} value={value.media} onChange={(v) => set('media', v)}
+            {!pump && <Choices legend="Picture shape" options={MEDIA} value={value.media} onChange={(v) => set('media', v)}
               hint={current && !current.pictures ? 'This layout lists in words. The shape is used once an item is open.' : ''}
-              mark={(key) => <i className="sfl-shape" aria-hidden="true" style={{ aspectRatio: { square: '1', portrait: '4 / 5', landscape: '4 / 3' }[key] }} />} />
+              mark={(key) => <i className="sfl-shape" aria-hidden="true" style={{ aspectRatio: { square: '1', portrait: '4 / 5', landscape: '4 / 3' }[key] }} />} />}
             <Choices legend="Spacing" options={DENSITIES} value={value.density} onChange={(v) => set('density', v)} />
           </div>
+          {!pump && <StyleControls Choices={Choices} styling={styling} template={value.template} category={category} items={items} onChange={onStyling} />}
           <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3" style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)', minHeight: 48 }}>
-            <span className="i-text" style={{ color: 'var(--text)' }}>Show descriptions</span>
+            <span className="i-text" style={{ color: 'var(--text)' }}>{pump ? 'Show the branch address' : 'Show descriptions'}</span>
             <input type="checkbox" checked={value.showDescription} onChange={(e) => set('showDescription', e.target.checked)} style={{ width: 18, height: 18, flex: 'none', accentColor: 'var(--accent-ink)' }} />
           </label>
         </div>}
