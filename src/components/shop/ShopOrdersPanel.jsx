@@ -199,6 +199,34 @@ function OrderTile({ order, mayWork, onStep, stepping, onHandOver, isNew }) {
   );
 }
 
+function DeliveryPlan({ plan, busy, save }) {
+  const [inHouse, setInHouse] = useState(plan?.inHouse ?? true);
+  const [primary, setPrimary] = useState(plan?.couriers[0] ?? '');
+  const [backup, setBackup] = useState(plan?.couriers[1] ?? '');
+  const couriers = [primary.trim(), backup.trim()].filter(Boolean);
+  const duplicate = couriers.length === 2 && couriers[0].toLowerCase() === couriers[1].toLowerCase();
+  const invalid = duplicate || (!primary.trim() && (!!backup.trim() || !inHouse));
+  return (
+    <details style={{ margin: '0 16px 16px' }}>
+      <summary className="i-text" style={{ cursor: 'pointer' }}>Delivery services</summary>
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (!invalid && !busy) save({ inHouse, couriers });
+      }} style={{ display: 'grid', gap: 12, maxWidth: 460, marginTop: 12 }}>
+        <label><input type="checkbox" checked={inHouse} onChange={event => setInHouse(event.target.checked)} /> Our own riders</label>
+        <Input label="Primary courier" value={primary} maxLength={60} onChange={event => setPrimary(event.target.value)} />
+        <Input label="Backup courier" value={backup} maxLength={60} onChange={event => setBackup(event.target.value)} />
+        <p className="i-section__lede">
+          Enter company names only. Arrange pickup manually and agree the fee with the customer first.
+          Contact the backup only after the first courier declines or confirms cancellation.
+        </p>
+        {invalid && <span role="alert">{duplicate ? 'Choose different couriers.' : 'Choose your own riders or enter a primary courier.'}</span>}
+        <Button type="submit" disabled={invalid || busy}>Save delivery services</Button>
+      </form>
+    </details>
+  );
+}
+
 export default function ShopOrdersPanel({ can }) {
   const qc = useQueryClient();
   const mayWork = can(SHOP_RIGHTS_WORK);
@@ -300,6 +328,17 @@ export default function ShopOrdersPanel({ can }) {
           </div>
         </div>
       </CardHead>
+
+      {maySet && options?.delivery && (
+        <DeliveryPlan key={JSON.stringify(options.deliveryPlan)} plan={options.deliveryPlan}
+          busy={saveSettings.isPending}
+          save={deliveryPlan => saveSettings.mutate({ deliveryPlan }, {
+            onSuccess: result => {
+              if (result?.options?.deliveryPlan) toast.success('Delivery services saved.');
+              else toast.error('The store did not confirm these delivery services. Refresh before trying again.');
+            },
+          })} />
+      )}
 
       {mayWork && (
         <form onSubmit={onScan} style={{ padding: '0 16px 12px', maxWidth: 420 }}>
