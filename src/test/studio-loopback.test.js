@@ -33,6 +33,7 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
     if (process.env.STUDIO_STEP === 'after-phone') {
       await visible('Afternoon collection');
       const ownerView = await studio.getExperience();
+      expect(ownerView.blueprint.presentation).toMatchObject({ template: 'lookbook', heading: 'Morning edit' });
       actor = 2;
       const managerView = await studio.getExperience();
       expect(managerView.draftUpdatedAt).toBe(ownerView.draftUpdatedAt);
@@ -63,6 +64,13 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
     const freshEditor = storefrontApi.at(shop);
     expect((await freshEditor.getDraft()).updatedAt).toBe(owner.updatedAt);
     localStorage.removeItem('biz_user');
+    const initial = await studio.getExperience();
+    const presentation = {
+      version: 1, template: 'lookbook', heading: 'Morning edit', palette: 'forest',
+      density: 'airy', media: 'portrait', selection: [], showDescription: true,
+    };
+    const designed = await studio.saveExperience({ ...initial.blueprint, presentation }, initial.draftUpdatedAt);
+    expect(designed.blueprint.presentation).toEqual(presentation);
     const first = await save(await studio.getDraft(), 'Morning collection');
     actor = 1;
     await expect(save(owner, 'Overwritten')).rejects.toMatchObject({ statusCode: 409 });

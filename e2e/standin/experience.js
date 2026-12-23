@@ -27,6 +27,33 @@ const TEMPOS = ['RELAXED', 'BALANCED', 'QUICK'];
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 const oneOf = (value, allowed) => (allowed.includes(value) ? value : allowed[allowed.length - 1]);
 
+// experienceBlueprintService.js presentationProblem: the storefront layout, closed and complete, or refused.
+const TEMPLATES = {
+  RETAIL: ['lookbook', 'drop', 'aisles', 'catalogue', 'spotlight', 'boutique'],
+  FOOD_BEVERAGE: ['dishbook', 'counter', 'tasting', 'combos', 'cafe', 'market'],
+  HOSPITALITY: ['tower', 'villas', 'retreat'],
+  LOGISTICS: ['departures', 'route', 'fleet'],
+  FUEL: ['station', 'services', 'finder'],
+};
+const FIELDS = ['version', 'template', 'palette', 'heading', 'selection', 'media', 'density', 'showDescription'];
+const UNSAFE_HEADING = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u;
+
+export function presentationProblem(value, category) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'presentation must be an object, or null to clear it.';
+  if (Object.keys(value).some((field) => !FIELDS.includes(field))) return 'presentation has a field that is not supported.';
+  const missing = FIELDS.find((field) => !(field in value));
+  if (missing) return `presentation.${missing} is required.`;
+  if (value.version !== 1) return 'presentation.version must be 1.';
+  if (!TEMPLATES[category]) return 'Storefront templates are not available for this business category.';
+  const closed = { template: TEMPLATES[category], palette: ['brand', 'ink', 'clay', 'forest', 'plum', 'ocean'], media: ['square', 'portrait', 'landscape'], density: ['airy', 'compact'] };
+  for (const [field, allowed] of Object.entries(closed)) if (!allowed.includes(value[field])) return `presentation.${field} must be one of: ${allowed.join(', ')}.`;
+  if (typeof value.heading !== 'string' || value.heading.length > 60 || UNSAFE_HEADING.test(value.heading)) return 'presentation.heading must be one line of plain text, up to 60 characters.';
+  const ids = value.selection;
+  if (!Array.isArray(ids) || ids.length > 12 || new Set(ids).size !== ids.length || !ids.every((id) => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id))) return 'presentation.selection must be up to 12 different product IDs.';
+  if (typeof value.showDescription !== 'boolean') return 'presentation.showDescription must be true or false.';
+  return null;
+}
+
 export function normalizeExperience(input, category) {
   const o = OPTIONS[category] || OPTIONS.DEFAULT;
   const raw = input || {};
@@ -43,6 +70,7 @@ export function normalizeExperience(input, category) {
     customerContext: { enabled: bool(raw.customerContext?.enabled, true), tableNumber: context('tableNumber'), serviceMode: context('serviceMode'), passenger: context('passenger') },
     commit: { style: oneOf(raw.commit?.style, o.commits), persistentTray: o.tray && bool(raw.commit?.persistentTray, true) },
     motion: { tempo: TEMPOS.includes(raw.motion?.tempo) ? raw.motion.tempo : 'BALANCED', reducedMotionSafe: true },
+    ...(raw.presentation && !presentationProblem(raw.presentation, category) ? { presentation: raw.presentation } : {}),
   };
 }
 
@@ -79,6 +107,13 @@ export function experienceRoutes(q, who, draft) {
       }
       if (expectedUpdatedAt !== draft.updatedAt()) {
         return { status: 409, body: { success: false, code: 'STOREFRONT_DRAFT_STALE', message: 'Draft was modified by another editor or is no longer available. Refresh before retrying.' } };
+      }
+      // Left out keeps the stored layout, null clears it, anything else must be valid.
+      if (input.presentation) {
+        const problem = presentationProblem(input.presentation, category);
+        if (problem) return { status: 400, body: { success: false, code: 'INVALID_PRESENTATION', message: problem } };
+      } else if (input.presentation === undefined) {
+        input = { ...input, presentation: saved()?.presentation };
       }
       const blueprint = normalizeExperience(input, category);
       window.localStorage.setItem(key, JSON.stringify(blueprint));
