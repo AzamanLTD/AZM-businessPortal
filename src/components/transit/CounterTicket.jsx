@@ -17,7 +17,7 @@ export default function CounterTicket({ ticket, smsLine, maySms, smsBusy, onSms,
   const confirmed = t.status === 'CONFIRMED';
   return (
     <Card>
-      <CardBody style={{ display: 'grid', gap: 14 }} data-testid="counter-ticket" data-counter-print="ticket">
+      <CardBody className="az-issued-ticket" style={{ display: 'grid', gap: 14 }} data-testid="counter-ticket" data-counter-print="ticket">
         <div style={{ ...ROW, alignItems: 'flex-start' }}>
           <div style={{ minWidth: 0 }}>
             <div className="i-caption">{t.businessName || 'Ticket'}</div>
@@ -28,7 +28,7 @@ export default function CounterTicket({ ticket, smsLine, maySms, smsBusy, onSms,
             {confirmed ? 'Sold' : t.status === 'IN_PROGRESS' ? 'Boarded' : String(t.status || 'Unknown').toLowerCase()}
           </Tag>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center' }}>
+        <div className="az-issued-ticket__detail" style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center' }}>
           {t.qr
             ? <div style={{ background: '#fff', padding: 8, borderRadius: 'var(--r2)', lineHeight: 0 }}><QRCodeSVG value={t.qr} size={132} aria-label="Ticket QR code" /></div>
             : <div className="i-small" style={{ maxWidth: 180 }} data-testid="ticket-no-qr">No QR to scan: board by the reference and code.</div>}
@@ -42,7 +42,7 @@ export default function CounterTicket({ ticket, smsLine, maySms, smsBusy, onSms,
           </div>
         </div>
         {smsLine && <p className="i-small" role="status" style={{ margin: 0 }} data-testid="ticket-sms">{smsLine}</p>}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
+        <div className="az-issued-ticket__actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
           {maySms && <Button variant="ghost" icon={Send} busy={smsBusy} onClick={onSms}>Send by SMS again</Button>}
           <Button style={{ minHeight: 48 }} icon={Printer} onClick={() => window.print()}>Print ticket</Button>
           <Button style={{ minHeight: 48 }} variant="primary" onClick={onDone}>Done</Button>

@@ -17,23 +17,27 @@
  *   - a ticket is read again by its booking for a reprint, and sent by SMS again
  * The wallet hold is not offered: the counter moves no wallet money (as in the app).
  * An admin looking in may not sell: the seller recorded would be the admin.
+ *
+ * On a phone the same sale is taken one step to a screen (departure, seats, buyer and
+ * cash) and tickets are found on a screen of their own: components/transit/PhoneCounter.jsx.
  */
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Banknote, Bus, RefreshCw, Search, Ticket } from '@/components/icons';
 import {
-  Button, Card, CardBody, Dialog, Empty, Input, PageHead, Skel, Switch, Tag,
+  Button, Card, CardBody, Dialog, Empty, Input, PageHead, Select, Skel, Switch, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import { Coach, CoachLegend, PhoneStep, tripLine, usePhone } from '@/components/transit/PhoneCounter';
 import CounterTicket from '@/components/transit/CounterTicket';
 import {
   Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice, SeatButton, SeatGrid, SeatLegend, SpaceCell,
 } from '@/components/transit/TransitBits';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
-import { ghs, serverSaid, toNum, tripStatus, useRights, when } from '@/lib/transitView';
+import { clock, ghs, serverSaid, toNum, tripStatus, useRights, when } from '@/lib/transitView';
 import { counterApi } from '@/lib/transitCounterApi';
 import {
   STALE_SEAT_CODES, counterSales, dayKey, findSale, gridCols, isPickable, matchTrips, pesewasText, readTicket, toPesewas,
@@ -70,6 +74,9 @@ export default function TransitCounter() {
   const [shown, setShown] = useState(null);          // { ticket, smsLine, justSold }
   const [sold, setSold] = useState([]);              // tickets sold from this page, newest first
   const [ticketFind, setTicketFind] = useState('');
+  const phone = usePhone();
+  const [step, setStep] = useState('trips');         // on a phone: 'trips' | 'seats' | 'buyer' | 'find'
+  const [findTripId, setFindTripId] = useState(null); // on a phone: whose tickets are looked through, apart from the sale
 
   const setupQ = useQuery({ ...ASK_NOW, queryKey: ['counter-setup'], queryFn: counterApi.setup, enabled: live });
   const smsReady = setupQ.data?.sms?.available === true;
@@ -100,11 +107,14 @@ export default function TransitCounter() {
   const picked = chosen.filter((id) => !lost.includes(id));
   const total = picked.length ? totalPesewas(seats, picked) : null;
 
+  // Looking for a ticket on a phone never changes the departure being sold.
+  const listTripId = phone && step === 'find' ? findTripId ?? tripId : tripId;
+  const listTrip = trips.find((t) => t.id === listTripId) || null;
   const manifestQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['counter-manifest', tripId],
-    queryFn: () => counterApi.manifest(tripId).then((r) => r?.manifest || null),
-    enabled: live && Boolean(tripId) && mayManifest,
+    queryKey: ['counter-manifest', listTripId],
+    queryFn: () => counterApi.manifest(listTripId).then((r) => r?.manifest || null),
+    enabled: live && Boolean(listTripId) && mayManifest,
   });
   const tripSales = counterSales(manifestQ.data);
 
@@ -119,6 +129,11 @@ export default function TransitCounter() {
     setTripId(t.id);
     setChosen([]);
     setProblem('');
+  };
+  const changeDay = (e) => {
+    setDate(e.target.value);
+    setFindTripId(null);
+    if (!unknown) { setTripId(null); setChosen([]); }
   };
   const toggleSeat = (id) => {
     setProblem('');
@@ -166,6 +181,7 @@ export default function TransitCounter() {
       showTicket(answer.ticket, answer.sms, true);
       setChosen([]);
       setBuyer(BLANK_BUYER);
+      setStep('seats');
       refreshSeats();
     },
     onError: (e, body) => {
@@ -203,6 +219,7 @@ export default function TransitCounter() {
         loadTicket.mutate(out.found.id);
         setChosen([]);
         setBuyer(BLANK_BUYER);
+        setStep('seats');
         return;
       }
       if (out.allFree) {
@@ -267,17 +284,34 @@ export default function TransitCounter() {
     );
   }
 
-  const tripList = () => {
+  const seatWord = (cell, on) => (on ? 'chosen' : isPickable(cell) ? `free, ${ghs(cell.fareGhs)}` : cell.status === 'OCCUPIED' ? 'sold' : cell.status === 'HELD' ? 'held by someone paying' : 'blocked');
+  const staleMark = (style) => (
+    <OutOfDate retryRef={retrySale} query={[tripsQ, seatsQ]} subject={isHeld(seatsQ) ? (isHeld(tripsQ) ? 'Departures and seats' : 'The seat map') : 'Departures'} style={style}>
+      {trip && (isHeld(seatsQ) ? 'Selling waits until the seats are read again.' : 'Refresh departures before taking cash.')}
+    </OutOfDate>
+  );
+  const lostNotice = () => lost.length > 0 && (
+    <Notice tone="hold" icon={AlertTriangle} role="status">
+      Seat{lost.length > 1 ? 's' : ''} {lost.join(', ')} {lost.length > 1 ? 'were' : 'was'} just taken and {lost.length > 1 ? 'are' : 'is'} no longer chosen.
+    </Notice>
+  );
+
+  // What stands in place of the departures, or null when there are some to show.
+  const noTrips = () => {
     if (!ready) return <Skel style={{ height: 180 }} />;
     if (isLost(tripsQ)) return <Card><LoadFailed query={tripsQ} subject="the day's departures" unavailable /></Card>;
     if (tripsQ.isLoading) return <Skel style={{ height: 180 }} />;
     if (trips.length === 0) return <Card><Empty icon={Bus} title="Nothing on sale that day" body="Departures that have not left yet, and are not cancelled, are listed here." /></Card>;
+    return null;
+  };
+
+  const tripList = () => {
+    const instead = noTrips();
+    if (instead) return instead;
     const shownTrips = matchTrips(trips, find);
     return (
       <Card>
-        <OutOfDate retryRef={retrySale} query={[tripsQ, seatsQ]} subject={isHeld(seatsQ) ? (isHeld(tripsQ) ? 'Departures and seats' : 'The seat map') : 'Departures'} style={{ margin: 12 }}>
-          {trip && (isHeld(seatsQ) ? 'Selling waits until the seats are read again.' : 'Refresh departures before taking cash.')}
-        </OutOfDate>
+        {staleMark({ margin: 12 })}
         <div role="list" aria-label="Departures" data-testid="counter-trips">
           {shownTrips.length === 0 && <p className="i-small" style={{ margin: 0, padding: '14px 20px' }}>No departure matches "{find.trim()}".</p>}
           {shownTrips.map((t) => {
@@ -316,12 +350,19 @@ export default function TransitCounter() {
     );
   };
 
-  const seatMap = () => {
+  // What stands in place of the seat map, or null when there are seats to show.
+  const noSeats = () => {
     if (!trip) return <Card><Empty icon={Ticket} title="Choose a departure" body="Choose a trip to see available seats and fares." /></Card>;
     if (!trip.sellable) return <Notice tone="hold" icon={AlertTriangle} title="This trip has no cedi fare">Set a cedi fare on the trip before selling it at the counter.</Notice>;
     if (isLost(seatsQ)) return <Card><LoadFailed query={seatsQ} subject="the seat map" /></Card>;
     if (seatsQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (!seats.some((s) => s.status !== 'SPACE')) return <Card><Empty icon={Ticket} title="This coach has no seat map" body="Draw its seats under Vehicles before selling seats here." /></Card>;
+    return null;
+  };
+
+  const seatMap = () => {
+    const instead = noSeats();
+    if (instead) return instead;
     return (
       <div style={{ display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -335,7 +376,7 @@ export default function TransitCounter() {
             if (cell.status === 'SPACE') return <SpaceCell />;
             const on = picked.includes(cell.seatId);
             const free = isPickable(cell);
-            const word = on ? 'chosen' : free ? `free, ${ghs(cell.fareGhs)}` : cell.status === 'OCCUPIED' ? 'sold' : cell.status === 'HELD' ? 'held by someone paying' : 'blocked';
+            const word = seatWord(cell, on);
             return (
               <SeatButton size={48} pressed={on}
                 cell={cell}
@@ -350,22 +391,13 @@ export default function TransitCounter() {
         <p className="i-small" style={{ margin: 0 }} data-testid="counter-seats-left">
           {toNum(seatsQ.data?.availableCount) ?? '—'} of {toNum(seatsQ.data?.totalSeats) ?? '—'} seats free, as the server counts them.
         </p>
-        {lost.length > 0 && (
-          <Notice tone="hold" icon={AlertTriangle} role="status">
-            Seat{lost.length > 1 ? 's' : ''} {lost.join(', ')} {lost.length > 1 ? 'were' : 'was'} just taken and {lost.length > 1 ? 'are' : 'is'} no longer chosen.
-          </Notice>
-        )}
+        {lostNotice()}
       </div>
     );
   };
 
-  const saleForm = () => (
-    <form onSubmit={askToSell} style={FORM} data-testid="counter-sale">
-      {problem && <FormProblem>{problem}</FormProblem>}
-      <div className="i-text" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-        <span>{picked.length ? `Seat${picked.length > 1 ? 's' : ''} ${picked.join(', ')}` : 'No seats chosen'}</span>
-        <span className="i-num i-strong" data-testid="counter-total">{total === null ? '—' : ghs(pesewasText(total))}</span>
-      </div>
+  const buyerFields = () => (
+    <>
       <Input label="Buyer's name" placeholder="Ama Mensah" maxLength={120} value={buyer.name} onChange={(e) => setBuyer({ ...buyer, name: e.target.value })} />
       <Input label="Phone (optional)" type="tel" inputMode="tel" placeholder="024 123 4567" maxLength={32} value={buyer.phone} onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })} />
       {smsReady && (
@@ -374,6 +406,17 @@ export default function TransitCounter() {
           <span className="i-text">Send the ticket by SMS</span>
         </div>
       )}
+    </>
+  );
+
+  const saleForm = () => (
+    <form onSubmit={askToSell} style={FORM} data-testid="counter-sale">
+      {problem && <FormProblem>{problem}</FormProblem>}
+      <div className="i-text" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <span>{picked.length ? `Seat${picked.length > 1 ? 's' : ''} ${picked.join(', ')}` : 'No seats chosen'}</span>
+        <span className="i-num i-strong" data-testid="counter-total">{total === null ? '—' : ghs(pesewasText(total))}</span>
+      </div>
+      {buyerFields()}
       <Button type="submit" style={{ minHeight: 48 }} variant="primary" icon={Banknote} disabled={!trip || !picked.length || total === null || Boolean(unknown) || saleBlocked} busy={sell.isPending}>
         {total === null ? 'Sell for cash' : `Sell for ${ghs(pesewasText(total))} cash`}
       </Button>
@@ -411,8 +454,8 @@ export default function TransitCounter() {
         </div>
         <div>
           <div className="i-caption" style={{ marginBottom: 6 }}>Counter tickets on the chosen departure</div>
-          {trip && mayManifest && <OutOfDate query={manifestQ} subject="The passenger list" />}
-          {!trip ? <p className="i-small" style={{ margin: 0 }}>Choose a departure to see its counter tickets.</p>
+          {listTrip && mayManifest && <OutOfDate query={manifestQ} subject="The passenger list" />}
+          {!listTrip ? <p className="i-small" style={{ margin: 0 }}>Choose a departure to see its counter tickets.</p>
             : !mayManifest ? <p className="i-small" style={{ margin: 0 }}>Seeing every ticket on a trip needs "transit.manifests.view".</p>
               : isLost(manifestQ) ? <LoadFailed query={manifestQ} subject="the passenger list" inline />
                 : manifestQ.isLoading ? <Skel style={{ height: 60 }} />
@@ -423,11 +466,173 @@ export default function TransitCounter() {
     );
   };
 
+  // ── one step to a screen, on a phone ────────────────────────────────────
+  const phoneTrips = () => {
+    const instead = noTrips();
+    const shownTrips = instead ? [] : matchTrips(trips, find);
+    return (
+      <PhoneStep
+        name="trips"
+        title="Departures"
+        foot={(
+          <>
+            <span className="pc__sum"><small>Already sold?</small><b>Tickets</b></span>
+            <Button variant="outline" icon={Search} onClick={() => { setFindTripId(null); setStep('find'); }}>Find ticket</Button>
+          </>
+        )}
+      >
+        {unknownPanel()}
+        {staleMark()}
+        {step !== 'trips' && !instead && (
+          <Notice tone="hold" icon={AlertTriangle} role="status">The chosen departure is not on this day's list any more. Choose a departure again.</Notice>
+        )}
+        <div className="pc-find">
+          <Input label="Day" type="date" value={date} onChange={changeDay} />
+          <Input label="Find a departure" type="search" placeholder="Route or plate" value={find} onChange={(e) => setFind(e.target.value)} />
+        </div>
+        {instead || (
+          <div className="pc-trips" role="list" aria-label="Departures" data-testid="counter-trips">
+            {shownTrips.length === 0 && <p className="i-small">No departure matches "{find.trim()}".</p>}
+            {shownTrips.map((t) => {
+              const status = tripStatus(t.status);
+              const cap = toNum(t.capacity);
+              return (
+                <div role="listitem" key={t.id}>
+                  <button
+                    type="button"
+                    className="pc-trip"
+                    disabled={Boolean(unknown) && t.id !== tripId}
+                    // Coming back to the same departure keeps the seats already chosen.
+                    onClick={() => { if (t.id !== tripId) pickTrip(t); setStep('seats'); }}
+                  >
+                    <span className="pc-trip__time">{clock(t.departureAt)}</span>
+                    <span style={{ minWidth: 0 }}>
+                      <span className="pc-trip__to">{t.origin} to {t.destination}</span>
+                      <span className="pc-trip__more">
+                        {t.vehicle?.licensePlate ? `${t.vehicle.licensePlate} · ` : ''}{toNum(t.availableSeats) ?? '—'}{cap ? ` of ${cap}` : ''} seats left
+                      </span>
+                    </span>
+                    <span className="pc-trip__fare">
+                      {t.sellable ? ghs(t.fareGhs) : '—'}
+                      {t.sellable ? <Tag tone={status.tone}>{status.label}</Tag> : <Tag tone="hold">No cedi fare</Tag>}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </PhoneStep>
+    );
+  };
+
+  const changeTrip = <button type="button" className="pc__change" aria-label="Change departure" onClick={() => setStep('trips')}>Change</button>;
+  const seatCount = picked.length > 3 ? `${picked.length} seats` : picked.length ? `Seat${picked.length > 1 ? 's' : ''} ${picked.join(', ')}` : 'Choose seats';
+
+  const phoneSeats = () => {
+    const instead = noSeats();
+    return (
+      <PhoneStep
+        name="seats"
+        band
+        title={`${trip.origin} to ${trip.destination}`}
+        lede={tripLine(trip)}
+        onBack={() => setStep('trips')}
+        backLabel="Back to departures"
+        action={changeTrip}
+        foot={!instead && (
+          <>
+            <span className="pc__sum" aria-live="polite">
+              <small>{seatCount}</small>
+              <b data-testid="counter-total">{total === null ? '—' : ghs(pesewasText(total))}</b>
+            </span>
+            <Button className="pc__go" disabled={!picked.length || total === null} onClick={() => setStep('buyer')}>Continue</Button>
+          </>
+        )}
+      >
+        {unknownPanel()}
+        {staleMark()}
+        {instead || (
+          <>
+            {lostNotice()}
+            <div className="pc-key">
+              <CoachLegend />
+              {!held && <Button iconOnly variant="ghost" icon={RefreshCw} aria-label="Read the seats again" style={{ width: 48 }} busy={seatsQ.isFetching} onClick={refreshSeats} />}
+            </div>
+            <Coach
+              key={trip.id}
+              cells={seats}
+              locked={Boolean(unknown)}
+              onToggle={toggleSeat}
+              look={(cell) => {
+                const on = picked.includes(cell.seatId);
+                return { kind: on ? 'chosen' : isPickable(cell) ? 'free' : cell.status === 'OCCUPIED' ? 'sold' : 'held', word: seatWord(cell, on) };
+              }}
+            />
+            <p className="pc-note" data-testid="counter-seats-left">
+              {toNum(seatsQ.data?.availableCount) ?? '—'} of {toNum(seatsQ.data?.totalSeats) ?? '—'} seats free. Seats are not kept until sold.
+            </p>
+          </>
+        )}
+      </PhoneStep>
+    );
+  };
+
+  const phoneBuyer = () => (
+    <PhoneStep
+      name="buyer"
+      band
+      title={`${trip.origin} to ${trip.destination}`}
+      lede={tripLine(trip)}
+      onBack={() => setStep('seats')}
+      backLabel="Back to seats"
+      action={changeTrip}
+      foot={(
+        <Button type="submit" form="counter-buyer" className="pc__go pc__go--wide" icon={Banknote} disabled={!picked.length || total === null || Boolean(unknown) || saleBlocked} busy={sell.isPending}>
+          {total === null ? 'Sell for cash' : `Sell for ${ghs(pesewasText(total))} cash`}
+        </Button>
+      )}
+    >
+      {unknownPanel()}
+      {staleMark()}
+      {problem && <FormProblem>{problem}</FormProblem>}
+      {lostNotice()}
+      <div className="pc-bill">
+        <span>{picked.length ? `Seat${picked.length > 1 ? 's' : ''} ${picked.join(', ')}` : 'No seats chosen'}</span>
+        <span data-testid="counter-total">{total === null ? '—' : ghs(pesewasText(total))}</span>
+      </div>
+      <form id="counter-buyer" onSubmit={askToSell} style={FORM} data-testid="counter-sale">{buyerFields()}</form>
+    </PhoneStep>
+  );
+
+  const phoneFind = () => (
+    <PhoneStep name="find" title="Find a ticket" onBack={() => setStep('trips')} backLabel="Back to departures">
+      {unknownPanel()}
+      {trips.length > 0 && (
+        <Select label="Departure" value={listTrip?.id || ''} onChange={(e) => setFindTripId(e.target.value)}>
+          <option value="" disabled>Choose a departure</option>
+          {trips.map((t) => <option key={t.id} value={t.id}>{clock(t.departureAt)} {t.origin} to {t.destination}</option>)}
+        </Select>
+      )}
+      {ticketLookup()}
+    </PhoneStep>
+  );
+
+  // A departure that is gone from the list cannot be sold: the person is back at the departures.
+  const phoneScreen = () => {
+    if (step === 'find') return phoneFind();
+    if (step === 'trips' || !trip) return phoneTrips();
+    if (step === 'buyer' && !noSeats()) return phoneBuyer();
+    return phoneSeats();
+  };
+
+  const onPhone = phone && ready && maySell;
+
   return (
     <div>
-      <PageHead title="Counter" lede="Choose a departure, sell seats for cash or reprint a ticket." />
+      {!onPhone && <PageHead title="Counter" lede="Choose a departure, sell seats for cash or reprint a ticket." />}
 
-      {!ready ? <Skel style={{ height: 240 }} /> : !maySell ? <NoRight what="the counter" right="transit.counter.sell" /> : (
+      {onPhone ? phoneScreen() : !ready ? <Skel style={{ height: 240 }} /> : !maySell ? <NoRight what="the counter" right="transit.counter.sell" /> : (
         <>
           {unknownPanel()}
           <div style={{ ...COLUMNS, marginTop: unknown ? 16 : 0 }}>
@@ -439,7 +644,7 @@ export default function TransitCounter() {
                 </div>
               </div>
               <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', marginBottom: 12 }}>
-                <Input label="Day" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (!unknown) { setTripId(null); setChosen([]); } }} />
+                <Input label="Day" type="date" value={date} onChange={changeDay} />
                 <Input label="Find a departure" icon={Search} placeholder="Route or plate" value={find} onChange={(e) => setFind(e.target.value)} />
               </div>
               {tripList()}
