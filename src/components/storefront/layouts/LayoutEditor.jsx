@@ -1,15 +1,17 @@
 // Choosing a storefront layout and shaping it, beside a phone that shows it
 // with the business's own content. It changes `blueprint.presentation` on the
 // page only; Save experience is what sends it.
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Failed, Input } from '@/components/instrument';
 import { ArrowDown, ArrowUp, Check, Plus, X } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
 import {
   DENSITIES, HEADING_MAX, MEDIA, PALETTES, SELECTION_MAX,
-  brandTone, earlierLayoutOf, headingText, isPumpLayout, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
+  arrange, brandTone, earlierLayoutOf, headingText, isPumpLayout, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
 } from '@/lib/storefrontPresentation';
 import { fitStyling } from '@/lib/storefrontStyling';
+import { accentColour, newComponents } from '@/lib/storefrontComponents';
+import ComponentControls from './ComponentControls';
 import LayoutPreview from './LayoutPreview';
 import StyleControls from './StyleControls';
 import { layoutFit } from '@/lib/layoutFit';
@@ -80,22 +82,52 @@ function Picks({ items, selection, onChange, noun, ready }) {
   );
 }
 
+/** Why a Branch header names no branch, when it names none. */
+const branchHint = ({ content, branchError }) => {
+  if (branchError) return 'Your locations could not be read, so no branch is named under your business name.';
+  if (!content.stations || content.stations.length === 1) return '';
+  return content.stations.length ? 'You have several branches, so none is named under your business name.' : 'Publish a location in Locations to show its name under your business name.';
+};
+
 /**
  * @param {object} props
  * @param {object|null} props.value          blueprint.presentation, or null/undefined for none
  * @param {(value: object|null) => void} props.onChange
  * @param {object|null} props.styling        blueprint.styling, or null/undefined for the layout's own details
  * @param {(value: object|null) => void} props.onStyling
+ * @param {object|null} props.components     blueprint.components (Shop and Eat), or null/undefined for a ready-made layout
+ * @param {(value: object|null) => void} props.onComponents
  * @param {object} props.source              { state, content, notes, onRetry, error }: the business's own content
  */
-export default function LayoutEditor({ category, value, onChange, styling, onStyling, business, source, detail, duration }) {
+export default function LayoutEditor({ category, value, onChange, styling, onStyling, components, onComponents, business, source, detail, duration }) {
   const layouts = layoutsFor(category);
   const name = useId();
+  const picker = useRef(null);
+  const preview = useRef(null);
+  const jump = (ref) => {
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView({ block: 'start' });
+  };
   const [other, setOther] = useState('');
   const current = value ? layoutOf(category, value.template) : null;
   const earlier = value ? earlierLayoutOf(category, value.template) : null;
   const pump = isPumpLayout(value?.template);
   useEffect(() => { if (!value || other === value.template) setOther(''); }, [value, other]);
+
+  // Components stand on a layout. One added only for that goes again with them,
+  // and the merchant's own mix is there if they come back to it.
+  const [mix, setMix] = useState(null);
+  const build = (on) => {
+    if (on) {
+      if (!value) onChange(mix?.under || newPresentation(suggested?.template || layouts[0].key));
+      onComponents(mix?.components || newComponents(category));
+      setMix({ seeded: !value });
+    } else {
+      if (mix?.seeded) onChange(null);
+      onComponents(null);
+      setMix({ components, under: mix?.seeded ? value : null });
+    }
+  };
 
   const items = useMemo(() => layoutItems(category, source.content), [category, source.content]);
   const set = (field, next) => onChange({ ...value, [field]: next });
@@ -106,8 +138,8 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
   };
   const clear = () => { onChange(null); if (styling) onStyling(null); };
   const sketch = paletteColours(value?.palette || 'forest', business);
-  const compared = value && other !== value.template ? layoutOf(category, other) : null;
-  const phone = (presentation) => <LayoutPreview presentation={presentation} styling={fitStyling(styling, presentation.template)} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
+  const compared = value && !components && other !== value.template ? layoutOf(category, other) : null;
+  const phone = (presentation) => <LayoutPreview presentation={presentation} styling={fitStyling(styling, presentation.template)} components={components} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
   const [preference, setPreference] = useState(null);
   const scope = JSON.stringify([business?.id, category]);
   const kind = preference?.scope === scope ? preference.value : '';
@@ -116,10 +148,10 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
   const notes = [
     pump && 'Try it here: what you enter is not sent or saved. Customers type the pump number and name the fuel themselves, so no pump status, stock or pump price is shown.',
     ...(source.notes || []),
-    NEEDS_SECTIONS.includes(value?.template) && !source.state && !source.error && items.length > 0 && !items.some((x) => x.group) && 'Put your items into sections in Products and this layout will use them.',
+    (components || NEEDS_SECTIONS.includes(value?.template)) && !source.state && !source.error && items.length > 0 && !items.some((x) => x.group) && (components ? 'Put your items into sections in Products and they become the categories here.' : 'Put your items into sections in Products and this layout will use them.'),
     value?.template === 'route' && 'Trips record where they start and end, so only those two stops are shown.',
     value?.template === 'services' && !source.state && source.content.products?.some((p) => !p.locationId) && 'Products are listed under the station chosen as their branch. Some of yours have no branch, so they are not listed here.',
-    value?.palette === 'brand' && !brandTone(business) && 'You have not chosen a brand colour yet, so Ink is shown. Set one in the Brand kit in Storefront Editor.',
+    value?.palette === 'brand' && !brandTone(business) && `You have not chosen a brand colour yet, so ${components ? 'a standard colour' : 'Ink'} is shown. Set one in the Brand kit in Storefront Editor.`,
   ].filter(Boolean);
 
   return (
@@ -130,7 +162,9 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
       </div>
       <div className="sfl-editor" data-compare={compared ? '' : undefined}>
         <div className="sfl-controls" style={{ '--tone': sketch.tone, '--wash': sketch.wash }}>
-          <fieldset>
+          {picksItems(category) && <Choices legend="Page design" options={{ layout: 'Ready-made layout', components: 'Build from components' }} value={components ? 'components' : 'layout'} onChange={(v) => build(v === 'components')} />}
+          {components && <button type="button" className="sfc-jump" ref={picker} onClick={() => jump(preview)}>Jump to preview</button>}
+          {components ? <ComponentControls category={category} value={components} onChange={onComponents} hints={{ header: components.header === 'split' ? branchHint(source) : '' }} /> : <fieldset>
             <legend>Choose a layout</legend>
             {SHOP_TYPES[category] && <label className="i-small" style={{ display: 'block', marginBottom: 12 }}>
               What do you mainly sell?
@@ -148,17 +182,18 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
               {layouts.map((l) => <Choice key={l.key} name={name} checked={value?.template === l.key} title={l.title} about={l.about} onChoose={() => choose(l.key)}><LayoutSketch template={l.key} /></Choice>)}
               {earlier && <Choice name={name} checked title={earlier.title} about="Your saved layout, from an earlier set. It stays until you choose another and save." onChoose={() => {}}><LayoutSketch template={earlier.key} /></Choice>}
             </div>
-          </fieldset>
+          </fieldset>}
         </div>
         <div className="sfl-stage" data-compare={compared ? '' : undefined}>
           {!value ? <p className="i-small" style={{ margin: 0, padding: 20, border: '1px dashed var(--line-firm)', borderRadius: 'var(--r4)' }}>Choose a layout to see it here with your own content. Customers see no change until you save and then publish from Storefront Editor.</p>
             : <>
               <section>
-                <div className="sfl-stage-head"><strong className="i-strong">{current?.title || value.template}</strong>
-                  <select className="i-input" aria-label="Compare with" value={compared ? other : ''} onChange={(e) => setOther(e.target.value)} style={{ ...TALL, width: 'auto', appearance: 'auto', cursor: 'pointer' }}>
+                <div className="sfl-stage-head"><strong className="i-strong">{components ? 'Your storefront' : current?.title || value.template}</strong>
+                  {components && <button type="button" className="sfc-jump" ref={preview} onClick={() => jump(picker)}>Edit parts</button>}
+                  {!components && <select className="i-input" aria-label="Compare with" value={compared ? other : ''} onChange={(e) => setOther(e.target.value)} style={{ ...TALL, width: 'auto', appearance: 'auto', cursor: 'pointer' }}>
                     <option value="">Compare with…</option>
                     {[...layouts, compared].filter((l, i, all) => l && l.key !== value.template && all.indexOf(l) === i).map((l) => <option key={l.key} value={l.key}>{l.title}</option>)}
-                  </select>
+                  </select>}
                 </div>
                 {phone(value)}
               </section>
@@ -173,19 +208,19 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
             </>}
         </div>
         {value && <div className="sfl-controls sfl-shaping">
-          <Input label="Heading" maxLength={HEADING_MAX} value={value.heading} placeholder={current?.heading || 'None'} style={TALL}
-            hint={`${value.heading.length} of ${HEADING_MAX}. ${current?.heading ? 'Left empty, the layout uses its own.' : 'Left empty, none is shown.'}`}
+          <Input label="Heading" maxLength={HEADING_MAX} value={value.heading} placeholder={(components ? arrange(items, value.selection)[0]?.title : current?.heading) || 'None'} style={TALL}
+            hint={`${value.heading.length} of ${HEADING_MAX}. ${components ? 'Shown on the banner. Left empty, it names the first item.' : current?.heading ? 'Left empty, the layout uses its own.' : 'Left empty, none is shown.'}`}
             onChange={(e) => set('heading', headingText(e.target.value))} />
           {picksItems(category) && <Picks items={items} selection={value.selection} onChange={(next) => set('selection', next)} noun={category === 'RETAIL' ? 'products' : 'dishes'} ready={!source.state} />}
           <Choices legend="Colour" options={PALETTES} value={value.palette} onChange={(v) => set('palette', v)}
-            mark={(key) => { const c = paletteColours(key, business); return <i className="sfl-swatch" aria-hidden="true"><b style={{ background: c.tone }} /><b style={{ background: c.wash }} /></i>; }} />
-          <div className="sfl-pair">
+            mark={(key) => { const c = components ? { tone: accentColour(key, business, category), wash: accentColour(key, business, category) } : paletteColours(key, business); return <i className="sfl-swatch" aria-hidden="true"><b style={{ background: c.tone }} /><b style={{ background: c.wash }} /></i>; }} />
+          {!components && <div className="sfl-pair">
             {!pump && <Choices legend="Picture shape" options={MEDIA} value={value.media} onChange={(v) => set('media', v)}
               hint={current && !current.pictures ? 'This layout lists in words. The shape is used once an item is open.' : ''}
               mark={(key) => <i className="sfl-shape" aria-hidden="true" style={{ aspectRatio: { square: '1', portrait: '4 / 5', landscape: '4 / 3' }[key] }} />} />}
             <Choices legend="Spacing" options={DENSITIES} value={value.density} onChange={(v) => set('density', v)} />
-          </div>
-          {!pump && <StyleControls Choices={Choices} styling={styling} template={value.template} category={category} items={items} onChange={onStyling} />}
+          </div>}
+          {!pump && !components && <StyleControls Choices={Choices} styling={styling} template={value.template} category={category} items={items} onChange={onStyling} />}
           <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3" style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)', minHeight: 48 }}>
             <span className="i-text" style={{ color: 'var(--text)' }}>{pump ? 'Show the branch address' : 'Show descriptions'}</span>
             <input type="checkbox" checked={value.showDescription} onChange={(e) => set('showDescription', e.target.checked)} style={{ width: 18, height: 18, flex: 'none', accentColor: 'var(--accent-ink)' }} />

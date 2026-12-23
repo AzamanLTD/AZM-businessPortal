@@ -73,6 +73,24 @@ export function stylingProblem(value, template) {
   return null;
 }
 
+// experienceBlueprintService.js componentsProblem: the parts a Shop or Eat storefront is built from.
+const COMPONENTS = {
+  header: ['compact', 'centered', 'split'], banner: ['none', 'panorama', 'poster', 'collage'], edge: ['straight', 'round', 'wave'],
+  body: ['paper', 'cream', 'midnight'], type: ['modern', 'editorial', 'bold'], categories: ['chips', 'photos', 'tiles'],
+  icons: ['outline', 'solid', 'colour'], cards: ['rows', 'grid', 'shelf'], action: ['circle', 'pill', 'bar'],
+};
+export function componentsProblem(value, category) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'components must be an object, or null to clear it.';
+  const fields = ['version', ...Object.keys(COMPONENTS)];
+  if (Object.keys(value).some((field) => !fields.includes(field))) return 'components has a field that is not supported.';
+  const missing = fields.find((field) => !(field in value));
+  if (missing) return `components.${missing} is required.`;
+  if (value.version !== 1) return 'components.version must be 1.';
+  if (!['RETAIL', 'FOOD_BEVERAGE'].includes(category)) return 'Storefront components are not available for this business category.';
+  for (const [field, allowed] of Object.entries(COMPONENTS)) if (!allowed.includes(value[field])) return `components.${field} must be one of: ${allowed.join(', ')}.`;
+  return null;
+}
+
 export function normalizeExperience(input, category) {
   const o = OPTIONS[category] || OPTIONS.DEFAULT;
   const raw = input || {};
@@ -92,6 +110,7 @@ export function normalizeExperience(input, category) {
     motion: { tempo: TEMPOS.includes(raw.motion?.tempo) ? raw.motion.tempo : 'BALANCED', reducedMotionSafe: true },
     ...(presentation ? { presentation } : {}),
     ...(presentation && !stylingProblem(raw.styling, presentation.template) ? { styling: raw.styling } : {}),
+    ...(presentation && !componentsProblem(raw.components, category) ? { components: raw.components } : {}),
   };
 }
 
@@ -142,6 +161,12 @@ export function experienceRoutes(q, who, draft) {
       } else if (input.styling !== null) {
         const problem = stylingProblem(input.styling, input.presentation?.template);
         if (problem) return { status: 400, body: { success: false, code: 'INVALID_STYLING', message: problem } };
+      }
+      if (input.components === undefined) {
+        input = { ...input, components: saved()?.components };
+      } else if (input.components !== null) {
+        const problem = componentsProblem(input.components, category);
+        if (problem) return { status: 400, body: { success: false, code: 'INVALID_COMPONENTS', message: problem } };
       }
       const blueprint = normalizeExperience(input, category);
       window.localStorage.setItem(key, JSON.stringify(blueprint));

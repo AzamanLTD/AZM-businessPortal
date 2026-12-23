@@ -29,7 +29,7 @@ export function homeStandIn(q) {
   // GET /api/business/me gives staff their employer's profile; `userId` is the
   // owner's, which is how the portal knows this person is not the owner.
   const bizProfile = {
-    id: 'biz-1', bizId: 'BIZ-1', userId: OWNER_ID, businessName: 'Chef Abby Kitchen',
+    id: 'biz-1', bizId: 'BIZ-1', userId: OWNER_ID, businessName: q.has('fashion') && type === 'RETAIL' ? 'Studio Lane' : 'Chef Abby Kitchen',
     // `category` is the column the server sends; the portal maps it to a kind of business.
     category: type, business_type: type, businessType: type, kybStatus: 'VERIFIED',
   };

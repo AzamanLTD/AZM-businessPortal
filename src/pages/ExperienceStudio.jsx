@@ -7,6 +7,7 @@ import { readSections, walkProducts } from '@/lib/productsModel';
 import { clean, dayOf, readStations } from '@/lib/stationHours';
 import { layoutsFor, picksItems, presentationDifferences } from '@/lib/storefrontPresentation';
 import { stylingDifferences } from '@/lib/storefrontStyling';
+import { componentsDifferences } from '@/lib/storefrontComponents';
 import ExperienceLivePreview, { motionDuration } from '@/components/ExperienceLivePreview';
 import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
@@ -60,7 +61,7 @@ const settingWords = (value, labels) => (typeof value === 'boolean' ? (value ? '
 function ConflictNotice({ mine, newer, category, nameOf, navigationLabels, onKeepMine, onUseNewer }) {
   const actionStyle = { minHeight: 48, height: 'auto', whiteSpace: 'normal', paddingBlock: 8 };
   const differing = SETTINGS.filter(([path]) => settingAt(mine, path) !== settingAt(newer, path));
-  const layout = [...presentationDifferences(mine.presentation, newer.presentation, category, nameOf), ...stylingDifferences(mine, newer, category)];
+  const layout = [...presentationDifferences(mine.presentation, newer.presentation, category, nameOf), ...stylingDifferences(mine, newer, category), ...componentsDifferences(mine, newer)];
   return (
     <div className="i-banner i-banner--hold" role="alert" data-testid="experience-conflict">
       <AlertCircle size={18} strokeWidth={1.75} />
@@ -192,7 +193,9 @@ function BusinessExperience({ business, scope }) {
     queryFn: async () => { const answer = await sectionsFor(businessId).list(); return readSections(answer?.sections ? answer : answer?.data); },
   });
   const bizId = clean(business.bizId);
-  const canReadStations = layoutReady && category === 'FUEL' && Boolean(bizId);
+  // A header built from components can name the branch, so a shop or restaurant that chose it needs its locations.
+  const namesBranch = picksItems(category) && draft?.components?.header === 'split';
+  const canReadStations = layoutReady && (category === 'FUEL' || namesBranch) && Boolean(bizId);
   const stationsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'stations', dayOf()],
     enabled: canReadStations,
@@ -221,6 +224,9 @@ function BusinessExperience({ business, scope }) {
     const filtered = values.filter((value) => policy.commitStyles.includes(value));
     return filtered.length ? filtered : policy.commitStyles;
   }, [experienceQuery.data?.commitStyles, policy]);
+
+  // Newer settings taken over mine start the layout editor afresh.
+  const [taken, setTaken] = useState(0);
 
   const loadError = experienceQuery.error?.message || saveError;
   if (!draft) {
@@ -252,6 +258,7 @@ function BusinessExperience({ business, scope }) {
     state: contentQuery.data ? '' : contentQuery.isError || (category === 'FUEL' && !bizId) ? 'failed' : 'loading',
     error: contentQuery.isError ? `Your live content could not be read: ${contentQuery.error.message}` : extraQuery?.isError ? `${category === 'FUEL' ? 'Your products could not be read, so none are listed' : 'Your sections could not be read, so items are not grouped'}: ${extraQuery.error.message}` : '',
     onRetry: () => (contentQuery.isError ? contentQuery : extraQuery).refetch(),
+    branchError: namesBranch && stationsQuery.isError,
     notes: [catalogue?.complete === false && `Only your ${catalogue.products.length} newest products are read here.`],
   };
   const nameOf = (id) => preview.products.find((p) => p.id === id)?.name || 'a product no longer listed';
@@ -271,14 +278,14 @@ function BusinessExperience({ business, scope }) {
       </>}
     />
     <div className="grid gap-6">
-    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} category={category} nameOf={nameOf} navigationLabels={navigationLabels} onKeepMine={keepMine} onUseNewer={takeNewer} />}
+    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} category={category} nameOf={nameOf} navigationLabels={navigationLabels} onKeepMine={keepMine} onUseNewer={() => { takeNewer(); setTaken((n) => n + 1); }} />}
     {(message || loadError) && (
       <div className={`i-banner ${loadError ? 'i-banner--stop' : 'i-banner--go'}`} role={loadError ? 'alert' : 'status'}>
         {loadError ? <AlertCircle size={18} strokeWidth={1.75} /> : <Check size={18} strokeWidth={1.75} />}
         <div className="i-banner__body">{loadError || message}</div>
       </div>
     )}
-    {layoutsFor(category).length > 0 && <LayoutEditor category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} styling={draft.styling} onStyling={(value) => patch('styling', value)} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
+    {layoutsFor(category).length > 0 && <LayoutEditor key={taken} category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} styling={draft.styling} onStyling={(value) => patch('styling', value)} components={draft.components} onComponents={(value) => patch('components', value)} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
     <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">
       <div className="grid gap-6 min-w-0">
         <Section title="Journey preset" description="The preset determines the interaction language available to customers. Your business type constrains what can be selected."><div className="grid gap-3 sm:grid-cols-2">{policy.presets.map((preset) => { const meta = PRESET_META[preset]; const active = draft.preset === preset; return <button key={preset} type="button" aria-pressed={active} onClick={() => patch('preset', preset)} className={cn(choiceClass(active), 'p-4')}><div className="flex items-center justify-between gap-3"><span className="i-strong" style={{ fontSize: 14 }}>{meta?.title || preset}</span>{active && <span className="inline-flex items-center gap-1" style={{ font: '500 13px/1 var(--font)', color: 'var(--accent-ink)' }}><Check size={16} strokeWidth={1.75} />Active</span>}</div><p className="i-small" style={{ margin: '8px 0 0' }}>{meta?.description || 'Category-native journey preset.'}</p></button>; })}</div></Section>
