@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isDraftConflict } from '@/hooks/useStorefront';
 import { experienceToSend, sameExperience as same } from '@/lib/storefrontPresentation';
+import { stylingKept } from '@/lib/storefrontStyling';
 import { toast } from '@/lib/toast';
 
 const SAVED = 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.';
@@ -24,6 +25,8 @@ const ATTEMPTS = 3;
 // drops it from a save and answers without it.
 const LAYOUT_REFUSED = 'Your other settings were saved, but the server did not keep the storefront layout. It is still on this page and is not saved.';
 const layoutKept = (sent, saved) => !sent.presentation || same({ presentation: sent.presentation }, { presentation: saved.presentation });
+
+const STYLING_REFUSED = 'Your other settings were saved, but the server did not keep your detail styling. It is still on this page and is not saved.';
 
 /** `answer` is what GET /me/experience last returned, cached under `queryKey`. */
 export function useExperienceDraft({ api, queryKey, answer }) {
@@ -105,6 +108,11 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       if (!layoutKept(sent, saved.blueprint)) {
         setRefused(LAYOUT_REFUSED);
         if (left.current) notSavedNotice('The server did not keep the storefront layout.');
+        return;
+      }
+      if (!stylingKept(sent, saved.blueprint)) {
+        setRefused(STYLING_REFUSED);
+        if (left.current) notSavedNotice('The server did not keep your detail styling.');
         return;
       }
       const latest = revision === edits.current;

@@ -19,8 +19,11 @@ async function shot(target, name) {
   await target.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
 
-async function open(page, more = '') {
+test.beforeEach(({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
+});
+
+async function open(page, more = '') {
   await page.goto(`${origin}${PAGE}${more}`);
   const canvas = page.getByRole('group', { name: /Select a section/ });
   await canvas.focus();
