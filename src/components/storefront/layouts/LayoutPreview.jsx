@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, BedDouble, BusFront, ChevronRight, Clock, Fuel, 
 import { safeImageUrl } from '@/lib/safeUrl';
 import { arrange, isPumpLayout, layoutItems, layoutOf, paletteColours, picksItems } from '@/lib/storefrontPresentation';
 import { priceOnPhoto, stylingFits } from '@/lib/storefrontStyling';
+import { contrastingInk, lightAccent } from './SectionControls';
 import { accentColour, componentsFit } from '@/lib/storefrontComponents';
 import ComponentStore, { ComponentHeader, Leads } from './ComponentStore';
 import PumpPreview from './PumpPreview';
@@ -76,18 +77,20 @@ function Grow({ items, children }) {
  * @param {object} [props.detail]       blueprint.detail: what an opened item shows
  * @param {'loading'|'failed'|''} [props.state]
  */
-export default function LayoutPreview({ presentation, styling, components, category, business, content, detail, state = '', duration = 220 }) {
+export default function LayoutPreview({ previewPage='store', presentation, styling, components, sections, category, business, content, detail, state = '', duration = 220 }) {
   const { template, heading, selection, media, density, showDescription } = presentation;
   const vertical = VERTICAL[category];
   const Icon = vertical.icon;
   const layout = layoutOf(category, template);
   const parts = componentsFit(components, category) ? components : null;
-  const look = parts ? JSON.stringify(parts) : template;
+  const look = parts ? JSON.stringify([parts, sections]) : template;
   const style = !parts && stylingFits(styling, template) ? styling : null;
   const bare = style?.photo === 'hidden';
   const [group, setGroup] = useState('');
   const [place, setPlace] = useState(0);
   const [openId, setOpenId] = useState(null);
+  const [sampleId,setSampleId] = useState('');
+  useEffect(()=>{ setOpenId(null); setLeads(''); if(screen.current) screen.current.scrollTop=0; },[previewPage]);
   const [search, setSearch] = useState('');
   // Only a page built from components: its search is open, and where a header button leads.
   const [finding, setFinding] = useState(false);
@@ -339,25 +342,54 @@ export default function LayoutPreview({ presentation, styling, components, categ
     setOpenId(null);
     if (screen.current) screen.current.scrollTop = 0;
   };
-  const header = parts && <ComponentHeader components={parts} name={name} branch={content?.stations?.length === 1 ? content.stations[0].label?.trim() : ''} eat={eat}
+  const header = parts && <ComponentHeader sections={sections} components={parts} name={name} branch={content?.stations?.length === 1 ? content.stations[0].label?.trim() : ''} eat={eat}
     finding={finding && !open} onSearch={find} onCart={() => setLeads('Customers open their cart from here.')} />;
 
   const page = () => {
     if (state === 'loading') return <div className="sfl-pad sfl-wait" role="status" aria-label="Loading your content"><i /><i /><i /></div>;
     if (state === 'failed') return <p className="sfl-pad">Your content could not be loaded, so this layout cannot be shown.</p>;
     if (!layout && !parts) return <p className="sfl-pad">This portal does not know the saved layout. Choose another to preview it.</p>;
-    if (open) return <Opened item={open} figure={cost(open)} back={parts ? 'your storefront' : layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
+    if(parts && previewPage !== 'store' && items.length){
+      const item=items.find(x=>x.id===sampleId) || items[0];
+      const forms=sections?.forms || {};
+      return <div className="sfl-pad sfc-sample" data-page={previewPage} data-style={forms[previewPage]}>
+        <label>Preview item<select value={item.id} onChange={e=>setSampleId(e.target.value)}>
+          {items.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}
+        </select></label>
+        <p className="sfl-meta">Preview only. No order or payment is created.</p>
+        {previewPage==='detail' && <Opened titleStyle={forms.detail} item={item} figure={cost(item)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next}/>}
+        {previewPage==='discovery' && <div className="sfc-sample-tile">
+          {photo(item,'sfc-sample-photo')}<strong>{item.title}</strong><span>{name}</span><b>{cost(item)}</b>
+        </div>}
+        {['basket','checkout'].includes(previewPage) && <>
+          <h3>{previewPage==='basket'?'Basket':'Review order'}</h3>
+          <div className="sfc-sample-line" data-basket={forms.basket}>{photo(item)}
+            <div><b>{item.title}</b><p>{item.note || 'Quantity 1'}</p>{held(cost(item))}</div>
+          </div>
+          {previewPage==='checkout' && <><p>Delivery, options and final total are confirmed in the app.</p>
+            <div className="sfc-sample-footer"><strong>Place order</strong></div></>}
+        </>}
+        {previewPage==='receipt' && <div className="sfc-sample-slip">
+          {forms.receipt==='note' && <h3>Thank you from {name}</h3>}
+          {forms.receipt==='ticket' && <><strong>{name}</strong><hr/></>}
+          <h3>Order saved, not paid</h3>
+          <p>1 item from {name}</p><p>{item.title}</p>
+          <small>Payment status comes from the order.</small>
+        </div>}
+      </div>;
+    }
+    if (open) return <Opened titleStyle={sections?.forms?.detail} item={open} figure={cost(open)} back={parts ? 'your storefront' : layout.title} onBack={() => setOpenId(null)} pic={photo} detail={detail} showDescription={showDescription} next={vertical.next} />;
     if (!items.length) return <div className="sfl-pad sfl-none"><Icon size={30} strokeWidth={1.5} /><p>{vertical.empty}</p></div>;
-    if (parts) return <ComponentStore components={parts} items={items} title={heading.trim()} eat={eat} group={group} onGroup={setGroup} search={finding ? search : null} onSearch={setSearch}
+    if (parts) return <ComponentStore sections={sections} components={parts} items={items} title={heading.trim()} eat={eat} group={group} onGroup={setGroup} search={finding ? search : null} onSearch={setSearch}
       showDescription={showDescription} press={press} photo={photo} cost={(x) => held(cost(x))} drawn={drawn} screen={screen} Grow={Grow} />;
     if (isPumpLayout(template)) return <PumpPreview template={template} title={title} stations={items} showAddress={showDescription} />;
     return LAYOUT[template]();
   };
 
   return (
-    <div ref={screen} className="sfl-phone" data-testid="layout-preview" data-template={template} data-media={media} data-density={density} data-heading={style?.heading} data-photo={parts ? (styling?.photo === 'whole' ? 'whole' : undefined) : style?.photo} data-body={parts?.body} role="region" aria-label={`${(!parts && layout?.title) || 'Storefront'} preview`} tabIndex={0}
-      style={{ '--tone': colours.tone, '--wash': colours.wash, '--ratio': RATIO[media], ...(parts ? { '--pick': accentColour(presentation.palette, business, category) } : {}) }}>
-      {header || <div className="sfl-top"><span>{logo ? <img src={logo} alt="" /> : <i>{name.trim()[0]?.toUpperCase()}</i>}<b>{name}</b></span><span className="sfl-tag">{vertical.word}</span></div>}
+    <div ref={screen} className="sfl-phone" data-testid="layout-preview" data-template={template} data-media={media} data-density={density} data-heading={style?.heading} data-photo={parts ? (styling?.photo === 'whole' ? 'whole' : undefined) : style?.photo} data-body={parts && sections?.paper ? (contrastingInk(sections.paper) === '#ffffff' ? 'midnight' : 'paper') : parts?.body} role="region" aria-label={`${(!parts && layout?.title) || 'Storefront'} preview`} tabIndex={0}
+      style={{ '--tone': colours.tone, '--wash': colours.wash, '--ratio': RATIO[media], ...(parts ? { '--pick': sections?.accent ? lightAccent(sections.accent) : accentColour(presentation.palette, business, category), '--page': sections?.paper || undefined } : {}) }}>
+      {(previewPage==='store' && header) || <div className="sfl-top"><span>{logo ? <img src={logo} alt="" /> : <i>{name.trim()[0]?.toUpperCase()}</i>}<b>{name}</b></span><span className="sfl-tag">{vertical.word}</span></div>}
       <div key={`${template}:${openId || ''}`} className="sfl-page" style={{ animationDuration: `${duration}ms` }}>{page()}</div>
       {parts && <Leads words={leads} onClose={() => setLeads('')} />}
     </div>
@@ -365,11 +397,11 @@ export default function LayoutPreview({ presentation, styling, components, categ
 }
 
 /** An item opened from any layout: what its Detail settings let the customer inspect. */
-function Opened({ item, figure, back, onBack, pic, detail, showDescription, next }) {
+function Opened({ titleStyle, item, figure, back, onBack, pic, detail, showDescription, next }) {
   const more = detail?.showGallery === false ? [] : item.images.slice(1, 5).map(safeImageUrl).filter(Boolean);
   return (
-    <div className="sfl-pad sfl-opened">
-      <button type="button" data-back className="sfl-back" onClick={onBack}><ArrowLeft size={18} /> Back to {back}</button>
+    <div className="sfl-pad sfl-opened" data-title-style={titleStyle}>
+      {onBack && <button type="button" data-back className="sfl-back" onClick={onBack}><ArrowLeft size={18} /> Back to {back}</button>}
       {detail?.showGallery !== false && pic(item, 'sfl-media')}
       {more.length > 0 && <div className="sfl-thumbs">{more.map((src) => <img key={src} className="sfl-pic" src={src} alt="" />)}</div>}
       {(item.group || item.note) && <span className="sfl-tag">{[item.group, item.note].filter(Boolean).join(' · ')}</span>}

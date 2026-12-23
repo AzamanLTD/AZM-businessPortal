@@ -2,25 +2,31 @@
 // component_store.dart draws it and with the business's own items, sections
 // and prices. Nothing here is a sample: a section, a photo or a branch the
 // business does not have is left out.
-import { useEffect } from 'react';
+import { safeImageUrl } from '@/lib/safeUrl';
+import { baseSections, contrastingInk, Lettering, stickerUrl } from './SectionControls';
+import { Fragment, useEffect } from 'react';
 import { ArrowRight, ChevronRight, Search, ShoppingBag, Store, UtensilsCrossed, X } from '@/components/icons';
 import { COMPONENTS } from '@/lib/storefrontComponents';
 import './components.css';
 
 /** The store's name beside its buttons. */
-export function ComponentHeader({ components, name, branch, eat, finding, onSearch, onCart }) {
+export function ComponentHeader({ sections, components, name, branch, eat, finding, onSearch, onCart }) {
   const { header, icons, type } = components;
   const button = (key, Icon, label, act, more) => (
-    <button type="button" className="sfc-icon" data-icon={key} aria-label={label} onClick={act} {...more}><span><Icon size={21} strokeWidth={icons === 'solid' ? 2.6 : 1.6} /></span></button>
+    <button type="button" className="sfc-icon" data-icon={key} aria-label={label} onClick={act} {...more}><span style={sections?.iconFill ? { background: sections.iconFill, color: contrastingInk(sections.iconFill) } : undefined}><Icon size={21} strokeWidth={icons === 'solid' ? 2.6 : 1.6} /></span></button>
   );
   const search = button('search', finding ? X : Search, finding ? 'Close search' : 'Search products', onSearch, { 'aria-expanded': finding });
   const centred = header === 'centered';
+  const { navigation, masthead } = sections?.forms || {};
+  const separate = navigation === 'strip' || navigation === 'dock';
   return (
-    <header className="sfc-head" data-header={header} data-icons={icons}>
-      {centred && search}
+    <header className="sfc-head" data-nav={navigation} data-masthead={masthead} data-header={header} data-icons={icons}>
+      {centred && !separate && search}
       <span className="sfc-name"><b data-type={centred ? type : undefined}>{name}</b>{header === 'split' && <small>{branch || (eat ? 'Menu' : 'Shop')}</small>}</span>
-      {!centred && search}
-      {button('bag', ShoppingBag, 'Open cart', onCart)}
+      {separate ? <div className="sfc-actions">{search}
+        <button type="button" onClick={onSearch}>{finding ? 'Close search' : 'Search products'}</button>
+        {button('bag', ShoppingBag, 'Open cart', onCart)}</div> : <>{!centred && search}
+      {button('bag', ShoppingBag, 'Open cart', onCart)}</>}
     </header>
   );
 }
@@ -32,9 +38,12 @@ export function ComponentHeader({ components, name, branch, eat, finding, onSear
  * @param {Function} props.press      LayoutPreview's own: a piece that opens its item
  * @param {{ current: string }} props.drawn  the parts last drawn, kept while an item is open
  */
-export default function ComponentStore({ components, items, title, eat, group, onGroup, search, onSearch, showDescription, press, photo, cost, drawn, screen, Grow }) {
-  const { banner, edge, type, categories, cards, action } = components;
+export default function ComponentStore({ components, sections, items, title, eat, group, onGroup, search, onSearch, showDescription, press, photo, cost, drawn, screen, Grow }) {
+  const { banner, edge, type, categories, cards: layout, action } = components;
+  const form = sections?.forms?.card || 'classic';
+  const cards = form === 'classic' ? layout : form === 'alternating' ? 'rows' : 'grid';
   // A changed part is brought into view.
+  const { flow, price: position, blocks } = sections || baseSections;
   const parts = JSON.stringify(components);
   useEffect(() => {
     const was = drawn.current && JSON.parse(drawn.current);
@@ -54,7 +63,11 @@ export default function ComponentStore({ components, items, title, eat, group, o
   const shown = items.filter((x) => (!current || sectionOf(x) === current) && x.title.toLowerCase().includes(wanted));
   const first = items[0];
 
-  const hero = () => press(first, <>
+  const heroForm = sections?.forms?.hero;
+  const rail = ['stories','pair'].includes(heroForm);
+  const hero = () => rail ? <div className="sfc-stories" data-hero={heroForm}>
+    {items.slice(0,heroForm === 'pair' ? 2 : 8).map(x => press(x,<>{photo(x,'sfc-story-image')}<b>{x.title}</b></>,'sfc-story'))}
+  </div> : press(first, <>
     {banner !== 'collage' && photo(first, 'sfc-back')}
     <span className="sfc-words">
       <strong data-type={type}>{title || first.title}</strong>
@@ -65,38 +78,64 @@ export default function ComponentStore({ components, items, title, eat, group, o
   </>, 'sfc-banner');
 
   const Everything = eat ? UtensilsCrossed : Store;
+  const layer = (a, item, key) => <span key={key} style={{ left: a.x + '%', top: a.y + '%', width: a.size + '%',
+    opacity: a.opacity / 100, filter: 'blur(' + a.blur + 'px)', transform: 'translate(-50%, -50%) rotate(' + (a.rotation || 0) + 'deg)' }}>
+    {a.image ? <img alt="" style={{objectFit:'cover'}} src={safeImageUrl(a.image)} /> : a.text != null ? <Lettering art={a} /> : a.sticker ? <img src={stickerUrl(a.sticker)} alt="" /> : photo(item)}
+  </span>;
+  const categoryImage = (name, sample) => {
+    const art = sections?.categoryArt?.find(a => a.name === name);
+    const item = art && items.find(x => x.id === art.productId);
+    if (!art || (!item && !art.sticker && !art.image)) return photo(sample);
+    return <span className="sfc-art sfc-category-art" style={{ background: art.fill }}>{layer(art, item, name)}</span>;
+  };
   const category = (key, name, sample) => (
     <button key={key} type="button" aria-pressed={key === current} onClick={() => onGroup(key)}>
-      {categories !== 'chips' && <span className="sfc-thumb">{sample ? photo(sample) : <Everything size={26} />}</span>}<span>{name}</span>
+      {(flow === 'capsules' || (flow !== 'text' && categories !== 'chips')) && <span className="sfc-thumb">{sample ? categoryImage(key, sample) : <Everything size={26} />}</span>}<span>{name}</span>
     </button>
   );
 
   const card = (x) => {
+    const calories = eat && sections?.calories && x.facts?.find(f => f[0] === 'Calories')?.[1];
     const price = <span className="sfc-price">{cost(x)}</span>;
     return press(x, <>
       {photo(x, 'sfc-photo')}
       <span className="sfc-info">
+        {position === 'ticket' && <span className="sfc-ticket">{price}</span>}
+        {position === 'above' && price}
         <b>{x.title}</b>
+        {calories && <small>{calories}</small>}
         {showDescription && x.description && <small className="sfc-about">{x.description}</small>}
         {x.note && <small>{x.note}</small>}
-        {action === 'bar' ? <span className="sfc-act sfc-act--bar">{price}<ChevronRight size={20} /></span>
-          : <span className="sfc-buy">{price}<span className={`sfc-act sfc-act--${action}`}>{action === 'pill' ? 'View' : <ChevronRight size={20} />}</span></span>}
+        {action === 'bar' && position === 'below' ? <span className="sfc-act sfc-act--bar">{price}<ChevronRight size={20} /></span>
+          : <span className="sfc-buy">{position === 'below' && price}<span className={`sfc-act sfc-act--${action === 'bar' ? 'circle' : action}`}>{action === 'pill' ? 'View' : <ChevronRight size={20} />}</span></span>}
       </span>
     </>, 'sfc-card');
   };
 
+  const feature = b => {
+    const item = items.find(x => x.id === b.productId);
+    if (!item || search !== null) return null;
+    return press(item, <span className="sfc-feature-body" data-composition={b.composition} style={{ background: b.fill, color: contrastingInk(b.fill) }}>
+      <span><strong data-type={type}>{item.title}</strong>{item.note || cost(item)}</span>
+      <span className="sfc-art">{layer(b, item, 'base')}{b.layers?.map((a, i) => layer(a, item, i))}</span>
+    </span>, 'sfc-feature');
+  };
+
   return (
     <div className="sfc" data-banner={banner} data-edge={edge}>
-      {search !== null ? <label className="sfc-find"><input type="search" autoFocus value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search products" aria-label="Search products" /></label>
-        : banner !== 'none' && hero()}
-      {groups.length > 0 && <div className="sfc-cats" data-part="categories" data-categories={categories} role="group" aria-label="Categories">
-        {category('', 'All')}{groups.map((g) => category(g, g, items.find((x) => sectionOf(x) === g)))}
-      </div>}
-      <section data-part="cards">
-        <h3 className="sfc-title" data-type={type}>{current || (wanted ? 'Search results' : eat ? 'Menu' : 'The collection')}</h3>
-        {shown.length ? <Grow key={`${current}:${wanted}`} items={shown}>{(list) => <div className="sfc-cards" data-cards={cards}>{list.map(card)}</div>}</Grow>
-          : <p className="sfc-nothing" role="status">No matching items</p>}
-      </section>
+      {search !== null && <label className="sfc-find"><input type="search" autoFocus value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search products" aria-label="Search products" /></label>}
+      {blocks.map(b => <Fragment key={b.id}>
+        {b.kind === 'feature' && feature(b)}
+        {b.kind === 'banner' && search === null && (rail || banner !== 'none') && hero()}
+         {b.kind === 'categories' && groups.length > 0 && <div className="sfc-cats" data-flow={flow} data-part="categories" data-categories={flow === 'capsules' ? 'capsules' : categories} role="group" aria-label="Categories">
+          {category('', 'All')}{groups.map((g) => category(g, g, items.find((x) => sectionOf(x) === g)))}
+        </div>}
+        {b.kind === 'products' && <section data-part="cards">
+          <h3 className="sfc-title" data-type={type}>{current || (wanted ? 'Search results' : eat ? 'Menu' : 'The collection')}</h3>
+          {shown.length ? <Grow key={`${current}:${wanted}`} items={shown}>{(list) => <div className="sfc-cards" data-form={form} data-cards={cards} data-frame={sections?.frame}>{list.map(card)}</div>}</Grow>
+            : <p className="sfc-nothing" role="status">No matching items</p>}
+        </section>}
+      </Fragment>)}
     </div>
   );
 }

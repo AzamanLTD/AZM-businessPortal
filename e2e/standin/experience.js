@@ -110,7 +110,7 @@ export function normalizeExperience(input, category) {
     motion: { tempo: TEMPOS.includes(raw.motion?.tempo) ? raw.motion.tempo : 'BALANCED', reducedMotionSafe: true },
     ...(presentation ? { presentation } : {}),
     ...(presentation && !stylingProblem(raw.styling, presentation.template) ? { styling: raw.styling } : {}),
-    ...(presentation && !componentsProblem(raw.components, category) ? { components: raw.components } : {}),
+    ...(presentation && !componentsProblem(raw.components, category) ? { components: raw.components, ...(raw.sections ? { sections: raw.sections } : {}) } : {}),
   };
 }
 
@@ -168,6 +168,7 @@ export function experienceRoutes(q, who, draft) {
         const problem = componentsProblem(input.components, category);
         if (problem) return { status: 400, body: { success: false, code: 'INVALID_COMPONENTS', message: problem } };
       }
+      if (input.sections === undefined) input = { ...input, sections: saved()?.sections };
       const blueprint = normalizeExperience(input, category);
       window.localStorage.setItem(key, JSON.stringify(blueprint));
       draft.touch();

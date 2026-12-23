@@ -8,7 +8,7 @@
 // With components on they arrange the page; the presentation still gives the
 // banner its words, the items their order and the accent its colour.
 import { stableJson } from '@/lib/storefrontVersions';
-import { PALETTES, brandTone, picksItems } from '@/lib/storefrontPresentation';
+import { PALETTES, picksItems } from '@/lib/storefrontPresentation';
 
 const part = (field, title, at, options, size = {}) => Object.freeze({ field, title, at, options: Object.freeze(options), size });
 /** In the order of the presets below. `at` is the part of the phone a change shows, `size` what each choice measures. */
@@ -61,14 +61,18 @@ export function sampleOf(field, value) {
  * gets a standard one for its vertical.
  */
 export function accentColour(palette, business, category) {
-  const tone = palette === 'brand' ? brandTone(business) : PALETTES[palette]?.tone;
+  // Match BusinessProfile.storefrontAccent before applying the same white wash as Flutter.
+  const brand = [business?.brandAccentColor, business?.adAccentColor]
+    .find(value => typeof value === 'string' && /^#[a-fA-F0-9]{6}$/.test(value));
+  const tone = palette === 'brand' ? brand : PALETTES[palette]?.tone;
   if (!tone) return category === 'RETAIL' ? '#afd4ff' : '#ffcc57';
   return `#${[1, 3, 5].map((i) => Math.round(parseInt(tone.slice(i, i + 2), 16) * 0.35 + 255 * 0.65).toString(16).padStart(2, '0')).join('')}`;
 }
 
 /** A save that named components, or cleared them, must come back saying so. */
-export const componentsKept = (sent, saved) => sent.components === undefined
-  || stableJson(sent.components) === stableJson(saved.components ?? null);
+export const componentsKept = (sent, saved) => (sent.sections === undefined
+  || stableJson(sent.sections) === stableJson(saved.sections ?? null)) && (sent.components === undefined
+  || stableJson(sent.components) === stableJson(saved.components ?? null));
 
 /** [name, newer, mine] for each part that differs. With no layout on one side the layout itself is the difference. */
 export function componentsDifferences(mine, newer) {
@@ -77,6 +81,11 @@ export function componentsDifferences(mine, newer) {
   if (!own && !theirs) return [];
   const design = (components) => (components ? 'Built from components' : 'Ready-made layout');
   if (!own || !theirs) return [['Page design', design(theirs), design(own)]];
-  return COMPONENTS.filter(({ field }) => own[field] !== theirs[field])
+  const changes = COMPONENTS.filter(({ field }) => own[field] !== theirs[field])
     .map(({ field, title, options }) => [title, options[theirs[field]] || '—', options[own[field]] || '—']);
+  if (stableJson(mine.sections ?? null) !== stableJson(newer.sections ?? null)) {
+    const summary = s => s ? s.blocks.map(b => b.kind === 'feature' ? 'Item banner' : b.kind).join(', ') + ' · ' + s.flow + ' · ' + s.price + ' · ' + (s.paper || 'preset') + ' · ' + (s.accent || 'preset') : 'Preset';
+    changes.push(['Store sections', summary(newer.sections), summary(mine.sections)]);
+  }
+  return changes;
 }

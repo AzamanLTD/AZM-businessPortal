@@ -202,6 +202,10 @@ function studio({ experience = {}, keeps = true, category = 'RETAIL' } = {}) {
       }
       return json({ success: true, data: { category, blueprint: server.blueprint, draftUpdatedAt: stamp(), navigationModes: ['CONTEXTUAL'], detailPresentations: ['MORPH'], motionTempos: ['BALANCED', 'QUICK'], commitStyles: ['MATERIAL'] } });
     }
+    if (path.includes('/me/history')) return json({success:true,data:[{version:7,layoutJson:{experience:{sections:{blocks:[
+      {kind:'feature',id:'prior',productId:'deleted',fill:'#efefef',sticker:'pizza',x:50,y:50,size:80,opacity:100,blur:0}
+    ]}}}}]});
+    if (path.includes('/me/media')) return json({success:true,data:{url:'https://res.cloudinary.com/test/image/upload/v1/azaman/storefronts/shop/01234567-1234-4321-1234-012345678912.webp'}});
     if (path.includes('sections')) return json({ success: true, sections: SECTIONS });
     if (path.includes('product')) return json({ success: true, products: PRODUCTS, hasMore: false });
     return json({ success: true });
@@ -301,4 +305,82 @@ describe('components in Experience Studio', () => {
     await waitFor(() => expect(phone.querySelector('[data-cards="shelf"]')).toBeInTheDocument());
     expect(document.activeElement).toBe(shelf);
   });
+});
+
+it('saves reordered sections, item art and price layout on the existing component page', async () => {
+  const server = studio();
+  await pick('Build from components');
+  const add = screen.getByRole('button', { name: 'Add item banner' });
+  await waitFor(() => expect(add).toBeEnabled());
+  fireEvent.click(add);
+  fireEvent.click(screen.getByRole('button', { name: 'Oval' }));
+  fireEvent.change(screen.getByLabelText('Header icon background'), { target: { value: '#143247' } });
+  fireEvent.change(screen.getByLabelText('Artwork'), { target: { value: 'running_shoe' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Wrap to more rows' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Price ticket' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move Item banner up' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save artwork' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reuse artwork 1' }));
+  expect(screen.getAllByLabelText('Artwork')[0]).toHaveValue('running_shoe');
+  fireEvent.click(screen.getByRole('button', { name: 'Undo section edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Forget 1' }));
+  fireEvent.click(screen.getByText('Browse previous banners'));
+  fireEvent.click(await screen.findByText('Copy banner 1'));
+  expect(screen.getAllByLabelText('Linked item')[0]).toHaveValue('p1');
+  fireEvent.click(screen.getByText('Undo section edit'));
+  fireEvent.click(screen.getByText('Redo section edit'));
+  expect(screen.getAllByLabelText('Artwork')).toHaveLength(2);
+  fireEvent.click(screen.getByText('Undo section edit'));
+  fireEvent.change(screen.getByLabelText('Upload artwork'), {target:{files:[new File(['test'],'logo.png',{type:'image/png'})]}});
+  await screen.findByText('Upload 1');
+  fireEvent.click(screen.getByText('Customise image'));
+  const source = screen.getByLabelText('Layer image');
+  fireEvent.change(source, {target:{value:screen.getByRole('option',{name:'Upload 1',hidden:true}).value}});
+  expect(source.value).toContain('res.cloudinary.com');
+  fireEvent.change(source, {target:{value:''}});
+  fireEvent.click(screen.getByText('Add artwork layer'));
+  expect(screen.getByText(/Layer 1 ·/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo section edit' }));
+  fireEvent.click(screen.getByText('Add text layer'));
+  fireEvent.change(screen.getByLabelText('Banner text'), { target: { value:'Weekend edit' } });
+  fireEvent.change(screen.getByLabelText('Banner layout'), { target: { value:'poster' } });
+  for (const name of ['Poster heading','Action dock','Story rail','Editorial title','Alternating rows', 'Ruled rows', 'Ledger', 'Printed ticket', 'Portrait']) {
+    fireEvent.click(screen.getByRole('button', { name }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+  const phone = screen.getByTestId('layout-preview');
+  expect(phone.querySelectorAll('.sfc-feature')).toHaveLength(2);
+  expect(phone.querySelector('.sfc-stories')).toBeInTheDocument();
+  for(const page of ['detail','basket','checkout','receipt','discovery']){
+    fireEvent.change(screen.getByLabelText('Preview screen'),{target:{value:page}});
+    expect(phone.querySelector('[data-page="'+page+'"]')).toBeInTheDocument();
+    expect(within(phone).getByLabelText('Preview item')).toHaveValue('p1');
+  }
+  fireEvent.change(screen.getByLabelText('Preview screen'),{target:{value:'store'}});
+  expect(phone.querySelector('.sfc-feature img')).toHaveAttribute('src', expect.stringContaining('running_shoe'));
+  expect(phone.querySelector('.sfc-ticket')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Undo section edit' }));
+  save();
+  await saved();
+  const { sections } = server.puts[0];
+  expect(sections.forms).toEqual({ masthead:'poster',navigation:'dock',hero:'stories',detail:'editorial',card:'alternating', basket:'ruled', checkout:'ledger', receipt:'ticket', discovery:'portrait' });
+  expect(sections.categoryArt).toHaveLength(1);
+  expect(sections.blocks[0]).toMatchObject({ composition:'poster', layers:[{text:'Weekend edit',face:'poster'}] });
+  expect(sections.blocks.map(b => b.kind)).toEqual(['feature', 'banner', 'categories', 'products']);
+  expect(sections.blocks[0]).toMatchObject({ sticker: 'running_shoe', productId: 'p1' });
+  expect(sections).toMatchObject({ flow: 'wrap', price: 'ticket', frame: 'round', iconFill: '#143247' });
+  expect(componentsKept(server.puts[0], { ...server.puts[0], sections: undefined })).toBe(false);
+  if (process.env.STUDIO_EXPORT) fs.writeFileSync(process.env.STUDIO_EXPORT, JSON.stringify(server.puts[0]));
+});
+
+it('uses the storefront brand before the advertising colour and applies the white wash once', () => {
+  expect(accentColour('brand', { brandAccentColor: '#ff0000', adAccentColor: '#00ff00' }, 'RETAIL')).toBe('#ffa6a6');
+});
+
+it('shows only declared calories when the restaurant enables them', () => {
+  const content = { ...CONTENT, products: [{ ...PRODUCTS[0], calorieCount: 360 }, PRODUCTS[1]] };
+  const sections = { version: 1, flow: 'text', price: 'above', calories: true, blocks: [{ kind: 'products', id: 'products' }] };
+  render(<LayoutPreview presentation={newPresentation('dishbook')} components={mix()} sections={sections} category="FOOD_BEVERAGE" business={{}} content={content} detail={{}} />);
+  expect(screen.getByText('360 kcal')).toBeInTheDocument();
+  expect(screen.queryByText('0 kcal')).not.toBeInTheDocument();
 });
