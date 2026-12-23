@@ -302,6 +302,20 @@ export function registerOrdersTests() {
         await waitFor(() => expect(screen.queryByTestId('shop-order-s3')).toBeNull());
       });
 
+      it('lets the store choose two different courier services', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await panel();
+        fireEvent.click(await screen.findByText('Delivery services'));
+        fireEvent.change(screen.getByLabelText('Primary courier'), { target: { value: 'First' } });
+        fireEvent.change(screen.getByLabelText('Backup courier'), { target: { value: 'first' } });
+        const save = screen.getByText('Save delivery services').closest('button');
+        expect(save.disabled).toBe(true);
+        fireEvent.change(screen.getByLabelText('Backup courier'), { target: { value: 'Second' } });
+        expect(save.disabled).toBe(false);
+        fireEvent.click(save);
+        await waitFor(() => expect(askedWith('PATCH', '/api/business-os/shop/fulfilment-settings')).toBe(true));
+      });
+
       it('the store switches pickup or delivery, never both off', async () => {
         mountPage(Orders, { route: '/orders' });
         await panel();
