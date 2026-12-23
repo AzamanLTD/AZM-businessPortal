@@ -1,4 +1,4 @@
-// The 21 storefront layouts: each is its own arrangement, drawn only from what
+// The 21 storefront layouts that list what a business has: each is its own arrangement, drawn only from what
 // the business has, and saved as blueprint.presentation the way
 // services/experienceBlueprintService.js reads it.
 import '@testing-library/jest-dom';
@@ -9,7 +9,7 @@ import LayoutPreview from '@/components/storefront/layouts/LayoutPreview';
 import ExperienceStudio from '@/pages/ExperienceStudio';
 import { AuthContext } from '@/lib/AuthContext';
 import {
-  LAYOUTS, arrange, experienceToSend, headingText, layoutItems, newPresentation, picksItems,
+  EARLIER_LAYOUTS, LAYOUTS, arrange, experienceToSend, headingText, isPumpLayout, layoutItems, newPresentation, picksItems,
   presentationDifferences, sameExperience,
 } from '@/lib/storefrontPresentation';
 import { presentationProblem } from '../../e2e/standin/experience';
@@ -43,7 +43,9 @@ const CONTENT = {
       { id: 'loose', name: 'No branch given', priceGhs: '5.00', locationId: null, isActive: true, isAvailable: true }],
   },
 };
-const ALL = Object.entries(LAYOUTS).flatMap(([category, list]) => list.map((l) => [category, l.key]));
+// The pump layouts take a request instead of listing items: src/test/pump-layouts.test.jsx.
+const ALL = [...Object.entries(LAYOUTS), ...Object.entries(EARLIER_LAYOUTS)]
+  .flatMap(([category, list]) => list.map((l) => [category, l.key])).filter(([, key]) => !isPumpLayout(key));
 const show = (category, template, more = {}) => render(
   <LayoutPreview presentation={{ ...newPresentation(template), ...more }} category={category} business={{ businessName: 'Test shop' }} content={CONTENT[category]} detail={{}} />);
 

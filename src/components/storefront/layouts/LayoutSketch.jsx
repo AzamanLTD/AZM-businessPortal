@@ -1,6 +1,6 @@
-// A small drawing of each storefront layout, so 21 of them can be told apart
+// A small drawing of each storefront layout, so they can be told apart
 // before one is opened. Blocks only: x, y, width, height, what it is, corner.
-//   t the layout's colour   w its wash   p a picture   l words   o a white card   s words on the colour
+//   t the layout's colour   w its wash   p a picture   l words   o a white card   s words on the colour   g the pump layouts' lime
 const SKETCHES = {
   lookbook: [[0, 0, 60, 50, 'p'], [5, 34, 34, 5, 's'], [5, 42, 20, 2, 's'], [5, 56, 21, 22, 'p', 3], [29, 56, 21, 22, 'p', 3], [53, 56, 21, 22, 'p', 3]],
   drop: [[0, 0, 60, 56, 't'], [5, 6, 46, 6, 's'], [5, 14, 32, 6, 's'], [10, 25, 40, 27, 'p', 3], [5, 61, 17, 18, 'p', 3], [25, 61, 17, 18, 'p', 3], [45, 61, 17, 18, 'p', 3]],
@@ -23,8 +23,10 @@ const SKETCHES = {
   station: [[0, 0, 60, 52, 't'], [5, 8, 40, 8, 's'], [5, 22, 34, 5, 's'], [5, 32, 46, 2, 's'], [5, 40, 18, 7, 's', 4], ...[58, 71].flatMap((y) => [[5, y, 9, 9, 'w', 2], [18, y + 3, 20, 3, 'l'], [44, y + 3, 11, 3, 't']])],
   services: [[0, 0, 60, 13, 'w'], [5, 4, 34, 4, 'l'], ...[[5, 18], [32, 18], [5, 36], [32, 36]].flatMap(([x, y]) => [[x, y, 23, 14, 'w', 3], [x + 3, y + 3, 6, 6, 't', 3], [x + 11, y + 5, 10, 2, 'l']]), [5, 57, 28, 3, 'l'], [5, 63, 50, 0.6, 'w'], [5, 70, 22, 3, 'l'], [5, 76, 50, 0.6, 'w']],
   finder: [[0, 0, 60, 84, 'w'], [5, 6, 36, 4, 'l'], [5, 14, 14, 6, 't', 3], [21, 14, 14, 6, 'o', 3], [5, 26, 50, 25, 'o', 4], [9, 30, 20, 4, 'l'], [9, 40, 42, 7, 't', 2], [5, 55, 50, 25, 'o', 4], [9, 59, 20, 4, 'l'], [9, 69, 42, 7, 't', 2]],
+  pump_board: [[0, 0, 60, 27, 't'], [9, 6, 42, 5, 's', 1], [14, 11, 2, 11, 's'], [44, 11, 2, 11, 's'], [26, 14, 8, 8, 'g', 1], [5, 31, 30, 3, 'l'], ...[37, 48, 59].flatMap((y) => [5, 22.5, 40].map((x) => [x, y, 15, 9, 'w', 2])), [5, 72, 50, 8, 't', 3]],
+  pump_ticket: [[0, 0, 60, 27, 't'], [9, 6, 42, 5, 's', 1], [14, 11, 2, 11, 's'], [44, 11, 2, 11, 's'], [26, 14, 8, 8, 'g', 1], [5, 31, 50, 37, 'line'], [9, 35, 26, 3, 'l'], [9, 41, 42, 6, 'w', 2], [9, 50, 12, 6, 'g', 2], [24, 50, 12, 6, 'w', 2], [39, 50, 12, 6, 'w', 2], [9, 59, 19, 6, 'w', 2], [32, 59, 19, 6, 'w', 2], [5, 72, 50, 8, 't', 3]],
 };
-const FILL = { t: 'var(--tone)', w: 'var(--wash)', p: 'color-mix(in srgb, var(--tone) 38%, #ffffff)', l: '#3b3d3a', o: '#ffffff', s: '#ffffff' };
+const FILL = { t: 'var(--tone)', w: 'var(--wash)', p: 'color-mix(in srgb, var(--tone) 38%, #ffffff)', l: '#3b3d3a', o: '#ffffff', s: '#ffffff', g: '#c9ee5b' };
 
 export default function LayoutSketch({ template }) {
   return (

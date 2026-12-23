@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import LayoutPreview from '@/components/storefront/layouts/LayoutPreview';
 import ExperienceStudio from '@/pages/ExperienceStudio';
 import { AuthContext } from '@/lib/AuthContext';
-import { LAYOUTS, experienceToSend, layoutItems, newPresentation, sameExperience } from '@/lib/storefrontPresentation';
+import { EARLIER_LAYOUTS, LAYOUTS, experienceToSend, isPumpLayout, layoutItems, newPresentation, sameExperience } from '@/lib/storefrontPresentation';
 import { fitStyling, newStyling, restyle, stylingControls, stylingDifferences, stylingFits, stylingKept } from '@/lib/storefrontStyling';
 import { normalizeExperience, stylingProblem } from '../../e2e/standin/experience';
 
@@ -34,7 +34,9 @@ const CONTENT = {
     { id: 'adum', label: 'Adum', address: 'Harper Road', city: 'Kumasi' }],
   products: [{ id: 'oil', name: 'Engine oil 1L', priceGhs: '85.00', locationId: 'osu' }] },
 };
-const ALL = Object.entries(LAYOUTS).flatMap(([category, list]) => list.map((l) => [category, l.key]));
+// The pump layouts take a request instead of listing items: src/test/pump-layouts.test.jsx.
+const ALL = [...Object.entries(LAYOUTS), ...Object.entries(EARLIER_LAYOUTS)]
+  .flatMap(([category, list]) => list.map((l) => [category, l.key])).filter(([, key]) => !isPumpLayout(key));
 const PRICES = ['aligned', 'below', 'tag', 'overlay'];
 const PHOTOS = ['original', 'soft', 'whole', 'hidden'];
 const style = (more = {}) => ({ version: 1, price: 'aligned', heading: 'clean', label: 'plain', photo: 'original', ...more });

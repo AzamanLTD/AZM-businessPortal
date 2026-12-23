@@ -54,6 +54,22 @@ async function open(page, type, more) {
   await expect(editor(page)).toBeVisible({ timeout: 20_000 });
 }
 
+// The earlier Fuel layouts are no longer offered: a business only has one if it saved it before.
+async function store(page, type, template) {
+  const status = await page.evaluate(async (name) => {
+    const endpoint = '/api/storefront/me/experience';
+    const { data } = await (await fetch(endpoint)).json();
+    const presentation = { version: 1, template: name, palette: 'brand', heading: '', selection: [], media: 'square', density: 'airy', showDescription: true };
+    return (await fetch(endpoint, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data.blueprint, presentation, styling: null, expectedUpdatedAt: data.draftUpdatedAt }),
+    })).status;
+  }, template);
+  expect(status).toBe(200);
+  await open(page, type, '');
+}
+const show = (page, type, key, title) => (type === 'FUEL' ? store(page, type, key) : pick(page, title));
+
 for (const [type, layouts] of Object.entries(LAYOUTS)) {
   test(`${type}: every styling of each layout fits the phone`, async ({ page }) => {
     test.setTimeout(150_000);
@@ -62,7 +78,7 @@ for (const [type, layouts] of Object.entries(LAYOUTS)) {
     await page.setViewportSize({ width: 1440, height: 1900 });
     await open(page, type);
     for (const [key, title] of Object.entries(layouts)) {
-      await pick(page, title);
+      await show(page, type, key, title);
       await choose(page, 'Details', 'Style them myself');
       await expect(phone(page)).toHaveAttribute('data-heading', /./);
       await page.waitForTimeout(300);

@@ -18,14 +18,14 @@ for (const [category, sub, items, expected] of [
   ['HOSPITALITY', '', pair, 'tower'],
   ['LOGISTICS', '', [{ origin: 'A', destination: 'B' }, { origin: 'B', destination: 'A' }], 'route'],
   ['LOGISTICS', '', [{ origin: 'A', destination: 'B' }, { origin: '—', destination: 'A' }], 'departures'],
-  ['FUEL', '', pair, 'finder'],
-  ['FUEL', '', [{ products: [{}] }], 'services'],
-  ['FUEL', '', [{}], 'station'],
 ]) it(category + ' suggests ' + expected + ' for ' + sub, () => {
   const fit = layoutFit(category, sub, items, {});
   expect(fit.template).toBe(expected);
   expect(layoutOf(category, fit.template)).toBeTruthy();
   expect(presentationProblem(newPresentation(fit.template), category)).toBeNull();
+});
+it('leaves the choice of pump layout to the station', () => {
+  for (const items of [pair, [{ products: [{}] }], [{}]]) expect(layoutFit('FUEL', '', items, {})).toBeNull();
 });
 it('never guesses from partial reads', () => {
   for (const source of [{ error: 'failed' }, { state: 'loading' }, { notes: ['partial'] }, { fitPending: true }]) expect(layoutFit('RETAIL', '', pair, source)).toBeNull();

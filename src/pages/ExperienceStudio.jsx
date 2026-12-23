@@ -199,9 +199,11 @@ function BusinessExperience({ business, scope }) {
     placeholderData: () => undefined,
     queryFn: () => readStations(bizId),
   });
+  // Only the earlier Services layout lists a station's products.
+  const listsProducts = category === 'FUEL' && draft?.presentation?.template === 'services';
   const stationProductsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'station-products'],
-    enabled: canReadStations,
+    enabled: canReadStations && listsProducts,
     placeholderData: () => undefined,
     queryFn: () => walkCatalogue(businessId),
   });
@@ -242,13 +244,13 @@ function BusinessExperience({ business, scope }) {
 
   const preview = previewQuery.data || { products: [], rooms: [], trips: [] };
   const contentQuery = category === 'FUEL' ? stationsQuery : previewQuery;
-  const extraQuery = category === 'FUEL' ? stationProductsQuery : sectionsQuery;
-  const catalogue = category === 'FUEL' ? stationProductsQuery.data : preview;
+  const extraQuery = category !== 'FUEL' ? sectionsQuery : listsProducts ? stationProductsQuery : null;
+  const catalogue = category === 'FUEL' ? extraQuery?.data : preview;
   const layoutSource = {
     content: layoutContent,
-    fitPending: (picksItems(category) || category === 'FUEL') && !extraQuery.data,
+    fitPending: picksItems(category) && !sectionsQuery.data,
     state: contentQuery.data ? '' : contentQuery.isError || (category === 'FUEL' && !bizId) ? 'failed' : 'loading',
-    error: contentQuery.isError ? `Your live content could not be read: ${contentQuery.error.message}` : extraQuery.isError ? `${category === 'FUEL' ? 'Your products could not be read, so none are listed' : 'Your sections could not be read, so items are not grouped'}: ${extraQuery.error.message}` : '',
+    error: contentQuery.isError ? `Your live content could not be read: ${contentQuery.error.message}` : extraQuery?.isError ? `${category === 'FUEL' ? 'Your products could not be read, so none are listed' : 'Your sections could not be read, so items are not grouped'}: ${extraQuery.error.message}` : '',
     onRetry: () => (contentQuery.isError ? contentQuery : extraQuery).refetch(),
     notes: [catalogue?.complete === false && `Only your ${catalogue.products.length} newest products are read here.`],
   };
