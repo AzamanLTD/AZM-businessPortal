@@ -6,6 +6,7 @@ import { storefrontAt } from '@/lib/storefrontWorkplace';
 import { readSections, walkProducts } from '@/lib/productsModel';
 import { clean, dayOf, readStations } from '@/lib/stationHours';
 import { layoutsFor, picksItems, presentationDifferences } from '@/lib/storefrontPresentation';
+import { stylingDifferences } from '@/lib/storefrontStyling';
 import ExperienceLivePreview, { motionDuration } from '@/components/ExperienceLivePreview';
 import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
 import { experiencePolicyForCategory } from '@/lib/experiencePolicy';
@@ -59,7 +60,7 @@ const settingWords = (value, labels) => (typeof value === 'boolean' ? (value ? '
 function ConflictNotice({ mine, newer, category, nameOf, navigationLabels, onKeepMine, onUseNewer }) {
   const actionStyle = { minHeight: 48, height: 'auto', whiteSpace: 'normal', paddingBlock: 8 };
   const differing = SETTINGS.filter(([path]) => settingAt(mine, path) !== settingAt(newer, path));
-  const layout = presentationDifferences(mine.presentation, newer.presentation, category, nameOf);
+  const layout = [...presentationDifferences(mine.presentation, newer.presentation, category, nameOf), ...stylingDifferences(mine, newer, category)];
   return (
     <div className="i-banner i-banner--hold" role="alert" data-testid="experience-conflict">
       <AlertCircle size={18} strokeWidth={1.75} />
@@ -182,24 +183,25 @@ function BusinessExperience({ business, scope }) {
     },
   });
 
-  // What only a storefront layout reads: asked for once one is chosen.
-  const layoutChosen = Boolean(draft?.presentation);
+  // Resolve layout suggestions before the first choice, using the same scoped reads as the preview.
+  const layoutReady = Boolean(businessId && layoutsFor(category).length);
   const sectionsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'sections'],
-    enabled: layoutChosen && picksItems(category),
+    enabled: layoutReady && picksItems(category),
     placeholderData: () => undefined,
     queryFn: async () => { const answer = await sectionsFor(businessId).list(); return readSections(answer?.sections ? answer : answer?.data); },
   });
   const bizId = clean(business.bizId);
+  const canReadStations = layoutReady && category === 'FUEL' && Boolean(bizId);
   const stationsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'stations', dayOf()],
-    enabled: layoutChosen && category === 'FUEL' && Boolean(bizId),
+    enabled: canReadStations,
     placeholderData: () => undefined,
     queryFn: () => readStations(bizId),
   });
   const stationProductsQuery = useQuery({
     queryKey: ['experience-studio', scope, 'station-products'],
-    enabled: layoutChosen && category === 'FUEL',
+    enabled: canReadStations,
     placeholderData: () => undefined,
     queryFn: () => walkCatalogue(businessId),
   });
@@ -244,6 +246,7 @@ function BusinessExperience({ business, scope }) {
   const catalogue = category === 'FUEL' ? stationProductsQuery.data : preview;
   const layoutSource = {
     content: layoutContent,
+    fitPending: (picksItems(category) || category === 'FUEL') && !extraQuery.data,
     state: contentQuery.data ? '' : contentQuery.isError || (category === 'FUEL' && !bizId) ? 'failed' : 'loading',
     error: contentQuery.isError ? `Your live content could not be read: ${contentQuery.error.message}` : extraQuery.isError ? `${category === 'FUEL' ? 'Your products could not be read, so none are listed' : 'Your sections could not be read, so items are not grouped'}: ${extraQuery.error.message}` : '',
     onRetry: () => (contentQuery.isError ? contentQuery : extraQuery).refetch(),
@@ -273,7 +276,7 @@ function BusinessExperience({ business, scope }) {
         <div className="i-banner__body">{loadError || message}</div>
       </div>
     )}
-    {layoutsFor(category).length > 0 && <LayoutEditor category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
+    {layoutsFor(category).length > 0 && <LayoutEditor category={category} value={draft.presentation} onChange={(value) => patch('presentation', value)} styling={draft.styling} onStyling={(value) => patch('styling', value)} business={business} source={layoutSource} detail={draft.detail} duration={motionDuration(draft.motion?.tempo)} />}
     <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] items-start">
       <div className="grid gap-6 min-w-0">
         <Section title="Journey preset" description="The preset determines the interaction language available to customers. Your business type constrains what can be selected."><div className="grid gap-3 sm:grid-cols-2">{policy.presets.map((preset) => { const meta = PRESET_META[preset]; const active = draft.preset === preset; return <button key={preset} type="button" aria-pressed={active} onClick={() => patch('preset', preset)} className={cn(choiceClass(active), 'p-4')}><div className="flex items-center justify-between gap-3"><span className="i-strong" style={{ fontSize: 14 }}>{meta?.title || preset}</span>{active && <span className="inline-flex items-center gap-1" style={{ font: '500 13px/1 var(--font)', color: 'var(--accent-ink)' }}><Check size={16} strokeWidth={1.75} />Active</span>}</div><p className="i-small" style={{ margin: '8px 0 0' }}>{meta?.description || 'Category-native journey preset.'}</p></button>; })}</div></Section>

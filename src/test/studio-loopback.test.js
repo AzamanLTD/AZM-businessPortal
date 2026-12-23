@@ -33,6 +33,7 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
     if (process.env.STUDIO_STEP === 'after-phone') {
       await visible('Afternoon collection');
       const ownerView = await studio.getExperience();
+      expect(ownerView.blueprint.styling).toMatchObject({ price: 'tag', photo: 'soft' });
       expect(ownerView.blueprint.presentation).toMatchObject({ template: 'lookbook', heading: 'Morning edit' });
       actor = 2;
       const managerView = await studio.getExperience();
@@ -69,8 +70,10 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
       version: 1, template: 'lookbook', heading: 'Morning edit', palette: 'forest',
       density: 'airy', media: 'portrait', selection: [], showDescription: true,
     };
-    const designed = await studio.saveExperience({ ...initial.blueprint, presentation }, initial.draftUpdatedAt);
+    const styling = { version: 1, price: 'tag', heading: 'editorial', label: 'numbered', photo: 'soft' };
+    const designed = await studio.saveExperience({ ...initial.blueprint, presentation, styling }, initial.draftUpdatedAt);
     expect(designed.blueprint.presentation).toEqual(presentation);
+    expect(designed.blueprint.styling).toEqual(styling);
     const first = await save(await studio.getDraft(), 'Morning collection');
     actor = 1;
     await expect(save(owner, 'Overwritten')).rejects.toMatchObject({ statusCode: 409 });

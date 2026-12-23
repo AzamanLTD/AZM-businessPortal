@@ -105,9 +105,13 @@ describe('paired phones', () => {
     expect(server.calls).toEqual([]);
   });
 
-  it('secondsLeft never goes below zero', () => {
-    expect(secondsLeft(new Date(Date.now() + 90500).toISOString())).toBe(91);
-    expect(secondsLeft(new Date(Date.now() - 5000).toISOString())).toBe(0);
+  it('secondsLeft rounds at half a second and never goes below zero', () => {
+    const now = Date.parse('2026-12-08T14:05:00.000Z');
+    const expires = new Date(now + 90500).toISOString();
+    expect(secondsLeft(expires, now)).toBe(91);
+    expect(secondsLeft(expires, now + 1)).toBe(90);
+    expect(secondsLeft(expires, now + 90500)).toBe(0);
+    expect(secondsLeft(new Date(now - 5000).toISOString(), now)).toBe(0);
     expect(secondsLeft('nonsense')).toBe(0);
   });
 });

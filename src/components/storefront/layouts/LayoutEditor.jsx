@@ -9,9 +9,16 @@ import {
   DENSITIES, HEADING_MAX, MEDIA, PALETTES, SELECTION_MAX,
   brandTone, headingText, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
 } from '@/lib/storefrontPresentation';
+import { fitStyling } from '@/lib/storefrontStyling';
 import LayoutPreview from './LayoutPreview';
+import StyleControls from './StyleControls';
+import { layoutFit } from '@/lib/layoutFit';
 import LayoutSketch from './LayoutSketch';
 
+const SHOP_TYPES = {
+  RETAIL: { RETAIL_GROCERIES: 'Groceries', RETAIL_FASHION: 'Fashion', RETAIL_ELECTRONICS: 'Electronics', RETAIL_PHONES: 'Phones', RETAIL_FURNITURE: 'Furniture' },
+  FOOD_BEVERAGE: { CAFE_COFFEE: 'Coffee and drinks', BAKERY: 'Bakery', RESTAURANT_FAST_FOOD: 'Fast food', RESTAURANT_STREET_FOOD: 'Street food', RESTAURANT_FINE_DINING: 'Fine dining' },
+};
 const TALL = { height: 'auto', minHeight: 48 };
 const NEEDS_SECTIONS = ['aisles', 'counter', 'cafe', 'market', 'combos'];
 
@@ -77,9 +84,11 @@ function Picks({ items, selection, onChange, noun, ready }) {
  * @param {object} props
  * @param {object|null} props.value          blueprint.presentation, or null/undefined for none
  * @param {(value: object|null) => void} props.onChange
+ * @param {object|null} props.styling        blueprint.styling, or null/undefined for the layout's own details
+ * @param {(value: object|null) => void} props.onStyling
  * @param {object} props.source              { state, content, notes, onRetry, error }: the business's own content
  */
-export default function LayoutEditor({ category, value, onChange, business, source, detail, duration }) {
+export default function LayoutEditor({ category, value, onChange, styling, onStyling, business, source, detail, duration }) {
   const layouts = layoutsFor(category);
   const name = useId();
   const [other, setOther] = useState('');
@@ -89,10 +98,19 @@ export default function LayoutEditor({ category, value, onChange, business, sour
   const items = useMemo(() => layoutItems(category, source.content), [category, source.content]);
   const set = (field, next) => onChange({ ...value, [field]: next });
   // The shaping stays while another layout is tried on.
-  const choose = (template) => onChange(value ? { ...value, template } : newPresentation(template));
+  const choose = (template) => {
+    onChange(value ? { ...value, template } : newPresentation(template));
+    if (styling) onStyling(fitStyling(styling, template));
+  };
+  const clear = () => { onChange(null); if (styling) onStyling(null); };
   const sketch = paletteColours(value?.palette || 'forest', business);
   const compared = value && other !== value.template ? layoutOf(category, other) : null;
-  const phone = (presentation) => <LayoutPreview presentation={presentation} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
+  const phone = (presentation) => <LayoutPreview presentation={presentation} styling={fitStyling(styling, presentation.template)} category={category} business={business} content={source.content} detail={detail} state={source.state} duration={duration} />;
+  const [preference, setPreference] = useState(null);
+  const scope = JSON.stringify([business?.id, category]);
+  const kind = preference?.scope === scope ? preference.value : '';
+  const fit = layoutFit(category, kind || business?.subcategory, items, source);
+  const suggested = fit && layoutOf(category, fit.template);
   const notes = [
     ...(source.notes || []),
     NEEDS_SECTIONS.includes(value?.template) && !source.state && !source.error && items.length > 0 && !items.some((x) => x.group) && 'Put your items into sections in Products and this layout will use them.',
@@ -111,8 +129,19 @@ export default function LayoutEditor({ category, value, onChange, business, sour
         <div className="sfl-controls" style={{ '--tone': sketch.tone, '--wash': sketch.wash }}>
           <fieldset>
             <legend>Choose a layout</legend>
+            {SHOP_TYPES[category] && <label className="i-small" style={{ display: 'block', marginBottom: 12 }}>
+              What do you mainly sell?
+              <select className="i-input" style={TALL} value={kind} onChange={(e) => setPreference({ scope, value: e.target.value })}>
+                <option value="">Use my catalogue</option>
+                {Object.entries(SHOP_TYPES[category]).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+              </select>
+              Only helps suggest a layout here. Your business details stay the same.
+            </label>}
+            <div className="sfl-fit i-small" aria-live="polite">
+              {suggested && <span data-testid="layout-fit">Try <strong>{suggested.title}</strong>. {fit.reason}</span>}
+            </div>
             <div className="sfl-gallery">
-              <Choice name={name} checked={!value} title="No layout" about="Keep the page customers have today." onChoose={() => onChange(null)} />
+              <Choice name={name} checked={!value} title="No layout" about="Keep the page customers have today." onChoose={clear} />
               {layouts.map((l) => <Choice key={l.key} name={name} checked={value?.template === l.key} title={l.title} about={l.about} onChoose={() => choose(l.key)}><LayoutSketch template={l.key} /></Choice>)}
             </div>
           </fieldset>
@@ -152,6 +181,7 @@ export default function LayoutEditor({ category, value, onChange, business, sour
               mark={(key) => <i className="sfl-shape" aria-hidden="true" style={{ aspectRatio: { square: '1', portrait: '4 / 5', landscape: '4 / 3' }[key] }} />} />
             <Choices legend="Spacing" options={DENSITIES} value={value.density} onChange={(v) => set('density', v)} />
           </div>
+          <StyleControls Choices={Choices} styling={styling} template={value.template} category={category} items={items} onChange={onStyling} />
           <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3" style={{ border: '1px solid var(--line)', borderRadius: 'var(--r4)', minHeight: 48 }}>
             <span className="i-text" style={{ color: 'var(--text)' }}>Show descriptions</span>
             <input type="checkbox" checked={value.showDescription} onChange={(e) => set('showDescription', e.target.checked)} style={{ width: 18, height: 18, flex: 'none', accentColor: 'var(--accent-ink)' }} />

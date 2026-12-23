@@ -130,6 +130,47 @@ test('a competing layout is shown before either is kept', async ({ page }) => {
   await expect(editor(page).getByRole('radio', { name: /^Drop/ })).toBeChecked();
 });
 
+// A row can fit the phone and still be unreadable: a name squeezed beside its
+// figure breaks inside its words, and a figure that drops to its own line must
+// start where the name does.
+for (const width of [390, 320]) {
+  test(`names and figures stay readable at ${width}`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width, height: 844 });
+    for (const [type, layouts] of Object.entries(LAYOUTS)) {
+      await open(page, type);
+      for (const [key, title] of Object.entries(layouts)) {
+        await pick(page, title);
+        for (const details of ['The layout’s own', 'Style them myself']) {
+          await editor(page).getByRole('radio', { name: details }).check({ force: true });
+          await expect(phone(page).locator('[data-item]').first()).toBeVisible();
+          const faults = await phone(page).evaluate((root) => {
+            const found = [];
+            const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+              if (!node.parentElement.closest('strong, b, h3, h4, .sfl-sum') || node.parentElement.closest('.sr-only')) continue;
+              for (const word of node.data.matchAll(/\S+/g)) {
+                const range = document.createRange();
+                range.setStart(node, word.index);
+                range.setEnd(node, word.index + word[0].length);
+                if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(`broken word: ${word[0]}`);
+              }
+            }
+            for (const figure of root.querySelectorAll('.sfl-name > .sfl-cost')) {
+              const name = figure.previousElementSibling.getBoundingClientRect();
+              const at = figure.getBoundingClientRect();
+              if (at.top >= name.bottom - 1 && at.left > name.left + 2) found.push(`figure away from its name: ${figure.textContent}`);
+            }
+            return found;
+          });
+          expect(faults, `${key}, ${details}`).toEqual([]);
+        }
+        await editor(page).getByRole('radio', { name: 'The layout’s own' }).check({ force: true });
+      }
+    }
+  });
+}
+
 for (const [name, more, size] of [['narrow', '', { width: 390, height: 844 }], ['dark', '&theme=dark', { width: 1440, height: 1000 }]]) {
   test(`the page itself, ${name}`, async ({ page }) => {
     await page.setViewportSize(size);
