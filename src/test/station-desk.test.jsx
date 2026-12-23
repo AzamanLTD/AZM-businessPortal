@@ -24,6 +24,9 @@ it('staff can see special hours, call and get directions without station edit ac
   open();
   expect(await screen.findByText('Special hours today · Closed')).toBeTruthy();
   expect(state.get).toHaveBeenCalledWith('BIZ-1');
+  expect(screen.getByText(/Call /)).not.toBeVisible();
+  fireEvent.click(screen.getByText('Branch contacts and location'));
+  expect(screen.getByText(/Call /)).toBeVisible();
   expect(screen.getByText(/Call /).getAttribute('href')).toBe('tel:+233302123456');
   expect(screen.getByText('Directions').getAttribute('href')).toContain('destination=5.55,-0.17');
   expect(screen.queryByText(/Edit station/)).toBeNull();

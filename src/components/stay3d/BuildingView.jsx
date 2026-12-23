@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { hotelOpsApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
+import { SEND_NOW } from '@/lib/liveRead';
 import { toast } from '@/lib/toast';
 import { settableStatuses, roomStatus, roomTypeLabel } from '@/lib/hotelModel';
 import { Button, Card, CardBody, CardHead, Skel, Tag } from '@/components/instrument';
@@ -71,6 +72,7 @@ export default function BuildingView({ rooms, canManage, onOpenRoom, onChanged }
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const status = useMutation({
+    ...SEND_NOW,
     mutationFn: ({ id, next }) => hotelOpsApi.updateRoomStatus(id, next),
     onSuccess: (_answer, { id, next, number }) => {
       toast.go(`Room ${number} is now ${roomStatus(next).label.toLowerCase()}`);

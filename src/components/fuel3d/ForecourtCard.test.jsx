@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { pumpsFrom, tanksFrom } from './fuelModel';
 
 const NOW = new Date('2026-12-15T12:00:00Z').getTime();
@@ -60,7 +60,7 @@ describe('the Forecourt card', () => {
     const counts = screen.getByTestId('forecourt-counts');
     expect(counts).toHaveTextContent('1 of 3 pumps in use');
     expect(counts).toHaveTextContent('1 with a state not known');
-    expect(counts).toHaveTextContent('1 low tanks');
+    expect(within(counts).getByText('1 low tank')).toBeInTheDocument();
     expect(counts).toHaveTextContent('1 with no reading');
   });
 
@@ -70,6 +70,13 @@ describe('the Forecourt card', () => {
     expect(screen.getByTestId('forecourt-partial')).toHaveTextContent('The pumps could not be read');
     expect(screen.getByTestId('fuel-tanks')).toBeInTheDocument();
     expect(screen.getByTestId('forecourt-counts')).not.toHaveTextContent('pumps in use');
+  });
+
+  it('does not call a station empty when one of its reads could not be made', async () => {
+    const Card = await load();
+    render(<Card feed={feedReady({ pumps: null, tanks: [] })} />);
+    expect(screen.getByTestId('forecourt-partial')).toHaveTextContent('The pumps could not be read');
+    expect(screen.queryByText('No pumps or tanks set up yet')).toBeNull();
   });
 
   it('opens in 3D only for a person who chose 3D, and remembers it', async () => {

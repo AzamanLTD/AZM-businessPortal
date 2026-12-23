@@ -18,6 +18,7 @@ import { AlertTriangle, UserCheck, UserPlus } from '@/components/icons';
 import { Button, Dialog, Select, Skel, Tag } from '@/components/instrument';
 import { FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import { employeeApi, transitOpsApi } from '@/lib/marketplaceApi';
+import { ASK_NOW } from '@/lib/liveRead';
 import { toast } from '@/lib/toast';
 import { humanize, serverSaid, vehicleName, when } from '@/lib/transitView';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@/lib/tripDriverModel';
 
 const ROSTER = {
+  ...ASK_NOW,
   queryKey: ['transit-roster', 'all'],
   queryFn: async () => {
     const answer = await transitOpsApi.drivers();
@@ -33,6 +35,7 @@ const ROSTER = {
   },
 };
 const TEAM = {
+  ...ASK_NOW,
   queryKey: ['transit-active-team'],
   queryFn: async () => {
     const answer = await employeeApi.list({ status: 'ACTIVE' });

@@ -101,7 +101,7 @@ export function Layout({ renderPage, home = '/', only }) {
           renderPage={renderSheet}
         />
         <ProductTour
-          key={scope}
+          key={`tour:${scope}`}
           scope={scope}
           tourName={tourName}
           run={tourRun}

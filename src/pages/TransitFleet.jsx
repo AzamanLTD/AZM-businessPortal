@@ -15,6 +15,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Bus, CalendarCheck, CheckCircle2, Grid3x3, History, Plus, Power, Wrench } from '@/components/icons';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
@@ -86,6 +88,7 @@ export default function TransitFleet() {
   const [showClosed, setShowClosed] = useState(false);
 
   const fleetQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-fleet'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
@@ -96,6 +99,7 @@ export default function TransitFleet() {
   });
   const vehicles = fleetQ.data || [];
   const closedQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-maintenance-closed'],
     queryFn: async () => {
       const answer = await transitOpsApi.maintenance({ status: 'COMPLETED' });
@@ -192,13 +196,13 @@ export default function TransitFleet() {
 
   // ── what is shown ───────────────────────────────────────────────────────
   const loading = !ready || fleetQ.isLoading;
-  const failed = fleetQ.isError;
+  const failed = isLost(fleetQ);
   const count = (key) => vehicles.filter((v) => readiness(v) === key).length;
 
   const board = () => {
     if (!ready) return <Skel style={{ height: 260 }} />;
     if (!mayView) return <NoRight what="the fleet" right="transit.fleet.view" />;
-    if (fleetQ.isError) return <Card><LoadFailed query={fleetQ} subject="the fleet" /></Card>;
+    if (isLost(fleetQ)) return <Card><LoadFailed query={fleetQ} subject="the fleet" /></Card>;
     if (fleetQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (vehicles.length === 0) {
       return (
@@ -293,7 +297,7 @@ export default function TransitFleet() {
 
   const schedule = () => {
     if (!ready || !mayView) return null;
-    if (fleetQ.isError) return <CardBody><LoadFailed query={fleetQ} subject="the service schedule" inline /></CardBody>;
+    if (isLost(fleetQ)) return <CardBody><LoadFailed query={fleetQ} subject="the service schedule" inline /></CardBody>;
     if (fleetQ.isLoading) return <CardBody><Skel style={{ height: 96 }} /></CardBody>;
     if (records.length === 0) return <CardBody><p className="i-muted" style={{ margin: 0 }}>No service is booked.</p></CardBody>;
     return (
@@ -351,7 +355,9 @@ export default function TransitFleet() {
         </div>
       )}
 
-      {overdue.length > 0 && (
+      <OutOfDate query={fleetQ} subject="The fleet" style={{ marginTop: 16 }} />
+
+      {!failed && overdue.length > 0 && (
         <section className="i-section" style={{ marginTop: 24 }} data-testid="fleet-overdue">
           <Card>
             <CardHead>
@@ -387,7 +393,7 @@ export default function TransitFleet() {
           <div className="i-section__head">
             <div>
               <h2 className="i-h2">Vehicles</h2>
-              <p className="i-section__lede">{shown.length} of {vehicles.length} shown</p>
+              <p className="i-section__lede">{fleetQ.data && !failed ? `${shown.length} of ${vehicles.length} shown` : '—'}</p>
             </div>
             <div className="i-toolbar">
               <div style={{ width: 150 }}>

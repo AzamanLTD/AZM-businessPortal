@@ -53,8 +53,10 @@ beforeEach(() => {
     const body = init.body ? JSON.parse(init.body) : null;
     asked.push({ method, path, body });
     if (path === '/api/business-os/transit/counter/setup') return json(200, { success: true, currency: 'GHS', paidBy: ['CASH', 'WALLET'], sms: { available: false } });
+    if (server.tripsDown && path.startsWith('/api/business-os/transit/counter/trips?')) return json(503, { success: false });
     if (path.startsWith('/api/business-os/transit/counter/trips?')) return json(200, { success: true, trips: [TRIP, NO_FARE] });
     if (path === '/api/business-os/transit/counter/trips/trip-1/seats') {
+      if (server.seatsDown) return json(500, { success: false, message: 'Internal error' });
       const seats = seatRows(server.taken);
       return json(200, { success: true, tripId: 'trip-1', currency: 'GHS', availableCount: seats.filter((s) => s.status === 'AVAILABLE').length, totalSeats: 4, seats });
     }
@@ -211,4 +213,59 @@ it('keeps a mismatched ticket unconfirmed and blocks another sale', async () => 
   await screen.findByText(/Not known whether the sale went through/);
   expect(screen.queryByTestId('counter-ticket')).toBeNull();
   expect(sales()).toHaveLength(1);
+});
+
+describe('a seat map that could not be read again', () => {
+  const again = () => fireEvent.click(screen.getByRole('button', { name: 'Read the seats again' }));
+
+  it('stays on screen marked as old, and sells nothing until it is read', async () => {
+    open();
+    await chooseTripAndSeats();
+    server.seatsDown = true;
+    again();
+    const mark = await screen.findByTestId('out-of-date');
+    expect(mark.textContent).toMatch(/Selling waits until the seats are read again/);
+    expect(screen.getByRole('button', { name: /Seat 1A: chosen/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sell for/ })).toBeDisabled();
+
+    // Someone else bought 1A meanwhile: it drops out as soon as the map is read.
+    server.seatsDown = false;
+    server.taken = ['1A'];
+    fireEvent.click(within(mark).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByTestId('out-of-date')).toBeNull());
+    expect(screen.getByText(/Seat 1A was just taken/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sell for GH₵ 30\.00 cash/ })).toBeEnabled();
+    expect(sales()).toHaveLength(0);
+  });
+
+  it('requires a current departure even when the seat map still works', async () => {
+    open();
+    await chooseTripAndSeats();
+    server.tripsDown = true;
+    again();
+    const warning = await screen.findByTestId('out-of-date');
+    expect(warning).toHaveTextContent('Refresh departures before taking cash.');
+    expect(screen.getByRole('button', { name: /Sell for/ })).toBeDisabled();
+    expect(screen.queryByText('Read the seats again')).toBeNull();
+    server.tripsDown = false;
+    fireEvent.click(within(warning).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Sell for/ })).toBeEnabled());
+    expect(sales()).toHaveLength(0);
+  });
+
+  it('stops a sale whose cash step was already open', async () => {
+    open();
+    await chooseTripAndSeats();
+    fireEvent.click(screen.getByRole('button', { name: /Sell for/ }));
+    server.seatsDown = true;
+    fireEvent.click(screen.getByText('Read the seats again').closest('button'));
+    await screen.findByTestId('out-of-date');
+    expect(screen.getByRole('button', { name: /: sell/ })).toBeDisabled();
+    expect(screen.queryByText('Take the cash first')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
+    expect(await screen.findByText(/Read them again before taking the cash/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    expect(sales()).toHaveLength(0);
+  });
 });

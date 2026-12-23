@@ -20,6 +20,8 @@ import { IdCard } from '@/components/icons';
 
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { toast } from '@/lib/toast';
 import { loadFailure, useRights } from '@/lib/hotelModel';
 import { Button, Card, CardBody, CardHead, Failed, Input, PageHead, Select, Skel, Switch } from '@/components/instrument';
@@ -50,6 +52,7 @@ export default function StayTerms() {
   const asks = !isAdminView && !resolving;
 
   const penaltiesQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['stayPenaltyTerms'],
     queryFn: async () => {
       const a = await request('/api/reservations/policy/penalties');
@@ -59,6 +62,7 @@ export default function StayTerms() {
     enabled: asks,
   });
   const checkinQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['stayCheckInPolicy'],
     queryFn: async () => {
       const a = await request('/api/reservations/policy/checkin');
@@ -88,6 +92,7 @@ export default function StayTerms() {
   const valid = !!limits && (hours === 0 || (lateBps != null && !lateTooHigh)) && noShowBps != null && !noShowTooHigh;
 
   const save = useMutation({
+    ...SEND_NOW,
     mutationFn: () => request('/api/reservations/policy/penalties', {
       method: 'PUT',
       body: JSON.stringify({ lateCancelHours: hours, lateCancelBps: hours > 0 ? lateBps : 0, noShowBps }),
@@ -100,13 +105,14 @@ export default function StayTerms() {
   });
 
   const idCheck = useMutation({
+    ...SEND_NOW,
     mutationFn: (allowIdCheck) => request('/api/reservations/policy/checkin', { method: 'PUT', body: JSON.stringify({ allowIdCheck }) }),
     onSuccess: () => { toast.go('Saved.'); qc.invalidateQueries({ queryKey: ['stayCheckInPolicy'] }); },
     onError: (e) => toast.stop(e.message || 'Could not save.'),
   });
 
-  const penaltiesFailure = penaltiesQuery.isError ? loadFailure(penaltiesQuery.error, { what: 'the stay terms', right: 'a place on the hotel\'s team' }) : null;
-  const checkinFailure = checkinQuery.isError ? loadFailure(checkinQuery.error, { what: 'the check-in setting', right: 'a place on the hotel\'s team' }) : null;
+  const penaltiesFailure = isLost(penaltiesQuery) ? loadFailure(penaltiesQuery.error, { what: 'the stay terms', right: 'a place on the hotel\'s team' }) : null;
+  const checkinFailure = isLost(checkinQuery) ? loadFailure(checkinQuery.error, { what: 'the check-in setting', right: 'a place on the hotel\'s team' }) : null;
 
   return (
     <div data-testid="stay-terms">
@@ -129,6 +135,7 @@ export default function StayTerms() {
                   <Failed inline title={penaltiesFailure.title} onRetry={penaltiesFailure.refused ? undefined : () => penaltiesQuery.refetch()} />
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 560 }}>
+                    <OutOfDate query={penaltiesQuery} subject="The stay terms" />
                     <Select
                       label="A cancellation is late from"
                       value={hours}
@@ -152,7 +159,7 @@ export default function StayTerms() {
                     </div>
                     <p className="i-text">The rest of the stay price goes back to the guest. The Azaman fee is not part of it.</p>
                     {canEdit ? (
-                      <div><Button variant="primary" onClick={() => save.mutate()} busy={save.isPending} disabled={!valid}>{save.isPending ? 'Saving…' : 'Save terms'}</Button></div>
+                      <div><Button variant="primary" onClick={() => save.mutate()} busy={save.isPending} disabled={!valid || penaltiesQuery.isError}>{save.isPending ? 'Saving…' : 'Save terms'}</Button></div>
                     ) : (
                       <p className="i-small">Only the owner or a manager with settings rights can change these.</p>
                     )}
@@ -175,13 +182,14 @@ export default function StayTerms() {
               <CardBody>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
                   <p className="i-text">When a guest cannot show their QR, front desk can check a paid stay in by their photo ID and AZM-ID. The payment stays held until the guest confirms in their app, or 24 hours.</p>
+                  <OutOfDate query={checkinQuery} subject="The check-in setting" />
                   {resolving || checkinQuery.isLoading ? <Skel className="h-8 w-48" /> : checkinFailure ? (
                     <Failed inline title={checkinFailure.title} onRetry={checkinFailure.refused ? undefined : () => checkinQuery.refetch()} />
                   ) : (
                     <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 500, color: 'var(--text)', cursor: canEdit ? 'pointer' : 'default' }}>
                       <Switch
                         checked={checkinQuery.data.policy.allowIdCheck}
-                        disabled={!canEdit || idCheck.isPending}
+                        disabled={!canEdit || checkinQuery.isError || idCheck.isPending}
                         onChange={(next) => idCheck.mutate(next)}
                       />
                       Allow check-in by ID

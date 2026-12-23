@@ -30,6 +30,9 @@ import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { usePaneActive } from '@/lib/paneActive';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import {
   cargoTotals, bookingStatusLabel, confirmsTicketBoarding, isBoarded, manifestSummary, manifestTrips, passengerName, ticketCode, toNumber,
@@ -105,6 +108,7 @@ export default function TransitManifests() {
   const mayTrips = can('transit.trips.view');
   const mayManifest = can('transit.manifests.view');
   const { isAdminView } = useAuth();
+  const inUse = usePaneActive();
   const mayBoard = !isAdminView && can('transit.manifests.manage');
   const mayCargo = can('transit.cargo.view');
   const mayMoveCargo = can('transit.cargo.manage');
@@ -129,6 +133,7 @@ export default function TransitManifests() {
   const [reassignError, setReassignError] = useState('');
 
   const tripsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-ops-trips'],
     queryFn: async () => {
       const answer = await transitOpsApi.trips();
@@ -142,14 +147,18 @@ export default function TransitManifests() {
   const trip = trips.find((t) => t.id === selectedTrip) || null;
 
   const manifestQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-manifest', selectedTrip],
     queryFn: () => readManifest(selectedTrip),
     enabled: ready && Boolean(selectedTrip) && mayManifest,
+    // Passengers board themselves by QR: the manifest in use is read again every 30 seconds.
+    refetchInterval: inUse ? 30_000 : false,
     placeholderData: NO_PLACEHOLDER,
   });
   const manifest = manifestQ.data || null;
 
   const cargoQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-manifest-cargo', selectedTrip],
     queryFn: async () => {
       const answer = await cargoApi.list({ tripId: selectedTrip });
@@ -174,6 +183,7 @@ export default function TransitManifests() {
   }, [selectedTrip]);
 
   const fleetQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['transit-fleet-for-manifest'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
@@ -218,7 +228,7 @@ export default function TransitManifests() {
     try {
       // A read already under way may have started before the boarding: it is not the answer.
       await qc.cancelQueries({ queryKey });
-      const now = await qc.fetchQuery({ queryKey, queryFn: () => readManifest(t.tripId), staleTime: 0, retry: false });
+      const now = await qc.fetchQuery({ ...ASK_NOW, queryKey, queryFn: () => readManifest(t.tripId), staleTime: 0, retry: false });
       const row = (now.passengers || []).find((p) => p.id === t.row.id);
       if (isBoarded(row)) setTicket({ ...t, row, busy: false, error: '', state: 'listed' });
       else if (row?.status === 'CONFIRMED') {
@@ -320,7 +330,7 @@ export default function TransitManifests() {
   const chooser = () => {
     if (!ready) return <Skel style={{ height: 40 }} />;
     if (!mayTrips) return <NoRight what="the trips" right="transit.trips.view" />;
-    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
+    if (isLost(tripsQ)) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
     if (tripsQ.isLoading) return <Skel style={{ height: 40 }} />;
     if (trips.length === 0) return <Card><Empty icon={Ticket} title="No trips from yesterday on" body="Trips are made under Trips; the manifest of each shows here." /></Card>;
     return (
@@ -342,7 +352,7 @@ export default function TransitManifests() {
 
   const passengersTab = () => {
     if (!mayManifest) return <NoRight what="the manifest" right="transit.manifests.view" />;
-    if (manifestQ.isError) return <Card><LoadFailed query={manifestQ} subject="the manifest" /></Card>;
+    if (isLost(manifestQ)) return <Card><LoadFailed query={manifestQ} subject="the manifest" /></Card>;
     const loading = manifestQ.isLoading;
     const passengers = manifest?.passengers || [];
     return (
@@ -413,7 +423,7 @@ export default function TransitManifests() {
 
   const cargoTab = () => {
     if (!mayCargo) return <NoRight what="the parcels" right="transit.cargo.view" />;
-    if (cargoQ.isError) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
+    if (isLost(cargoQ)) return <Card><LoadFailed query={cargoQ} subject="the parcels" /></Card>;
     const loading = cargoQ.isLoading;
     return (
       <div style={{ display: 'grid', gap: 16 }}>
@@ -484,12 +494,13 @@ export default function TransitManifests() {
             <p className="i-section__lede">Trips leaving from yesterday on, soonest first.</p>
           </div>
         </div>
+        <OutOfDate query={tripsQ} subject="The trip list" />
         {chooser()}
       </section>
 
       <section className="i-section" style={{ marginTop: 32 }}>
         {!selectedTrip ? (
-          ready && mayTrips && !tripsQ.isError && !tripsQ.isLoading && trips.length > 0
+          ready && mayTrips && !isLost(tripsQ) && !tripsQ.isLoading && trips.length > 0
             ? <Card><Empty icon={Ticket} title="Choose a trip" body="Pick a trip above to see its live manifest." /></Card> : null
         ) : (
           <>
@@ -511,6 +522,7 @@ export default function TransitManifests() {
                 ]}
               />
             </div>
+            {tab === 'passengers' ? <OutOfDate query={manifestQ} subject="The manifest" /> : <OutOfDate query={cargoQ} subject="The parcels" />}
             {tab === 'passengers' ? passengersTab() : cargoTab()}
           </>
         )}
@@ -632,7 +644,7 @@ export default function TransitManifests() {
                 )}
           <div style={FOOT}>
             <Button variant="ghost" onClick={() => setReassignOpen(false)}>Go back</Button>
-            <Button variant="danger" busy={busy} disabled={!replacement} onClick={reassign}>Move the trip now</Button>
+            <Button variant="danger" busy={busy} disabled={tripsQ.isError || fleetQ.isError || manifestQ.isError || !replacement} onClick={reassign}>Move the trip now</Button>
           </div>
         </div>
       </Dialog>

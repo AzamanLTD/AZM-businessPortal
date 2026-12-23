@@ -19,6 +19,8 @@ import { Banknote, Plus, ReceiptText, Utensils } from '@/components/icons';
 
 import { Button, Dialog, Failed, Input, Select, Skel, Tag } from '@/components/instrument';
 import { marketplaceApi, roomBillApi } from '@/lib/marketplaceApi';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { openTabsFrom } from '@/lib/counterModel';
 import { Cedi } from '@/lib/CediRate';
 import { toast } from '@/lib/toast';
@@ -44,6 +46,7 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
 
   const key = ['roomBill', stay?.id];
   const billQuery = useQuery({
+    ...ASK_NOW,
     queryKey: key,
     queryFn: async () => readRoomBill(await roomBillApi.get(stay.id)),
     enabled: open && can.view,
@@ -51,6 +54,7 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
   const bill = billQuery.data;
 
   const tablesQuery = useQuery({
+    ...ASK_NOW,
     queryKey: ['roomBillTables'],
     queryFn: async () => tablesToCharge(openTabsFrom(await marketplaceApi.getOpenTabs())),
     enabled: open && mode === 'table',
@@ -70,21 +74,25 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
   const refused = (fallback) => (error) => toast.stop(error.message || fallback);
 
   const chargeMut = useMutation({
+    ...SEND_NOW,
     mutationFn: (body) => roomBillApi.charge(stay.id, body),
     onSuccess: (a) => changed(a, 'Charged to the room'),
     onError: refused('The charge was refused.'),
   });
   const tableMut = useMutation({
+    ...SEND_NOW,
     mutationFn: () => roomBillApi.chargeTable(stay.id, tableId),
     onSuccess: (a) => { queryClient.invalidateQueries({ queryKey: ['roomBillTables'] }); changed(a, 'The table is charged to the room'); },
     onError: refused('The table could not be charged to the room.'),
   });
   const finalizeMut = useMutation({
+    ...SEND_NOW,
     mutationFn: () => roomBillApi.finalize(stay.id),
     onSuccess: (a) => changed(a, 'The bill is brought: the guests can pay it in the app'),
     onError: refused('The bill could not be brought.'),
   });
   const cashMut = useMutation({
+    ...SEND_NOW,
     mutationFn: (body) => roomBillApi.settleCash(stay.id, body),
     onSuccess: (a) => {
       cashKey.current = newKey();
@@ -113,10 +121,11 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
             <p className="i-text">Seeing room bills needs the right to view them (hotel.folio.view).</p>
           ) : billQuery.isLoading ? (
             <Skel h={120} />
-          ) : billQuery.isError || !bill ? (
+          ) : isLost(billQuery) || !bill ? (
             <Failed title="The room bill did not load" body={billQuery.error?.message} onRetry={() => billQuery.refetch()} />
           ) : (
             <>
+              <OutOfDate query={billQuery} subject="The room bill">{can.settle && isOpen && hasLines && 'Refresh before bringing the bill or taking cash.'}</OutOfDate>
               <div style={ROW}>
                 <span className="i-text">
                   <strong className="i-strong">{guestName || 'The guest'}</strong>
@@ -173,11 +182,11 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
               )}
 
               {mode === 'table' && (
-                <form onSubmit={(e) => { e.preventDefault(); if (tableId) tableMut.mutate(); }} style={COL} data-testid="room-bill-table-form">
+                <form onSubmit={(e) => { e.preventDefault(); if (tableId && !tablesQuery.isError && !billQuery.isError) tableMut.mutate(); }} style={COL} data-testid="room-bill-table-form">
                   {tablesQuery.isLoading ? <Skel h={40} /> : tablesQuery.isError ? (
-                    <p className="i-small" role="alert">
-                      {tablesQuery.error?.requiredPermission ? 'Seeing the restaurant\'s tables needs the dine-in right (restaurant.dinein.manage).' : (tablesQuery.error?.message || 'The tables did not load.')}
-                    </p>
+                    tablesQuery.error?.requiredPermission
+                      ? <p className="i-small" role="alert">Seeing the restaurant&apos;s tables needs the dine-in right (restaurant.dinein.manage).</p>
+                      : <Failed inline title={`The restaurant's tables could not be loaded just now.${tablesQuery.error?.message ? ` The server said: ${tablesQuery.error.message}` : ''}`} onRetry={() => tablesQuery.refetch()} />
                   ) : (tablesQuery.data || []).length === 0 ? (
                     <p className="i-small">No open table in cedis to charge to this room.</p>
                   ) : (
@@ -187,18 +196,18 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
                   <p className="i-small">The table&apos;s lines move onto this room bill and the table&apos;s tab closes.</p>
                   <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
                     <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
-                    <Button type="submit" variant="primary" busy={tableMut.isPending} disabled={!tableId}>Charge the table to the room</Button>
+                    <Button type="submit" variant="primary" busy={tableMut.isPending} disabled={!tableId || tablesQuery.isError || billQuery.isError}>Charge the table to the room</Button>
                   </div>
                 </form>
               )}
 
               {mode === 'cash' && (
-                <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
+                <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body && !billQuery.isError) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
                   <Input label="Cash received (GH₵)" inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value)}
                     hint={cashCheck?.error || 'The change is worked out by the server.'} aria-invalid={Boolean(cashCheck?.error)} />
                   <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
                     <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
-                    <Button type="submit" variant="primary" icon={Banknote} busy={cashMut.isPending} disabled={!cashCheck?.body}>Take the cash</Button>
+                    <Button type="submit" variant="primary" icon={Banknote} busy={cashMut.isPending} disabled={!cashCheck?.body || billQuery.isError}>Take the cash</Button>
                   </div>
                 </form>
               )}
@@ -213,8 +222,8 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
                   )}
                   {can.settle && isOpen && hasLines && (
                     <>
-                      <Button size="sm" variant="primary" icon={ReceiptText} busy={finalizeMut.isPending} onClick={() => finalizeMut.mutate()}>Bring the bill</Button>
-                      <Button size="sm" variant="ghost" icon={Banknote} onClick={() => setMode('cash')}>Paid in cash</Button>
+                      <Button size="sm" variant="primary" icon={ReceiptText} busy={finalizeMut.isPending} disabled={billQuery.isError} onClick={() => finalizeMut.mutate()}>Bring the bill</Button>
+                      <Button size="sm" variant="ghost" icon={Banknote} disabled={billQuery.isError} onClick={() => setMode('cash')}>Paid in cash</Button>
                     </>
                   )}
                 </div>

@@ -18,7 +18,7 @@
  * The wallet hold is not offered: the counter moves no wallet money (as in the app).
  * An admin looking in may not sell: the seller recorded would be the admin.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Banknote, Bus, RefreshCw, Search, Ticket } from '@/components/icons';
 import {
@@ -31,6 +31,8 @@ import CounterTicket from '@/components/transit/CounterTicket';
 import {
   Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice, SeatButton, SeatGrid, SeatLegend, SpaceCell,
 } from '@/components/transit/TransitBits';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { ghs, serverSaid, toNum, tripStatus, useRights, when } from '@/lib/transitView';
 import { counterApi } from '@/lib/transitCounterApi';
 import {
@@ -62,38 +64,44 @@ export default function TransitCounter() {
   const [chosen, setChosen] = useState([]);
   const [buyer, setBuyer] = useState(BLANK_BUYER);
   const [problem, setProblem] = useState('');
+  const retrySale = useRef(null);
   const [asking, setAsking] = useState(false);       // the "take the cash first" step
   const [unknown, setUnknown] = useState(null);      // a sale with no answer: { tripId, seats, buyerName, note? }
   const [shown, setShown] = useState(null);          // { ticket, smsLine, justSold }
   const [sold, setSold] = useState([]);              // tickets sold from this page, newest first
   const [ticketFind, setTicketFind] = useState('');
 
-  const setupQ = useQuery({ queryKey: ['counter-setup'], queryFn: counterApi.setup, enabled: live });
+  const setupQ = useQuery({ ...ASK_NOW, queryKey: ['counter-setup'], queryFn: counterApi.setup, enabled: live });
   const smsReady = setupQ.data?.sms?.available === true;
 
   const tripsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['counter-trips', date],
     queryFn: async () => shape(await counterApi.trips(date), 'trips', 'the day\'s departures').trips,
     enabled: live && /^\d{4}-\d{2}-\d{2}$/.test(date),
   });
-  const trips = tripsQ.data || [];
+  const trips = isLost(tripsQ) ? [] : tripsQ.data || [];
   const trip = trips.find((t) => t.id === tripId) || null;
 
   const seatsQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['counter-seats', tripId],
     queryFn: async () => shape(await counterApi.seats(tripId), 'seats', 'the seat map'),
     enabled: live && Boolean(tripId),
     staleTime: 0,
     refetchInterval: 30000,
   });
-  const seats = seatsQ.data?.seats || [];
+  const seats = isLost(seatsQ) ? [] : seatsQ.data?.seats || [];
+  const saleBlocked = tripsQ.isError || seatsQ.isError;
+  const held = isHeld(tripsQ) || isHeld(seatsQ);
   const seatById = new Map(seats.map((s) => [s.seatId, s]));
   // A seat chosen and then sold or held by someone else (the map is read again) drops out, and says so.
-  const lost = seatsQ.isSuccess ? chosen.filter((id) => !isPickable(seatById.get(id))) : [];
+  const lost = seatsQ.data ? chosen.filter((id) => !isPickable(seatById.get(id))) : [];
   const picked = chosen.filter((id) => !lost.includes(id));
   const total = picked.length ? totalPesewas(seats, picked) : null;
 
   const manifestQ = useQuery({
+    ...ASK_NOW,
     queryKey: ['counter-manifest', tripId],
     queryFn: () => counterApi.manifest(tripId).then((r) => r?.manifest || null),
     enabled: live && Boolean(tripId) && mayManifest,
@@ -125,6 +133,7 @@ export default function TransitCounter() {
   const remember = (t) => setSold((list) => [{ bookingId: t.bookingId, bookingRef: t.bookingRef, buyerName: t.buyerName, seats: t.seats.map((s) => s.seatId), origin: t.origin, destination: t.destination }, ...list.filter((x) => x.bookingId !== t.bookingId)]);
 
   const loadTicket = useMutation({
+    ...SEND_NOW,
     mutationFn: (bookingId) => counterApi.ticket(bookingId),
     onSuccess: (answer, bookingId) => {
       if (answer?.success !== true || answer?.ticket?.bookingId !== bookingId) {
@@ -139,6 +148,7 @@ export default function TransitCounter() {
   });
 
   const sell = useMutation({
+    ...SEND_NOW,
     mutationFn: (body) => counterApi.sell(body),
     onSuccess: (answer, body) => {
       setAsking(false);
@@ -173,6 +183,7 @@ export default function TransitCounter() {
   // After a sale with no answer: was it sold? The passenger list says for certain; without it,
   // the seat map can still say "not sold" (the seats are all free again).
   const check = useMutation({
+    ...SEND_NOW,
     mutationFn: async (u) => {
       if (mayManifest) {
         const m = await counterApi.manifest(u.tripId);
@@ -207,6 +218,7 @@ export default function TransitCounter() {
   });
 
   const resend = useMutation({
+    ...SEND_NOW,
     mutationFn: (bookingId) => counterApi.resendSms(bookingId),
     onSuccess: (answer) => setShown((s) => (s ? { ...s, smsLine: smsText(answer?.sms) || 'The server did not say what happened to the SMS.' } : s)),
     onError: (e) => toast.stop(serverSaid(e, 'The SMS could not be sent.')),
@@ -215,6 +227,7 @@ export default function TransitCounter() {
   const askToSell = (e) => {
     e.preventDefault();
     setProblem('');
+    if (saleBlocked) return;
     if (!trip) { setProblem('Choose the departure first.'); return; }
     if (!picked.length) { setProblem('Pick at least one free seat.'); return; }
     if (total === null) { setProblem('A chosen seat has no cedi fare, so it cannot be sold here.'); return; }
@@ -224,6 +237,11 @@ export default function TransitCounter() {
   };
   const doSell = () => {
     if (sell.isPending) return;
+    if (saleBlocked) {
+      setAsking(false);
+      setProblem('The seats could not be read again just now. Read them again before taking the cash.');
+      return;
+    }
     if (!trip || trip.id !== asking.tripId || picked.join(',') !== asking.seats || total !== asking.total) {
       setAsking(false);
       setProblem('The seats or fare changed. Check the new total with the buyer before selling.');
@@ -251,12 +269,15 @@ export default function TransitCounter() {
 
   const tripList = () => {
     if (!ready) return <Skel style={{ height: 180 }} />;
-    if (tripsQ.isError) return <Card><LoadFailed query={tripsQ} subject="the day's departures" unavailable /></Card>;
+    if (isLost(tripsQ)) return <Card><LoadFailed query={tripsQ} subject="the day's departures" unavailable /></Card>;
     if (tripsQ.isLoading) return <Skel style={{ height: 180 }} />;
     if (trips.length === 0) return <Card><Empty icon={Bus} title="Nothing on sale that day" body="Departures that have not left yet, and are not cancelled, are listed here." /></Card>;
     const shownTrips = matchTrips(trips, find);
     return (
       <Card>
+        <OutOfDate retryRef={retrySale} query={[tripsQ, seatsQ]} subject={isHeld(seatsQ) ? (isHeld(tripsQ) ? 'Departures and seats' : 'The seat map') : 'Departures'} style={{ margin: 12 }}>
+          {trip && (isHeld(seatsQ) ? 'Selling waits until the seats are read again.' : 'Refresh departures before taking cash.')}
+        </OutOfDate>
         <div role="list" aria-label="Departures" data-testid="counter-trips">
           {shownTrips.length === 0 && <p className="i-small" style={{ margin: 0, padding: '14px 20px' }}>No departure matches "{find.trim()}".</p>}
           {shownTrips.map((t) => {
@@ -298,14 +319,14 @@ export default function TransitCounter() {
   const seatMap = () => {
     if (!trip) return <Card><Empty icon={Ticket} title="Choose a departure" body="Choose a trip to see available seats and fares." /></Card>;
     if (!trip.sellable) return <Notice tone="hold" icon={AlertTriangle} title="This trip has no cedi fare">Set a cedi fare on the trip before selling it at the counter.</Notice>;
-    if (seatsQ.isError) return <Card><LoadFailed query={seatsQ} subject="the seat map" /></Card>;
+    if (isLost(seatsQ)) return <Card><LoadFailed query={seatsQ} subject="the seat map" /></Card>;
     if (seatsQ.isLoading) return <Skel style={{ height: 260 }} />;
     if (!seats.some((s) => s.status !== 'SPACE')) return <Card><Empty icon={Ticket} title="This coach has no seat map" body="Draw its seats under Vehicles before selling seats here." /></Card>;
     return (
       <div style={{ display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <SeatLegend groups={LEGEND} />
-          <Button size="sm" variant="ghost" icon={RefreshCw} busy={seatsQ.isFetching} onClick={refreshSeats}>Read the seats again</Button>
+          {!held && <Button style={{ minHeight: 48 }} size="sm" variant="ghost" icon={RefreshCw} busy={seatsQ.isFetching} onClick={refreshSeats}>Read the seats again</Button>}
         </div>
         <SeatGrid size={48}
           cells={seats}
@@ -353,7 +374,7 @@ export default function TransitCounter() {
           <span className="i-text">Send the ticket by SMS</span>
         </div>
       )}
-      <Button type="submit" style={{ minHeight: 48 }} variant="primary" icon={Banknote} disabled={!trip || !picked.length || total === null || Boolean(unknown)} busy={sell.isPending}>
+      <Button type="submit" style={{ minHeight: 48 }} variant="primary" icon={Banknote} disabled={!trip || !picked.length || total === null || Boolean(unknown) || saleBlocked} busy={sell.isPending}>
         {total === null ? 'Sell for cash' : `Sell for ${ghs(pesewasText(total))} cash`}
       </Button>
     </form>
@@ -390,9 +411,10 @@ export default function TransitCounter() {
         </div>
         <div>
           <div className="i-caption" style={{ marginBottom: 6 }}>Counter tickets on the chosen departure</div>
+          {trip && mayManifest && <OutOfDate query={manifestQ} subject="The passenger list" />}
           {!trip ? <p className="i-small" style={{ margin: 0 }}>Choose a departure to see its counter tickets.</p>
             : !mayManifest ? <p className="i-small" style={{ margin: 0 }}>Seeing every ticket on a trip needs "transit.manifests.view".</p>
-              : manifestQ.isError ? <LoadFailed query={manifestQ} subject="the passenger list" inline />
+              : isLost(manifestQ) ? <LoadFailed query={manifestQ} subject="the passenger list" inline />
                 : manifestQ.isLoading ? <Skel style={{ height: 60 }} />
                   : fromTrip.length === 0 ? <p className="i-small" style={{ margin: 0 }}>{tripSales.length ? 'None match.' : 'No counter tickets on this departure yet.'}</p>
                     : <TicketRows rows={fromTrip.map((p) => ({ id: p.id, ref: p.bookingRef, who: p.buyerName, seats: (p.seats || []).map((s) => s.seatId), note: p.status === 'IN_PROGRESS' ? 'Boarded' : String(p.status || '').toLowerCase() }))} busy={loadTicket.isPending} onOpen={(id) => loadTicket.mutate(id)} />}
@@ -418,7 +440,7 @@ export default function TransitCounter() {
               </div>
               <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', marginBottom: 12 }}>
                 <Input label="Day" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (!unknown) { setTripId(null); setChosen([]); } }} />
-                <Input label="Find a departure" icon={Search} placeholder="Kumasi, or a plate" value={find} onChange={(e) => setFind(e.target.value)} />
+                <Input label="Find a departure" icon={Search} placeholder="Route or plate" value={find} onChange={(e) => setFind(e.target.value)} />
               </div>
               {tripList()}
             </section>
@@ -451,18 +473,27 @@ export default function TransitCounter() {
 
       <ConfirmDialog
         open={Boolean(asking)}
-        title="Take the cash first"
+        disabled={saleBlocked || !trip}
+        title={saleBlocked || !trip ? 'Do not take cash' : 'Take the cash first'}
         confirmLabel={total === null ? 'Sell' : `I have ${ghs(pesewasText(total))}: sell`}
-        cancelLabel="Not yet"
+        cancelLabel={saleBlocked || !trip ? 'Go back' : 'Not yet'}
         busy={sell.isPending}
-        onClose={() => setAsking(false)}
+        onClose={() => {
+          setAsking(false);
+          if (held) {
+            retrySale.current?.focus();
+            retrySale.current?.scrollIntoView?.({ block: 'center' });
+          }
+        }}
         onConfirm={doSell}
       >
         <p style={{ margin: 0 }}>
           <span className="i-strong">{buyer.name.trim()}</span> pays <span className="i-strong">{total === null ? '—' : ghs(pesewasText(total))}</span> cash for
           seat{picked.length > 1 ? 's' : ''} {picked.join(', ')} on {trip ? `${trip.origin} to ${trip.destination}, ${when(trip.departureAt)}` : '—'}.
         </p>
-        <p style={{ margin: 0 }}>The sale is recorded at once and the seats are taken off the app.</p>
+        {saleBlocked || !trip
+          ? <p role="alert">The departure or seats may have changed. Read them again before taking the cash.</p>
+          : <p style={{ margin: 0 }}>The sale is recorded at once and the seats are taken off the app.</p>}
       </ConfirmDialog>
 
       <Dialog containFocus open={Boolean(shown)} onClose={() => setShown(null)} title={shown?.justSold ? 'Sold: the ticket' : 'Ticket'} width={560}>

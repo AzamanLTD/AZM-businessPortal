@@ -13,6 +13,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Armchair } from '@/components/icons';
 import { transit as transitApi } from '@/lib/marketplaceApi';
 import { Button, Dialog, Empty, Input, Skel } from '@/components/instrument';
+import OutOfDate from '@/components/OutOfDate';
+import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { toast } from '@/lib/toast';
 import { FormProblem, LoadFailed, SeatButton, SeatGrid, SeatLegend, SpaceCell } from '@/components/transit/TransitBits';
 import {
@@ -36,6 +38,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
   const [problem, setProblem] = useState('');
 
   const q = useQuery({
+    ...ASK_NOW,
     queryKey: ['seat-map', trip.id],
     queryFn: async () => {
       const answer = await transitApi.getSeatMap(trip.id);
@@ -106,7 +109,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
 
   const body = () => {
     if (q.isLoading) return <Skel style={{ height: 320 }} />;
-    if (q.isError) return <LoadFailed query={q} subject="this seat map" />;
+    if (isLost(q)) return <LoadFailed query={q} subject="this seat map" />;
     if (!cells) {
       return (
         <Empty
@@ -121,6 +124,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
     }
     return (
       <div style={{ display: 'grid', gap: 16 }}>
+        <OutOfDate query={q} subject="The seat map" />
         <p className="i-muted" style={{ margin: 0 }}>
           This is the seat map of {vehicleName(trip.vehicle)}: a change here is a change for every trip it runs.
           {canEdit ? ' Click a seat to change its tier, then to block it.' : ' You can look at it; changing it needs transit.fleet.manage.'}
@@ -162,7 +166,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
         {problem && <FormProblem>{problem}</FormProblem>}
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <Button variant="ghost" onClick={onClose}>{canEdit ? 'Cancel' : 'Close'}</Button>
-          {canEdit && <Button variant="primary" onClick={save} busy={saving}>Save seat map</Button>}
+          {canEdit && <Button variant="primary" onClick={save} disabled={q.isError} busy={saving}>Save seat map</Button>}
         </div>
       </div>
     );
