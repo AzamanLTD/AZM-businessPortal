@@ -88,6 +88,7 @@ vi.mock('@/components/instrument', async (importOriginal) => {
 
 import { toast } from '@/lib/toast';
 import Payroll from '@/pages/employees/Payroll';
+import { CediRateProvider } from '@/lib/CediRate';
 import {
   saveUnresolvedWithdrawIntent,
   loadUnresolvedWithdrawIntent,
@@ -98,7 +99,8 @@ import {
 // only the dialog is a plain element (no exit animation to wait for).
 const render = (ui) => rtlRender(createElement(
   QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-  createElement(MemoryRouter, null, ui),
+  // 10 cedis a USDC: the operator types cedis, the server is sent the exact USDC.
+  createElement(MemoryRouter, null, createElement(CediRateProvider, { rate: 10 }, ui)),
 ));
 
 async function openWithdrawForm() {
@@ -143,7 +145,7 @@ describe('unknown withdrawal outcome — identity survives close/reopen', () => 
     apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
@@ -151,20 +153,20 @@ describe('unknown withdrawal outcome — identity survives close/reopen', () => 
 
     // The recovery is EXPLICIT: banner + prefilled amount
     expect(screen.getByTestId('unresolved-withdrawal-banner')).toBeTruthy();
-    expect(screen.getByTestId('withdraw-amount-input').value).toBe('25.50');
+    expect(screen.getByTestId('withdraw-amount-input').value).toBe('255.00');
 
     // Retry (via the banner's explicit retry action) — same identity
     await act(async () => { fireEvent.click(screen.getByText('Retry same request')); });
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
     expect(apiState.withdrawCalls[1].idempotencyKey).toBe(firstKey);
-    expect(apiState.withdrawCalls[1].amount).toBe('25.50');
+    expect(apiState.withdrawCalls[1].amount).toBe('25.5');
   });
 
   it('the unresolved identity is NOT erased by closing without any action', async () => {
     apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await closeAndReopen();
@@ -185,10 +187,10 @@ describe('unknown withdrawal outcome — identity survives a reload boundary', (
     render(createElement(Payroll));
     await openWithdrawForm();
     expect(screen.getByTestId('unresolved-withdrawal-banner')).toBeTruthy();
-    expect(screen.getByTestId('withdraw-amount-input').value).toBe('25.50');
+    expect(screen.getByTestId('withdraw-amount-input').value).toBe('255.00');
 
     apiState.withdrawImpl = async () => serverSuccess;
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
     expect(apiState.withdrawCalls[0].idempotencyKey).toBe('key-from-previous-session');
   });
@@ -197,7 +199,7 @@ describe('unknown withdrawal outcome — identity survives a reload boundary', (
     apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); };
     const first = render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
     first.unmount();
 
@@ -205,12 +207,44 @@ describe('unknown withdrawal outcome — identity survives a reload boundary', (
     render(createElement(Payroll));
     await openWithdrawForm();
     expect(screen.getByTestId('unresolved-withdrawal-banner')).toBeTruthy();
-    expect(screen.getByTestId('withdraw-amount-input').value).toBe('25.50');
+    expect(screen.getByTestId('withdraw-amount-input').value).toBe('255.00');
 
     apiState.withdrawImpl = async () => serverSuccess;
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
     expect(apiState.withdrawCalls[1].idempotencyKey).toBe(firstKey);
+  });
+});
+
+describe('a rate that moves never changes a kept request', () => {
+  const at = (rate) => rtlRender(createElement(
+    QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+    createElement(MemoryRouter, null, createElement(CediRateProvider, { rate }, createElement(Payroll))),
+  ));
+
+  it.each([[13], [null]])('retried at %s cedis a USDC: the same key and the same exact amount, shown in the cedis typed', async (rate) => {
+    apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); };
+    const first = render(createElement(Payroll));
+    await openWithdrawForm();
+    await submitAmount('255.00');
+    first.unmount();
+
+    at(rate);
+    await openWithdrawForm();
+    const banner = screen.getByTestId('unresolved-withdrawal-banner');
+    expect(banner.textContent).toContain('GH₵ 255.00');
+    expect(banner.textContent).not.toMatch(/USDC|≈|25\.5/);
+    await act(async () => { fireEvent.click(screen.getByText('Retry same request')); });
+    await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
+    expect(apiState.withdrawCalls[1]).toEqual(apiState.withdrawCalls[0]);
+  });
+
+  it('with no rate a new withdrawal cannot be typed or sent', async () => {
+    at(null);
+    await openWithdrawForm();
+    expect(screen.getByTestId('withdraw-amount-input').disabled).toBe(true);
+    await submitAmount('255.00');
+    expect(apiState.withdrawCalls).toHaveLength(0);
   });
 });
 
@@ -219,11 +253,11 @@ describe('unresolved intent cannot be silently bypassed', () => {
     apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await closeAndReopen();
-    await submitAmount('40'); // a changed amount must not bypass the unknown request
+    await submitAmount('400'); // a changed amount must not bypass the unknown request
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     expect(toast.stop.mock.calls.at(-1)[0]).toMatch(/still unresolved/);
@@ -236,7 +270,7 @@ describe('unresolved intent cannot be silently bypassed', () => {
     apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await closeAndReopen();
@@ -251,7 +285,7 @@ describe('unresolved intent cannot be silently bypassed', () => {
     expect(loadUnresolvedWithdrawIntent('emp-1').key).toBe(firstKey);
 
     // A changed amount is still refused — no fresh key, nothing sent.
-    await submitAmount('40');
+    await submitAmount('400');
     await waitFor(() => expect(toast.stop.mock.calls.at(-1)[0]).toMatch(/still unresolved/));
     expect(apiState.withdrawCalls).toHaveLength(1);
     expect(loadUnresolvedWithdrawIntent('emp-1').key).toBe(firstKey);
@@ -268,7 +302,7 @@ describe('fresh key only after authoritative resolution', () => {
     };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await closeAndReopen();
@@ -281,7 +315,7 @@ describe('fresh key only after authoritative resolution', () => {
     await waitFor(() => expect(screen.queryByTestId('unresolved-withdrawal-banner')).toBeNull());
 
     // A genuinely new withdrawal of the same amount now mints a FRESH key
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(3));
     expect(apiState.withdrawCalls[2].idempotencyKey).not.toBe(firstKey);
   });
@@ -294,7 +328,7 @@ describe('post-success refresh failures never misreport the confirmed withdrawal
     apiState.withdrawImpl = async () => serverSuccess;
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
 
     await waitFor(() => expect(toast.neutral).toHaveBeenCalled());
     const neutralTitle = toast.neutral.mock.calls[0][0];
@@ -315,7 +349,7 @@ describe('ambiguous 5xx outcomes are UNRESOLVED — never treated as definitive 
     };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     // Reported as may-have-committed, never as a refusal.
@@ -343,7 +377,7 @@ describe('fail closed when the identity cannot be durably persisted and verified
     apiState.withdrawImpl = async () => serverSuccess; // would succeed — must never be called
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     expect(toast.stop.mock.calls.at(-1)[0]).toMatch(/blocked.*identity could not be saved/i);
@@ -359,7 +393,7 @@ describe('fail closed when the identity cannot be durably persisted and verified
     apiState.withdrawImpl = async () => serverSuccess;
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     expect(toast.stop.mock.calls.at(-1)[0]).toMatch(/blocked.*identity could not be saved/i);
@@ -368,28 +402,26 @@ describe('fail closed when the identity cannot be durably persisted and verified
   });
 });
 
-describe('the amount input honors the documented 8dp exact-string contract', () => {
-  it('is a decimal text input with an 8dp pattern — no native 0.01 step blocking the contract', async () => {
+describe('the amount is typed in cedis and sent as an exact string', () => {
+  it('is a decimal text input for cedis and pesewas, converted once without a float', async () => {
     render(createElement(Payroll));
     await openWithdrawForm();
     const input = screen.getByTestId('withdraw-amount-input');
-    // Not a native number input: step=0.01 would reject 25.5050 in the browser.
+    // Not a native number input: the typed text is kept as it is.
     expect(input.getAttribute('type')).toBe('text');
     expect(input.getAttribute('inputmode')).toBe('decimal');
     expect(input.getAttribute('step')).toBeNull();
-    // Native validation pattern matches the documented contract exactly:
-    // plain decimal, up to 8 fractional digits.
-    expect(input.getAttribute('pattern')).toBe('\\d+(\\.\\d{1,8})?');
-    // The value stays an exact string: 25.5050 travels byte-exact.
+    // Plain decimal cedis, at most two decimals.
+    expect(input.getAttribute('pattern')).toBe('\\d+(\\.\\d{1,2})?');
     await act(async () => {
-      fireEvent.change(input, { target: { value: '25.5050' } });
+      fireEvent.change(input, { target: { value: '255.05' } });
     });
-    expect(input.value).toBe('25.5050');
+    expect(input.value).toBe('255.05');
     apiState.withdrawImpl = async () => serverSuccess;
     await act(async () => {
       fireEvent.click(screen.getByText('Disburse Early Wage Advance'));
     });
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
-    expect(apiState.withdrawCalls[0].amount).toBe('25.5050');
+    expect(apiState.withdrawCalls[0].amount).toBe('25.505');
   });
 });

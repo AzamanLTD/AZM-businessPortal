@@ -30,6 +30,7 @@ import {
 import { toast } from '@/lib/toast';
 import { dateOnly, failure, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
+import { CEDI_ENTRY_CLOSED, CEDI_ENTRY_HINT, cediInput, isCediInput } from '@/lib/cedi';
 import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
 import { businessTypeOf } from '@/lib/capabilities';
 import { mayManage } from '@/lib/teamAuthority';
@@ -76,7 +77,18 @@ const payOf = (e, rate) => (!payKnown(e) ? 'Shown to payroll staff only' : e.pay
   : (num(e.hourlyRate) != null ? `${usdc(e.hourlyRate, rate)} an hour` : 'No rate set'));
 
 const blankAdd = () => ({ azmId: '', role: 'STAFF', title: '', department: '', payrollType: 'HOURLY', pay: '' });
-const exactAmount = (s) => /^\d+(\.\d{1,8})?$/.test(String(s).trim());
+const payField = (type) => (type === 'SALARY' ? 'salaryGhs' : 'hourlyRateGhs');
+const PAY_FORMAT = 'Give the pay in cedis, like 25 or 25.50.';
+/** Whether the server says it took the pay sent in cedis. One that does not know the fields says nothing. */
+const payTaken = (res, sent) => ['salaryGhs', 'hourlyRateGhs'].every((k) => sent[k] === undefined || Number(res?.entered?.[k] ?? NaN) === Number(sent[k]));
+
+/** Pay typed in cedis; the server converts it at its own rate, so without one it cannot be set. */
+function PayInput({ type, rate, ...rest }) {
+  return (
+    <Input label={type === 'SALARY' ? 'Salary a month (GH₵)' : 'Rate an hour (GH₵)'} inputMode="decimal" placeholder="0.00"
+      disabled={rate === null} hint={rate === null ? CEDI_ENTRY_CLOSED : CEDI_ENTRY_HINT} {...rest} />
+  );
+}
 
 export default function Employees() {
   const queryClient = useQueryClient();
@@ -147,13 +159,20 @@ export default function Employees() {
   const add = useMutation({
     // Pay is set only by someone with the payroll right (payroll.process);
     // without it nothing about pay is sent and the server's defaults apply.
-    mutationFn: (f) => employeeApi.create({
-      azmId: f.azmId.trim(), role: f.role, title: f.title.trim() || undefined, department: f.department.trim() || undefined,
-      ...(may.pay
-        ? { payrollType: f.payrollType, ...(f.payrollType === 'SALARY' ? { salaryAmount: f.pay.trim() || undefined } : { hourlyRate: f.pay.trim() || undefined }) }
-        : {}),
-    }),
-    onSuccess: (res) => { toast.go(`${personName(res?.employee?.user)} was added`); setAdding(false); setAddForm(blankAdd()); refresh(); },
+    mutationFn: async (f) => {
+      const body = {
+        azmId: f.azmId.trim(), role: f.role, title: f.title.trim() || undefined, department: f.department.trim() || undefined,
+        ...(may.pay ? { payrollType: f.payrollType, [payField(f.payrollType)]: f.pay.trim() || undefined } : {}),
+      };
+      const res = await employeeApi.create(body);
+      return { res, paySaved: payTaken(res, body) };
+    },
+    onSuccess: ({ res, paySaved }) => {
+      const who = personName(res?.employee?.user);
+      if (paySaved) toast.go(`${who} was added`);
+      else toast.stop(`${who} was added, but their pay was not saved`, { description: 'Open them and set the pay again.' });
+      setAdding(false); setAddForm(blankAdd()); refresh();
+    },
     onError: (e) => toast.stop(said(e, 'The person was not added.')),
   });
 
@@ -169,20 +188,22 @@ export default function Employees() {
       if (payKnown(person)) {
         if (form.paymentPreference !== person.paymentPreference) changes.paymentPreference = form.paymentPreference;
         if (form.payrollType !== person.payrollType) changes.payrollType = form.payrollType;
-        const was = person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate;
-        if (form.pay.trim() !== '' && num(form.pay) !== num(was)) changes[form.payrollType === 'SALARY' ? 'salaryAmount' : 'hourlyRate'] = form.pay.trim();
+        // Compared with the cedis the form opened with, so a moved rate is not a change of pay.
+        if (form.pay.trim() !== '' && (form.payrollType !== person.payrollType || num(form.pay) !== num(form.payWas))) changes[payField(form.payrollType)] = form.pay.trim();
       }
       if (Object.keys(changes).length === 0) return { roleChanged, changed: false };
+      let paySaved;
       try {
-        await employeeApi.update(person.id, changes);
+        paySaved = payTaken(await employeeApi.update(person.id, changes), changes);
       } catch (e) {
         if (roleChanged) e.roleChanged = true;
         throw e;
       }
-      return { roleChanged, changed: true };
+      return { roleChanged, changed: true, paySaved };
     },
-    onSuccess: ({ roleChanged, changed }) => {
-      toast.go(roleChanged || changed ? 'Saved' : 'Nothing was changed');
+    onSuccess: ({ roleChanged, changed, paySaved = true }) => {
+      if (!paySaved) toast.stop('The pay was not saved', { description: 'Everything else was. Try the pay again later.' });
+      else toast.go(roleChanged || changed ? 'Saved' : 'Nothing was changed');
       setEditing(null); refresh();
     },
     onError: (e) => {
@@ -212,10 +233,11 @@ export default function Employees() {
   // ── Opening the dialogs ─────────────────────────────────────────────────
   const openEdit = (person) => {
     setEditing(person);
+    const pay = payKnown(person) ? cediInput(person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate, rate) : '';
     setEditForm({
       role: person.role, title: person.title || '', department: person.department || '',
       payrollType: person.payrollType || 'HOURLY', paymentPreference: person.paymentPreference || 'AZAMAN_BALANCE',
-      pay: String((person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate) ?? ''),
+      pay, payWas: pay,
     });
   };
   const openRights = (person) => {
@@ -251,12 +273,12 @@ export default function Employees() {
   const submitAdd = (ev) => {
     ev.preventDefault();
     if (!addForm.azmId.trim()) { toast.stop('Type their Azaman username or email.'); return; }
-    if (addForm.pay.trim() && !exactAmount(addForm.pay)) { toast.stop('Pay is an amount like 3.50, with up to 8 decimal places.'); return; }
+    if (addForm.pay.trim() && !isCediInput(addForm.pay)) { toast.stop(PAY_FORMAT); return; }
     add.mutate(addForm);
   };
   const submitEdit = (ev) => {
     ev.preventDefault();
-    if (editForm.pay.trim() && !exactAmount(editForm.pay)) { toast.stop('Pay is an amount like 3.50, with up to 8 decimal places.'); return; }
+    if (editForm.pay.trim() && !isCediInput(editForm.pay)) { toast.stop(PAY_FORMAT); return; }
     save.mutate({ person: editing, form: editForm });
   };
 
@@ -440,7 +462,7 @@ export default function Employees() {
             {may.pay && <Select label="Pay" value={addForm.payrollType} onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })} options={PAY_TYPES} />}
           </div>
           {may.pay
-            ? <Input label={addForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" placeholder="0.00" value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
+            ? <PayInput type={addForm.payrollType} rate={rate} value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
             : <p className="i-small" data-testid="add-pay-no-right">Pay is set by someone with the payroll right (“payroll.process”).</p>}
           <div style={actions}>
             <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
@@ -474,7 +496,7 @@ export default function Employees() {
             ) : may.pay && editing.userId !== user?.id ? (
               <div style={pair}>
                 <Select label="Pay" value={editForm.payrollType} onChange={(e) => setEditForm({ ...editForm, payrollType: e.target.value, pay: '' })} options={PAY_TYPES} />
-                <Input label={editForm.payrollType === 'SALARY' ? 'Salary a month (USDC)' : 'Rate an hour (USDC)'} inputMode="decimal" value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
+                <PayInput type={editForm.payrollType} rate={rate} value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
               </div>
             ) : (
               <p className="i-small">Pay: {payOf(editing, rate)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>

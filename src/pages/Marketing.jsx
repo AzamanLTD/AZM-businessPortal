@@ -41,15 +41,16 @@ const PROMO_WRITE = ['marketing.publish', 'marketing.promotions.manage'];
 const FOLLOWER_READ = ['marketing.view', 'followers.broadcast'];
 const BROADCAST_WRITE = ['marketing.publish', 'followers.broadcast'];
 
+// Not offered: a fixed amount off and a minimum spend. The server keeps both
+// in USDC and refuses them on a cedi order (services/promotionService.js
+// computeDiscount), so they would never reach a customer.
 const TYPES = [
   { value: 'PERCENT', label: 'Percent off' },
-  { value: 'FLAT', label: 'Fixed amount off (USDC)' },
   { value: 'BUY_X_GET_Y', label: 'Buy some, get some free' },
 ];
 const SCOPES = [
   { value: 'ORDER', label: 'The whole order' },
   { value: 'FIRST_TIME', label: "A customer's first order" },
-  { value: 'MIN_SPEND', label: 'Orders over a minimum spend' },
 ];
 const AD_TEMPLATES = [
   { value: 'PROMO', label: 'Promotion' },
@@ -60,7 +61,7 @@ const AD_TEMPLATES = [
 
 const BLANK_PROMO = {
   code: '', name: '', discountType: 'PERCENT', discountValue: '', buyQuantity: '', getQuantity: '', scope: 'ORDER',
-  minSpendUsdc: '', startDate: '', endDate: '', usageLimit: '', perCustomerLimit: '',
+  startDate: '', endDate: '', usageLimit: '', perCustomerLimit: '',
 };
 const BLANK_AD = { templateType: 'PROMO', title: '', bodyText: '', mediaUrl: '', ctaLabel: '', ctaTarget: '' };
 
@@ -92,12 +93,15 @@ const scopeOf = (p, rate) => {
   if (p.scope === 'PRODUCT') return 'Chosen products';
   return String(p.scope);
 };
+/** An older promotion the server leaves off every cedi order. */
+const leftOff = (p) => p.discountType === 'FLAT' || p.scope === 'MIN_SPEND' || p.minSpendUsdc != null;
 const stateOf = (p) => {
   const now = Date.now();
   if (!p.isActive) return ['Off', 'neutral'];
   if (new Date(p.endDate).getTime() < now) return ['Ended', 'neutral'];
   if (new Date(p.startDate).getTime() > now) return ['Scheduled', 'hold'];
   if (p.usageLimit != null && p.usageCount >= p.usageLimit) return ['Used up', 'hold'];
+  if (leftOff(p)) return ['Not used at checkout', 'hold'];
   return ['Live', 'go'];
 };
 
@@ -161,7 +165,7 @@ function Campaigns() {
     setEditing(p);
     setForm({
       code: p.code || '', name: p.name || '', discountType: p.discountType, discountValue: String(num(p.discountValue) ?? ''),
-      buyQuantity: p.buyQuantity ?? '', getQuantity: p.getQuantity ?? '', scope: p.scope, minSpendUsdc: p.minSpendUsdc == null ? '' : String(num(p.minSpendUsdc)),
+      buyQuantity: p.buyQuantity ?? '', getQuantity: p.getQuantity ?? '', scope: p.scope,
       startDate: dateInput(p.startDate), endDate: dateInput(p.endDate), usageLimit: p.usageLimit ?? '', perCustomerLimit: p.perCustomerLimit ?? '',
     });
     setPromoOpen(true);
@@ -185,19 +189,23 @@ function Campaigns() {
 
   const submitPromo = (e) => {
     e.preventDefault();
+    const kept = Boolean(editing) && leftOff(editing);
     const type = form.discountType;
     const value = type === 'BUY_X_GET_Y' ? 0 : Number(form.discountValue);
     if (!form.name.trim()) return toast.stop('Give the promotion a name.');
-    if (type !== 'BUY_X_GET_Y' && (!(value > 0) || (type === 'PERCENT' && value > 100))) return toast.stop(type === 'PERCENT' ? 'A percentage is between 0 and 100.' : 'Enter the amount off.');
+    if (!kept && type !== 'BUY_X_GET_Y' && (!(value > 0) || (type === 'PERCENT' && value > 100))) return toast.stop(type === 'PERCENT' ? 'A percentage is between 0 and 100.' : 'Enter the amount off.');
     if (type === 'BUY_X_GET_Y' && !(Number(form.buyQuantity) > 0 && Number(form.getQuantity) > 0)) return toast.stop('Say how many to buy and how many come free.');
-    if (form.scope === 'MIN_SPEND' && !(Number(form.minSpendUsdc) > 0)) return toast.stop('Enter the minimum spend.');
     if (!form.startDate || !form.endDate) return toast.stop('A promotion needs a start date and an end date.');
     if (form.endDate < form.startDate) return toast.stop('The end date is before the start date.');
     savePromo.mutate({
       code: form.code.trim() ? form.code.trim().toUpperCase() : null,
-      name: form.name.trim(), discountType: type, discountValue: value,
-      ...(type === 'BUY_X_GET_Y' ? { buyQuantity: Number(form.buyQuantity), getQuantity: Number(form.getQuantity) } : { buyQuantity: null, getQuantity: null }),
-      scope: form.scope, minSpendUsdc: form.scope === 'MIN_SPEND' ? Number(form.minSpendUsdc) : null,
+      name: form.name.trim(),
+      // An offer kept in USDC is left as it is: only its name, code, dates and limits are sent.
+      ...(kept ? {} : {
+        discountType: type, discountValue: value,
+        ...(type === 'BUY_X_GET_Y' ? { buyQuantity: Number(form.buyQuantity), getQuantity: Number(form.getQuantity) } : { buyQuantity: null, getQuantity: null }),
+        scope: form.scope, minSpendUsdc: null,
+      }),
       startDate: new Date(`${form.startDate}T00:00:00`).toISOString(), endDate: new Date(`${form.endDate}T23:59:59`).toISOString(),
       usageLimit: form.usageLimit === '' ? null : Number(form.usageLimit),
       perCustomerLimit: form.perCustomerLimit === '' ? null : Number(form.perCustomerLimit),
@@ -525,24 +533,31 @@ function Campaigns() {
             <Input label="Code" hint="Leave empty to apply it automatically" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} maxLength={50} />
             <Input label="Name" value={form.name} onChange={set('name')} maxLength={120} required />
           </div>
-          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-            <Select label="Kind of offer" value={form.discountType} onChange={set('discountType')} options={TYPES} />
-            {form.discountType === 'BUY_X_GET_Y' ? (
-              <div style={{ display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr' }}>
-                <Input label="Buy" type="number" min="1" value={form.buyQuantity} onChange={set('buyQuantity')} />
-                <Input label="Get free" type="number" min="1" value={form.getQuantity} onChange={set('getQuantity')} />
+          {editing && leftOff(editing) ? (
+            <p className="i-text" style={{ margin: 0 }} data-testid="promo-left-off">
+              {offerOf(editing, rate)}, {scopeOf(editing, rate)}. This kind of offer is not used on orders in cedis, so no customer gets it. Stop it and make one with a percentage off instead.
+            </p>
+          ) : (
+            <>
+              <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+                <Select label="Kind of offer" value={form.discountType} onChange={set('discountType')} options={TYPES} />
+                {form.discountType === 'BUY_X_GET_Y' ? (
+                  <div style={{ display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr' }}>
+                    <Input label="Buy" type="number" min="1" value={form.buyQuantity} onChange={set('buyQuantity')} />
+                    <Input label="Get free" type="number" min="1" value={form.getQuantity} onChange={set('getQuantity')} />
+                  </div>
+                ) : (
+                  <Input label="Percent off" type="number" min="0" step="any" value={form.discountValue} onChange={set('discountValue')} />
+                )}
               </div>
-            ) : (
-              <Input label={form.discountType === 'PERCENT' ? 'Percent off' : 'Amount off (USDC)'} type="number" min="0" step="any" value={form.discountValue} onChange={set('discountValue')} />
-            )}
-          </div>
-          <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-            <Select
-              label="Applies to" value={form.scope} onChange={set('scope')}
-              options={editing?.scope === 'PRODUCT' ? [...SCOPES, { value: 'PRODUCT', label: 'Chosen products (set in the app)' }] : SCOPES}
-            />
-            {form.scope === 'MIN_SPEND' && <Input label="Minimum spend (USDC)" type="number" min="0" step="any" value={form.minSpendUsdc} onChange={set('minSpendUsdc')} />}
-          </div>
+              <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
+                <Select
+                  label="Applies to" value={form.scope} onChange={set('scope')}
+                  options={editing?.scope === 'PRODUCT' ? [...SCOPES, { value: 'PRODUCT', label: 'Chosen products (set in the app)' }] : SCOPES}
+                />
+              </div>
+            </>
+          )}
           <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
             <Input label="Starts" type="date" value={form.startDate} onChange={set('startDate')} required />
             <Input label="Ends" type="date" value={form.endDate} onChange={set('endDate')} required />

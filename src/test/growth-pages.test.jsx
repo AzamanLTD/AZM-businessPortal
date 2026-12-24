@@ -181,6 +181,31 @@ describe('Campaigns', () => {
     expect(screen.getByText('≈ GH₵ 62.50 off')).toBeTruthy();
     expect(within(tile('Followers')).getByText('214')).toBeTruthy();
   });
+  it('offers only what works on a cedi order, and says which older offers do not', async () => {
+    mount(Marketing);
+    const table = await screen.findByTestId('promotions-table');
+    // FIRSTBITE is a fixed amount off, LUNCH10 has a minimum spend: the server leaves both off cedi orders.
+    expect(within(table).getAllByText('Not used at checkout')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('new-promotion'));
+    const form = within(await screen.findByRole('dialog'));
+    const options = (label) => within(form.getByLabelText(label)).getAllByRole('option').map((o) => o.textContent);
+    expect(options('Kind of offer')).toEqual(['Percent off', 'Buy some, get some free']);
+    expect(options('Applies to')).toEqual(['The whole order', "A customer's first order"]);
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/USDC|\$/);
+  });
+  it('editing an older fixed offer keeps the offer and sends only the rest', async () => {
+    mount(Marketing);
+    const row = (await screen.findByText('FIRSTBITE')).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: /Edit/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('promo-left-off').textContent).toMatch(/≈ GH₵ 62\.50 off.*no customer gets it/);
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Welcome' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent.some((r) => r.method === 'PATCH')).toBe(true));
+    const { body } = sent.find((r) => r.method === 'PATCH');
+    expect(body.name).toBe('Welcome');
+    for (const field of ['discountType', 'discountValue', 'scope', 'minSpendUsdc']) expect(body).not.toHaveProperty(field);
+  });
   it('a failed promotions feed is a failure, not "no promotions"', async () => {
     mount(Marketing, { fail: 'promotions' });
     await waitFor(() => expect(screen.getByTestId('promotions-failed')).toBeTruthy());

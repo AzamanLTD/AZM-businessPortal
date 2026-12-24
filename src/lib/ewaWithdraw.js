@@ -19,7 +19,7 @@
  *    value with an exact-decimal constructor (max 8 dp), so the portal sends
  *    the operator's input as a plain decimal STRING — never a JS float.
  */
-import { fromUsdc } from './cedi';
+import { cediInput, fromUsdc, isCediInput } from './cedi';
 
 /** The operator's input, as an exact decimal string, or null if unusable.
  * Accepts only plain decimal notation ("25", "25.5", "25.5050") so the wire
@@ -30,6 +30,47 @@ export function normalizeAmountInput(raw) {
   const s = String(raw ?? '').trim();
   if (!/^\d+(\.\d{1,8})?$/.test(s)) return null;
   return s;
+}
+
+/** Cedis typed by the operator, as whole pesewas (BigInt), or null if unusable. */
+function pesewasOf(raw) {
+  const s = String(raw ?? '').trim();
+  if (!isCediInput(s)) return null;
+  const [whole, part = ''] = s.split('.');
+  return BigInt(whole) * 100n + BigInt(part.padEnd(2, '0'));
+}
+const EIGHT = 100_000_000n;
+/** A figure the server sent (8 decimal places at most) in units of 0.00000001, or null. */
+function unitsOf(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  const [whole, part] = (typeof value === 'string' && normalizeAmountInput(value) ? padded(value) : n.toFixed(8)).split('.');
+  return BigInt(whole) * EIGHT + BigInt(part);
+}
+const padded = (s) => { const [w, f = ''] = s.trim().split('.'); return `${w}.${f.padEnd(8, '0')}`; };
+
+/**
+ * The amount to send for cedis the operator typed. The server keeps early
+ * wages in USDC and treats a retry as the same withdrawal only when the exact
+ * amount matches, so the cedis are converted ONCE, here, at the server's own
+ * rate, and that exact string is kept with the request until it is resolved:
+ * a retry never converts again at a rate that has moved.
+ *
+ * Rounded down, so it is never more than was typed. Typing the most that can
+ * be taken, as shown, sends exactly what is left.
+ * Returns an exact decimal string, or null without a usable amount or rate.
+ */
+export function withdrawAmountFromCedis(cedis, rate, remaining = null) {
+  const pesewas = pesewasOf(cedis);
+  const r = unitsOf(rate);
+  if (pesewas === null || pesewas <= 0n || !r) return null;
+  const left = unitsOf(remaining);
+  const shownMost = left === null ? null : pesewasOf(cediInput(remaining, rate));
+  const units = left && shownMost === pesewas ? left : (pesewas * 1_000_000n * EIGHT) / r;
+  if (units <= 0n) return null;
+  const part = String(units % EIGHT).padStart(8, '0').replace(/0+$/, '');
+  return `${units / EIGHT}${part ? `.${part}` : ''}`;
 }
 
 /** UI-side hint only. The backend re-validates the cap with exact-decimal
@@ -210,14 +251,15 @@ function durableStore() {
 }
 
 /** Persist the identity of an in-flight/unknown withdrawal attempt, scoped
- * to one employee and carrying the exact economic intent. */
-export function saveUnresolvedWithdrawIntent({ employeeId, key, amount, fingerprint } = {}) {
+ * to one employee and carrying the exact economic intent. `cedis` is what the
+ * operator typed, kept only to show it back to them. */
+export function saveUnresolvedWithdrawIntent({ employeeId, key, amount, fingerprint, cedis } = {}) {
   const store = durableStore();
   if (!store || !employeeId || !key || !fingerprint) return null;
   try {
     store.setItem(
       UNRESOLVED_KEY_PREFIX + String(employeeId),
-      JSON.stringify({ employeeId, key, amount: String(amount ?? ''), fingerprint, savedAt: new Date().toISOString() }),
+      JSON.stringify({ employeeId, key, amount: String(amount ?? ''), fingerprint, ...(cedis ? { cedis: String(cedis) } : {}), savedAt: new Date().toISOString() }),
     );
     return key;
   } catch { return null; }
@@ -237,7 +279,10 @@ export function loadUnresolvedWithdrawIntent(employeeId) {
       store.removeItem(UNRESOLVED_KEY_PREFIX + String(employeeId));
       return null;
     }
-    return { employeeId: rec.employeeId, key: rec.key, amount: String(rec.amount), fingerprint: rec.fingerprint };
+    return {
+      employeeId: rec.employeeId, key: rec.key, amount: String(rec.amount), fingerprint: rec.fingerprint,
+      ...(isCediInput(rec.cedis) ? { cedis: String(rec.cedis) } : {}),
+    };
   } catch {
     try { store.removeItem(UNRESOLVED_KEY_PREFIX + String(employeeId)); } catch { /* ignore */ }
     return null;
@@ -256,8 +301,8 @@ export function clearUnresolvedWithdrawIntent(employeeId) {
  * verify it reads back identically. Returns true ONLY when the attempt's
  * identity is durably saved and recoverable — a withdrawal must never leave
  * the browser without a retry-safe identity that survives reload. */
-export function ensureDurableWithdrawIntent({ employeeId, key, amount, fingerprint } = {}) {
-  if (saveUnresolvedWithdrawIntent({ employeeId, key, amount, fingerprint }) !== key) return false;
+export function ensureDurableWithdrawIntent({ employeeId, key, amount, fingerprint, cedis } = {}) {
+  if (saveUnresolvedWithdrawIntent({ employeeId, key, amount, fingerprint, cedis }) !== key) return false;
   const back = loadUnresolvedWithdrawIntent(employeeId);
   return !!(back && back.key === key && back.amount === String(amount) && back.fingerprint === fingerprint);
 }

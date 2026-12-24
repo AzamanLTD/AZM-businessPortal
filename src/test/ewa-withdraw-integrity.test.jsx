@@ -127,13 +127,13 @@ describe('Payroll EWA withdrawal — idempotency identity on the wire', () => {
   it('sends an idempotencyKey and the amount as the EXACT decimal string — never a float', async () => {
     apiState.withdrawImpl = async () => serverSuccess;
     await openWithdrawForm();
-    await submitAmount('25.5050');
+    await submitAmount('255.05'); // cedis, at 10 a USDC
 
     const payload = lastPayload();
     expect(apiState.withdrawCalls).toHaveLength(1);
     expect(payload.employeeId).toBe('emp-1');
     // Exact decimal on the wire: byte-exact string, no float normalization
-    expect(payload.amount).toBe('25.5050');
+    expect(payload.amount).toBe('25.505');
     expect(typeof payload.idempotencyKey).toBe('string');
     expect(payload.idempotencyKey.length).toBeGreaterThan(0);
   });
@@ -145,14 +145,14 @@ describe('Payroll EWA withdrawal — idempotency identity on the wire', () => {
       throw err;
     };
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
     // Retry of the SAME intent (same employee, same exact amount)
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
 
     expect(lastPayload().idempotencyKey).toBe(apiState.withdrawCalls[0].idempotencyKey);
-    expect(lastPayload().amount).toBe('25.50');
+    expect(lastPayload().amount).toBe('25.5');
   });
 
   it('an economic change (different amount) mints a NEW key — the old identity is never reused for different parameters', async () => {
@@ -160,9 +160,9 @@ describe('Payroll EWA withdrawal — idempotency identity on the wire', () => {
       throw Object.assign(new Error('EWA is not available for this employee.'), { statusCode: 400 });
     };
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
-    await submitAmount('40');
+    await submitAmount('400');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
 
     expect(lastPayload().idempotencyKey).not.toBe(apiState.withdrawCalls[0].idempotencyKey);
@@ -171,11 +171,11 @@ describe('Payroll EWA withdrawal — idempotency identity on the wire', () => {
   it('success SETTLES the intent — a genuinely new withdrawal mints a fresh key', async () => {
     apiState.withdrawImpl = async () => serverSuccess;
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
     // After a committed withdrawal, a new submit of the same amount is a
     // genuinely new economic action and must NOT replay the first.
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
     expect(lastPayload().idempotencyKey).not.toBe(apiState.withdrawCalls[0].idempotencyKey);
   });
@@ -185,7 +185,7 @@ describe('Payroll EWA withdrawal — honest reporting from the server response',
   it('reports the SERVER-computed truth (gross, fee, net), not the typed amount', async () => {
     apiState.withdrawImpl = async () => serverSuccess;
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
     const text = toast.go.mock.calls[0][0];
     // The server's figures, in cedis at the rate (10): never the typed amount, never USDC.
@@ -199,7 +199,7 @@ describe('Payroll EWA withdrawal — honest reporting from the server response',
   it('a replayed result is labeled as a replay — no new funds moved', async () => {
     apiState.withdrawImpl = async () => ({ ...serverSuccess, result: { ...serverSuccess.result, replayed: true } });
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
     expect(toast.go.mock.calls[0][0]).toMatch(/replayed|no new funds moved/i);
   });
@@ -209,7 +209,7 @@ describe('Payroll EWA withdrawal — honest reporting from the server response',
       throw Object.assign(new Error('Minimum withdrawal is 1 AZM.'), { statusCode: 400 });
     };
     await openWithdrawForm();
-    await submitAmount('0.5');
+    await submitAmount('5');
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     expect(toast.stop.mock.calls.some(c => String(c[0]).includes('Minimum withdrawal'))).toBe(true);
     expect(toast.stop.mock.calls.some(c => String(c[0]) === 'Failed to complete EWA withdrawal')).toBe(false);
@@ -218,7 +218,7 @@ describe('Payroll EWA withdrawal — honest reporting from the server response',
   it('an UNKNOWN outcome (no HTTP answer) is never called a failure — and states that a retry cannot double-pay', async () => {
     apiState.withdrawImpl = async () => { throw new TypeError('fetch aborted'); }; // no statusCode
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
     const text = toast.stop.mock.calls[0][0];
     expect(text).toMatch(/may have gone through/i);
@@ -228,11 +228,11 @@ describe('Payroll EWA withdrawal — honest reporting from the server response',
   it('refuses float-mangled or non-plain-decimal input honestly instead of normalizing it', async () => {
     apiState.withdrawImpl = async () => serverSuccess;
     await openWithdrawForm();
-    await submitAmount('25.505'); // 3dp is fine
+    await submitAmount('255.05'); // cedis and pesewas
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(1));
-    await submitAmount('12.3456789'); // 7dp is fine
+    await submitAmount('123.4');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
-    await submitAmount('12.345678901'); // 9dp exceeds the backend's 8dp contract
+    await submitAmount('123.456'); // less than a pesewa
     expect(apiState.withdrawCalls).toHaveLength(2);
     await submitAmount('1e2');
     expect(apiState.withdrawCalls).toHaveLength(2);

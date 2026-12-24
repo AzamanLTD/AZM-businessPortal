@@ -21,8 +21,9 @@ import {
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, num, personName, said, useRights, usdc as usdcAt } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
+import { CEDI_ENTRY_CLOSED, cediInput, fmtGhs, isCediInput } from '@/lib/cedi';
 import {
-  normalizeAmountInput,
+  withdrawAmountFromCedis,
   exceedsCapHint,
   resolveWithdrawIntentKey,
   withdrawIntentFingerprint,
@@ -244,6 +245,10 @@ export default function Payroll() {
   };
 
   // ── EWA ──────────────────────────────────────────────────────────────────
+  // The cedis of a kept request: as typed, or (one saved before cedis were kept) its value at the rate.
+  const cedisOf = (intent) => intent.cedis ?? cediInput(intent.amount, rate);
+  const intentText = (intent) => (intent.cedis ? fmtGhs(intent.cedis) : usdc(intent.amount));
+
   const handleSelectEmployeeEwa = (emp) => {
     setSelectedEmployee(emp);
     // Recover any unresolved withdrawal identity for THIS employee first: a
@@ -252,9 +257,9 @@ export default function Payroll() {
     // explicit (banner + prefilled retry below) — never silent.
     const stored = loadUnresolvedWithdrawIntent(emp.id);
     setWithdrawIntent(stored
-      ? { key: stored.key, fingerprint: stored.fingerprint, amount: stored.amount, unresolved: true }
+      ? { ...stored, unresolved: true }
       : null);
-    setWithdrawAmount(stored ? stored.amount : '');
+    setWithdrawAmount(stored ? cedisOf(stored) : '');
     setIsEwaModalOpen(true);
   };
 
@@ -271,8 +276,9 @@ export default function Payroll() {
 
   // Submit EWA withdrawal request.
   // Financial-action integrity (backend /api/business-os/ewa/withdraw):
-  //  - the amount travels as the operator's EXACT decimal string, never a
-  //    JS float, so no monetary value is rounded or normalized on the wire;
+  //  - the operator types cedis; they are converted once at the server's rate
+  //    into an EXACT decimal string (withdrawAmountFromCedis), never a JS
+  //    float, and a retry sends that same string again, never a new conversion;
   //  - the request carries an intent-scoped idempotencyKey: a retry of the
   //    same intent reuses it (the backend replays the committed withdrawal
   //    and moves no money), while any economic change mints a new key;
@@ -287,14 +293,12 @@ export default function Payroll() {
       toast.stop(canEwa ? 'Paying wages early from here is not open yet' : 'You do not have permission to manage early wage access');
       return;
     }
-    const amount = normalizeAmountInput(withdrawAmount);
-    if (!amount || Number(amount) <= 0) {
-      toast.stop('Enter an exact amount in USDC (plain decimal, up to 8 places), e.g. 25.50');
+    const typed = withdrawAmount.trim();
+    const retry = e?.type === 'click'; // "Retry same request"; the form sends a submit event
+    if (!retry && (!isCediInput(typed) || Number(typed) <= 0)) {
+      toast.stop('Enter an amount in cedis, like 25 or 25.50');
       return;
     }
-
-    const intentInput = { employeeId: selectedEmployee.id, amount };
-    const fingerprint = withdrawIntentFingerprint(intentInput);
 
     // The durable unresolved record is authoritative. While a withdrawal
     // for THIS employee is unresolved, a DIFFERENT amount must not be
@@ -303,18 +307,33 @@ export default function Payroll() {
     // the second-payout risk. Recovery of the unresolved request is
     // explicit (retry it, or discard it with a clear warning) — never a
     // silent bypass via a changed amount.
-    const storedUnresolved = loadUnresolvedWithdrawIntent(selectedEmployee.id);
-    if (storedUnresolved && storedUnresolved.fingerprint !== fingerprint) {
-      toast.stop(`An earlier withdrawal of ${storedUnresolved.amount} USDC is still unresolved`, {
+    const storedUnresolved = loadUnresolvedWithdrawIntent(selectedEmployee.id) || (withdrawIntent?.unresolved ? withdrawIntent : null);
+    const same = storedUnresolved && (retry || Number(typed) === Number(cedisOf(storedUnresolved) || NaN));
+    if (storedUnresolved && !same) {
+      toast.stop(`An earlier withdrawal of ${intentText(storedUnresolved)} is still unresolved`, {
         description: 'That request may have gone through — retry the same amount (its original request ID is preserved and the backend cannot pay twice). A different amount cannot be submitted until the earlier request is authoritatively resolved; if the retry cannot complete, check this employee\'s EWA history and contact support for reconciliation.',
       });
       return;
     }
 
+    // The kept request goes again with its own exact amount; a new one is
+    // converted here, once. No rate, no request.
+    if (!storedUnresolved && rate === null) {
+      toast.stop('The cedi rate is not available, so nothing was sent. Try again later.');
+      return;
+    }
+    const amount = storedUnresolved ? storedUnresolved.amount : withdrawAmountFromCedis(typed, rate, eligibility?.remainingWithdrawable);
+    if (!amount) {
+      toast.stop('Enter an amount in cedis, like 25 or 25.50');
+      return;
+    }
+    const cedis = storedUnresolved ? storedUnresolved.cedis : typed;
+    const intentInput = { employeeId: selectedEmployee.id, amount };
+    const fingerprint = withdrawIntentFingerprint(intentInput);
+
     // Same intent → reuse the identity (state copy, or the durable record
     // after a reopen/reload). A retry must reach the server's replay path.
-    let key = resolveWithdrawIntentKey(withdrawIntent, intentInput)
-      || (storedUnresolved && storedUnresolved.fingerprint === fingerprint ? storedUnresolved.key : null);
+    let key = storedUnresolved?.key || resolveWithdrawIntentKey(withdrawIntent, intentInput);
     if (!key) {
       // A genuinely new economic intent: cap-check it (advisory only; the
       // server re-validates with exact-decimal math) and mint a fresh key.
@@ -330,7 +349,7 @@ export default function Payroll() {
     // FAIL CLOSED: no withdrawal leaves the browser without an identity that
     // is durably saved AND verified to read back. An unverifiable attempt
     // cannot be made safe to retry, so it is not sent at all.
-    if (!ensureDurableWithdrawIntent({ employeeId: selectedEmployee.id, key, amount, fingerprint })) {
+    if (!ensureDurableWithdrawIntent({ employeeId: selectedEmployee.id, key, amount, fingerprint, cedis })) {
       toast.stop('Withdrawal blocked — the request identity could not be saved on this device', {
         description: 'An early wage withdrawal must keep a durable request ID so a retry can never pay twice. Resolve the browser storage issue (or try another device) and try again. If an earlier request may already have gone through, check the EWA history before proceeding.',
       });
@@ -359,8 +378,8 @@ export default function Payroll() {
         // modal or reloading cannot silently erase it and a later retry
         // reuses the same key (backend replays, cannot pay twice).
         setWithdrawIntent((prev) => (prev && prev.key === key)
-          ? { ...prev, unresolved: true, amount }
-          : { key, fingerprint, amount, unresolved: true });
+          ? { ...prev, unresolved: true, amount, cedis }
+          : { key, fingerprint, amount, cedis, unresolved: true });
         toast.stop('Connection lost — this withdrawal may have gone through', {
           description: 'The original request ID is preserved. Reopen this employee to retry the same request — the backend replays the committed withdrawal and cannot pay twice. If the retry cannot reach the server, check the EWA history and contact support for reconciliation.',
         });
@@ -375,8 +394,8 @@ export default function Payroll() {
     // identity is kept and the operator is directed to reconciliation.
     if (!isAuthoritativeWithdrawSuccess(res)) {
       setWithdrawIntent((prev) => (prev && prev.key === key)
-        ? { ...prev, unresolved: true, amount }
-        : { key, fingerprint, amount, unresolved: true });
+        ? { ...prev, unresolved: true, amount, cedis }
+        : { key, fingerprint, amount, cedis, unresolved: true });
       toast.stop('Withdrawal outcome could not be confirmed — the server response was malformed', {
         description: 'The original request ID is preserved. Reopen this employee to retry the same request — the backend replays the committed withdrawal and cannot pay twice. If the retry cannot reach the server, check the EWA history and contact support for reconciliation.',
       });
@@ -738,7 +757,7 @@ export default function Payroll() {
                 <AlertTriangle size={18} strokeWidth={1.75} aria-hidden />
                 <div className="i-banner__body" style={{ display: 'grid', gap: 6 }}>
                   <p className="i-banner__title">
-                    Unresolved withdrawal — {withdrawIntent.amount} USDC may have gone through
+                    Unresolved withdrawal — {intentText(withdrawIntent)} may have gone through
                   </p>
                   <p>
                     An earlier request for this employee received no server answer. Its original request ID is preserved: retrying the same amount reuses it, so the backend replays the committed withdrawal and cannot pay twice. The request cannot be discarded — it stays preserved until the server gives an authoritative answer.
@@ -757,20 +776,17 @@ export default function Payroll() {
             {canPayEarly && eligibility?.eligible && (num(eligibility.remainingWithdrawable) || 0) > 0 && (
               <form onSubmit={handleWithdrawEwaSubmit} style={{ display: 'grid', gap: 12 }}>
                 <Input
-                  label="Withdraw amount"
-                  hint={`USDC, up to 8 decimal places. The most to take now is ${usdc(eligibility.remainingWithdrawable)}.`}
+                  label="Withdraw amount (GH₵)"
+                  hint={rate === null ? CEDI_ENTRY_CLOSED : `The most to take now is ${usdc(eligibility.remainingWithdrawable)}.`}
+                  disabled={rate === null}
                   placeholder="0.00"
                   data-testid="withdraw-amount-input"
-                  // The documented contract is an exact decimal string with up
-                  // to 8 decimal places. A native number input (step 0.01)
-                  // rejects that precision in the browser, so the input is
-                  // text + inputMode with a pattern matching the contract
-                  // exactly — the value stays a byte-exact string and
-                  // normalizeAmountInput() re-validates it before submit. The
-                  // cap is a UI-side hint; the server re-validates.
+                  // Cedis, kept as the text that was typed (never a float):
+                  // withdrawAmountFromCedis() makes the exact amount to send.
+                  // The cap is a UI-side hint; the server re-validates.
                   type="text"
                   inputMode="decimal"
-                  pattern="\d+(\.\d{1,8})?"
+                  pattern="\d+(\.\d{1,2})?"
                   value={withdrawAmount}
                   onChange={(e) => setWithdrawAmount(e.target.value)}
                   required

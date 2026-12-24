@@ -41,7 +41,7 @@ import {
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, num, read, said, useRights } from '@/lib/peopleKit';
-import { RATE_UNAVAILABLE, cediFigure, sumFigures } from '@/lib/cedi';
+import { CEDI_ENTRY_CLOSED, CEDI_ENTRY_HINT, RATE_UNAVAILABLE, cediFigure, isCediInput, sumFigures } from '@/lib/cedi';
 import { RateNote, useCedi } from '@/lib/CediRate';
 
 // The parts of Money, each at its own address. The frame's top bar moves
@@ -617,8 +617,9 @@ function ExpensesTab() {
 
   const refreshRecurring = () => queryClient.invalidateQueries({ queryKey: ['money', 'recurring'] });
   const createTemplate = useMutation({
+    // In cedis (amountGhs), converted by the server. No `amount` is sent, so an older server refuses it.
     mutationFn: (form) => financeApi.createRecurring({
-      name: form.name.trim(), category: form.category.trim(), amount: Number(form.amount), description: form.description.trim() || undefined,
+      name: form.name.trim(), category: form.category.trim(), amountGhs: form.amount.trim(), description: form.description.trim() || undefined,
       frequency: form.frequency,
       ...(form.frequency === 'MONTHLY' ? { dayOfMonth: Number(form.dayOfMonth) } : {}),
       ...(form.frequency === 'WEEKLY' ? { dayOfWeek: Number(form.dayOfWeek) } : {}),
@@ -645,7 +646,8 @@ function ExpensesTab() {
   };
   const submitTemplate = (e) => {
     e.preventDefault();
-    if (!template.name.trim() || !template.category.trim() || !(Number(template.amount) > 0)) { toast.stop('Give it a name, a category and an amount.'); return; }
+    if (!template.name.trim() || !template.category.trim() || !template.amount.trim()) { toast.stop('Give it a name, a category and an amount.'); return; }
+    if (!isCediInput(template.amount) || !(Number(template.amount) > 0)) { toast.stop('Give the amount in cedis, like 25 or 25.50.'); return; }
     createTemplate.mutate(template);
   };
 
@@ -773,7 +775,7 @@ function ExpensesTab() {
         <form onSubmit={submitTemplate} style={{ display: 'grid', gap: 12 }}>
           <Input label="Name" placeholder="e.g. Monthly rent" value={template.name} onChange={(e) => setTemplate({ ...template, name: e.target.value })} />
           <Input label="Category" placeholder="e.g. Rent, Utilities" value={template.category} onChange={(e) => setTemplate({ ...template, category: e.target.value })} />
-          <Input label="Amount (USDC)" inputMode="decimal" placeholder="0.00" value={template.amount} onChange={(e) => setTemplate({ ...template, amount: e.target.value })} />
+          <Input label="Amount (GH₵)" hint={c.rate === null ? CEDI_ENTRY_CLOSED : CEDI_ENTRY_HINT} disabled={c.rate === null} inputMode="decimal" placeholder="0.00" value={template.amount} onChange={(e) => setTemplate({ ...template, amount: e.target.value })} />
           <Select label="How often" value={template.frequency} onChange={(e) => setTemplate({ ...template, frequency: e.target.value })}
             options={[{ value: 'MONTHLY', label: 'Every month' }, { value: 'WEEKLY', label: 'Every week' }, { value: 'QUARTERLY', label: 'Every three months' }]} />
           {template.frequency === 'MONTHLY' && <Input label="Day of the month (1 to 28)" type="number" min="1" max="28" value={template.dayOfMonth} onChange={(e) => setTemplate({ ...template, dayOfMonth: e.target.value })} />}
@@ -781,7 +783,7 @@ function ExpensesTab() {
           <Textarea label="Notes" value={template.description} onChange={(e) => setTemplate({ ...template, description: e.target.value })} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" variant="ghost" onClick={() => setTemplateOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" busy={createTemplate.isPending}>Add the expense</Button>
+            <Button type="submit" variant="primary" busy={createTemplate.isPending} disabled={c.rate === null}>Add the expense</Button>
           </div>
         </form>
       </Dialog>
