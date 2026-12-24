@@ -4,6 +4,7 @@ import { setAccessToken } from './apiCore';
 import { connectSocket, joinUserRoom, disconnectSocket } from './socket';
 import { ensureRealtimeQueryBridge } from './query-client';
 import { queryClient } from './query-client';
+import { isTestingBusiness } from './testingBusiness';
 
 function wireSocket(token, userId) {
   if (!token) return;
@@ -74,7 +75,8 @@ export function identityOf(session) {
  *   5. Load the target profile through the ADMIN endpoint (no business scope
  *      needed — the header still targets the old business at this point).
  *   6. Commit atomically on success: persistence + selectedBusinessId +
- *      bizProfile together. On failure nothing is committed — the UI keeps
+ *      bizProfile together, with the server's word on whether this admin may
+ *      change it (access.canChange: Azaman's own testing businesses only). On failure nothing is committed — the UI keeps
  *      displaying the (still true) old context and surfaces the error.
  *
  * Rapid successive switches are serialized by a sequence token: only the
@@ -108,6 +110,10 @@ export function AuthProvider({ children }) {
   const [adminBusinesses, setAdminBusinesses] = useState([]);
   const [adminContactsHidden, setAdminContactsHidden] = useState(false);
   const [selectedBusinessId, setSelectedBusinessId] = useState(null);
+  // Whether the server lets this admin work in the selected business as its
+  // owner would. True only in one of Azaman's own testing businesses, and
+  // only when the server's answer for that business said so.
+  const [mayChangeSelected, setMayChangeSelected] = useState(false);
   // { targetId, targetName, waitingForMutations } while a transition is running.
   const [switching, setSwitching] = useState(null);
   // { message, targetName, fromName, kind: 'switch' | 'restore' } on failure.
@@ -199,6 +205,10 @@ export function AuthProvider({ children }) {
       // 6. Atomic commit: persistence, selected id and profile move together.
       localStorage.setItem(SELECTED_BIZ_KEY, bizId);
       setSelectedBusinessId(bizId);
+      setMayChangeSelected(isTestingBusiness(data.business) && data.access?.canChange === true);
+      // A profile read still on its way belongs to the business just left.
+      profileSeq.current++;
+      shownBusiness.current = data.business;
       setBizProfile(data.business);
       setSwitching(null);
       return { ok: true };
@@ -230,6 +240,9 @@ export function AuthProvider({ children }) {
       if (mutationWatcher.current) { mutationWatcher.current(); mutationWatcher.current = null; }
       localStorage.removeItem(SELECTED_BIZ_KEY);
       setSelectedBusinessId(null);
+      setMayChangeSelected(false);
+      profileSeq.current++;
+      shownBusiness.current = null;
       setBizProfile(null);
       setSwitching(null);
       setSwitchError(null);
@@ -281,6 +294,12 @@ export function AuthProvider({ children }) {
     const next = sameProfile(was, answer) ? was : answer;
     shownBusiness.current = next;
     setBizProfile((current) => (sameProfile(current, next) ? current : next));
+    // An admin who renamed a testing business sees the new name in the list too.
+    if (isAdminRef.current && next?.businessName) {
+      setAdminBusinesses((list) => (list.some((b) => b.id === next.id && b.businessName !== next.businessName)
+        ? list.map((b) => (b.id === next.id ? { ...b, businessName: next.businessName } : b))
+        : list));
+    }
     return data;
   }, []);
 
@@ -380,6 +399,7 @@ export function AuthProvider({ children }) {
       // so the header, storage and UI agree that no business is in context.
       localStorage.removeItem(SELECTED_BIZ_KEY);
       setSelectedBusinessId(null);
+      setMayChangeSelected(false);
       setBizProfile(null);
       setSwitchError(null);
       try {
@@ -418,6 +438,7 @@ export function AuthProvider({ children }) {
     setAdminBusinesses([]);
     setAdminContactsHidden(false);
     setSelectedBusinessId(null);
+    setMayChangeSelected(false);
     setSwitching(null);
     setSwitchError(null);
     setPendingEntry(null);
@@ -429,18 +450,20 @@ export function AuthProvider({ children }) {
   const clearPendingEntry = useCallback(() => setPendingEntry(null), []);
   const clearSwitchError = useCallback(() => setSwitchError(null), []);
 
-  // True while an admin is actually scoped to a business (impersonation
-  // active). Consumers use this for context indicators and contract gates.
-  const isAdminView = isAdmin && !!selectedBusinessId;
+  // An admin working in one of Azaman's own testing businesses, as its owner
+  // would. The server decides it and records who acted on every change.
+  const actsAsOwner = isAdmin && !!selectedBusinessId && mayChangeSelected;
+  // True while an admin is only looking in on a business. Consumers use this
+  // for context indicators and contract gates.
+  const isAdminView = isAdmin && !!selectedBusinessId && !actsAsOwner;
   // Owner status of the CURRENT context profile (false in admin view: the
-  // scoped business belongs to someone else; authority comes from the server
-  // granting admins ['*'] on Business OS routes, not from ownership).
-  const isOwner = !!user && bizProfile != null && bizProfile.userId === user.id;
+  // scoped business belongs to someone else, and an admin may only look).
+  const isOwner = actsAsOwner || (!!user && bizProfile != null && bizProfile.userId === user.id);
 
   return (
     <AuthContext.Provider value={{
       user, bizProfile, loading, authed, login, logout, refreshProfile,
-      isAdmin, isAdminView, isOwner,
+      isAdmin, isAdminView, actsAsOwner, isOwner,
       adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness,
       switching, switchError, pendingEntry,
       businessMoved, clearBusinessMoved, clearPendingEntry, clearSwitchError,

@@ -139,6 +139,12 @@ describe('the go-live checklist', () => {
     expect(byId(goLiveChecklist({ profile: { ...profile, isSuspended: true } }))['not-suspended'].state).toBe('blocked');
     expect(byId(goLiveChecklist({ profile: { ...profile, isPausedByOwner: true } }))['not-paused'].state).toBe('todo');
   });
+  it('does not ask one of Azaman’s testing businesses to verify itself', () => {
+    const profile = { businessName: 'T', isTesting: true, kybStatus: 'UNVERIFIED', isVerified: false, isSuspended: false, isPausedByOwner: false };
+    const list = goLiveChecklist({ profile });
+    expect(byId(list).verified).toBeUndefined();
+    expect(list.readyForOrders).toBe(true);
+  });
   it('explains where a pending or rejected verification stands', () => {
     expect(byId(goLiveChecklist({ profile: { kybStatus: 'PENDING' } })).verified.detail).toMatch(/review/);
     expect(byId(goLiveChecklist({ profile: { kybStatus: 'REJECTED' } })).verified.detail).toMatch(/rejected/);

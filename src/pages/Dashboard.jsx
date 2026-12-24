@@ -65,6 +65,7 @@ import MyJourneys from '@/components/home/MyJourneys';
 import FloorAttention from '@/components/home/FloorAttention';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
+import { needsVerification } from '@/lib/testingBusiness';
 import TodayStrip from '@/components/home/TodayStrip';
 import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
@@ -360,7 +361,7 @@ export default function Dashboard() {
   const revenue = useMemo(() => (stats ? revenueTiles(stats, c.rate) : null), [stats, c.rate]);
   const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
-  const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
+  const needsKyb = needsVerification(bizProfile);
 
   // ── Jump to: this person's places, by business type and by right ───────
   const shortcuts = useDailyTools(typeConfig.type);

@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
+import { isTestingBusiness } from '@/lib/testingBusiness';
 import { Card, Button, Tag, Input, PageHead, StatCard, Empty } from '@/components/instrument';
 import { Search, MapPin, ShieldAlert, RefreshCw } from '@/components/icons';
 import { PAGE_STYLE } from '@/lib/growthShared';
@@ -92,7 +93,7 @@ export default function AdminMarketplace() {
   return (
     <div data-testid="admin-marketplace" style={PAGE_STYLE}>
       <div data-testid="marketplace-header">
-        <PageHead title="Marketplace overview" lede="Select a business to view and manage their portal in admin scope." />
+        <PageHead title="Marketplace overview" lede="Select a business to look in on its portal. In one of Azaman's testing businesses you can work as its owner would." />
       </div>
 
       {/* Honest error states — never silent fallbacks to stale data */}
@@ -191,7 +192,9 @@ export default function AdminMarketplace() {
                           {b.azamanId ? <><span className="i-code" style={CODE}>{b.azamanId}</span> · </> : null}{typeLabel(category)}
                         </div>
                       </div>
-                      <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>
+                      {isTestingBusiness(b)
+                        ? <Tag tone="hold">Testing</Tag>
+                        : <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>}
                     </div>
 
                     <div className="i-small" style={{ display: 'grid', gap: 4 }}>
