@@ -9,11 +9,12 @@ import { request, restoreBusinessSession, logoutBusinessSession, setAccessToken 
 export { request };
 
 export const auth = {
-  login: async (email, password) => {
+  // `totpToken` goes with it when the server answers SSO_TOTP_REQUIRED.
+  login: async (email, password, totpToken) => {
     const session = await request('/api/auth/business-session/login', {
       method: 'POST',
       headers: { 'x-auth-client': 'business-portal' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, totpToken }),
     });
     if (!session.accessToken) throw new Error('Login failed — server did not return an access session.');
     setAccessToken(session.accessToken);

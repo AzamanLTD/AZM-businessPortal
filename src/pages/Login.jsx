@@ -17,6 +17,7 @@ const SUPPORT = 'support@azaman.me';
 
 // The server knows the identity but wants more before it opens the account:
 // the password, the authenticator code, or both (POST /api/auth/business-session/sso).
+// A sign-in with email and password can be asked for the code the same way.
 const ASKS = {
   SSO_LINK_REQUIRED: { password: true },
   SSO_LINK_AND_TOTP_REQUIRED: { password: true, totp: true },
@@ -57,19 +58,20 @@ export default function Login() {
   const [email, setEmail]     = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw]   = useState(false);
-  const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const [forgot, setForgot]   = useState(false);
-  const [provider, setProvider] = useState(null); // the one being asked now
-  const [step, setStep]       = useState(null);   // { provider, idToken, code }: more proof wanted
+  const [provider, setProvider] = useState(null); // the one being asked now, or 'email'
+  const [step, setStep]       = useState(null);   // the attempt and the server's `code`: more proof wanted
   const [proof, setProof]     = useState({ password: '', totp: '' });
   const offered = offeredProviders();
   const asks = step ? ASKS[step.code] : null;
 
   const enterWith = async (attempt, more = {}) => {
+    const byEmail = attempt.provider === 'email';
     setProvider(attempt.provider);
     try {
-      await loginWithProvider({ provider: attempt.provider, idToken: attempt.idToken, ...more });
+      if (byEmail) await login(attempt.email, attempt.password, ...(more.totpToken ? [more.totpToken] : []));
+      else await loginWithProvider({ provider: attempt.provider, idToken: attempt.idToken, ...more });
       navigate('/');
     } catch (err) {
       if (ASKS[err.code]) {
@@ -77,7 +79,7 @@ export default function Login() {
       } else {
         // Anything but a wrong answer ends this attempt; the person starts again.
         if (!WRONG.has(err.code)) setStep(null);
-        setError(refusal(err, attempt.provider));
+        setError(byEmail ? err.message || 'Login failed. Please check your credentials.' : refusal(err, attempt.provider));
       }
     } finally {
       setProof({ password: '', totp: '' });
@@ -112,15 +114,7 @@ export default function Login() {
     e.preventDefault();
     setError('');
     if (!email || !password) { setError('Please enter your email and password.'); return; }
-    setLoading(true);
-    try {
-      await login(email, password);
-      navigate('/');
-    } catch (err) {
-      setError(err.message || 'Login failed. Please check your credentials.');
-    } finally {
-      setLoading(false);
-    }
+    await enterWith({ provider: 'email', email, password });
   };
 
   const problem = error && (
@@ -232,8 +226,8 @@ export default function Login() {
 
                 {problem}
 
-                <Button type="submit" variant="primary" busy={loading} disabled={Boolean(provider)} style={{ width: '100%', marginTop: 4 }}>
-                  {loading ? 'Signing in' : 'Sign in'}
+                <Button type="submit" variant="primary" busy={provider === 'email'} disabled={Boolean(provider)} style={{ width: '100%', marginTop: 4 }}>
+                  {provider === 'email' ? 'Signing in' : 'Sign in'}
                 </Button>
               </form>
 

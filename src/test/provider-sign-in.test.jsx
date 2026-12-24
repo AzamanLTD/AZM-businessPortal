@@ -119,7 +119,64 @@ describe('the sign-in page', () => {
   });
 });
 
+describe('email and password on an account with an authenticator', () => {
+  const submit = async () => {
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'ama@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a-long-one' } });
+    press('Sign in');
+    return screen.findByLabelText('Authenticator code');
+  };
+
+  it('asks for the code and sends the same email and password with it', async () => {
+    const byEmail = vi.fn().mockRejectedValueOnce(refused('SSO_TOTP_REQUIRED')).mockResolvedValueOnce({});
+    login({ login: byEmail });
+    fireEvent.change(await submit(), { target: { value: ' 123456 ' } });
+    expect(byEmail).toHaveBeenLastCalledWith('ama@example.com', 'a-long-one');
+    expect(screen.queryByLabelText('Azaman password')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull(); // being asked is not an error
+    press('Continue');
+    await waitFor(() => expect(byEmail).toHaveBeenLastCalledWith('ama@example.com', 'a-long-one', '123456'));
+  });
+
+  it('keeps asking after a wrong code, and starts again when the account is locked', async () => {
+    const byEmail = vi.fn()
+      .mockRejectedValueOnce(refused('SSO_TOTP_REQUIRED'))
+      .mockRejectedValueOnce(refused('SSO_TOTP_DENIED', 403, 'Use a fresh authenticator code and try again.'))
+      .mockRejectedValueOnce(refused(undefined, 423, 'Account temporarily locked.'));
+    login({ login: byEmail });
+    fireEvent.change(await submit(), { target: { value: '111111' } });
+    press('Continue');
+    await screen.findByText(/Use a fresh authenticator code/);
+    expect(screen.getByLabelText('Authenticator code').value).toBe('');
+    fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '222222' } });
+    press('Continue');
+    await screen.findByText('Account temporarily locked.');
+    expect(screen.getByLabelText('Email address').value).toBe('ama@example.com');
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull();
+  });
+
+  it('says what the server said when the password is wrong', async () => {
+    login({ login: vi.fn().mockRejectedValueOnce(refused(undefined, 401, 'Invalid email or password')) });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'ama@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'nope' } });
+    press('Sign in');
+    await screen.findByText('Invalid email or password');
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull();
+  });
+});
+
 describe('what goes to the server', () => {
+  it('email and password: the code only when there is one', async () => {
+    const fetch = vi.fn(async () => answer(200, { success: true, accessToken: 'token-a', user: { id: 1 } }));
+    vi.stubGlobal('fetch', fetch);
+    await auth.login('ama@example.com', 'a-long-one');
+    await auth.login('ama@example.com', 'a-long-one', '123456');
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+      { email: 'ama@example.com', password: 'a-long-one' },
+      { email: 'ama@example.com', password: 'a-long-one', totpToken: '123456' },
+    ]);
+  });
+
   it('sign-in: names the portal and keeps the session it answers', async () => {
     const fetch = vi.fn(async () => answer(200, { success: true, accessToken: 'token-a', user: { id: 1 } }));
     vi.stubGlobal('fetch', fetch);
