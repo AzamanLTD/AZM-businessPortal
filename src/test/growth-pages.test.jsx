@@ -323,7 +323,7 @@ describe('Showcase', () => {
 describe('Web ordering', () => {
   it('shares the store on our own domain', async () => {
     mount(WebOrdering);
-    await waitFor(() => expect(screen.getByText(/^https:\/\/azaman\.me\/business\/.+/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/^https:\/\/azaman\.tech\/business\/.+/)).toBeTruthy());
   });
   it('a restaurant prints its store code here and is sent to Table codes for the tables', async () => {
     mount(WebOrdering);

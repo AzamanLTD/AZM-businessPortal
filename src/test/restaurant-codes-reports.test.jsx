@@ -68,7 +68,7 @@ beforeEach(() => {
   rights.can = true;
   Object.values(api).forEach((f) => f.mockReset());
   api.getTables.mockResolvedValue({ success: true, tables: [{ id: 't4', label: 'T4', locationId: 'l1' }, { id: 't5', label: 'T5', locationId: 'l1' }] });
-  api.getTableQr.mockImplementation(async (id) => ({ success: true, qr: { tableId: id, label: id.toUpperCase(), token: `tok-${id}`, url: `https://azaman.me/t/tok-${id}` } }));
+  api.getTableQr.mockImplementation(async (id) => ({ success: true, qr: { tableId: id, label: id.toUpperCase(), token: `tok-${id}`, url: `https://azaman.tech/t/tok-${id}` } }));
 });
 afterEach(() => cleanup());
 
@@ -82,7 +82,7 @@ describe('table codes', () => {
   });
 
   it('replacing a code asks first, then shows the new code', async () => {
-    api.rotateTableQr.mockResolvedValue({ success: true, qr: { tableId: 't4', label: 'T4', token: 'tok-new', url: 'https://azaman.me/t/tok-new', previousTokenRetired: true } });
+    api.rotateTableQr.mockResolvedValue({ success: true, qr: { tableId: 't4', label: 'T4', token: 'tok-new', url: 'https://azaman.tech/t/tok-new', previousTokenRetired: true } });
     mount(RestaurantTableCodes, { profile: { selfServiceDineIn: true } });
     await waitFor(() => expect(screen.getByTestId('qr-t4')).toBeTruthy());
     expect(screen.queryByTestId('scan-off-note')).toBeNull();
