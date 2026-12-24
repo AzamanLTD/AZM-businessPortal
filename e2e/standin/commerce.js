@@ -972,6 +972,7 @@ export function commerceStandIn(q, who) {
     if (b.deliveryTerms !== undefined) out.deliveryTerms = b.deliveryTerms ? String(b.deliveryTerms) : null;
     if (b.estimatedDelivery !== undefined) out.estimatedDelivery = b.estimatedDelivery ? String(b.estimatedDelivery) : null;
     if (b.isAvailable !== undefined) out.isAvailable = !!b.isAvailable;
+    if (b.subcategory !== undefined) out.subcategory = b.subcategory || null;
     return out;
   };
   const productRefusal = reply(403, { success: false, message: 'You do not own a business profile.' });
@@ -990,7 +991,7 @@ export function commerceStandIn(q, who) {
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
     const row = findProduct(m[1]);
     if (!row) return invalid('Product not found.');
-    const allowed = ['name', 'description', 'priceUsdc', 'priceGhs', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
+    const allowed = ['name', 'description', 'priceUsdc', 'priceGhs', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable', 'subcategory'];
     const picked = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
     const out = checkProduct(picked, true);
     if (typeof out === 'string') return invalid(out);
@@ -1017,6 +1018,51 @@ export function commerceStandIn(q, who) {
     row.priceGhs = set.to;
     return ok({ success: true, price: { productId: row.id, name: row.name, priceGhs: set.to, previousPriceGhs: set.from } });
   }));
+  // routes/businessOSSubcategoryRoutes.js — the choices, one suggestion, the products with no subcategory and saving many (menu or retail right; manage to save).
+  // `?subcategories=off` is a server from before them: every one of these is a 404. The suggestion here is one word per subcategory; the server's list is longer.
+  if (q.get('subcategories') !== 'off') {
+    const SUBCATEGORIES = [
+      { category: 'FOOD_BEVERAGE', subcategories: [['MEALS', 'Main dishes', /tray|plate/i], ['DESSERTS', 'Desserts', /cake|ice cream/i], ['RICE_NOODLES', 'Rice and noodles', /rice|jollof/i], ['GRILLS', 'Grills', /grill|tilapia|kebab/i], ['DRINKS', 'Drinks', /juice|sobolo|water|drink/i]] },
+      { category: 'RETAIL', subcategories: [['CLOTHES', 'Clothes', /shirt|dress/i], ['SHOES', 'Shoes', /sandal|shoe/i], ['CLOTH_FABRICS', 'Cloth and fabrics', /kente|cloth|print/i], ['GROCERIES', 'Groceries', /oil|powder|hibiscus/i]] },
+    ];
+    const kinds = (category) => SUBCATEGORIES.find((c) => c.category === (category || 'FOOD_BEVERAGE'))?.subcategories || [];
+    const guess = (name, category) => {
+      const hit = kinds(category).find(([, , word]) => word.test(name));
+      return hit ? { id: hit[0], label: hit[1], from: 'NAME' } : null;
+    };
+    // One whose section already names a subcategory needs none of its own.
+    const bySection = (p) => kinds(p.category).some(([id]) => id === sections.find((s) => s.id === p.catalogSectionId)?.taxonomy);
+    const none = () => products.filter((p) => p.isActive && !p.subcategory && kinds(p.category).length > 0 && !bySection(p));
+    route('GET', /^\/api\/business-os\/subcategories$/, 'subcategories', permitted(SECTION_READ, () => ok({
+      success: true, businessCategory: 'FOOD_BEVERAGE',
+      categories: SUBCATEGORIES.map((c) => ({ category: c.category, subcategories: c.subcategories.map(([id, label]) => ({ id, label, description: null, icon: null })) })),
+    })));
+    route('GET', /^\/api\/business-os\/products\/subcategories\/suggest$/, 'subcategory-suggest', permitted(SECTION_READ, (m, body, url) => {
+      const asked = new URL(url, 'http://stand.in').searchParams;
+      return ok({ success: true, suggestion: guess(asked.get('name') || '', asked.get('category')) });
+    }));
+    route('GET', /^\/api\/business-os\/products\/unsorted$/, 'unsorted', permitted(SECTION_READ, (m, body, url) => {
+      const rows = none();
+      const after = rows.findIndex((p) => p.id === new URL(url, 'http://stand.in').searchParams.get('cursor')) + 1;
+      const page = rows.slice(after, after + 6);
+      return ok({
+        success: true, total: rows.length, nextCursor: after + 6 < rows.length ? page.at(-1).id : null,
+        products: page.map((p) => ({
+          id: p.id, name: p.name, category: p.category, imageUrl: p.imageUrls[0] || null,
+          section: sections.filter((s) => s.id === p.catalogSectionId).map((s) => ({ id: s.id, name: s.name }))[0] || null, suggestion: guess(p.name, p.category),
+        })),
+      });
+    }));
+    route('POST', /^\/api\/business-os\/products\/subcategories$/, 'subcategory-act', permitted(PRODUCT_WORK, (m, body) => {
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) return reply(400, { success: false, code: 'NOTHING_TO_SAVE', message: 'Send at least one product.' });
+      const wrong = items.find((i) => { const p = findProduct(i.productId); return !p || !kinds(p.category).some(([id]) => id === i.subcategory); });
+      if (wrong) return reply(400, { success: false, code: 'SUBCATEGORY_UNKNOWN', message: 'Choose a subcategory from the list.', productId: wrong.productId });
+      const open = items.filter((i) => !findProduct(i.productId).subcategory);
+      open.forEach((i) => { findProduct(i.productId).subcategory = i.subcategory; });
+      return ok({ success: true, saved: open, skipped: items.filter((i) => !open.includes(i)).map((i) => i.productId) });
+    }));
+  }
   route('POST', /^\/api\/business-os\/products\/price-ghs\/bulk$/, 'product-price', permitted(PRODUCT_WORK, (m, body) => {
     const items = body.items;
     if (!Array.isArray(items) || items.length === 0) return priceFailure(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.');
