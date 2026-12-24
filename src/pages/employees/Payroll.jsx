@@ -34,6 +34,7 @@ import {
   isDefinitiveEwaRefusal,
   isAuthoritativeWithdrawSuccess,
 } from '@/lib/ewaWithdraw';
+import { useMoneyActions } from '@/lib/moneyActions';
 
 // PayrollStatus in the schema: PENDING, PROCESSED, FAILED, PARTIAL.
 const STATUS = {
@@ -78,8 +79,11 @@ export default function Payroll() {
   const { can, unresolved } = useRights();
   const canView = can('payroll.view');
   const canProcess = can('payroll.process');
-  const canDisburse = can('payroll.disburse');
+  // Paying out needs the right and a server that runs it now.
+  const { payrollDisburse, earlyWageWithdraw } = useMoneyActions();
+  const canDisburse = can('payroll.disburse') && payrollDisburse === true;
   const canEwa = can('ewa.manage');
+  const canPayEarly = canEwa && earlyWageWithdraw === true;
 
   const periods = useMemo(() => lastTwelveMonths(), []);
   const [period, setPeriod] = useState(periods[0].value);
@@ -279,8 +283,8 @@ export default function Payroll() {
   //    intent key is kept so the retry cannot double-pay.
   const handleWithdrawEwaSubmit = async (e) => {
     e?.preventDefault?.();
-    if (!canEwa) {
-      toast.stop('You do not have permission to manage early wage access');
+    if (!canPayEarly) {
+      toast.stop(canEwa ? 'Paying wages early from here is not open yet' : 'You do not have permission to manage early wage access');
       return;
     }
     const amount = normalizeAmountInput(withdrawAmount);
@@ -507,7 +511,7 @@ export default function Payroll() {
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Payroll register</h2>
-                <p className="i-section__lede">Pay, deductions and what is left for {periodLabel}.</p>
+                <p className="i-section__lede">Pay, deductions and what is left for {periodLabel}.{payrollDisburse === false && ' Pay your team yourself for now: paying them from here is not open yet.'}</p>
               </div>
               {canDisburse && pendingRecords.length > 0 && (
                 <Button icon={CheckCircle2} busy={disbursingAll} onClick={handleDisburseAll}>
@@ -529,7 +533,7 @@ export default function Payroll() {
                 icon={Banknote}
                 title={`No payroll for ${periodLabel} yet`}
                 body={canProcess
-                  ? 'Process payroll to work out what each person is owed. Nothing is paid until you disburse it.'
+                  ? `Process payroll to work out what each person is owed. ${payrollDisburse === true ? 'Nothing is paid until you disburse it.' : 'It does not pay anyone.'}`
                   : 'Payroll has not been processed for this month.'}
                 action={canProcess && (
                   <Button icon={Zap} busy={processMutation.isPending} onClick={() => processMutation.mutate()}>
@@ -617,7 +621,7 @@ export default function Payroll() {
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Early wage access</h2>
-                <p className="i-section__lede">What each active person has earned, taken early, and can still take now (up to 30% of what they have accrued).</p>
+                <p className="i-section__lede">What each active person has earned, taken early, and can still take now (up to 30% of what they have accrued).{earlyWageWithdraw === false && ' Paying wages early from here is not open yet.'}</p>
               </div>
             </div>
 
@@ -743,14 +747,14 @@ export default function Payroll() {
                     If the retry cannot reach the server, check this employee&rsquo;s EWA history for the committed withdrawal and contact support for manual reconciliation.
                   </p>
                   <div style={{ marginTop: 4 }}>
-                    <Button type="button" size="sm" onClick={handleWithdrawEwaSubmit}>Retry same request</Button>
+                    {canPayEarly && <Button type="button" size="sm" onClick={handleWithdrawEwaSubmit}>Retry same request</Button>}
                   </div>
                 </div>
               </div>
             )}
 
             {/* Withdrawal form: only for someone eligible with something left to take. */}
-            {eligibility?.eligible && (num(eligibility.remainingWithdrawable) || 0) > 0 && (
+            {canPayEarly && eligibility?.eligible && (num(eligibility.remainingWithdrawable) || 0) > 0 && (
               <form onSubmit={handleWithdrawEwaSubmit} style={{ display: 'grid', gap: 12 }}>
                 <Input
                   label="Withdraw amount"
@@ -771,11 +775,9 @@ export default function Payroll() {
                   onChange={(e) => setWithdrawAmount(e.target.value)}
                   required
                 />
-                {canEwa && (
-                  <Button type="submit" variant="primary" icon={Zap} busy={processingWithdrawal}>
-                    Disburse Early Wage Advance
-                  </Button>
-                )}
+                <Button type="submit" variant="primary" icon={Zap} busy={processingWithdrawal}>
+                  Disburse Early Wage Advance
+                </Button>
               </form>
             )}
 

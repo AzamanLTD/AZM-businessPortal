@@ -66,6 +66,13 @@ export function homeStandIn(q) {
 
   // [pattern, feed name for ?fail=, answer]. First match wins.
   const routes = [
+    // routes/configRoutes.js GET /api/config/money-actions — public; { success, actions: { <action>: boolean } }.
+    // The stand-in runs them all; ?money=closed answers as the launch server does.
+    [/\/api\/config\/money-actions/, 'config', () => ok({
+      success: true,
+      actions: Object.fromEntries(['payrollDisburse', 'earlyWageWithdraw', 'orderRefund', 'businessPayout', 'tripSettle', 'tripCancel']
+        .map((name) => [name, q.get('money') !== 'closed'])),
+    })],
     // routes/businessOSFinanceRoutes.js:81-84 — requirePermission('finance.view'); { data: mapDashboard(stats) }.
     // Money is USDC numbers (Decimal.toJSON is Number) over the last 30 days against the 30 before, with the
     // cedi rows apart in `nativeGhs` (strings); the server ignores ?days. A refusal names the key (middleware/requirePermission.js:267).

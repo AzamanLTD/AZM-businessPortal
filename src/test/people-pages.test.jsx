@@ -378,6 +378,29 @@ describe('Payroll', () => {
     expect(screen.queryByTestId('payroll-register')).toBeNull();
   });
 
+  it('offers paying out only when the server says it runs it', async () => {
+    const open = mount(<Payroll />, startServer(), '/payroll');
+    expect((await screen.findAllByRole('button', { name: /^Disburse/ })).length).toBeGreaterThan(1);
+    open.unmount();
+
+    mount(<Payroll />, startServer('money=closed'), '/payroll');
+    await screen.findByTestId('payroll-register');
+    expect(await screen.findByText(/paying them from here is not open yet/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Disburse/ })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /EWA/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Manage EWA' }))[0]);
+    expect(await screen.findByText('Early wage status')).toBeTruthy();
+    expect(screen.queryByTestId('withdraw-amount-input')).toBeNull();
+  });
+
+  it('offers no paying out when the server does not say', async () => {
+    mount(<Payroll />, startServer('fail=config'), '/payroll');
+    await screen.findByTestId('payroll-register');
+    await settle();
+    expect(asked('GET', /money-actions/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Disburse/ })).toBeNull();
+  });
+
   it('staff with payroll.view only are not asked for early wage access', async () => {
     mount(<Payroll />, startServer('as=staff&rights=payroll.view'), '/payroll');
     await screen.findByTestId('payroll-register');

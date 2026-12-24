@@ -28,6 +28,7 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { formatDateTime, relativeTime } from '@/lib/utils';
 import { fmtCedi, fmtUsdcAsCedi, moneyIn, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
 import { useCediRate } from '@/lib/CediRate';
+import { useMoneyActions } from '@/lib/moneyActions';
 import { RATE_UNAVAILABLE } from '@/lib/cedi';
 import {
   ORDER_READ, ORDER_REFUND, ORDER_WORK, buyerOf, canHandOver, canRefund, escrowOf, freshnessOf, orderRefreshInterval,
@@ -133,7 +134,9 @@ export default function OrderDetail() {
   const { ready, can } = useOrderRights();
   const mayRead = can(ORDER_READ);
   const mayManage = can(ORDER_WORK);
-  const mayRefund = can(ORDER_REFUND);
+  // The right, and a server that takes refunds now.
+  const { orderRefund } = useMoneyActions();
+  const mayRefund = can(ORDER_REFUND) && orderRefund === true;
 
   const [notes, setNotes] = useState('');
   const [editing, setEditing] = useState(false);

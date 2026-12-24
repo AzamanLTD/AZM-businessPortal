@@ -48,6 +48,9 @@ const pendingRecord = (id, username) => ({
   employee: { role: 'CHEF', title: 'Cook', user: { username, email: `${username}@chefabby.example` } },
 });
 
+// These tests are about paying out, so the server says it runs both.
+vi.mock('@/lib/moneyActions', () => ({ useMoneyActions: () => ({ payrollDisburse: true, earlyWageWithdraw: true }) }));
+
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ hasPermission: () => true, status: 'resolved', isOwner: true }),
 }));
