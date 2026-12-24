@@ -92,6 +92,8 @@ export function namesARight(data) {
 // run, a refund) for a typo. Those reach the caller as a typed error instead.
 const SECOND_FACTOR_CODES = new Set([
   'STEP_UP_REQUIRED', '2FA_REQUIRED', 'PASSWORD_REQUIRED', 'TOTP_INVALID', 'TOTP_REPLAYED',
+  // Setting a password asks for a fresh Google or Apple sign-in.
+  'REAUTH_REQUIRED', 'REAUTH_FAILED', 'REAUTH_STALE',
 ]);
 export function asksSecondFactor(path, status, data) {
   if (status !== 401) return false;

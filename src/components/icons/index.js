@@ -6,6 +6,8 @@ import { createIcon } from './AzIcon';
 import Airplane01Icon from '@hugeicons/core-free-icons/Airplane01Icon';
 import Alert02Icon from '@hugeicons/core-free-icons/Alert02Icon';
 import AlertCircleIcon from '@hugeicons/core-free-icons/AlertCircleIcon';
+import AppleIcon from '@hugeicons/core-free-icons/AppleIcon';
+import GoogleIcon from '@hugeicons/core-free-icons/GoogleIcon';
 import ArmchairIcon from '@hugeicons/core-free-icons/ArmchairIcon';
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon';
 import ArrowDown02Icon from '@hugeicons/core-free-icons/ArrowDown02Icon';
@@ -200,6 +202,8 @@ import Invoice02Icon from '@hugeicons/core-free-icons/Invoice02Icon';
 
 export const AlertCircle = createIcon('AlertCircle', AlertCircleIcon);
 export const AlertTriangle = createIcon('AlertTriangle', Alert02Icon);
+export const Apple = createIcon('Apple', AppleIcon);
+export const Google = createIcon('Google', GoogleIcon);
 export const Armchair = createIcon('Armchair', ArmchairIcon);
 export const ArrowDown = createIcon('ArrowDown', ArrowDown02Icon);
 export const ArrowDownRight = createIcon('ArrowDownRight', ArrowDownRight02Icon);

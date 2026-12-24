@@ -8,7 +8,7 @@
 // among them, so the page does not send it.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Bell, Building2, Code2, Eye, History, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from '@/components/icons';
+import { Bell, Building2, Code2, Eye, History, KeyRound, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from '@/components/icons';
 import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, PageHead, Button, Input, Textarea, Select, Tag, Tabs } from '@/components/instrument';
@@ -19,6 +19,7 @@ import NotificationPrefs from '@/pages/settings/NotificationPrefs';
 import ActivityLog from '@/pages/settings/ActivityLog';
 import DangerZone from '@/pages/settings/DangerZone';
 import TeamAccess from '@/pages/settings/TeamAccess';
+import SignIn from '@/pages/settings/SignIn';
 import BusinessMeta from '@/pages/settings/BusinessMeta';
 import Developer from '@/pages/settings/Developer';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
@@ -223,6 +224,7 @@ export default function Settings() {
     { label: 'Profile', icon: Building2, content: <ProfileTab /> },
     { label: 'Roles and rights', icon: Shield, content: <RolesPermissions /> },
     { label: 'Team access', icon: Users, content: <TeamAccess /> },
+    { label: 'Sign-in', icon: KeyRound, content: <SignIn /> },
     { label: 'Notifications', icon: Bell, content: <NotificationPrefs /> },
     { label: 'Activity log', icon: History, content: <ActivityLog /> },
     { label: 'Danger zone', icon: TriangleAlert, content: <DangerZone /> },

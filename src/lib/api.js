@@ -19,8 +19,36 @@ export const auth = {
     setAccessToken(session.accessToken);
     return session;
   },
+  // Google or Apple: the proof from lib/providerSignIn.js. `password` and
+  // `totpToken` go with it when the server asks for them. Opens existing
+  // accounts only.
+  sso: async ({ provider, idToken, password, totpToken }) => {
+    const session = await request('/api/auth/business-session/sso', {
+      method: 'POST',
+      headers: { 'x-auth-client': 'business-portal' },
+      body: JSON.stringify({ provider, idToken, password, totpToken }),
+    });
+    if (!session.accessToken) throw new Error('Login failed — server did not return an access session.');
+    setAccessToken(session.accessToken);
+    return session;
+  },
   restore: restoreBusinessSession,
   logout: logoutBusinessSession,
+};
+
+// ── How this person signs in ─────────────────────────────────────────────────
+export const security = {
+  signInMethods: () => request('/api/security/sign-in-methods'),
+  // Ends every session, this one too, and answers a new one for this page.
+  setPassword: async (data) => {
+    const answer = await request('/api/security/set-password', {
+      method: 'POST',
+      headers: { 'x-auth-client': 'business-portal' },
+      body: JSON.stringify(data),
+    });
+    if (answer.accessToken) setAccessToken(answer.accessToken);
+    return answer;
+  },
 };
 
 // ── Business Profile ──────────────────────────────────────────────────────────
