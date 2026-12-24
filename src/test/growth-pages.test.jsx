@@ -321,23 +321,27 @@ describe('Showcase', () => {
 });
 
 describe('Web ordering', () => {
-  it('makes a QR code for each table the server lists', async () => {
+  it('shares the store on our own domain', async () => {
+    mount(WebOrdering);
+    await waitFor(() => expect(screen.getByText(/^https:\/\/azaman\.me\/business\/.+/)).toBeTruthy());
+  });
+  it('a restaurant prints its store code here and is sent to Table codes for the tables', async () => {
     mount(WebOrdering);
     fireEvent.click(screen.getByRole('tab', { name: 'QR codes' }));
-    await waitFor(() => expect(screen.getByText('VIP Room')).toBeTruthy());
-    expect(screen.getByText('Table 1')).toBeTruthy();
-    expect(screen.queryByText('Table Table 1')).toBeNull();
+    await waitFor(() => expect(screen.getByText('Your store')).toBeTruthy());
+    expect(screen.getByRole('link', { name: 'Print the table codes' }).getAttribute('href')).toBe('/restaurant-table-codes');
+    expect(asked('/api/business-os/restaurant/tables')).toBe(false);
   });
   it('a hotel gets one per room, read from { rooms }', async () => {
     mount(WebOrdering, { extra: 'type=HOTEL' });
     fireEvent.click(screen.getByRole('tab', { name: 'QR codes' }));
     await waitFor(() => expect(screen.getByText('Room 101')).toBeTruthy());
   });
-  it('staff without the tables right are not asked for them, and are told why', async () => {
-    mount(WebOrdering, { as: 'staff', rights: 'marketing.view' });
+  it('staff without the rooms right are not asked for them, and are told why', async () => {
+    mount(WebOrdering, { as: 'staff', rights: 'marketing.view', extra: 'type=HOTEL' });
     fireEvent.click(screen.getByRole('tab', { name: 'QR codes' }));
     await waitFor(() => expect(screen.getByTestId('qr-no-right')).toBeTruthy());
-    expect(asked('/api/business-os/restaurant/tables')).toBe(false);
+    expect(asked('/api/business-os/hotel/rooms')).toBe(false);
   });
 });
 

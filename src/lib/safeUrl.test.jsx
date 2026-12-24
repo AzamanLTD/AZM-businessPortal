@@ -30,8 +30,8 @@ describe('safeUrl', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     openSafe('javascript:alert(1)');
     expect(open).not.toHaveBeenCalled();
-    openSafe('https://azaman.app/storefront/b1');
-    expect(open).toHaveBeenCalledWith('https://azaman.app/storefront/b1', '_blank', 'noopener,noreferrer');
+    openSafe('https://azaman.me/storefront/b1');
+    expect(open).toHaveBeenCalledWith('https://azaman.me/storefront/b1', '_blank', 'noopener,noreferrer');
   });
 });
 
