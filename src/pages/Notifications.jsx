@@ -125,6 +125,8 @@ export default function Notifications() {
     const m = n.metadata || {};
     const meta = TYPE_META[n.type] || FALLBACK;
     if (m.orderId) navigate(`/orders/${m.orderId}`);
+    // A reservation leads to its own trip, where it is confirmed.
+    else if (n.type === 'TRANSIT_BOOKING_NEW' && m.tripId && (!kind || pageAvailable(kind, meta.go))) navigate(`${meta.go}?trip=${encodeURIComponent(m.tripId)}`);
     else if (meta.go && (!kind || pageAvailable(kind, meta.go))) navigate(meta.go);
   };
 

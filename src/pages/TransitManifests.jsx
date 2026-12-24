@@ -13,6 +13,9 @@
  *     (transit.manifests.manage) { bookingRef, code }. The reference is the chosen row's; the code comes
  *     from the passenger and is never shown or filled in here. The server boards a ticket once, so after a
  *     request with no answer the manifest is read again to learn what happened
+ *   - a seat reserved in the app and paid to the business itself is PAID_DIRECT once someone there recorded it.
+ *     One kept without payment is UNPAID and CONFIRMED: its payment is recorded from here (counter.sell or
+ *     trips.manage). Seats still only reserved are not on the manifest; they are listed above it
  *   - parcels: GET .../transit/cargo?tripId= (transit.cargo.view) sends { success, parcels }
  *   - emergency reassignment (transit.trips.manage) CANCELS the trip and moves its passengers
  * The manifest and the parcels are asked for separately: a missing right on one does not hide the other.
@@ -23,7 +26,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, ArrowRight, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
+  AlertTriangle, ArrowRight, Banknote, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
 } from '@/components/icons';
 import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
 import {
@@ -37,6 +40,8 @@ import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/tra
 import {
   cargoTotals, bookingStatusLabel, confirmsTicketBoarding, isBoarded, manifestSummary, manifestTrips, passengerName, ticketCode, toNumber,
 } from '@/lib/transitManifestModel';
+import Reservations, { ReservationAction } from '@/components/transit/Reservations';
+import { RESERVATION_CONFIRM, holdText, owesOperator } from '@/lib/transitReservations';
 import { saleOutcome } from '@/lib/transitCounterModel';
 import { useAuth } from '@/lib/AuthContext';
 import { clock, humanize, isOpenTrip, serverSaid, ghs, useRights, vehicleName, when } from '@/lib/transitView';
@@ -58,10 +63,12 @@ const PAYMENT = {
   HELD: { label: 'Fare held', tone: 'hold' },
   PAID_OUT: { label: 'Fare paid out', tone: 'go' },
   CASH: { label: 'Paid in cash', tone: 'go' },
+  PAID_DIRECT: { label: 'Paid to you', tone: 'go' },
   UNPAID: { label: 'Not paid in the app', tone: 'neutral' },
   REPORTED: { label: 'Fare reported', tone: 'stop' },
   REFUNDED: { label: 'Refunded', tone: 'neutral' },
 };
+const TO_COLLECT = { label: 'To collect', tone: 'hold' };
 const BOOKING_TONE = { IN_PROGRESS: 'go', COMPLETED: 'neutral', NO_SHOW: 'stop' };
 const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceUsdc: '', fragile: false };
 // Two fields side by side, one above the other on a phone.
@@ -110,6 +117,7 @@ export default function TransitManifests() {
   const { isAdminView } = useAuth();
   const inUse = usePaneActive();
   const mayBoard = !isAdminView && can('transit.manifests.manage');
+  const mayRecordPaid = !isAdminView && can(RESERVATION_CONFIRM);
   const mayCargo = can('transit.cargo.view');
   const mayMoveCargo = can('transit.cargo.manage');
   const mayReassign = can('transit.trips.manage');
@@ -125,6 +133,7 @@ export default function TransitManifests() {
   // code is being typed, 'unknown' when it is not known whether the ticket boarded, or 'listed' when the
   // answer was lost and the manifest read afterwards shows it boarded (`row` is then that newer row).
   const [ticket, setTicket] = useState(null);
+  const [payFor, setPayFor] = useState(null); // the passenger whose payment to the business is being recorded
   const [parcelForm, setParcelForm] = useState(null);
   const [parcelError, setParcelError] = useState('');
   const [moving, setMoving] = useState(null);
@@ -180,6 +189,7 @@ export default function TransitManifests() {
     setAzamanId('');
     setBoardError('');
     setTicket(null);
+    setPayFor(null);
   }, [selectedTrip]);
 
   const fleetQ = useQuery({
@@ -365,6 +375,7 @@ export default function TransitManifests() {
             hint={manifest?.boardingWindow ? `Opens ${clock(manifest.boardingWindow.opensAt)}, closes ${clock(manifest.boardingWindow.closesAt)}` : undefined}
           />
         </div>
+        <Reservations key={selectedTrip} tripId={selectedTrip} quiet />
         <Card>
           <CardHead style={{ flexWrap: 'wrap' }}>
             <h3 className="i-h3">Passenger manifest</h3>
@@ -379,7 +390,9 @@ export default function TransitManifests() {
             <CardBody>
               <div className="i-rows">
                 {passengers.map((p) => {
-                  const pay = PAYMENT[p.payment] || { label: p.payment ? humanize(p.payment) : 'Payment unknown', tone: 'neutral' };
+                  const owes = owesOperator(p);
+                  const hold = p.heldUntil ? holdText(p) : null;
+                  const pay = owes ? TO_COLLECT : PAYMENT[p.payment] || { label: p.payment ? humanize(p.payment) : 'Payment unknown', tone: 'neutral' };
                   return (
                     <div key={p.id} className="i-row" style={ROW}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 280px', minWidth: 0 }}>
@@ -402,7 +415,11 @@ export default function TransitManifests() {
                       <div className="i-row__end" style={END}>
                         <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{ghs(p.amountGhs)}</span>
                         <Tag tone={pay.tone}>{pay.label}</Tag>
+                        {hold && <Tag tone={hold.over ? 'stop' : 'hold'}>{hold.text}</Tag>}
                         <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
+                        {owes && mayRecordPaid && (
+                          <Button size="sm" icon={Banknote} disabled={manifestQ.isError} aria-label={`Record payment: ${passengerName(p)}, ${p.bookingRef}`} onClick={() => setPayFor(p)}>Record payment</Button>
+                        )}
                         {p.canBoardById && mayBoard && (
                           <Button size="sm" onClick={() => { setBoardTarget(p); setAzamanId(''); setBoardError(''); }}>Board by ID</Button>
                         )}
@@ -593,6 +610,8 @@ export default function TransitManifests() {
           </form>
         )}
       </Dialog>
+
+      <ReservationAction act={payFor && { kind: 'paid', row: payFor, kept: true }} onClose={() => setPayFor(null)} />
 
       {/* A parcel */}
       <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)}

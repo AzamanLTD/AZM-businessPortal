@@ -17,6 +17,8 @@
 //     and the { success: false, message } envelope are the server's (wrap() in
 //     routes/businessOSRoutes.js) and the message text is an approximation.
 //   - ?qronly=1 makes the business board by QR only (policy.allowIdCheck false).
+//   - ?reservations=1 answers as a server that takes direct payments for reserved seats
+//     (services/transitReservationService.js); without it those routes are 404, as before it.
 //   - ?countertickets=1 adds two walk-up cash sales (no account, a ticket code) to
 //     the trip that is boarding.
 // =============================================================================
@@ -28,6 +30,7 @@ export function transitStandIn(q, who) {
   const BP = (who.bizProfile && who.bizProfile.id) || 'biz-1';
   const OWNER_ID = who.OWNER_ID ?? 20;
   const policy = { allowIdCheck: !q.has('qronly') };
+  const reserving = q.has('reservations');
 
   // ── small helpers ───────────────────────────────────────────────────────────
   const hex = (n, len) => Math.abs(Math.trunc(n)).toString(16).padStart(len, '0').slice(-len);
@@ -165,6 +168,7 @@ export function transitStandIn(q, who) {
       bookingRef: extra.bookingRef ?? `TRN-${String(new Date(t.departureAt).getUTCMonth() + 1).padStart(2, '0')}${String(new Date(t.departureAt).getUTCDate()).padStart(2, '0')}-${hex(n * 40503, 4).toUpperCase()}`,
       createdAt: hoursAgo(120 - n), updatedAt: hoursAgo(60 - n), metadata: extra.metadata ?? null,
       checkedInAt: extra.checkedInAt ?? null, pickupTime: extra.checkedInAt ?? null,
+      expiresAt: extra.heldUntil ?? null, customerNote: extra.customerNote ?? null,
     });
   };
 
@@ -273,6 +277,10 @@ export function transitStandIn(q, who) {
     addBooking('t1', 8, ['6D'], 'CANCELLED', 'REFUNDED');
     addBooking('t1', 9, ['7A', '7B', '7C'], 'CONFIRMED', 'FUNDED', { companions: ['Esi Boateng', 'Kojo Boateng'] });
     addBooking('t1', 10, ['8B'], 'PENDING', null);
+    if (reserving) {
+      addBooking('t2', 11, ['5A', '5B'], 'PENDING', null, { companions: ['Akosua Frimpong'], heldUntil: inHours(1), customerNote: 'Two bags' });
+      addBooking('t3', 13, ['7A'], 'PENDING', null, { heldUntil: inHours(4) });
+    }
     if (q.has('countertickets')) {
       // As services/transitCounterSaleService.js sellForCash writes them: no customer, no escrow, no USDC.
       const counterSale = (name, code) => ({ channel: 'COUNTER', paidBy: 'CASH', soldBy: OWNER_ID, soldAt: minutesAgo(50), buyer: { name, phone: null }, ticket: { code } });
@@ -470,11 +478,13 @@ export function transitStandIn(q, who) {
     const payout = meta.payout || null;
     const inWindow = nowMs >= dep - WINDOW_MS && nowMs <= dep + WINDOW_MS;
     const counterCash = meta.channel === 'COUNTER' && meta.paidBy === 'CASH';
-    const payment = counterCash ? 'CASH' : paymentOf(b.escrowStatus);
+    const direct = reserving && !b.escrowStatus && !counterCash && Boolean(meta.directPayment);
+    const payment = counterCash ? 'CASH' : direct ? 'PAID_DIRECT' : paymentOf(b.escrowStatus);
     return {
       id: b.id, bookingRef: b.bookingRef, status: b.status, tripId: b.tripId, origin: trip.origin, destination: trip.destination,
       departureAt: iso(dep), seats: b.seats.map((s) => ({ seatId: s.seatId, passengerName: s.passengerName || null })),
-      amountUsdc: Number(b.amount), amountGhs: b.amountGhs ?? null, payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED' || payment === 'CASH',
+      amountUsdc: Number(b.amount), amountGhs: b.amountGhs ?? null, payment, paid: payment === 'HELD' || payment === 'PAID_OUT' || payment === 'REPORTED' || payment === 'CASH' || direct,
+      ...(reserving ? { heldUntil: b.status === 'PENDING' ? b.expiresAt : null } : {}),
       channel: meta.channel === 'COUNTER' ? 'COUNTER' : 'APP', buyerName: b.customerId == null ? (meta.buyer?.name || null) : null,
       passenger: passengerCard(paxById(b.customerId)),
       boarding: boarding ? { method: boarding.method || null, at: boarding.at || null, passengerConfirmedAt: boarding.passengerConfirmedAt || null } : null,
@@ -896,7 +906,9 @@ export function transitStandIn(q, who) {
     // A trip from before cedi fares: its bookings have no cedi amount, so its totals are unknown (null), never 0.
     const cash = (rows) => (rows.length && fare == null ? null : rows.reduce((n, b) => n + fare * b.seats.length, 0).toFixed(2));
     const paidOut = live.filter((b) => b.status === 'COMPLETED');
+    const direct = live.filter((b) => !b.escrowStatus && b.metadata?.paidBy !== 'CASH');
     return {
+      ...(reserving ? { direct: { currency: 'GHS', paid: cash(direct.filter((b) => b.metadata?.directPayment)), toCollect: cash(direct.filter((b) => !b.metadata?.directPayment && b.status !== 'NO_SHOW')) } } : {}),
       trip: { id: t.id, routeName: t.routeName, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status, settledAt: settledAt[t.id] || null, settleAfter: t.metadata?.settleAfter || null },
       seats: { capacity: (vehicleById(t.vehicleId) || {}).capacity ?? null, sold: seatsOf(live), app: seatsOf(live) - seatsOf(counter), counter: null, boarded: seatsOf(boarded), notBoarded: seatsOf(live) - seatsOf(boarded), cancelled: seatsOf(bookings.filter((b) => b.tripId === t.id && b.status === 'CANCELLED')) },
       bookings: { sold: live.length, app: live.length - counter.length, counter: null, noShow: live.filter((b) => b.status === 'NO_SHOW').length },
@@ -1150,6 +1162,52 @@ export function transitStandIn(q, who) {
       throw e;
     }
   });
+
+  // ═══ Reservations paid to the operator (services/transitReservationService.js) ═══
+  // routes/businessOSRoutes.js GET /api/business-os/transit/reservations — any of transit.counter.sell, transit.trips.manage,
+  // transit.manifests.view; POST .../:id/confirm — transit.counter.sell or transit.trips.manage; refusals { success:false, code, message }.
+  // controllers/transitController.js PATCH /api/transit/bookings/:id/status — the business's owner (or the passenger) only.
+  if (reserving) {
+    const refuse = (status, code, message) => ({ status, body: { success: false, code, message } });
+    add('GET', /^\/api\/business-os\/transit\/reservations$/, 'reservations', gated(['transit.counter.sell', 'transit.trips.manage', 'transit.manifests.view'], (m, b, url) => {
+      const only = search(url).get('tripId');
+      const rows = bookings.filter((x) => x.status === 'PENDING' && !x.escrowStatus && x.expiresAt && (!only || x.tripId === only))
+        .sort((x, y) => new Date(x.expiresAt) - new Date(y.expiresAt));
+      return ok({ success: true, currency: 'GHS', reservations: rows.map((x) => {
+        const t = tripById(x.tripId);
+        const p = paxById(x.customerId);
+        return {
+          id: x.id, bookingRef: x.bookingRef, status: x.status, payment: 'UNPAID',
+          trip: { id: t.id, origin: t.origin, destination: t.destination, departureAt: t.departureAt, status: t.status },
+          seats: x.seats, passenger: p ? { azamanId: p.azamanId, name: p.displayName || p.username } : null, customerNote: x.customerNote,
+          amountGhs: x.amountGhs, heldUntil: x.expiresAt, overdue: new Date(x.expiresAt) <= new Date(), createdAt: x.createdAt,
+        };
+      }) });
+    }));
+    add('POST', /^\/api\/business-os\/transit\/reservations\/([^/]+)\/confirm$/, 'reservations-confirm', gated(['transit.counter.sell', 'transit.trips.manage'], (m, b) => {
+      if (typeof b.paid !== 'boolean') return refuse(400, 'PAID_REQUIRED', 'Say whether the passenger has paid you (paid: true or false).');
+      if (!b.paid && b.method != null) return refuse(400, 'METHOD_WITHOUT_PAYMENT', 'A payment method is recorded only with a payment.');
+      if (b.paid && !['CASH', 'MOMO', 'BANK', 'CARD', 'OTHER'].includes(b.method)) return refuse(400, 'METHOD_REQUIRED', 'Say how you were paid: CASH, MOMO, BANK, CARD, OTHER.');
+      const x = bookingById(m[1]);
+      if (!x) return refuse(404, 'NOT_FOUND', 'Reservation not found.');
+      if (x.escrowStatus) return refuse(409, 'PAID_IN_APP', 'This booking is paid in Azaman, not directly.');
+      if (x.status === 'CANCELLED') return refuse(409, 'RESERVATION_RELEASED', 'These seats were already released. Sell them again from the counter.');
+      if (!['PENDING', 'CONFIRMED'].includes(x.status)) return refuse(409, 'NOT_CONFIRMABLE', `This booking is ${x.status.toLowerCase().replace('_', ' ')}.`);
+      const already = Boolean(x.metadata?.directPayment);
+      const confirmed = x.status === 'PENDING';
+      x.status = 'CONFIRMED';
+      if (b.paid && !already) x.metadata = { ...x.metadata, directPayment: { method: b.method, by: OWNER_ID, at: nowIso(), amountGhs: x.amountGhs } };
+      return ok({ success: true, booking: { id: x.id, bookingRef: x.bookingRef, status: x.status, tripId: x.tripId }, payment: b.paid || already ? 'PAID_DIRECT' : 'UNPAID', confirmed, paymentRecorded: b.paid && !already });
+    }));
+    add('PATCH', /^\/api\/transit\/bookings\/([^/]+)\/status$/, 'booking-status', (m, b) => {
+      const x = bookingById(m[1]);
+      if (!x) return notFound('Booking not found.');
+      if (!isOwner) return refused('Not authorized.');
+      if (b.status !== 'CANCELLED' || !['PENDING', 'CONFIRMED'].includes(x.status)) return conflict(`Cannot transition from ${x.status} to ${b.status}.`);
+      x.status = 'CANCELLED';
+      return ok({ success: true, booking: bookingRow(x), refund: null, alreadyCancelled: false });
+    });
+  }
 
   // ═══ Manifests ═══
   // routes/businessOSRoutes.js GET /api/business-os/transit/manifests/:tripId — requirePermission('transit.manifests.view'); { success, manifest: { trip, policy, boardingWindow, counts, passengers, seats } } (transitBoardingService.buildTripManifest, found through the owner's id so staff are served); 404 'Trip not found.'

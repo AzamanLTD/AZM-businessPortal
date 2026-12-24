@@ -15,6 +15,7 @@
  *     sold the seats, so the page says "not known" and checks before selling again
  *     (the passenger list with 'transit.manifests.view', otherwise the seat map)
  *   - a ticket is read again by its booking for a reprint, and sent by SMS again
+ * Passengers who reserved in the app and come to pay are listed under the sale (components/transit/Reservations.jsx).
  * The wallet hold is not offered: the counter moves no wallet money (as in the app).
  * An admin looking in may not sell: the seller recorded would be the admin.
  *
@@ -31,6 +32,7 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { Coach, CoachLegend, PhoneStep, tripLine, usePhone } from '@/components/transit/PhoneCounter';
+import Reservations from '@/components/transit/Reservations';
 import CounterTicket from '@/components/transit/CounterTicket';
 import {
   Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice,
@@ -532,6 +534,7 @@ export default function TransitCounter() {
             })}
           </div>
         )}
+        <Reservations quiet />
       </PhoneStep>
     );
   };
@@ -661,6 +664,7 @@ export default function TransitCounter() {
               <Card><CardBody>{ticketLookup()}</CardBody></Card>
             </details>
           </div>
+          <Reservations quiet style={{ marginTop: 32 }} />
         </>
       )}
 

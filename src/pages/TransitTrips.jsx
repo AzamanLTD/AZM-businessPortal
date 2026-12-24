@@ -22,9 +22,14 @@
  *   - route templates (transit.trips.view / .manage): typicalDurationMins, defaultDepartureTimes;
  *     a template without a vehicle cannot make trips
  *   - a trip's seat map is its vehicle's (see components/transit/TripSeatMap.jsx)
+ *   - seats reserved and not paid are listed above the departures (components/transit/Reservations.jsx);
+ *     /transit?trip=<id>, where a "New seat booked" notice leads, shows that trip's own
+ *   - the report's `direct` is what passengers paid the business itself, as its team recorded it, and what
+ *     confirmed passengers still owe; an older server sends none and neither figure is shown
  *   - who drives a trip is read and set with transit.drivers.manage (see components/transit/TripDrivers.jsx)
  */
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowDown, BarChart3, Download, Printer, ArrowUp, Armchair, Bus, CalendarClock, Clock, DoorOpen, Flag, Navigation, Pencil, Plus, Repeat, Trash2, UserPlus, Users, XCircle,
@@ -40,6 +45,7 @@ import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
 import TripDrivers from '@/components/transit/TripDrivers';
+import Reservations from '@/components/transit/Reservations';
 import RideRouteBoard from '@/components/ride3d/RideRouteBoard';
 import { RIDE_3D_ENABLED } from '@/components/ride3d/rideSupport';
 import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
@@ -47,6 +53,7 @@ import {
   fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumKnown, toLocalInput, toNum, totalText, tripStatus, ghs, cediFare, useRights, vehicleName, when,
 } from '@/lib/transitView';
 import { takesDrivers } from '@/lib/tripDriverModel';
+import { momentText } from '@/lib/transitReservations';
 import { countText, TRIP_ANSWER_CAP, tripsByStatus } from '@/lib/todayFeeds';
 
 const BLANK_TRIP = { routeName: '', origin: '', destination: '', departureAt: '', arrivalAt: '', fareGhs: '', vehicleId: '', status: 'SCHEDULED' };
@@ -133,6 +140,11 @@ export default function TransitTrips() {
     enabled: ready && !isAdminView && mayList,
   });
   const trips = tripsQ.data || [];
+  // The trip a notice led to: its reservations are shown alone and its row is marked.
+  const [params, setParams] = useSearchParams();
+  const ledTo = params.get('trip') || null;
+  const ledTrip = trips.find((t) => t.id === ledTo) || null;
+  const showAllTrips = () => setParams((now) => { const next = new URLSearchParams(now); next.delete('trip'); return next; }, { replace: true });
   // The server sends 100 trips at most. A full list may not be all of them:
   // its length is then "100+", and the open trips (and their seats) are asked
   // for by status rather than counted from the 100 rows that came back.
@@ -440,7 +452,7 @@ export default function TransitTrips() {
                 const status = tripStatus(t.status);
                 const openTrip = isOpenTrip(t.status);
                 return (
-                  <tr key={t.id}>
+                  <tr key={t.id} aria-current={t.id === ledTo || undefined} style={t.id === ledTo ? { background: 'var(--accent-soft)' } : undefined}>
                     <td style={{ paddingTop: 10, paddingBottom: 10 }}>
                       <div className="i-strong">{t.routeName}</div>
                       <div className="i-small">{t.origin} to {t.destination}</div>
@@ -559,6 +571,16 @@ export default function TransitTrips() {
         </section>
       )}
 
+      {!isAdminView && (
+        <Reservations
+          key={ledTo || 'all'}
+          tripId={ledTo}
+          tripName={ledTrip ? `${ledTrip.origin} to ${ledTrip.destination}, leaves ${momentText(ledTrip.departureAt) || '—'}` : ''}
+          onAllTrips={showAllTrips}
+          style={{ marginTop: 32 }}
+        />
+      )}
+
       <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
           <div>
@@ -664,7 +686,7 @@ export default function TransitTrips() {
           <span className="i-strong">{cancelFor?.routeName}</span>, leaving {when(cancelFor?.departureAt)}, has {toNum(cancelFor?._count?.bookings) ?? '—'} booking(s)
           holding {toNum(cancelFor?._count?.seats) ?? '—'} seat(s).
         </p>
-        <p style={{ margin: 0 }}>Cancelling cancels every active booking and refunds the fares passengers have paid. It cannot be undone.</p>
+        <p style={{ margin: 0 }}>Cancelling cancels every active booking and refunds the fares passengers have paid in Azaman. A fare paid to you directly is yours to give back. It cannot be undone.</p>
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -781,6 +803,7 @@ function TripReport({ report, loading, query, trip, maySettle, mayExport, settli
   if (isLost(query)) return <LoadFailed query={query} subject="the trip report" />;
   const seats = report?.seats || {};
   const money = report?.money || {};
+  const direct = report?.direct || null;
   const cedi = (v) => (v == null ? '—' : `GH₵ ${Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   // A count the server does not know (counter sales before they are recorded) is "—", never 0.
   const count = (v) => (v == null ? '—' : String(v));
@@ -809,6 +832,14 @@ function TripReport({ report, loading, query, trip, maySettle, mayExport, settli
         <StatCard size="sm" label="Still held" loading={loading} testId="report-held" value={cedi(money.held)}
           hint="Not boarded, or an ID check not yet confirmed" />
         <StatCard size="sm" label="Cash at the counter" loading={loading} testId="report-cash" value={cedi(money.counterCash)} />
+        {direct && (
+          <>
+            <StatCard size="sm" label="Paid to you directly" loading={loading} testId="report-direct-paid" value={cedi(direct.paid)}
+              hint="As your team recorded it" />
+            <StatCard size="sm" label="Still to collect" tone={Number(direct.toCollect) > 0 ? 'hold' : undefined} loading={loading} testId="report-direct-owed" value={cedi(direct.toCollect)}
+              hint="Seats you kept without payment" />
+          </>
+        )}
       </div>
       {unknown > 0 && (
         <p className="i-small" style={{ margin: 0 }} data-testid="report-unknown">
