@@ -19,10 +19,12 @@
  * the owner or staff), so admin view shows that refusal and asks nothing.
  */
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from '@/components/icons';
 
 import { Button, Card, Empty, Input, PageHead, Select, Skel, StatCard, Tabs } from '@/components/instrument';
+import { storiesApi } from '@/lib/storiesApi';
 import { products as productsApi, locations as locationsApi, request } from '@/lib/api';
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
@@ -55,6 +57,7 @@ const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.t
 export default function Products() {
   const qc = useQueryClient();
   const { isAdminView, bizProfile } = useAuth() || {};
+  const navigate = useNavigate();
   // A restaurant sells a menu; a shop, a catalogue (src/lib/capabilities.js).
   const kind = bizProfile ? businessTypeOf(bizProfile) : null;
   const words = sellingWords(kind);
@@ -69,6 +72,11 @@ export default function Products() {
     soldOutRead: may(SOLD_OUT_READ), soldOutWork: holds(SOLD_OUT_WORK),
     locations: may(LOCATION_READ), stockRead: holds(STOCK_READ), stockWork: holds(STOCK_WORK),
   };
+
+  // An admin looking in may not post a story in the business's name.
+  const maySell = holds('marketing.publish') && !isAdminView;
+  const selling = useQuery({ queryKey: ['story-selling'], queryFn: storiesApi.selling, enabled: maySell, staleTime: 300_000 });
+  const sellFromStory = maySell && selling.data === true ? (p) => navigate(`/marketing?sell=${encodeURIComponent(p.id)}`) : undefined;
 
   const [branch, setBranch] = useState('');
   const [sectionId, setSectionId] = useState('');
@@ -355,6 +363,7 @@ export default function Products() {
                     onEdit={openEditor} onDuplicate={(p) => duplicate.mutate(p)}
                     onDeactivate={(p) => setConfirm({ kind: 'product', row: p })}
                     onMark={(p, is86ed) => mark.mutate({ product: p, is86ed })}
+                    onSell={sellFromStory}
                   />
                 ))}
               </div>

@@ -1,0 +1,230 @@
+/**
+ * Stories that sell (the Stories tab of Campaigns): choose up to five things from
+ * the business's own shelf, use one of their pictures or a photo or video, post.
+ * Beside it, the business's stories that are up now, with today's price and stock.
+ *
+ * "Posted" is said only when the server answered with the story. An answer that
+ * never came keeps the work and sends the person to "Up now" first, because the
+ * story may be there.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Image as ImageIcon, Megaphone, Upload } from '@/components/icons';
+import {
+  Button, Card, CardBody, CardHead, Empty, Input, Skel, Tag, Textarea,
+} from '@/components/instrument';
+import { Problem } from '@/components/growth/Problem';
+import { ghs, plainError } from '@/lib/growthShared';
+import { safeImageUrl } from '@/lib/safeUrl';
+import { STORY_MAX_ITEMS, offerNotice, storiesApi } from '@/lib/storiesApi';
+import { toast } from '@/lib/toast';
+
+const same = (a, b) => a.kind === b.kind && a.id === b.id;
+const VIDEO = /\.(mp4|m4v|mov|webm|mkv|3gp)$|\/video\/upload\//i;
+const endsAt = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function Title({ title, lede }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <h2 className="i-h3">{title}</h2>
+      <p className="i-small" style={{ margin: '2px 0 0' }}>{lede}</p>
+    </div>
+  );
+}
+
+function Picture({ url, size = 44 }) {
+  const src = safeImageUrl(url);
+  const box = { width: size, height: size, flex: 'none', borderRadius: 'var(--r2)' };
+  return src
+    ? <img src={src} alt="" referrerPolicy="no-referrer" style={{ ...box, objectFit: 'cover' }} />
+    : <span style={{ ...box, display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><ImageIcon size={18} strokeWidth={1.75} /></span>;
+}
+
+export default function StoryShop({ business, userId, isOwner, startWith }) {
+  const qc = useQueryClient();
+  const upKey = ['stories-up', business.id];
+  const shelfQ = useQuery({ queryKey: ['story-shelf', business.id], queryFn: () => storiesApi.shelf(business) });
+  const upQ = useQuery({ queryKey: upKey, queryFn: () => storiesApi.running(business.id) });
+  const shelf = useMemo(() => shelfQ.data || [], [shelfQ.data]);
+
+  const [chosen, setChosen] = useState([]);
+  const [find, setFind] = useState('');
+  const [picked, setPicked] = useState(null);
+  const [file, setFile] = useState(null);
+  const [caption, setCaption] = useState('');
+  const [problem, setProblem] = useState('');
+  const [fileFocus, setFileFocus] = useState(false);
+
+  // The product this page was opened from, once the shelf is here.
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (started || !shelfQ.data) return;
+    setStarted(true);
+    const item = startWith && shelfQ.data.find((i) => i.kind === 'PRODUCT' && i.id === startWith);
+    if (item) setChosen([item]);
+  }, [started, shelfQ.data, startWith]);
+
+  const pictures = [...new Set(chosen.flatMap((i) => i.pictures))];
+  const picture = pictures.includes(picked) ? picked : pictures[0] ?? null;
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const words = find.trim().toLowerCase();
+  const shown = shelf.filter((i) => i.name.toLowerCase().includes(words));
+  const full = chosen.length >= STORY_MAX_ITEMS;
+  const toggle = (item) => setChosen((now) => (now.some((c) => same(c, item)) ? now.filter((c) => !same(c, item)) : [...now, item]));
+
+  const post = useMutation({
+    mutationFn: (story) => storiesApi.post(story),
+    onSuccess: (answer) => {
+      qc.invalidateQueries({ queryKey: upKey });
+      if (!Number.isInteger(answer?.story?.id)) {
+        setProblem('Posting could not be confirmed. Check Up now before trying again.');
+        return;
+      }
+      toast.go('Story posted for the next 24 hours');
+      setChosen([]); setPicked(null); setFile(null); setCaption(''); setFind('');
+    },
+    onError: (e) => {
+      qc.invalidateQueries({ queryKey: upKey });
+      if (e?.code === 'OFFER_NOT_AVAILABLE') qc.invalidateQueries({ queryKey: ['story-shelf', business.id] });
+      setProblem(e?.statusCode >= 400 && e.statusCode < 500 && e.statusCode !== 408
+        ? plainError(e, 'The story was not posted. Check it and try again.')
+        : 'Posting could not be confirmed. Check Up now before trying again.');
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (id) => storiesApi.remove(id),
+    onSuccess: () => toast.go('Story deleted'),
+    onError: (e) => toast.stop(plainError(e, 'The story was not deleted. Try again.')),
+    onSettled: () => qc.invalidateQueries({ queryKey: upKey }),
+  });
+
+  const ready = chosen.length > 0 && Boolean(file || picture);
+  const submit = (e) => {
+    e.preventDefault();
+    if (!ready || post.isPending) return;
+    setProblem('');
+    post.mutate({ businessId: business.id, items: chosen, picture, file, caption });
+  };
+
+  return (
+    <div className="i-grid-2">
+      <Card>
+        <CardHead><Title title="Sell from a story" lede="Your followers see it for 24 hours and buy from it" /></CardHead>
+        <CardBody>
+          <form onSubmit={submit}>
+            <fieldset disabled={post.isPending} style={{ padding: 0, margin: 0, border: 0, minWidth: 0, display: 'grid', gap: 14 }}>
+              {shelfQ.isLoading ? <Skel h={160} />
+                : shelfQ.isError ? <Problem error={shelfQ.error} what="your shelf" onRetry={() => shelfQ.refetch()} testId="shelf-failed" />
+                  : shelf.length === 0 ? <p role="status">There is nothing on your public shelf yet. Add a product first.</p>
+                    : (
+                      <>
+                        <Input label={`Choose up to ${STORY_MAX_ITEMS}`} value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by name" />
+                        <div role="group" aria-label="Your shelf" style={{ maxHeight: 280, overflowY: 'auto', display: 'grid' }}>
+                          {shown.length === 0 && <p className="i-small">Nothing by that name.</p>}
+                          {shown.map((item) => {
+                            const on = chosen.some((c) => same(c, item));
+                            return (
+                              <label key={`${item.kind}-${item.id}`} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, opacity: full && !on ? 0.5 : 1, cursor: 'pointer' }}>
+                                <input type="checkbox" checked={on} disabled={full && !on} onChange={() => toggle(item)} style={{ width: 20, height: 20, flex: 'none' }} />
+                                <Picture url={item.pictures[0]} />
+                                <span style={{ minWidth: 0 }}>
+                                  <span style={{ display: 'block', overflowWrap: 'anywhere' }}>{item.name}</span>
+                                  <span className="i-small">{[ghs(item.priceGhs), item.note].filter(Boolean).join(' · ')}</span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+
+              <section aria-label="Story preview" style={{ minWidth: 0, display: 'grid', gap: 10 }}>
+                {file
+                  ? (file.type.startsWith('video/')
+                    ? <video src={preview} controls muted style={{ width: '100%', maxHeight: 260, borderRadius: 'var(--r2)' }} />
+                    : <img src={preview} alt="Story" style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--r2)' }} />)
+                  : picture
+                    ? <img src={safeImageUrl(picture)} referrerPolicy="no-referrer" alt="Story" style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--r2)' }} />
+                    : chosen.length > 0 && <p role="status">What you chose has no picture. Add a photo to post this.</p>}
+                {!file && pictures.length > 1 && (
+                  <div role="group" aria-label="Picture to show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {pictures.map((url, i) => (
+                      <button
+                        key={url} type="button" aria-label={`Use picture ${i + 1}`} aria-pressed={url === picture} onClick={() => setPicked(url)}
+                        style={{ padding: 2, border: 0, borderRadius: 'var(--r2)', cursor: 'pointer', background: 'none', outline: url === picture ? '2px solid currentColor' : '2px solid transparent' }}
+                      >
+                        <Picture url={url} size={48} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                  <label className="i-btn i-btn--sm" style={{ cursor: 'pointer', position: 'relative', minHeight: 48, outline: fileFocus ? '2px solid currentColor' : undefined }}>
+                    <Upload size={16} strokeWidth={1.75} /> {file ? 'Change the photo or video' : 'Use my own photo or video'}
+                    <input
+                      type="file" accept="image/*,video/*" aria-label="Photo or video for the story"
+                      onFocus={() => setFileFocus(true)} onBlur={() => setFileFocus(false)}
+                      onChange={(e) => { const next = e.target.files?.[0]; e.target.value = ''; if (next) setFile(next); }}
+                      style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer' }}
+                    />
+                  </label>
+                  {file && <Button size="sm" variant="ghost" onClick={() => setFile(null)}>Use the product's picture</Button>}
+                </div>
+              </section>
+
+              <Textarea label="A few words" rows={2} maxLength={500} value={caption} onChange={(e) => setCaption(e.target.value)} />
+              {problem && <p role="alert">{problem}</p>}
+              <div>
+                <Button type="submit" variant="primary" icon={Megaphone} disabled={!ready || post.isPending} busy={post.isPending}>Post the story</Button>
+              </div>
+            </fieldset>
+          </form>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHead><Title title="Up now" lede="Prices and stock are today's, on the story too" /></CardHead>
+        {upQ.isLoading ? <CardBody><Skel h={110} /></CardBody>
+          : upQ.isError ? <CardBody><Problem error={upQ.error} what="your stories" onRetry={() => upQ.refetch()} testId="stories-failed" /></CardBody>
+            : upQ.data.length === 0 ? <Empty icon={Megaphone} title="No stories are up" body="A story you post appears here until it ends." />
+              : (
+                <CardBody>
+                  <div className="i-rows">
+                    {upQ.data.map((story) => (
+                      <div key={story.id} data-testid={`story-${story.id}`} className="i-row" style={{ justifyContent: 'flex-start', alignItems: 'flex-start' }}>
+                        <Picture url={VIDEO.test(story.mediaUrl || '') ? null : story.mediaUrl} size={56} />
+                        <div className="i-row__main">
+                          {story.caption && <div className="i-row__title" style={{ overflowWrap: 'anywhere' }}>{story.caption}</div>}
+                          {story.offers === null && <div className="i-row__meta">What it sells could not be loaded.</div>}
+                          {(story.offers || []).map((offer) => {
+                            const notice = offerNotice(offer.state);
+                            return (
+                              <div key={`${offer.kind}-${offer.id}`} className="i-row__meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                                <span>{offer.name}</span><span>{ghs(offer.priceGhs)}</span>
+                                {notice && <Tag tone="hold">{notice}</Tag>}
+                              </div>
+                            );
+                          })}
+                          <div className="i-row__meta">Ends {endsAt(story.expiresAt)}</div>
+                        </div>
+                        {(isOwner || story.userId === userId) && (
+                          <div className="i-row__end">
+                            <Button
+                              size="sm" variant="ghost" disabled={remove.isPending} aria-label={`Delete the story${story.caption ? ` "${story.caption}"` : ''}`}
+                              onClick={() => { if (window.confirm('Delete this story? It goes for everyone.')) remove.mutate(story.id); }}
+                            >
+                              Delete
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </CardBody>
+              )}
+      </Card>
+    </div>
+  );
+}

@@ -12,9 +12,11 @@
  *   broadcasts  GET history, POST send (marketing.publish | followers.broadcast), three a week
  *   ads         /api/ad-posts: GET active/:businessProfileId, POST, DELETE (the owner). An ad
  *               runs for 24 hours.
+ *   stories     lib/storiesApi.js: what the business sells from a story (marketing.publish)
  *   brand       PATCH /api/business/profile { adAccentColor } (settings.manage)
  */
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Megaphone, Radio, Plus, Upload, Tag as TagIcon, Image as ImageIcon, Users,
@@ -35,6 +37,8 @@ import {
 } from '@/lib/growthShared';
 import { fromUsdc } from '@/lib/cedi';
 import { useCediRate } from '@/lib/CediRate';
+import { storiesApi } from '@/lib/storiesApi';
+import StoryShop from '@/components/growth/StoryShop';
 
 const PROMO_READ = ['marketing.view', 'marketing.promotions.manage'];
 const PROMO_WRITE = ['marketing.publish', 'marketing.promotions.manage'];
@@ -120,14 +124,17 @@ export default function Marketing() {
 
 function Campaigns() {
   const { rate } = useCediRate();
-  const { bizProfile, isOwner } = useAuth() || {};
+  const { bizProfile, isOwner, isAdminView, user } = useAuth() || {};
   const { ready, may } = useMay();
   // DELETE /api/ad-posts/:id removes an ad only for the business's owner
   // (adPostService removeAdPost checks the caller's own user), so only the
   // owner is offered "Remove".
   const qc = useQueryClient();
   const bizId = bizProfile?.id;
-  const [chosenTab, setTab] = useState(null);
+  // /marketing?sell=<product id> opens Stories with that product chosen.
+  const [searchParams] = useSearchParams();
+  const startWith = searchParams.get('sell');
+  const [chosenTab, setTab] = useState(startWith ? 'stories' : null);
 
   const canSeePromos = may(PROMO_READ);
   const canSeeFollowers = may(FOLLOWER_READ);
@@ -135,10 +142,15 @@ function Campaigns() {
   const canBroadcast = may(BROADCAST_WRITE);
   const canPostAds = may('marketing.publish');
   const canBrand = may('settings.manage');
+  // A story carries the account that posts it, so an admin looking in may not.
+  const maySell = canPostAds && !isAdminView;
+  const sellingQ = useQuery({ queryKey: ['story-selling'], queryFn: storiesApi.selling, enabled: ready && maySell, staleTime: 300_000 });
+  const canSell = maySell && sellingQ.data === true;
   const canOpen = canSeePromos || canSeeFollowers || canPostAds;
   const tabs = [
     canSeePromos && { value: 'promotions', label: 'Promotions' },
     (canPostAds || canSeePromos) && { value: 'ads', label: 'Ads' },
+    canSell && { value: 'stories', label: 'Stories' },
     canSeeFollowers && { value: 'broadcasts', label: 'Broadcasts' },
     (canBrand || may('marketing.view')) && { value: 'brand', label: 'Brand colour' },
   ].filter(Boolean);
@@ -452,6 +464,10 @@ function Campaigns() {
                   )}
           </Card>
         </div>
+      )}
+
+      {tab === 'stories' && bizProfile && (
+        <StoryShop business={bizProfile} userId={user?.id} isOwner={isOwner} startWith={startWith} />
       )}
 
       {tab === 'broadcasts' && (

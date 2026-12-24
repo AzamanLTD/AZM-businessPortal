@@ -2,7 +2,7 @@
  * One product on the Products page: its picture, name, what it is and where
  * it sits, its confirmed cedi price (a dash when it has none), whether it is sold out, and what the person may do with it.
  */
-import { Copy, Package, Pencil, PowerOff } from '@/components/icons';
+import { Copy, Megaphone, Package, Pencil, PowerOff } from '@/components/icons';
 
 import { Button, Card, CardBody, Switch, Tag } from '@/components/instrument';
 import { fmtCedi } from '@/lib/commerceMoney';
@@ -17,7 +17,7 @@ const CHIP = {
 };
 
 export default function ProductCard({
-  product, sectionName, soldOut, canEdit, canMark, marking, onEdit, onDuplicate, onDeactivate, onMark,
+  product, sectionName, soldOut, canEdit, canMark, marking, onEdit, onDuplicate, onDeactivate, onMark, onSell,
 }) {
   const inactive = product.isActive === false;
   const photo = asList(product.imageUrls).find((u) => typeof u === 'string');
@@ -84,6 +84,9 @@ export default function ProductCard({
           </label>
         ) : (
           <Tag tone={soldOut ? 'stop' : 'go'}>{soldOut ? 'Sold out' : 'On sale'}</Tag>
+        )}
+        {onSell && !inactive && (
+          <Button size="sm" variant="ghost" iconOnly icon={Megaphone} aria-label={`Sell ${product.name} from a story`} title="Sell from a story" onClick={() => onSell(product)} />
         )}
         {canEdit && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
