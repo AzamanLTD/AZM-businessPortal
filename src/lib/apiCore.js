@@ -94,10 +94,15 @@ const SECOND_FACTOR_CODES = new Set([
   'STEP_UP_REQUIRED', '2FA_REQUIRED', 'PASSWORD_REQUIRED', 'TOTP_INVALID', 'TOTP_REPLAYED',
   // Setting a password asks for a fresh Google or Apple sign-in.
   'REAUTH_REQUIRED', 'REAUTH_FAILED', 'REAUTH_STALE',
+  // Changing where customers pay asks for the owner's PIN or password.
+  'PASSWORD_INVALID', 'PIN_INVALID',
 ]);
+// Its wrong authenticator code comes back as a 401 without a code of its own.
+const OWNER_PROOF = /^\/api\/external-payments\/shop\/business\/[^/]+\/method$/;
 export function asksSecondFactor(path, status, data) {
   if (status !== 401) return false;
   if (String(path || '').startsWith('/api/step-up/')) return true;
+  if (OWNER_PROOF.test(String(path || '')) && !data?.code && /authenticator/i.test(data?.message || '')) return true;
   return Boolean(data && SECOND_FACTOR_CODES.has(data.code));
 }
 
