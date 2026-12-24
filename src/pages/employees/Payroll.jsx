@@ -285,12 +285,12 @@ export default function Payroll() {
   //    intent key is kept so the retry cannot double-pay.
   const handleWithdrawEwaSubmit = async (e) => {
     e?.preventDefault?.();
-    const retry = e?.type === 'click'; // "Retry same request"; the form sends a submit event
     if (!canEwa) {
       toast.stop('You do not have permission to manage early wage access');
       return;
     }
     const typed = withdrawAmount.trim();
+    const retry = e?.type === 'click'; // "Retry same request"; the form sends a submit event
     if (!retry && (!isCediInput(typed) || Number(typed) <= 0)) {
       toast.stop('Enter an amount in cedis, like 25 or 25.50');
       return;
