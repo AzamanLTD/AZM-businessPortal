@@ -25,7 +25,7 @@ import { Problem } from '@/components/growth/Problem';
 import { useMay, plainError, listRights, PAGE_STYLE } from '@/lib/growthShared';
 import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
-const STORE_LINK_BASE = 'https://azaman.me/business';
+const STORE_LINK_BASE = 'https://azaman.tech/business';
 const LISTS = {
   HOTEL: { noun: 'room', path: '/api/business-os/hotel/rooms', right: 'hotel.rooms.view' },
 };
