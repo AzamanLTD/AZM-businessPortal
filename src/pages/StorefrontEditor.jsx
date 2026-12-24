@@ -271,7 +271,7 @@ function BusinessEditor({ bizProfile, editorId }) {
           )}
           {published && (
             <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => {
-              const url = `https://azaman.app/storefront/${bizProfile?.id}`;
+              const url = `https://azaman.me/storefront/${bizProfile?.id}`;
               navigator.clipboard.writeText(url);
               openSafe(url);
             }}>

@@ -1,14 +1,15 @@
 /**
- * Web ordering: the public page where customers order without the app, its
- * link, and a QR code for each table, room or route.
+ * Store link: the address a business shares. It opens the store in the app; a
+ * phone without the app sees a page with the store's name and picture. There
+ * is no ordering outside the app.
  *
- * What the server sends (routes/businessOSRoutes.js): tables { tables: [{ id, label }] }
- * (restaurant.tables.manage), rooms { rooms: [{ id, roomNumber }] } (hotel.rooms.view),
- * routes { templates: [{ id, name }] } (transit.trips.view). The accent is the
- * business's adAccentColor (PATCH /api/business/profile, settings.manage).
- * The server has no switch for turning web ordering on or off.
+ * A hotel also gets a code for each room, read from { rooms: [{ id, roomNumber }] }
+ * (routes/businessOSRoutes.js, hotel.rooms.view). A restaurant's tables have
+ * their own codes, issued by the server, on the Table codes page. The accent is
+ * the business's adAccentColor (PATCH /api/business/profile, settings.manage).
  */
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download, ExternalLink, Globe, Info } from '@/components/icons';
 import { QRCodeSVG as QRCode } from 'qrcode.react';
@@ -21,14 +22,12 @@ import { toast } from '@/lib/toast';
 import { Card, CardHead, CardBody, PageHead, Button, Skel, Tabs, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { Problem } from '@/components/growth/Problem';
-import { useMay, plainError, onColour, listRights, PAGE_STYLE } from '@/lib/growthShared';
+import { useMay, plainError, listRights, PAGE_STYLE } from '@/lib/growthShared';
 import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
 
-const PUBLIC_ORDER_BASE = 'https://order.azaman.app';
+const STORE_LINK_BASE = 'https://azaman.me/business';
 const LISTS = {
-  RESTAURANT: { noun: 'table', path: '/api/business-os/restaurant/tables', right: 'restaurant.tables.manage' },
   HOTEL: { noun: 'room', path: '/api/business-os/hotel/rooms', right: 'hotel.rooms.view' },
-  TRANSIT: { noun: 'route', path: '/api/business-os/transit/routes', right: 'transit.trips.view' },
 };
 
 function CopyButton({ text }) {
@@ -85,7 +84,7 @@ export default function WebOrdering() {
   const list = LISTS[type] || null;
   const mayList = list ? may(list.right) : false;
   const canBrand = may('settings.manage') && !isAdminView;
-  const publicUrl = bizId ? `${PUBLIC_ORDER_BASE}/${bizId}` : '';
+  const publicUrl = bizId ? `${STORE_LINK_BASE}/${bizId}` : '';
 
   // The published storefront's colour: used until the business picks its own.
   const themeQ = useQuery({
@@ -97,14 +96,8 @@ export default function WebOrdering() {
   const listQ = useQuery({
     queryKey: ['web-ordering-list', list?.path], queryFn: () => request(list.path), enabled: ready && !!list && mayList, staleTime: 5 * 60_000,
   });
-  const rows = (() => {
-    const d = listQ.data;
-    if (!d) return [];
-    if (type === 'RESTAURANT') return (d.tables || []).map((t) => ({ id: t.id, label: t.label ? String(t.label) : 'Table', url: `${publicUrl}?table=${t.id}` }));
-    if (type === 'HOTEL') return (d.rooms || []).map((r) => ({ id: r.id, label: `Room ${r.roomNumber}`, url: `${publicUrl}?room=${r.id}` }));
-    return (d.templates || []).map((r) => ({ id: r.id, label: r.name, url: `${publicUrl}?route=${r.id}` }));
-  })();
-  const items = [{ id: 'main', label: 'Main page', url: publicUrl }, ...rows];
+  const rows = (listQ.data?.rooms || []).map((r) => ({ id: r.id, label: `Room ${r.roomNumber}`, url: `${publicUrl}?room=${encodeURIComponent(r.id)}` }));
+  const items = [{ id: 'main', label: 'Your store', url: publicUrl }, ...rows];
 
   const save = useMutation({
     mutationFn: () => businessApi.update({ adAccentColor: accent }),
@@ -116,10 +109,10 @@ export default function WebOrdering() {
 
   return (
     <div style={PAGE_STYLE}>
-      <PageHead title="Web ordering" lede="A public page where customers order without the app: share the link or print a QR code.">
-        <Tabs value={tab} onValueChange={setTab} options={tabs} label="Web ordering sections" />
+      <PageHead title="Store link" lede="Share your store or print its code. It opens in the Azaman app; anyone without the app sees your name and picture.">
+        <Tabs value={tab} onValueChange={setTab} options={tabs} label="Store link sections" />
       </PageHead>
-      {isAdminView && <OwnerOnlyRefusal label="Your business profile (the public web-ordering page renders from the owner's profile)" testId="webordering-owner-only" />}
+      {isAdminView && <OwnerOnlyRefusal label="Your business profile (the store link is made from the owner's profile)" testId="webordering-owner-only" />}
 
       {tab === 'setup' && (
         <>
@@ -130,7 +123,7 @@ export default function WebOrdering() {
                   <Globe size={18} strokeWidth={1.75} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
-                  <div className="i-caption">Public link</div>
+                  <div className="i-caption">Your link</div>
                   <div className="i-code" style={{ fontSize: 14, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{publicUrl || 'Not available yet'}</div>
                 </div>
                 {publicUrl && <CopyButton text={publicUrl} />}
@@ -139,7 +132,7 @@ export default function WebOrdering() {
             </CardBody>
           </Card>
           <Card>
-            <CardHead><CardTitle title="Accent colour" lede="Buttons and highlights on your page, and the tint of your card in the marketplace" /></CardHead>
+            <CardHead><CardTitle title="Accent colour" lede="The tint of your store in the marketplace" /></CardHead>
             <CardBody>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <input type="color" value={accent} onChange={(e) => setPicked(e.target.value)} disabled={!canBrand} aria-label="Accent colour" style={{ width: 44, height: 44, padding: 0, border: 0, borderRadius: 'var(--r2)', background: 'transparent' }} />
@@ -148,7 +141,7 @@ export default function WebOrdering() {
                 {!canBrand && <span className="i-small">{isAdminView ? 'Only the business can change its colour.' : 'Saving needs the settings.manage right.'}</span>}
               </div>
               <div className="i-small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16 }}>
-                <Info size={16} strokeWidth={1.75} style={{ flex: 'none' }} /> The logo is set in Settings. Turning web ordering on or off is not available yet.
+                <Info size={16} strokeWidth={1.75} style={{ flex: 'none' }} /> The logo and cover picture are set in Settings.
               </div>
             </CardBody>
           </Card>
@@ -157,11 +150,16 @@ export default function WebOrdering() {
 
       {tab === 'qr' && (
         <Card>
-          <CardHead><CardTitle title="QR codes" lede={`Print one for the main page${list ? ` and one for each ${list.noun}` : ''}; customers scan to order`} /></CardHead>
+          <CardHead><CardTitle title="QR codes" lede={`Print one for your store${list ? ` and one for each ${list.noun}` : ''}; customers scan it to open you in the app`} /></CardHead>
           <CardBody>
+            {type === 'RESTAURANT' && (
+              <p className="i-small" style={{ margin: '0 0 16px' }}>
+                Each table has its own code that opens the table's bill. <Link to="/restaurant-table-codes">Print the table codes</Link>
+              </p>
+            )}
             {list && !mayList ? (
               <div className="i-failed i-failed--inline" role="status" data-testid="qr-no-right" style={{ marginBottom: 16 }}>
-                <span>You do not have the right to list your {list.noun}s, so only the main page has a code. It needs {listRights(list.right)}.</span>
+                <span>You do not have the right to list your {list.noun}s, so only your store has a code. It needs {listRights(list.right)}.</span>
               </div>
             ) : null}
             {list && mayList && listQ.isError && <div style={{ marginBottom: 16 }}><Problem error={listQ.error} what={`your ${list.noun}s`} right={list.right} onRetry={() => listQ.refetch()} testId="qr-list-failed" /></div>}
@@ -176,20 +174,15 @@ export default function WebOrdering() {
 
       {tab === 'preview' && (
         <Card>
-          <CardHead><CardTitle title="Preview" lede="The top of your page, in your colour" /></CardHead>
+          <CardHead><CardTitle title="Preview" lede="What someone without the app sees when they open your link" /></CardHead>
           <CardBody>
-            {/* What customers see: the business's own colour, flat. */}
-            <div style={{ width: 280, maxWidth: '100%', margin: '0 auto', borderRadius: 'var(--r5)', overflow: 'hidden', border: '1px solid var(--line-firm)', background: 'var(--surface)' }}>
-              <div style={{ height: 120, display: 'flex', alignItems: 'flex-end', gap: 12, padding: 16, background: accent, color: onColour(accent) }}>
-                {safeImageUrl(bizProfile?.logoUrl)
-                  ? <img src={safeImageUrl(bizProfile.logoUrl)} alt="" style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r4)', objectFit: 'cover' }} />
-                  : <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r4)', display: 'grid', placeItems: 'center', font: '600 16px/1 var(--font)', background: 'rgb(255 255 255 / 0.2)' }}>{(bizProfile?.businessName || 'B').charAt(0)}</span>}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ font: '600 15px/1.3 var(--font)' }}>{bizProfile?.businessName || 'Your business'}</div>
-                  <div style={{ font: '400 13px/1.4 var(--font)', opacity: 0.85 }}>Order online</div>
-                </div>
-              </div>
-              <div className="i-small" style={{ padding: 16, minHeight: 120 }}>Your products appear here, as your customers see them.</div>
+            <div style={{ width: 280, maxWidth: '100%', margin: '0 auto', padding: 16, display: 'grid', gap: 12, borderRadius: 'var(--r5)', border: '1px solid var(--line-firm)', background: 'var(--surface)' }}>
+              {safeImageUrl(bizProfile?.coverPhotoUrl || bizProfile?.logoUrl) && (
+                <img src={safeImageUrl(bizProfile.coverPhotoUrl || bizProfile.logoUrl)} alt="" style={{ width: '100%', aspectRatio: '4 / 3', borderRadius: 'var(--r4)', objectFit: 'cover' }} />
+              )}
+              <div style={{ font: '600 18px/1.3 var(--font)', overflowWrap: 'anywhere' }}>{bizProfile?.businessName || 'Your business'}</div>
+              {bizProfile?.description && <div className="i-small" style={{ overflowWrap: 'anywhere' }}>{bizProfile.description}</div>}
+              <div style={{ padding: 12, borderRadius: 'var(--r4)', textAlign: 'center', font: '500 14px/1.3 var(--font)', background: 'var(--text)', color: 'var(--surface)' }}>Open in Azaman</div>
             </div>
           </CardBody>
         </Card>

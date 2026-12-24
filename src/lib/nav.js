@@ -174,7 +174,7 @@ export const DOMAINS = [
       ] },
       { id: 'marketing', label: 'Marketing', icon: Megaphone, items: [
         { to: '/marketing', label: 'Campaigns', icon: Megaphone, perm: ['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish'] },
-        { to: '/marketing/web-ordering', label: 'Web ordering', icon: Store, perm: 'marketing.view' },
+        { to: '/marketing/web-ordering', label: 'Store link', icon: Store, perm: 'marketing.view' },
         { to: '/marketing/rewards', label: 'Rewards', icon: Ticket, perm: ['marketing.view', 'marketing.promotions.manage', 'orders.manage'] },
       ] },
       { id: 'reviews', label: 'Reviews', icon: Star, items: [
