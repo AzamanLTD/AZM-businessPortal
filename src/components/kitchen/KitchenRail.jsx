@@ -27,7 +27,7 @@ const PAPER = {
 const TONE_WORD = { cream: 'Past half its target time', amber: 'Over target time' };
 const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
 
-function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
+function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
   const age = ticketAge(ticket, now);
   const paper = PAPER[age.tone];
   const items = ticket.items || [];
@@ -35,8 +35,8 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
   const cooking = ticket.status === 'NEW' || ticket.status === 'PREPARING';
   return (
     <li
-      data-testid={`rail-ticket-${ticket.id}`} data-tone={age.tone}
-      style={{ listStyle: 'none', borderRadius: 'var(--r4)', border: `1px solid ${paper.border}`, background: paper.background, overflow: 'hidden' }}
+      data-testid={`rail-ticket-${ticket.id}`} data-tone={age.tone} data-new={isNew || undefined}
+      style={{ ...(isNew ? { outline: '3px solid var(--accent)' } : {}), listStyle: 'none', borderRadius: 'var(--r4)', border: `1px solid ${paper.border}`, background: paper.background, overflow: 'hidden' }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, padding: '12px 14px 8px' }}>
         <div style={{ minWidth: 0 }}>
@@ -97,7 +97,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now }) {
  * `sources` is { cooking, ready, served }: each { tickets, loading, failed } or
  * omitted. A rail whose answer failed says so instead of looking empty.
  */
-export default function KitchenRail({ sources, canMove, movingId, onMove, servedShown, onShowMore }) {
+export default function KitchenRail({ sources, canMove, movingId, onMove, servedShown, onShowMore, newIds }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -138,7 +138,7 @@ export default function KitchenRail({ sources, canMove, movingId, onMove, served
                 {column.tickets.map((ticket) => (
                   <RailTicket
                     key={ticket.id} ticket={ticket} now={now} step={column.step} canMove={canMove}
-                    moving={movingId === ticket.id} onMove={onMove}
+                    moving={movingId === ticket.id} onMove={onMove} isNew={newIds?.has(ticket.id)}
                   />
                 ))}
               </ul>

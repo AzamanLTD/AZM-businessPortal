@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import Orders from '@/pages/Orders';
 import OrderDetail from '@/pages/OrderDetail';
+import { forgetSeen, seenKey } from '@/lib/newOrders';
 import { ORDER_STATUSES } from '@/lib/ordersModel';
 import { asked, askedWith, mountPage, stubBrowser } from './harness';
 
@@ -265,6 +266,25 @@ export function registerOrdersTests() {
         // A USDC-kept order shows no dollar figure to the merchant.
         expect(screen.getByTestId('shop-order-s3').textContent).not.toMatch(/\$|USDC/);
         expect(asked('/api/business-os/shop/orders?view=open')).toBe(true);
+      });
+
+      it('shows an order nobody has accepted until somebody answers, with the sound off or on', async () => {
+        // A device that showed the board before, with nothing on it then.
+        const key = seenKey('orders', 'biz-1');
+        forgetSeen();
+        window.localStorage.setItem(key, JSON.stringify({ ids: [], since: null }));
+        mountPage(Orders, { route: '/orders' });
+        await tile('s1');
+        const notice = await screen.findByTestId('new-order-notice', {}, { timeout: 4000 });
+        expect(notice).toHaveTextContent('ORD-SHOP-1, pickup');
+        // Accepted and ready orders are not new, though their payment is in.
+        expect(notice).not.toHaveTextContent('ORD-SHOP-2');
+        expect(notice).not.toHaveTextContent('ORD-SHOP-3');
+        expect(screen.getByTestId('shop-order-s1')).toHaveAttribute('data-new', 'true');
+        expect(screen.getByTestId('order-sound-state')).toBeTruthy();
+        fireEvent.click(within(notice).getByRole('button', { name: 'Got it' }));
+        expect(screen.queryByTestId('new-order-notice')).toBeNull();
+        expect(screen.getByTestId('shop-order-s1')).not.toHaveAttribute('data-new');
       });
 
       it('moves an order one step forward', async () => {
