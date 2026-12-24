@@ -198,13 +198,10 @@ function Body({ target, onClose, rights, act, onPdf }) {
 
         {paid && recorded && (
           <Panel title="Paid to you directly">
-            <div data-testid="paid-outside" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div className="i-text" style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
-                {PAID_BY[recorded.method] || 'Method not known'}{recorded.by ? `, marked by ${recorded.by}` : ''}.
-                {recorded.note ? ` Your note: ${recorded.note}` : ''}
-                {outside.canUndo && outside.undoUntil && <div className="i-small">You can take this back until {formatDateTime(outside.undoUntil)}. Your customer is told.</div>}
-              </div>
-              {rights.manage && outside.canUndo && <Button icon={Undo2} busy={working} onClick={() => run(() => act.undoPaid(inv))}>Mark as not paid</Button>}
+            <div data-testid="paid-outside" className="i-text" style={{ overflowWrap: 'anywhere' }}>
+              {PAID_BY[recorded.method] || 'Method not known'}{recorded.by ? `, marked by ${recorded.by}` : ''}.
+              {recorded.note ? ` Your note: ${recorded.note}` : ''}
+              {outside.canUndo && outside.undoUntil && <div className="i-small">You can take this back until {formatDateTime(outside.undoUntil)}. Your customer is told.</div>}
             </div>
           </Panel>
         )}
@@ -243,8 +240,11 @@ function Body({ target, onClose, rights, act, onPdf }) {
 
       <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap', paddingTop: 14, borderTop: '1px solid var(--line)' }}>
         <Button icon={Download} onClick={() => onPdf(inv)}>Download PDF</Button>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
           <Button variant="ghost" onClick={onClose}>Close</Button>
+          {!mode && rights.manage && outside?.canUndo && (
+            <Button icon={Undo2} busy={working} onClick={() => run(() => act.undoPaid(inv))}>Mark as not paid</Button>
+          )}
           {!mode && rights.manage && canEmail(inv) && <Button icon={Mail} onClick={() => setMode('email')}>Email invoice</Button>}
           {!mode && rights.void && canVoid(inv) && <Button variant="danger" icon={Ban} onClick={() => setMode('void')}>Void invoice</Button>}
           {!mode && rights.manage && outside?.canMark && (

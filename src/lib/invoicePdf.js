@@ -17,7 +17,6 @@
 import { safeUrl } from './safeUrl';
 import { fmtGhs, fromUsdc } from './cedi';
 import { bareCedi, paperColours, shopColour, stampFor } from '@/components/commerce/invoicePaperLook';
-import wear from '@/assets/invoice/stamp-wear.png';
 
 // Every amount is printed in cedis. A cedi invoice (currency 'GHS') keeps its
 // money in the *Ghs columns of the invoice, its lines and its taxes: printed
@@ -119,7 +118,6 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
   const payLine = cedi && invoice.status === 'SENT' && !tableLabel
     ? `<div class="pay"><b>How to pay</b><p>Pay ${bizName} directly, in cash or by MoMo, and write <strong>${invRef}</strong> on the MoMo. Azaman does not take this payment.</p></div>` : '';
   const sum = (name, value) => `<div><dt>${name}</dt><dd>${bareCedi(value)}</dd></div>`;
-  const wornInk = esc(new URL(wear, window.location.href).href);
 
   // Build the HTML for print
   const html = `<!DOCTYPE html>
@@ -172,8 +170,7 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
   .sums dd { white-space: nowrap; }
   .grand { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0 11px; border-top: 1px solid #1d1f22; border-bottom: 4px double #1d1f22; font-weight: 600; }
   .grand strong { font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .stamp { position: absolute; left: 0; top: 20px; padding: 7px 15px 8px; border: 4px solid; border-radius: 11px; outline: 1px solid; outline-offset: 2px; text-align: center; transform: rotate(-11deg); opacity: .88;
-    -webkit-mask: url("${wornInk}") center / 100% 100%; mask: url("${wornInk}") center / 100% 100%; }
+  .stamp { position: absolute; left: 14px; top: 20px; padding: 7px 15px 8px; border: 4px solid; border-radius: 11px; outline: 1px solid; outline-offset: 2px; text-align: center; transform: rotate(-11deg); opacity: .88; }
   .stamp b { display: block; font-size: 32px; line-height: 1; font-weight: 800; letter-spacing: .06em; }
   .stamp i { font-size: 11px; font-style: normal; font-weight: 700; text-transform: uppercase; }
   .stamp-PAID { color: #1c7a4c; }

@@ -308,7 +308,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
               <div style={{ flex: '0 0 104px' }}>
                 <Input aria-label={`Item ${i + 1} price`} inputMode="decimal" placeholder="Price (GH₵)" value={line.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} />
               </div>
-              <div className="i-num" style={amountStyle}>{fmtCedi(totals.lineTotals[i])}</div>
+              <div className="i-num" style={amountStyle}>{priced({ line }) ? fmtCedi(totals.lineTotals[i]) : '—'}</div>
               <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => removeLine(i)} style={{ marginTop: 4 }} />
             </div>
           ))}

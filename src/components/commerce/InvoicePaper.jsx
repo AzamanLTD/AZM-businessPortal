@@ -16,7 +16,8 @@ import { useAzTier } from '@/stage/useAzTier';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { formatDate } from '@/lib/utils';
 import grain from '@/assets/invoice/paper-grain.png';
-import wear from '@/assets/invoice/stamp-wear.png';
+// Inline, so the stamp is never waiting for (or hidden by) a picture that did not load.
+import wear from '@/assets/invoice/stamp-wear.png?inline';
 import { TORN_EDGE, bareCedi, paperColours, stampFor } from './invoicePaperLook';
 import './invoice-paper.css';
 
