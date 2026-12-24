@@ -32,6 +32,9 @@ const serverReplay = { success: true, result: {
   success: true, replayed: true, idempotencyKey: 'same', grossAmount: 25.5, fee: 0.255, netToEmployee: 25.245,
 }};
 
+// These tests are about paying out, so the server says it runs both.
+vi.mock('@/lib/moneyActions', () => ({ useMoneyActions: () => ({ payrollDisburse: true, earlyWageWithdraw: true }) }));
+
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ hasPermission: () => true, status: 'resolved', isOwner: true }),
 }));

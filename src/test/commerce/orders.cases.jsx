@@ -220,11 +220,18 @@ export function registerOrdersTests() {
         expect(screen.queryByText('Mark as delivered')).toBeNull();
       });
 
+      it.each([['money=closed', ''], ['', 'config']])('offers no refund when the server does not run it (%s) or does not say (%s)', async (extra, fail) => {
+        mountPage(OrderDetail, { ...DETAIL('o12'), extra, fail });
+        await screen.findByTestId('order-payment', {}, { timeout: 4000 });
+        await waitFor(() => expect(asked('/api/config/money-actions')).toBe(true));
+        expect(screen.queryByRole('button', { name: /^Refund$/ })).toBeNull();
+      });
+
       it('a refund raises a dispute with the reason, and says so', async () => {
         mountPage(OrderDetail, DETAIL('o12'));
         await screen.findByTestId('order-payment', {}, { timeout: 4000 });
         const sent = recordBodies();
-        fireEvent.click(screen.getByRole('button', { name: /^Refund$/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /^Refund$/ }));
         const confirm = await screen.findByRole('button', { name: /Raise the dispute/ });
         expect(confirm.disabled).toBe(true);
         fireEvent.change(screen.getByLabelText('Why are you refunding it?'), { target: { value: 'Out of stock' } });

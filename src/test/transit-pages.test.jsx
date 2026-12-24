@@ -352,6 +352,18 @@ describe('Trips', () => {
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/^Settled · \d+ booking/)));
   }, T);
 
+  it('offers neither cancelling nor settling while the server does not run them', async () => {
+    open(TransitTrips, 'money=closed', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived: Accra - Tema Commuter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived' }));
+    await waitFor(() => expect(askedFor('/status', 'POST')).toBe(true));
+    expect(askedFor('/api/config/money-actions')).toBe(true);
+    expect(screen.queryByTitle('Cancel trip')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    const report = await screen.findByTestId('trip-report');
+    expect(within(report).queryByRole('button', { name: /^Settle/ })).toBeNull();
+  }, T);
+
   it('a conductor marks arrived: nobody is paid yet, and the report says when the trip settles', async () => {
     open(TransitTrips, 'as=staff&rights=transit.trips.view,transit.manifests.manage', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
     fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived: Accra - Tema Commuter' }));

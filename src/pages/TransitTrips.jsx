@@ -37,6 +37,7 @@ import { toast } from '@/lib/toast';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { useAuth } from '@/lib/AuthContext';
+import { useMoneyActions } from '@/lib/moneyActions';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
 import TripDrivers from '@/components/transit/TripDrivers';
@@ -97,6 +98,7 @@ export default function TransitTrips() {
   const { ready, can } = useRights();
   const mayList = can(['transit.trips.view', 'transit.trips.manage']);
   const mayManage = can('transit.trips.manage');
+  const { tripSettle, tripCancel } = useMoneyActions(); // offered only while the server runs them
   const mayEditTrips = mayManage && !isAdminView; // the trip routes find the business from the caller's own user
   const mayFleet = can('transit.fleet.view');
   const mayEditSeats = can('transit.fleet.manage') && !isAdminView;
@@ -469,8 +471,8 @@ export default function TransitTrips() {
                         ))}
                         {mayTap && mayDelay(t.status) && <Button variant="ghost" size="sm" iconOnly icon={Clock} aria-label={`Mark ${t.routeName} delayed`} title="Mark delayed" onClick={() => openDelay(t)} />}
                         {mayEditTrips && t.status !== 'CANCELLED' && <Button variant="ghost" size="sm" iconOnly icon={Pencil} aria-label={`Edit ${t.routeName}`} title="Edit" onClick={() => openEdit(t)} />}
-                        {mayManage && openTrip && <Button variant="ghost" size="sm" iconOnly icon={XCircle} aria-label={`Cancel ${t.routeName}`} title="Cancel trip" onClick={() => setCancelFor(t)} />}
-                        {mayEditTrips && <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Delete ${t.routeName}`} title={taken > 0 ? 'Has bookings: cancel it instead' : 'Delete'} disabled={taken > 0} onClick={() => setDeleteFor(t)} />}
+                        {mayManage && tripCancel === true && openTrip && <Button variant="ghost" size="sm" iconOnly icon={XCircle} aria-label={`Cancel ${t.routeName}`} title="Cancel trip" onClick={() => setCancelFor(t)} />}
+                        {mayEditTrips && <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Delete ${t.routeName}`} title={taken > 0 ? (tripCancel === true ? 'Has bookings: cancel it instead' : 'Has bookings, so it cannot be deleted') : 'Delete'} disabled={taken > 0} onClick={() => setDeleteFor(t)} />}
                       </div>
                     </td>
                   </tr>
@@ -687,7 +689,7 @@ export default function TransitTrips() {
           loading={report.isLoading}
           query={report}
           trip={reportFor}
-          maySettle={mayEditTrips}
+          maySettle={mayEditTrips && tripSettle === true}
           mayExport={mayExport}
           settling={settle.isPending}
           downloading={downloadList.isPending}

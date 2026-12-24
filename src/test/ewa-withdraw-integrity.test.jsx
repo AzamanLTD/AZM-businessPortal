@@ -23,6 +23,9 @@ const apiState = {
   withdrawCalls: [],
 };
 
+// These tests are about paying out, so the server says it runs both.
+vi.mock('@/lib/moneyActions', () => ({ useMoneyActions: () => ({ payrollDisburse: true, earlyWageWithdraw: true }) }));
+
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ hasPermission: () => true, status: 'resolved', isOwner: true }),
 }));
