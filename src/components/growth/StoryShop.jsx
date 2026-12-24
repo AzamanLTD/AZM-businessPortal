@@ -1,6 +1,7 @@
 /**
  * Stories that sell (the Stories tab of Campaigns): choose up to five things from
- * the business's own shelf, use one of their pictures or a photo or video, post.
+ * the business's own shelf and the story is made from them, in the frame the app
+ * draws. Another of their pictures, a photo or a video may lead it instead.
  * Beside it, the business's stories that are up now, with today's price and stock.
  *
  * "Posted" is said only when the server answered with the story. An answer that
@@ -8,12 +9,14 @@
  * story may be there.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image as ImageIcon, Megaphone, Upload } from '@/components/icons';
 import {
   Button, Card, CardBody, CardHead, Empty, Input, Skel, Tag, Textarea,
 } from '@/components/instrument';
 import { Problem } from '@/components/growth/Problem';
+import StoryProductPreview from '@/components/growth/StoryProductPreview';
 import { ghs, plainError } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { STORY_MAX_ITEMS, offerNotice, storiesApi } from '@/lib/storiesApi';
@@ -111,7 +114,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
   return (
     <div className="i-grid-2">
       <Card>
-        <CardHead><Title title="Sell from a story" lede="Your followers see it for 24 hours and buy from it" /></CardHead>
+        <CardHead><Title title="Post a product" lede="Your followers see it for 24 hours and buy from it" /></CardHead>
         <CardBody>
           <form onSubmit={submit}>
             <fieldset disabled={post.isPending} style={{ padding: 0, margin: 0, border: 0, minWidth: 0, display: 'grid', gap: 14 }}>
@@ -139,15 +142,16 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                         </div>
                       </>
                     )}
+              {shelfQ.data && <Link to="/products" className="i-small" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>It is not here yet: add a product</Link>}
 
               <section aria-label="Story preview" style={{ minWidth: 0, display: 'grid', gap: 10 }}>
-                {file
-                  ? (file.type.startsWith('video/')
-                    ? <video src={preview} controls muted style={{ width: '100%', maxHeight: 260, borderRadius: 'var(--r2)' }} />
-                    : <img src={preview} alt="Story" style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--r2)' }} />)
-                  : picture
-                    ? <img src={safeImageUrl(picture)} referrerPolicy="no-referrer" alt="Story" style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--r2)' }} />
-                    : chosen.length > 0 && <p role="status">What you chose has no picture. Add a photo to post this.</p>}
+                {file?.type.startsWith('video/')
+                  ? <video src={preview} controls muted style={{ width: '100%', maxHeight: 260, borderRadius: 'var(--r2)' }} />
+                  : ready
+                    ? <StoryProductPreview business={business} items={chosen} picture={picture} photo={preview} />
+                    : file
+                      ? <img src={preview} alt="Story" style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--r2)' }} />
+                      : chosen.length > 0 && <p role="status">What you chose has no picture. Add a photo to post this.</p>}
                 {!file && pictures.length > 1 && (
                   <div role="group" aria-label="Picture to show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {pictures.map((url, i) => (

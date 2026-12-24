@@ -12,6 +12,7 @@ import { AuthContext } from '@/lib/AuthContext';
 import { CediRateProvider } from '@/lib/CediRate';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { offerNotice } from '@/lib/storiesApi';
+import { storyTones } from '@/lib/storyFrame';
 import { toast } from '@/lib/toast';
 import Marketing from '@/pages/Marketing';
 import ProductCard from '@/components/commerce/ProductCard';
@@ -138,6 +139,44 @@ describe('posting', () => {
     expect(toast.go).not.toHaveBeenCalled();
   });
 
+  it('shows the product in its frame, and which one when there are several', async () => {
+    mount();
+    await openTab();
+    expect(screen.queryByTestId('story-frame')).toBeNull();
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Item mug/ }));
+    const frame = within(screen.getByTestId('story-frame'));
+    expect(frame.getByText('Item mug')).toBeTruthy();
+    expect(frame.getByText('GH₵ 45.50')).toBeTruthy();
+    expect(frame.getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('https://cdn.example/mug.jpg');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Item cap/ }));
+    fireEvent.click(frame.getByRole('button', { name: 'Show Item cap' }));
+    expect(frame.getByRole('img', { name: 'Item cap' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Use picture 1' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('leads the frame with a photo of its own, and shows a video by itself', async () => {
+    world.products = [product('mug', { imageUrls: [], soldOut: true })];
+    mount();
+    await openTab();
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Item mug/ }));
+    const input = screen.getByLabelText('Photo or video for the story');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+    const frame = within(screen.getByTestId('story-frame'));
+    expect(frame.getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('blob:story');
+    expect(frame.getByText('Sold out')).toBeTruthy();
+    fireEvent.change(input, { target: { files: [new File(['x'], 'a.mp4', { type: 'video/mp4' })] } });
+    expect(screen.queryByTestId('story-frame')).toBeNull();
+  });
+
+  it('offers to add a product after the shelf', async () => {
+    mount();
+    await openTab();
+    const last = await screen.findByRole('checkbox', { name: /Item tie/ });
+    const add = screen.getByRole('link', { name: /add a product/ });
+    expect(add.getAttribute('href')).toBe('/products');
+    expect(last.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('opens with the product it was asked for', async () => {
     mount({ at: '/marketing?sell=pen' });
     expect((await screen.findByRole('checkbox', { name: /Item pen/ })).checked).toBe(true);
@@ -216,6 +255,19 @@ describe('a product card', () => {
     card({ onSell, product: product('mug', { isActive: false }) });
     expect(screen.queryByRole('button', { name: /from a story/ })).toBeNull();
   });
+});
+
+it('keeps the words on the frame readable on any shop colour', () => {
+  const light = (hex) => { const [r, g, b] = hex.slice(1).match(/../g).map((v) => parseInt(v, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return r * 0.2126 + g * 0.7152 + b * 0.0722 + 0.05; };
+  const contrast = (a, b) => Math.max(light(a), light(b)) / Math.min(light(a), light(b));
+  for (const brandAccentColor of ['#14513F', '#FFFFFF', '#000000', '#FFE600', '#808080', null, 'red']) {
+    const { shop, ink, ground } = storyTones({ brandAccentColor, category: 'RETAIL' });
+    expect(contrast(shop, ink)).toBeGreaterThan(4.5);
+    expect(contrast(ground, '#ffffff')).toBeGreaterThan(4.5);
+    expect(contrast(shop, '#ffffff')).toBeGreaterThan(1.25);
+  }
+  expect(storyTones({ category: 'RETAIL' }).shop).toBe('#7B5CD6');
+  expect(storyTones({}).shop).toBe('#4A4A4F');
 });
 
 it('names every state the server sends, and promises nothing for one it does not know', () => {
