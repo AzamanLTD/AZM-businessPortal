@@ -393,7 +393,8 @@ export function AuthProvider({ children }) {
     return me;
   }, [loadProfile, loadAdminBusinesses]);
 
-  const login = useCallback(async (email, password) => enter(await auth.login(email, password)), [enter]);
+  // email, password, and the authenticator code when the server asked for it
+  const login = useCallback(async (...credentials) => enter(await auth.login(...credentials)), [enter]);
   const loginWithProvider = useCallback(async (proof) => enter(await auth.sso(proof)), [enter]);
 
   const logout = useCallback(async () => {
