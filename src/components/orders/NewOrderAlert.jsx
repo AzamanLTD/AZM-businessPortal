@@ -32,7 +32,7 @@ export function NewOrderNotice({ fresh, onGotIt, what = ['new order', 'new order
   return (
     <>
       {/* Always on the page, so a screen reader hears it change. */}
-      <p className="sr-only" role="status" data-testid="new-order-heard">
+      <p className="sr-only" aria-live="assertive" data-testid="new-order-heard">
         {fresh.length > 0 ? `${title}. ${named.map((row) => row.label).join('. ')}` : ''}
       </p>
       {fresh.length > 0 && (

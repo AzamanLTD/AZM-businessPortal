@@ -24,7 +24,7 @@ describe('the new order sound', () => {
     expect(getOrderSound()).toMatchObject({ status: 'blocked', volume: DEFAULT_VOLUME, asked: false });
     expect(ringNewOrder()).toBe(false);
     audio.allowed = true;
-    window.dispatchEvent(new Event('pointerdown'));
+    window.dispatchEvent(new Event('click'));
     await vi.waitFor(() => expect(getOrderSound()).toMatchObject({ status: 'on', asked: true }));
     expect(ringNewOrder()).toBe(true);
     expect(audio.chimes).toBe(1);

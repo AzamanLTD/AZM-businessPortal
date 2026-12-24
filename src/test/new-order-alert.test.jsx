@@ -143,9 +143,23 @@ describe('the leave to make a sound', () => {
     expect(screen.getByTestId('order-sound-state')).toHaveTextContent('Sound off: tap to turn on');
   });
 
-  it('may be refused, and the page keeps saying the sound is off', () => {
+  it('is taken from the first press anywhere on the page', async () => {
+    open({ rows: [row('a')] });
+    audio.allowed = true;
+    fireEvent.click(document.body);
+    await wait(10);
+    expect(audio.chimes).toBe(1);
+    expect(screen.getByTestId('order-sound-state')).toHaveTextContent('Sound on');
+  });
+
+  it('may be refused, and the page keeps saying the sound is off', async () => {
     open({ rows: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Keep it off' }));
+    audio.allowed = true;
+    const no = screen.getByRole('button', { name: 'Keep it off' });
+    fireEvent.pointerDown(no);
+    fireEvent.click(no);
+    await wait(10);
+    expect(audio.chimes).toBe(0);
     expect(screen.queryByTestId('order-sound-question')).toBeNull();
     expect(screen.getByTestId('order-sound-state')).toHaveTextContent('Sound off');
   });

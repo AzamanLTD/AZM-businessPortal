@@ -96,7 +96,7 @@ function context() {
   return ctx;
 }
 
-/** Ask the browser to let this page be heard. Works when called from a touch or a key. */
+/** Ask the browser to let this page be heard. Works when called from a press. */
 export async function wakeOrderSound() {
   getOrderSound();
   const audio = context();
@@ -195,8 +195,9 @@ export function subscribeOrderSound(tell) {
     // Some browsers allow sound straight away for a page used often.
     if (!settings.muted) context();
     publish();
-    window.addEventListener('pointerdown', onTouch, true);
-    window.addEventListener('keydown', onTouch, true);
+    // A click is a mouse, a finger or a button pressed from the keyboard. Heard
+    // last, so "Keep it off" is answered before the page takes it as leave.
+    window.addEventListener('click', onTouch);
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisible);
   }
@@ -204,8 +205,7 @@ export function subscribeOrderSound(tell) {
   return () => {
     listeners.delete(tell);
     if (listeners.size > 0) return;
-    window.removeEventListener('pointerdown', onTouch, true);
-    window.removeEventListener('keydown', onTouch, true);
+    window.removeEventListener('click', onTouch);
     window.removeEventListener('storage', onStorage);
     document.removeEventListener('visibilitychange', onVisible);
   };
