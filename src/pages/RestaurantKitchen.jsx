@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  ChefHat, Clock, AlertTriangle, Volume2, VolumeX, Maximize2, Minimize2, RefreshCw, Search, Ban, Flame,
+  ChefHat, Clock, AlertTriangle, Maximize2, Minimize2, RefreshCw, Search, Ban, Flame,
 } from '@/components/icons';
 import { restaurantOpsApi as restaurantApi, employeeApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardHead, CardBody, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag } from '@/components/instrument';
@@ -30,8 +30,12 @@ import { qk } from '@/lib/queryKeys';
 import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenRail from '@/components/kitchen/KitchenRail';
+import { NewOrderNotice, OrderSoundControl, OrderSoundQuestion } from '@/components/orders/NewOrderAlert';
 import { useAuth } from '@/lib/AuthContext';
 import { useKitchenSoldOut } from '@/hooks/useKitchenSoldOut';
+import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
+import { newTickets } from '@/lib/newOrders';
+import { playTicketTone } from '@/lib/orderSound';
 
 const FLOW = ['NEW', 'PREPARING', 'READY', 'SERVED'];
 const STATUS_TONE = { PENDING: WAITING.PENDING.tone, HELD: WAITING.HELD.tone, NEW: 'cool', PREPARING: 'hold', READY: 'go', SERVED: 'neutral', CANCELLED: 'stop' };
@@ -51,31 +55,6 @@ const ITEM_STEP = { NEW: 'Start', PREPARING: 'Ready', READY: 'Served' };
 const nextOf = (status) => (FLOW.includes(status) && status !== 'SERVED' ? FLOW[FLOW.indexOf(status) + 1] : null);
 
 const stationsOf = (ticket) => [...new Set((ticket.items || []).map((i) => i.station || ticket.station || 'HOT'))];
-
-// A short tone for an alert; Web Audio is optional.
-const playAlertSound = (type = 'new-order') => {
-  try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    const beep = (freq, wave, length, gain = 0.1, delay = 0) => setTimeout(() => {
-      const ctx = new AudioContext();
-      const osc = ctx.createOscillator();
-      const amp = ctx.createGain();
-      osc.connect(amp);
-      amp.connect(ctx.destination);
-      osc.type = wave;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      amp.gain.setValueAtTime(gain, ctx.currentTime);
-      osc.start();
-      osc.stop(ctx.currentTime + length);
-    }, delay);
-    if (type === 'rush') { beep(880, 'sawtooth', 0.15, 0.15); beep(880, 'sawtooth', 0.15, 0.15, 200); }
-    else if (type === 'warning') beep(440, 'triangle', 0.4);
-    else beep(587.33, 'sine', 0.25);
-  } catch (err) {
-    console.warn('Could not play the alert sound:', err);
-  }
-};
 
 /**
  * How long a ticket has been in the kitchen. A ticket still being cooked (or
@@ -147,7 +126,6 @@ export default function RestaurantKitchen() {
   const [station, setStation] = useState('ALL');
   const [search, setSearch] = useState('');
   const [kiosk, setKiosk] = useState(false);
-  const [sound, setSound] = useState(true);
   // How many handed-over tickets are asked for (the server trims the list; an older one sends them all).
   const [servedLimit, setServedLimit] = useState(HANDED_OVER_SHOWN);
 
@@ -157,8 +135,11 @@ export default function RestaurantKitchen() {
     queryKey: [...qk.kitchen.tickets(businessId), 'cooking'],
     queryFn: () => restaurantApi.kitchenOrders({ businessId }),
     refetchInterval: 15000,
+    refetchIntervalInBackground: true, // a new ticket must ring with another window in front
     enabled: ask,
   });
+  const arrived = useMemo(() => (cooking.data ? newTickets(ticketsFrom(cooking.data)) : undefined), [cooking.data]);
+  const alert = useNewOrderAlert({ board: 'kitchen', businessId, rows: arrived, active: ask });
   const history = useQuery({
     queryKey: [...qk.kitchen.tickets(businessId), 'history', tab, servedLimit],
     queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL', limit: servedLimit, businessId }),
@@ -259,7 +240,7 @@ export default function RestaurantKitchen() {
     onRefused: (err) => refused(err, 'change this dish'),
   });
 
-  const onThreshold = (type) => { if (sound) playAlertSound(type === 'overtime' ? 'rush' : 'warning'); };
+  const onThreshold = playTicketTone;
 
   const followBoard = ask && cooking.error?.statusCode !== 403;
   // This room carries no tickets. Read the board again under the current
@@ -301,6 +282,7 @@ export default function RestaurantKitchen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [followBoard, businessId, queryClient]);
 
+  const { announce } = alert;
   // New and changed tickets arrive over the socket as { businessProfileId, locationId, order }
   // (AZM-backend docs/live-events.md). Another workplace's are not this board's news.
   useEffect(() => {
@@ -310,7 +292,7 @@ export default function RestaurantKitchen() {
     const onNew = (event) => {
       if (event?.businessProfileId !== businessId) return;
       const ticket = event.order;
-      if (sound) playAlertSound(ticket?.isRush ? 'rush' : 'new-order');
+      if (ticket?.status === 'NEW') announce(ticket.id);
       toast.neutral(`New ticket #${ticket?.ticketNumber ?? ''}${ticket?.tableNumber ? ` for ${ticket.tableNumber}` : ''}`);
       refresh(businessId);
     };
@@ -318,7 +300,7 @@ export default function RestaurantKitchen() {
     socket.on('kds_order_updated', onUpdated);
     return () => { socket.off('kds_new_order', onNew); socket.off('kds_order_updated', onUpdated); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sound, queryClient, businessId]);
+  }, [announce, queryClient, businessId]);
 
   useEffect(() => { if (station !== 'ALL' && !stations.includes(station)) setStation('ALL'); }, [stations, station]);
 
@@ -344,7 +326,7 @@ export default function RestaurantKitchen() {
         lede="Tickets from the floor, in the order the kitchen should cook them."
         actions={(
           <>
-            <Button variant="ghost" size="sm" iconOnly icon={sound ? Volume2 : VolumeX} aria-label={sound ? 'Mute alerts' : 'Unmute alerts'} title={sound ? 'Mute alerts' : 'Unmute alerts'} onClick={() => setSound(!sound)} />
+            <OrderSoundControl />
             <Button variant="ghost" size="sm" iconOnly icon={kiosk ? Minimize2 : Maximize2} aria-label={kiosk ? 'Leave full screen' : 'Full screen'} title={kiosk ? 'Leave full screen' : 'Full screen'} onClick={() => setKiosk(!kiosk)} />
             <Button variant="default" size="sm" icon={RefreshCw} busy={board.isFetching} onClick={() => { refresh(businessId); queryClient.invalidateQueries({ queryKey: qk.kitchen.soldOut(businessId) }); }}>Refresh</Button>
           </>
@@ -375,8 +357,12 @@ export default function RestaurantKitchen() {
         )}
       </PageHead>
 
+      <OrderSoundQuestion />
+      <NewOrderNotice fresh={alert.fresh} onGotIt={alert.gotIt} what={['new ticket', 'new tickets']} />
+
       {mode === 'rail' ? (
         <KitchenRail
+          newIds={alert.newIds}
           canMove={manage}
           movingId={movingId}
           onMove={(ticket) => bump.mutate({ at: businessId, orderId: ticket.id })}
@@ -437,7 +423,7 @@ export default function RestaurantKitchen() {
             const step = TICKET_STEP[order.status];
             const waitingOn = chefName(order.employeeId);
             return (
-              <Card key={order.id} data-testid={`ticket-${order.ticketNumber}`} style={{ overflow: 'hidden' }}>
+              <Card key={order.id} data-testid={`ticket-${order.ticketNumber}`} data-new={alert.newIds.has(order.id) || undefined} style={{ overflow: 'hidden', ...(alert.newIds.has(order.id) ? { outline: '3px solid var(--accent)' } : {}) }}>
                 <CardHead style={{ alignItems: 'flex-start', padding: '16px 20px' }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

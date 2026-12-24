@@ -1,0 +1,30 @@
+/* The notice of a new order, and the controls of its sound
+   (components/orders/NewOrderAlert.jsx). The notice carries everything the
+   sound does, for whoever cannot hear it: it is large, it stays at the top of
+   the page, and it does not leave until somebody answers it. */
+.no-alert {
+  position: sticky; top: 8px; z-index: 5; margin-bottom: 16px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 14px;
+  padding: 16px 18px; border-radius: var(--r5);
+  background: var(--accent-soft); border: 2px solid var(--accent); color: var(--accent-ink);
+  box-shadow: var(--d3);
+}
+.no-alert__icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--surface); }
+.no-alert__body { flex: 1 1 220px; min-width: 0; }
+.no-alert__title { margin: 0; font: 700 1.25rem/1.25 var(--font); color: inherit; }
+.no-alert__list { margin: 4px 0 0; padding: 0; list-style: none; font: 500 0.95rem/1.45 var(--font); overflow-wrap: anywhere; }
+
+/* Full: the bell swings and the edge breathes. Lite: the edge only. Still: neither. */
+@media (prefers-reduced-motion: no-preference) {
+  .no-alert[data-tier='full'] .no-alert__icon svg { transform-origin: 50% 10%; animation: no-swing 2.4s ease-in-out infinite; }
+  .no-alert[data-tier='full'], .no-alert[data-tier='lite'] { animation: no-breathe 2.4s ease-in-out infinite; }
+}
+@keyframes no-swing { 0%, 45%, 100% { transform: rotate(0); } 8% { transform: rotate(14deg); } 18% { transform: rotate(-11deg); } 28% { transform: rotate(7deg); } 37% { transform: rotate(-3deg); } }
+@keyframes no-breathe { 0%, 100% { border-color: var(--accent); } 50% { border-color: var(--accent-edge); } }
+
+.no-state { min-height: 44px; }
+.no-state[data-heard='false'] { border-color: var(--hold-edge); background: var(--hold-bg); color: var(--hold); }
+.no-set { display: grid; gap: 18px; }
+.no-set__row { display: grid; gap: 6px; }
+.no-set__range { width: 100%; min-height: 44px; accent-color: var(--accent); }
+.no-set__acts { display: flex; flex-wrap: wrap; gap: 10px; }

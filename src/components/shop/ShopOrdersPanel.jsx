@@ -1,8 +1,9 @@
 // Store orders after checkout: the board staff work from on a busy Saturday.
 //
-//   • New orders buzz in live: the panel joins the store's orders room
-//     (join_business_orders) and plays a short tone, which the person can
-//     turn off. It still asks every 30 s in case the socket is down.
+//   • New orders come in live: the panel joins the store's orders room
+//     (join_business_orders) and tells the page, which rings and shows them
+//     (hooks/useNewOrderAlert.js). It still asks every 30 s in case the socket
+//     is down, and at once when the connection comes back.
 //   • Each order moves forward one step at a time (accept, packed, ready for
 //     pickup or out for delivery). The steps are what the customer sees.
 //   • Handing over needs the customer's code: typed, typed by a USB scanner
@@ -15,7 +16,7 @@
 // storefront.manage. The server checks all of them again.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck } from '@/components/icons';
+import { Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck } from '@/components/icons';
 
 import { shopOrders as api } from '@/lib/api';
 import { getSocket, joinBusinessOrders, leaveBusinessOrders } from '@/lib/socket';
@@ -23,35 +24,11 @@ import {
   LANES, SHOP_RIGHTS_WORK, SHOP_SETTINGS_WORK, actionWord, addressLine, handoverRefusal, laneOf, moneyWord, nextStep,
   paymentWord, readCode, stageWord,
 } from '@/lib/shopOrdersModel';
+import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
 import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
-
-const SOUND_KEY = 'az.shopOrders.sound';
-const readSound = () => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } };
-const writeSound = (on) => { try { localStorage.setItem(SOUND_KEY, on ? 'on' : 'off'); } catch { /* private window */ } };
-
-/** Two short tones; nothing when the browser has no audio. */
-function buzz() {
-  try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    [0, 0.18].forEach((at) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime + at);
-      gain.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.14);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(ctx.currentTime + at);
-      osc.stop(ctx.currentTime + at + 0.15);
-    });
-    setTimeout(() => ctx.close?.(), 600);
-  } catch { /* no sound is fine */ }
-}
 
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const itemsLine = (o) => (o.items || []).map((i) => `${i.quantity} × ${i.name}`).join(', ') || o.title || '—';
@@ -227,18 +204,17 @@ function DeliveryPlan({ plan, busy, save }) {
   );
 }
 
-export default function ShopOrdersPanel({ can }) {
+/** `newIds` are the orders nobody here has looked at; `onNewOrder(id)` hears of one before the list does. */
+export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   const qc = useQueryClient();
   const mayWork = can(SHOP_RIGHTS_WORK);
   const maySet = can(SHOP_SETTINGS_WORK);
-  const [sound, setSound] = useState(readSound);
   const [handover, setHandover] = useState(null);
   const [scan, setScan] = useState('');
-  const [fresh, setFresh] = useState(() => new Set());
-  const soundRef = useRef(sound);
-  soundRef.current = sound;
+  const tellPage = useRef(onNewOrder);
+  tellPage.current = onNewOrder;
 
-  const listQ = useQuery({ queryKey: ['shop-orders', 'open'], queryFn: () => api.list('open'), refetchInterval: 30_000 });
+  const listQ = useQuery(OPEN_SHOP_ORDERS);
   const settingsQ = useQuery({ queryKey: ['shop-fulfilment-settings'], queryFn: () => api.settings(), enabled: maySet });
   const orders = useMemo(() => listQ.data?.orders || [], [listQ.data]);
 
@@ -249,20 +225,25 @@ export default function ShopOrdersPanel({ can }) {
     const onNew = (payload) => {
       qc.invalidateQueries({ queryKey: ['shop-orders'] });
       qc.invalidateQueries({ queryKey: ['orders'] });
-      if (payload?.orderId) setFresh((prev) => new Set(prev).add(payload.orderId));
-      if (soundRef.current) buzz();
+      if (payload?.orderId) tellPage.current?.(payload.orderId);
       toast.success(`New order${payload?.orderRef ? ` ${payload.orderRef}` : ''}${payload?.fulfilment === 'DELIVERY' ? ' for delivery' : ''}.`);
     };
     const onUpdated = () => qc.invalidateQueries({ queryKey: ['shop-orders'] });
     const join = () => joinBusinessOrders();
+    // What came while the connection was down was never announced: read it.
+    const rejoin = () => {
+      join();
+      qc.invalidateQueries({ queryKey: ['shop-orders'] });
+      qc.invalidateQueries({ queryKey: ['orders'] });
+    };
     socket.on('shop_order_new', onNew);
     socket.on('shop_order_updated', onUpdated);
-    socket.on('connect', join);
+    socket.on('connect', rejoin);
     join();
     return () => {
       socket.off('shop_order_new', onNew);
       socket.off('shop_order_updated', onUpdated);
-      socket.off('connect', join);
+      socket.off('connect', rejoin);
       leaveBusinessOrders();
     };
   }, [qc]);
@@ -270,7 +251,6 @@ export default function ShopOrdersPanel({ can }) {
   const step = useMutation({
     mutationFn: ({ order, stage }) => api.moveStage(order.id, stage),
     onSuccess: (res, { order }) => {
-      setFresh((prev) => { const n = new Set(prev); n.delete(order.id); return n; });
       toast.success(`${refOf(order)}: ${stageWord(res?.order?.stage)}.`);
       qc.invalidateQueries({ queryKey: ['shop-orders'] });
     },
@@ -318,13 +298,6 @@ export default function ShopOrdersPanel({ can }) {
                 </label>
               </>
             )}
-            <Button
-              size="sm" variant="ghost" icon={sound ? Bell : BellOff}
-              aria-pressed={sound}
-              onClick={() => { const next = !sound; setSound(next); writeSound(next); }}
-            >
-              {sound ? 'Sound on' : 'Sound off'}
-            </Button>
           </div>
         </div>
       </CardHead>
@@ -369,7 +342,7 @@ export default function ShopOrdersPanel({ can }) {
                   {inLane.map((order) => (
                     <OrderTile
                       key={order.id}
-                      order={order} mayWork={mayWork} isNew={fresh.has(order.id)}
+                      order={order} mayWork={mayWork} isNew={newIds?.has(order.id)}
                       stepping={step.isPending}
                       onStep={(o, stage) => step.mutate({ order: o, stage })}
                       onHandOver={(o) => setHandover({ order: o, code: '' })}

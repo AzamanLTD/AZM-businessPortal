@@ -12,6 +12,9 @@ import { LazyMotion, domAnimation } from 'motion/react';
 import { AuthContext } from '@/lib/AuthContext';
 import { ToastHost } from '@/lib/toast';
 import RestaurantKitchen from '@/pages/RestaurantKitchen';
+import { forgetSeen } from '@/lib/newOrders';
+import { resetOrderSound } from '@/lib/orderSound';
+import { installFakeAudio } from './fakeAudio';
 
 const live = vi.hoisted(() => ({ socket: null }));
 vi.mock('@/lib/socket', async (original) => ({ ...(await original()), getSocket: () => live.socket }));
@@ -297,4 +300,52 @@ it('coalesces board signals, leaves on switch and rejoins only the selected job'
   cleanup();
   expect(emit).toHaveBeenCalledWith('leave_kitchen_board', tema);
   expect(handlers.has('kitchen_board_changed')).toBe(false);
+});
+
+describe('the sound of a new ticket', () => {
+  let audio;
+  beforeEach(() => { window.localStorage.clear(); forgetSeen(); resetOrderSound(); audio = installFakeAudio({ running: true }); });
+  afterEach(() => { cleanup(); audio.remove(); resetOrderSound(); forgetSeen(); window.localStorage.clear(); });
+
+  it('rings and shows a ticket nobody here has looked at, once for the message and the board', async () => {
+    const handlers = new Map();
+    live.socket = { connected: true, timeout() { return this; }, emit() {}, on: (e, fn) => handlers.set(e, fn), off: (e) => handlers.delete(e) };
+    db[OSU.id] = [];
+    open();
+    await screen.findByTestId('kitchen-rail');
+    await settle();
+    expect(audio.chimes).toBe(0);
+    const arrived = ticket(OSU.id, 3, 'NEW');
+    db[OSU.id].push(arrived);
+    act(() => handlers.get('kds_new_order')({ businessProfileId: OSU.id, order: arrived }));
+    const notice = await screen.findByTestId('new-order-notice');
+    expect(notice).toHaveTextContent('1 new ticket');
+    expect(notice).toHaveTextContent('Ticket 3, Osu table 3');
+    expect(screen.getByTestId('rail-ticket-biz-osu-t3')).toHaveAttribute('data-new', 'true');
+    expect(audio.chimes).toBe(1);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Got it' }));
+    expect(screen.queryByTestId('new-order-notice')).toBeNull();
+    expect(screen.getByTestId('rail-ticket-biz-osu-t3')).not.toHaveAttribute('data-new');
+  });
+
+  it('answered here stays answered after a reload, and a ticket sent while the board was closed rings', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Got it' }));
+    cleanup(); forgetSeen(); resetOrderSound(); window.localStorage.removeItem('az.orderSound.lastRing');
+    const before = audio.chimes;
+    db[OSU.id].push({ ...ticket(OSU.id, 5, 'NEW'), sentAt: new Date(Date.now() - 3_600_000).toISOString() });
+    open();
+    const notice = await screen.findByTestId('new-order-notice');
+    expect(notice).toHaveTextContent('1 new ticket');
+    expect(notice).toHaveTextContent('Osu table 5');
+    expect(audio.chimes).toBe(before + 1);
+  });
+
+  it('does not ring for a ticket the kitchen has already started', async () => {
+    db[OSU.id] = [ticket(OSU.id, 6, 'READY')];
+    open();
+    await screen.findByText('Osu table 6');
+    expect(screen.queryByTestId('new-order-notice')).toBeNull();
+    expect(audio.chimes).toBe(0);
+  });
 });

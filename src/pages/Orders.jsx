@@ -39,6 +39,11 @@ import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import PaymentReview from '@/components/shop/PaymentReview';
 import ShopOrdersPanel from '@/components/shop/ShopOrdersPanel';
+import { NewOrderNotice, OrderSoundControl, OrderSoundQuestion } from '@/components/orders/NewOrderAlert';
+import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
+import { newStoreOrders } from '@/lib/newOrders';
+import { usePaneActive } from '@/lib/paneActive';
+import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
 
 const VIEWS = [{ value: 'kanban', label: 'Kanban', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }];
 const STATUS_OPTIONS = [{ value: '', label: 'All statuses' }, ...ORDER_STATUSES.map((s) => ({ value: s.value, label: s.label }))];
@@ -94,7 +99,9 @@ export default function Orders() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { isAdminView } = useAuth();
+  const { isAdminView, bizProfile } = useAuth();
+  const businessId = bizProfile?.id;
+  const paneActive = usePaneActive();
   const { ready, can } = useOrderRights();
   const mayRead = can(ORDER_READ);
   const mayManage = can(ORDER_WORK);
@@ -125,6 +132,26 @@ export default function Orders() {
     queryFn: () => ordersApi.stats(),
     refetchInterval: 30_000,
     enabled: asks,
+  });
+
+  // The orders to start, whatever the filters below hide: the open pickup and
+  // delivery orders, and the newest paid ones. These ring until somebody looks.
+  const openQ = useQuery({ ...OPEN_SHOP_ORDERS, enabled: asks });
+  const paidQ = useQuery({
+    queryKey: ['orders', 'to-start', businessId],
+    queryFn: () => ordersApi.list({ status: 'PAID', limit: 50 }),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+    enabled: asks && Boolean(businessId),
+  });
+  // One of the two failing must not silence the other.
+  const toStart = useMemo(
+    () => (openQ.data || paidQ.data ? newStoreOrders(openQ.data?.orders || [], paidQ.data?.orders || []) : undefined),
+    [openQ.data, paidQ.data],
+  );
+  const alert = useNewOrderAlert({
+    board: 'orders', businessId, rows: toStart, more: Boolean(paidQ.data?.hasMore), active: asks && paneActive,
+    complete: !openQ.isPending && !paidQ.isPending,
   });
 
   const loaded = ordersQ.data?.orders || [];
@@ -165,7 +192,10 @@ export default function Orders() {
   const allChosen = visible.length > 0 && chosen.length === visible.length;
   const toggleAll = () => setSelected(allChosen ? new Set() : new Set(visible.map((o) => o.id)));
   const clearFilters = () => { setTerm(''); setDateFrom(''); setDateTo(''); setSearchParams({}); };
-  const open = (order) => navigate(`/orders/${order.id}`);
+  const open = (order) => {
+    if (alert.newIds.has(order.id)) alert.see([order.id]);
+    navigate(`/orders/${order.id}`);
+  };
 
   // ── The figures ───────────────────────────────────────────────────────────
   const stats = readStats(statsQ.data);
@@ -328,6 +358,7 @@ export default function Orders() {
         lede="What customers have ordered, what each order is worth, and where it stands."
         actions={!isAdminView && (
           <div data-tour="orders-header" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {asks && <OrderSoundControl />}
             <Button variant="ghost" icon={RefreshCw} onClick={() => { ordersQ.refetch(); statsQ.refetch(); }} disabled={!asks}>Refresh</Button>
             <Tabs value={view} onValueChange={setView} options={VIEWS} label="How to show the orders" />
           </div>
@@ -338,11 +369,13 @@ export default function Orders() {
         <OwnerOnlyRefusal label="The order figures and the order list" testId="orders-owner-only-kpis" />
       ) : (
         <>
+          {asks && <OrderSoundQuestion />}
+          {asks && <NewOrderNotice fresh={alert.fresh} onGotIt={alert.gotIt} />}
           {mayRead && figures()}
 
           {/* Pickup and delivery: the steps after checkout, live. */}
           <PaymentReview />
-          {asks && <ShopOrdersPanel can={can} />}
+          {asks && <ShopOrdersPanel can={can} newIds={alert.newIds} onNewOrder={alert.announce} />}
 
           <section className="i-section" style={{ marginTop: 32 }}>
             <div className="i-section__head">
