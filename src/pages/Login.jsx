@@ -3,13 +3,39 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { Eye, EyeOff, AlertCircle, Check } from '@/components/icons';
 import { Button, Card, CardBody, Input } from '@/components/instrument';
+import ProviderButtons from '@/components/ProviderButtons';
+import { askProvider, offeredProviders, providerName } from '@/lib/providerSignIn';
 
 // What the portal is for, said on the brand panel.
 const POINTS = [
-  ['Secure escrow payments', 'Every order is protected by smart escrow'],
-  ['Real-time order tracking', 'Know exactly where every order stands'],
-  ['Instant notifications', 'Get alerted the moment a customer pays'],
+  ['Your shop', 'Products, menus, prices and photos'],
+  ['Your orders', 'What came in and where each one stands'],
+  ['Your team and books', 'Staff, shifts and your figures, in cedis'],
 ];
+
+const SUPPORT = 'support@azaman.me';
+
+// The server knows the identity but wants more before it opens the account:
+// the password, the authenticator code, or both (POST /api/auth/business-session/sso).
+const ASKS = {
+  SSO_LINK_REQUIRED: { password: true },
+  SSO_LINK_AND_TOTP_REQUIRED: { password: true, totp: true },
+  SSO_TOTP_REQUIRED: { totp: true },
+};
+const WHY = {
+  SSO_LINK_REQUIRED: 'This email already has a password. Enter it once to connect the two.',
+  SSO_LINK_AND_TOTP_REQUIRED: 'This email already has a password and an authenticator. Enter both once to connect them.',
+  SSO_TOTP_REQUIRED: 'Enter the code from your authenticator app.',
+};
+// A wrong password or code: the same questions stay open.
+const WRONG = new Set(['SSO_LINK_DENIED', 'SSO_TOTP_DENIED']);
+
+function refusal(err, provider) {
+  const name = providerName(provider);
+  if (err.code === 'SSO_NO_ACCOUNT') return `No Azaman account uses this ${name} sign-in. Create your account in the Azaman app first.`;
+  if (err.statusCode === 404) return `${name} sign-in is not ready yet. Use your email and password.`;
+  return err.message || `${name} sign-in did not finish. Try again.`;
+}
 
 function Brand({ small = false }) {
   return (
@@ -25,7 +51,7 @@ function Brand({ small = false }) {
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, loginWithProvider } = useAuth();
   const passwordId = useId();
 
   const [email, setEmail]     = useState('');
@@ -33,6 +59,54 @@ export default function Login() {
   const [showPw, setShowPw]   = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
+  const [forgot, setForgot]   = useState(false);
+  const [provider, setProvider] = useState(null); // the one being asked now
+  const [step, setStep]       = useState(null);   // { provider, idToken, code }: more proof wanted
+  const [proof, setProof]     = useState({ password: '', totp: '' });
+  const offered = offeredProviders();
+  const asks = step ? ASKS[step.code] : null;
+
+  const enterWith = async (attempt, more = {}) => {
+    setProvider(attempt.provider);
+    try {
+      await loginWithProvider({ provider: attempt.provider, idToken: attempt.idToken, ...more });
+      navigate('/');
+    } catch (err) {
+      if (ASKS[err.code]) {
+        setStep({ ...attempt, code: err.code });
+      } else {
+        // Anything but a wrong answer ends this attempt; the person starts again.
+        if (!WRONG.has(err.code)) setStep(null);
+        setError(refusal(err, attempt.provider));
+      }
+    } finally {
+      setProof({ password: '', totp: '' });
+      setProvider(null);
+    }
+  };
+
+  const pick = async (name) => {
+    setError('');
+    setProvider(name);
+    let idToken = null;
+    try {
+      idToken = await askProvider(name);
+    } catch (err) {
+      setError(err.message);
+    }
+    if (!idToken) { setProvider(null); return; }
+    await enterWith({ provider: name, idToken });
+  };
+
+  const sendProof = (e) => {
+    e.preventDefault();
+    setError('');
+    if ((asks.password && !proof.password) || (asks.totp && !proof.totp.trim())) { setError('Fill in what is asked to go on.'); return; }
+    enterWith(step, {
+      ...(asks.password && { password: proof.password }),
+      ...(asks.totp && { totpToken: proof.totp.trim() }),
+    });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -49,6 +123,13 @@ export default function Login() {
     }
   };
 
+  const problem = error && (
+    <div className="i-banner i-banner--stop" role="alert">
+      <AlertCircle size={16} strokeWidth={1.75} />
+      <div className="i-banner__body">{error}</div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex" style={{ background: 'var(--bg)' }}>
 
@@ -62,7 +143,7 @@ export default function Login() {
             Manage your business with ease
           </h1>
           <p className="i-muted" style={{ margin: 0 }}>
-            List products, receive payments, track orders, and grow your business on Ghana's most trusted P2P platform.
+            Your products, orders, team and books in one place, in cedis.
           </p>
         </div>
 
@@ -92,8 +173,31 @@ export default function Login() {
           <Card>
             <CardBody>
               <h2 style={{ margin: '0 0 6px', font: '600 22px/1.25 var(--font)', letterSpacing: '-0.015em', color: 'var(--text)' }}>Welcome back</h2>
-              <p className="i-muted" style={{ margin: '0 0 24px' }}>Sign in to your business account</p>
+              <p className="i-muted" style={{ margin: '0 0 24px' }}>{step ? WHY[step.code] : 'Sign in to your business account'}</p>
 
+              {step ? (
+                <form onSubmit={sendProof} style={{ display: 'grid', gap: 16 }}>
+                  {asks.password && (
+                    <Input label="Azaman password" type="password" autoComplete="current-password"
+                      value={proof.password} onChange={e => setProof({ ...proof, password: e.target.value })} />
+                  )}
+                  {asks.totp && (
+                    <Input label="Authenticator code" inputMode="numeric" autoComplete="one-time-code"
+                      value={proof.totp} onChange={e => setProof({ ...proof, totp: e.target.value })} />
+                  )}
+                  {problem}
+                  <Button type="submit" variant="primary" busy={Boolean(provider)} style={{ width: '100%' }}>
+                    {provider ? 'Signing in' : 'Continue'}
+                  </Button>
+                  <Button type="button" variant="ghost" disabled={Boolean(provider)} onClick={() => { setStep(null); setError(''); }}>Back</Button>
+                </form>
+              ) : (<>
+              {offered.length > 0 && (
+                <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
+                  <ProviderButtons busy={provider} onPick={pick} />
+                  <p className="i-small" style={{ margin: '6px 0 0', textAlign: 'center' }}>or with your email</p>
+                </div>
+              )}
               <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 16 }}>
                 <Input
                   label="Email address"
@@ -126,22 +230,28 @@ export default function Login() {
                   </div>
                 </div>
 
-                {error && (
-                  <div className="i-banner i-banner--stop">
-                    <AlertCircle size={16} strokeWidth={1.75} />
-                    <div className="i-banner__body">{error}</div>
-                  </div>
-                )}
+                {problem}
 
-                <Button type="submit" variant="primary" busy={loading} style={{ width: '100%', marginTop: 4 }}>
+                <Button type="submit" variant="primary" busy={loading} disabled={Boolean(provider)} style={{ width: '100%', marginTop: 4 }}>
                   {loading ? 'Signing in' : 'Sign in'}
                 </Button>
               </form>
+
+              <Button type="button" variant="ghost" size="sm" aria-expanded={forgot} onClick={() => setForgot(!forgot)} style={{ width: '100%', marginTop: 12 }}>
+                Forgot your password?
+              </Button>
+              {forgot && (
+                <p className="i-small" style={{ margin: '8px 0 0' }}>
+                  {offered.length > 0 && `If you joined with ${offered.map(providerName).join(' or ')}, use that button above. You can set a password afterwards in Settings. `}
+                  We cannot send a reset link by email yet. Write to <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a> for help.
+                </p>
+              )}
+              </>)}
             </CardBody>
           </Card>
 
           <p className="i-small" style={{ margin: '20px 0 0', textAlign: 'center' }}>
-            Need access? Contact your Azaman account manager.
+            New here? Create your account in the Azaman app, then sign in with the same details. Staff: your employer adds you by your Azaman username.
           </p>
         </div>
       </div>

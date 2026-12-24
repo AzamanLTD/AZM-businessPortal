@@ -364,8 +364,8 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadProfile, loadAdminBusinesses]);
 
-  const login = useCallback(async (email, password) => {
-    const data = await auth.login(email, password);
+  // What follows a sign-in, whichever way it was made.
+  const enter = useCallback(async (data) => {
     const me = identityOf(data);
     localStorage.setItem('biz_user', JSON.stringify(me));
     setUser(me);
@@ -392,6 +392,9 @@ export function AuthProvider({ children }) {
     }
     return me;
   }, [loadProfile, loadAdminBusinesses]);
+
+  const login = useCallback(async (email, password) => enter(await auth.login(email, password)), [enter]);
+  const loginWithProvider = useCallback(async (proof) => enter(await auth.sso(proof)), [enter]);
 
   const logout = useCallback(async () => {
     disconnectSocket();
