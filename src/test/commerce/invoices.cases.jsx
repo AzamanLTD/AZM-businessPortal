@@ -286,6 +286,102 @@ export function registerInvoicesTests() {
       });
     });
 
+    // ── the paper, and paying the shop directly ─────────────────────────────
+    describe('paid to the shop directly', () => {
+      const openCedi = async (opts = {}) => {
+        const view = mountPage(Invoices, { route: '/invoices', extra: 'cedi=sent', ...opts });
+        const row = (await rows()).find((r) => r.textContent.includes('GH₵ 1,788.00'));
+        fireEvent.click(within(row).getByRole('button', { name: /^View / }));
+        await screen.findByTestId('invoice-paper');
+        return view;
+      };
+
+      it('draws the invoice as the paper: columns, taxes, total and note, with no stamp while it waits', async () => {
+        await openCedi();
+        const paper = screen.getByTestId('invoice-paper');
+        expect(within(paper).getAllByRole('columnheader')).toHaveLength(3);
+        expect(within(paper).getByText('420.00 each')).toBeTruthy();
+        expect(within(paper).getByText('1,260.00')).toBeTruthy();
+        expect(within(paper).getByText('VAT 15%')).toBeTruthy();
+        expect(within(paper).getByText('Total to pay')).toBeTruthy();
+        expect(within(paper).getByText('GH₵ 1,788.00')).toBeTruthy();
+        expect(within(paper).getByText(/Panels are wrapped/)).toBeTruthy();
+        expect(screen.queryByTestId('invoice-stamp')).toBeNull();
+      });
+
+      it('takes two taps, sends the method and stamps the paper only from the answer, then can be undone', async () => {
+        await openCedi();
+        const sent = recordBodies();
+        fireEvent.click(screen.getByRole('button', { name: 'Mark as paid' }));
+        expect(sent.some((s) => s.method === 'POST')).toBe(false);
+        fireEvent.click(within(await screen.findByTestId('mark-paid')).getByRole('button', { name: 'MoMo' }));
+        expect(screen.queryByTestId('invoice-stamp')).toBeNull();
+        expect((await screen.findByTestId('invoice-stamp')).getAttribute('aria-label')).toMatch(/^Paid /);
+        expect(sent.find((s) => s.url.endsWith('/mark-paid')).body).toEqual({ method: 'MOMO' });
+        expect((await screen.findByTestId('paid-outside')).textContent).toContain('MoMo');
+        expect(screen.queryByRole('button', { name: 'Mark as paid' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mark as not paid' }));
+        await waitFor(() => expect(screen.queryByTestId('invoice-stamp')).toBeNull());
+        expect(await screen.findByRole('button', { name: 'Mark as paid' })).toBeTruthy();
+      });
+
+      it('sends a note when one was asked for', async () => {
+        await openCedi();
+        const sent = recordBodies();
+        fireEvent.click(screen.getByRole('button', { name: 'Mark as paid' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Add a note' }));
+        fireEvent.change(screen.getByLabelText('Note for your shop only'), { target: { value: ' Paid at the gate ' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Cash' }));
+        await screen.findByTestId('invoice-stamp');
+        expect(sent.find((s) => s.url.endsWith('/mark-paid')).body).toEqual({ method: 'CASH', note: 'Paid at the gate' });
+      });
+
+      it('puts no stamp on the paper when the server refuses or fails', async () => {
+        await openCedi({ fail: 'invoice-act' });
+        fireEvent.click(screen.getByRole('button', { name: 'Mark as paid' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Bank' }));
+        await waitFor(() => expect(askedWith('POST', '/mark-paid')).toBe(true));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Bank' }).disabled).toBe(false));
+        expect(screen.queryByTestId('invoice-stamp')).toBeNull();
+      });
+
+      it('is not offered by a server without it, nor to someone who may only look', async () => {
+        const old = await openCedi({ extra: 'cedi=sent&outside=off' });
+        expect(screen.queryByRole('button', { name: 'Mark as paid' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Void invoice' })).toBeTruthy();
+        old.unmount();
+        await openCedi({ as: 'staff', rights: 'invoices.view' });
+        expect(screen.queryByRole('button', { name: 'Mark as paid' })).toBeNull();
+      });
+
+      it('stamps a voided invoice VOID, and opens a paid one already stamped', async () => {
+        const first = await openCedi({ extra: 'cedi=void' });
+        expect(screen.getByTestId('invoice-stamp').textContent).toContain('VOID');
+        first.unmount();
+        await openCedi({ extra: 'cedi=paid' });
+        expect(screen.getByTestId('invoice-stamp').textContent).toContain('PAID');
+        // Nothing just happened, so nothing falls.
+        expect(screen.getByTestId('invoice-paper').querySelector('[data-falls]')).toBeNull();
+      });
+
+      it('fills the paper in as a new invoice is written, with dashes for what is not known', async () => {
+        mountPage(Invoices, { route: '/invoices', extra: 'tax=none' });
+        await rows();
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
+        const paper = await screen.findByTestId('invoice-paper');
+        expect(paper.textContent).not.toContain('0.00');
+        fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Office lunch' } });
+        fireEvent.change(screen.getByLabelText('Item 1 quantity'), { target: { value: '3' } });
+        expect(within(paper).getByText('Office lunch')).toBeTruthy();
+        expect(paper.textContent).not.toContain('0.00');
+        fireEvent.change(screen.getByLabelText('Item 1 price'), { target: { value: '12.50' } });
+        expect(within(paper).getByText('12.50 each')).toBeTruthy();
+        expect(within(paper).getByText('GH₵ 37.50')).toBeTruthy();
+        expect(within(paper).queryByTestId('invoice-stamp')).toBeNull();
+      });
+    });
+
     // ── (f) admin view ──────────────────────────────────────────────────────
     describe('admin view', () => {
       it('shows the owner-only refusal and never asks for the list', async () => {

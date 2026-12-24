@@ -177,6 +177,22 @@ export default function Invoices() {
     },
   };
 
+  // Paid to the shop directly, and taking that back. The page waits for the
+  // invoice to be read again before it says so: the stamp follows the server.
+  const settlePaid = async (call, done, failed) => {
+    try {
+      await call();
+      await qc.invalidateQueries({ queryKey: ['biz-invoice'] });
+      toast.go(done);
+      return { ok: true };
+    } catch (error) {
+      toast.stop(failed, { description: whyFailed(error) });
+      return { ok: false };
+    } finally { refresh(); }
+  };
+  act.markPaid = (inv, paid) => settlePaid(() => invoicesApi.markPaid(inv.id, paid), `${inv.invoiceRef} is marked as paid.`, 'The invoice was not marked as paid');
+  act.undoPaid = (inv) => settlePaid(() => invoicesApi.undoPaid(inv.id), `${inv.invoiceRef} is waiting to be paid again.`, 'The paid mark was not taken back');
+
   // The PDF is made here, from the invoice in full (the list has no lines).
   const printInvoice = async (invoice) => {
     try {

@@ -5,12 +5,19 @@
  * the print dialog. The user can "Save as PDF" from there. No external
  * dependencies required — works on all browsers, produces high-quality vector PDF.
  *
+ * The layout is the paper the invoice is shown on (components/commerce/InvoicePaper):
+ * the shop's own colour, a ruled Qty / Item / GH₵ table, a double rule under the
+ * total, and the PAID or VOID stamp of the invoice's own status. On screen the
+ * sheet is tinted; printed, it is left white.
+ *
  * Usage:
  *   import { generateInvoicePDF } from '@/lib/invoicePdf';
  *   generateInvoicePDF(invoice, businessProfile, { rate });
  */
 import { safeUrl } from './safeUrl';
 import { fmtGhs, fromUsdc } from './cedi';
+import { bareCedi, paperColours, shopColour, stampFor } from '@/components/commerce/invoicePaperLook';
+import wear from '@/assets/invoice/stamp-wear.png';
 
 // Every amount is printed in cedis. A cedi invoice (currency 'GHS') keeps its
 // money in the *Ghs columns of the invoice, its lines and its taxes: printed
@@ -47,7 +54,7 @@ const logoSrc = (url) => {
 
 function formatDate(d) {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' });
+  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {}) {
@@ -61,11 +68,14 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
   const customerName = esc(invoice.customer?.username || 'Customer');
   const customerId = esc(invoice.customer?.azamanId || '');
   const invRef = esc(invoice.invoiceRef || `INV-${invoice.id}`);
-  const invStatus = esc(invoice.status || 'DRAFT');
-  const createdAt = formatDate(invoice.createdAt);
-  const sentAt = formatDate(invoice.sentAt);
-  const paidAt = formatDate(invoice.paidAt);
-  const dueDate = invoice.dueDate ? formatDate(invoice.dueDate) : '';
+  const dates = [
+    ['Written', invoice.createdAt], ['Sent', invoice.sentAt], ['Due', invoice.dueDate],
+    ...(invoice.status === 'PAID' ? [['Paid', invoice.paidAt]] : []),
+    ...(invoice.status === 'VOIDED' ? [['Voided', invoice.voidedAt]] : []),
+  ].filter(([, when]) => when);
+  const stamp = stampFor(invoice.status);
+  const stampedAt = invoice.status === 'PAID' ? invoice.paidAt : invoice.voidedAt;
+  const colours = paperColours(shopColour(invoice, bizProfile));
 
   const locationLabel = esc(invoice.location?.label || '');
   const locationAddress = esc(invoice.location?.address || '');
@@ -101,6 +111,16 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
   const businessNote = esc(invoice.businessNote || '');
   const customerNote = esc(invoice.customerNote || '');
 
+  const place = [locationLabel, locationAddress, tableLabel].filter(Boolean).join(', ');
+  const contact = [bizAddress, bizPhone, bizEmail, bizId ? `ID: ${bizId}` : ''].filter(Boolean).join('<br>');
+  const totalLabel = invoice.status === 'PAID' ? 'Total paid' : invoice.status === 'VOIDED' ? 'Total' : 'Total to pay';
+  // A cedi invoice is paid to the shop itself: the copy says how, and what to write on a MoMo.
+  // A table's invoice is settled at the till, so it carries no such line.
+  const payLine = cedi && invoice.status === 'SENT' && !tableLabel
+    ? `<div class="pay"><b>How to pay</b><p>Pay ${bizName} directly, in cash or by MoMo, and write <strong>${invRef}</strong> on the MoMo. Azaman does not take this payment.</p></div>` : '';
+  const sum = (name, value) => `<div><dt>${name}</dt><dd>${bareCedi(value)}</dd></div>`;
+  const wornInk = esc(new URL(wear, window.location.href).href);
+
   // Build the HTML for print
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -111,232 +131,133 @@ export function generateInvoicePDF(invoice, bizProfile = {}, { rate = null } = {
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    color: #1a1a2e; background: #f5f5f5; padding: 20px;
+    font: 400 14px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: #1d1f22; background: #eceae4; padding: 72px 16px 32px;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  .invoice-container {
-    max-width: 800px; margin: 0 auto; background: #fff;
-    border-radius: 12px; overflow: hidden; border: 1px solid #e5e7eb;
+  .invoice-container { max-width: 720px; margin: 0 auto; background: #fbf8f1; border-radius: 5px; border: 1px solid #d9d3c6; }
+  .invoice-inner { padding: 44px 48px 40px; }
+  .soft { color: #66645e; }
+  h1, .logo { font-family: 'DM Serif Display', Georgia, 'Times New Roman', serif; font-weight: 400; }
+
+  .head { display: flex; justify-content: space-between; gap: 24px; }
+  .shop { display: flex; gap: 14px; align-items: center; min-width: 0; }
+  .logo { flex: none; width: 56px; height: 56px; border-radius: 18px; object-fit: cover; background: ${colours.shop}; color: ${colours.on}; font-size: 31px; line-height: 56px; text-align: center; }
+  .shop b { display: block; font-size: 18px; }
+  .contact { font-size: 12px; text-align: right; }
+  .title { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; margin-top: 32px; }
+  h1 { font-size: 46px; line-height: 1; color: ${colours.ink}; }
+  .no { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .no span { font-weight: 400; }
+  .meta { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 20px 0 24px; }
+  .meta div:first-child { margin-right: auto; }
+  .meta dt { font-size: 12px; color: #66645e; }
+  .meta dd { font-weight: 600; }
+
+  table { width: 100%; border-collapse: collapse; border-top: 2px solid ${colours.ink}; }
+  th { padding: 8px 0; font-size: 12px; font-weight: 400; color: #66645e; text-align: left; border-bottom: 1px solid #d9d3c6; }
+  td { padding: 11px 0; vertical-align: top; border-bottom: 1px solid #d9d3c6; overflow-wrap: anywhere; }
+  tr { break-inside: avoid; }
+  th:first-child, td:first-child { width: 48px; padding-right: 12px; color: #66645e; font-variant-numeric: tabular-nums; }
+  th:last-child, td:last-child { padding-left: 16px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td b { font-weight: 500; }
+  td small { display: block; font-size: 12px; color: #66645e; }
+  td:last-child { font-weight: 600; }
+
+  .end { break-inside: avoid; }
+  .sums { position: relative; padding: 14px 0 10px; }
+  .sums.stamped { min-height: 118px; }
+  .sums dl { width: 50%; margin-left: auto; }
+  .sums dl div { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; color: #66645e; font-variant-numeric: tabular-nums; }
+  .sums dd { white-space: nowrap; }
+  .grand { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0 11px; border-top: 1px solid #1d1f22; border-bottom: 4px double #1d1f22; font-weight: 600; }
+  .grand strong { font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .stamp { position: absolute; left: 0; top: 20px; padding: 7px 15px 8px; border: 4px solid; border-radius: 11px; outline: 1px solid; outline-offset: 2px; text-align: center; transform: rotate(-11deg); opacity: .88;
+    -webkit-mask: url("${wornInk}") center / 100% 100%; mask: url("${wornInk}") center / 100% 100%; }
+  .stamp b { display: block; font-size: 32px; line-height: 1; font-weight: 800; letter-spacing: .06em; }
+  .stamp i { font-size: 11px; font-style: normal; font-weight: 700; text-transform: uppercase; }
+  .stamp-PAID { color: #1c7a4c; }
+  .stamp-VOID { color: #a5352b; }
+  .void .title, .void .meta, .void table, .void .sums dl, .void .grand { opacity: .55; }
+  .void .grand strong { text-decoration: line-through; }
+
+  .memo { margin-top: 18px; break-inside: avoid; }
+  .memo span { display: block; font-size: 12px; color: #66645e; }
+  .memo p { white-space: pre-line; overflow-wrap: anywhere; }
+  .pay { margin-top: 24px; padding-top: 18px; border-top: 2px dotted #a9a294; break-inside: avoid; }
+  .foot { margin-top: 28px; font-size: 11px; color: #66645e; }
+
+  @media (max-width: 560px) {
+    .invoice-inner { padding: 24px 20px; }
+    .head { display: block; }
+    .contact { text-align: left; margin-top: 10px; }
+    .sums dl { width: 58%; }
   }
-  .invoice-inner { padding: 48px; }
-
-  /* Header */
-  .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; }
-  .biz-info { display: flex; align-items: center; gap: 16px; }
-  .biz-logo { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
-  .biz-logo-placeholder { width: 56px; height: 56px; border-radius: 12px; background: #00d97e; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; color: #fff; }
-  .biz-name { font-size: 20px; font-weight: 700; color: #1a1a2e; }
-  .biz-details { font-size: 12px; color: #666; margin-top: 4px; line-height: 1.5; }
-  .invoice-meta { text-align: right; }
-  .invoice-title { font-size: 28px; font-weight: 800; color: #1a1a2e; letter-spacing: -0.5px; }
-  .invoice-ref { font-size: 14px; color: #666; margin-top: 4px; font-family: monospace; }
-  .status-badge {
-    display: inline-block; padding: 4px 12px; border-radius: 20px;
-    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
-    margin-top: 8px;
-  }
-  .status-paid { background: #d1fae5; color: #065f46; }
-  .status-sent { background: #dbeafe; color: #1e40af; }
-  .status-draft { background: #f3f4f6; color: #6b7280; }
-  .status-voided { background: #fee2e2; color: #991b1b; }
-
-  /* Dates */
-  .dates { display: flex; gap: 32px; margin-bottom: 32px; padding: 16px 0; border-top: 1px solid #eee; border-bottom: 1px solid #eee; }
-  .date-item { display: flex; flex-direction: column; }
-  .date-label { font-size: 10px; font-weight: 600; color: #999; text-transform: uppercase; letter-spacing: 0.5px; }
-  .date-value { font-size: 14px; color: #1a1a2e; margin-top: 4px; }
-
-  /* Parties */
-  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 32px; }
-  .party-block { padding: 20px; background: #f9fafb; border-radius: 10px; }
-  .party-label { font-size: 10px; font-weight: 600; color: #999; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
-  .party-name { font-size: 15px; font-weight: 600; color: #1a1a2e; }
-  .party-sub { font-size: 12px; color: #666; margin-top: 2px; font-family: monospace; }
-  .party-detail { font-size: 12px; color: #666; margin-top: 6px; }
-
-  /* Line items table */
-  .items-table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
-  .items-table th {
-    text-align: left; padding: 10px 12px; background: #f9fafb;
-    font-size: 10px; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px;
-    border-bottom: 2px solid #e5e7eb;
-  }
-  .items-table th.right { text-align: right; }
-  .items-table th.center { text-align: center; }
-  .items-table td { padding: 12px; font-size: 13px; border-bottom: 1px solid #f3f4f6; }
-  .items-table td.right { text-align: right; font-family: monospace; }
-  .items-table td.center { text-align: center; font-family: monospace; }
-  .items-table td.desc { color: #1a1a2e; font-weight: 500; }
-
-  /* Totals */
-  .totals { margin-left: auto; width: 280px; margin-bottom: 24px; }
-  .total-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; }
-  .total-row .label { color: #666; }
-  .total-row .value { font-family: monospace; color: #1a1a2e; }
-  .total-row.grand { border-top: 2px solid #1a1a2e; margin-top: 8px; padding-top: 12px; font-size: 16px; font-weight: 700; }
-  .total-row.grand .value { color: #00d97e; }
-
-  /* Notes */
-  .notes-section { margin-bottom: 24px; }
-  .notes-label { font-size: 10px; font-weight: 600; color: #999; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
-  .notes-content { font-size: 13px; color: #666; padding: 12px 16px; background: #f9fafb; border-radius: 8px; }
-  .notes-content + .notes-content { margin-top: 8px; }
-
-  /* Footer */
-  .footer { text-align: center; padding: 24px 0 0; border-top: 1px solid #eee; margin-top: 16px; }
-  .footer-text { font-size: 11px; color: #999; }
-  .footer-brand { font-size: 13px; font-weight: 600; color: #1a1a2e; margin-bottom: 4px; }
-
-  /* Print */
   @media print {
     body { background: #fff; padding: 0; }
-    .invoice-container { border: 0; border-radius: 0; max-width: 100%; }
-    @page { margin: 0.5in; size: A4; }
+    .invoice-container { border: 0; border-radius: 0; max-width: 100%; background: #fff; }
+    .invoice-inner { padding: 0; }
+    @page { margin: 0.6in; size: A4; }
     .no-print { display: none; }
   }
   .print-btn {
-    position: fixed; top: 20px; right: 20px; z-index: 100;
-    padding: 10px 20px; background: #1a1a2e; color: #fff; border: none;
-    border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer;
+    position: fixed; top: 16px; right: 16px; z-index: 100;
+    height: 44px; padding: 0 20px; background: #1d1f22; color: #fff; border: none;
+    border-radius: 12px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
   }
-  .print-btn:hover { background: #33334d; }
-  .print-btn:focus-visible { outline: 2px solid #1a1a2e; outline-offset: 2px; }
+  .print-btn:hover { background: #3a3d42; }
+  .print-btn:focus-visible { outline: 2px solid #1d1f22; outline-offset: 2px; }
 </style>
 </head>
 <body>
-  <button class="print-btn no-print" onclick="window.print()">Print / Save as PDF</button>
-  <div class="invoice-container">
+  <button class="print-btn no-print" onclick="window.print()">Print or save as PDF</button>
+  <div class="invoice-container${stamp === 'VOID' ? ' void' : ''}">
     <div class="invoice-inner">
-      <!-- Header -->
-      <div class="header">
-        <div class="biz-info">
-          ${bizLogo
-            ? `<img class="biz-logo" src="${bizLogo}" alt="${bizName}" />`
-            : `<div class="biz-logo-placeholder">${(bizName || 'B').charAt(0).toUpperCase()}</div>`
-          }
-          <div>
-            <div class="biz-name">${bizName}</div>
-            <div class="biz-details">
-              ${bizAddress ? bizAddress + '<br>' : ''}
-              ${bizPhone ? bizPhone + '<br>' : ''}
-              ${bizEmail ? bizEmail : ''}
-              ${bizId ? '<br>ID: ' + bizId : ''}
-            </div>
-          </div>
+      <div class="head">
+        <div class="shop">
+          ${bizLogo ? `<img class="logo" src="${bizLogo}" alt="" />` : `<div class="logo">${bizName.charAt(0).toUpperCase()}</div>`}
+          <div><b>${bizName}</b>${place ? `<span class="soft">${place}</span>` : ''}</div>
         </div>
-        <div class="invoice-meta">
-          <div class="invoice-title">Invoice</div>
-          <div class="invoice-ref">${invRef}</div>
-          <span class="status-badge status-${invStatus.toLowerCase()}">${invStatus}</span>
-        </div>
+        ${contact ? `<div class="contact soft">${contact}</div>` : ''}
       </div>
 
-      <!-- Dates -->
-      <div class="dates">
-        <div class="date-item">
-          <span class="date-label">Issued</span>
-          <span class="date-value">${createdAt}</span>
-        </div>
-        ${sentAt !== '—' ? `
-        <div class="date-item">
-          <span class="date-label">Sent</span>
-          <span class="date-value">${sentAt}</span>
-        </div>` : ''}
-        ${paidAt !== '—' ? `
-        <div class="date-item">
-          <span class="date-label">Paid</span>
-          <span class="date-value">${paidAt}</span>
-        </div>` : ''}
-        ${dueDate ? `
-        <div class="date-item">
-          <span class="date-label">Due</span>
-          <span class="date-value">${dueDate}</span>
-        </div>` : ''}
-      </div>
+      <div class="title"><h1>Invoice</h1><div class="no"><span class="soft">No.</span> ${invRef}</div></div>
+      <dl class="meta">
+        <div><dt>Billed to</dt><dd>${customerName}</dd>${customerId ? `<dd class="soft" style="font-weight:400">${customerId}</dd>` : ''}</div>
+        ${dates.map(([name, when]) => `<div><dt>${name}</dt><dd>${formatDate(when)}</dd></div>`).join('')}
+      </dl>
 
-      <!-- Parties -->
-      <div class="parties">
-        <div class="party-block">
-          <div class="party-label">Billed To</div>
-          <div class="party-name">${customerName}</div>
-          ${customerId ? `<div class="party-sub">Azaman ID: ${customerId}</div>` : ''}
-        </div>
-        <div class="party-block">
-          <div class="party-label">Location</div>
-          ${locationLabel ? `<div class="party-name">${locationLabel}</div>` : '<div class="party-name">—</div>'}
-          ${locationAddress ? `<div class="party-detail">${locationAddress}</div>` : ''}
-          ${tableLabel ? `<div class="party-detail">Table: ${tableLabel}</div>` : ''}
-        </div>
-      </div>
-
-      <!-- Line items -->
-      <table class="items-table">
-        <thead>
-          <tr>
-            <th>Description</th>
-            <th class="center">Qty</th>
-            <th class="right">Unit Price</th>
-            <th class="right">Total</th>
-          </tr>
-        </thead>
+      <table>
+        <thead><tr><th>Qty</th><th>Item</th><th>GH₵</th></tr></thead>
         <tbody>
-          ${lineItems.map(li => `
-            <tr>
-              <td class="desc">${esc(li.description || '—')}</td>
-              <td class="center">${esc(li.quantity ?? '')}</td>
-              <td class="right">${money(li.unitPrice, li.unitPriceGhs)}</td>
-              <td class="right">${money(li.lineTotal, li.lineTotalGhs)}</td>
-            </tr>
-          `).join('')}
+          ${lineItems.map((li) => {
+            const each = fmtMoney(cedi ? li.unitPriceGhs : li.unitPrice, cedi, rate);
+            return `<tr>
+              <td>${esc(li.quantity ?? '—')}</td>
+              <td><b>${esc(li.description || '—')}</b>${each ? `<small>${each} each</small>` : ''}</td>
+              <td>${bareCedi(money(li.lineTotal, li.lineTotalGhs))}</td>
+            </tr>`;
+          }).join('')}
         </tbody>
       </table>
 
-      <!-- Totals -->
-      <div class="totals">
-        <div class="total-row">
-          <span class="label">Subtotal</span>
-          <span class="value">${subtotal}</span>
+      <div class="end">
+        <div class="sums${stamp ? ' stamped' : ''}">
+          ${stamp ? `<div class="stamp stamp-${stamp}"><b>${stamp}</b>${stampedAt ? `<i>${formatDate(stampedAt)}</i>` : ''}</div>` : ''}
+          <dl>
+            ${sum('Subtotal', subtotal)}
+            ${taxLines.map((t) => sum(`${esc(t.name || 'Tax')}${t.type === 'PERCENTAGE' ? ` ${esc(Number(t.value))}%` : ''}`, money(t.computedAmount, t.computedAmountGhs))).join('')}
+            ${tip ? sum('Tip', tip) : ''}
+            ${fee ? sum('Platform fee', fee) : ''}
+          </dl>
         </div>
-        ${taxLines.map(t => `
-        <div class="total-row">
-          <span class="label">${esc(t.name || 'Tax')}${t.type === 'PERCENTAGE' ? ` (${esc(Number(t.value))}%)` : ''}</span>
-          <span class="value">${money(t.computedAmount, t.computedAmountGhs)}</span>
-        </div>
-        `).join('')}
-        ${tip ? `
-        <div class="total-row">
-          <span class="label">Tip</span>
-          <span class="value">${tip}</span>
-        </div>` : ''}
-        ${fee ? `
-        <div class="total-row">
-          <span class="label">Platform Fee</span>
-          <span class="value" style="color:#999;">${fee}</span>
-        </div>` : ''}
-        <div class="total-row grand">
-          <span class="label">${invStatus === 'PAID' ? 'Total Paid' : 'Amount Due'}</span>
-          <span class="value">${paidAmount}</span>
-        </div>
+        <div class="grand"><span>${totalLabel}</span><strong>${paidAmount}</strong></div>
       </div>
 
-      <!-- Notes -->
-      ${(businessNote || customerNote) ? `
-      <div class="notes-section">
-        ${businessNote ? `
-        <div class="notes-label">Business Note</div>
-        <div class="notes-content">${businessNote}</div>` : ''}
-        ${customerNote ? `
-        <div class="notes-label" style="margin-top:12px;">Customer Note</div>
-        <div class="notes-content">${customerNote}</div>` : ''}
-      </div>` : ''}
-
-      <!-- Footer -->
-      <div class="footer">
-        <div class="footer-brand">${bizName}</div>
-        ${cedi ? '' : '<div class="footer-text">Amounts marked ≈ are approximate cedi values at the current rate.</div>'}
-        <div class="footer-text">Powered by AZAMAN — Mobile money and in-app payments</div>
-      </div>
+      ${businessNote ? `<div class="memo"><span>Note from the shop</span><p>${businessNote}</p></div>` : ''}
+      ${customerNote ? `<div class="memo"><span>Note from the customer</span><p>${customerNote}</p></div>` : ''}
+      ${payLine}
+      <div class="foot">${cedi ? '' : 'Amounts marked ≈ are approximate cedi values at the current rate. '}Made with Azaman</div>
     </div>
   </div>
   <script>
