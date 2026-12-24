@@ -78,6 +78,7 @@ vi.mock('@/components/instrument', async (importOriginal) => {
 
 import { toast } from '@/lib/toast';
 import Payroll from '@/pages/employees/Payroll';
+import { CediRateProvider } from '@/lib/CediRate';
 import { loadUnresolvedWithdrawIntent } from '@/lib/ewaWithdraw';
 
 // The page reads through react-query and its head needs a router, so every
@@ -85,7 +86,8 @@ import { loadUnresolvedWithdrawIntent } from '@/lib/ewaWithdraw';
 // only the dialog is a plain element (no exit animation to wait for).
 const render = (ui) => rtlRender(createElement(
   QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-  createElement(MemoryRouter, null, ui),
+  // 10 cedis a USDC: the operator types cedis, the server is sent the exact USDC.
+  createElement(MemoryRouter, null, createElement(CediRateProvider, { rate: 10 }, ui)),
 ));
 
 async function openWithdrawForm() {
@@ -140,7 +142,7 @@ describe('non-allowlisted responses are UNRESOLVED — identity preserved', () =
     };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     // Not reported as a definitive refusal — may have committed.
@@ -149,7 +151,7 @@ describe('non-allowlisted responses are UNRESOLVED — identity preserved', () =
     expect(loadUnresolvedWithdrawIntent('emp-1').key).toBe(firstKey);
 
     // Bypass blocked: a changed amount is refused while unresolved.
-    await submitAmount('40');
+    await submitAmount('400');
     await waitFor(() => expect(toast.stop.mock.calls.at(-1)[0]).toMatch(/still unresolved/));
     expect(apiState.withdrawCalls).toHaveLength(1);
 
@@ -171,7 +173,7 @@ describe('non-allowlisted responses are UNRESOLVED — identity preserved', () =
     };
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
@@ -196,7 +198,7 @@ describe('malformed 2xx envelopes are UNRESOLVED — a 2xx alone is not proof', 
     apiState.withdrawImpl = async () => malformed;
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await waitFor(() => expect(toast.stop).toHaveBeenCalled());
@@ -222,14 +224,14 @@ describe('only validated authoritative outcomes retire the durable identity', ()
     apiState.withdrawImpl = async () => serverSuccess;
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     const firstKey = apiState.withdrawCalls[0].idempotencyKey;
 
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
     expect(loadUnresolvedWithdrawIntent('emp-1')).toBeNull();
 
     // A genuinely new withdrawal after a validated commit mints a new identity.
-    await submitAmount('25.50');
+    await submitAmount('255.00');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
     expect(apiState.withdrawCalls[1].idempotencyKey).not.toBe(firstKey);
   });
@@ -238,7 +240,7 @@ describe('only validated authoritative outcomes retire the durable identity', ()
     apiState.withdrawImpl = async () => serverReplay;
     render(createElement(Payroll));
     await openWithdrawForm();
-    await submitAmount('25.50');
+    await submitAmount('255.00');
 
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
     expect(toast.go.mock.calls[0][0]).toMatch(/replayed|no new funds moved/i);
@@ -246,10 +248,10 @@ describe('only validated authoritative outcomes retire the durable identity', ()
   });
 
   it.each([
-    ['amount below the documented minimum', 'Minimum withdrawal is 1 AZM.', '0.5'],
-    ['employee lookup refusal', 'Employee not found.', '25.50'],
-    ['eligibility refusal', 'EWA is not available for this employee.', '25.50'],
-    ['treasury refusal', 'Business treasury has insufficient spendable balance for this EWA withdrawal; it was not executed.', '25.50'],
+    ['amount below the documented minimum', 'Minimum withdrawal is 1 AZM.', '5'],
+    ['employee lookup refusal', 'Employee not found.', '255.00'],
+    ['eligibility refusal', 'EWA is not available for this employee.', '255.00'],
+    ['treasury refusal', 'Business treasury has insufficient spendable balance for this EWA withdrawal; it was not executed.', '255.00'],
   ])('a DOCUMENTED pre-commit refusal (%s) retires the identity and surfaces the server message', async (_label, message, amount) => {
     apiState.withdrawImpl = async () => {
       throw Object.assign(new Error(message), { statusCode: 400 });
@@ -267,7 +269,7 @@ describe('only validated authoritative outcomes retire the durable identity', ()
     // again, and a materially different intent mints a fresh key. (An
     // identical retry may reuse the in-session key — safe either way, the
     // backend arbitrates; the durable record is already retired.)
-    await submitAmount('30');
+    await submitAmount('300');
     await waitFor(() => expect(apiState.withdrawCalls).toHaveLength(2));
     expect(apiState.withdrawCalls[1].idempotencyKey).not.toBe(apiState.withdrawCalls[0].idempotencyKey);
   });

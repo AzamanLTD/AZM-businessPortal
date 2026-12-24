@@ -116,6 +116,19 @@ export function sumFigures(figures) {
   return { amount, approx, unavailable: false };
 }
 
+/** Cedis typed into a field: digits with at most two decimals ("25", "25.50"). */
+export const isCediInput = (text) => /^\d+(\.\d{1,2})?$/.test(String(text ?? '').trim());
+
+/** What a cedi field starts with for a figure still kept in USDC: "1550.00", or '' without a rate. */
+export function cediInput(usdc, rate) {
+  const { amount } = cediFigure({ usdc }, rate);
+  return amount === null ? '' : amount.toFixed(2);
+}
+
+/** Beside a cedi field whose figure the server still keeps in USDC. */
+export const CEDI_ENTRY_HINT = 'Kept at today’s rate, so the figure can move a little when the rate does.';
+export const CEDI_ENTRY_CLOSED = `${RATE_UNAVAILABLE}: an amount cannot be set right now.`;
+
 /** The cedi value of a USDC amount as a plain number (for charts and sorting), or null without a rate. */
 export function cediValue(parts, rate) {
   return cediFigure(parts, rate).amount;

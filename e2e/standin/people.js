@@ -184,6 +184,25 @@ export function peopleStandIn(q, who) {
   // security release is out (services/businessOS/employeeFields.js on
   // fix/portal-server-faults): pay only to holders of a payroll right.
   const payFixed = (q.get('fixed') || '').split(',').includes('employee-pay');
+  // services/cediEntry.js: cedis typed into a field kept in USDC. ?rate=none answers as with no usable rate;
+  // ?cedis=ignored as an older server, which does not know the fields.
+  const CEDI_FIELDS = { salaryGhs: 'salaryAmount', hourlyRateGhs: 'hourlyRate', amountGhs: 'amount' };
+  const takeCedis = (source) => {
+    const body = { ...source };
+    const entered = {};
+    for (const [from, to] of Object.entries(CEDI_FIELDS)) {
+      if (body[from] === undefined) continue;
+      const cedis = String(body[from]);
+      delete body[from];
+      if (q.get('cedis') === 'ignored') continue;
+      if (!/^\d+(\.\d{1,2})?$/.test(cedis)) return { bad: invalid(`${from} must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.`) };
+      if (q.get('rate') === 'none') return { bad: fail('Amounts in cedis cannot be saved right now. Nothing was saved. Try again later.', 503, { code: 'RATE_UNAVAILABLE' }) };
+      body[to] = (Number(cedis) / 12.5).toFixed(8);
+      entered[from] = Number(cedis).toFixed(2);
+    }
+    return { body, ...(q.get('cedis') === 'ignored' ? {} : { answer: { entered } }) };
+  };
+
   const PAY_FIELDS = ['payrollType', 'salaryAmount', 'hourlyRate', 'paymentPreference', 'accruedWages', 'withdrawnEarly', 'ewaEligible'];
   const seesPay = unlimited || ownerOrAdmin || holds('payroll.view') || holds('payroll.process');
   const payView = (row) => (!payFixed || seesPay ? row : Object.fromEntries(Object.entries(row).filter(([k]) => !PAY_FIELDS.includes(k))));
@@ -724,7 +743,8 @@ export function peopleStandIn(q, who) {
     // routes/businessOSRoutes.js GET /finance/recurring — finance.view; { data: [templates] } ordered by name
     R('GET', at(`${B}/finance/recurring`), 'finance-recurring', need(['finance.view'], () => ok({ data: [...recurring].sort((a, c) => a.name.localeCompare(c.name)) }))),
     // routes/businessOSRoutes.js POST /finance/recurring — finance.ledger.manage; no validation in the route: the table needs name, category, amount, frequency; answers 200 { data } (not 201)
-    R('POST', at(`${B}/finance/recurring`), 'finance-write', need(['finance.ledger.manage'], (m, body) => {
+    R('POST', at(`${B}/finance/recurring`), 'finance-write', need(['finance.ledger.manage'], (m, sent) => {
+      const { body, bad, answer } = takeCedis(sent); if (bad) return bad;
       const { name, category, amount, description, frequency, dayOfMonth, dayOfWeek } = body;
       const missing = ['name', 'category', 'frequency'].filter((k) => !body[k]).concat(amount == null ? ['amount'] : []);
       if (missing.length) return prismaInvalid('svc.prisma.recurringExpenseTemplate.create()', `Argument \`${missing[0]}\` is missing.`);
@@ -736,7 +756,7 @@ export function peopleStandIn(q, who) {
         dayOfMonth: dayOfMonth ?? null, dayOfWeek: dayOfWeek ?? null, isActive: true, lastPostedAt: null, nextDueAt: next.toISOString(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       };
       recurring.push(row);
-      return ok({ data: row });
+      return ok({ data: row, ...answer });
     })),
     // routes/businessOSRoutes.js PATCH /finance/recurring/:id — finance.ledger.manage; 404 { message } with NO success field when not this business's
     R('PATCH', at(`${B}/finance/recurring/:id`), 'finance-write', need(['finance.ledger.manage'], (m, body) => {
@@ -914,7 +934,8 @@ export function peopleStandIn(q, who) {
       return ok({ success: true, employees: list.map(full).map(payView) });
     })),
     // routes/businessOSRoutes.js POST /employees — requirePermission('employees.create'); employeeService.addEmployee: finds the person by azmId (username or email), refuses OWNER, unknown roles, grants above the actor; 201 { success, employee }
-    R('POST', at(`${B}/employees`), 'employees-write', need(['employees.create'], (m, body) => {
+    R('POST', at(`${B}/employees`), 'employees-write', need(['employees.create'], (m, sent) => {
+      const { body, bad, answer } = takeCedis(sent); if (bad) return bad;
       const role = body.role === undefined ? 'STAFF' : body.role;
       if (role === 'OWNER') return invalid('OWNER is not an assignable employee role — owner authority derives from business ownership. Refusing.');
       if (!ASSIGNABLE_ROLES.includes(role)) return invalid(`Unknown employee role "${role}". Allowed: ${ASSIGNABLE_ROLES.join(', ')}`);
@@ -939,7 +960,7 @@ export function peopleStandIn(q, who) {
         pinCode: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       };
       employees.push(row);
-      return created({ success: true, employee: full(row) });
+      return created({ success: true, employee: full(row), ...answer });
     })),
     // routes/businessOSRoutes.js GET /employees/:id — employees.view; { success, employee } with user, last 10 shifts, last 5 payroll records; employee is null (200) when not this business's
     R('GET', /^\/api\/business-os\/employees\/((?!me$|my-|shifts\/)[^/]+)$/, 'employees', need(['employees.view'], (m) => {
@@ -952,7 +973,8 @@ export function peopleStandIn(q, who) {
       } });
     })),
     // routes/businessOSRoutes.js PATCH /employees/:id — requirePermission('employees.update'); employeeService.updateEmployee: role/permissions/status/terminationDate are REFUSED here; payrollType/salaryAmount/hourlyRate/ewaEligible need payroll.process and never on yourself; you may only edit people whose rights you hold
-    R('PATCH', /^\/api\/business-os\/employees\/((?!me$|my-|shifts\/)[^/]+)$/, 'employees-write', need(['employees.update'], (m, body) => {
+    R('PATCH', /^\/api\/business-os\/employees\/((?!me$|my-|shifts\/)[^/]+)$/, 'employees-write', need(['employees.update'], (m, sent) => {
+      const { body, bad, answer } = takeCedis(sent); if (bad) return bad;
       for (const f of ['role', 'permissions', 'status', 'terminationDate']) {
         if (f in body && body[f] !== undefined) {
           if (f === 'role') return invalid('Role changes are authority-bearing (they reseed the permission set). Use the dedicated role authority (employees.permissions — PATCH /employees/:id/role).');
@@ -974,7 +996,7 @@ export function peopleStandIn(q, who) {
         if (!holds('payroll.process')) return fail('Changing pay needs the payroll permission (Process payroll).', 403, { code: 'PAY_AUTHORITY_REQUIRED' });
       }
       Object.assign(e, data, { updatedAt: new Date().toISOString() });
-      return ok({ success: true, employee: full(e) });
+      return ok({ success: true, employee: full(e), ...answer });
     })),
     // routes/businessOSRoutes.js DELETE /employees/:id — requirePermission('employees.terminate'); sets TERMINATED; answers { success:true } and nothing else
     R('DELETE', /^\/api\/business-os\/employees\/((?!me$|my-|shifts\/)[^/]+)$/, 'employees-write', need(['employees.terminate'], (m) => {

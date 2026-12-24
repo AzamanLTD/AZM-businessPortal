@@ -15,22 +15,10 @@ const SCHEMA = 'blocked on schema: the server field stores USDC and has no cedi 
  * { file, line: a piece of the line, why }
  */
 export const ALLOW = [
-  { file: 'pages/Finance.jsx', line: 'label="Amount (USDC)"', why: `recurring expense amount: RecurringExpenseTemplate.amount, ${SCHEMA}` },
-
   { file: 'pages/TransitCargo.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitCargo.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
   { file: 'pages/TransitManifests.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-
-  { file: 'pages/Marketing.jsx', line: "'Fixed amount off (USDC)'", why: `BusinessPromotion.discountValue. ${SCHEMA}` },
-  { file: 'pages/Marketing.jsx', line: "'Amount off (USDC)'", why: `BusinessPromotion.discountValue. ${SCHEMA}` },
-  { file: 'pages/Marketing.jsx', line: 'label="Minimum spend (USDC)"', why: `BusinessPromotion.minSpendUsdc. ${SCHEMA}` },
-
-  { file: 'pages/employees/Employees.jsx', line: '(USDC)', why: `BusinessEmployee.salaryAmount / hourlyRate. ${SCHEMA}` },
-  { file: 'pages/employees/Payroll.jsx', line: 'Enter an exact amount in USDC', why: `early wage access withdrawal amount is USDC. ${SCHEMA}` },
-  { file: 'pages/employees/Payroll.jsx', line: 'USDC is still unresolved', why: `repeats the USDC amount typed into the withdrawal input. ${SCHEMA}` },
-  { file: 'pages/employees/Payroll.jsx', line: 'USDC may have gone through', why: `repeats the USDC amount typed into the withdrawal input. ${SCHEMA}` },
-  { file: 'pages/employees/Payroll.jsx', line: 'hint={`USDC, up to 8 decimal places', why: `early wage access withdrawal amount is USDC. ${SCHEMA}` },
 ];
 
 /** Every shipped source file under `dir` (tests left out). */

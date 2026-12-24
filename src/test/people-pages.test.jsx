@@ -199,6 +199,29 @@ describe('Money', () => {
     expect(dialog.textContent).not.toMatch(/Binance|USDT|TRC20|ERC20|BEP20|wallet|crypto/i);
   });
 
+  it('a repeat entry is typed and sent in cedis; without a rate it cannot be added', async () => {
+    const view = mount(<Finance />, startServer(), '/finance/expenses');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a recurring expense' }));
+    const form = within(screen.getByRole('dialog'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Kiosk rent at the lorry park' } });
+    fireEvent.change(form.getByLabelText('Category'), { target: { value: 'Rent' } });
+    fireEvent.change(form.getByLabelText('Amount (GH₵)'), { target: { value: '1250.50' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add the expense' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Recurring expense added'));
+    const { body } = asked('POST', /finance\/recurring/)[0];
+    expect(body.amountGhs).toBe('1250.50');
+    expect(body).not.toHaveProperty('amount');
+    const card = (await screen.findByText('Kiosk rent at the lorry park')).closest('[data-testid="recurring-card"]');
+    expect(card.textContent).toContain('≈ GH₵ 1,250.50');
+    view.unmount();
+
+    mount(<Finance />, startServer(), '/finance/expenses', { rate: null });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a recurring expense' }));
+    const closed = within(screen.getByRole('dialog'));
+    expect(closed.getByLabelText('Amount (GH₵)').disabled).toBe(true);
+    expect(closed.getByRole('button', { name: 'Add the expense' }).disabled).toBe(true);
+  });
+
   it('staff without finance.view are told so and nothing about money is asked', async () => {
     mount(<Finance />, startServer('as=staff&rights=shifts.view'), '/finance');
     expect(await screen.findByText('Money is not open to you')).toBeTruthy();
@@ -248,6 +271,54 @@ describe('Employees', () => {
     expect(within(table).getByText('ama.owusu')).toBeTruthy();
     expect(within(table).getByText('≈ GH₵ 10,625.00 a month')).toBeTruthy();
     expect(within(table).getAllByTestId('employee-row')).toHaveLength(14);
+  });
+
+  const editPay = async (person) => {
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getByLabelText(`Actions for ${person}`));
+    fireEvent.click(await screen.findByText('Edit'));
+    return within(await screen.findByRole('dialog'));
+  };
+
+  it('pay is typed in cedis, sent in cedis, and only when it was changed', async () => {
+    mount(<Employees />, startServer());
+    const form = await editPay('ama.owusu'); // 850 kept in USDC, at 12.5
+    const pay = form.getByLabelText('Salary a month (GH₵)');
+    expect(pay.value).toBe('10625.00');
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/USDC|\$/);
+    fireEvent.change(form.getByLabelText('Job title'), { target: { value: 'Owner’s deputy' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(1));
+    expect(asked('PATCH', /employees/)[0].body).toEqual({ title: 'Owner’s deputy' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const again = await editPay('ama.owusu');
+    fireEvent.change(again.getByLabelText('Salary a month (GH₵)'), { target: { value: '12500' } });
+    fireEvent.click(again.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(2));
+    expect(asked('PATCH', /employees/)[1].body).toEqual({ salaryGhs: '12500' });
+    expect(await screen.findByText('≈ GH₵ 12,500.00 a month')).toBeTruthy();
+  });
+
+  it('with no rate, pay is not shown as a figure and cannot be set', async () => {
+    mount(<Employees />, startServer(), '/', { rate: null });
+    const form = await editPay('ama.owusu');
+    const pay = form.getByLabelText('Salary a month (GH₵)');
+    expect([pay.value, pay.disabled]).toEqual(['', true]);
+    expect(form.getByText(/an amount cannot be set right now/)).toBeTruthy();
+    fireEvent.change(form.getByLabelText('Job title'), { target: { value: 'Deputy' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(1));
+    expect(asked('PATCH', /employees/)[0].body).toEqual({ title: 'Deputy' });
+  });
+
+  it('a server that did not take the cedis is never reported as having saved the pay', async () => {
+    mount(<Employees />, startServer('cedis=ignored'));
+    const form = await editPay('ama.owusu');
+    fireEvent.change(form.getByLabelText('Salary a month (GH₵)'), { target: { value: '12500' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('The pay was not saved', expect.anything()));
+    expect(toast.go).not.toHaveBeenCalled();
   });
 
   it('a failed list is a failure: no "No one works here yet", no zero tiles', async () => {
@@ -323,17 +394,19 @@ describe('Employees', () => {
     expect(body).not.toHaveProperty('payrollType');
     expect(body).not.toHaveProperty('salaryAmount');
     expect(body).not.toHaveProperty('hourlyRate');
+    expect(body).not.toHaveProperty('salaryGhs');
+    expect(body).not.toHaveProperty('hourlyRateGhs');
   });
 
-  it('adding someone with the payroll right sends the pay typed', async () => {
+  it('adding someone with the payroll right sends the cedis typed', async () => {
     mount(<Employees />, startServer());
     await screen.findByTestId('employees-table');
     fireEvent.click(screen.getAllByText('Add employee')[0]);
     fireEvent.change(await screen.findByLabelText('Azaman username or email'), { target: { value: 'maame.serwaa' } });
-    fireEvent.change(screen.getByLabelText('Rate an hour (USDC)'), { target: { value: '4.50' } });
+    fireEvent.change(screen.getByLabelText('Rate an hour (GH₵)'), { target: { value: '45.50' } });
     fireEvent.click(screen.getAllByText('Add employee').at(-1));
     await waitFor(() => expect(asked('POST', /\/business-os\/employees$/)).toHaveLength(1));
-    expect(asked('POST', /\/business-os\/employees$/)[0].body).toMatchObject({ payrollType: 'HOURLY', hourlyRate: '4.50' });
+    expect(asked('POST', /\/business-os\/employees$/)[0].body).toMatchObject({ payrollType: 'HOURLY', hourlyRateGhs: '45.50' });
   });
 });
 
