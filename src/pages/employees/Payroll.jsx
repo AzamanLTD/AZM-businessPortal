@@ -283,11 +283,10 @@ export default function Payroll() {
   //    intent key is kept so the retry cannot double-pay.
   const handleWithdrawEwaSubmit = async (e) => {
     e?.preventDefault?.();
-    if (!canEwa) {
-      toast.stop('You do not have permission to manage early wage access');
+    if (!canPayEarly) {
+      toast.stop(canEwa ? 'Paying wages early from here is not open yet' : 'You do not have permission to manage early wage access');
       return;
     }
-    if (!canPayEarly) return;
     const amount = normalizeAmountInput(withdrawAmount);
     if (!amount || Number(amount) <= 0) {
       toast.stop('Enter an exact amount in USDC (plain decimal, up to 8 places), e.g. 25.50');
