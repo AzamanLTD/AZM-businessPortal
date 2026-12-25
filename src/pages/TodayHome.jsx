@@ -35,6 +35,7 @@ import { hasWidget, todayFeedsFor } from '@/lib/capabilities';
 import { toNumber } from '@/lib/commerceMoney';
 import { useCedi } from '@/lib/CediRate';
 import { ORDER_READ, readStats } from '@/lib/ordersModel';
+import { PAYMENT_RIGHTS, isNotForMe, usePaymentCounts } from '@/lib/directPayments';
 import { usePermission } from '@/hooks/usePermission';
 import { useAzTier } from '@/stage/useAzTier';
 import MoneyHero, { readMoney } from '@/components/home/MoneyHero';
@@ -94,6 +95,9 @@ export default function TodayHome() {
   const invoiceQ = useQuery({ queryKey: ['home-figures', 'invoices'], queryFn: () => request('/api/business-os/invoices/stats'), refetchInterval: 60_000, enabled: canSeeInvoices });
   const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => request('/api/business/reservations/stats'), enabled: canSeeReservations });
   const reviewQ = useQuery({ queryKey: ['home-figures', 'reviews'], queryFn: () => request('/api/business/reviews/stats'), enabled: canSeeReviews });
+  // For somebody named for one branch only, the menu has asked already (Layout.jsx): its answer is read here.
+  const asksPayments = !isAdminView && may(PAYMENT_RIGHTS);
+  const paymentsQ = usePaymentCounts(bizProfile?.id, { enabled: asksPayments });
   const alertsQ = useQuery({ queryKey: ['at-risk'], queryFn: () => request('/api/business-os/dashboard/at-risk'), refetchInterval: 60_000, enabled: canSeeAlerts });
   const feed = (key, fn, enabled) => ({ queryKey: ['home-today', key], queryFn: fn, enabled: Boolean(enabled), refetchInterval: 30_000, retry: 1 });
   const kitchenQ = useQuery(feed('kitchen', () => restaurantOpsApi.kitchenOrders({}), can.kitchen));
@@ -122,6 +126,8 @@ export default function TodayHome() {
   const invoices = feedOf(invoiceQ, invoiceFigures, canSeeInvoices);
   const reservations = feedOf(reservationQ, reservationFigures, canSeeReservations);
   const reviews = feedOf(reviewQ, reviewFigures, canSeeReviews);
+  // Someone the server shows no payments has no such line, rather than a refusal.
+  const payments = isAdminView || isNotForMe(paymentsQ.error) || (!asksPayments && !paymentsQ.data) ? off : feedOf(paymentsQ, (counts) => counts);
   const alerts = feedOf(alertsQ, (a) => (Array.isArray(a?.items) ? a.items : null), canSeeAlerts);
   const kitchen = can.kitchen ? feedOf(kitchenQ, kitchenToday) : off;
   const tabs = can.tabs ? feedOf(tabsQ, tabsToday) : off;
@@ -135,7 +141,7 @@ export default function TodayHome() {
   const today = useMemo(() => (stats ? takenToday(stats) : null), [stats]);
   const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
 
-  const needs = needsYouItems(type, { orders, invoices, tabs, lowStock, reservations, alerts, housekeeping, frontDesk, trips, tripsCapped: Boolean(tripsQ.data?.capped) });
+  const needs = needsYouItems(type, { payments, orders, invoices, tabs, lowStock, reservations, alerts, housekeeping, frontDesk, trips, tripsCapped: Boolean(tripsQ.data?.capped) });
   const todayFeeds = {
     orders, today, reviews, kitchen, tabs, soldOut, frontDesk, housekeeping, trips, lowStock,
     tripsCapped: Boolean(tripsQ.data?.capped),

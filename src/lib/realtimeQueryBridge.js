@@ -8,6 +8,8 @@
  * This module is deliberately singleton-per-socket: reconnects replace the
  * listener set instead of accumulating duplicate handlers.
  */
+import { refreshBills } from './directPayments';
+import { qk } from './queryKeys';
 import { getSocket } from './socket';
 
 let boundSocket = null;
@@ -95,6 +97,12 @@ function invalidateEvent(queryClient, event, payload) {
     invalidateInvoices(queryClient, invoiceIdFrom(payload));
   }
 
+  // A payment made outside Azaman moved: the payment, the counts and the bill it is for.
+  if (event === 'outside_payment_updated') {
+    queryClient.invalidateQueries({ queryKey: qk.payments.root });
+    refreshBills(queryClient);
+  }
+
   if (event === 'biz_notification' || event === 'biz_notifications_updated' || event === 'new_notification' || event === 'notifications_updated') {
     invalidateNotifications(queryClient);
 
@@ -137,6 +145,7 @@ export function installRealtimeQueryBridge(queryClient) {
     'escrow_refunded',
     'invoice_paid',
     'invoice_voided',
+    'outside_payment_updated',
     'biz_notification',
     'biz_notifications_updated',
     'new_notification',

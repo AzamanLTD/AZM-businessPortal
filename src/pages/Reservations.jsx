@@ -44,6 +44,7 @@ import { usePermission } from '@/hooks/usePermission';
 import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea, Well,
 } from '@/components/instrument';
+import { PaymentChip, usePaymentsOf } from '@/components/payments/PaymentLink';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { useCediRate } from '@/lib/CediRate';
@@ -478,7 +479,8 @@ export default function Reservations() {
               data-testid="reservation-cancel-reason"
             />
             <p className="i-small">
-              A booking the guest paid for in Azaman is refunded to them.
+              {isPaidIn(cancelling) ? 'What the guest paid in Azaman is refunded to them.'
+                : 'If the guest paid you directly, that money is yours to give back: it stays under Payments to check until they have it.'}
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button variant="ghost" onClick={() => { setCancelling(null); setCancelReason(''); }}>Keep the booking</Button>
@@ -688,6 +690,7 @@ function ReservationTable({
   rows, can, busyId, branchName, branchesReady, onConfirm, onCheckIn, onCheckOut, onNoShow, onCancel, onMove, onAnswer,
 }) {
   const { rate } = useCediRate();
+  const paymentOf = usePaymentsOf('STAY', rows.map((r) => r.id));
   const now = Date.now();
   return (
     <Card style={{ minWidth: 0 }}>
@@ -754,6 +757,7 @@ function ReservationTable({
                   <td data-numeric style={{ paddingTop: 12 }}>
                     <div>{fmtUsdcAsCedi(r.amountUsdc, rate)}</div>
                     {paid && live && <div className="i-small">Paid in Azaman</div>}
+                    <PaymentChip payment={paymentOf(r.id)} whose={r.reservationRef} />
                   </td>
                   <td style={{ paddingTop: 12 }}><Tag tone={meta.tone}>{meta.label}</Tag></td>
                   <td style={{ paddingTop: 8, paddingBottom: 8 }}>

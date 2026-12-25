@@ -29,6 +29,15 @@ export const qk = {
     all:  (businessId) => ['invoices', businessId],
     list: (businessId, filters) => ['invoices', businessId, 'list', filters],
   },
+  // Payments made outside Azaman (src/lib/directPayments.js).
+  payments: {
+    root:   ['direct-payments'],
+    all:    (businessId) => ['direct-payments', businessId],
+    counts: (businessId) => ['direct-payments', businessId, 'counts'],
+    list:   (businessId, filters) => ['direct-payments', businessId, 'list', filters],
+    one:    (businessId, kind, id) => ['direct-payments', businessId, 'one', kind, id],
+    history: (businessId, kind, id) => ['direct-payments', businessId, 'one', kind, id, 'history'],
+  },
   notifications: { all: (businessId) => ['notifications', businessId] },
   employees:     { all: (businessId) => ['employees', businessId] },
   teamChat: {

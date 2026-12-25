@@ -9,6 +9,7 @@ import { AlertTriangle, Banknote, Clock, Search, Ticket } from '@/components/ico
 import {
   Button, Card, CardBody, Dialog, Empty, Input, Skel, Tag,
 } from '@/components/instrument';
+import { PaymentChip, usePaymentsOf } from '@/components/payments/PaymentLink';
 import OutOfDate from '@/components/OutOfDate';
 import { useAuth } from '@/lib/AuthContext';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
@@ -180,6 +181,8 @@ export default function Reservations({ tripId = null, tripName = '', onAllTrips,
     retry: (count, error) => count < 1 && !(error?.statusCode >= 400 && error?.statusCode < 500),
   });
 
+  const paymentOf = usePaymentsOf('SEAT', (q.data || []).map((r) => r.id));
+
   // The server has no reservations to serve yet: nothing is shown rather than an empty list.
   if (!maySee || (isLost(q) && q.error?.statusCode === 404)) return null;
   const rows = q.data || [];
@@ -225,6 +228,7 @@ export default function Reservations({ tripId = null, tripName = '', onAllTrips,
                   <div className="i-row__end" style={{ flex: '0 1 auto', minWidth: 0, flexWrap: 'wrap', rowGap: 8 }}>
                     <span className="i-small"><span className="i-num" style={{ color: 'var(--text)', fontWeight: 600 }}>{ghs(r.amountGhs)}</span> to collect</span>
                     <Tag tone={hold.over ? 'stop' : 'hold'}>{hold.text}</Tag>
+                    <PaymentChip payment={paymentOf(r.id)} whose={`${who}, ${r.bookingRef}`} />
                     {mayConfirm && (
                       <>
                         <Button variant="primary" icon={Banknote} style={TAP} disabled={q.isError} aria-label={`Paid: ${who}, ${r.bookingRef}`} onClick={() => setAct({ kind: 'paid', row: r })}>Paid</Button>

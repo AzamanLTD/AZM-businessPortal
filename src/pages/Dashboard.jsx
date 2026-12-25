@@ -66,6 +66,7 @@ import FloorAttention from '@/components/home/FloorAttention';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import { needsVerification } from '@/lib/testingBusiness';
+import { PAYMENT_RIGHTS, toDo, usePaymentCounts } from '@/lib/directPayments';
 import TodayStrip from '@/components/home/TodayStrip';
 import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
@@ -327,6 +328,10 @@ export default function Dashboard() {
     enabled: canSeeTrips && hasWidget(typeConfig.type, 'trip-figures'),
   });
 
+  // Payments made to the business directly. For somebody named for one branch only, the
+  // menu has asked already (Layout.jsx) and its answer is read here without asking again.
+  const directPayments = toDo(usePaymentCounts(bizProfile?.id, { enabled: !isAdminView && may(PAYMENT_RIGHTS) }).data);
+
   // ── Money (the first card) ──────────────────────────────────────────────
   // Asked for only when this person may see the business's money: the
   // server refuses it otherwise, and a refusal is not shown as zeros.
@@ -406,11 +411,18 @@ export default function Dashboard() {
 
   // ── What needs someone, that this page already knows ────────────────────
   const disputed = orders.state === 'ready' ? toNumber(stats.disputedOrders) : null;
-  const attentionExtra = disputed > 0 ? [{
-    own: true, type: 'DISPUTED_ORDERS', severity: 'urgent', to: '/orders?status=DISPUTED',
-    title: `${fmtCount(disputed)} order${disputed === 1 ? '' : 's'} disputed`,
-    subtitle: 'A customer opened a dispute on the payment',
-  }] : [];
+  const attentionExtra = [
+    disputed > 0 && {
+      own: true, type: 'DISPUTED_ORDERS', severity: 'urgent', to: '/orders?status=DISPUTED',
+      title: `${fmtCount(disputed)} order${disputed === 1 ? '' : 's'} disputed`,
+      subtitle: 'A customer opened a dispute on the payment',
+    },
+    directPayments > 0 && {
+      own: true, type: 'PAYMENTS_TO_CHECK', severity: 'high', to: '/payments',
+      title: `${fmtCount(directPayments)} payment${directPayments === 1 ? '' : 's'} to check`,
+      subtitle: 'Customers say they paid you, or money has to go back',
+    },
+  ].filter(Boolean);
 
   const showTrips = hasWidget(typeConfig.type, 'trip-figures');
   const showTotals = isAdminView || canSeeOrders || canSeeInvoices || canSeeReservations || canSeeTrips;

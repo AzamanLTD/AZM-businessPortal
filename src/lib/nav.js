@@ -15,6 +15,9 @@
  *
  * `perm` is the exact key the server's requirePermission() checks for that
  * page; `ownerOnly` marks pages the server answers for the owner only.
+ * `answered` marks a page whose rights only the server knows (a branch named by
+ * the owner counts too): the owner has it, anyone else once the server has given
+ * them the count of that name.
  * Which kinds of business have a page is src/lib/capabilities.js, the one
  * list: a page it does not give a kind is never in that kind's bars, however
  * it is placed here. `vertical` on a section or page is only where it is
@@ -24,7 +27,7 @@
  */
 
 import {
-  BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
+  BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock, CheckCheck,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
   Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Radar, Receipt, Route, Scale,
   Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
@@ -127,6 +130,10 @@ export const DOMAINS = [
       { id: 'overview', label: 'Overview', icon: Wallet, items: [
         { to: '/finance', label: 'Overview', icon: Wallet, perm: 'finance.view' },
       ] },
+      // What customers paid the business directly, waiting for its answer (/api/external-payments/bills).
+      { id: 'payments', label: 'Payments to check', icon: CheckCheck, waitingNoun: 'to check', items: [
+        { to: '/payments', label: 'Payments to check', icon: CheckCheck, count: 'paymentsToCheck', answered: 'paymentsToCheck' },
+      ] },
       { id: 'pnl', label: 'Profit and loss', icon: LineChart, items: [
         { to: '/finance/pnl', label: 'Profit and loss', icon: LineChart, perm: 'finance.view' },
       ] },
@@ -226,6 +233,7 @@ export function resolveNav({ businessType, hasPermission, isOwner, isAdminView =
     (!n.vertical || n.vertical.includes(businessType)) &&
     (!n.to || pageAvailable(businessType, n.to)) &&
     (n.ownerOnly ? (isOwner || isAdminView) : true) &&
+    (!n.answered || isOwner || isAdminView || counts[n.answered] !== undefined) &&
     (!n.perm || isOwner || isAdminView || hasPermission(n.perm));
 
   return DOMAINS

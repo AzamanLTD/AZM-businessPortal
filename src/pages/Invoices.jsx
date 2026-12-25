@@ -22,7 +22,8 @@
  * In admin view the invoice feed is the owner's and is never asked for; the
  * figures are open to an admin and are shown.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban, CheckCircle2, Download, Eye, FileText, Mail, Percent, Plus, Receipt, Search, Send,
@@ -113,6 +114,11 @@ export default function Invoices() {
   const [creating, setCreating] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [detail, setDetail] = useState(null); // { id, ref }
+  // Opened from somewhere else (a payment, a notice): /invoices?invoice=<id>.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('invoice');
+  useEffect(() => { if (asked) setDetail({ id: asked, ref: null }); }, [asked]);
+  const closeDetail = () => { setDetail(null); if (asked) setParams({}, { replace: true }); };
   const [voiding, setVoiding] = useState(null); // invoices about to be voided from the list
   const [emailing, setEmailing] = useState(null); // the invoice about to be emailed from the list
 
@@ -381,7 +387,7 @@ export default function Invoices() {
         />
       )}
 
-      <InvoiceDetailDialog target={detail} onClose={() => setDetail(null)} rights={can} act={act} onPdf={printInvoice} />
+      <InvoiceDetailDialog target={detail} onClose={closeDetail} rights={can} act={act} onPdf={printInvoice} />
 
       <Dialog open={Boolean(voiding)} onClose={() => { if (!voidMut.isPending) setVoiding(null); }} title={voiding && voiding.length > 1 ? 'Void these invoices?' : 'Void this invoice?'} width={440}>
         {voiding && (

@@ -29,7 +29,9 @@
  *   - who drives a trip is read and set with transit.drivers.manage (see components/transit/TripDrivers.jsx)
  */
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { refreshBills } from '@/lib/directPayments';
+import { qk } from '@/lib/queryKeys';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowDown, BarChart3, Download, Printer, ArrowUp, Armchair, Bus, CalendarClock, Clock, DoorOpen, Flag, Navigation, Pencil, Plus, Repeat, Trash2, UserPlus, Users, XCircle,
@@ -144,6 +146,7 @@ export default function TransitTrips() {
   const trips = tripsQ.data || [];
   // The trip a notice led to: its reservations are shown alone and its row is marked.
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const ledTo = params.get('trip') || null;
   const ledTrip = trips.find((t) => t.id === ledTo) || null;
   const showAllTrips = () => setParams((now) => { const next = new URLSearchParams(now); next.delete('trip'); return next; }, { replace: true });
@@ -239,11 +242,19 @@ export default function TransitTrips() {
     onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be deleted.')); setDeleteFor(null); },
   });
 
-  // Cancelling refunds every paid fare and cannot be taken back, so it is asked first and only then done.
+  // Cancelling gives every held fare back and cannot be taken back, so it is asked first and only then done.
   const cancelTrip = useMutation({
     ...SEND_NOW,
     mutationFn: (id) => transitOpsApi.cancelTrip(id),
-    onSuccess: (answer) => { toast.go(answer?.message || 'Trip cancelled'); setCancelFor(null); refreshTrips(); },
+    onSuccess: (answer) => {
+      // What passengers paid the operator directly is now owed back, one payment for each of them.
+      const owed = answer?.summary?.toGiveBack?.payments > 0;
+      toast.go(answer?.message || 'Trip cancelled', ...(owed ? [{ duration: 15_000, action: <Button size="sm" onClick={() => navigate('/payments?show=back')}>Give it back</Button> }] : []));
+      setCancelFor(null);
+      refreshTrips();
+      refreshBills(qc);
+      qc.invalidateQueries({ queryKey: qk.payments.root });
+    },
     onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be cancelled.')); refreshTrips(); },
   });
 
@@ -677,7 +688,7 @@ export default function TransitTrips() {
       <ConfirmDialog
         open={Boolean(cancelFor)}
         title="Cancel this trip?"
-        confirmLabel="Cancel the trip and refund"
+        confirmLabel="Cancel the trip"
         cancelLabel="Keep the trip"
         danger
         disabled={tripsQ.isError} busy={cancelTrip.isPending}
@@ -688,7 +699,7 @@ export default function TransitTrips() {
           <span className="i-strong">{cancelFor?.routeName}</span>, leaving {when(cancelFor?.departureAt)}, has {toNum(cancelFor?._count?.bookings) ?? '—'} booking(s)
           holding {toNum(cancelFor?._count?.seats) ?? '—'} seat(s).
         </p>
-        <p style={{ margin: 0 }}>Cancelling cancels every active booking and refunds the fares passengers have paid in Azaman. A fare paid to you directly is yours to give back. It cannot be undone.</p>
+        <p style={{ margin: 0 }}>Cancelling cancels every active booking and tells the passengers. A fare held by Azaman goes back by itself. A fare paid to you directly is yours to give back: it stays under Payments to check until the passenger has it. It cannot be undone.</p>
       </ConfirmDialog>
 
       <ConfirmDialog

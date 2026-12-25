@@ -145,7 +145,10 @@ export async function request(path, options = {}) {
 
   // options.asText: a file (a CSV export). An OK answer is returned as text;
   // a refusal is still read as the server's JSON error.
-  const read = (r) => (options.asText && r.ok
+  // options.asBlob: the same for a picture.
+  const read = (r) => (options.asBlob && r.ok
+    ? r.blob().then((blob) => ({ blob }))
+    : options.asText && r.ok
     ? r.text().then((text) => ({ text }))
     : r.json().catch(() => ({ message: r.statusText })));
   let res = await send(accessToken);
@@ -212,5 +215,6 @@ export async function request(path, options = {}) {
     }
     throw err;
   }
+  if (options.asBlob) return data.blob;
   return options.asText ? data.text : data;
 }

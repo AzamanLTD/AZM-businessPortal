@@ -36,7 +36,7 @@ const ORDERS = [
 
 let asked;
 
-function serve({ rights = null, admin = false, failing = [], quiet = false, uncounted = false } = {}) {
+function serve({ rights = null, admin = false, failing = [], quiet = false, uncounted = false, payments = { waiting: 0, refundsOwed: 0 } } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   const actsFor = (...keys) => owner || (!admin && keys.some((k) => (rights || []).includes(k)));
@@ -45,6 +45,9 @@ function serve({ rights = null, admin = false, failing = [], quiet = false, unco
   const need = (key) => json(403, { success: false, message: `Required: ${key}`, requiredPermission: key });
   const n = (busy) => (quiet ? 0 : busy);
   const routes = [
+    // The shop's payments made outside Azaman: staff without a right for them get this 404, with its code.
+    [/\/external-payments\/bills\/business\/[^/]+\/counts/, 'payments', () => (actsFor('orders.manage', 'invoices.manage', 'reservations.manage')
+      ? json(200, { success: true, counts: payments }) : json(404, { success: false, code: 'NOT_FOUND', message: 'This bill does not exist or is not yours.' }))],
     [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : need('finance.view'))],
     [/\/business-os\/finance\/escrow-held/, 'held', () => (holds('finance.view') ? json(200, { success: true, data: { totalHeld: 45.5, escrowCount: 2 } }) : need('finance.view'))],
     [/\/business-os\/dashboard\/at-risk/, 'alerts', () => (holds('analytics.view') ? json(200, { success: true, items: quiet ? [] : [
@@ -148,6 +151,14 @@ describe('the owner of an Eat business', () => {
     await waitFor(() => expect(value('money-today')).toBe('GH₵ 95.50'));
     expect(screen.getByTestId('today-home').textContent).not.toMatch(/\$|USDC/);
     expect(screen.getByTestId('money-hero')).toBeTruthy();
+  });
+
+  it('is told how many payments wait for an answer, and led to them', async () => {
+    serve({ quiet: true, payments: { waiting: 3, refundsOwed: 1 } });
+    open();
+    await waitFor(() => expect(value('payments-to-check')).toBe('4'));
+    expect(screen.getByTestId('td-payments-to-check').closest('a')?.getAttribute('href') ?? screen.getByTestId('td-payments-to-check').getAttribute('href')).toBe('/payments');
+    await waitFor(() => expect(screen.getByTestId('td-needs-summary').textContent).toBe('1 thing needs you'));
   });
 
   it('is told "nothing needs you" only when every figure arrived and every one is 0', async () => {

@@ -10,6 +10,7 @@
  */
 import { fmtCount, toNumber } from '@/lib/commerceMoney';
 import { ORDER_READ } from '@/lib/ordersModel';
+import { toDo } from '@/lib/directPayments';
 import { hasWidget } from '@/lib/capabilities';
 
 export const VERTICALS = {
@@ -36,7 +37,7 @@ const ready = (feed) => Boolean(feed) && feed.state === 'ready';
  * business has none) makes no item at all.
  *
  * @param {string} type  business type
- * @param {object} feeds { orders, invoices, tabs, lowStock, reservations, alerts } in the feedOf shape
+ * @param {object} feeds { payments, orders, invoices, tabs, lowStock, reservations, alerts } in the feedOf shape
  */
 export function needsYouItems(type, feeds) {
   const items = [];
@@ -65,6 +66,7 @@ export function needsYouItems(type, feeds) {
     (rows) => feeds.tripsCapped || rows.some((t) => !t?.status) ? null : rows.filter((t) => t.status === 'BOARDING').length,
     { widget: 'active-trips', right: ['transit.trips.view', 'transit.trips.manage'] });
 
+  add('payments-to-check', 'Payments to check', 'Customers say they paid you, or money has to go back', '/payments', feeds.payments, toDo);
   add('orders-waiting', 'Orders waiting', 'Awaiting payment, hand-over or the buyer', '/orders', feeds.orders,
     (s) => toNumber(s.pendingOrders), { right: ORDER_READ });
   add('orders-disputed', 'Disputed orders', 'A customer opened a dispute on the payment', '/orders?status=DISPUTED', feeds.orders,

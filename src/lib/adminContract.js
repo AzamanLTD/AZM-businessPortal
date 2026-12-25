@@ -142,6 +142,9 @@ export const ADMIN_ROUTE_CONTRACT = {
   // Team messages belong to the two people in them: the server refuses an admin
   // looking in (routes/businessOSTeamChatRoutes.js, TEAM_CHAT_PRIVATE).
   '/team-chat': { level: 'owner-only', reason: 'Team messages are private to the people in them. An admin looking in cannot read or send them.' },
+  // Whether money reached the shop is the shop's own word (outsidePayments/people.js): an admin looking in is refused.
+  '/payments': { level: 'owner-only', reason: 'Only the business can say whether money reached it. An admin looking in cannot answer.' },
+  '/payments/:kind/:id': { level: 'owner-only', reason: 'Only the business can say whether money reached it. An admin looking in cannot answer.' },
   '/settings': { level: 'owner-only' },
   '/showcase': { level: 'owner-only' },
   '/onboarding': { level: 'owner-only' },
