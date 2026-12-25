@@ -174,7 +174,7 @@ describe('the Ride counter', () => {
     await screen.findByText('Not known whether the sale went through');
 
     server.taken = ['1A'];
-    fireEvent.click(screen.getByRole('button', { name: 'Check the seats' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the seats' }));
     expect(await screen.findByTestId('counter-unknown-note')).toBeTruthy();
     expect(asked.some((r) => r.path.includes('/manifests/'))).toBe(false);
 
