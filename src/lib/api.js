@@ -50,6 +50,8 @@ export const security = {
     if (answer.accessToken) setAccessToken(answer.accessToken);
     return answer;
   },
+  backupCodes: () => request('/api/security/2fa/backup-codes'),
+  makeBackupCodes: (token) => request('/api/security/2fa/backup-codes', { method: 'POST', body: JSON.stringify({ token }) }),
 };
 
 // ── Business Profile ──────────────────────────────────────────────────────────

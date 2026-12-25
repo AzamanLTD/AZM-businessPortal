@@ -5,6 +5,7 @@ import { connectSocket, joinUserRoom, disconnectSocket } from './socket';
 import { ensureRealtimeQueryBridge } from './query-client';
 import { queryClient } from './query-client';
 import { isTestingBusiness } from './testingBusiness';
+import { toast } from './toast';
 
 function wireSocket(token, userId) {
   if (!token) return;
@@ -20,6 +21,13 @@ function wireSocket(token, userId) {
 }
 
 const SELECTED_BIZ_KEY = 'admin_selected_biz';
+
+/** A backup code opened this session: say what is left while they can act on it. */
+function tellBackupCodeUsed(left) {
+  const description = left > 3 ? `You have ${left} left.`
+    : `${left === 0 ? 'You have none left.' : `You have only ${left} left.`} Make new ones in Settings, under Sign-in.`;
+  (left > 3 ? toast.neutral : toast.stop)('You signed in with a backup code', { description });
+}
 
 /** The claims of an access token the server signed ({} for anything else). */
 function tokenClaims(token) {
@@ -386,6 +394,7 @@ export function AuthProvider({ children }) {
   // What follows a sign-in, whichever way it was made.
   const enter = useCallback(async (data) => {
     const me = identityOf(data);
+    if (typeof data.backupCodesLeft === 'number') tellBackupCodeUsed(data.backupCodesLeft);
     localStorage.setItem('biz_user', JSON.stringify(me));
     setUser(me);
     setAuthed(true);

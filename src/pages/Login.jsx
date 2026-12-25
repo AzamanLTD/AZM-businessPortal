@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { Eye, EyeOff, AlertCircle, Check } from '@/components/icons';
 import { Button, Card, CardBody, Input } from '@/components/instrument';
@@ -12,8 +12,6 @@ const POINTS = [
   ['Your orders', 'What came in and where each one stands'],
   ['Your team and books', 'Staff, shifts and your figures, in cedis'],
 ];
-
-const SUPPORT = 'support@azaman.me';
 
 // The server knows the identity but wants more before it opens the account:
 // the password, the authenticator code, or both (POST /api/auth/business-session/sso).
@@ -59,7 +57,6 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw]   = useState(false);
   const [error, setError]     = useState('');
-  const [forgot, setForgot]   = useState(false);
   const [provider, setProvider] = useState(null); // the one being asked now, or 'email'
   const [step, setStep]       = useState(null);   // the attempt and the server's `code`: more proof wanted
   const [proof, setProof]     = useState({ password: '', totp: '' });
@@ -176,7 +173,8 @@ export default function Login() {
                       value={proof.password} onChange={e => setProof({ ...proof, password: e.target.value })} />
                   )}
                   {asks.totp && (
-                    <Input label="Authenticator code" inputMode="numeric" autoComplete="one-time-code"
+                    <Input label="Authenticator code" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false}
+                      hint="No phone with you? Use one of your backup codes."
                       value={proof.totp} onChange={e => setProof({ ...proof, totp: e.target.value })} />
                   )}
                   {problem}
@@ -231,15 +229,9 @@ export default function Login() {
                 </Button>
               </form>
 
-              <Button type="button" variant="ghost" size="sm" aria-expanded={forgot} onClick={() => setForgot(!forgot)} style={{ width: '100%', marginTop: 12 }}>
+              <Link to="/reset-password" className="i-small" style={{ display: 'grid', placeItems: 'center', minHeight: 44, marginTop: 8 }}>
                 Forgot your password?
-              </Button>
-              {forgot && (
-                <p className="i-small" style={{ margin: '8px 0 0' }}>
-                  {offered.length > 0 && `If you joined with ${offered.map(providerName).join(' or ')}, use that button above. You can set a password afterwards in Settings. `}
-                  We cannot send a reset link by email yet. Write to <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a> for help.
-                </p>
-              )}
+              </Link>
               </>)}
             </CardBody>
           </Card>
