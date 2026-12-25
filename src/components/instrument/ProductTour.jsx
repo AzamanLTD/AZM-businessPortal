@@ -32,17 +32,17 @@ const tourSteps = {
   orders: [
     {
       target: '[data-tour="orders-header"]',
-      content: 'Refresh data or switch between the Kanban board and a sortable table here.',
+      content: 'See the newest orders, or change between columns and a list, here.',
     },
     {
-      target: '[data-tour="orders-kanban"]',
-      content: 'Drag orders between columns to update their status. New orders appear here instantly.',
+      target: '[data-tour="orders-columns"]',
+      content: 'Each column is where an order stands. Open an order to see it and move it on. New orders appear by themselves.',
     },
   ],
   employees: [
     {
       target: '[data-tour="employees-grid"]',
-      content: 'Your team — virtualized for smooth scrolling at any size. Click a card for shifts, payroll, and permissions.',
+      content: 'Your team — everyone who works here. Click a card for shifts, payroll, and permissions.',
     },
     {
       target: '[data-tour="employees-add"]',
@@ -61,6 +61,16 @@ export function visibleTourSteps(tourName) {
     const areas = new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
     return [{ ...step, content: 'Your bottom bar shows ' + areas + '. Choose an area, then use the top bar to switch tools.' }];
   });
+}
+
+/**
+ * The page scrolls inside the desk, not with the window. The library's own
+ * scrolling reckons with the window and left the spotlight on the bar above
+ * the page, so each step's part is brought into sight here instead.
+ */
+async function bringIntoSight({ step }) {
+  const target = typeof step?.target === 'string' ? document.querySelector(step.target) : null;
+  target?.scrollIntoView?.({ block: target.offsetHeight > window.innerHeight / 2 ? 'start' : 'center', behavior: 'auto' });
 }
 
 export function ProductTour({ tourName, run, onClose, scope }) {
@@ -101,6 +111,8 @@ export function ProductTour({ tourName, run, onClose, scope }) {
       options={{
         // Each step opens as its card: no pulsing beacon waits to be found.
         skipBeacon: true,
+        skipScroll: true,
+        before: bringIntoSight,
         showProgress: true,
         buttons: ['back', 'skip', 'primary'],
         primaryColor: 'var(--text, #111113)',

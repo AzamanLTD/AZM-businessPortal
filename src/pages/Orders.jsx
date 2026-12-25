@@ -45,7 +45,7 @@ import { newStoreOrders } from '@/lib/newOrders';
 import { usePaneActive } from '@/lib/paneActive';
 import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
 
-const VIEWS = [{ value: 'kanban', label: 'Kanban', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }];
+const VIEWS = [{ value: 'kanban', label: 'Columns', icon: LayoutGrid }, { value: 'table', label: 'List', icon: List }];
 const STATUS_OPTIONS = [{ value: '', label: 'All statuses' }, ...ORDER_STATUSES.map((s) => ({ value: s.value, label: s.label }))];
 const refOf = (order) => order.orderRef || `#${String(order.id).slice(0, 8)}`;
 const buyerName = (order) => order.customer?.username || '—';
@@ -261,15 +261,14 @@ export default function Orders() {
 
   const board = () => (
     <div
-      data-tour="orders-kanban"
       data-testid="orders-board"
       style={{ minWidth: 0, display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(236px, 1fr)', gap: 12, alignItems: 'start', overflowX: 'auto', paddingBottom: 4 }}
     >
-      {ORDER_STATUSES.map((s) => {
+      {ORDER_STATUSES.map((s, at) => {
         const inColumn = visible.filter((o) => o.status === s.value);
         return (
           <Card key={s.value} data-testid={`orders-col-${s.value}`} style={{ minWidth: 0 }}>
-            <CardHead style={{ minHeight: 52, padding: '12px 14px' }}>
+            <CardHead data-tour={at === 0 ? 'orders-columns' : undefined} style={{ minHeight: 52, padding: '12px 14px' }}>
               <span title={s.hint} style={{ display: 'inline-flex', minWidth: 0 }}><Tag tone={s.tone}>{s.label}</Tag></span>
               <span className="i-count">{inColumn.length}</span>
             </CardHead>
