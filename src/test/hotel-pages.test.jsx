@@ -21,7 +21,7 @@ import { homeStandIn } from '../../e2e/standin/home.js';
 import { hotelStandIn } from '../../e2e/standin/hotel.js';
 import { serve } from '../../e2e/standin/serve.js';
 import { presenceStandIn } from '../../e2e/standin/presence.js';
-import { DAY, STAFF_TASK_TYPES, cediAmount, columnOf, rackCell, readBoard, readOverview, readRack, settableStatuses, taskTypeLabel, walkInClash, weekendJobsFor } from '@/lib/hotelModel';
+import { DAY, STAFF_TASK_TYPES, cediAmount, columnOf, dayAndNightFit, freeForTheDay, rackCell, readBoard, readHotelSettings, readOverview, readRack, settableStatuses, stayLine, taskTypeLabel, typePrice, walkInClash, walkInEnd, weekendJobsFor } from '@/lib/hotelModel';
 import { sentBackReason } from '@/lib/housekeepingState';
 import { CediRateProvider } from '@/lib/CediRate';
 
@@ -246,12 +246,29 @@ describe('walk-in nights against the rack', () => {
   const rackWith = (stay) => [{ id: 'r1', reservation: stay }, { id: 'r2', reservation: null }];
   const week = (stayOnDay) => Array.from({ length: 7 }, (_, i) => rackWith(stayOnDay(i)));
 
-  it('a walk-in ends at this time on its last day, so a stay arriving that midnight is met', () => {
+  // The server keeps a walk-in by its dates (services/hotelWalkIn): two nights from the 21st leave on the 23rd.
+  it('a walk-in is kept by its dates, so it can end the day the next guest arrives and not a night later', () => {
     const arriving = { startDatetime: midnight(2), endDatetime: midnight(4), status: 'CONFIRMED' };
     const days = week((i) => (i >= 2 && i < 4 ? arriving : null));
+    expect(walkInEnd(2, now)).toBe(Date.parse(midnight(2)));
     expect(walkInClash(days, 'r1', 1, now)).toEqual({ state: 'clear' });
-    expect(walkInClash(days, 'r1', 2, now)).toMatchObject({ state: 'clash', from: Date.parse(midnight(2)), status: 'CONFIRMED', maxNights: 1 });
+    expect(walkInClash(days, 'r1', 2, now)).toEqual({ state: 'clear' });
+    expect(walkInClash(days, 'r1', 3, now)).toMatchObject({ state: 'clash', from: Date.parse(midnight(2)), status: 'CONFIRMED', maxNights: 2 });
     expect(walkInClash(days, 'r2', 3, now)).toEqual({ state: 'clear' });
+  });
+
+  it('a room let for the day keeps a night walk-in out until its hours are over, and no longer', () => {
+    const forTheDay = { kind: 'DAY', startDatetime: '2026-12-21T09:00:00.000Z', endDatetime: '2026-12-21T17:00:00.000Z', status: 'CHECKED_IN' };
+    const days = week((i) => (i === 0 ? forTheDay : null));
+    expect(walkInClash(days, 'r1', 1, now)).toMatchObject({ state: 'clash', maxNights: 0, until: Date.parse('2026-12-21T17:00:00Z') });
+    expect(walkInClash(days, 'r1', 1, Date.parse('2026-12-21T17:30:00Z'))).toEqual({ state: 'clear' });
+  });
+
+  it('a stay in the list beside the first one is met too', () => {
+    const leaving = { startDatetime: midnight(-1), endDatetime: midnight(1), status: 'PENDING' };
+    const arriving = { startDatetime: midnight(1), endDatetime: midnight(3), status: 'CONFIRMED' };
+    const days = Array.from({ length: 7 }, (_, i) => [{ id: 'r1', reservation: i === 1 ? arriving : null, stays: i === 1 ? [leaving, arriving] : [] }]);
+    expect(walkInClash(days, 'r1', 2, now)).toMatchObject({ state: 'clash', from: Date.parse(midnight(-1)) });
   });
 
   it('counts a booking awaiting confirmation, as the server does, and says when the room is not free now', () => {
@@ -278,8 +295,9 @@ describe('front desk handoffs', () => {
     const clash = await screen.findByTestId('walk-in-clash');
     expect(clash.textContent).toMatch(/Room 101 has a confirmed booking from/);
     expect(screen.getByRole('button', { name: 'Book and check in' }).disabled).toBe(true);
-    fireEvent.click(within(clash).getByRole('button', { name: /^Book 1 night$/ }));
-    expect(screen.getByLabelText('Nights').value).toBe('1');
+    // The next guest arrives the day after tomorrow, the day a two-night walk-in leaves.
+    fireEvent.click(within(clash).getByRole('button', { name: /^Book 2 nights$/ }));
+    expect(screen.getByLabelText('Nights').value).toBe('2');
     await waitFor(() => expect(screen.queryByTestId('walk-in-clash')).toBeNull());
     expect(screen.getByRole('button', { name: 'Book and check in' }).disabled).toBe(false);
     expect(asked('POST', /front-desk\/walk-in$/)).toHaveLength(0);
@@ -858,6 +876,161 @@ describe('rooms', () => {
     expect(weekendJobsFor(calendar, [{ roomType: 'SUITE', basePriceGhs: null, basePriceUsdc: 120 }])).toEqual([]);
   });
 
+});
+
+// ── How the hotel sells its rooms: its own choice (AZM-STAY-01) ──────────────
+describe('rooms by the night, the weekend and the day', () => {
+  const settings = { weekendPriceOn: true, weekendNights: [5, 6], checkInTime: '14:00', checkOutTime: '11:00', dayStayOn: true, dayStayFrom: '09:00', dayStayUntil: '13:00' };
+  const at = (time, n = 0) => `2026-12-${21 + n}T${time}:00.000Z`;
+  const noon = Date.parse(at('12:00'));
+
+  it('reads the settings strictly, and says when one room cannot serve both on a date', () => {
+    expect(() => readHotelSettings({ success: true, settings: {} })).toThrow();
+    expect(readHotelSettings({ success: true, settings }).dayStayFrom).toBe('09:00');
+    expect(dayAndNightFit({ ...settings, dayStayFrom: '11:00' })).toEqual({ beforeNight: true, afterNight: true });
+    expect(dayAndNightFit({ ...settings, dayStayUntil: '17:00' })).toEqual({ beforeNight: false, afterNight: false });
+    expect(dayAndNightFit({ ...settings, checkInTime: null })).toBeNull();
+  });
+
+  it('a day stay is written with its hours, never as a night', () => {
+    expect(stayLine({ kind: 'DAY', from: '09:00', until: '17:00', startDatetime: at('09:00'), endDatetime: at('17:00') })).toBe('21 Dec, 09:00 to 17:00 · for the day');
+    expect(stayLine({ kind: 'NIGHT', startDatetime: at('00:00'), endDatetime: at('00:00', 1) })).toBe('21 Dec to 22 Dec · 1 night');
+  });
+
+  it('a room is free for the day when it is ready, priced, and nobody needs it before the day ends', () => {
+    const room = { status: 'AVAILABLE', dayPriceGhs: 120, stays: [] };
+    const night = { kind: 'NIGHT', startDatetime: at('00:00'), endDatetime: at('00:00', 1), status: 'CONFIRMED' };
+    expect(freeForTheDay(room, settings, noon)).toBe(true);
+    expect(freeForTheDay({ ...room, stays: [night] }, settings, noon)).toBe(true);                               // tonight's guest comes from 14:00
+    expect(freeForTheDay({ ...room, stays: [night] }, { ...settings, dayStayUntil: '17:00' }, noon)).toBe(false);
+    expect(freeForTheDay({ ...room, stays: [{ kind: 'DAY', startDatetime: at('09:00'), endDatetime: at('13:00') }] }, settings, noon)).toBe(false);
+    expect(freeForTheDay({ ...room, dayPriceGhs: null }, settings, noon)).toBe(false);
+    expect(freeForTheDay({ ...room, status: 'DIRTY' }, settings, noon)).toBe(false);
+    expect(freeForTheDay(room, { ...settings, dayStayOn: false }, noon)).toBe(false);
+    expect(freeForTheDay(room, settings, Date.parse(at('13:00')))).toBe(false);                                  // the day is over
+  });
+
+  it('a price a type shares is shown once; prices that differ say so', () => {
+    const rooms = [{ roomType: 'SUITE', dayPriceGhs: '120.00' }, { roomType: 'SUITE', dayPriceGhs: 120 }, { roomType: 'DELUXE', dayPriceGhs: null }, { roomType: 'DELUXE', dayPriceGhs: 90 }];
+    expect(typePrice(rooms, 'SUITE', 'dayPriceGhs')).toEqual({ value: 120, mixed: false });
+    expect(typePrice(rooms, 'DELUXE', 'dayPriceGhs')).toEqual({ value: null, mixed: true });
+  });
+
+  const openSelling = async (search) => {
+    mount(<HotelRooms />, startServer(search));
+    await screen.findAllByTestId('room-row');
+    fireEvent.click(screen.getByRole('tab', { name: 'How you sell' }));
+    return screen.findByTestId('selling-rooms');
+  };
+
+  it('a hotel turns its weekend price off, chooses its own weekend, and the prices follow', async () => {
+    await openSelling();
+    const card = screen.getByTestId('weekend-choice');
+    expect(within(screen.getByTestId('type-prices')).getByText('A weekend night')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Sunday night' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save the nights' }));
+    await waitFor(() => expect(asked('PUT', /hotel\/settings$/)).toHaveLength(1));
+    expect(asked('PUT', /hotel\/settings$/)[0].body).toEqual({ weekendNights: [0, 5, 6] });
+    await waitFor(() => expect(within(card).queryByRole('button', { name: 'Save the nights' })).toBeNull());
+
+    fireEvent.click(within(card).getByRole('switch'));
+    await waitFor(() => expect(within(card).getByRole('switch').getAttribute('aria-checked')).toBe('false'));
+    expect(asked('PUT', /hotel\/settings$/)[1].body).toEqual({ weekendPriceOn: false });
+    expect(within(screen.getByTestId('type-prices')).queryByText('A weekend night')).toBeNull();
+    // The list of rooms stops naming a weekend price too.
+    fireEvent.click(screen.getByRole('tab', { name: 'Rooms' }));
+    expect(screen.queryByText(/weekend GH₵/)).toBeNull();
+  });
+
+  it('selling the day asks for the hours first, warns when they meet the night, then takes the prices', async () => {
+    await openSelling();
+    const card = screen.getByTestId('day-choice');
+    expect(within(screen.getByTestId('type-prices')).queryByText('The day')).toBeNull();
+    fireEvent.click(within(card).getByRole('switch'));
+    expect(asked('PUT', /hotel\/settings$/)).toHaveLength(0);          // nothing is on yet
+    fireEvent.change(within(card).getByLabelText('The day starts at'), { target: { value: '12:00' } });
+    fireEvent.change(within(card).getByLabelText('The day ends at'), { target: { value: '10:00' } });
+    expect(within(card).getByRole('alert').textContent).toBe('The day must end later than it starts.');
+    fireEvent.change(within(card).getByLabelText('The day ends at'), { target: { value: '17:00' } });
+    expect(within(card).getByTestId('day-night-clash').textContent).toMatch(/after your check-in time \(14:00\)/);
+    fireEvent.click(within(card).getByRole('button', { name: 'Start selling the day' }));
+    await waitFor(() => expect(asked('PUT', /hotel\/settings$/)).toHaveLength(1));
+    expect(asked('PUT', /hotel\/settings$/)[0].body).toEqual({ dayStayOn: true, dayStayFrom: '12:00', dayStayUntil: '17:00' });
+
+    const cell = await screen.findByRole('button', { name: 'Family, the day: Not sold. Change' });
+    fireEvent.click(cell);
+    fireEvent.change(await screen.findByLabelText('Price (GH₵)'), { target: { value: '350' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save price' }));
+    await waitFor(() => expect(asked('PUT', /hotel\/room-price$/)).toHaveLength(1));
+    expect(asked('PUT', /hotel\/room-price$/)[0].body).toEqual({ kind: 'DAY', roomType: 'FAMILY', priceGhs: '350' });
+    expect(await screen.findByRole('button', { name: 'Family, the day: GH₵ 350.00. Change' })).toBeTruthy();
+  });
+
+  it('a hotel with no times is asked for them first, and a refusal is said in the server\'s words', async () => {
+    mount(<HotelRooms />, startServer('empty'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'How you sell' }));
+    const card = await screen.findByTestId('day-choice');
+    fireEvent.click(within(card).getByRole('switch'));
+    expect(within(card).getByText('Save your check-in and check-out times above first.')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Start selling the day' }).disabled).toBe(true);
+  });
+
+  it('settings that cannot be read are said to be so: no switch is drawn as off', async () => {
+    mount(<HotelRooms />, startServer('fail=hotel-settings'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'How you sell' }));
+    expect(await screen.findByText('How the hotel sells its rooms could not be loaded just now.')).toBeTruthy();
+    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+  });
+
+  it('a hotel that does not sell the day offers no day price anywhere', async () => {
+    mount(<HotelRooms />, startServer());
+    const rows = await screen.findAllByTestId('room-row');
+    fireEvent.click(within(rows.find((r) => within(r).queryByText('Room 101'))).getByRole('button', { name: 'Manage' }));
+    expect(await screen.findByLabelText('Weekend price (GH₵)')).toBeTruthy();
+    expect(screen.queryByLabelText('Price for the day (GH₵)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(asked('PATCH', /hotel\/rooms\/[^/]+$/)).toHaveLength(1));
+    expect(asked('PATCH', /hotel\/rooms\/[^/]+$/)[0].body).not.toHaveProperty('dayPriceGhs');
+  });
+
+  it('the desk lets a room for the day, by name, and says the hour it ends', async () => {
+    mount(<HotelFrontDesk />, startServer('day-stays'));
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(screen.getByTestId('walk-in-open'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'For the day, until 23:59' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'No account' }));
+    fireEvent.change(screen.getByLabelText("Guest's name"), { target: { value: 'Esi Badu' } });
+    await waitFor(() => expect(roomOption('305')).toBeTruthy());
+    expect(roomOption('303')).toBeUndefined();                          // it has no price for the day
+    fireEvent.change(screen.getByLabelText('Room'), { target: { value: roomOption('305').value } });
+    expect(screen.getByTestId('day-price').textContent).toBe('GH₵ 350.00');
+    expect(screen.queryByLabelText('Nights')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Book and check in' }));
+    await waitFor(() => expect(asked('POST', /front-desk\/walk-in$/)).toHaveLength(1));
+    const body = asked('POST', /front-desk\/walk-in$/)[0].body;
+    expect(body).toMatchObject({ guestName: 'Esi Badu', stay: 'DAY' });
+    expect(body).not.toHaveProperty('nights');
+    expect(body).not.toHaveProperty('customerId');
+    expect((await screen.findByTestId('walk-in-booked')).textContent).toMatch(/Esi Badu is checked in to room 305.*23:59/);
+  });
+
+  it('a hotel that sells only nights is offered no day at the desk', async () => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    await openWalkIn();
+    expect(screen.queryByRole('tab', { name: /For the day/ })).toBeNull();
+    expect(screen.getByLabelText('Nights')).toBeTruthy();
+  });
+
+  it('the rack shows the guest for the day and the guest for that night in one room', async () => {
+    mount(<HotelFrontDesk />, startServer('day-stays'));
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(screen.getByRole('tab', { name: 'Room rack' }));
+    const also = await screen.findAllByTestId('rack-also');
+    expect(also).toHaveLength(1);
+    expect(also[0].textContent).toMatch(/^Tonight: /);
+    expect(also[0].closest('button').textContent).toMatch(/Booked · 00:00 to 13:59/);
+  });
 });
 
 // ── Stay terms ───────────────────────────────────────────────────────────────

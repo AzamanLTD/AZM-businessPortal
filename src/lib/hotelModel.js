@@ -81,11 +81,20 @@ export const whenLabel = (iso) => {
 
 // ── Stays (a Reservation) ────────────────────────────────────────────────────
 
+/** A room let for the day: the guest comes and leaves the same day (the server says `kind: 'DAY'`). */
+export const isDayStay = (stay) => stay?.kind === 'DAY' || stay?.dayStay === true;
+/** The hour of a moment in Ghana, which keeps UTC: '09:00'. */
+const clockOf = (iso) => new Date(iso).toISOString().slice(11, 16);
+/** The hours of a day stay: '09:00 to 17:00'. */
+export const hoursLine = (stay) => `${stay.from || clockOf(stay.startDatetime)} to ${stay.until || clockOf(stay.endDatetime)}`;
 export const nightsOf = (stay) => Math.max(1, Math.round((new Date(stay.endDatetime) - new Date(stay.startDatetime)) / DAY));
-export const stayLine = (stay) => `${dayLabel(stay.startDatetime)} to ${dayLabel(stay.endDatetime)} · ${nightsOf(stay)} night${nightsOf(stay) === 1 ? '' : 's'}`;
+export const stayLine = (stay) => (isDayStay(stay)
+  ? `${dayLabel(stay.startDatetime)}, ${hoursLine(stay)} · for the day`
+  : `${dayLabel(stay.startDatetime)} to ${dayLabel(stay.endDatetime)} · ${nightsOf(stay)} night${nightsOf(stay) === 1 ? '' : 's'}`);
 /** A stay paid in the Azaman app: its check-in is by the guest's QR or an ID check, never by hand. */
 export const isPaidInApp = (stay) => stay?.metadata?.paidStay === true;
-export const guestOf = (stay) => stay?.customer?.username || null;
+/** Who is coming: their account's name, or the name the desk wrote down for a guest without one. */
+export const guestOf = (stay) => stay?.customer?.username || stay?.guest?.name || stay?.guestName || null;
 export const roomOf = (stay) => stay?.room || null;
 export const roomLine = (stay) => (stay?.room ? `Room ${stay.room.roomNumber} · ${roomTypeLabel(stay.room.roomType)}` : 'No room assigned');
 
@@ -147,6 +156,8 @@ export function readOverview(answer) {
     date: o.date,
     arrivals: figure(o.arrivals), departures: figure(o.departures), inHouse: figure(o.inHouse),
     availableRooms: figure(o.availableRooms),
+    // Confirmed for an earlier day, with nights left, and not here yet.
+    expectedEarlierList: list(o.expectedEarlierList),
     arrivalList: list(o.arrivalList), departureList: list(o.departureList), inHouseList: list(o.inHouseList),
   };
 }
@@ -154,6 +165,16 @@ export function readOverview(answer) {
 export function readRack(answer) {
   if (!answer || !Array.isArray(answer.rack)) throw shapeError('the room rack');
   return answer.rack;
+}
+
+/**
+ * GET .../hotel/settings: { success, settings: { weekendPriceOn, weekendNights (0 Sunday to 6 Saturday),
+ * checkInTime, checkOutTime, dayStayOn, dayStayFrom, dayStayUntil } }. The times are '14:00' or null.
+ */
+export function readHotelSettings(answer) {
+  const s = answer && answer.settings;
+  if (!s || typeof s.weekendPriceOn !== 'boolean' || typeof s.dayStayOn !== 'boolean' || !Array.isArray(s.weekendNights)) throw shapeError('how the hotel sells its rooms');
+  return s;
 }
 
 export function readRooms(answer) {
@@ -266,19 +287,25 @@ export const RACK_KINDS = {
   out: { label: 'Out of service', tone: 'stop' },
 };
 
+/** Every stay the rack names for a room: all of them (`stays`), or the one an answer without the list has. */
+export const rackStays = (room) => (Array.isArray(room?.stays) ? room.stays : room?.reservation ? [room.reservation] : []);
+
 /**
  * What one room is on one day. The server's rack answers for one date: the
- * room as it is now, and the one stay that touches that date. A stay that
- * starts at midnight the next day is not on this day (the server's query
- * counts it, so it is read strictly here). The room's own status is today's
- * state, so only today's column uses it.
+ * room as it is now, and the stays that touch that date (one leaving and one
+ * arriving, or one for the day and one for the night). A stay that starts at
+ * midnight the next day is not on this day, so it is read strictly here. The
+ * guest in the room is named first, then the earliest; `others` are the rest.
+ * The room's own status is today's state, so only today's column uses it.
  */
 export function rackCell(room, dayStart, { today }) {
-  const r = room.reservation;
-  const start = r ? new Date(r.startDatetime).getTime() : NaN;
-  const end = r ? new Date(r.endDatetime).getTime() : NaN;
-  if (r && start < dayStart + DAY && end > dayStart) {
-    return { kind: r.status === 'CHECKED_IN' ? 'occupied' : 'reserved', stay: r };
+  const here = rackStays(room)
+    .filter((r) => new Date(r.startDatetime).getTime() < dayStart + DAY && new Date(r.endDatetime).getTime() > dayStart)
+    .sort((a, b) => (b.status === 'CHECKED_IN') - (a.status === 'CHECKED_IN') || new Date(a.startDatetime) - new Date(b.startDatetime) || isDayStay(b) - isDayStay(a));
+  if (here.length) {
+    const kindOf = (r) => (r.status === 'CHECKED_IN' ? 'occupied' : 'reserved');
+    const [stay, ...rest] = here;
+    return { kind: kindOf(stay), stay, others: rest.map((r) => ({ kind: kindOf(r), stay: r })) };
   }
   if (today) {
     if (room.status === 'DIRTY') return { kind: 'dirty', stay: null };
@@ -292,24 +319,28 @@ export function rackCell(room, dayStart, { today }) {
 
 // ── Walk-ins ─────────────────────────────────────────────────────────────────
 
+const midnightOf = (ms) => Date.parse(`${new Date(ms).toISOString().split('T')[0]}T00:00:00Z`);
+
 /**
- * When a walk-in booked now ends. The server's createWalkIn starts the stay
- * at the moment of booking and ends it the same time of day `nights` days
- * later, not at a checkout hour.
+ * The check-out date of a walk-in booked now. The server keeps it as any
+ * booking (services/hotelWalkIn): from today's date, `nights` nights, midnight
+ * to midnight, so the night after it stays free for whoever booked it.
  */
-export const walkInEnd = (nights, now = Date.now()) => now + Math.max(1, parseInt(nights, 10) || 1) * DAY;
+export const walkInEnd = (nights, now = Date.now()) => midnightOf(now) + Math.max(1, parseInt(nights, 10) || 1) * DAY;
 
 /**
  * Whether a walk-in of `nights` in `roomId`, booked at `now`, meets another
  * stay, read from the rack days starting today (`days[i]` is the rack for
  * today + i, or undefined while it is not loaded). The server refuses a
  * walk-in that overlaps any pending, confirmed or checked-in stay
- * (hotelRoomAvailability.findOverlappingStay: start < end and end > start),
- * so the same test is made here, on the stays' exact times.
+ * (hotelRoomAvailability.findOverlappingStay), and one into a room let for the
+ * day while its hours last. The same test is made here: the nights by their
+ * dates, a day stay by its hours.
  *
  * Returns one of:
  *   { state: 'clash', from, status, maxNights } the earliest stay met, and how
- *        many whole nights fit before it (0: the room is not free now);
+ *        many whole nights fit before it (0: the room is not free now), with
+ *        `until` when it is a day stay that is over later today;
  *   { state: 'beyond', checkedNights } no stay in the days the rack covers,
  *        but the stay runs past them (the server checks the rest);
  *   { state: 'unknown' } a day it runs through is not loaded yet;
@@ -319,7 +350,7 @@ export const walkInEnd = (nights, now = Date.now()) => now + Math.max(1, parseIn
 export function walkInClash(days, roomId, nights, now = Date.now()) {
   if (!roomId) return { state: 'clear' };
   const end = walkInEnd(nights, now);
-  const firstDay = Date.parse(`${new Date(now).toISOString().split('T')[0]}T00:00:00Z`);
+  const firstDay = midnightOf(now);
   let clash = null;
   let unknown = false;
   let beyond = false;
@@ -327,19 +358,64 @@ export function walkInClash(days, roomId, nights, now = Date.now()) {
     if (i >= days.length) { beyond = true; break; }
     const rack = days[i];
     if (!Array.isArray(rack)) { unknown = true; continue; }
-    const stay = rack.find((r) => r.id === roomId)?.reservation;
-    if (!stay) continue;
-    const start = Date.parse(stay.startDatetime);
-    const finish = Date.parse(stay.endDatetime);
-    if (start < end && finish > now && (!clash || start < clash.from)) clash = { from: start, status: stay.status };
+    rackStays(rack.find((r) => r.id === roomId)).forEach((stay) => {
+      const start = Date.parse(stay.startDatetime);
+      const finish = Date.parse(stay.endDatetime);
+      const over = finish <= (isDayStay(stay) ? now : firstDay);
+      if (start < end && !over && (!clash || start < clash.from)) {
+        clash = { from: start, status: stay.status, ...(isDayStay(stay) ? { until: finish } : {}) };
+      }
+    });
   }
-  if (clash) return { state: 'clash', ...clash, maxNights: Math.max(0, Math.floor((clash.from - now) / DAY)) };
+  if (clash) return { state: 'clash', ...clash, maxNights: Math.max(0, Math.floor((clash.from - firstDay) / DAY)) };
   if (unknown) return { state: 'unknown' };
   if (beyond) return { state: 'beyond', checkedNights: days.length };
   return { state: 'clear' };
 }
 
+/** A time of day as minutes: '09:30' is 570; null when it is not one. */
+const minutesOf = (time) => { const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+/** Whether the desk can still let a room for the day today: the hotel sells the day, and its last hour has not passed. */
+export function dayWalkInOpen(settings, now = Date.now()) {
+  const until = settings?.dayStayOn ? minutesOf(settings.dayStayUntil) : null;
+  return until !== null && now <= midnightOf(now) + (until - 1) * 60_000;
+}
+
+/**
+ * Whether a room, ready now, can be let from now to the last hour of the day:
+ * it has a day price, and no other stay needs it before then. A guest booked
+ * for tonight needs it from the hotel's check-in time. The server decides.
+ */
+export function freeForTheDay(room, settings, now = Date.now()) {
+  if (room.status !== 'AVAILABLE' || room.dayPriceGhs == null || !dayWalkInOpen(settings, now)) return false;
+  const today = midnightOf(now);
+  const until = today + minutesOf(settings.dayStayUntil) * 60_000;
+  return !rackStays(room).some((stay) => {
+    if (isDayStay(stay)) return Date.parse(stay.startDatetime) < until && Date.parse(stay.endDatetime) > now;
+    // A night ends at the check-out time of its last day.
+    const from = Date.parse(stay.startDatetime) + (minutesOf(settings.checkInTime) ?? 0) * 60_000;
+    const to = Date.parse(stay.endDatetime) + (minutesOf(settings.checkOutTime) ?? 0) * 60_000;
+    return from < until && to > now;
+  });
+}
+
+/** Whether one room can be let for the day and for the night on one date: the hours must not run into each other. Null while an hour is missing. */
+export function dayAndNightFit({ dayStayFrom, dayStayUntil, checkInTime, checkOutTime }) {
+  const [from, until, checkIn, checkOut] = [dayStayFrom, dayStayUntil, checkInTime, checkOutTime].map(minutesOf);
+  if ([from, until, checkIn, checkOut].includes(null)) return null;
+  return { beforeNight: until <= checkIn, afterNight: from >= checkOut };
+}
+
+export const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
 // ── Rates ────────────────────────────────────────────────────────────────────
+
+/** What the rooms of one type cost: { value } when they agree, { mixed: true } when they do not. `key` is the price's field. */
+export function typePrice(rooms, roomType, key) {
+  const prices = [...new Set(rooms.filter((r) => r.roomType === roomType).map((r) => (r[key] == null || r[key] === '' ? null : Number(r[key]))))];
+  return prices.length > 1 ? { value: null, mixed: true } : { value: prices[0] ?? null, mixed: false };
+}
 
 /**
  * A cedi amount typed into a rate box: more than 0 with at most two

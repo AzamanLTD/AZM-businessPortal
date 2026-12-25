@@ -11,7 +11,11 @@
  *   - checking out closes the stay, marks the room as needing cleaning and gives
  *     housekeeping a checkout clean; it waits while the room bill is unpaid;
  *   - a walk-in is booked for a guest with an Azaman account, whose id the
- *     check-in search gives from their AZM-ID.
+ *     check-in search gives from their AZM-ID, or by name for a guest without
+ *     one, who then pays at the desk;
+ *   - a hotel that sells rooms for the day (GET .../hotel/settings) can let a
+ *     room until its last hour today; one room can hold a day guest and a night
+ *     guest on one date, and the rack shows both.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -29,11 +33,12 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import {
-  RACK_KINDS, RESERVATION_WORK, addDays, cediAmount, floorLabel, guestOf, isFreeToday, isPaidInApp, loadFailure,
+  RACK_KINDS, RESERVATION_WORK, addDays, cediAmount, dayWalkInOpen, floorLabel, freeForTheDay, guestOf, hoursLine, isDayStay, isFreeToday, isPaidInApp, loadFailure,
   rackCell, readOverview, readRack, roomLine, roomStatus, roomTypeLabel, stayLine, todayUtc, useRights, walkInClash, walkInEnd, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
 import { fmtGhs } from '@/lib/cedi';
 import RoomBillDialog from '@/components/hotel/RoomBillDialog';
+import { useHotelSettings } from '@/components/hotel/SellingRooms';
 import { isRoomBillOpen } from '@/lib/roomBillModel';
 
 // A guest in one of the day's lists: who, where, when, then what can be done.
@@ -74,8 +79,9 @@ export default function HotelFrontDesk() {
     // PATCH .../checkin and .../checkout: reservations.manage or hotel.front_desk.manage, owner and staff only
     act: allowed(RESERVATION_WORK) && !isAdminView,
     move: allowed('hotel.front_desk.manage'),
-    // a walk-in needs the front-desk right, and the guest's account id, which the check-in search gives to the owner and reservations.manage
-    walkIn: allowed('hotel.front_desk.manage') && allowed('reservations.manage') && !isAdminView,
+    walkIn: allowed('hotel.front_desk.manage') && !isAdminView,
+    // a guest's account is found by the check-in search, which answers the owner and reservations.manage; without it a guest is booked by name
+    findGuest: allowed('reservations.manage'),
     // The room bill (AzamanLTD/AZM-backend#474): each right on its own, so a
     // member of staff can be given only what their job needs.
     folio: {
@@ -129,12 +135,16 @@ export default function HotelFrontDesk() {
   });
   const nowRack = nowRacks[0];
   const freeRooms = (nowRack.data || []).filter(isFreeToday);
+  // Whether this hotel lets rooms for the day, and between which hours.
+  const settingsQuery = useHotelSettings(can.walkIn && !resolving);
+  const settings = settingsQuery.data;
+  const dayRooms = (nowRack.data || []).filter((room) => freeForTheDay(room, settings));
   const refreshRooms = () => queryClient.invalidateQueries({ queryKey: ['hotelRack'] });
 
   // The rack knows a stay by its reference; the day's lists know who it is.
   const guestNames = useMemo(() => {
     const names = {};
-    if (overview) [...overview.arrivalList, ...overview.inHouseList, ...overview.departureList].forEach((s) => { if (guestOf(s)) names[s.id] = guestOf(s); });
+    if (overview) [...overview.expectedEarlierList, ...overview.arrivalList, ...overview.inHouseList, ...overview.departureList].forEach((s) => { if (guestOf(s)) names[s.id] = guestOf(s); });
     return names;
   }, [overview]);
 
@@ -295,7 +305,8 @@ export default function HotelFrontDesk() {
 
       <WalkInDialog
         open={walkInFor !== null} presetRoomId={walkInFor || ''} onClose={() => setWalkInFor(null)}
-        rooms={freeRooms} roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
+        rooms={freeRooms} dayRooms={dayRooms} settings={settings} canFind={can.findGuest}
+        roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
         nightDays={nowRacks.map((q) => q.data)} onRetryRooms={can.rooms ? refreshRooms : null} onRoomsStale={refreshRooms}
         onBooked={refresh}
         onOpenBill={can.folio.view ? (stay) => { setWalkInFor(null); setBillFor(stay); } : null}
@@ -329,8 +340,8 @@ function TodayLists({ can, isAdminView, overview, loading, noRight, busy, checki
         </div>
       )}
       <div className="i-grid-3">
-        <GuestColumn title="Arrivals" icon={LogIn} count={stats?.arrivals} loading={loading} stays={stats?.arrivalList} empty={{ title: 'No arrivals', body: 'Nobody is expected on this day.' }}
-          render={(stay) => <ArrivalRow key={stay.id} stay={stay} can={can} adminView={isAdminView} busy={busy} checkingIn={checkingIn === stay.id} qrOnly={qrOnly.has(stay.id)} onCheckIn={onCheckIn} />} />
+        <GuestColumn title="Arrivals" icon={LogIn} count={stats?.arrivals} loading={loading} stays={stats ? [...stats.expectedEarlierList, ...stats.arrivalList] : undefined} empty={{ title: 'No arrivals', body: 'Nobody is expected on this day.' }}
+          render={(stay) => <ArrivalRow key={stay.id} stay={stay} late={stats.expectedEarlierList.includes(stay)} can={can} adminView={isAdminView} busy={busy} checkingIn={checkingIn === stay.id} qrOnly={qrOnly.has(stay.id)} onCheckIn={onCheckIn} />} />
         <GuestColumn title="In the house" icon={BedDouble} count={stats?.inHouse} loading={loading} stays={stats?.inHouseList} empty={{ title: 'Nobody in the house', body: 'No guest is checked in right now.' }}
           render={(stay) => <HouseRow key={stay.id} stay={stay} can={can} adminView={isAdminView} onCheckOut={onCheckOut} onMove={onMove} onBill={onBill} />} />
         <GuestColumn title="Departures" icon={LogOut} count={stats?.departures} loading={loading} stays={stats?.departureList} empty={{ title: 'No departures', body: 'Nobody is due out on this day.' }}
@@ -365,7 +376,7 @@ function StayMoney({ stay }) {
   );
 }
 
-function ArrivalRow({ stay, can, adminView, busy, checkingIn, qrOnly, onCheckIn }) {
+function ArrivalRow({ stay, late, can, adminView, busy, checkingIn, qrOnly, onCheckIn }) {
   const paid = isPaidInApp(stay) || qrOnly;
   const pending = stay.status === 'PENDING';
   const readiness = stay.room && roomStatus(stay.room.status);
@@ -380,6 +391,8 @@ function ArrivalRow({ stay, can, adminView, busy, checkingIn, qrOnly, onCheckIn 
         {readiness && <Tag tone={readiness.tone}>Room now: {stay.room.status ? readiness.label : '\u2014'}</Tag>}
         {paid && <Tag tone="go">Paid in the app</Tag>}
         {pending && <Tag tone="hold">Awaiting confirmation</Tag>}
+        {isDayStay(stay) && <Tag tone="cool">Day</Tag>}
+        {late && <Tag tone="hold">Expected earlier</Tag>}
         <StayMoney stay={stay} />
       </div>
       {stay.customerNotes && <div className="i-small">“{stay.customerNotes}”</div>}
@@ -402,7 +415,8 @@ function ArrivalRow({ stay, can, adminView, busy, checkingIn, qrOnly, onCheckIn 
 }
 
 function HouseRow({ stay, can, adminView, onCheckOut, onMove, onBill, due = false }) {
-  const overdue = new Date(stay.endDatetime).getTime() < Date.parse(`${todayUtc()}T00:00:00Z`);
+  // The server knows the hotel's check-out time and a day guest's last hour; without its word, the day is what is known.
+  const overdue = typeof stay.lateDeparture === 'boolean' ? stay.lateDeparture : new Date(stay.endDatetime).getTime() < Date.parse(`${todayUtc()}T00:00:00Z`);
   return (
     <div className="i-row" style={ROW} data-testid={due ? 'departure-row' : 'house-row'}>
       <div className="i-row__main">
@@ -412,7 +426,8 @@ function HouseRow({ stay, can, adminView, onCheckOut, onMove, onBill, due = fals
       </div>
       <div style={TAGS}>
         {isPaidInApp(stay) && <Tag tone="go">Paid in the app</Tag>}
-        {overdue && <Tag tone="stop">Past check-out day</Tag>}
+        {isDayStay(stay) && <Tag tone="cool">Day</Tag>}
+        {overdue && <Tag tone="stop">Late to leave</Tag>}
         <StayMoney stay={stay} />
       </div>
       <div style={ACTIONS}>
@@ -472,11 +487,14 @@ function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) 
             if (isLost(racks[i]) || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
             const cell = rackCell(there, Date.parse(`${d}T00:00:00Z`), { today: i === 0 && isToday });
             const [bg, ink, edge] = cellColour(cell.kind);
-            const named = cell.stay ? guestNames[cell.stay.id] : null;
+            const nameOf = (stay) => (stay ? guestNames[stay.id] || guestOf(stay) : null);
+            const named = nameOf(cell.stay);
             const who = cell.stay ? (named || cell.stay.reservationRef) : null;
+            const others = cell.others || [];
             const bookable = onBook && i === 0 && cell.kind === 'free' && there.status === 'AVAILABLE';
             const label = RACK_KINDS[cell.kind].label;
-            const title = [label, who, cell.stay ? stayLine(cell.stay) : null, cell.stay?.status === 'PENDING' ? 'awaiting confirmation' : null].filter(Boolean).join(' · ');
+            const title = [label, who, cell.stay ? stayLine(cell.stay) : null, cell.stay?.status === 'PENDING' ? 'awaiting confirmation' : null,
+              ...others.map((o) => `then ${nameOf(o.stay) || o.stay.reservationRef}, ${stayLine(o.stay)}`)].filter(Boolean).join(' · ');
             return (
               <td key={d} style={{ padding: 4 }}>
                 <button
@@ -487,10 +505,15 @@ function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) 
                     font: '500 13px/1.3 var(--font)', cursor: bookable ? 'pointer' : 'default', padding: '4px 8px', textAlign: 'left',
                   }}
                 >
-                  <span style={CELL_LINE}>{label}</span>
+                  <span style={CELL_LINE}>{label}{cell.stay && isDayStay(cell.stay) ? ` · ${hoursLine(cell.stay)}` : ''}</span>
                   {who && cell.kind !== 'free' && (
                     <span style={{ ...CELL_LINE, fontWeight: 400, color: 'var(--text-2)' }}>{named ? who : <span className="i-code">{who}</span>}</span>
                   )}
+                  {others.map((o) => (
+                    <span key={o.stay.id} data-testid="rack-also" style={{ ...CELL_LINE, fontWeight: 400, color: 'var(--text-2)', borderTop: `1px solid ${edge}`, marginTop: 4, paddingTop: 4 }}>
+                      {isDayStay(o.stay) ? hoursLine(o.stay) : isDayStay(cell.stay) ? 'Tonight' : 'Then'}: {nameOf(o.stay) || <span className="i-code">{o.stay.reservationRef}</span>}
+                    </span>
+                  ))}
                 </button>
               </td>
             );
@@ -508,7 +531,7 @@ const roomOptions = (rooms, none) => [
   ...rooms.map((r) => ({ value: r.id, label: `Room ${r.roomNumber} · ${roomTypeLabel(r.roomType)}${r.floor != null ? ` · floor ${r.floor}` : ''}` })),
 ];
 
-function RoomsNote({ loading, unavailable, count, onRetry }) {
+function RoomsNote({ loading, unavailable, count, onRetry, forDay }) {
   if (loading) return <p className="i-small">Loading the rooms…</p>;
   if (unavailable) {
     return (
@@ -518,6 +541,7 @@ function RoomsNote({ loading, unavailable, count, onRetry }) {
       </div>
     );
   }
+  if (count === 0 && forDay) return <p className="i-small">No room can be let for the day now: it must be Available, have a day price, and not be needed before the day ends.</p>;
   if (count === 0) return <p className="i-small">No room is free right now: a room must have the status Available and no stay due today.</p>;
   return null;
 }
@@ -527,8 +551,13 @@ const DialogError = ({ children, testId }) => (
   <p role="alert" className="i-small" style={{ color: 'var(--stop)' }} data-testid={testId}>{children}</p>
 );
 
+/** The day a guest leaves, with the hotel's check-out time when it has one: a night stay is kept by its dates. */
+const checkOutLabel = (ms, settings) => {
+  const day = new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return settings?.checkOutTime ? `${day}, ${settings.checkOutTime}` : day;
+};
 const untilLabel = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-const BLANK_WALK_IN = { roomId: '', nights: 1, deposit: '', phone: '', notes: '' };
+const BLANK_WALK_IN = { stay: 'NIGHT', name: '', roomId: '', nights: 1, deposit: '', phone: '', notes: '' };
 
 /** What the nights ahead say about the room chosen, from the rack of the week starting today. */
 function NightsNote({ clash, roomNumber, onFit }) {
@@ -537,8 +566,8 @@ function NightsNote({ clash, roomNumber, onFit }) {
     return (
       <div role="alert" className="i-small" style={{ color: 'var(--stop)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }} data-testid="walk-in-clash">
         <span>
-          Room {roomNumber} has {what} from {untilLabel(clash.from)}.{' '}
-          {clash.maxNights > 0
+          Room {roomNumber} {clash.until ? 'is let for the day,' : `has ${what}`} from {untilLabel(clash.from)}.{' '}
+          {clash.maxNights === 0 && clash.until ? `A guest for the night can have it after ${new Date(clash.until).toISOString().slice(11, 16)}. Choose another room for now.` : clash.maxNights > 0
             ? `It is free for at most ${clash.maxNights} night${clash.maxNights === 1 ? '' : 's'} from now: choose fewer nights or another room.`
             : 'It is not free now: choose another room.'}
         </span>
@@ -555,7 +584,7 @@ function NightsNote({ clash, roomNumber, onFit }) {
   return null;
 }
 
-function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsUnavailable, nightDays, onRetryRooms, onRoomsStale, onBooked, onOpenBill }) {
+function WalkInDialog({ open, presetRoomId, onClose, rooms: nightRooms, dayRooms, settings, canFind, roomsLoading, roomsUnavailable, nightDays, onRetryRooms, onRoomsStale, onBooked, onOpenBill }) {
   const [azamanId, setAzamanId] = useState('');
   const [guest, setGuest] = useState(null);
   const [lookupError, setLookupError] = useState(null);
@@ -563,6 +592,12 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   const [booked, setBooked] = useState(null);          // the stay as the server confirmed it
   const [form, setForm] = useState(BLANK_WALK_IN);
   const roomId = form.roomId;
+  // A guest with an Azaman account is found by AZM-ID; anyone else is booked by name.
+  const [withAccount, setWithAccount] = useState(true);
+  const byName = !canFind || !withAccount;
+  const daySold = dayWalkInOpen(settings);
+  const forDay = daySold && form.stay === 'DAY';
+  const rooms = forDay ? dayRooms : nightRooms;
   useEffect(() => { if (open) setForm((f) => ({ ...f, roomId: presetRoomId })); }, [open, presetRoomId]);
   const set = (key) => (e) => { setBookError(null); setForm((f) => ({ ...f, [key]: e.target.value })); };
 
@@ -574,7 +609,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   }, [open, booked, roomId, roomsLoading, roomsUnavailable, chosen]);
 
   const close = () => {
-    setAzamanId(''); setGuest(null); setLookupError(null); setBookError(null); setBooked(null); setForm(BLANK_WALK_IN); onClose();
+    setAzamanId(''); setGuest(null); setLookupError(null); setBookError(null); setBooked(null); setForm(BLANK_WALK_IN); setWithAccount(true); onClose();
   };
 
   // The server books a walk-in for a user id; the front desk knows the AZM-ID, and the check-in search gives the id.
@@ -596,26 +631,28 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
   const nights = Number(form.nights);
   const nightsOk = Number.isInteger(nights) && nights >= 1;
   const clash = useMemo(
-    () => (chosen && nightsOk ? walkInClash(nightDays, chosen.id, nights) : { state: 'clear' }),
-    [chosen, nightsOk, nights, nightDays],
+    () => (chosen && nightsOk && !forDay ? walkInClash(nightDays, chosen.id, nights) : { state: 'clear' }),
+    [chosen, nightsOk, nights, nightDays, forDay],
   );
 
   const book = useMutation({
     ...SEND_NOW,
     mutationFn: () => hotelOpsApi.walkIn({
-      customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined, roomId,
-      nights, ...(form.deposit === '' ? {} : { depositGhs: cediAmount(form.deposit) }), notes: form.notes.trim() || undefined,
+      ...(byName ? { guestName: form.name.trim(), guestPhone: form.phone.trim() || undefined }
+        : { customerId: guest.id, customerAzamanId: guest.azamanId, phone: form.phone.trim() || undefined }),
+      roomId, ...(forDay ? { stay: 'DAY' } : { nights }), ...(form.deposit === '' ? {} : { depositGhs: cediAmount(form.deposit) }), notes: form.notes.trim() || undefined,
     }),
     onSuccess: (answer) => {
       const stay = answer?.data;
-      toast.go(`${guest.username || 'The guest'} is booked in`);
+      const who = byName ? form.name.trim() : guest.username;
+      toast.go(`${who || 'The guest'} is booked in`);
       onBooked();
       // The server's own stay, with the room and guest the desk chose, for the next step.
       setBooked(stay && stay.id ? {
         ...stay,
-        customer: stay.customer || { username: guest.username },
+        customer: stay.customer || { username: who },
         room: stay.room || (chosen ? { id: chosen.id, roomNumber: chosen.roomNumber, roomType: chosen.roomType, floor: chosen.floor, status: 'OCCUPIED' } : null),
-      } : { id: null, customer: { username: guest.username }, room: chosen });
+      } : { id: null, customer: { username: who }, room: chosen });
     },
     onError: (error) => {
       const message = error.message || 'The walk-in could not be booked.';
@@ -637,7 +674,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
           </p>
           <dl className="i-kv">
             <dt>Reference</dt><dd>{booked.reservationRef ? <Code>{booked.reservationRef}</Code> : '—'}</dd>
-            <dt>Until</dt><dd>{until ? untilLabel(until) : '—'}</dd>
+            <dt>Until</dt><dd>{until ? (isDayStay(booked) ? untilLabel(until) : checkOutLabel(until, settings)) : '—'}</dd>
             <dt>Stay price</dt><dd className="i-num">{fmtGhs(booked.amountGhs)}</dd>
           </dl>
           <p className="i-small">Charges for the stay go on the room bill. It is paid before check-out.</p>
@@ -655,12 +692,23 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
     );
   }
 
-  const ready = guest && chosen && nightsOk && clash.state !== 'clash' && (form.deposit === '' || cediAmount(form.deposit) !== null);
+  const ready = (byName ? form.name.trim() : guest) && chosen && (forDay || nightsOk) && clash.state !== 'clash' && (form.deposit === '' || cediAmount(form.deposit) !== null);
   const endsAt = nightsOk ? walkInEnd(nights) : null;
   return (
     <Dialog open={open} onClose={close} title="Walk-in booking" width={480}>
       <form onSubmit={(e) => { e.preventDefault(); if (ready && !book.isPending) book.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p className="i-text">The guest is checked in now. They need an Azaman account.</p>
+        <p className="i-text">The guest is checked in now.{byName ? ' Without an Azaman account they pay at the desk.' : ''}</p>
+        {daySold && (
+          <Tabs label="How long" value={form.stay} onValueChange={(stay) => { setBookError(null); setForm((f) => ({ ...f, stay })); }}
+            options={[{ value: 'NIGHT', label: 'For the night' }, { value: 'DAY', label: `For the day, until ${settings.dayStayUntil}` }]} />
+        )}
+        {canFind && (
+          <Tabs label="The guest" value={withAccount ? 'account' : 'name'} onValueChange={(v) => { setBookError(null); setWithAccount(v === 'account'); }}
+            options={[{ value: 'account', label: 'Has Azaman' }, { value: 'name', label: 'No account' }]} />
+        )}
+        {byName ? (
+          <Input label="Guest's name" value={form.name} maxLength={100} onChange={set('name')} />
+        ) : (
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
           <div style={{ flex: 1 }}>
             <Input
@@ -672,21 +720,26 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms, roomsLoading, roomsU
           </div>
           <Button type="button" icon={Search} busy={find.isPending} disabled={!azamanId.trim()} onClick={findGuest}>Find guest</Button>
         </div>
-        {lookupError && <DialogError testId="walk-in-lookup-error">{lookupError}</DialogError>}
-        {guest && (
+        )}
+        {!byName && lookupError && <DialogError testId="walk-in-lookup-error">{lookupError}</DialogError>}
+        {!byName && guest && (
           <p className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }} data-testid="walk-in-guest">
             <CheckCircle2 size={16} strokeWidth={1.75} style={{ color: 'var(--go)', flex: 'none' }} />
             <span><span className="i-strong">{guest.username}</span> · <Code>{guest.azamanId}</Code></span>
           </p>
         )}
         <Select label="Room" value={roomId} onChange={set('roomId')} options={roomOptions(rooms, 'Choose a room')} />
-        <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} onRetry={onRetryRooms} />
+        <RoomsNote loading={roomsLoading} unavailable={roomsUnavailable} count={rooms.length} onRetry={onRetryRooms} forDay={forDay} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <Input label="Nights" type="number" min={1} step={1} value={form.nights} onChange={set('nights')}
-            hint={endsAt ? `Until ${untilLabel(endsAt)}` : 'A whole number of nights, 1 or more.'} />
+          {forDay ? (
+            <div className="i-field"><div className="i-caption">Price for the day</div><div className="i-strong i-num" data-testid="day-price">{chosen ? fmtGhs(chosen.dayPriceGhs) : '—'}</div></div>
+          ) : (
+            <Input label="Nights" type="number" min={1} step={1} value={form.nights} onChange={set('nights')}
+              hint={endsAt ? `Until ${checkOutLabel(endsAt, settings)}` : 'A whole number of nights, 1 or more.'} />
+          )}
           <Input label="Deposit taken (GH₵)" type="number" min={0} step="0.01" value={form.deposit} onChange={set('deposit')} hint="Leave empty for none." />
         </div>
-        {chosen && nightsOk && <NightsNote clash={clash} roomNumber={chosen.roomNumber} onFit={(n) => setForm((f) => ({ ...f, nights: n }))} />}
+        {chosen && nightsOk && !forDay && <NightsNote clash={clash} roomNumber={chosen.roomNumber} onFit={(n) => setForm((f) => ({ ...f, nights: n }))} />}
         <Input label="Phone" placeholder="+233…" value={form.phone} onChange={set('phone')} />
         <Textarea label="Notes" placeholder="e.g. quiet room, extra towels" value={form.notes} onChange={set('notes')} />
         {bookError && <DialogError testId="walk-in-error">{bookError}</DialogError>}

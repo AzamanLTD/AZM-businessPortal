@@ -498,9 +498,9 @@ export function commerceStandIn(q, who) {
     Object.assign(row, { status: 'NO_SHOW', penaltyChargedAt: penalised ? nowIso() : null, penaltyAmountUsdc: penalised ? 0 : null, updatedAt: nowIso() });
     return ok({ success: true, reservation: bare(row) });
   });
-  // routes/businessOSRoutes.js POST /reservations/:id/propose-reschedule — requirePermission('reservations.manage'); the server reads proposedStartDatetime, proposedEndDatetime and message
+  // routes/businessOSRoutes.js POST /reservations/:id/propose-reschedule — requirePermission(['reservations.manage', 'hotel.front_desk.manage']); the server reads proposedStartDatetime, proposedEndDatetime and message
   // (the page sends businessNotes, which it ignores); { success, reservation }
-  route('POST', /^\/api\/business-os\/reservations\/([^/]+)\/propose-reschedule$/, 'reservation-act', permitted(['reservations.manage'], (m, body) => {
+  route('POST', /^\/api\/business-os\/reservations\/([^/]+)\/propose-reschedule$/, 'reservation-act', permitted(RESERVATION_WORK, (m, body) => {
     if (!body.proposedStartDatetime) return invalid('proposedStartDatetime is required.');
     const row = findReservation(m[1]);
     if (!row) return notFound('Reservation not found.');
@@ -513,17 +513,14 @@ export function commerceStandIn(q, who) {
     });
     return ok({ success: true, reservation: bare(row) });
   }));
-  // routes/businessOSRoutes.js POST /reservations/:id/respond-reschedule — requirePermission('reservations.manage'); { success, reservation, action: 'accepted' | 'rejected' }
-  route('POST', /^\/api\/business-os\/reservations\/([^/]+)\/respond-reschedule$/, 'reservation-act', permitted(['reservations.manage'], (m, body) => {
+  // routes/businessOSRoutes.js POST /reservations/:id/respond-reschedule — the same rights; { accept: false } takes the business's own offer back,
+  // { success, reservation, action: 'rejected' }; only the guest can say yes (services/reservationOffers.refuseOwnAnswer)
+  route('POST', /^\/api\/business-os\/reservations\/([^/]+)\/respond-reschedule$/, 'reservation-act', permitted(RESERVATION_WORK, (m, body) => {
     const row = findReservation(m[1]);
     if (!row) return notFound('Reservation not found.');
-    if (!row.proposedStartDatetime) return invalid('No pending reschedule proposal.');
+    if (!row.proposedStartDatetime) return reply(400, { success: false, code: 'NO_OFFER', message: 'No other dates are offered.' });
     const clear = { proposedStartDatetime: null, proposedEndDatetime: null, counterProposeMessage: null, counterProposedAt: null, updatedAt: nowIso() };
-    if (body.accept) {
-      if (row.escrowId) return reply(409, { success: false, code: 'PAID_DATES_FIXED', message: 'This booking is paid in Azaman, so its dates can\'t be moved. Cancel it (the guest gets the price back) and book the new dates.' });
-      Object.assign(row, { startDatetime: row.proposedStartDatetime, endDatetime: row.proposedEndDatetime || row.endDatetime }, clear);
-      return ok({ success: true, reservation: bare(row), action: 'accepted' });
-    }
+    if (body.accept) return reply(409, { success: false, code: 'GUEST_ANSWERS', message: 'Only the guest can say yes to these dates. They have been asked.' });
     Object.assign(row, clear);
     return ok({ success: true, reservation: bare(row), action: 'rejected' });
   }));

@@ -437,6 +437,13 @@ function buildHotelOpsApi(request) {
     // Rate Calendar
     getRateCalendar: (days = 14) => request(`/api/business-os/hotel/rate-calendar?days=${days}`),
     upsertRateOverride: (data) => request('/api/business-os/hotel/rate-calendar', { method: 'POST', body: JSON.stringify(data) }),
+    // The hotel's own choices: a weekend price or none, rooms for the day or not, and its times.
+    // Read: hotel.rates.manage, settings.manage or hotel.front_desk.manage; saved with either of the first two.
+    // Only what is sent changes; the answer is { success, settings } as they now stand.
+    settings: () => request('/api/business-os/hotel/settings'),
+    saveSettings: (data) => request('/api/business-os/hotel/settings', { method: 'PUT', body: JSON.stringify(data) }),
+    // The usual price of a night, a weekend night or the day ({ kind: NIGHT | WEEKEND | DAY }), for a room, a type or all.
+    setRoomPrice: (data) => request('/api/business-os/hotel/room-price', { method: 'PUT', body: JSON.stringify(data) }),
     deleteRateOverride: (id) => request(`/api/business-os/hotel/rate-calendar/${id}`, { method: 'DELETE' }),
     // Room Block
     blockRoom: (roomId, data) => request(`/api/business-os/hotel/rooms/${roomId}/block`, { method: 'POST', body: JSON.stringify(data) }),

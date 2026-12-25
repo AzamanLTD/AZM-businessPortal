@@ -118,16 +118,52 @@ export function registerReservationsTests() {
         expect(grid.textContent).toMatch(/\d{2}:\d{2} [a-z]/);
       });
 
-      it('shows a new time on the table neutrally and answers it on the business route', async () => {
+      it('a new time waits for the guest: the business can take it back, never say yes for them', async () => {
         mountPage(Reservations, { route: '/reservations' });
         const row = await rowFor(15);
         const proposal = within(row).getByTestId('reservation-proposal');
         expect(proposal.textContent).toContain('New time proposed');
         expect(proposal.textContent).toContain('Could we move this to Saturday evening instead?');
         expect(row.textContent).not.toMatch(/by customer/i);
-        fireEvent.click(within(row).getByRole('button', { name: `Accept the proposed time for ${refOf(15)}` }));
+        expect(proposal.textContent).toContain("Waiting for the guest's answer.");
+        expect(within(row).queryByRole('button', { name: /accept/i })).toBeNull();
+        const sent = recordBodies();
+        fireEvent.click(within(row).getByRole('button', { name: `Take back the time offered for ${refOf(15)}` }));
         await waitFor(() => expect(requests().some((l) => /^200 POST \/api\/business-os\/reservations\/[^/]+\/respond-reschedule$/.test(l))).toBe(true));
+        expect(sent.find((s) => s.url.endsWith('/respond-reschedule')).body).toEqual({ accept: false });
         await waitFor(async () => expect(within(await rowFor(15)).queryByTestId('reservation-proposal')).toBeNull());
+      });
+
+      it('a hotel stay reads by its nights or its hours, in the server\'s own cedis, with a guest without an account named', async () => {
+        mountPage(Reservations, { route: '/reservations' });
+        await loaded();
+        const inner = window.fetch;
+        const stays = [
+          { id: 's1', reservationRef: 'AZM-1', status: 'CONFIRMED', kind: 'NIGHT', from: null, until: null, customerId: 9, customer: { username: 'ama.owusu' }, startDatetime: '2031-01-12T00:00:00.000Z', endDatetime: '2031-01-14T00:00:00.000Z', partySize: 2, amountGhs: '900.00', amountUsdc: 0 },
+          { id: 's2', reservationRef: 'AZM-2', status: 'CONFIRMED', kind: 'DAY', from: '09:00', until: '17:00', customerId: null, customer: null, guest: { name: 'Esi Badu', phone: '+233200000001' }, startDatetime: '2031-01-12T09:00:00.000Z', endDatetime: '2031-01-12T17:00:00.000Z', partySize: 1, amountGhs: '120.00', amountUsdc: 0 },
+        ];
+        window.fetch = async (input, init = {}) => (/\/api\/reservations\/business\/me/.test(String(input.url || input))
+          ? new Response(JSON.stringify({ success: true, reservations: stays, hasMore: false, nextCursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+          : inner(input, init));
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+        await waitFor(() => expect(screen.getAllByTestId('reservation-row')).toHaveLength(2));
+        const [night, day] = ['AZM-1', 'AZM-2'].map((ref) => screen.getAllByTestId('reservation-row').find((r) => r.getAttribute('data-ref') === ref));
+        expect(night.textContent).toContain('12 Jan to 14 Jan');
+        expect(night.textContent).toContain('2 nights');
+        expect(within(night).getByText('GH₵ 900.00')).toBeTruthy();
+        expect(day.textContent).toContain('For the day, 09:00 to 17:00');
+        expect(within(day).getByText('Esi Badu')).toBeTruthy();
+        // Nobody can answer an offer on a phone they do not have.
+        expect(buttonNames(day).some((n) => /another time/i.test(n))).toBe(false);
+
+        // Other dates for the nights: the stay keeps its length, and only dates are sent.
+        const sent = recordBodies();
+        fireEvent.click(within(night).getByRole('button', { name: 'Propose another time for AZM-1' }));
+        fireEvent.change(await screen.findByTestId('reservation-move-to'), { target: { value: '2031-02-01' } });
+        expect(screen.getByTestId('reservation-move-until').value).toBe('2031-02-03');
+        fireEvent.click(screen.getByTestId('reservation-move-send'));
+        await waitFor(() => expect(sent.some((s) => s.url.endsWith('/propose-reschedule'))).toBe(true));
+        expect(sent.find((s) => s.url.endsWith('/propose-reschedule')).body).toEqual({ proposedStartDatetime: '2031-02-01', proposedEndDatetime: '2031-02-03' });
       });
     });
 
@@ -241,15 +277,17 @@ export function registerReservationsTests() {
         expect(screen.queryByTestId('overbooking-on')).toBeNull();
       });
 
-      it('with only hotel.front_desk.manage: works the front desk, but cannot propose a new time or be asked for branches', async () => {
+      it('with only hotel.front_desk.manage: works the front desk, offers a new time, and is not asked for branches', async () => {
         mountPage(Reservations, { as: 'staff', rights: 'hotel.front_desk.manage', route: '/reservations' });
         await loaded();
         expect(asked('/api/business/locations')).toBe(false);
         expect(asked('/booking/dashboard')).toBe(false);
         const pending = buttonNames(await rowFor(13));
         expect(pending).toContain(`Confirm booking ${refOf(13)}`);
-        expect(pending.some((n) => /another time/i.test(n))).toBe(false);
-        expect(buttonNames(await rowFor(15)).some((n) => /proposed time/i.test(n))).toBe(false);
+        // The server lets the desk offer a time and take it back; the check-in page stays with reservations.manage.
+        expect(pending.some((n) => /another time/i.test(n))).toBe(true);
+        expect(buttonNames(await rowFor(15)).some((n) => /take back/i.test(n))).toBe(true);
+        expect(within(await rowFor(12)).queryByRole('link')).toBeNull();
       });
 
       it('offers a paid stay no check-in or new time by hand: the server refuses both', async () => {
