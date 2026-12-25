@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { render, fireEvent, screen, cleanup, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import PaymentReview from './PaymentReview';
 import { request } from '@/lib/api';
 
@@ -15,7 +16,7 @@ it('an outlet reviewer must check the external channel and cannot edit accounts'
     if(options?.method==='POST') return {record:{version:3}};
     return {owner:false,orders:[{id:'1',amount:'12.00',orderRef:'A1',version:2}]};
   });
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   fireEvent.click(await screen.findByText('Review receipt'));
   const checkbox=await screen.findByRole('checkbox');
@@ -38,7 +39,7 @@ it('the owner picks both a person and an outlet and sees the setup gate', async 
     employees:[{id:'worker',username:'Ama'}], grants:[],
     orders:[{id:'order',orderRef:'A2',amount:'20.00',version:1,outlet:'north'}],
   });
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   expect(await screen.findByText(/Payment details are hidden until/)).toBeTruthy();
   expect(screen.queryByText('Awaiting payment evidence')).toBeNull();
@@ -59,7 +60,7 @@ it('closing the review removes evidence and reopening checks access again', asyn
     .mockResolvedValueOnce({file:{mime:'image/png',bytes:'abc'}})
     .mockResolvedValueOnce({history:[]})
     .mockResolvedValueOnce({owner:false,orders:[]});
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   const toggle=screen.getByText('Shop payments and receipts');
   fireEvent.click(toggle);
   fireEvent.click(await screen.findByText('Review receipt'));
@@ -79,7 +80,7 @@ it.each([['LESS','9.00'],['MORE','15.00']])('sends the actual amount for a %s di
     if(options?.method==='POST') return {record:{version:3}};
     return {owner:false,orders:[{id:'1',amount:'12.00',orderRef:'A1',version:2}]};
   });
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   fireEvent.click(await screen.findByText('Review receipt'));
   fireEvent.change(await screen.findByLabelText('Decision'),{target:{value:reason}});
@@ -102,7 +103,7 @@ it('the owner can send an optional one-time quote while direct accept stays for 
     employees:[], grants:[],
     orders:[{id:'order',orderRef:'A3',amount:'50.00'}],
   });
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   expect(await screen.findByText('Accept order and confirm total')).toBeTruthy();
   const send=screen.getByText('Send quote');
@@ -121,7 +122,7 @@ it('a sent quote hides direct accept and revising reuses the quote version',asyn
     employees:[], grants:[],
     orders:[{id:'order',orderRef:'A4',amount:'50.00',quote:{version:1,status:'SENT',original:'50.00',total:'42.00',discount:'8.00',outlet:'north',expiresAt:'2026-12-22T00:00:00Z'}}],
   });
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   expect(await screen.findByText(/Quote sent/)).toBeTruthy();
   expect(screen.queryByText('Accept order and confirm total')).toBeNull();
@@ -138,7 +139,7 @@ it('a declined quote can be replaced through the same endpoint',async ()=>{
     employees:[], grants:[],
     orders:[{id:'order',orderRef:'A5',amount:'50.00',quote:{version:2,status:'DECLINED',original:'50.00',total:'42.00',outlet:'north'}}],
   });
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   expect(await screen.findByText(/Quote declined/)).toBeTruthy();
   expect(screen.queryByText('Accept order and confirm total')).toBeNull();
@@ -153,7 +154,7 @@ it('revokes only the grant shown on the selected outlet',async ()=>{
   const data = {owner:true,orders:[],outlets:[{id:'north',label:'North'},{id:'south',label:'South'}],
     employees:[{id:'staff',username:'Ama'}], grants:[{employee:'staff',outlet:'south'}]};
   request.mockResolvedValueOnce(data).mockResolvedValueOnce({success:true}).mockResolvedValueOnce({...data,grants:[]});
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   fireEvent.click(await screen.findByText('Revoke'));
   await waitFor(()=>expect(screen.queryByText('Revoke')).toBeNull());
@@ -163,7 +164,7 @@ it('revokes only the grant shown on the selected outlet',async ()=>{
 it('previews the exact saving and refuses an invalid discount before submission',async()=>{
   request.mockResolvedValue({owner:true,account:{approved:true},outlets:[{id:'north',label:'North'}],employees:[],grants:[],
     orders:[{id:'order',orderRef:'A6',amount:'50.00'}]});
-  render(<PaymentReview/>);
+  render(<MemoryRouter><PaymentReview/></MemoryRouter>);
   fireEvent.click(screen.getByText('Shop payments and receipts'));
   const input=await screen.findByLabelText(/New total GHS/);
   fireEvent.change(screen.getByLabelText('Discount outlet'),{target:{value:'north'}});
