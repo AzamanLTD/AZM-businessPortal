@@ -130,6 +130,10 @@ export function counterStandIn(q, who = null) {
   const detailed = (tab) => ({ ...listed(tab), table: tables.find((t) => t.id === tab.tableId) || null, businessProfile: { id: 'biz-1', businessName: bizProfile.businessName } });
   let ticketNumber = 11;
 
+  // services/till/liveBasket.js: the baskets customers are watching.
+  const baskets = new Map();
+  const SHOPPING_CODE = '482913';
+
   const ok = (body, status = 200) => ({ status, body });
   const bad = (message, status = 400, code) => ({ status, body: { success: false, ...(code ? { code } : {}), message } });
   const refused = () => bad('You do not have permission for this.', 403);
@@ -201,6 +205,11 @@ export function counterStandIn(q, who = null) {
       taxLines: taxPreset ? [{ name: taxPreset.name, type: taxPreset.type, rate: String(taxPreset.value), amount: cedi(tax), currency: 'GHS', applied: true }] : [],
       lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unitPrice: cedi(l.unit), lineTotal: cedi(l.total) })),
     };
+    // Whoever is on the basket at this moment keeps the receipt; anybody else may scan it.
+    const watched = baskets.get(body.liveBasketId);
+    const kept = watched?.status === 'LIVE';
+    if (watched) Object.assign(watched, kept ? { status: 'DONE', orderId: answer.order.id } : { status: 'CLOSED', closedBy: 'SHOP' });
+    answer.receipt = { url: `https://azaman.tech/r/till-receipt-${orderSeq}`, kept };
     posOrders.set(body.idempotencyKey, answer);
     return ok(answer, 201);
   }
@@ -306,6 +315,35 @@ export function counterStandIn(q, who = null) {
           settlement: { available: false, currency: null },
         },
       };
+    }],
+    // routes/tillLiveRoutes.js — orders.manage, and only a basket this person opened (docs/till-on-the-phone.md)
+    ['POST', /^\/api\/business-os\/pos\/live$/, 'live', (m, body) => {
+      if (!holds('orders.manage')) return refused();
+      const code = String(body.code || '').trim();
+      const asked = /^(azaman:\/\/id\/)?AZM-\d{9}$/i.test(code);
+      if (!asked && !/^\d{6}$/.test(code) && !code.startsWith('azaman://shop/')) return bad('Scan the customer\'s code, or type its six digits.', 400, 'CODE_NOT_READ');
+      if (!asked && /^\d/.test(code) && code !== SHOPPING_CODE) return bad('This code does not work. Ask the customer to show a new one.', 404, 'CODE_NOT_FOUND');
+      const basket = { id: `basket-${baskets.size + 1}`, status: asked ? 'ASKING' : 'LIVE', closedBy: null, revision: 0, connectedBy: asked ? 'ASKED' : 'CODE', locationId: null,
+        customer: asked ? null : { name: 'Ama', pictureUrl: null }, lines: [], takenOff: [], subtotalGhs: null, taxLines: [], taxGhs: null, totalGhs: null,
+        orderId: null, expiresAt: new Date(Date.now() + (asked ? 3 : 30) * 60_000).toISOString() };
+      baskets.set(basket.id, basket);
+      return ok({ success: true, basket: { ...basket } });
+    }],
+    ['GET', /^\/api\/business-os\/pos\/live\/([^/]+)$/, 'live', (m) => (baskets.has(m[1])
+      ? ok({ success: true, basket: { ...baskets.get(m[1]) } }) : bad('This basket is not open any more.', 404, 'BASKET_NOT_FOUND'))],
+    ['PUT', /^\/api\/business-os\/pos\/live\/([^/]+)$/, 'liveChange', (m, body) => {
+      const basket = baskets.get(m[1]);
+      if (!basket) return bad('This basket is not open any more.', 404, 'BASKET_NOT_FOUND');
+      if (!['ASKING', 'LIVE'].includes(basket.status)) return bad('The customer is not on this basket any more.', 409, 'BASKET_CLOSED');
+      const stale = body.change <= basket.revision;
+      if (!stale) Object.assign(basket, { revision: body.change, lines: body.items });
+      return ok({ success: true, stale, basket: { ...basket } });
+    }],
+    ['POST', /^\/api\/business-os\/pos\/live\/([^/]+)\/let-go$/, 'live', (m) => {
+      const basket = baskets.get(m[1]);
+      if (!basket) return bad('This basket is not open any more.', 404, 'BASKET_NOT_FOUND');
+      if (['ASKING', 'LIVE'].includes(basket.status)) Object.assign(basket, { status: 'CLOSED', closedBy: 'SHOP' });
+      return ok({ success: true, basket: { ...basket, customer: null } });
     }],
     // routes/businessOSPosRoutes.js POST /pos/orders/:orderId/undo { reason } — orders.refund; once: { already, order, giveBackGhs, putBack, countByHand }
     ['POST', /^\/api\/business-os\/pos\/orders\/([^/]+)\/undo$/, 'pos', (m, body) => {

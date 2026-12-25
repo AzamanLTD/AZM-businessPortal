@@ -19,11 +19,15 @@
  *   - a product with tracked stock (`stockQty` not null) cannot be sold past
  *     what is left, of its size when sizes are counted; a branch's own product (`locationId`) is not sold by a till
  *     that names no branch;
- *   - cash is the only way to pay; the receipt shows the server's own figures.
+ *   - cash is the only way to pay; the receipt shows the server's own figures;
+ *   - the customer may watch the cart on their own phone and keep the receipt there
+ *     (hooks/useLiveBasket.js); a sale never waits for that phone.
  */
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { QRCodeCanvas } from 'qrcode.react';
 import { useDeviceScans } from '@/hooks/useDeviceScans';
+import { useLiveBasket } from '@/hooks/useLiveBasket';
 import { products as productsApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { businessTypeOf } from '@/lib/capabilities';
@@ -42,18 +46,21 @@ import {
   choiceWords, choicesOf, countedGroup, leftWith, lineKey, openGroup, priceWith,
 } from '@/lib/itemChoices';
 import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
+import { isAzamanNumber, isCustomerQr, saleItems } from '@/lib/tillLive';
+import { safeUrl } from '@/lib/safeUrl';
 import { toast } from '@/lib/toast';
 import { UndoSaleDialog } from '@/components/shop/OrderTrouble';
 import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import ChooseOptions from '@/components/counter/ChooseOptions';
+import CustomerPhone from '@/components/counter/CustomerPhone';
 import ItemTile, { productPhoto } from '@/components/counter/ItemTile';
 import CategoryRail, { categoryWords } from '@/components/counter/CategoryRail';
 import { useRoom } from '@/components/counter/useRoom';
 import '@/styles/counter.css';
 import {
   ShoppingCart, Plus, Minus, X, Trash2, Banknote, CheckCircle2, Printer, Search, ScanBarcode,
-  WifiOff, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock, RotateCcw,
+  WifiOff, Smartphone, Ban, CloudOff, AlertTriangle, ChevronDown, ChevronUp, Lock, RotateCcw,
 } from '@/components/icons';
 
 // The till sells for cash, in cedis. A product's cedi price is the server's
@@ -227,6 +234,32 @@ function useOnlineStatus() {
   return online;
 }
 
+/**
+ * Where this sale's receipt is: on the phone of the customer who watched it, or
+ * behind a code anybody at the counter can scan to keep it. No paper is needed.
+ */
+function ReceiptOnPhone({ receipt }) {
+  const link = safeUrl(receipt?.url);
+  if (receipt?.kept) {
+    return (
+      <p className="i-text" data-testid="receipt-kept" style={{ margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+        <Smartphone size={18} strokeWidth={1.75} style={{ flex: 'none', color: 'var(--go)' }} />
+        The receipt is on {receipt.name ? `${receipt.name}'s` : 'the customer\u2019s'} phone
+      </p>
+    );
+  }
+  if (!link) return null;
+  return (
+    <div data-testid="receipt-code" style={{ display: 'grid', justifyItems: 'center', gap: 10 }}>
+      {/* A QR code is read on white whatever the theme. */}
+      <div role="img" aria-label="Code for this receipt" style={{ padding: 10, borderRadius: 'var(--r3)', border: '1px solid var(--line)', background: '#ffffff', lineHeight: 0 }}>
+        <QRCodeCanvas value={link} size={148} bgColor="#ffffff" fgColor="#0a0a12" level="M" />
+      </div>
+      <span className="i-small" style={{ textAlign: 'center' }}>The customer scans this to keep the receipt</span>
+    </div>
+  );
+}
+
 export function ReceiptModal({ order, bizName, onClose, onTakeBack }) {
   // The time of the sale, not of each redraw: a receipt open for a minute keeps its time.
   const [openedAt] = useState(() => Date.now());
@@ -300,6 +333,7 @@ export function ReceiptModal({ order, bizName, onClose, onTakeBack }) {
             </div>
           )}
         </div>
+        <ReceiptOnPhone receipt={order.receipt} />
         <div style={{ display: 'flex', gap: 8 }}>
           <Button size="lg" icon={Printer} onClick={() => window.print()} style={{ flex: 1 }}>Print</Button>
           <Button variant="primary" size="lg" icon={CheckCircle2} onClick={onClose} style={{ flex: 1 }}>Done</Button>
@@ -422,6 +456,8 @@ export default function POS() {
   // The offline queue of this business and this person only.
   const outbox = useMemo(() => posOutbox(bizProfile?.id, user?.id), [bizProfile?.id, user?.id]);
   const [cart, setCart] = useState([]);
+  // The customer's own phone, showing this cart as it is rung up.
+  const live = useLiveBasket(cart);
   const [activeCategory, setActiveCategory] = useState('ALL');
   const [searchQ, setSearchQ] = useState('');
   const [shown, setShown] = useState(SHOWN);
@@ -609,8 +645,16 @@ export default function POS() {
   useEffect(() => {
     if (lastBiz.current === bizId) return;
     lastBiz.current = bizId;
+    live.letGo();
     setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
   }, [bizId]);
+
+  /** A customer's code read by a scanner: their phone, not an item. */
+  const connectPhone = async (code) => {
+    if (!canRing || tillClosed) return;
+    const why = await live.connect(code);
+    if (why) toast.stop(why);
+  };
 
   // A barcode scanner types the code and presses Enter: the one product whose
   // barcode or SKU it is goes in the cart, and the field is ready for the next.
@@ -621,6 +665,7 @@ export default function POS() {
     e.preventDefault();
     const field = e.currentTarget;
     const exact = findByCode(productsData, needle);
+    if (isCustomerQr(needle) || (exact.length === 0 && isAzamanNumber(needle))) { setSearchQ(''); connectPhone(needle); return; }
     const named = visibleProducts.filter((p) => nameMatches(p, needle));
     const hit = exact.length === 1 ? exact[0] : (exact.length === 0 && named.length === 1 ? named[0] : null);
     if (!hit) {
@@ -645,6 +690,7 @@ export default function POS() {
     const value = String(scan.value).trim();
     const who = scan.staffName ? `${scan.staffName}'s phone` : 'the paired phone';
     const exact = findByCode(productsData, value);
+    if (isCustomerQr(value) || (exact.length === 0 && isAzamanNumber(value))) { connectPhone(value); return; }
     if (exact.length === 1) {
       if (locked) { toast.stop(`${exact[0].name} was not added: finish the payment first (from ${who}).`); return; }
       const why = addToCart(exact[0]);
@@ -712,12 +758,13 @@ export default function POS() {
         checkoutIntentRef.current = { key: crypto.randomUUID(), fingerprint: checkoutIntentFingerprint(checkout) };
       }
       const payload = {
-        // services/businessOS/posOrderService.js reads `quantity` (an integer, 1 to 50).
-        items: cart.map(i => ({ productId: i.id, quantity: i.qty, ...(i.selection ? { selection: i.selection } : {}) })),
+        items: saleItems(cart),
         paymentMethod: method,
         cashGiven: method !== 'AZM' ? cashGiven : undefined,
         azmAmount: method !== 'CASH' ? azmAmount : undefined,
         idempotencyKey: checkoutIntentRef.current.key, source: 'POS',
+        // Whoever is watching when the server records it keeps the receipt. It is no part of the sale itself.
+        liveBasketId: live.idForSale(),
       };
       if (!online) {
         outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
@@ -732,11 +779,14 @@ export default function POS() {
       // The intent is settled (order created or safely enqueued offline with
       // its key). The next checkout mints a fresh identity.
       checkoutIntentRef.current = null;
+      const watcher = live.basket?.customer?.name ?? null;
+      live.sold();
       const amounts = receiptAmounts(data?.offline ? null : data, { ...vars.estimate, cashGiven: vars.cashGiven });
       setCompletedOrder({
         id: data?.offline ? null : data?.order?.id ?? null,
         at: data?.order?.completedAt ?? Date.now(), reference: data?.order?.orderRef, items: vars.sold, lines: data?.offline ? null : data?.lines, amounts,
         paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
+        receipt: data?.receipt ? { ...data.receipt, name: watcher } : null,
       });
       clearCart(); setShowPayment(false); setCartOpen(false);
       qc.invalidateQueries({ queryKey: ['orders'] });
@@ -978,6 +1028,7 @@ export default function POS() {
                 )}
               </div>
             </div>
+            {canRing && !isAdminView && !tillClosed && (online || live.basket) && <CustomerPhone live={live} />}
           </header>
 
           <div className="pos-ticket__scroll" hidden={folded}>
