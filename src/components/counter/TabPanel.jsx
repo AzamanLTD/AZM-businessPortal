@@ -17,7 +17,8 @@
  * Friends at one table share the tab (shared bills): the guests who joined
  * by scanning the table are listed, each line says who ordered it, and once
  * the bill is in their app the panel shows each person's part and who paid
- * it, including a friend paying in someone's name.
+ * it, including a friend paying in someone's name. `payments` is what the page
+ * shows of payments made to the restaurant directly.
  */
 import { useState } from 'react';
 import { Banknote, ChefHat, ChevronDown, ChevronUp, CloudOff, Minus, Plus, Receipt, Send, Smartphone, Trash2, Users } from '@/components/icons';
@@ -51,7 +52,7 @@ function Row({ label, children, testId }) {
 
 export default function TabPanel({
   tab, loading, failed, round, note, onNote, onQuantity, onClearRound,
-  taxPreset, can, busy, onAdd, onCash, onSendBill, onNew, tableLabels, room = 'mid',
+  taxPreset, can, busy, onAdd, onCash, onSendBill, onNew, tableLabels, room = 'mid', payments = null,
 }) {
   // On a phone the lines fold away under the ticket's head until asked for.
   const [open, setOpen] = useState(false);
@@ -218,9 +219,10 @@ export default function TabPanel({
             )}
             <div data-testid="tab-awaiting-app" className="i-small">
               {shared
-                ? "The bill is in the guests' Azaman app. Each person pays their part there; the tab closes when it is all paid."
-                : "The bill is in the guest's Azaman app. The tab closes when it is paid there."}
+                ? "The bill is in the guests' Azaman app. Proof of a payment made to you directly waits for your answer; the tab closes when every part is paid."
+                : "The bill is in the guest's Azaman app. Proof of a payment made to you directly waits for your answer; the tab closes when it is paid."}
             </div>
+            {payments}
           </>
         )}
         {state === 'BILL_SENT' && currency !== 'GHS' && (

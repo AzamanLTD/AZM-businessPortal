@@ -30,6 +30,7 @@ import {
 import OrderLine from '@/components/counter/OrderLine';
 import MenuGrid from '@/components/counter/MenuGrid';
 import { loadCatalog } from '@/lib/posCatalog';
+import { TablePayments } from '@/components/payments/PaymentLink';
 import TabPanel from '@/components/counter/TabPanel';
 import { CashCloseDialog, OpenTabDialog } from '@/components/counter/CounterDialogs';
 import { useRoom } from '@/components/counter/useRoom';
@@ -308,6 +309,7 @@ export default function DineInV2() {
           round={round} note={note} onNote={setNote}
           onQuantity={setQuantity} onClearRound={() => { setRound([]); setNote(''); }}
           taxPreset={taxPreset} can={can}
+          payments={tab?.status && tab.status !== 'OPEN' ? <TablePayments tab={tab} /> : null}
           busy={{ adding: addRoundMutation.isPending, billing: sendBillMutation.isPending }}
           onAdd={(how) => addRoundMutation.mutate(how)}
           onCash={() => { setCashClosed(false); setIsCashOpen(true); }}

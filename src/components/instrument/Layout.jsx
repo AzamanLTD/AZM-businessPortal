@@ -9,6 +9,7 @@ import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import { useTeamUnread } from '@/hooks/useTeamUnread';
+import { toDo, usePaymentCounts } from '@/lib/directPayments';
 import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
 import BusinessMovedNotice from '@/components/BusinessMovedNotice';
@@ -34,6 +35,8 @@ export function Layout({ renderPage, home = '/', only }) {
   const teamUnread = useTeamUnread({
     businessId: bizProfile?.id, userId: actsAsOwner ? bizProfile?.userId : user?.id, enabled: (!isAdmin || actsAsOwner) && !isAdminView && !only,
   });
+  // Payments that wait for this person's answer. Only the server knows who may see them.
+  const paymentsToCheck = toDo(usePaymentCounts(bizProfile?.id, { enabled: !isAdminView && !only }).data);
   const location = useLocation();
 
   // ── Guided product tour ──────────────────────────────────────────
@@ -62,15 +65,16 @@ export function Layout({ renderPage, home = '/', only }) {
     isAdmin,
     isAdminView,
     bizProfile,
-    // The menu shows two counts: unread alerts (GET /api/business/notifications/
-    // unread-count) and, on duty only, unread team messages. The figures for right now
+    // The menu shows three counts: unread alerts (GET /api/business/notifications/
+    // unread-count), payments to check and, on duty only, unread team messages. The figures for right now
     // (tickets cooking, arrivals, rooms to clean, trips) are on the pages'
     // spines, from the pages' own feeds.
     counts: {
       notifications: notifData?.count,
       teamChat: teamUnread,
+      paymentsToCheck,
     },
-  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData, teamUnread]);
+  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData, teamUnread, paymentsToCheck]);
 
   // A page as it lies in a sheet: admin view's honesty about what the server
   // will answer, and a crash in one page that stays in that page.

@@ -34,6 +34,7 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { usePaneActive } from '@/lib/paneActive';
+import { PaymentChip, usePaymentsOf } from '@/components/payments/PaymentLink';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
@@ -165,6 +166,7 @@ export default function TransitManifests() {
     placeholderData: NO_PLACEHOLDER,
   });
   const manifest = manifestQ.data || null;
+  const paymentOf = usePaymentsOf('SEAT', (manifest?.passengers || []).map((p) => p.id));
 
   const cargoQ = useQuery({
     ...ASK_NOW,
@@ -369,7 +371,9 @@ export default function TransitManifests() {
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-stat-row">
           <StatCard label="Passengers" icon={Users} value={`${summary.boarded}/${summary.booked}`} hint={`${summary.waiting} not yet boarded${summary.noShow > 0 ? `, ${summary.noShow} no-show` : ''}`} loading={loading} />
-          <StatCard label="Fares held" icon={DollarSign} value={ghs(summary.heldGhs)} hint="Paid in Azaman, released after the trip" loading={loading} />
+          {summary.heldGhs === 0
+            ? <StatCard label="Paid to you" icon={DollarSign} value={`${passengers.filter((p) => ['PAID_DIRECT', 'CASH'].includes(p.payment)).length}/${summary.booked}`} hint="Passengers who paid you directly" loading={loading} />
+            : <StatCard label="Fares held" icon={DollarSign} value={ghs(summary.heldGhs)} hint="Held by Azaman, released after the trip" loading={loading} />}
           <StatCard
             label="Boarding" icon={QrCode} value={`${summary.progressPct}%`} loading={loading}
             hint={manifest?.boardingWindow ? `Opens ${clock(manifest.boardingWindow.opensAt)}, closes ${clock(manifest.boardingWindow.closesAt)}` : undefined}
@@ -415,6 +419,7 @@ export default function TransitManifests() {
                       <div className="i-row__end" style={END}>
                         <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{ghs(p.amountGhs)}</span>
                         <Tag tone={pay.tone}>{pay.label}</Tag>
+                        <PaymentChip payment={paymentOf(p.id)} whose={`${passengerName(p)}, ${p.bookingRef}`} />
                         {hold && <Tag tone={hold.over ? 'stop' : 'hold'}>{hold.text}</Tag>}
                         <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
                         {owes && mayRecordPaid && (

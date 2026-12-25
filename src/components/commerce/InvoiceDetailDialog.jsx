@@ -26,6 +26,7 @@ import { toast } from '@/lib/toast';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import { fmtUsdcAsCedi, invoiceMoney, showMoney, toNumber } from '@/lib/commerceMoney';
 import { RateNote, useCediRate } from '@/lib/CediRate';
+import { PaymentLine } from '@/components/payments/PaymentLink';
 import QueryFailed from './QueryFailed';
 import { EmailForm, VoidConfirm } from './InvoiceActions';
 import {
@@ -223,6 +224,8 @@ function Body({ target, onClose, rights, act, onPdf }) {
             {inv.review.comment && <p className="i-text" style={{ margin: 0 }}>{inv.review.comment}</p>}
           </Panel>
         )}
+
+        {inv.status !== 'DRAFT' && inv.currency === 'GHS' && <PaymentLine kind="INVOICE" id={inv.id} />}
 
         <RepeatBlock invoice={inv} canManage={rights.manage} />
 

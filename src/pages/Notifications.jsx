@@ -22,12 +22,14 @@ import { Button, Card, Empty, Failed, PageHead, Skel, Tabs, Tag } from '@/compon
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
+import { paymentPath } from '@/lib/directPayments';
 import { failureText } from '@/lib/restaurantModel';
 
 // Every type the server can create (enum BizNotifType), with how it reads and where it leads.
 const T = (icon, label, group, tone = 'neutral', go = null) => ({ icon, label, group, tone, go });
 const TYPE_META = {
   NEW_ORDER: T(ShoppingBag, 'New order', 'orders'),
+  PAYMENT_TO_CHECK: T(Wallet, 'Payment to check', 'orders', 'hold', '/payments'),
   ORDER_FUNDED: T(Wallet, 'Payment', 'orders'),
   ORDER_SATISFIED: T(CheckCircle2, 'Order satisfied', 'orders'),
   ORDER_SETTLED: T(CheckCircle2, 'Settled', 'orders', 'go'),
@@ -124,7 +126,8 @@ export default function Notifications() {
     if (!n.isRead) markOne.mutate(n.id);
     const m = n.metadata || {};
     const meta = TYPE_META[n.type] || FALLBACK;
-    if (m.orderId) navigate(`/orders/${m.orderId}`);
+    if (n.type === 'PAYMENT_TO_CHECK') navigate(m.kind && m.billId ? paymentPath(m.kind, m.billId) : meta.go);
+    else if (m.orderId) navigate(`/orders/${m.orderId}`);
     // A reservation leads to its own trip, where it is confirmed.
     else if (n.type === 'TRANSIT_BOOKING_NEW' && m.tripId && (!kind || pageAvailable(kind, meta.go))) navigate(`${meta.go}?trip=${encodeURIComponent(m.tripId)}`);
     else if (meta.go && (!kind || pageAvailable(kind, meta.go))) navigate(meta.go);

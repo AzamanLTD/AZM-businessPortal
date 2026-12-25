@@ -97,6 +97,7 @@ function Panel({business}) {
   }
   return <>
     <p>Customers pay outside Azaman. Check your bank or mobile money account before confirming any payment.</p>
+    <p><Link to="/payments">See every payment to check in one place</Link></p>
     <button disabled={busy} onClick={refresh}>{busy ? 'Checking…' : 'Refresh'}</button>
     <p role="status">{message}</p>
     <fieldset disabled={busy}>
