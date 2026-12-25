@@ -339,6 +339,15 @@ describe('nothing private outlives its place', () => {
     expect(screen.getByText(/private to the people in them/)).toBeTruthy();
     expect(sent).toHaveLength(0);
   });
+
+  it('an admin working in a testing business writes in it as its owner', async () => {
+    open({ ...staff, user: { id: 42, role: 'ADMIN' }, bizProfile: { id: 'biz-a', userId: 900, isTesting: true }, isAdmin: true, actsAsOwner: true });
+    await openAma();
+    write('Hello');
+    pressSend();
+    expect(await screen.findByText('Hello')).toBeTruthy();
+    expect(posts().some((r) => r.path.endsWith('/team/emp-ama/messages') && r.body.text === 'Hello')).toBe(true);
+  });
 });
 
 describe('unread messages', () => {

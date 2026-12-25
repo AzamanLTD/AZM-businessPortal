@@ -5,9 +5,11 @@
 import { useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { ChevronRight, Palette, Settings } from '@/components/icons';
+import { Tag } from '@/components/instrument';
 import { useAuth } from '@/lib/AuthContext';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { safeImageUrl } from '@/lib/safeUrl';
+import { isTestingBusiness } from '@/lib/testingBusiness';
 
 /**
  * Which business an admin is looking at. Every change goes through
@@ -67,14 +69,14 @@ function BusinessSwitch() {
                 onClick={() => { selectBusiness(b.id); setOpen(false); }}
               >
                 <span>{b.businessName}</span>
-                <small>{b.kybStatus || '—'}</small>
+                <small>{isTestingBusiness(b) ? 'TESTING' : b.kybStatus || '—'}</small>
               </button>
             ))}
           </div>
         </div>
       )}
       {selectedBusinessId && bizProfile && !switching && (
-        <p className="az-switch__note">Type: {bizProfile.category || 'General'} · KYB: {bizProfile.kybStatus || 'UNVERIFIED'}</p>
+        <p className="az-switch__note">Type: {bizProfile.category || 'General'} · {isTestingBusiness(bizProfile) ? 'Testing' : `KYB: ${bizProfile.kybStatus || 'UNVERIFIED'}`}</p>
       )}
       {switching && (
         <p data-testid="selector-switching" className="az-switch__note">
@@ -95,6 +97,7 @@ const kindWord = (type) => (type ? type.charAt(0) + type.slice(1).toLowerCase() 
 
 export function BusinessCard({ navProps, brandName, brandShort }) {
   const profile = navProps.bizProfile;
+  const testing = isTestingBusiness(profile);
   const kyb = KYB_STATUS_META[profile?.kybStatus || 'UNVERIFIED'];
   return (
     <div className="az-biz">
@@ -110,7 +113,8 @@ export function BusinessCard({ navProps, brandName, brandShort }) {
           </div>
         </div>
       )}
-      {profile && kyb && (
+      {testing && <Tag tone="hold">Testing</Tag>}
+      {profile && !testing && kyb && (
         <NavLink to="/kyb" className="az-biz__kyb" style={{ color: kyb.color, background: kyb.bg }}>
           {kyb.label}
         </NavLink>

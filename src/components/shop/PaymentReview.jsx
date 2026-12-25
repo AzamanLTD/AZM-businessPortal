@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { minorToString, toMinor } from '@/lib/counterModel';
@@ -102,14 +103,7 @@ function Panel({business}) {
       {data?.owner && <>
         <h3>Receiving account</h3>
         <p>{data.account?.approved ? 'Approved' : data.account ? 'Awaiting Azaman approval. Payment details are hidden.' : 'Complete setup to receive payments.'}</p>
-        <form onSubmit={e => {e.preventDefault();save('/method',fields(e));}}>
-          <label>Method<select name="channel"><option value="MOMO">Mobile money</option><option value="BANK">Bank</option></select></label>
-          <label>Provider or bank<input required name="provider"/></label>
-          <label>Account holder<input required name="accountName"/></label>
-          <label>Receiving number<input required name="accountNumber" inputMode="tel"/></label>
-          <label><input type="checkbox" required/> I authorise this account. Changes hide payment details until reviewed.</label>
-          <button>Submit for approval</button>
-        </form>
+        <p><Link to="/settings?section=getting-paid">{data.account ? 'See or change it' : 'Say where customers pay you'}</Link></p>
         <h3>Outlet receipt reviewers</h3>
         <form onSubmit={e=>{e.preventDefault();save('/grant',{...fields(e),grant:true});}}>
           <label>Outlet<select name="outlet" required defaultValue=""><option value="">Choose outlet</option>{options(data.outlets)}</select></label>

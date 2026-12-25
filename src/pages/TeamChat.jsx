@@ -79,9 +79,12 @@ const listFrom = (answer, key) => {
 const Head = () => <PageHead title="Team chat" lede="Private messages with the people you work with. Customers' chats are under Messages." />;
 
 export default function TeamChat() {
-  const { bizProfile, user, isAdmin } = useAuth();
+  const { bizProfile, user, isAdmin, actsAsOwner } = useAuth();
   const businessId = bizProfile?.id;
-  if (isAdmin || !businessId || !user?.id) {
+  // An admin in a testing business writes as the business's owner, which is
+  // also how the server signs the messages.
+  const speaker = actsAsOwner ? bizProfile?.userId : user?.id;
+  if ((isAdmin && !actsAsOwner) || !businessId || !speaker) {
     return (
       <div data-testid="team-chat">
         <Head />
@@ -89,7 +92,7 @@ export default function TeamChat() {
       </div>
     );
   }
-  return <TeamConversations key={`${businessId}:${user.id}`} businessId={businessId} userId={user.id} />;
+  return <TeamConversations key={`${businessId}:${speaker}`} businessId={businessId} userId={speaker} />;
 }
 
 function TeamConversations({ businessId, userId }) {

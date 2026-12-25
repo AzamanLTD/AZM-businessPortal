@@ -8,7 +8,7 @@
 // among them, so the page does not send it.
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Bell, Building2, Code2, Eye, History, KeyRound, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck } from '@/components/icons';
+import { Bell, Building2, Code2, Eye, History, KeyRound, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck, Wallet } from '@/components/icons';
 import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Card, CardHead, CardBody, PageHead, Button, Input, Textarea, Select, Tag, Tabs } from '@/components/instrument';
@@ -20,10 +20,12 @@ import ActivityLog from '@/pages/settings/ActivityLog';
 import DangerZone from '@/pages/settings/DangerZone';
 import TeamAccess from '@/pages/settings/TeamAccess';
 import SignIn from '@/pages/settings/SignIn';
+import ReceivingAccount from '@/components/payments/ReceivingAccount';
 import BusinessMeta from '@/pages/settings/BusinessMeta';
 import Developer from '@/pages/settings/Developer';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
+import { isTestingBusiness } from '@/lib/testingBusiness';
 
 // The categories the server accepts (services/businessService.js VALID_CATEGORIES).
 const CATEGORIES = [
@@ -190,7 +192,9 @@ export function ProfileTab() {
             <span style={WELL}><BadgeCheck size={18} strokeWidth={1.75} /></span>
             <div style={{ flex: 1, minWidth: 180, display: 'grid', gap: 4, justifyItems: 'start' }}>
               <div className="i-h3">Verification</div>
-              <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>
+              {isTestingBusiness(bizProfile)
+                ? <Tag tone="hold">Testing: never verified</Tag>
+                : <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>}
             </div>
             {bizProfile?.bizId && <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 14 }}>{bizProfile.bizId}</span>}
             {bizProfile?.bizId && <Button size="sm" onClick={copyBizId}>Copy business ID</Button>}
@@ -220,8 +224,11 @@ export function ProfileTab() {
 
 export default function Settings() {
   const { bizProfile } = useAuth() || {};
+  // Other pages open a section by name: /settings?section=getting-paid
+  const [section, setSection] = useState(() => (new URLSearchParams(window.location.search).get('section') === 'getting-paid' ? 1 : 0));
   const tabs = [
     { label: 'Profile', icon: Building2, content: <ProfileTab /> },
+    { label: 'Getting paid', icon: Wallet, content: <ReceivingAccount /> },
     { label: 'Roles and rights', icon: Shield, content: <RolesPermissions /> },
     { label: 'Team access', icon: Users, content: <TeamAccess /> },
     { label: 'Sign-in', icon: KeyRound, content: <SignIn /> },
@@ -237,7 +244,7 @@ export default function Settings() {
         lede="Your profile and brand, who can do what, and how you hear about things."
         actions={bizProfile?.isPausedByOwner ? <Tag tone="hold">Paused</Tag> : null}
       />
-      <Tabs tabs={tabs} label="Settings sections" />
+      <Tabs tabs={tabs} value={section} onValueChange={setSection} label="Settings sections" />
     </div>
   );
 }
