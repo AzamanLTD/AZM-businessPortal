@@ -51,6 +51,13 @@ describe('invoice counts', () => {
       .toEqual({ draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: 1840.5 });
   });
 
+  it('says what is still to be paid and what is late, and leaves it out when any of it is missing', () => {
+    const base = { draft: 1, sent: 2, paid: 11, voided: 0, totalRevenueUsdc: '0' };
+    expect(readInvoiceStats({ stats: { ...base, waiting: { count: 2, ghs: '300.50', late: 1, lateGhs: '100.00' } } }).waiting)
+      .toEqual({ count: 2, ghs: 300.5, late: 1, lateGhs: 100 });
+    expect(readInvoiceStats({ stats: { ...base, waiting: { count: 2 } } })).not.toHaveProperty('waiting');
+  });
+
   it('an answer without its figures is unrecognised, as are check-ins and reviews without theirs', () => {
     expect(readInvoiceStats({ success: true, stats: { sent: 2 } })).toBeNull();
     expect(readCheckInStats({ today: 3 })).toBeNull();

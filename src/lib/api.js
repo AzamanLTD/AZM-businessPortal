@@ -194,6 +194,10 @@ export const invoices = {
   // Paid to the shop directly (method CASH | MOMO | BANK), and taking that back.
   markPaid: (id, { method, note }) => request(`/api/business/invoices/${id}/mark-paid`, { method: 'POST', body: JSON.stringify({ method, ...(note ? { note } : {}) }) }),
   undoPaid: (id) => request(`/api/business/invoices/${id}/undo-paid`, { method: 'POST', body: JSON.stringify({}) }),
+  // Asks the customer once more, at most once a day.
+  remind: (id) => request(`/api/business/invoices/${id}/remind`, { method: 'POST', body: JSON.stringify({}) }),
+  // People this shop has dealt with, the latest first; `word` is a name or an AZM ID.
+  people: (word = '') => request(`/api/business/invoices/people${word ? `?q=${encodeURIComponent(word)}` : ''}`),
   lookupCustomer: (azamanId) => request(`/api/business/customers/lookup?azamanId=${encodeURIComponent(azamanId)}`),
 };
 

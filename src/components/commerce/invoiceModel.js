@@ -35,7 +35,7 @@ export const TABS = [
   { value: 'SENT', label: 'Sent' },
   { value: 'PAID', label: 'Paid' },
   { value: 'VOIDED', label: 'Voided' },
-  { value: 'RECURRING', label: 'Recurring' },
+  { value: 'RECURRING', label: 'Repeating' },
 ];
 
 export const INTERVALS = [
@@ -46,6 +46,17 @@ export const INTERVALS = [
   { value: 'YEARLY', label: 'Every year' },
 ];
 export const intervalWords = (value) => INTERVALS.find((i) => i.value === value)?.label || String(value || '');
+
+// ── The day to pay by ───────────────────────────────────────────────────────
+// A day with no time, kept as Ghana's (which is UTC): '2026-12-31'.
+export const dayIn = (days, now = new Date()) => new Date(now.getTime() + days * 86400000).toISOString().slice(0, 10);
+
+/** { day, late } while the invoice waits to be paid and has a day; else null. Late is after that day. */
+export function dueOf(invoice, now = new Date()) {
+  const day = String(invoice?.dueDate || '').slice(0, 10);
+  if (invoice?.status !== 'SENT' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  return { day, late: day < dayIn(0, now) };
+}
 
 // ── The list ────────────────────────────────────────────────────────────────
 // The server gives 50 an answer at most and says whether there is more

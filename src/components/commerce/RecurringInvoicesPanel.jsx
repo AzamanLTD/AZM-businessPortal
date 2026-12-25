@@ -1,27 +1,20 @@
 /**
- * Invoices set to repeat, and making the copies that are due.
+ * Invoices set to repeat. The server makes each copy by itself when its day
+ * comes, as a draft, and tells whoever may send it.
  *
- *   GET  /api/business-os/invoices/recurring          invoices.view; { success, invoices }
- *   POST /api/business-os/invoices/process-recurring  invoices.manage; { success, generated, invoices }
+ *   GET  /api/business-os/invoices/recurring              invoices.view; { success, invoices }
  *   POST /api/business-os/invoices/:id/disable-recurring  invoices.manage
- *
- * The list is broken on the server today: it selects `User.full_name`, which
- * does not exist, so every business gets a 400 (businessOSRoutes.js
- * GET /invoices/recurring). The panel says "This is not available yet." then,
- * not "No recurring invoices". Making the due copies fails for any repeating
- * invoice that carries taxes (the copy writes `label` and `amount` into tax
- * lines), and the failure is said as one.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Eye, RefreshCw, Repeat } from '@/components/icons';
+import { CalendarClock, Eye, Repeat } from '@/components/icons';
 
 import { bookingOpsApi } from '@/lib/marketplaceApi';
-import { Button, Card, CardBody, Empty, Failed, Skel, Tag } from '@/components/instrument';
+import { Button, Card, CardBody, Empty, Skel, Tag } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { formatDate } from '@/lib/utils';
 import { invoiceMoney, showMoney } from '@/lib/commerceMoney';
 import { useCediRate } from '@/lib/CediRate';
-import QueryFailed, { isRefused } from './QueryFailed';
+import QueryFailed from './QueryFailed';
 import { intervalWords, whyFailed } from './invoiceModel';
 
 export default function RecurringInvoicesPanel({ canManage, onOpen }) {
@@ -36,20 +29,6 @@ export default function RecurringInvoicesPanel({ canManage, onOpen }) {
     qc.invalidateQueries({ queryKey: ['biz-invoice'] });
     qc.invalidateQueries({ queryKey: ['invoice-stats'] });
   };
-  const processDue = useMutation({
-    mutationFn: () => bookingOpsApi.processRecurring(),
-    onSuccess: (data) => {
-      refresh();
-      const made = Number(data?.generated) || 0;
-      if (made > 0) toast.go(`${made} new draft invoice${made === 1 ? '' : 's'} made from repeating invoices.`);
-      else toast.neutral('No repeating invoice is due yet.');
-    },
-    onError: (e) => toast.stop('The due copies could not be made', {
-      description: e?.statusCode === 400
-        ? 'The server cannot copy a repeating invoice that carries taxes yet, and stops at the first one.'
-        : whyFailed(e),
-    }),
-  });
   const disable = useMutation({
     mutationFn: (invoice) => bookingOpsApi.disableRecurring(invoice.id),
     onSuccess: (_d, invoice) => { toast.go(`${invoice.invoiceRef} will no longer repeat.`); refresh(); },
@@ -61,27 +40,15 @@ export default function RecurringInvoicesPanel({ canManage, onOpen }) {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Repeating invoices</h2>
-          <p className="i-section__lede">A repeating invoice is copied into a new draft on its schedule. Turn repeating on from a sent or paid invoice.</p>
+          <p className="i-section__lede">The next copy is made by itself on its day, as a draft for you to look at and send. Turn repeating on from a sent or paid invoice.</p>
         </div>
-        {canManage && (
-          <Button icon={RefreshCw} busy={processDue.isPending} onClick={() => processDue.mutate()}>Process due</Button>
-        )}
       </div>
 
       {query.isLoading ? (
         <Card><div style={{ display: 'grid', gap: 12, padding: 20 }}><Skel h={56} /><Skel h={56} /></div></Card>
       ) : query.isError ? (
         <Card>
-          {isRefused(query.error) ? (
-            <QueryFailed query={query} what="the repeating invoices" right="invoices.view" />
-          ) : (
-            <Failed
-              testId="recurring-not-available"
-              title="This is not available yet."
-              body="The server cannot list repeating invoices yet. An invoice that repeats is marked Repeats in the All tab, and can be stopped from its details."
-              onRetry={() => query.refetch()}
-            />
-          )}
+          <QueryFailed testId="recurring-failed" query={query} what="the repeating invoices" right="invoices.view" />
         </Card>
       ) : templates.length === 0 ? (
         <Card><Empty icon={Repeat} title="No repeating invoices" body="Open a sent or paid invoice and choose how often it should repeat." /></Card>
@@ -94,7 +61,7 @@ export default function RecurringInvoicesPanel({ canManage, onOpen }) {
                   <div className="i-row__main" style={{ flex: '1 1 200px' }}>
                     <div className="i-row__title"><span className="i-code" style={{ color: 'var(--text-2)' }}>{inv.invoiceRef}</span></div>
                     <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>
-                      {inv.customer?.username || inv.customer?.email || 'A customer'}
+                      {inv.customer?.displayName || inv.customer?.username || 'A customer'}
                     </div>
                   </div>
                   <div className="i-row__end" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>

@@ -207,6 +207,8 @@ export function commerceStandIn(q, who) {
       [['VAT', 'PERCENTAGE', 15], ['NHIL', 'PERCENTAGE', 2.5], ['GETFund', 'PERCENTAGE', 2.5]],
       { ghs: true, loc: true, note: 'Panels are wrapped one by one. Please check them before the rider leaves.' }], 900);
     v.row.id = 'inv-cedi';
+    // ?due=late and ?due=soon give it a day to pay by.
+    if (q.get('due')) v.row.dueDate = new Date(Date.now() + (q.get('due') === 'late' ? -3 : 5) * 24 * 3_600_000).toISOString().slice(0, 10).concat('T00:00:00.000Z');
     if (q.get('cedi') === 'paid') Object.assign(v.row, { status: 'PAID', paidAt: nowIso(), paymentMethod: 'MOMO', customerPaidGhs: v.row.billTotalGhs, markedBy: 'Abby' });
     if (q.get('cedi') === 'void') Object.assign(v.row, { status: 'VOIDED', voidedAt: nowIso() });
     invoices.unshift(v);
@@ -229,6 +231,11 @@ export function commerceStandIn(q, who) {
       recorded: outside ? { method: row.paymentMethod, by: v.row.markedBy || null, note: v.row.shopNote || null, at: row.paidAt } : null,
     };
   };
+  // services/businessOS/invoiceDesk.js reminderOf: once a day, on a sent invoice, for whoever may write invoices.
+  const reminderOf = ({ row }) => ({
+    can: actsFor('invoices.manage') && row.status === 'SENT' && !(row.remindedAt && Date.now() - row.remindedAt < UNDO_MS),
+    lastAt: row.status === 'SENT' && row.remindedAt ? ts(row.remindedAt) : null, toCheck: false,
+  });
   const findInvoice = (id) => invoices.find((v) => v.row.id === id);
   const withLocation = (row, full) => ({
     location: row.locationId ? (full ? { id: LOC.id, label: LOC.label, address: LOC.address } : { label: LOC.label }) : null,
@@ -803,6 +810,14 @@ export function commerceStandIn(q, who) {
     if (!customer) return notFound('Customer not found.');
     return ok({ success: true, customer: { ...slim(customer), azamanId: customer.azamanId } });
   }));
+  // controllers/businessInvoiceController.js listPeople — GET /api/business/invoices/people?q= — invoices.manage; { success, people: [{ id, name, username, profilePictureUrl, lastAt }] }, 30 at most, the latest first
+  route('GET', /^\/api\/business\/invoices\/people$/, 'invoice-people', invoiceGate(INVOICE_WORK, (m, b, url) => {
+    const word = (queryOf(url).get('q') || '').trim().toLowerCase();
+    const dealt = CUSTOMERS.filter((c) => invoices.some((v) => v.row.customerId === c.id));
+    return ok({ success: true, people: dealt
+      .filter((c) => !word || [c.username, c.displayName].some((n) => String(n || '').toLowerCase().includes(word)) || c.azamanId === word.toUpperCase())
+      .slice(0, 30).map((c) => ({ id: c.id, name: c.displayName || c.username, username: c.username, profilePictureUrl: c.profilePictureUrl, lastAt: nowIso() })) });
+  }));
   // controllers/businessInvoiceController.js lookupByAzmId — GET /api/business/invoices/lookup/:azmId — invoices.manage; 400 unless it starts AZM-; 404; { success, customer: { id, username, displayName, profilePictureUrl, azamanId } }
   route('GET', /^\/api\/business\/invoices\/lookup\/([^/]+)$/, 'customer-lookup', invoiceGate(INVOICE_WORK, (m) => {
     if (!m[1].startsWith('AZM-')) return invalid('Valid AZM-ID required (AZM-XXXXXXXXX).');
@@ -816,7 +831,7 @@ export function commerceStandIn(q, who) {
     const v = findInvoice(m[1]);
     if (!v) return notFound('Invoice not found.');
     if (!actsFor(...INVOICE_READ)) return reply(403, { success: false, message: 'Not authorized.' });
-    return ok({ success: true, invoice: detailed(v), ...(outsideOn ? { outsidePayment: describeOutside(v) } : {}) });
+    return ok({ success: true, invoice: detailed(v), ...(outsideOn ? { outsidePayment: describeOutside(v), reminder: reminderOf(v) } : {}) });
   });
   // controllers/businessInvoiceController.js createInvoice — POST /api/business/invoices — invoices.manage; 400 'customerId required.'; the lines and taxes are worked out to 8 places (utils/exactInvoiceMath.js);
   // 201 { success, invoice } with lineItems and taxLines (no customer). Every refusal from the service is 400 { success: false, message }.
@@ -836,6 +851,7 @@ export function commerceStandIn(q, who) {
       taxSpecs.map((t) => [String(t.name).trim().slice(0, 100), t.type, Number(t.value)]), { note: body.businessNote ? String(body.businessNote).slice(0, 500) : null, loc: !!body.locationId, table: body.tableId || null }];
     const built = buildInvoice(spec, ++seq);
     built.row.createdAt = nowIso(); built.row.updatedAt = nowIso();
+    built.row.dueDate = body.dueDate ? `${body.dueDate}T00:00:00.000Z` : null;
     invoices.unshift(built);
     return created({ success: true, invoice: plain(built) });
   }));
@@ -855,6 +871,15 @@ export function commerceStandIn(q, who) {
     const to = body.email || v.customer.email;
     if (!to) return invalid('No email address available for this customer.');
     return ok({ success: true, message: `Invoice emailed to ${to}` });
+  }));
+  // controllers/businessInvoiceController.js remindInvoice — POST /api/business/invoices/:invoiceId/remind — invoices.manage; 409 REMINDED_ALREADY within 24 hours; { success, invoiceId, reminder }
+  route('POST', /^\/api\/business\/invoices\/([^/]+)\/remind$/, 'invoice-act', invoiceGate(INVOICE_WORK, (m) => {
+    const v = findInvoice(m[1]);
+    if (!v) return reply(404, { success: false, code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' });
+    if (v.row.status !== 'SENT') return reply(409, { success: false, code: 'INVOICE_STATE_CHANGED', message: 'Nothing is waiting to be paid on this invoice.' });
+    if (!reminderOf(v).can) return reply(409, { success: false, code: 'REMINDED_ALREADY', message: 'They were reminded in the last 24 hours. Try again tomorrow.' });
+    v.row.remindedAt = Date.now();
+    return ok({ success: true, invoiceId: v.row.id, reminder: { can: false, lastAt: nowIso(), toCheck: false } });
   }));
   // controllers/businessInvoiceController.js markInvoicePaid — POST /api/business/invoices/:invoiceId/mark-paid { method, note? } — invoices.manage; SENT cedi invoices only;
   // refusals { success: false, code, message }: 400 INVALID_METHOD, 409 INVOICE_STATE_CHANGED | INVOICE_NOT_IN_CEDIS | INVOICE_BELONGS_TO_TAB; already PAID answers it as it is.
@@ -889,10 +914,12 @@ export function commerceStandIn(q, who) {
     Object.assign(v.row, { status: 'VOIDED', voidedAt: nowIso(), updatedAt: nowIso() });
     return ok({ success: true, invoice: v.row });
   }));
-  // routes/businessOSRoutes.js GET /invoices/recurring — requirePermission('invoices.view'). The handler selects `full_name` on the customer, a column User does not have,
-  // so Prisma refuses the query and wrap() answers 400 { success: false, message: <Prisma's text> } for everyone with a business.
-  route('GET', /^\/api\/business-os\/invoices\/recurring$/, 'recurring', permitted(['invoices.view'], () => reply(400, {
-    success: false, message: '\nInvalid `prisma.businessInvoice.findMany()` invocation:\n\n\nUnknown field `full_name` for select statement on model `User`.',
+  // routes/businessOSRoutes.js GET /invoices/recurring — requirePermission('invoices.view'); { success, invoices } with lineItems and customer { id, username, displayName }, the next one first
+  route('GET', /^\/api\/business-os\/invoices\/recurring$/, 'recurring', permitted(['invoices.view'], () => ok({
+    success: true,
+    invoices: invoices.filter((v) => v.row.isRecurring)
+      .sort((x, y) => (x.row.recurringNextDate < y.row.recurringNextDate ? -1 : 1))
+      .map((v) => ({ ...v.row, lineItems: v.lineItems, customer: { id: v.customer.id, username: v.customer.username, displayName: v.customer.displayName } })),
   })));
   // routes/businessOSRoutes.js POST /invoices/:id/enable-recurring — requirePermission('invoices.manage'); interval DAILY|WEEKLY|MONTHLY|QUARTERLY|YEARLY else 400 'Invalid interval.'; { success, invoice } with lineItems
   route('POST', /^\/api\/business-os\/invoices\/([^/]+)\/enable-recurring$/, 'invoice-act', permitted(['invoices.manage'], (m, body) => {
@@ -910,12 +937,6 @@ export function commerceStandIn(q, who) {
     if (!v) return invalid('Record to update not found.');
     Object.assign(v.row, { isRecurring: false, recurringInterval: null, recurringNextDate: null, updatedAt: nowIso() });
     return ok({ success: true, invoice: v.row });
-  }));
-  // routes/businessOSRoutes.js POST /invoices/process-recurring — requirePermission('invoices.manage'); { success, generated, invoices: [{ id, ref }] }; a due template that has tax lines fails (the clone writes `label` and `amount`, which tax lines do not have): 400
-  route('POST', /^\/api\/business-os\/invoices\/process-recurring$/, 'invoice-act', permitted(['invoices.manage'], () => {
-    const due = invoices.filter((v) => v.row.isRecurring && v.row.recurringNextDate && new Date(v.row.recurringNextDate) <= new Date() && ['PAID', 'SENT'].includes(v.row.status));
-    if (due.some((v) => v.taxLines.length)) return invalid('\nInvalid `prisma.businessInvoice.create()` invocation:\n\n\nUnknown argument `label`. Available options are listed in green.');
-    return ok({ success: true, generated: 0, invoices: [] });
   }));
   // routes/businessOSRoutes.js GET /invoices/:id/pdf — requirePermission('invoices.view'), and the handler only finds the OWNER's invoices. The page calls it with a raw fetch and the
   // header "Bearer <localStorage azaman_token>"; the portal keeps its token in memory, so that is "Bearer null" and middleware/authMiddleware.js protect answers 401.
