@@ -4,6 +4,10 @@
 // actually supports while an ADMIN is scoped to a business via
 // x-admin-business-id.
 //
+// This map is for an admin who only looks in. In one of Azaman's own testing
+// businesses the server answers an admin as the owner on every route, so the
+// gate is not used there (AuthContext actsAsOwner).
+//
 // Verified against the backend (read-only, no backend change in this PR):
 //   • /api/business-os/*  — requirePermission resolves
 //     req.adminBusinessScope (middleware/adminBusinessScope.js) and grants

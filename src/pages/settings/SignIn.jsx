@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { security } from '@/lib/api';
 import { askProvider, offeredProviders, providerName } from '@/lib/providerSignIn';
 import { Card, CardBody, CardHead, Failed, Input, Skel, Tag } from '@/components/instrument';
+import BackupCodes from '@/components/BackupCodes';
 import ProviderButtons from '@/components/ProviderButtons';
 import { toast } from '@/lib/toast';
 
@@ -80,6 +81,7 @@ export default function SignIn() {
                 {m.hasPassword ? <p className="i-small" style={{ margin: 0 }}>Change your password in the Azaman app, under Security.</p>
                   : m.canSetPassword ? <SetPassword methods={m} />
                     : <p className="i-small" style={{ margin: 0 }}>Your account is protected by an authenticator code, so it keeps signing in with Google or Apple.</p>}
+                <BackupCodes />
               </div>
             )}
       </CardBody>

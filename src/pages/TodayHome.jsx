@@ -48,6 +48,7 @@ import { Alerts, NeedsYou, RecentOrders, RevenueTrend, TodayPane } from '@/compo
 import FloorPreview from '@/components/today/FloorPreview';
 import ForecourtCard from '@/components/fuel3d/ForecourtCard';
 import { needsYouItems, verticalOf } from '@/components/today/verticals';
+import { needsVerification } from '@/lib/testingBusiness';
 import VerticalHero from '@/components/vertical/VerticalHero';
 import TwinDoors from '@/components/vertical/TwinDoors';
 import { useVerticalStyle } from '@/components/vertical/useVerticalStyle';
@@ -142,7 +143,7 @@ export default function TodayHome() {
     reviewsAsked: canSeeReviews,
   };
 
-  const needsKyb = bizProfile?.kybStatus !== 'VERIFIED';
+  const needsKyb = needsVerification(bizProfile);
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
   const shortcuts = useDailyTools(type);
   const heroActions = [

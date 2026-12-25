@@ -25,6 +25,7 @@ import BusinessMeta from '@/pages/settings/BusinessMeta';
 import Developer from '@/pages/settings/Developer';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
+import { isTestingBusiness } from '@/lib/testingBusiness';
 
 // The categories the server accepts (services/businessService.js VALID_CATEGORIES).
 const CATEGORIES = [
@@ -191,7 +192,9 @@ export function ProfileTab() {
             <span style={WELL}><BadgeCheck size={18} strokeWidth={1.75} /></span>
             <div style={{ flex: 1, minWidth: 180, display: 'grid', gap: 4, justifyItems: 'start' }}>
               <div className="i-h3">Verification</div>
-              <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>
+              {isTestingBusiness(bizProfile)
+                ? <Tag tone="hold">Testing: never verified</Tag>
+                : <Tag tone={KYB_TONE[kyb] || 'neutral'}>{KYB_LABEL[kyb] || sentence(kyb)}</Tag>}
             </div>
             {bizProfile?.bizId && <span className="i-code" style={{ color: 'var(--text-2)', fontSize: 14 }}>{bizProfile.bizId}</span>}
             {bizProfile?.bizId && <Button size="sm" onClick={copyBizId}>Copy business ID</Button>}

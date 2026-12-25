@@ -24,7 +24,7 @@ import { SectionBoundary } from '@/components/ErrorBoundary';
  */
 export function Layout({ renderPage, home = '/', only }) {
   const {
-    bizProfile, isOwner, user, logout, isAdmin, isAdminView, selectedBusinessId,
+    bizProfile, isOwner, user, logout, isAdmin, isAdminView, actsAsOwner, selectedBusinessId,
   } = useAuth();
   const { hasPermission } = usePermission();
   // The unread count is the owner's: staff and an admin looking in are refused
@@ -32,7 +32,7 @@ export function Layout({ renderPage, home = '/', only }) {
   const { data: notifData } = useBizNotifications({ count: !!isOwner && !isAdminView });
   // Team messages waiting here, for the owner and for staff who are clocked in.
   const teamUnread = useTeamUnread({
-    businessId: bizProfile?.id, userId: user?.id, enabled: !isAdmin && !isAdminView && !only,
+    businessId: bizProfile?.id, userId: actsAsOwner ? bizProfile?.userId : user?.id, enabled: (!isAdmin || actsAsOwner) && !isAdminView && !only,
   });
   const location = useLocation();
 

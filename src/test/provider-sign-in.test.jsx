@@ -78,8 +78,7 @@ describe('the sign-in page', () => {
     login();
     expect(document.body.textContent).not.toMatch(/escrow|most trusted|P2P|account manager|moment a customer pays/i);
     expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
-    press('Forgot your password?');
-    expect(screen.getByText(/cannot send a reset link/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Forgot your password?' }).getAttribute('href')).toBe('/reset-password');
   });
 
   it('sends the proof to the server', async () => {

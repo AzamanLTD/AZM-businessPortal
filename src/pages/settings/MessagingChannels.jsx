@@ -51,11 +51,11 @@ function Secret({ label, value, onChange, ...props }) {
 }
 
 export default function MessagingChannels() {
-  const { bizProfile, user } = useAuth() || {};
+  const { bizProfile, user, actsAsOwner } = useAuth() || {};
   const { ready, may } = useMay();
   const qc = useQueryClient();
   const canManage = may('settings.manage');
-  const owner = Boolean(bizProfile && user && bizProfile.userId === user.id);
+  const owner = Boolean(actsAsOwner || (bizProfile && user && bizProfile.userId === user.id));
 
   const configQ = useQuery({ queryKey: ['messaging-config'], queryFn: () => request('/api/business-os/messaging-config'), enabled: ready, staleTime: 60_000 });
   const routingQ = useQuery({ queryKey: ['messaging-routing'], queryFn: () => request('/api/business-os/messaging-config/preferences'), enabled: ready, staleTime: 60_000 });

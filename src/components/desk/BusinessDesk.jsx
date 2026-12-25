@@ -9,6 +9,7 @@ import { LayoutGrid } from '@/components/icons';
 
 import { adminContractFor, adminRouteRenderable } from '@/lib/adminContract';
 import { resolveNav } from '@/lib/nav';
+import { needsVerification } from '@/lib/testingBusiness';
 import { KYB_STATUS_META } from '@/lib/utils';
 import { BusinessCard } from './BusinessCard';
 import { Desk } from './Desk';
@@ -56,7 +57,7 @@ export function BusinessDesk({
   );
 
   const profile = navProps.bizProfile;
-  const kyb = profile && profile.kybStatus !== 'VERIFIED' ? KYB_STATUS_META[profile.kybStatus || 'UNVERIFIED'] : null;
+  const kyb = profile && needsVerification(profile) ? KYB_STATUS_META[profile.kybStatus || 'UNVERIFIED'] : null;
   const role = navProps.isAdminView || navProps.isAdmin ? 'Admin' : isOwner ? 'Owner' : 'Staff';
 
   return (
