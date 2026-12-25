@@ -34,12 +34,10 @@ import {
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
 } from '@/components/icons';
 import { pageAvailable } from '@/lib/capabilities';
+import { TABLE_BOOKINGS_READ } from '@/lib/tableBookings';
 
 const RESERVATIONS_READ = ['reservations.view', 'reservations.manage', 'hotel.front_desk.manage', 'hotel.guests.view'];
 const ORDERS_READ = ['orders.view', 'orders.manage'];
-/** Where a hotel's reservations are drawn: at the front desk, not under Orders. */
-const NOT_HOTEL = ['RESTAURANT', 'SERVICES'];
-
 const reservations = { to: '/reservations', label: 'Reservations', icon: CalendarCheck, perm: RESERVATIONS_READ };
 const orders = { to: '/orders', label: 'Orders', icon: Receipt, perm: ORDERS_READ };
 const stockLevels = { to: '/retail-inventory', label: 'Stock', icon: Boxes, perm: 'retail.view', vertical: ['RETAIL', 'GENERAL'] };
@@ -108,12 +106,13 @@ export const DOMAINS = [
       { id: 'orders', label: 'Orders', icon: Receipt, items: [
         orders,
         { to: '/order-report', label: 'Daily report', icon: BarChart3, perm: ORDERS_READ },
-        { ...reservations, vertical: NOT_HOTEL },
+        { ...reservations, vertical: ['SERVICES'] },
       ] },
 
       { id: 'floor', label: 'Floor', icon: ClipboardList, vertical: ['RESTAURANT'], items: [
         { to: '/restaurant-tables', label: 'Floor plan', icon: ClipboardList, perm: 'restaurant.tables.manage' },
         tabs,
+        { to: '/table-bookings', label: 'Bookings', icon: CalendarCheck, perm: TABLE_BOOKINGS_READ },
         { to: '/restaurant-table-codes', label: 'Table codes', icon: QrCode, perm: 'restaurant.tables.manage' },
         { to: '/restaurant-reports', label: 'Reports', icon: BarChart3, perm: ['restaurant.reports.view', 'analytics.view'] },
       ] },

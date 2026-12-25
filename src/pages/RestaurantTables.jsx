@@ -4,8 +4,7 @@
  *
  * Read as the server sends it:
  *   - GET /api/business-os/restaurant/tables lists a branch's tables, each with its open tab
- *     (dineInTabs, items included) and a `metadata` field the floor plan keeps its layout in;
- *     a table's status is its open tab's status, or OPEN when it has none;
+ *     (dineInTabs, items included), `needsCleaning`, and a `metadata` field the floor plan keeps its layout in;
  *   - opening a tab, adding to it and taking payment are the counter's (/dine-in), not this page's;
  *   - the layout (PATCH …/tables/:id/metadata) and the waiting list (…/restaurant/waitlist) are saved on the server.
  */
@@ -23,7 +22,7 @@ import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import {
-  counterOwns, failureText, minutesBetween, moneyIn, tabTotal, TABLE_STATUS_CHOICES, tableState, useRight,
+  counterOwns, failureText, minutesBetween, moneyIn, tableState, tableSteps, tabTotal, useRight,
 } from '@/lib/restaurantModel';
 import {
   BLOCKER_TEXT, FLOOR_3D_ENABLED, readFloorView, saveFloorView, SIZE_LABEL,
@@ -86,12 +85,12 @@ export default function RestaurantTables() {
   const tables = useMemo(() => tablesQ.data?.tables || [], [tablesQ.data]);
   const selected = tables.find((t) => t.id === selectedId) || null;
 
-  const waiting = useQuery({ queryKey: ['restaurant-waitlist', 'WAITING'], queryFn: () => restaurantApi.getWaitlist('WAITING'), enabled: ask });
-  const notified = useQuery({ queryKey: ['restaurant-waitlist', 'NOTIFIED'], queryFn: () => restaurantApi.getWaitlist('NOTIFIED'), enabled: ask });
-  const parties = [...(waiting.data?.data || []), ...(notified.data?.data || [])]
-    .filter((w) => !w.locationId || w.locationId === branchId)
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  const waitFailed = waiting.isError || notified.isError;
+  // Guests join it from their own phones too, so it is read again while the page is open.
+  const waiting = useQuery({
+    queryKey: ['restaurant-waitlist', branchId], queryFn: () => restaurantApi.getWaitlist({ locationId: branchId }),
+    enabled: ask && Boolean(branchId), refetchInterval: 30_000,
+  });
+  const parties = waiting.data?.data || [];
 
   const refreshTables = () => qc.invalidateQueries({ queryKey: ['restaurant-tables'] });
   const refreshWaitlist = () => qc.invalidateQueries({ queryKey: ['restaurant-waitlist'] });
@@ -105,7 +104,7 @@ export default function RestaurantTables() {
 
   const setStatus = useMutation({
     mutationFn: ({ id, status }) => restaurantApi.updateTableStatus(id, status),
-    onSuccess: () => { toast.go('Table updated'); refreshTables(); },
+    onSuccess: (res, { label, did }) => { toast.go(`${label} ${did}.`); refreshTables(); },
     onError: (err, vars) => { setRejectedId(vars.id); said(err, 'change this table'); },
   });
   const addTable = useMutation({
@@ -132,10 +131,21 @@ export default function RestaurantTables() {
     onSuccess: (res) => { toast.go(`${res.data?.partyName || 'Party'} added to the waiting list`); setPartyOpen(false); setParty({ partyName: '', phone: '', partySize: '2', quotedWaitMinutes: '' }); refreshWaitlist(); },
     onError: (err) => said(err, 'add to the waiting list'),
   });
-  const moveParty = useMutation({
-    mutationFn: ({ id, data }) => restaurantApi.updateWaitlist(id, data),
-    onSuccess: (res, vars) => { toast.go(vars.data.status === 'SEATED' ? 'Party seated' : 'Party marked as notified'); refreshWaitlist(); if (vars.data.status === 'SEATED') refreshTables(); },
-    onError: (err) => said(err, 'change this party'),
+  // "Your table is ready": the server tells a guest who has Azaman; anybody else is called by staff.
+  const callParty = useMutation({
+    mutationFn: ({ id }) => restaurantApi.updateWaitlist(id, { status: 'NOTIFIED' }),
+    onSuccess: (res, p) => {
+      if (res.guestTold) toast.go(`${p.partyName} has been told that their table is ready.`);
+      else if (res.guestTold === false) toast.go(`${p.partyName} has no Azaman account to tell${p.phone ? `: call ${p.phone}` : ', so call them yourself'}.`);
+      else toast.go(`${p.partyName} was told a moment ago.`);
+      refreshWaitlist();
+    },
+    onError: (err) => { said(err, 'call this party'); refreshWaitlist(); },
+  });
+  const seatParty = useMutation({
+    mutationFn: ({ party: p, table }) => restaurantApi.seatWaiting(p.id, table.id),
+    onSuccess: (res, { party: p, table }) => { toast.go(`${p.partyName} sits at ${table.label}. Their bill is open.`); refreshWaitlist(); refreshTables(); },
+    onError: (err) => { said(err, 'seat this party'); refreshWaitlist(); refreshTables(); },
   });
   const dropParty = useMutation({
     mutationFn: (id) => restaurantApi.removeWaitlist(id),
@@ -233,9 +243,9 @@ export default function RestaurantTables() {
         <>
           <div className="i-stat-row" style={{ marginBottom: 16 }}>
             <StatCard label="Free" value={count('free')} tone="go" hint="No tab open" loading={loading} failed={tablesQ.isError} />
-            <StatCard label="Being served" value={count('busy')} hint="Seated, ordering or eating" loading={loading} failed={tablesQ.isError} />
+            <StatCard label="Being served" value={count('busy')} hint="A bill is open" loading={loading} failed={tablesQ.isError} />
             <StatCard label="Waiting to pay" value={count('bill')} tone={count('bill') > 0 ? 'hold' : 'neutral'} hint="The bill is on its way" loading={loading} failed={tablesQ.isError} />
-            <StatCard label="To clear" value={count('clear')} hint="Paid, cancelled or being cleaned" loading={loading} failed={tablesQ.isError} />
+            <StatCard label="To clear" value={count('clear')} hint="Waiting to be cleaned" loading={loading} failed={tablesQ.isError} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 16, alignItems: 'start' }}>
@@ -371,19 +381,19 @@ export default function RestaurantTables() {
                           </p>
                           <Button icon={Receipt} onClick={() => navigate('/dine-in')}>Open the counter</Button>
                         </div>
-                      ) : manage && (
+                      ) : selected.currentTab && (
+                        <p className="i-small" style={{ margin: 0 }}>This bill is from before the last update. Put it back at the counter to add dishes or take the payment.</p>
+                      )}
+                      {manage && tableSteps(selected).length > 0 && (
                         <div style={{ display: 'grid', gap: 8 }}>
-                          <p className="i-caption">Set the status</p>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {TABLE_STATUS_CHOICES.map((choice) => (
-                              <Button key={choice.status} size="sm"
-                                style={selected.currentTab?.status === choice.status ? { background: 'var(--accent-soft)', borderColor: 'var(--accent-edge)', color: 'var(--accent-ink)' } : undefined}
-                                busy={setStatus.isPending && setStatus.variables?.status === choice.status}
-                                onClick={() => setStatus.mutate({ id: selected.id, status: choice.status })}>{choice.label}</Button>
+                            {tableSteps(selected).map((step) => (
+                              <Button key={step.status} size="sm" variant={step.main ? 'primary' : 'default'}
+                                busy={setStatus.isPending && setStatus.variables?.status === step.status} disabled={setStatus.isPending}
+                                onClick={() => setStatus.mutate({ id: selected.id, status: step.status, label: selected.label, did: step.did })}>{step.label}</Button>
                             ))}
-                            {selected.currentTab && <Button size="sm" variant="ghost" onClick={() => setStatus.mutate({ id: selected.id, status: 'OPEN' })}>Free the table</Button>}
                           </div>
-                          {!selected.currentTab && <p className="i-small" style={{ margin: 0 }}>Seating a table that has no tab records a walk-in guest at it.</p>}
+                          {!selected.currentTab && <p className="i-small" style={{ margin: 0 }}>Seating a walk-in opens a bill for this table at the counter.</p>}
                         </div>
                       )}
                     </div>
@@ -395,15 +405,15 @@ export default function RestaurantTables() {
                 <CardHead>
                   <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
                     <div>Waiting list</div>
-                    <div className="i-small">Marking a party notified records it here; the guest is not messaged.</div>
+                    <div className="i-small">Guests join from their phones, or you add them. Azaman tells those who have it when their table is ready.</div>
                   </div>
                   {manage && <Button size="sm" icon={Plus} onClick={() => setPartyOpen(true)} style={{ flex: 'none' }}>Add a party</Button>}
                 </CardHead>
                 <CardBody style={{ paddingBottom: 8 }}>
-                  {waiting.isLoading || notified.isLoading ? (
+                  {waiting.isLoading ? (
                     <Skel h={64} />
-                  ) : waitFailed ? (
-                    <Failed inline title="The waiting list could not be loaded just now." onRetry={() => { waiting.refetch(); notified.refetch(); }} />
+                  ) : waiting.isError ? (
+                    <Failed inline title="The waiting list could not be loaded just now." onRetry={() => waiting.refetch()} />
                   ) : parties.length === 0 ? (
                     <Empty icon={Clock} title="Nobody is waiting" body="Parties you add appear here, oldest first." />
                   ) : (
@@ -417,12 +427,14 @@ export default function RestaurantTables() {
                             </div>
                           </div>
                           <div className="i-row__end">
-                            {p.status === 'NOTIFIED' ? <Tag tone="hold">Notified</Tag> : manage && (
-                              <Button size="sm" onClick={() => moveParty.mutate({ id: p.id, data: { status: 'NOTIFIED' } })}>Mark notified</Button>
+                            {p.status === 'NOTIFIED' && <Tag tone="hold">Called</Tag>}
+                            {manage && (
+                              <Button size="sm" variant={p.status === 'NOTIFIED' ? 'ghost' : 'default'} busy={callParty.isPending && callParty.variables?.id === p.id} disabled={callParty.isPending}
+                                onClick={() => callParty.mutate(p)}>{p.status === 'NOTIFIED' ? 'Call again' : 'Table is ready'}</Button>
                             )}
                             {manage && freeTables.length > 0 && (
-                              <Select aria-label={`Seat ${p.partyName}`} value="" style={{ maxWidth: 130, height: 'var(--h-sm)' }}
-                                onChange={(e) => { if (e.target.value) moveParty.mutate({ id: p.id, data: { status: 'SEATED', tableId: e.target.value } }); }}>
+                              <Select aria-label={`Seat ${p.partyName}`} value="" disabled={seatParty.isPending} style={{ maxWidth: 130, height: 'var(--h-sm)' }}
+                                onChange={(e) => { const table = freeTables.find((t) => t.id === e.target.value); if (table) seatParty.mutate({ party: p, table }); }}>
                                 <option value="">Seat at…</option>
                                 {freeTables.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                               </Select>

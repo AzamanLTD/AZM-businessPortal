@@ -73,7 +73,7 @@ export function needsYouItems(type, feeds) {
     (s) => toNumber(s.disputedOrders), { tone: 'stop', right: ORDER_READ });
   add('invoices-unpaid', 'Invoices unpaid', 'Sent, and not paid yet', '/invoices', feeds.invoices, (d) => d.sent, { right: 'invoices.view' });
   add('tabs-to-pay', 'Tabs to be paid', 'Closed, awaiting external payment confirmation', '/dine-in', feeds.tabs, (d) => d.awaitingPayment, { right: 'restaurant.dinein.manage' });
-  add('reservations-pending', 'Bookings to confirm', 'Waiting for a yes', '/reservations', feeds.reservations, (d) => d.pending);
+  add('reservations-pending', 'Bookings to confirm', 'Waiting for a yes', type === 'RESTAURANT' ? '/table-bookings' : '/reservations', feeds.reservations, (d) => d.pending);
 
   // Low stock: a shop asks the stock list itself; every other kind reads it
   // from the server's own alerts, which say how many items are low.

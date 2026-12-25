@@ -97,12 +97,15 @@ describe('the bars show only what the map gives the kind', () => {
 
   it('each kind keeps the pages it owns', () => {
     const has = (kind) => pagesInNav(owner(kind));
-    expect(has('RESTAURANT')).toEqual(expect.arrayContaining(['/pos', '/restaurant-kitchen', '/restaurant-tables', '/dine-in', '/products', '/reservations', '/guests', '/restaurant-inventory']));
+    expect(has('RESTAURANT')).toEqual(expect.arrayContaining(['/pos', '/restaurant-kitchen', '/restaurant-tables', '/dine-in', '/products', '/table-bookings', '/guests', '/restaurant-inventory']));
     expect(has('RETAIL')).toEqual(expect.arrayContaining(['/pos', '/products', '/retail-inventory']));
     expect(has('HOTEL')).toEqual(expect.arrayContaining(['/hotel-front-desk', '/hotel-rooms', '/hotel-housekeeping', '/checkin', '/reservations', '/settings/stays']));
     expect(has('FUEL')).toContain('/pos');
     expect(pageAvailable('TRANSIT', '/checkin')).toBe(true); // reached by address, not from the bar
-    expect(has('RESTAURANT')).toContain('/reservations');
+    // Its bookings are of tables, on their own page; an old link to /reservations still opens (and is sent on).
+    expect(has('RESTAURANT')).not.toContain('/reservations');
+    expect(pageAvailable('RESTAURANT', '/reservations')).toBe(true);
+    for (const kind of KINDS.filter((k) => k !== 'RESTAURANT')) expect(pageAvailable(kind, '/table-bookings'), kind).toBe(false);
     expect(has('TRANSIT')).toEqual(expect.arrayContaining(['/transit', '/transit-fleet', '/transit-drivers', '/transit-manifests', '/transit-cargo']));
   });
 

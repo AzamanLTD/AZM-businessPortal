@@ -63,8 +63,7 @@ const OPENS = {
   ORDER: T(ShoppingBag, 'Order', 'orders', 'neutral', '/orders'),
   RESERVATION: T(CalendarCheck, 'Booking', 'bookings', 'neutral', '/reservations'),
   TRIP: T(Truck, 'Trip', 'bookings', 'neutral', '/transit'),
-  // Table bookings are answered in the app: the portal has no page for them.
-  TABLE_BOOKING: T(CalendarCheck, 'Table booking', 'bookings'),
+  TABLE_BOOKING: T(CalendarCheck, 'Table booking', 'bookings', 'neutral', '/table-bookings'),
   PERSON: T(Users, 'Team', 'account', 'neutral', '/employees'),
   TIME_OFF: T(CalendarCheck, 'Time off', 'account', 'hold', '/time-off'),
   SWAP: T(CalendarCheck, 'Shift swap', 'account', 'neutral', '/scheduling'),

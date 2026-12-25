@@ -55,10 +55,11 @@ export function tabTotal(tab) {
 }
 
 // ── The floor plan ────────────────────────────────────────────────────────────
-// A table's status on the server is the status of the tab open on it (OPEN,
-// FINALIZED, PAID, CANCELLED when the counter set it; SEATED, ORDERED, EATING,
-// BILLING, CLEANING when the floor plan did), or OPEN when it has no tab. So a
-// table with no tab is FREE, and "OPEN" on a table with a tab means a tab is open.
+// A table's status on the server is the status of the tab open on it (OPEN while
+// it is served, FINALIZED when the bill was brought), else CLEANING when it was
+// marked so (`needsCleaning`), else OPEN. So a table with no tab and no mark is
+// FREE. SEATED, ORDERED, EATING, BILLING and CLEANING on a tab are from before 25
+// December 2026, when the floor plan wrote its own words over the bill's.
 const STATES = {
   FREE: { label: 'Free', tone: 'go', group: 'free' },
   OPEN: { label: 'Tab open', tone: 'neutral', group: 'busy' },
@@ -77,28 +78,38 @@ export const isKnownTableStatus = (key) => Boolean(key) && Object.prototype.hasO
 
 /** { key, label, tone, group } for a table row from GET /restaurant/tables. */
 export function tableState(table) {
-  if (!table?.currentTab) return { key: 'FREE', ...STATES.FREE };
+  if (!table?.currentTab) return table?.needsCleaning ? { key: 'CLEANING', ...STATES.CLEANING } : { key: 'FREE', ...STATES.FREE };
   const key = table.currentTab.status || table.status;
   const known = STATES[key];
   return known ? { key, ...known } : { key, label: String(key || 'Open'), tone: 'neutral', group: 'busy' };
 }
 
 /**
- * Whether the counter owns this table's tab. The server writes a floor-plan
- * status onto the tab itself, so a tab the counter is still serving (OPEN) or
- * waiting to be paid (FINALIZED) must not be pushed to SEATED, BILLING and the
- * like: the counter then refuses to add items ("not OPEN") or take payment
- * ("must be FINALIZED").
+ * Whether the counter can work on this table's tab as it is. An older tab with a
+ * floor-plan word written over its status takes neither dishes nor payment until
+ * the server puts it back (PATCH …/tables/:id/status SEATED).
  */
 export const counterOwns = (table) => ['OPEN', 'FINALIZED'].includes(table?.currentTab?.status);
 
-export const TABLE_STATUS_CHOICES = [
-  { status: 'SEATED', label: 'Seated' },
-  { status: 'ORDERED', label: 'Ordered' },
-  { status: 'EATING', label: 'Eating' },
-  { status: 'BILLING', label: 'Billing' },
-  { status: 'CLEANING', label: 'Cleaning' },
-];
+/**
+ * What can be done with a table from the floor plan, each a `status` the server
+ * takes (services/tableState.js): SEATED opens a walk-in's bill on a table that
+ * has none, CLEANING marks it, OPEN takes the mark off or calls off a bill with
+ * nothing on it. One with something to pay is never ended there, so it is not
+ * offered; the server refuses it as well (409 BILL_NOT_PAID).
+ */
+export function tableSteps(table) {
+  const tab = table?.currentTab;
+  if (!tab) {
+    return table?.needsCleaning
+      ? [{ status: 'OPEN', label: 'Cleaned', main: true, did: 'is free' }, { status: 'SEATED', label: 'Seat a walk-in', did: 'has a bill open' }]
+      : [{ status: 'SEATED', label: 'Seat a walk-in', main: true, did: 'has a bill open' }, { status: 'CLEANING', label: 'Needs cleaning', did: 'waits to be cleaned' }];
+  }
+  return [
+    ...(counterOwns(table) ? [] : [{ status: 'SEATED', label: 'Serve it at the counter', main: true, did: 'is back at the counter' }]),
+    ...(tab.itemCount === 0 ? [{ status: 'OPEN', label: 'Free the table', did: 'is free' }] : []),
+  ];
+}
 
 // ── Failures and rights ───────────────────────────────────────────────────────
 /**

@@ -83,6 +83,7 @@ export const PAGES = {
   '/restaurant-tables': EAT,
   '/restaurant-table-codes': EAT,
   '/restaurant-reports': EAT,
+  '/table-bookings': EAT,
 
   // Eat, Shop and Fuel sell at a till; the menu or the catalogue is what Eat and Shop sell (Fuel has the till only, for now).
   '/pos': [...EAT, ...SHOP, ...FUEL],
@@ -97,7 +98,7 @@ export const PAGES = {
   '/hotel-housekeeping': STAY,
   '/settings/stays': STAY,
 
-  // Bookings: who takes them, and who checks people in.
+  // Bookings: who takes them, and who checks people in. A restaurant's are of tables: App.jsx sends it on to /table-bookings.
   '/reservations': BOOKINGS,
   '/checkin': ['HOTEL', 'TRANSIT'],
 

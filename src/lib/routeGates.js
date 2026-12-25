@@ -39,6 +39,8 @@ export const ROUTE_GATES = [
   { path: '/restaurant-table-codes', permission: 'restaurant.tables.manage' },
   // GET /api/dine-in/reports answers the reports right or analytics.
   { path: '/restaurant-reports',  permission: ['restaurant.reports.view', 'analytics.view'] },
+  // routes/dineInRoutes.js bookingsRead.
+  { path: '/table-bookings',     permission: ['reservations.view', 'reservations.manage', 'restaurant.tables.manage', 'restaurant.floor.serve'] },
   { path: '/restaurant-kitchen',  permission: 'restaurant.kitchen.view' },
   { path: '/restaurant-inventory', permission: 'restaurant.inventory.view' },
   { path: '/retail-inventory',    permission: 'retail.view' },

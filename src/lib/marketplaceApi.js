@@ -547,11 +547,11 @@ export const restaurantOpsApi = {
   },
 
   // ── Waitlist (Module 04) ────────────────────────────────────────────────
-  getWaitlist: (status) => {
-    const qs = status ? `?status=${status}` : '';
-    return request(`/api/business-os/restaurant/waitlist${qs}`);
-  },
+  // Everyone still to be seated, called or not, oldest first; one branch's (and those of no branch) when named.
+  getWaitlist: ({ locationId } = {}) => request(`/api/business-os/restaurant/waitlist${locationId ? `?locationId=${encodeURIComponent(locationId)}` : ''}`),
   addWaitlist: (data) => request('/api/business-os/restaurant/waitlist', { method: 'POST', body: JSON.stringify(data) }),
+  // Opens the table for the party (their bill is on their own phone when they have Azaman) and takes them off the list.
+  seatWaiting: (id, tableId) => request(`/api/business-os/restaurant/waitlist/${encodeURIComponent(id)}/seat`, { method: 'POST', body: JSON.stringify({ tableId }) }),
   updateWaitlist: (id, data) => request(`/api/business-os/restaurant/waitlist/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   removeWaitlist: (id) => request(`/api/business-os/restaurant/waitlist/${id}`, { method: 'DELETE' }),
 

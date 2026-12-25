@@ -112,6 +112,11 @@ function serve({ till = false, rights = null, admin = false, failing = [], odd =
       const limit = Math.min(Number(new URLSearchParams(path.split('?')[1] || '').get('limit')) || 20, 50);
       return json(200, { success: true, orders: ORDERS.slice(0, limit), hasMore: true, nextCursor: 'o3', total: 412 });
     }],
+    // routes/dineInRoutes.js bookingsRead: a restaurant's bookings are of tables. Today's rows, and the coming days that wait for a yes.
+    [/\/dine-in\/bookings\/business(\?|$)/, 'reservations', () => (holds('reservations.view', 'reservations.manage', 'restaurant.tables.manage', 'restaurant.floor.serve') ? json(200, {
+      success: true, date: new Date().toISOString().slice(0, 10), toConfirm: [{ date: '2099-01-01', count: 7 }],
+      bookings: ['BOOKED', 'SEATED', 'NO_SHOW'].map((status, i) => ({ id: `tb${i}`, status, partySize: 2, confirmedAt: null, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 5_400_000).toISOString() })),
+    }) : need('reservations.view'))],
     // businessRoutes.js: the owner, staff with a reservation right, or a scoped admin; anyone else 403. Bare.
     [/\/business\/reservations\/stats/, 'reservations', () => (owner || admin || holds(...RESERVATION_READ)
       ? json(200, { total: 58, pending: 2, confirmed: 31, cancelled: 6, checkedIn: 3, completed: 15, noShow: 1 })
@@ -217,7 +222,7 @@ describe('the owner', () => {
 
     // Reservations: the server's bare { total, pending, noShow }.
     const reservations = await screen.findByTestId('home-reservation-kpis');
-    await waitFor(() => expect(reservations.textContent).toContain('58'));
+    await waitFor(() => expect(reservations.textContent).toMatch(/Tables booked3Today/));
     expect(reservations.textContent).toMatch(/No-shows\s*1/);
 
     // Invoices: inside `stats`, as sent/paid/totalRevenueUsdc.
@@ -422,6 +427,9 @@ describe('the owner', () => {
     const checkIns = await screen.findByTestId('home-check-ins');
     await waitFor(() => expect(checkIns.textContent).toMatch(/Checked in\s*14/));
     expect(checkIns.textContent).toContain('61 in 7 days');
+    // A hotel's bookings are stays: the server's own count of them.
+    expect(screen.getByTestId('home-reservation-kpis').textContent).toMatch(/Reservations58/);
+    expect(askedFor('/dine-in/bookings')).toBe(false);
   });
 
   it('a transit business is not shown reservation check-ins as passengers', async () => {
@@ -448,13 +456,17 @@ describe('someone on the team', () => {
 
     const tiles = within(screen.getByTestId('home-tiles')).getAllByRole('link').map((a) => a.getAttribute('href'));
     const daily = within(screen.getByRole('navigation', { name: 'Daily tools' })).getAllByRole('link');
-    expect(daily.map(a => a.getAttribute('href'))).toEqual(['/restaurant-kitchen', '/reservations', '/orders']);
-    expect(tiles).toEqual(['/reservations?new=true']);
+    expect(daily.map(a => a.getAttribute('href'))).toEqual(['/restaurant-kitchen', '/table-bookings', '/orders']);
+    expect(tiles).toEqual(['/table-bookings?new=true']);
 
     // The server answers staff holding a reservation right with the real counts (main), so they are shown.
     const reservations = await screen.findByTestId('home-reservation-kpis');
-    await waitFor(() => expect(reservations.textContent).toContain('58'));
-    expect(askedFor('/reservations/stats')).toBe(true);
+    await waitFor(() => expect(reservations.textContent).toMatch(/Tables booked3Today/));
+    expect(reservations.textContent).toMatch(/Pending7/);      // on every day to come
+    expect(reservations.textContent).toMatch(/No-shows1/);
+    // A restaurant's bookings are of tables: the count of stays and appointments would say none.
+    expect(askedFor('/dine-in/bookings/business')).toBe(true);
+    expect(askedFor('/reservations/stats')).toBe(false);
 
     // Nothing the server would refuse them was asked for…
     for (const refused of ['/finance/', '/invoices/stats', '/dashboard/at-risk', '/dashboard/employee-stats', '/reviews/stats']) {
@@ -493,7 +505,7 @@ describe('someone on the team', () => {
     serve({ rights: ['restaurant.kitchen.view'], failing: ['me'] });
     open({ as: 'staff' });
     const reservations = await screen.findByTestId('feed-refused-reservation-figures');
-    expect(reservations.textContent).toContain('reservations.view or reservations.manage or hotel.front_desk.manage or hotel.guests.view');
+    expect(reservations.textContent).toContain('reservations.view or reservations.manage or restaurant.tables.manage or restaurant.floor.serve');
     const invoices = await screen.findByTestId('feed-refused-invoice-figures');
     expect(invoices.textContent).toContain('invoices.view');
     expect((await screen.findByTestId('feed-refused-order-figures')).textContent).toContain('orders.view or orders.manage');
@@ -544,7 +556,7 @@ describe('an Azaman admin looking in', () => {
     await waitFor(() => expect(screen.getByTestId('money-hero-earned').textContent).toContain('≈ GH₵ 155,631.25'));
     await waitFor(() => expect(screen.getByTestId('home-invoice-kpis').textContent).toMatch(/Invoices sent\s*2/));
     // …and businessRoutes.js answers a scoped admin the reservation and review counts.
-    await waitFor(() => expect(screen.getByTestId('home-reservation-kpis').textContent).toContain('58'));
+    await waitFor(() => expect(screen.getByTestId('home-reservation-kpis').textContent).toMatch(/Tables booked3Today/));
     await waitFor(() => expect(screen.getByTestId('home-rating').textContent).toContain('4.6'));
     // The orders are found from the caller: refused to an admin, said so, never asked.
     expect(screen.getByTestId('admin-owner-only-order-kpis')).toBeInTheDocument();

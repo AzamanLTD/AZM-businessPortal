@@ -22,7 +22,7 @@ const FORM = { display: 'grid', gap: 14 };
 const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
 const CODE = { font: 'inherit', fontSize: 34, fontWeight: 600, letterSpacing: '0.14em', textAlign: 'center', padding: '14px 0', margin: 0 };
 const has = (parcel, status) => Array.isArray(parcel.nextSteps) && parcel.nextSteps.includes(status);
-const spaced = (code) => String(code).replace(/^(\d{3})(\d{3})$/, '$1 $2');
+const spaced = (code) => (/^\d{6}$/.test(String(code)) ? `${String(code).slice(0, 3)} ${String(code).slice(3)}` : String(code));
 
 /** The code, shown once. `made` is { parcel, handoverCode } as the server answered. */
 export function ParcelCode({ made, onDone }) {
