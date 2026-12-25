@@ -853,7 +853,7 @@ describe('Messages', () => {
       return served(url, init);
     };
     try {
-      fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+      fireEvent.click((await screen.findAllByTestId('chat-310'))[0]);
       expect(screen.queryByText(earlier)).toBeNull();
       expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('true');
       const input = screen.getByLabelText('Message');
@@ -874,7 +874,7 @@ describe('Messages', () => {
     mount(Messages);
     fireEvent.click(await screen.findByTestId('chat-301'));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'We have the blue shirt in medium.' } });
-    fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+    fireEvent.click((await screen.findAllByTestId('chat-310'))[0]);
     expect(screen.getByLabelText('Message').value).toBe('');
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
     expect(hit('POST', '/api/direct-messages/send')).toBe(false);
@@ -898,7 +898,7 @@ describe('Messages', () => {
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'The medium is available.' } });
       fireEvent.click(screen.getByRole('button', { name: /Send/ }));
       await waitFor(() => expect(hit('POST', '/api/direct-messages/send')).toBe(true));
-      fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+      fireEvent.click((await screen.findAllByTestId('chat-310'))[0]);
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'A separate answer' } });
       release();
       await waitFor(() => expect((screen.getByTestId('chat-301')).textContent).toContain('The medium is available.'));
@@ -926,13 +926,13 @@ describe('Messages', () => {
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Yes, from 11am' } });
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
     await waitFor(() => expect(hit('POST', '/api/direct-messages/send')).toBe(true));
-    expect(bodyOf('POST', '/direct-messages/send')).toEqual({ businessId: 'biz-1', userId: 301, text: 'Yes, from 11am' });
+    expect(bodyOf('POST', '/direct-messages/send')).toEqual({ businessId: 'biz-1', userId: 301, text: 'Yes, from 11am', localId: expect.any(String) });
     expect((await screen.findAllByText('Yes, from 11am')).length).toBeGreaterThan(0);
   });
 
   it('says so when the server lists a chat but sends nothing for it', async () => {
     mount(Messages);
-    fireEvent.click((await screen.findAllByTestId('chat-77'))[0]);
+    fireEvent.click((await screen.findAllByTestId('chat-310'))[0]);
     expect(await screen.findByText(/This chat could not be opened/)).toBeTruthy();
   });
 
@@ -955,9 +955,54 @@ describe('Messages', () => {
     expect(touched('/api/direct-messages')).toBe(false);
   });
 
-  it('shows staff who hold the right the chats (and, as the server does, names the starter of a chat they did not start)', async () => {
+  it('shows staff who hold the right the customers, whoever answered first, and no chats between colleagues', async () => {
     mount(Messages, { as: 'staff', rights: 'customers.messages' });
-    expect((await screen.findAllByTestId('chat-20')).length).toBeGreaterThan(0);
+    expect((await screen.findByTestId('chat-301')).textContent).toMatch(/ama\.serwaa/);
+    expect(screen.getByTestId('chat-303').textContent).toMatch(/efua_m/);
+    expect(screen.queryByTestId('chat-77')).toBeNull();
+    expect(screen.queryByText('Will do.')).toBeNull();
+  });
+
+  it('names the colleague who answered and counts only what still waits', async () => {
+    mount(Messages);
+    const waits = await screen.findByTestId('chat-301');
+    expect(waits.querySelector('.i-count').textContent).toBe('1');
+    // Kofi answered this one, so it waits for nobody.
+    const answered = screen.getByTestId('chat-303');
+    expect(answered.querySelector('.i-count')).toBeNull();
+    fireEvent.click(answered);
+    const chat = within(screen.getByRole('log'));
+    const words = await chat.findByText('Let me check with the manager and come back to you.');
+    expect(words.parentElement.textContent).toMatch(/^kofi/);
+    expect(chat.getByText('Can I change the table to the VIP room?').parentElement.textContent).not.toMatch(/kofi|Team/);
+  });
+
+  it('a second try after an unclear answer is the same message', async () => {
+    mount(Messages);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    await screen.findByText('Hello, is the restaurant open on Sunday?');
+    const served = window.fetch;
+    const ids = [];
+    window.fetch = async (input, init) => {
+      if (!String(input?.url ?? input).endsWith('/direct-messages/send')) return served(input, init);
+      ids.push(JSON.parse(init.body).localId);
+      const response = await served(input, init);
+      if (ids.length === 1) throw new TypeError('The line was cut');
+      return response;
+    };
+    try {
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Yes, we do' } });
+      fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+      await waitFor(() => expect(ids).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole('button', { name: /Send/ }).disabled).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+      await waitFor(() => expect(ids).toHaveLength(2));
+      expect(ids[1]).toBe(ids[0]);
+      await waitFor(() => expect(screen.getByLabelText('Message').value).toBe(''));
+      expect(await screen.findAllByText('Yes, we do')).toHaveLength(2);   // once in the list, once in the chat
+    } finally {
+      window.fetch = served;
+    }
   });
 });
 

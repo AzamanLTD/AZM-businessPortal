@@ -6,9 +6,12 @@
  * services/businessOS/businessDirectMessageService.js):
  *   - the inbox is { conversations: [{ id, user: { id, name, avatarUrl }, lastMessagePreview,
  *     lastMessageTime, unreadCount }] };
- *   - a thread is { messages: [{ id, text, createdAt, senderId, senderType }] }, oldest first,
- *     where senderType is 'business' for the caller's own messages only;
- *   - sending is { businessId, userId, text } to POST /send, and starts the thread if there is none.
+ *     unreadCount is what the customer wrote since anybody here answered;
+ *   - a thread is { messages: [{ id, text, createdAt, senderId, senderType, by }] }, oldest first,
+ *     where senderType is 'business' for whatever the shop wrote and `by` names the colleague who did
+ *     (null for the caller's own messages);
+ *   - sending is { businessId, userId, text, localId } to POST /send, and starts the thread if there is
+ *     none. The same localId a second time answers with the first message.
  * Reading customer chats needs the right "customers.messages" for staff.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -38,6 +41,13 @@ const readReplies = () => {
 };
 
 const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+// The clock today, the day before that: an hour alone would read as today.
+const whenOf = (iso) => {
+  if (!iso) return '';
+  const at = new Date(iso), now = new Date();
+  if (at.toDateString() === now.toDateString()) return timeOf(iso);
+  return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+};
 
 export default function Messages() {
   const { bizProfile } = useAuth();
@@ -59,6 +69,8 @@ function ShopMessages({ businessId }) {
   const [replies, setReplies] = useState(readReplies);
   const [draftReply, setDraftReply] = useState('');
   const end = useRef(null);
+  // One message keeps one id until the server has it, so a second try is never a second message.
+  const attempt = useRef({});
 
   const inbox = useQuery({
     queryKey: ['business-inbox', businessId],
@@ -85,6 +97,7 @@ function ShopMessages({ businessId }) {
       return result;
     },
     onSuccess: (_, sent) => {
+      delete attempt.current[sent.userId];
       setDrafts((prev) => prev[sent.userId]?.trim() === sent.text ? { ...prev, [sent.userId]: '' } : prev);
       qc.invalidateQueries({ queryKey: ['chat-thread', sent.userId, sent.businessId] });
       qc.invalidateQueries({ queryKey: ['business-inbox', businessId] });
@@ -111,7 +124,8 @@ function ShopMessages({ businessId }) {
     };
     socket.on('biz_new_message', onMessage);
     socket.on('new_message', onMessage);
-    return () => { socket.off('biz_new_message', onMessage); socket.off('new_message', onMessage); };
+    socket.on('customer_chat_changed', onMessage);   // a customer wrote, or a colleague answered
+    return () => { socket.off('biz_new_message', onMessage); socket.off('new_message', onMessage); socket.off('customer_chat_changed', onMessage); };
   }, [qc, businessId, selected?.id]);
 
   useEffect(() => {
@@ -121,7 +135,10 @@ function ShopMessages({ businessId }) {
   const submit = () => {
     const body = text.trim();
     if (!body || !selected || !ready || send.isPending) return;
-    send.mutate({ businessId, userId: selected.id, text: body });
+    const known = attempt.current[selected.id];
+    const localId = known?.text === body ? known.localId : crypto.randomUUID();
+    attempt.current[selected.id] = { text: body, localId };
+    send.mutate({ businessId, userId: selected.id, text: body, localId });
   };
 
   if (right.denied) {
@@ -172,13 +189,13 @@ function ShopMessages({ businessId }) {
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
                       <span style={{ font: '600 14px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.user?.name || 'Customer'}</span>
-                      <span className="i-small i-num" style={{ flex: 'none' }}>{timeOf(conv.lastMessageTime)}</span>
+                      <span className="i-small i-num" style={{ flex: 'none' }}>{whenOf(conv.lastMessageTime)}</span>
                     </span>
                     <span className="i-small" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {conv.lastMessagePreview || 'No messages yet'}
                     </span>
                   </span>
-                  {conv.unreadCount > 0 && <span className="i-count">{conv.unreadCount}</span>}
+                  {conv.unreadCount > 0 && <span className="i-count" title="Waiting for an answer">{conv.unreadCount}</span>}
                 </button>
               );
             })}
@@ -211,9 +228,8 @@ function ShopMessages({ businessId }) {
                     <Empty icon={MessageSquare} title="No messages yet" body="Write the first message below." />
                   )
                 ) : messages.map((m) => {
-                  const mine = m.senderType === 'business';
-                  const customer = !mine && m.senderId === selected.id;
-                  const team = !mine && !customer;     // a colleague answering for the business
+                  const customer = m.senderType !== 'business';
+                  const mine = !customer && !m.by;     // `by` is the colleague who answered for the business
                   return (
                     <div key={m.id} style={{ display: 'flex', justifyContent: customer ? 'flex-start' : 'flex-end' }}>
                       {/* The business's own words in ink, like the main button; the customer's on the sunk ground. */}
@@ -221,9 +237,9 @@ function ShopMessages({ businessId }) {
                         maxWidth: '72%', padding: '10px 14px', borderRadius: 'var(--r4)', font: '400 14px/1.45 var(--font)', overflowWrap: 'anywhere',
                         background: mine ? 'var(--text)' : 'var(--surface-sunk)', color: mine ? 'var(--surface)' : 'var(--text)',
                       }}>
-                        {team && <div className="i-caption" style={{ marginBottom: 4 }}>Team</div>}
+                        {m.by && <div className="i-caption" style={{ marginBottom: 4 }}>{m.by}</div>}
                         <div>{m.text}</div>
-                        <div className="i-num" style={{ marginTop: 4, textAlign: 'right', fontSize: 13, lineHeight: 1.2, opacity: 0.7 }}>{timeOf(m.createdAt)}</div>
+                        <div className="i-num" style={{ marginTop: 4, textAlign: 'right', fontSize: 13, lineHeight: 1.2, opacity: 0.7 }}>{whenOf(m.createdAt)}{whenOf(m.createdAt) === timeOf(m.createdAt) ? '' : `, ${timeOf(m.createdAt)}`}</div>
                       </div>
                     </div>
                   );

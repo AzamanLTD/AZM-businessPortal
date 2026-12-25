@@ -389,7 +389,7 @@ export function restaurantStandIn(q, who) {
   // MESSAGES: BusinessConversation + Message
   // ═══════════════════════════════════════════════════════════════════════════
   const USERS = { 20: 'abby', 77: 'kofi', 301: 'ama.serwaa', 302: 'yawdarko', 303: 'efua_m', 304: 'kwesi', 305: 'akua.frimpong',
-    306: 'kobby.tetteh', 307: 'nana.agyeman.of.kumasi.heights', 308: 'afia.badu', 309: 'fiifi.ansah' };
+    306: 'kobby.tetteh', 307: 'nana.agyeman.of.kumasi.heights', 308: 'afia.badu', 309: 'fiifi.ansah', 310: 'dede.lartey' };
   const PICTURES = { 305: 'https://res.cloudinary.com/azaman/image/upload/avatars/u305.jpg' };
   let msgSeq = 1;
   const msg = (senderId, content, minsAgo) => ({ id: `m-${msgSeq++}`, senderId, messageType: 'TEXT', content, createdAt: minutesAgo(minsAgo) });
@@ -401,7 +401,7 @@ export function restaurantStandIn(q, who) {
   const convs = empty ? [] : [
     conv(1, 20, 301, 'CUSTOMER_SUPPORT', [msg(301, 'Hello, is the restaurant open on Sunday?', 95), msg(20, 'Yes, we open at 11am and close at 9pm.', 90), msg(301, 'Great, I will book a table for six. Do you take MoMo for the deposit?', 8)]),
     conv(2, 20, 302, 'CUSTOMER_SUPPORT', [msg(302, 'Is my order ORD-261128-4F2A ready? We are at the gate.', 3)]),
-    // Started by Kofi (user 77): the inbox names `participantA` for anyone who is not participantA, so the owner sees "kofi", not the customer.
+    // Started by Kofi (user 77), who works here: the inbox still names the customer, for everybody.
     conv(3, 77, 303, 'CUSTOMER_SUPPORT', [msg(303, 'Can I change the table to the VIP room?', 40), msg(77, 'Let me check with the manager and come back to you.', 36)]),
     conv(4, 20, 304, null, [msg(20, 'Thank you for your business!', 1500), msg(304, 'Thanks, the banku was excellent.', 1490)]),
     conv(5, 20, 305, 'CUSTOMER_SUPPORT', [msg(305, 'Do you cater for naming ceremonies? I need food for about 120 guests at Tema Community 5, and we would like jollof, waakye, grilled tilapia and chicken, with sobolo for everyone.', 300)]),
@@ -409,7 +409,9 @@ export function restaurantStandIn(q, who) {
     conv(7, 20, 307, 'CUSTOMER_SUPPORT', [msg(307, 'Are you hiring waiters?', 4000)]),
     conv(8, 20, 308, 'CUSTOMER_SUPPORT', []),
     conv(9, 20, 309, 'CUSTOMER_SUPPORT', [msg(309, 'Sorry, wrong number.', 9000)]),
-    // GET /business-inbox does not filter by channel: the staff chat is listed with the customers.
+    // A picture alone: the inbox has its preview, the thread has no words to show.
+    conv(11, 20, 310, 'CUSTOMER_SUPPORT', [], { lastMessagePreview: 'Picture', lastMessageAt: minutesAgo(600) }),
+    // GET /business-inbox leaves out what colleagues write to each other.
     conv(10, 20, 77, 'INTERNAL', [msg(20, 'Please restock plantain before lunch.', 150), msg(77, 'Will do.', 147)]),
   ];
   const userName = (id) => USERS[id];
@@ -420,11 +422,15 @@ export function restaurantStandIn(q, who) {
   // services/businessOS/businessDirectMessageService.js — owner, admin looking in, or staff with customers.messages
   const mayReadChats = () => isOwner || isAdmin || holds('customers.messages');
   const summary = (c) => {
-    const otherId = c.participantAId === viewerId ? c.participantBId : c.participantAId;
+    const otherId = c.channel === 'CUSTOMER_SUPPORT' || c.participantAId === viewerId ? c.participantBId : c.participantAId;
+    // What the customer wrote since anybody here answered; only for customer chats.
+    const lastOurs = c.messages.reduce((at, m) => (m.senderId !== c.participantBId && m.createdAt > at ? m.createdAt : at), '');
+    const waiting = c.channel === 'CUSTOMER_SUPPORT' ? c.messages.filter((m) => m.senderId === c.participantBId && m.createdAt > lastOurs).length : 0;
     return { id: c.conversationId, user: { id: otherId, name: userName(otherId), avatarUrl: PICTURES[otherId] ?? null },
-      lastMessagePreview: c.lastMessagePreview, lastMessageTime: c.lastMessageAt, unreadCount: 0 };
+      lastMessagePreview: c.lastMessagePreview, lastMessageTime: c.lastMessageAt, unreadCount: waiting };
   };
-  const bubble = (m) => ({ id: m.id, text: m.content, createdAt: m.createdAt, senderId: m.senderId, senderType: m.senderId === viewerId ? 'business' : 'user' });
+  const bubble = (customerId) => (m) => ({ id: m.id, text: m.content, createdAt: m.createdAt, senderId: m.senderId,
+    senderType: m.senderId === customerId ? 'user' : 'business', by: m.senderId === customerId || m.senderId === viewerId ? null : userName(m.senderId) });
   const findConversation = (userId) => convs.find((c) => c.channel === 'CUSTOMER_SUPPORT' && c.participantBId === userId)
     || convs.find((c) => c.channel === null && (c.participantAId === userId || c.participantBId === userId)) || null;
 
@@ -920,18 +926,18 @@ export function restaurantStandIn(q, who) {
     // ── Customer messages ───────────────────────────────────────────────────
     // routes/businessDirectMessageRoutes.js GET /api/direct-messages/business-inbox?businessId= — BusinessDirectMessageService.businessInbox:
     // the owner, an admin looking in, or staff with customers.messages (else 403); a businessId that is not the caller's business is 403;
-    // { success, conversations:[{ id, user:{ id, name, avatarUrl }, lastMessagePreview, lastMessageTime, unreadCount:0 }] }.
-    // `user` is whoever in the thread is NOT the caller as participantA; internal staff threads are listed too.
+    // { success, conversations:[{ id, user:{ id, name, avatarUrl }, lastMessagePreview, lastMessageTime, unreadCount }] }.
+    // `user` is the customer; chats between colleagues are not listed.
     { verb: 'GET', pattern: /^\/api\/direct-messages\/business-inbox$/, feed: 'inbox',
       answer: (m, body, url) => {
         const advisory = params(url).get('businessId');
         if (advisory && advisory !== BIZ) return fail(403, 'Caller is not authorized for this business.');
         if (!mayReadChats()) return fail(403, 'Reading customer messages needs the "Read and answer customer messages" permission. Ask the owner.');
-        return ok({ success: true, conversations: [...convs].sort((a, b) => (a.lastMessageAt < b.lastMessageAt ? 1 : -1)).map(summary) });
+        return ok({ success: true, conversations: convs.filter((c) => c.channel !== 'INTERNAL').sort((a, b) => (a.lastMessageAt < b.lastMessageAt ? 1 : -1)).map(summary) });
       } },
     // routes/businessDirectMessageRoutes.js GET /api/direct-messages/thread?userId=&businessId= — service.thread:
-    // { success, messages:[{ id, text, createdAt, senderId, senderType }] } oldest first; senderType is 'business' only for the CALLER's own
-    // messages (a colleague's are 'user'); no thread yet is an empty list; 400 for a bad userId or no businessId
+    // { success, messages:[{ id, text, createdAt, senderId, senderType, by }] } oldest first; senderType is 'business' for whatever the shop
+    // wrote, `by` the colleague who did (null for the caller's own); no thread yet is an empty list; 400 for a bad userId or no businessId
     { verb: 'GET', pattern: /^\/api\/direct-messages\/thread$/, feed: 'thread',
       answer: (m, body, url) => {
         const p = params(url);
@@ -944,9 +950,9 @@ export function restaurantStandIn(q, who) {
         const staff = mayReadChats();
         const allowed = c.channel === 'CUSTOMER_SUPPORT' ? (staff || c.participantBId === viewerId) : (staff || c.participantAId === viewerId || c.participantBId === viewerId);
         if (!allowed) return fail(403, 'Not authorized to read this conversation.');
-        return ok({ success: true, messages: [...c.messages].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map(bubble) });
+        return ok({ success: true, messages: [...c.messages].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map(bubble(target)) });
       } },
-    // routes/businessDirectMessageRoutes.js POST /api/direct-messages/send { businessId, userId, text } — service.send: staff of that business only;
+    // routes/businessDirectMessageRoutes.js POST /api/direct-messages/send { businessId, userId, text, localId } — service.send: staff of that business only;
     // starts the customer's thread when there is none (404 'Recipient not found.' for an unknown user); { success, message:{ id, text, createdAt, senderId, senderType } }
     { verb: 'POST', pattern: /^\/api\/direct-messages\/send$/, feed: 'send',
       answer: (m, body) => {
@@ -963,8 +969,9 @@ export function restaurantStandIn(q, who) {
           c = conv(convs.length + 1, viewerId, target, 'CUSTOMER_SUPPORT', []);
           convs.push(c);
         }
-        const sent = { id: `m-${msgSeq++}`, senderId: viewerId, messageType: 'TEXT', content, createdAt: nowIso() };
-        c.messages.push(sent);
+        const first = body.localId && c.messages.find((x) => x.senderId === viewerId && x.localId === body.localId);
+        const sent = first || { id: `m-${msgSeq++}`, senderId: viewerId, messageType: 'TEXT', content, createdAt: nowIso(), localId: body.localId };
+        if (!first) c.messages.push(sent);
         c.lastMessageAt = sent.createdAt;
         c.lastMessagePreview = content.substring(0, 200);
         return ok({ success: true, message: { id: sent.id, text: sent.content, createdAt: sent.createdAt, senderId: sent.senderId, senderType: 'business' } });
