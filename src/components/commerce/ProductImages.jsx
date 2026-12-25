@@ -1,5 +1,5 @@
 /**
- * Pictures for a product or a section: uploaded to the image service, or a
+ * Pictures for a product or a section: uploaded through our server, or a
  * link pasted in. The server keeps only the address.
  */
 import { useState } from 'react';
@@ -7,7 +7,7 @@ import { ImagePlus, X } from '@/components/icons';
 
 import { Button, Input } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { isCloudinaryConfigured, uploadImageToCloudinary, validateImageFile } from '@/lib/cloudinary';
+import { uploadPicture, validateImageFile } from '@/lib/uploads';
 import { MAX_IMAGES } from '@/lib/productsModel';
 import { safeImageUrl } from '@/lib/safeUrl';
 
@@ -20,7 +20,7 @@ export function useImageUpload() {
     if (invalid) { toast.stop(invalid); return null; }
     setBusy(true);
     try {
-      const url = await uploadImageToCloudinary(file);
+      const url = await uploadPicture(file, 'products');
       toast.go('Image uploaded');
       return url;
     } catch (err) {
@@ -34,9 +34,8 @@ export function useImageUpload() {
 /** A pasted address is taken only if it is a web address. */
 export const isWebAddress = (value) => /^https?:\/\/\S+$/i.test(String(value || '').trim());
 
-/** The upload button: a file picker dressed as a button. Nothing when uploading is not set up. */
+/** The upload button: a file picker dressed as a button. */
 export function UploadButton({ onPick, busy, label = 'Upload a picture' }) {
-  if (!isCloudinaryConfigured()) return null;
   return (
     <label className="i-btn" style={{ cursor: busy ? 'progress' : 'pointer', opacity: busy ? 0.6 : 1 }}>
       <ImagePlus size={14} strokeWidth={2} />
@@ -103,9 +102,6 @@ export default function ProductImages({ urls, onChange }) {
         </div>
       )}
       {problem && <div role="alert" className="i-small" style={{ color: 'var(--stop)', fontWeight: 500 }}>{problem}</div>}
-      {!isCloudinaryConfigured() && !full && (
-        <div className="i-small">Uploading pictures is not set up here, so pictures are added by web address.</div>
-      )}
     </div>
   );
 }

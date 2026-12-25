@@ -34,7 +34,7 @@ vi.mock('@/lib/api', () => ({
     return { success: true, versions: [] };
   }),
 }));
-vi.mock('@/lib/cloudinary', () => ({ uploadImageToCloudinary: vi.fn() }));
+vi.mock('@/lib/uploads', () => ({ uploadPicture: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
 
 const { default: Showcase } = await import('@/pages/Showcase');

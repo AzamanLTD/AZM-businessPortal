@@ -13,9 +13,9 @@ import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Lo
 import { kyb as kybApi } from '@/lib/api';
 import PaymentReview from '@/components/shop/PaymentReview';
 import { useAuth } from '@/lib/AuthContext';
-import { Card, CardBody, PageHead, Tag, Button, Empty, Input, Failed, Skel } from '@/components/instrument';
+import { Card, CardBody, PageHead, Tag, Button, Empty, Failed, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
+import { uploadPicture, validateImageFile } from '@/lib/uploads';
 import { Problem } from '@/components/growth/Problem';
 import { plainError, PAGE_STYLE } from '@/lib/growthShared';
 import { isTestingBusiness } from '@/lib/testingBusiness';
@@ -53,7 +53,8 @@ export default function KYB() {
   const qc = useQueryClient();
   const testing = isTestingBusiness(bizProfile);
   const owner = Boolean(bizProfile && user && bizProfile.userId === user.id) && !isAdminView && !testing;
-  const [urls, setUrls] = useState({});
+  // What the server answered for each picture that is up but not sent yet.
+  const [ready, setReady] = useState({});
   const [expanded, setExpanded] = useState(null);
   const [uploading, setUploading] = useState(null);
 
@@ -65,7 +66,7 @@ export default function KYB() {
       const skipped = res.skipped?.length || 0;
       toast.go(`${sent} document${sent === 1 ? '' : 's'} sent for review${skipped ? `, ${skipped} already approved` : ''}`);
       qc.invalidateQueries({ queryKey: ['kyb-status'] });
-      setUrls({});
+      setReady({});
     },
     onError: (e) => toast.stop(plainError(e, 'The documents could not be sent.')),
   });
@@ -77,7 +78,7 @@ export default function KYB() {
     const bad = validateImageFile(file);
     if (bad) return toast.stop(bad);
     setUploading(documentType);
-    try { const url = await uploadImageToCloudinary(file, 'azaman-kyb'); setUrls((u) => ({ ...u, [documentType]: url })); toast.go('Uploaded. Send it for review when you are ready.'); }
+    try { const paper = await uploadPicture(file, 'kyb'); setReady((r) => ({ ...r, [documentType]: paper })); toast.go('Uploaded. Send it for review when you are ready.'); }
     catch (err) { toast.stop(plainError(err, 'The upload failed.')); }
     finally { setUploading(null); }
   };
@@ -85,7 +86,7 @@ export default function KYB() {
   const docs = q.data?.documents || [];
   const status = q.data?.kybStatus || 'UNVERIFIED';
   const docMap = Object.fromEntries(docs.map((d) => [d.documentType, d]));
-  const toSend = Object.entries(urls).filter(([, u]) => u.trim()).map(([documentType, documentUrl]) => ({ documentType, documentUrl: documentUrl.trim() }));
+  const toSend = Object.entries(ready).map(([documentType, documentUrl]) => ({ documentType, documentUrl }));
 
   return (
     <div style={PAGE_STYLE}>
@@ -117,7 +118,7 @@ export default function KYB() {
 
               {status !== 'VERIFIED' && (
                 <section className="i-section">
-                  <div className="i-section__head"><div><h2 className="i-h2">Documents</h2><p className="i-section__lede">Upload an image, or paste the address of a file you have already uploaded</p></div></div>
+                  <div className="i-section__head"><div><h2 className="i-h2">Documents</h2><p className="i-section__lede">Take a clear picture of each one. Only you and the people who check it can open it.</p></div></div>
                   <Card>
                     {DOC_TYPES.map(({ value, label, desc }, i) => {
                       const existing = docMap[value];
@@ -142,15 +143,13 @@ export default function KYB() {
                                   {existing?.status === 'REJECTED' && existing.reviewNotes && (
                                     <div className="i-banner i-banner--stop" role="status"><AlertCircle size={16} strokeWidth={1.75} /><div className="i-banner__body"><strong className="i-banner__title">Why it was rejected:</strong> {existing.reviewNotes}</div></div>
                                   )}
-                                  {isCloudinaryConfigured() && (
-                                    <label className="i-btn i-btn--sm" style={{ width: 'fit-content', cursor: uploading === value ? 'wait' : 'pointer' }}>
-                                      {uploading === value ? <><Loader2 size={14} strokeWidth={1.75} className="animate-spin" /> Uploading</> : <><Upload size={14} strokeWidth={1.75} /> Upload an image</>}
-                                      <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} disabled={uploading === value} onChange={(e) => upload(value, e)} />
-                                    </label>
-                                  )}
-                                  <Input label="Document address" placeholder="https://res.cloudinary.com/..." value={urls[value] || ''} onChange={(e) => setUrls((u) => ({ ...u, [value]: e.target.value }))} />
-                                  {existing?.status === 'REJECTED' && (urls[value] || '').trim() && (
-                                    <div><Button size="sm" icon={Upload} busy={submit.isPending} onClick={() => submit.mutate([{ documentType: value, documentUrl: urls[value].trim() }])}>Send this document again</Button></div>
+                                  <label className="i-btn i-btn--sm" style={{ width: 'fit-content', cursor: uploading === value ? 'wait' : 'pointer' }}>
+                                    {uploading === value ? <><Loader2 size={14} strokeWidth={1.75} className="animate-spin" /> Uploading</> : <><Upload size={14} strokeWidth={1.75} /> {ready[value] ? 'Choose another picture' : 'Choose a picture'}</>}
+                                    <input type="file" aria-label={`Picture of ${label}`} accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} disabled={Boolean(uploading)} onChange={(e) => upload(value, e)} />
+                                  </label>
+                                  {ready[value] && <span className="i-small" role="status">Picture ready. It is not sent yet.</span>}
+                                  {existing?.status === 'REJECTED' && ready[value] && (
+                                    <div><Button size="sm" icon={Upload} busy={submit.isPending} onClick={() => submit.mutate([{ documentType: value, documentUrl: ready[value] }])}>Send this document again</Button></div>
                                   )}
                                 </>
                               )}
