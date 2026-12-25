@@ -44,6 +44,8 @@ describe('seats and trips', () => {
 describe('the ticket', () => {
   const sold = { bookingId: 'b1', bookingRef: 'TRN-1A2B3C4D', code: 'ABC234', qr: 'AZT1.TRN-1A2B3C4D.ABC234', status: 'CONFIRMED', seats: [{ seatId: '1A' }], totalGhs: '30.00', paidBy: 'CASH' };
   it('reads the QR the server wrote', () => {
+    expect(parseTicketQr('AZT1.AZM-20261225-123456789.ABC234')).toEqual({ bookingRef: 'AZM-20261225-123456789', code: 'ABC234' });
+    expect(parseTicketQr('AZT1.AZM-2026-1.ABC234')).toBeNull();
     expect(parseTicketQr('azt1.TRN-1A2B3C4D.abc234')).toEqual({ bookingRef: 'TRN-1A2B3C4D', code: 'ABC234' });
     expect(parseTicketQr('nonsense')).toBeNull();
   });

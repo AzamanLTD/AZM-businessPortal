@@ -457,7 +457,7 @@ export default function TransitCounter() {
     const fromHere = sold.filter(match);
     return (
       <div style={{ display: 'grid', gap: 14 }}>
-        <Input label="Reference or buyer" icon={Search} placeholder="TRN-1A2B3C4D" value={ticketFind} onChange={(e) => setTicketFind(e.target.value)} />
+        <Input label="Reference or buyer" icon={Search} placeholder="AZM-20261225-123456789" value={ticketFind} onChange={(e) => setTicketFind(e.target.value)} />
         <div>
           <div className="i-caption" style={{ marginBottom: 6 }}>Sold from this page</div>
           {fromHere.length === 0

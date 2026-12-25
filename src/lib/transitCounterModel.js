@@ -47,10 +47,13 @@ export function matchTrips(trips, text) {
     .some((v) => String(v || '').toLowerCase().includes(q)));
 }
 
-/** A counter ticket's QR text, as the server writes it: AZT1.<bookingRef>.<code>. */
+/**
+ * A counter ticket's QR text, as the server writes it: AZT1.<bookingRef>.<code>.
+ * Tickets sold before 25 December 2026 carry a short TRN number.
+ */
 export function parseTicketQr(value) {
   const v = typeof value === 'string' ? value.trim().toUpperCase() : '';
-  const m = /^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$/.exec(v);
+  const m = /^AZT1\.(AZM-\d{8}-\d{9}|TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$/.exec(v);
   return m ? { bookingRef: m[1], code: m[2] } : null;
 }
 
