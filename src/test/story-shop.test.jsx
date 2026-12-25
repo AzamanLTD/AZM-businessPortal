@@ -11,8 +11,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 import { AuthContext } from '@/lib/AuthContext';
 import { CediRateProvider } from '@/lib/CediRate';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
-import { offerNotice } from '@/lib/storiesApi';
-import { storyTones } from '@/lib/storyFrame';
+import { offerNotice, storySteps, untilWords } from '@/lib/storiesApi';
 import { toast } from '@/lib/toast';
 import Marketing from '@/pages/Marketing';
 import ProductCard from '@/components/commerce/ProductCard';
@@ -34,7 +33,11 @@ function mount({ as = 'owner', rights, at = '/marketing', admin = false } = {}) 
   const home = homeStandIn(q);
   const route = (verb, pattern, answer) => ({ verb, pattern, answer });
   serve([
-    route('GET', /^\/api\/stories\/selling$/, () => (world.takes ? { status: 200, body: { success: true, maxItems: 5 } } : { status: 404, body: { message: 'Not found' } })),
+    { verb: 'GET', full: true, pattern: /^\/api\/stories\/selling(\?businessProfileId=(.+))?$/, answer: (m) => {
+      if (!world.takes) return { status: 404, body: { message: 'Not found' } };
+      if (m[1] && world.today === 'fails') return { status: 500, body: { message: 'x' } };
+      return { status: 200, body: { success: true, maxItems: 5, ...(m[1] ? { today: world.today } : {}) } };
+    } },
     { verb: 'GET', full: true, pattern: /^\/api\/business\/BIZ-1\/products\?(.*)$/, answer: (m) => {
       if (world.shelfFails) return { status: 500, body: { message: 'x' } };
       const second = new URLSearchParams(m[1]).get('cursor') === 'next';
@@ -71,7 +74,7 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:story'); URL.revokeObjectURL = vi.fn();
   posted = [];
   world = {
-    takes: true, shelfFails: false, stories: [], products: ['mug', 'cap', 'bag', 'pen', 'hat', 'tie'].map((id) => product(id)),
+    takes: true, today: null, shelfFails: false, stories: [], products: ['mug', 'cap', 'bag', 'pen', 'hat', 'tie'].map((id) => product(id)),
     answer: () => ({ status: 201, body: { success: true, story: { id: 9, offers: [] } } }),
   };
   vi.clearAllMocks();
@@ -139,33 +142,125 @@ describe('posting', () => {
     expect(toast.go).not.toHaveBeenCalled();
   });
 
-  it('shows the product in its frame, and which one when there are several', async () => {
+  const preview = () => within(screen.getByTestId('story-preview'));
+  const choose = async (id) => fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`Item ${id}`) }));
+  const addFile = (name, type) => fireEvent.change(screen.getByLabelText('Photo or video for the story'), { target: { files: [new File(['x'], name, { type })] } });
+
+  it('shows the picture itself with the words on it, and nothing for buying', async () => {
+    world.products = [product('mug', { description: '\nThrown   by hand\nHolds 300 ml', stockLeft: 3 })];
     mount();
     await openTab();
-    expect(screen.queryByTestId('story-frame')).toBeNull();
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Item mug/ }));
-    const frame = within(screen.getByTestId('story-frame'));
-    expect(frame.getByText('Item mug')).toBeTruthy();
-    expect(frame.getByText('GH₵ 45.50')).toBeTruthy();
-    expect(frame.getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('https://cdn.example/mug.jpg');
-    fireEvent.click(screen.getByRole('checkbox', { name: /Item cap/ }));
-    fireEvent.click(frame.getByRole('button', { name: 'Show Item cap' }));
-    expect(frame.getByRole('img', { name: 'Item cap' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Use picture 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByTestId('story-preview')).toBeNull();
+    await choose('mug');
+    expect(preview().getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('https://cdn.example/mug.jpg');
+    expect(preview().getByText('Item mug')).toBeTruthy();
+    expect(preview().getByText('Thrown by hand')).toBeTruthy();
+    expect(preview().getByText('3 left')).toBeTruthy();
+    expect(screen.getByTestId('story-preview').textContent).not.toMatch(/GH₵|45\.50|Buy/);
+    fireEvent.change(screen.getByLabelText('A few words'), { target: { value: 'Back in the shop today' } });
+    expect(preview().getByText('Back in the shop today')).toBeTruthy();
+    expect(preview().queryByText('Item mug')).toBeNull();
   });
 
-  it('leads the frame with a photo of its own, and shows a video by itself', async () => {
+  it('says nothing of the stock unless the server says it is few', async () => {
+    world.products = [product('mug', { stockState: 'IN_STOCK', stockLeft: null })];
+    mount();
+    await openTab();
+    await choose('mug');
+    expect(screen.getByTestId('story-preview').textContent).not.toMatch(/left|stock/);
+  });
+
+  it('fills the story when little is lost, and keeps a wide picture whole', async () => {
+    mount();
+    await openTab();
+    await choose('mug');
+    const picture = preview().getByRole('img', { name: 'Item mug' });
+    const load = (naturalWidth, naturalHeight) => {
+      Object.defineProperties(picture, { naturalWidth: { value: naturalWidth, configurable: true }, naturalHeight: { value: naturalHeight, configurable: true } });
+      fireEvent.load(picture);
+      return preview().getByRole('img', { name: 'Item mug' }).dataset.fills;
+    };
+    expect([load(900, 1600), load(1000, 1500), load(1000, 1000), load(1600, 900)]).toEqual(['true', 'true', 'false', 'false']);
+  });
+
+  it('goes through several products one after the other', async () => {
+    mount();
+    await openTab();
+    await choose('mug');
+    expect(preview().queryByRole('button')).toBeNull();
+    await choose('cap');
+    fireEvent.click(preview().getByRole('button', { name: 'Next product' }));
+    expect(preview().getByRole('img', { name: 'Item cap' })).toBeTruthy();
+    expect(screen.getByText(/Product 2 of 2/)).toBeTruthy();
+    expect(preview().queryByRole('button', { name: 'Next product' })).toBeNull();
+    fireEvent.click(preview().getByRole('button', { name: 'Product before' }));
+    expect(preview().getByRole('img', { name: 'Item mug' })).toBeTruthy();
+  });
+
+  it('leads with a photo or a video of its own', async () => {
     world.products = [product('mug', { imageUrls: [], soldOut: true })];
     mount();
     await openTab();
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Item mug/ }));
-    const input = screen.getByLabelText('Photo or video for the story');
-    fireEvent.change(input, { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
-    const frame = within(screen.getByTestId('story-frame'));
-    expect(frame.getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('blob:story');
-    expect(frame.getByText('Sold out')).toBeTruthy();
-    fireEvent.change(input, { target: { files: [new File(['x'], 'a.mp4', { type: 'video/mp4' })] } });
-    expect(screen.queryByTestId('story-frame')).toBeNull();
+    await choose('mug');
+    addFile('a.png', 'image/png');
+    expect(preview().getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('blob:story');
+    expect(preview().getByText('Sold out')).toBeTruthy();
+    addFile('a.mp4', 'video/mp4');
+    expect(preview().getByLabelText('Item mug').tagName).toBe('VIDEO');
+  });
+
+  describe('the day has room for only so many', () => {
+    const soon = () => new Date(Date.now() + 5 * 3_600_000).toISOString();
+    const day = (left, over = {}) => ({ limit: 5, used: 5 - left, left, opensAt: soon(), ...over });
+
+    it('says how many are left, and asks again after posting', async () => {
+      world.today = day(2);
+      world.answer = () => { world.today = day(1); return { status: 201, body: { success: true, story: { id: 9, offers: [] }, today: day(1) } }; };
+      mount();
+      await openTab();
+      expect((await screen.findByTestId('stories-left')).textContent).toBe('2 of 5 left today');
+      await choose('mug');
+      fireEvent.click(postButton());
+      await waitFor(() => expect(screen.getByTestId('stories-left').textContent).toBe('1 of 5 left today'));
+    });
+
+    it.each([['the server does not say', null], ['it cannot be read', 'fails'], ['it makes no sense', { limit: 5 }]])('says nothing when %s, and posting still works', async (_what, today) => {
+      world.today = today;
+      mount();
+      await openTab();
+      await choose('mug');
+      expect(screen.queryByText(/left today/)).toBeNull();
+      fireEvent.click(postButton());
+      await waitFor(() => expect(posted).toHaveLength(1));
+    });
+
+    it('says when the next can go up, and still posts an ordinary story', async () => {
+      world.today = day(0);
+      const auth = mount();
+      await openTab();
+      expect((await screen.findByTestId('stories-used-up')).textContent).toMatch(/today’s 5 stories with products.*after midnight, in about 5 hours/);
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(postButton().disabled).toBe(true);
+      addFile('a.png', 'image/png');
+      fireEvent.change(screen.getByLabelText('A few words'), { target: { value: 'We are open' } });
+      expect(preview().getByRole('img', { name: 'Your story' })).toBeTruthy();
+      expect(preview().getByText('We are open')).toBeTruthy();
+      fireEvent.click(postButton());
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect([posted[0].get('linkedBizId'), posted[0].has('offers'), posted[0].get('caption')]).toEqual([auth.bizProfile.id, false, 'We are open']);
+    });
+
+    it('another phone took the last place: the server refuses, its words are shown and the choice is kept', async () => {
+      world.today = day(1);
+      world.answer = () => { world.today = day(0); return { status: 409, body: { success: false, code: 'STORY_LIMIT_REACHED', message: '5 stories with products are allowed in one day.', today: day(0) } }; };
+      mount();
+      await openTab();
+      await choose('mug');
+      fireEvent.click(postButton());
+      expect((await screen.findByRole('alert')).textContent).toMatch(/5 stories with products are allowed/);
+      expect(await screen.findByTestId('stories-used-up')).toBeTruthy();
+      expect(toast.go).not.toHaveBeenCalled();
+    });
   });
 
   it('offers to add a product after the shelf', async () => {
@@ -257,17 +352,17 @@ describe('a product card', () => {
   });
 });
 
-it('keeps the words on the frame readable on any shop colour', () => {
-  const light = (hex) => { const [r, g, b] = hex.slice(1).match(/../g).map((v) => parseInt(v, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return r * 0.2126 + g * 0.7152 + b * 0.0722 + 0.05; };
-  const contrast = (a, b) => Math.max(light(a), light(b)) / Math.min(light(a), light(b));
-  for (const brandAccentColor of ['#14513F', '#FFFFFF', '#000000', '#FFE600', '#808080', null, 'red']) {
-    const { shop, ink, ground } = storyTones({ brandAccentColor, category: 'RETAIL' });
-    expect(contrast(shop, ink)).toBeGreaterThan(4.5);
-    expect(contrast(ground, '#ffffff')).toBeGreaterThan(4.5);
-    expect(contrast(shop, '#ffffff')).toBeGreaterThan(1.25);
-  }
-  expect(storyTones({ category: 'RETAIL' }).shop).toBe('#7B5CD6');
-  expect(storyTones({}).shop).toBe('#4A4A4F');
+it('leads with the picture the shop chose, then the others in order', () => {
+  const [mug, cap, bag] = ['mug', 'cap', 'bag'].map((id) => ({ id, pictures: [`${id}1`, `${id}2`] }));
+  const seen = (...args) => storySteps(...args).map(({ item, url }) => [item?.id, url]);
+  expect(seen([mug, cap, bag], 'cap2')).toEqual([['cap', 'cap2'], ['mug', 'mug1'], ['bag', 'bag1']]);
+  expect(seen([mug, cap], 'cap2', 'mine')).toEqual([['mug', 'mine'], ['cap', 'cap1']]);
+  expect(seen([{ id: 'bare', pictures: [] }], null)).toEqual([['bare', null]]);
+  expect(seen([], null, 'mine')).toEqual([[undefined, 'mine']]);
+});
+
+it.each([[20, 'in less than an hour'], [65, 'in about 1 hour'], [300, 'in about 5 hours']])('%i minutes is said as "%s"', (minutes, words) => {
+  expect(untilWords(new Date(minutes * 60_000).toISOString(), 0)).toBe(words);
 });
 
 it('names every state the server sends, and promises nothing for one it does not know', () => {

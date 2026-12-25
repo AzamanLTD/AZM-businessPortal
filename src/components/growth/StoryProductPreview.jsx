@@ -1,73 +1,98 @@
 /**
- * A product as it will hang on the story in the app: the shop's own swing tag,
- * with the product's picture on white between two bands of the shop's colour,
- * its name and its cedi price. Several products choose between themselves with
- * the small pictures below, as they do in the app.
+ * What the shop is about to post, as people will see it in the app: the picture
+ * itself, whole and softly over a blurred copy of it, with the shop's words (or
+ * the product's name and one line) over the lower shade. Nothing on it is
+ * for buying: the price and the choices come when somebody taps the picture.
+ * Several products follow each other within the story, as photos do.
  */
 import { useState } from 'react';
-import { Image as ImageIcon, ShoppingBag } from '@/components/icons';
-import { ghs } from '@/lib/growthShared';
+import { ChevronLeft, ChevronRight, Image as ImageIcon } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { storyTones } from '@/lib/storyFrame';
+import { storySteps } from '@/lib/storiesApi';
+import { useAzTier } from '@/stage/useAzTier';
 
-const squircle = (radius) => ({ borderRadius: radius, cornerShape: 'squircle' });
-const cover = { width: '100%', height: '100%', objectFit: 'cover', display: 'block' };
+const FRAME = 9 / 16;
+const CROP = 0.75; // a picture keeps at least this much when it fills the story
+const SOFT = 'linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent)';
+const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
+const arrow = { position: 'absolute', top: '50%', width: 44, height: 44, marginTop: -22, padding: 0, border: 0, display: 'grid', placeItems: 'center', background: 'none', color: '#ffffff', cursor: 'pointer', filter: 'drop-shadow(0 1px 3px rgb(0 0 0 / .7))' };
 
-/** `photo` is the shop's own (an object URL). It leads the first product's pictures. */
-export default function StoryProductPreview({ business, items, picture, photo }) {
-  const [looking, setLooking] = useState(null);
-  const item = items.find((i) => i.id === looking) ?? (photo ? null : items.find((i) => i.pictures.includes(picture))) ?? items[0];
-  const own = photo && item === items[0] ? photo : null;
-  const src = own ?? safeImageUrl(item.pictures.includes(picture) ? picture : item.pictures[0]);
-  const pictures = item.pictures.length + (own ? 1 : 0);
-  const { ground, shop, ink } = storyTones(business);
+/** The picture over its own blurred ground; it fills the story when little is lost. */
+function Photo({ src, name }) {
+  const [shape, setShape] = useState(null);
+  const fills = shape && Math.min(shape / FRAME, FRAME / shape) >= CROP;
+  const soft = fills ? undefined : SOFT;
+  return (
+    <>
+      <img src={src} alt="" aria-hidden="true" referrerPolicy="no-referrer" style={{ ...fill, objectFit: 'cover', transform: 'scale(1.25)', filter: 'blur(26px) brightness(.62)' }} />
+      <div style={{ ...fill, display: 'grid', placeItems: 'center' }}>
+        <img
+          src={src} alt={name} referrerPolicy="no-referrer" data-fills={Boolean(fills)}
+          onLoad={(e) => setShape(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || null)}
+          style={fills ? { ...fill, objectFit: 'cover' } : { display: 'block', maxWidth: '100%', maxHeight: '100%', minWidth: shape > FRAME ? '100%' : undefined, WebkitMaskImage: soft, maskImage: soft }}
+        />
+      </div>
+    </>
+  );
+}
+
+/** `own` is the shop's own photo or video: { url, video }. `items` is empty for an ordinary story. */
+export default function StoryProductPreview({ business, items, picture, own, words }) {
+  const [tier] = useAzTier();
+  const [at, setAt] = useState(0);
+  const steps = storySteps(items, picture, own?.url);
+  const index = Math.min(at, steps.length - 1);
+  const { item, url } = steps[index];
+  const isVideo = Boolean(own?.video) && index === 0;
+  const src = url === own?.url ? url : safeImageUrl(url);
+  const name = item?.name ?? 'Your story';
+  const text = words.trim();
+  const logo = safeImageUrl(business.logoUrl);
 
   return (
-    <div data-testid="story-frame" style={{ width: '100%', maxWidth: 320, margin: '0 auto', padding: '14px 18px 18px', background: ground, ...squircle(32) }}>
-      <svg aria-hidden="true" viewBox="0 0 40 26" width="40" height="26" style={{ display: 'block', margin: '0 auto' }}>
-        <circle cx="20" cy="4" r="3" fill="#ffffff" />
-        <path d="M20 4 16 26M20 4l4 22" stroke="#ffffff" strokeWidth="1.5" />
-      </svg>
-      <div style={{ background: shop, color: ink, overflow: 'hidden', boxShadow: '0 10px 24px rgb(0 0 0 / .28)', ...squircle(34) }}>
-        <div aria-hidden="true" style={{ height: 30, display: 'grid', placeItems: 'center' }}>
-          <span style={{ width: 12, height: 12, borderRadius: '50%', background: ground }} />
-        </div>
-        <div style={{ position: 'relative', height: 220, padding: 8, background: '#ffffff' }}>
-          <div style={{ height: '100%', overflow: 'hidden', opacity: item.note === 'Sold out' ? 0.45 : 1, ...squircle(24) }}>
-            {src
-              ? <img src={src} alt={item.name} referrerPolicy="no-referrer" style={cover} />
-              : <span style={{ ...cover, display: 'grid', placeItems: 'center', color: '#5c5c60' }}><ImageIcon size={32} strokeWidth={1.75} /></span>}
+    <div style={{ display: 'grid', justifyItems: 'center', gap: 8 }}>
+      <div data-testid="story-preview" style={{ position: 'relative', width: '100%', maxWidth: 270, aspectRatio: '9 / 16', overflow: 'hidden', isolation: 'isolate', background: '#1c1c1e', color: '#ffffff', borderRadius: 30, cornerShape: 'squircle' }}>
+        {isVideo
+          ? <video key={src} src={src} aria-label={name} muted loop playsInline autoPlay={tier !== 'still'} style={{ ...fill, objectFit: 'contain' }} />
+          : src
+            ? <Photo key={src} src={src} name={name} />
+            : <span role="img" aria-label={`${name}, no picture`} style={{ ...fill, display: 'grid', placeItems: 'center', color: 'rgb(255 255 255 / .6)' }}><ImageIcon size={40} strokeWidth={1.5} /></span>}
+        <div aria-hidden="true" style={{ ...fill, pointerEvents: 'none', background: 'linear-gradient(to bottom, rgb(0 0 0 / .55), transparent 20%, transparent 58%, rgb(0 0 0 / .78))' }} />
+
+        <div style={{ position: 'absolute', left: 14, right: 14, top: 14 }}>
+          <div aria-hidden="true" style={{ display: 'flex', gap: 3 }}>
+            {steps.map((step, i) => <span key={i} style={{ flex: 1, height: 2.5, borderRadius: 9, background: i <= index ? '#ffffff' : 'rgb(255 255 255 / .4)' }} />)}
           </div>
-          {item.note && <span style={{ position: 'absolute', left: 18, top: 18, padding: '6px 12px', background: '#000000', color: '#ffffff', fontSize: 13, fontWeight: 700, ...squircle(14) }}>{item.note}</span>}
-          {pictures > 1 && (
-            <span aria-hidden="true" style={{ position: 'absolute', left: '50%', bottom: 18, transform: 'translateX(-50%)', display: 'flex', gap: 5, padding: '6px 9px', borderRadius: 99, background: 'rgb(0 0 0 / .55)' }}>
-              {Array.from({ length: pictures }, (_, i) => <span key={i} style={{ width: i ? 6 : 14, height: 6, borderRadius: 99, background: i ? 'rgb(255 255 255 / .55)' : '#ffffff' }} />)}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <span aria-hidden="true" style={{ width: 30, height: 30, flex: 'none', overflow: 'hidden', display: 'grid', placeItems: 'center', background: '#3a3a3c', fontSize: 13, fontWeight: 700, borderRadius: 11, cornerShape: 'squircle' }}>
+              {logo ? <img src={logo} alt="" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (business.businessName || '').charAt(0).toUpperCase()}
             </span>
-          )}
+            <span style={{ minWidth: 0, fontSize: 13, lineHeight: 1.25 }}>
+              <span style={{ display: 'block', fontWeight: 700, overflowWrap: 'anywhere' }}>{business.businessName}</span>
+              {item?.left && <span style={{ opacity: 0.85 }}>{item.left}</span>}
+            </span>
+          </div>
         </div>
-        <div style={{ position: 'relative', padding: '14px 74px 18px 18px' }}>
-          <div style={{ fontSize: 18, lineHeight: 1.2, fontWeight: 700, overflowWrap: 'anywhere' }}>{item.name}</div>
-          <div style={{ fontSize: 26, lineHeight: 1.25, fontWeight: 800 }}>{ghs(item.priceGhs)}</div>
-          <div style={{ marginTop: 6, fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{business.businessName}</div>
-          <span aria-hidden="true" style={{ position: 'absolute', right: 16, bottom: 18, width: 44, height: 44, display: 'grid', placeItems: 'center', background: ink, color: shop, ...squircle(14) }}>
-            <ShoppingBag size={22} strokeWidth={1.75} />
-          </span>
-        </div>
+
+        {(text || item) && (
+          <div style={{ position: 'absolute', left: 18, right: 18, bottom: 22, maxHeight: '38%', overflow: 'hidden', fontSize: 15, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+            {text || (
+              <>
+                <span style={{ display: 'block', fontWeight: 700 }}>{item.name}</span>
+                {item.about && <span style={{ display: 'block', fontSize: 13, opacity: 0.88 }}>{item.about}</span>}
+              </>
+            )}
+          </div>
+        )}
+
+        {steps.length > 1 && (
+          <>
+            {index > 0 && <button type="button" aria-label="Product before" onClick={() => setAt(index - 1)} style={{ ...arrow, left: 2 }}><ChevronLeft size={22} strokeWidth={1.75} /></button>}
+            {index < steps.length - 1 && <button type="button" aria-label="Next product" onClick={() => setAt(index + 1)} style={{ ...arrow, right: 2 }}><ChevronRight size={22} strokeWidth={1.75} /></button>}
+          </>
+        )}
       </div>
-      {items.length > 1 && (
-        <div role="group" aria-label="Products on the story" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 12 }}>
-          {items.map((one) => (
-            <button
-              key={`${one.kind}-${one.id}`} type="button" aria-label={`Show ${one.name}`} aria-pressed={one === item} onClick={() => setLooking(one.id)}
-              style={{ width: 48, height: 48, padding: 3, border: `2px solid ${one === item ? '#ffffff' : 'transparent'}`, background: 'none', cursor: 'pointer', ...squircle(16) }}
-            >
-              {safeImageUrl(one.pictures[0])
-                ? <img src={safeImageUrl(one.pictures[0])} alt="" referrerPolicy="no-referrer" style={{ ...cover, ...squircle(12) }} />
-                : <span style={{ ...cover, display: 'grid', placeItems: 'center', color: '#ffffff' }}><ImageIcon size={18} strokeWidth={1.75} /></span>}
-            </button>
-          ))}
-        </div>
-      )}
+      {item && <p className="i-small" style={{ margin: 0, textAlign: 'center', maxWidth: 300 }}>Tapping the picture opens the price, the choices and Buy.{steps.length > 1 ? ` Product ${index + 1} of ${steps.length}.` : ''}</p>}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 /**
  * Stories that sell (the Stories tab of Campaigns): choose up to five things from
- * the business's own shelf and the story is made from them, in the frame the app
- * draws. Another of their pictures, a photo or a video may lead it instead.
+ * the business's own shelf and the story is made from their pictures, shown here
+ * as people will see it. Another of their pictures, a photo or a video may lead it.
+ * The server decides how many such stories fit in a day. When none is left the
+ * shelf makes way for the reason, and an ordinary story can still go up.
  * Beside it, the business's stories that are up now, with today's price and stock.
  *
  * "Posted" is said only when the server answered with the story. An answer that
@@ -19,7 +21,7 @@ import { Problem } from '@/components/growth/Problem';
 import StoryProductPreview from '@/components/growth/StoryProductPreview';
 import { ghs, plainError } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { STORY_MAX_ITEMS, offerNotice, storiesApi } from '@/lib/storiesApi';
+import { STORY_MAX_ITEMS, offerNotice, storiesApi, untilWords } from '@/lib/storiesApi';
 import { toast } from '@/lib/toast';
 
 const same = (a, b) => a.kind === b.kind && a.id === b.id;
@@ -48,6 +50,13 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
   const upKey = ['stories-up', business.id];
   const shelfQ = useQuery({ queryKey: ['story-shelf', business.id], queryFn: () => storiesApi.shelf(business) });
   const upQ = useQuery({ queryKey: upKey, queryFn: () => storiesApi.running(business.id) });
+  const todayKey = ['story-today', business.id];
+  const todayQ = useQuery({
+    queryKey: todayKey, queryFn: () => storiesApi.today(business.id), retry: false,
+    refetchInterval: (query) => (query.state.data?.left === 0 ? 60_000 : false),
+  });
+  const today = todayQ.isError ? null : todayQ.data ?? null;
+  const usedUp = today?.left === 0;
   const shelf = useMemo(() => shelfQ.data || [], [shelfQ.data]);
 
   const [chosen, setChosen] = useState([]);
@@ -67,7 +76,9 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     if (item) setChosen([item]);
   }, [started, shelfQ.data, startWith]);
 
-  const pictures = [...new Set(chosen.flatMap((i) => i.pictures))];
+  // What the story will sell: nothing once today's are used up, though the choice is kept.
+  const selling = usedUp ? [] : chosen;
+  const pictures = [...new Set(selling.flatMap((i) => i.pictures))];
   const picture = pictures.includes(picked) ? picked : pictures[0] ?? null;
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
@@ -81,6 +92,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     mutationFn: (story) => storiesApi.post(story),
     onSuccess: (answer) => {
       qc.invalidateQueries({ queryKey: upKey });
+      qc.invalidateQueries({ queryKey: todayKey });
       if (!Number.isInteger(answer?.story?.id)) {
         setProblem('Posting could not be confirmed. Check Up now before trying again.');
         return;
@@ -90,6 +102,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     },
     onError: (e) => {
       qc.invalidateQueries({ queryKey: upKey });
+      qc.invalidateQueries({ queryKey: todayKey });
       if (e?.code === 'OFFER_NOT_AVAILABLE') qc.invalidateQueries({ queryKey: ['story-shelf', business.id] });
       setProblem(e?.statusCode >= 400 && e.statusCode < 500 && e.statusCode !== 408
         ? plainError(e, 'The story was not posted. Check it and try again.')
@@ -103,22 +116,31 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     onSettled: () => qc.invalidateQueries({ queryKey: upKey }),
   });
 
-  const ready = chosen.length > 0 && Boolean(file || picture);
+  const ready = usedUp ? Boolean(file) : selling.length > 0 && Boolean(file || picture);
+  const own = file ? { url: preview, video: file.type.startsWith('video/') } : null;
   const submit = (e) => {
     e.preventDefault();
     if (!ready || post.isPending) return;
     setProblem('');
-    post.mutate({ businessId: business.id, items: chosen, picture, file, caption });
+    post.mutate({ businessId: business.id, items: selling, picture, file, caption });
   };
 
   return (
     <div className="i-grid-2">
       <Card>
-        <CardHead><Title title="Post a product" lede="Your followers see it for 24 hours and buy from it" /></CardHead>
+        <CardHead>
+          <Title title="Post a product" lede="Your followers see it for 24 hours and buy from it" />
+          {today && !usedUp && <span className="i-small" data-testid="stories-left" style={{ flex: 'none' }}>{today.left} of {today.limit} left today</span>}
+        </CardHead>
         <CardBody>
           <form onSubmit={submit}>
             <fieldset disabled={post.isPending} style={{ padding: 0, margin: 0, border: 0, minWidth: 0, display: 'grid', gap: 14 }}>
-              {shelfQ.isLoading ? <Skel h={160} />
+              {usedUp ? (
+                <div role="status" data-testid="stories-used-up">
+                  <p style={{ margin: 0, fontWeight: 600 }}>{today.limit === 1 ? 'You have posted today’s story with products' : `You have posted today’s ${today.limit} stories with products`}</p>
+                  <p className="i-small" style={{ margin: '4px 0 0' }}>The next one can go up after midnight, {untilWords(today.opensAt)}. A deleted story still counts for its day. You can post an ordinary story now: add a photo or a video.</p>
+                </div>
+              ) : shelfQ.isLoading ? <Skel h={160} />
                 : shelfQ.isError ? <Problem error={shelfQ.error} what="your shelf" onRetry={() => shelfQ.refetch()} testId="shelf-failed" />
                   : shelf.length === 0 ? <p role="status">There is nothing on your public shelf yet. Add a product first.</p>
                     : (
@@ -142,16 +164,12 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                         </div>
                       </>
                     )}
-              {shelfQ.data && <Link to="/products" className="i-small" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>It is not here yet: add a product</Link>}
+              {!usedUp && shelfQ.data && <Link to="/products" className="i-small" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>It is not here yet: add a product</Link>}
 
               <section aria-label="Story preview" style={{ minWidth: 0, display: 'grid', gap: 10 }}>
-                {file?.type.startsWith('video/')
-                  ? <video src={preview} controls muted style={{ width: '100%', maxHeight: 260, borderRadius: 'var(--r2)' }} />
-                  : ready
-                    ? <StoryProductPreview business={business} items={chosen} picture={picture} photo={preview} />
-                    : file
-                      ? <img src={preview} alt="Story" style={{ width: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 'var(--r2)' }} />
-                      : chosen.length > 0 && <p role="status">What you chose has no picture. Add a photo to post this.</p>}
+                {own || ready
+                  ? <StoryProductPreview business={business} items={selling} picture={picture} own={own} words={caption} />
+                  : selling.length > 0 && <p role="status">What you chose has no picture. Add a photo to post this.</p>}
                 {!file && pictures.length > 1 && (
                   <div role="group" aria-label="Picture to show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {pictures.map((url, i) => (
@@ -174,7 +192,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                       style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer' }}
                     />
                   </label>
-                  {file && <Button size="sm" variant="ghost" onClick={() => setFile(null)}>Use the product's picture</Button>}
+                  {file && <Button size="sm" variant="ghost" onClick={() => setFile(null)}>{usedUp ? 'Remove it' : "Use the product's picture"}</Button>}
                 </div>
               </section>
 
