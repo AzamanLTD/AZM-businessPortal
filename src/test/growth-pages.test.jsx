@@ -189,7 +189,7 @@ describe('Campaigns', () => {
     fireEvent.click(screen.getByTestId('new-promotion'));
     const form = within(await screen.findByRole('dialog'));
     const options = (label) => within(form.getByLabelText(label)).getAllByRole('option').map((o) => o.textContent);
-    expect(options('Kind of offer')).toEqual(['Percent off', 'Buy some, get some free']);
+    expect(options('Kind of offer')).toEqual(['Percent off', 'Cedis off', 'Buy some, get some free']);
     expect(options('Applies to')).toEqual(['The whole order', "A customer's first order"]);
     expect(screen.getByRole('dialog').textContent).not.toMatch(/USDC|\$/);
   });
@@ -205,6 +205,32 @@ describe('Campaigns', () => {
     const { body } = sent.find((r) => r.method === 'PATCH');
     expect(body.name).toBe('Welcome');
     for (const field of ['discountType', 'discountValue', 'scope', 'minSpendUsdc']) expect(body).not.toHaveProperty(field);
+  });
+  it('makes an offer in cedis, with a smallest order, and lists it in those words', async () => {
+    mount(Marketing);
+    await screen.findByTestId('promotions-table');
+    fireEvent.click(screen.getByTestId('new-promotion'));
+    const form = within(await screen.findByRole('dialog'));
+    const type = (label, value) => fireEvent.change(form.getByLabelText(label), { target: { value } });
+    type('Name', 'Twenty off');
+    type('Kind of offer', 'FLAT');
+    type('Starts', '2026-12-01');
+    type('Ends', '2027-12-31');
+    type('Cedis off', '20.555');
+    fireEvent.click(form.getByText('Create promotion'));
+    expect(sent.some((r) => r.method === 'POST')).toBe(false);
+    type('Cedis off', '20.50');
+    type('Only for orders of at least', '100');
+    fireEvent.click(form.getByText('Create promotion'));
+    await waitFor(() => expect(sent.some((r) => r.method === 'POST')).toBe(true));
+    const { body } = sent.find((r) => r.method === 'POST');
+    // Exact cedis as text; no USDC figure of the portal's own.
+    expect(body).toMatchObject({ discountType: 'FLAT', amountOffGhs: '20.50', minSpendGhs: '100', scope: 'ORDER' });
+    expect(body).not.toHaveProperty('discountValue');
+    const row = (await screen.findByText('Twenty off')).closest('tr');
+    expect(within(row).getByText('GH₵ 20.50 off')).toBeTruthy();
+    expect(within(row).getByText('Orders of GH₵ 100.00 or more')).toBeTruthy();
+    expect(within(row).getByText('Live')).toBeTruthy();
   });
   it('a failed promotions feed is a failure, not "no promotions"', async () => {
     mount(Marketing, { fail: 'promotions' });

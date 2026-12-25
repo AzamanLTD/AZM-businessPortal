@@ -61,6 +61,11 @@ function serve({ rights = null, admin = false, failing = [], quiet = false, unco
       revenue: { GHS: '15250.50', USDC: null, counts: { GHS: 120, USDC: 0 } }, revenueByDay: revenueByDay(),
     } }) : refused())],
     [/\/business\/orders(\?|$)/, 'orders', () => (actsFor('orders.view', 'orders.manage') ? json(200, { success: true, orders: ORDERS, total: 1 }) : refused())],
+    // routes/dineInRoutes.js bookingsRead: a restaurant's bookings are of tables. Today's rows, and the coming days that wait for a yes.
+    [/\/dine-in\/bookings\/business(\?|$)/, 'reservations', () => (holds('reservations.view', 'reservations.manage', 'restaurant.tables.manage', 'restaurant.floor.serve') ? json(200, {
+      success: true, date: new Date().toISOString().slice(0, 10), toConfirm: n(2) ? [{ date: '2099-01-01', count: n(2) }] : [],
+      bookings: ['BOOKED', 'SEATED', 'NO_SHOW'].map((status, i) => ({ id: `tb${i}`, status, partySize: 2, confirmedAt: null, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 5_400_000).toISOString() })),
+    }) : refused())],
     [/\/business\/reservations\/stats/, 'reservations', () => (owner || admin || holds('reservations.view') ? json(200, { total: 58, pending: n(2), confirmed: 31, cancelled: 6, checkedIn: 3, completed: 15, noShow: 1 }) : refused())],
     [/\/business\/reviews\/stats/, 'reviews', () => (owner || admin || holds('reviews.view') ? json(200, { total: 58, average: 4.6, distribution: {} }) : refused())],
     [/\/business-os\/restaurant\/kds(\?|$)/, 'kitchen', () => (holds('restaurant.kitchen.view') ? json(200, { success: true, board: { allOrders: [

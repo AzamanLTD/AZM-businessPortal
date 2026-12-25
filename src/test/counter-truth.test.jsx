@@ -28,6 +28,9 @@ const PRODUCTS = [
   { id: 'p2', name: 'Waakye special', category: 'FOOD', priceUsdc: '5.00000000', priceGhs: '70.00', imageUrls: [], isActive: true, isAvailable: true },
   { id: 'p5', name: 'Red red', category: 'FOOD', priceUsdc: '4.50000000', priceGhs: null, imageUrls: [], isActive: true, isAvailable: true },   // no confirmed cedi price
   { id: 'p7', name: 'Sobolo', category: 'BEVERAGE', priceUsdc: '1.50000000', priceGhs: '18.00', imageUrls: [], isActive: true, isAvailable: true },
+  { id: 'p9', name: 'Banku', category: 'FOOD', priceUsdc: '3.00000000', priceGhs: '40.00', imageUrls: [], isActive: true, isAvailable: true,
+    variants: [{ name: 'Size', options: [{ name: 'Small', priceDeltaGhs: '0.00' }, { name: 'Large', priceDeltaGhs: '15.00' }] }],
+    modifierGroups: [{ name: 'Extras', maxSelection: 2, options: [{ name: 'Egg', priceDeltaGhs: '3.50' }, { name: 'Shito', priceDeltaGhs: '2.00' }] }] },
 ];
 const PEOPLE = [
   { id: 301, username: 'ama', azamanId: 'AZM-AMA' }, { id: 302, username: 'yaw', azamanId: 'AZM-YAW' }, { id: 304, username: 'kwesi', azamanId: 'AZM-KWESI' },
@@ -275,7 +278,7 @@ describe('the menu', () => {
 });
 
 describe('taking an order on a cedi tab', () => {
-  it('adds the round to the tab, sends the kitchen a ticket, and never sends a price', async () => {
+  it('adds the round to the tab with the note, never sends a price, and makes no second kitchen ticket', async () => {
     serve();
     open();
     await pick(cashTab);
@@ -287,22 +290,46 @@ describe('taking an order on a cedi tab', () => {
     expect(screen.getByTestId('tab-subtotal').textContent).toBe('GH₵ 190.00');
     expect(screen.queryByTestId('tab-due')).toBeNull();
 
+    fireEvent.change(screen.getByLabelText('Note for the kitchen'), { target: { value: ' no pepper ' } });
     fireEvent.click(screen.getByTestId('add-and-send'));
-    await waitFor(() => expect(posts('/restaurant/kds')).toHaveLength(1));
+    await waitFor(() => expect(posts('/items')).toHaveLength(2));
 
     const items = posts('/items');
     expect(items.map((p) => [p.body.productId, p.body.quantity])).toEqual([['p2', 2], ['p7', 1]]);
     for (const p of items) { expect(p.body.unitPriceUsdc).toBeUndefined(); expect(p.body.priceGhs).toBeUndefined(); }
 
-    expect(posts('/restaurant/kds')[0].body).toEqual({
-      locationId: 'loc-1', tableNumber: 'VIP Room', serverName: 'abby',
-      items: [{ productId: 'p2', quantity: 2 }, { productId: 'p7', quantity: 1 }],
-    });
+    // The kitchen reads the note on the dish; the server makes the ticket when the dish goes on.
+    expect(items.map((p) => p.body.note)).toEqual(['no pepper', 'no pepper']);
 
     // Now it is on the tab, the round is empty, and what is due is shown with tax.
     await waitFor(() => expect(screen.getByTestId('tab-subtotal').textContent).toBe('GH₵ 348.00'));
     expect(screen.queryByTestId('tab-round')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('tab-due').textContent).toBe('GH₵ 356.70'));   // 348.00 + 2.5% = 8.70
+    expect(posts('/restaurant/kds')).toHaveLength(0);
+  });
+
+  it('asks for the size and the extras of a dish one at a time, and sends what was chosen', async () => {
+    serve();
+    open();
+    await pick(cashTab);
+    await screen.findByRole('button', { name: 'Add Banku' });
+    add('Banku');
+    const asked1 = await screen.findByTestId('choose-options');
+    expect(asked1).toHaveTextContent('Size');
+    expect(asked1).not.toHaveTextContent('Egg');
+    fireEvent.click(within(asked1).getByRole('button', { name: /Large/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Egg/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add to the round · GH₵ 58\.50/ }));   // 40 + 15 + 3.50
+    // The same dish in another size is its own line.
+    add('Banku');
+    fireEvent.click(await screen.findByRole('button', { name: /^Small/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add to the round · GH₵ 40\.00/ }));
+    expect(screen.getAllByTestId('round-line-p9')).toHaveLength(2);
+    expect(screen.getByTestId('round-subtotal').textContent).toBe('GH₵ 98.50');
+
+    fireEvent.click(screen.getByTestId('add-and-send'));
+    await waitFor(() => expect(posts('/items')).toHaveLength(2));
+    expect(posts('/items').map((p) => p.body.selection)).toEqual([{ Size: 'Large', Extras: ['Egg'] }, { Size: 'Small' }]);
   });
 
   it('shows an item with no cedi price as not sellable on a cedi tab, and sellable on a USDC one', async () => {
@@ -322,7 +349,7 @@ describe('taking an order on a cedi tab', () => {
     await pick(cashTab);
     await screen.findByRole('button', { name: 'Add Waakye special' });
     add('Waakye special'); add('Sobolo');
-    fireEvent.click(screen.getByTestId('add-only'));
+    fireEvent.click(screen.getByTestId('add-and-send'));
 
     await waitFor(() => expect(screen.getByTestId('tab-subtotal').textContent).toBe('GH₵ 260.00'));   // 190 + 70; the Sobolo is not on it
     expect(screen.getByTestId('round-line-p7')).toBeInTheDocument();
@@ -505,7 +532,8 @@ describe('someone on the team', () => {
     await screen.findByRole('button', { name: 'Add Sobolo' });
     add('Sobolo');
     fireEvent.click(screen.getByTestId('add-and-send'));
-    await waitFor(() => expect(posts('/restaurant/kds')[0]?.body.serverName).toBe('kofi'));
+    await waitFor(() => expect(posts('/items')).toHaveLength(1));
+    expect(posts('/restaurant/kds')).toHaveLength(0);
   });
 
   it('without the menu right is told so, and the menu is not asked for', async () => {

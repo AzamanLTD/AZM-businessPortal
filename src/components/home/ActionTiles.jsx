@@ -35,7 +35,8 @@ export const HOME_TILES = {
   // DailyTools checks cash availability before offering the till.
   ALL: [
     { to: '/products?new=true', label: 'Add a product', desc: 'Name, price and photo', icon: Package, perm: ['restaurant.menu.manage', 'retail.manage'] },
-    { to: '/reservations?new=true', label: 'New reservation', desc: 'Book a guest in', icon: CalendarPlus, perm: ['reservations.manage'] },
+    { to: '/table-bookings?new=true', label: 'Take a booking', desc: 'Hold a table for a guest', icon: CalendarPlus, perm: ['reservations.manage'] },
+    { to: '/reservations?new=true', label: 'New reservation', desc: 'Book a guest in', icon: CalendarPlus, perm: ['reservations.manage'], notFor: 'RESTAURANT' },
     { to: '/invoices', label: 'Send an invoice', desc: 'Bill a customer and get paid', icon: Receipt, ownerOnly: true },
     { to: '/employees?invite=true', label: 'Invite staff', desc: 'Add someone and choose what they can do', icon: UserPlus, perm: ['employees.create'] },
     { to: '/marketing?new_promo=true', label: 'Run a promotion', desc: 'A discount or an offer', icon: Megaphone, perm: ['marketing.promotions.manage'] },
@@ -69,7 +70,7 @@ export function tilesFor(type, can, isOwner, available = () => true, limit = 6) 
     if (seen.has(path)) continue;
     if (tile.ownerOnly ? !isOwner : !(isOwner || can(tile.perm))) continue;
     if (!gateLetsIn(path, can, isOwner)) continue;
-    if (!available(path) || !pageAvailable(type, path)) continue;
+    if (tile.notFor === type || !available(path) || !pageAvailable(type, path)) continue;
     seen.add(path);
     out.push(tile);
     if (out.length >= limit) break;

@@ -13,8 +13,11 @@
  *     does not, nothing is charged here and the till says so;
  *   - every line is priced from the product's confirmed cedi price
  *     (`priceGhs`); an item without one is not sold here;
+ *   - an item with a size, a type or extras is sold with what was chosen
+ *     (`selection`), at the price of that choice; the server refuses a sale
+ *     that leaves out a size that must be chosen;
  *   - a product with tracked stock (`stockQty` not null) cannot be sold past
- *     what is left; a branch's own product (`locationId`) is not sold by a till
+ *     what is left, of its size when sizes are counted; a branch's own product (`locationId`) is not sold by a till
  *     that names no branch;
  *   - cash is the only way to pay; the receipt shows the server's own figures.
  */
@@ -35,10 +38,15 @@ import { fmtCedi, toNumber } from '@/lib/commerceMoney';
 import {
   findByCode, loadCatalog, nameMatches, refreshDue, searchProducts, takeSold,
 } from '@/lib/posCatalog';
+import {
+  choiceWords, choicesOf, countedGroup, leftWith, lineKey, openGroup, priceWith,
+} from '@/lib/itemChoices';
 import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
+import { UndoSaleDialog } from '@/components/shop/OrderTrouble';
 import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import ChooseOptions from '@/components/counter/ChooseOptions';
 import ItemTile, { productPhoto } from '@/components/counter/ItemTile';
 import CategoryRail, { categoryWords } from '@/components/counter/CategoryRail';
 import { useRoom } from '@/components/counter/useRoom';
@@ -100,6 +108,28 @@ export function tillSellable(product) {
 export const mostOf = (product) => {
   const left = tracked(product);
   return left === null ? MOST : Math.max(0, Math.min(MOST, left));
+};
+
+/**
+ * The most this line can hold beside the other lines of the cart: two sizes of
+ * one shirt share the shirt's count, or each has its own when sizes are counted.
+ */
+export function mostOfLine(product, line, cart) {
+  const left = leftWith(product, line.selection);
+  if (left === null) return MOST;
+  const group = countedGroup(product);
+  const others = (cart || []).filter((l) => l.id === product.id && keyOf(l) !== keyOf(line)
+    && (!group || l.selection?.[group] === line.selection?.[group]));
+  return Math.max(0, Math.min(MOST, left - others.reduce((sum, l) => sum + l.qty, 0)));
+}
+
+/** A cart line's own name: the item, or the item with its choices. */
+const keyOf = (line) => line.key ?? line.id;
+
+/** What one costs with its choices, in cedis; null when a choice has no cedi price. */
+const priceOfLine = (product, selection) => {
+  const pesewas = priceWith(product, selection, toPesewas(cediPrice(product)));
+  return pesewas === null ? null : pesewas / 100;
 };
 
 /**
@@ -165,13 +195,17 @@ export function reconcileCart(cart, catalog, { complete = true } = {}) {
   for (const line of cart || []) {
     const product = byId.get(line.id);
     if (!product && !complete) { next.push(line); continue; }
+    // The lines kept so far count first, so two sizes cannot share the last one.
+    const most = product ? mostOfLine(product, line, next) : 0;
+    const price = product ? priceOfLine(product, line.selection) : null;
     const why = product ? tillSellable(product) : 'No longer listed';
-    if (why) { notes.push(`${line.name} was taken off: ${why.toLowerCase()}`); continue; }
-    const price = cediPrice(product);
-    const most = mostOf(product);
+    const what = line.choices ? `${line.name} (${line.choices})` : line.name;
+    const gone = why || (openGroup(product, line.selection) ? 'Its choices changed' : null)
+      || (price === null ? 'No cedi price' : null) || (most <= 0 ? 'Out of stock' : null);
+    if (gone) { notes.push(`${what} was taken off: ${gone.toLowerCase()}`); continue; }
     const qty = Math.min(line.qty, most);
-    if (price !== line.price) notes.push(`${product.name} is now ${fmt(price)} each`);
-    if (qty < line.qty) notes.push(`Only ${most} ${product.name} left`);
+    if (price !== line.price) notes.push(`${what} is now ${fmt(price)} each`);
+    if (qty < line.qty) notes.push(`Only ${most} ${what} left`);
     const same = price === line.price && most === line.most && qty === line.qty && product.name === line.name;
     next.push(same ? line : { ...line, name: product.name, price, most, qty });
   }
@@ -193,7 +227,7 @@ function useOnlineStatus() {
   return online;
 }
 
-export function ReceiptModal({ order, bizName, onClose }) {
+export function ReceiptModal({ order, bizName, onClose, onTakeBack }) {
   // The time of the sale, not of each redraw: a receipt open for a minute keeps its time.
   const [openedAt] = useState(() => Date.now());
   const now = when(order.at ?? openedAt);
@@ -221,7 +255,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
             ))
             : order.items.map((item, i) => (
               <div key={i} style={row}>
-                <span className="i-text" style={{ minWidth: 0 }}><span className="i-num">{item.qty}×</span> {item.name}</span>
+                <span className="i-text" style={{ minWidth: 0 }}><span className="i-num">{item.qty}×</span> {item.name}{item.choices ? ` (${item.choices})` : ''}</span>
                 <span className="i-num" style={{ ...figure, fontWeight: 500, flex: 'none' }}>{fmt(item.price * item.qty)}</span>
               </div>
             ))}
@@ -270,6 +304,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
           <Button size="lg" icon={Printer} onClick={() => window.print()} style={{ flex: 1 }}>Print</Button>
           <Button variant="primary" size="lg" icon={CheckCircle2} onClick={onClose} style={{ flex: 1 }}>Done</Button>
         </div>
+        {onTakeBack && <Button variant="ghost" size="sm" onClick={onTakeBack}>Something wrong? Take this sale back</Button>}
       </div>
     </Dialog>
   );
@@ -392,6 +427,8 @@ export default function POS() {
   const [shown, setShown] = useState(SHOWN);
   const [showPayment, setShowPayment] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [takingBack, setTakingBack] = useState(null);
+  const [choosing, setChoosing] = useState(null);   // the item whose size or extras are being asked for
   const [cartOpen, setCartOpen] = useState(false);
   const [outboxCount, setOutboxCount] = useState(() => outbox.queued().length);
   // Queued sales the server refused for good: shown until the cashier has seen them.
@@ -509,27 +546,50 @@ export default function POS() {
   const cartRef = useRef(cart);
   cartRef.current = cart;
 
-  /** Adds one. Returns why it was not added, in words, or null when it was. */
-  const addToCart = (product) => {
+  /**
+   * Adds one, or asks for its size and extras first. Returns why it was not
+   * added, in words, or null when it was (or the question is on the screen).
+   */
+  const addToCart = (product, selection) => {
     if (locked) return 'finish the payment first';
     const why = tillSellable(product);
     if (why) return why.toLowerCase();
-    const most = mostOf(product);
+    if (selection === undefined && choicesOf(product).length > 0) { setChoosing(product); return null; }
+    const line = { id: product.id, selection: selection || undefined };
+    const key = lineKey(product.id, selection);
+    line.key = key;
+    const price = priceOfLine(product, selection);
+    if (price === null) return 'no cedi price for that choice';
     const now = cartRef.current;
-    const existing = now.find(i => i.id === product.id);
-    if (existing && existing.qty >= most) {
+    const most = mostOfLine(product, line, now);
+    const existing = now.find(i => keyOf(i) === key);
+    if ((existing?.qty ?? 0) >= most) {
+      if (most <= 0) return `none left, all ${say.counted}`;
       return most < MOST ? `only ${most} left, all ${say.counted}` : `${MOST} is the most one sale can hold`;
     }
     const next = existing
-      ? now.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i)
-      : [...now, { id: product.id, name: product.name, price: cediPrice(product), qty: 1, most, photo: productPhoto(product) }];
+      ? now.map(i => keyOf(i) === key ? { ...i, qty: i.qty + 1, most } : i)
+      : [...now, {
+        id: product.id, key, name: product.name, price, qty: 1, most, photo: productPhoto(product),
+        ...(selection ? { selection, choices: choiceWords(selection) } : {}),
+      }];
     // Two scans can arrive before the screen is drawn again: the second counts on the first.
     cartRef.current = next;
     setCart(next);
     return null;
   };
 
-  const updateQty = (id, delta) => !locked && setCart(prev => prev.map(i => i.id === id ? { ...i, qty: Math.max(0, Math.min(i.most ?? MOST, i.qty + delta)) } : i).filter(i => i.qty > 0));
+  const updateQty = (key, delta) => !locked && setCart(prev => prev.map((i) => {
+    if (keyOf(i) !== key) return i;
+    const product = productsData.find((p) => p.id === i.id);
+    const most = product ? mostOfLine(product, i, prev) : i.most ?? MOST;
+    return { ...i, most, qty: Math.max(0, Math.min(most, i.qty + delta)) };
+  }).filter(i => i.qty > 0));
+  /** One fewer from the item's tile: the last one put in, when it is there in more than one size. */
+  const lessOf = (product) => {
+    const line = [...cartRef.current].reverse().find((i) => i.id === product.id);
+    if (line) updateQty(keyOf(line), -1);
+  };
   const clearCart = () => setCart([]);
 
   // The cart kept up with the catalogue: when the server sends the items
@@ -549,7 +609,7 @@ export default function POS() {
   useEffect(() => {
     if (lastBiz.current === bizId) return;
     lastBiz.current = bizId;
-    setCart([]); setShowPayment(false); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
+    setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
   }, [bizId]);
 
   // A barcode scanner types the code and presses Enter: the one product whose
@@ -589,6 +649,8 @@ export default function POS() {
       if (locked) { toast.stop(`${exact[0].name} was not added: finish the payment first (from ${who}).`); return; }
       const why = addToCart(exact[0]);
       if (why) { toast.stop(`${exact[0].name}: ${why}`); return; }
+      // Its size is asked for on the screen; it is not in the cart yet.
+      if (choicesOf(exact[0]).length > 0) return;
       toast.go(`${exact[0].name} added from ${who}`);
       return;
     }
@@ -651,7 +713,7 @@ export default function POS() {
       }
       const payload = {
         // services/businessOS/posOrderService.js reads `quantity` (an integer, 1 to 50).
-        items: cart.map(i => ({ productId: i.id, quantity: i.qty })),
+        items: cart.map(i => ({ productId: i.id, quantity: i.qty, ...(i.selection ? { selection: i.selection } : {}) })),
         paymentMethod: method,
         cashGiven: method !== 'AZM' ? cashGiven : undefined,
         azmAmount: method !== 'CASH' ? azmAmount : undefined,
@@ -659,7 +721,7 @@ export default function POS() {
       };
       if (!online) {
         outbox.enqueue({ type: 'CREATE_ORDER', payload }, {
-          items: cart.map((i) => ({ name: i.name, qty: i.qty, price: i.price })), total, currency: 'GHS',
+          items: cart.map((i) => ({ name: i.choices ? `${i.name} (${i.choices})` : i.name, qty: i.qty, price: i.price })), total, currency: 'GHS',
         });
         refreshOutbox();
         return { offline: true };
@@ -672,6 +734,7 @@ export default function POS() {
       checkoutIntentRef.current = null;
       const amounts = receiptAmounts(data?.offline ? null : data, { ...vars.estimate, cashGiven: vars.cashGiven });
       setCompletedOrder({
+        id: data?.offline ? null : data?.order?.id ?? null,
         at: data?.order?.completedAt ?? Date.now(), reference: data?.order?.orderRef, items: vars.sold, lines: data?.offline ? null : data?.lines, amounts,
         paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
       });
@@ -756,19 +819,19 @@ export default function POS() {
       <>
       <div className="pos-grid">
         {visibleProducts.slice(0, shown).map(product => {
-          const cartItem = cart.find(i => i.id === product.id);
+          const inCart = cart.reduce((n, i) => (i.id === product.id ? n + i.qty : n), 0);
           const price = cediPrice(product);
           const why = tillSellable(product);
           const left = tracked(product);
           return (
             <ItemTile key={product.id} product={product} hitTestId="pos-item" inertButton
               category={retail ? (product.sku ? `SKU ${product.sku}` : null) : categoryWords(product.category)}
-              price={price === null ? '' : fmt(price)} quantity={cartItem?.qty || 0} why={why} most={mostOf(product)}
+              price={price === null ? '' : fmt(price)} quantity={inCart} why={why} most={mostOf(product)}
               counted={say.counted} locked={locked}
               note={left !== null && left > 0 ? (
                 <span className="pos-item__stock i-num" data-low={left <= lowAt(product) ? '' : undefined}>{left} in stock</span>
               ) : null}
-              onAdd={() => addToCart(product)} onLess={() => updateQty(product.id, -1)} />
+              onAdd={() => { const no = addToCart(product); if (no) toast.stop(`${product.name}: ${no}`); }} onLess={() => lessOf(product)} />
           );
         })}
       </div>
@@ -925,7 +988,7 @@ export default function POS() {
             ) : (
               <div className="pos-ticket__lines" style={{ gap: 14 }}>
                 {cart.map(item => (
-                  <div key={item.id} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                  <div key={keyOf(item)} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                     <div style={{ width: 44, height: 44, flex: 'none', borderRadius: 'var(--r3)', overflow: 'hidden', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
                       {item.photo
                         ? <img src={item.photo.src} alt="" style={{ width: item.photo.cutout ? '84%' : '100%', height: item.photo.cutout ? '84%' : '100%', objectFit: item.photo.cutout ? 'contain' : 'cover' }} />
@@ -933,15 +996,18 @@ export default function POS() {
                     </div>
                     <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 6 }}>
                       <div style={row}>
-                        <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{item.name}</span>
+                        <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>
+                          {item.name}
+                          {item.choices && <span className="i-small" style={{ display: 'block' }}>{item.choices}</span>}
+                        </span>
                         <span className="i-num" style={{ ...figure, fontWeight: 600 }}>{fmt(item.price * item.qty)}</span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                         <span className="i-small i-num">{fmt(item.price)} each</span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
-                          <Button iconOnly icon={Minus} aria-label={`One fewer ${item.name}`} onClick={() => updateQty(item.id, -1)} style={stepper} />
+                          <Button iconOnly icon={Minus} aria-label={`One fewer ${item.name}${item.choices ? `, ${item.choices}` : ''}`} onClick={() => updateQty(keyOf(item), -1)} style={stepper} />
                           <span className="i-num" style={{ minWidth: 26, textAlign: 'center', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{item.qty}</span>
-                          <Button iconOnly icon={Plus} aria-label={`One more ${item.name}`} disabled={item.qty >= (item.most ?? MOST)} onClick={() => updateQty(item.id, 1)} style={stepper} />
+                          <Button iconOnly icon={Plus} aria-label={`One more ${item.name}${item.choices ? `, ${item.choices}` : ''}`} disabled={item.qty >= (item.most ?? MOST)} onClick={() => updateQty(keyOf(item), 1)} style={stepper} />
                         </div>
                       </div>
                     </div>
@@ -973,6 +1039,15 @@ export default function POS() {
         </aside>
       </div>
 
+      {choosing && (
+        <ChooseOptions product={choosing} base={toPesewas(cediPrice(choosing))} into={say.basket.toLowerCase()}
+          onClose={() => setChoosing(null)}
+          onDone={(selection) => {
+            const why = addToCart(choosing, selection);
+            setChoosing(null);
+            if (why) toast.stop(`${choosing.name}: ${why}`);
+          }} />
+      )}
       {showPayment && (
         <PaymentModal total={total} taxUnknown={taxEstimate == null}
           onClose={() => { if (!placeOrderMutation.isPending) setShowPayment(false); }}
@@ -981,7 +1056,17 @@ export default function POS() {
           })} isLoading={placeOrderMutation.isPending} />
       )}
       {completedOrder && (
-        <ReceiptModal order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)} />
+        <ReceiptModal
+          order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)}
+          onTakeBack={completedOrder.id && hasPermission('orders.refund')
+            ? () => { setTakingBack({ id: completedOrder.id, orderRef: completedOrder.reference }); setCompletedOrder(null); } : undefined}
+        />
+      )}
+      {takingBack && (
+        <UndoSaleDialog
+          sale={takingBack} onClose={() => setTakingBack(null)}
+          onDone={() => { qc.invalidateQueries({ queryKey: ['orders'] }); refreshAfterSale(null); }}
+        />
       )}
     </div>
   );

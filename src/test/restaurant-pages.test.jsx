@@ -24,11 +24,13 @@ import { asNumber, cedi, counterOwns, failureText, moneyIn, tabTotal, tableState
 import RestaurantKitchen, { TicketTimer } from '@/pages/RestaurantKitchen';
 import { railColumns, ticketAge } from '@/lib/kitchenBoard';
 import RestaurantTables from '@/pages/RestaurantTables';
+import TableBookings from '@/pages/TableBookings';
 import RestaurantInventory from '@/pages/RestaurantInventory';
 import Guests from '@/pages/Guests';
 import Messages from '@/pages/Messages';
 import Notifications from '@/pages/Notifications';
 import { CediRateProvider } from '@/lib/CediRate';
+import { toast } from '@/lib/toast';
 
 let sent = [];
 /** "<status> <VERB> <path>" lines the stand-in recorded. */
@@ -86,6 +88,9 @@ function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', e
   );
 }
 
+/** Waits until the page has said this in a message at the top. */
+const said = async (words) => waitFor(() => expect(toast.go.mock.calls.map(([w]) => w)).toContainEqual(words));
+
 // The figure tile named so (a table's own status can read the same, e.g. Free).
 const tile = (label) => screen.getAllByText(label).map((el) => el.closest('.i-stat')).find(Boolean);
 
@@ -93,7 +98,8 @@ beforeEach(() => {
   if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   if (!window.matchMedia) window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 });
-afterEach(() => { cleanup(); });
+beforeEach(() => { vi.spyOn(toast, 'go'); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('what the pages share', () => {
   it('writes money in cedis only, from a number or an exact string', () => {
@@ -473,21 +479,51 @@ describe('Floor plan', () => {
     expect(screen.getByRole('button', { name: /Open the counter/ })).toBeTruthy();
   });
 
-  it('sets the status of a table the floor plan is serving', async () => {
+  it('seats a walk-in at a free table, and frees it again while nothing is on the bill', async () => {
     mount(RestaurantTables);
-    fireEvent.click(await screen.findByTestId('table-t1'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Eating' }));
-    await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/tables/t1/status')).toBe(true));
-    expect(bodyOf('PATCH', '/tables/t1/status')).toEqual({ status: 'EATING' });
+    fireEvent.click(await screen.findByTestId('table-t3'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Seat a walk-in' }));
+    expect(await screen.findByRole('button', { name: /Open the counter/ })).toBeTruthy();
+    expect(bodyOf('PATCH', '/tables/t3/status')).toEqual({ status: 'SEATED' });
+    expect(screen.getByTestId('table-t3').getAttribute('aria-label')).toBe('Table 3, Tab open');
+    fireEvent.click(screen.getByRole('button', { name: 'Free the table' }));
+    await waitFor(() => expect(screen.getByTestId('table-t3').getAttribute('aria-label')).toBe('Table 3, Free'));
   });
 
-  it('keeps the waiting list on the server', async () => {
+  it('marks a table to be cleaned and cleaned, and offers no freeing of a bill that has dishes on it', async () => {
+    mount(RestaurantTables);
+    expect((await screen.findByTestId('table-t5')).getAttribute('aria-label')).toBe('Table 5, Cleaning');
+    fireEvent.click(screen.getByTestId('table-t5'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cleaned' }));
+    await waitFor(() => expect(screen.getByTestId('table-t5').getAttribute('aria-label')).toBe('Table 5, Free'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Needs cleaning' }));
+    await waitFor(() => expect(screen.getByTestId('table-t5').getAttribute('aria-label')).toBe('Table 5, Cleaning'));
+    fireEvent.click(screen.getByTestId('table-t6'));
+    expect(await screen.findByText(/being served at the counter/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Free the table' })).toBeNull();
+  });
+
+  it('puts a bill from before the update back at the counter, which can then serve it', async () => {
+    mount(RestaurantTables);
+    fireEvent.click(await screen.findByTestId('table-t2'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Serve it at the counter' }));
+    await waitFor(() => expect(screen.getByTestId('table-t2').getAttribute('aria-label')).toBe('Table 2, Tab open'));
+    expect(await screen.findByRole('button', { name: /Open the counter/ })).toBeTruthy();
+  });
+
+  it('keeps the waiting list on the server: who is told is what the server says, and seating opens their table', async () => {
     mount(RestaurantTables);
     expect(await screen.findByText(/Ama Owusu party/)).toBeTruthy();
-    expect(screen.getByText(/Efua Mensah and colleagues/)).toBeTruthy();
-    fireEvent.click(within(screen.getByTestId('party-wl-1')).getByRole('button', { name: 'Mark notified' }));
-    await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/waitlist/wl-1')).toBe(true));
+    expect(screen.getByText(/Yaw Darko/)).toBeTruthy();       // called already, still to be seated
+    fireEvent.click(within(screen.getByTestId('party-wl-1')).getByRole('button', { name: 'Table is ready' }));
+    await said(expect.stringMatching(/no Azaman account to tell: call 0244123456/));
     expect(bodyOf('PATCH', '/waitlist/wl-1')).toEqual({ status: 'NOTIFIED' });
+    fireEvent.click(within(screen.getByTestId('party-wl-3')).getByRole('button', { name: 'Table is ready' }));
+    await said(expect.stringMatching(/colleagues from the Ministries office has been told/));
+    fireEvent.change(screen.getByLabelText('Seat Ama Owusu party'), { target: { value: 't3' } });
+    await waitFor(() => expect(screen.queryByTestId('party-wl-1')).toBeNull());
+    expect(bodyOf('POST', '/waitlist/wl-1/seat')).toEqual({ tableId: 't3' });
+    await waitFor(() => expect(screen.getByTestId('table-t3').getAttribute('aria-label')).toBe('Table 3, Tab open'));
   });
 
   it('says tables that failed to load failed, and branches too', async () => {
@@ -546,6 +582,107 @@ describe('Floor plan', () => {
     await screen.findByTestId('table-t6');
     expect(touched('/api/dine-in')).toBe(false);
     expect(touched('/api/business/products')).toBe(false);
+  });
+});
+
+describe('Table bookings', () => {
+  // Noon, so that every booking of the stand-in's day is on the same day.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const row = async (id) => within(await screen.findByTestId(`booking-${id}`));
+
+  it('lists the day by time with who, how many and where, and counts it', async () => {
+    mount(TableBookings);
+    const late = await screen.findByTestId('booking-b2');
+    expect(late.textContent).toMatch(/11:35/);
+    expect(late.textContent).toMatch(/@ama\.serwaa · 2 people/);
+    expect(late.textContent).toMatch(/Table 6/);
+    expect(within(late).getByText('Late')).toBeTruthy();
+    expect((await row('b3')).getByText('New')).toBeTruthy();
+    expect((await row('b4')).getByText('Expected')).toBeTruthy();
+    expect((await row('b5')).getByText('Cancelled by the guest')).toBeTruthy();
+    expect((await row('b5')).queryByRole('button')).toBeNull();
+    expect(tile('To come').textContent).toMatch(/3.*10 people/);
+    expect(tile('To confirm').textContent).toMatch(/1/);
+    expect(tile('Here').textContent).toMatch(/1/);
+  });
+
+  it('confirms, and says whether the guest was told by what the server answered', async () => {
+    mount(TableBookings);
+    fireEvent.click((await row('b3')).getByRole('button', { name: 'Confirm' }));
+    await said('Confirmed. @yawdarko has been told.');
+    await waitFor(async () => expect((await row('b3')).getByText('Expected')).toBeTruthy());
+    // Mr Addo booked by phone: nobody to tell, so the page gives the number.
+    fireEvent.click((await row('b4')).getByRole('button', { name: /Cancel the booking of Mr Addo/ }));
+    expect(await screen.findByText(/call them yourself/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the booking' }));
+    await said('Cancelled. Mr Addo has no Azaman account to tell: call 020 123 4567.');
+  });
+
+  it('seats a party at their table, or at another when theirs still has a bill', async () => {
+    mount(TableBookings);
+    fireEvent.click((await row('b3')).getByRole('button', { name: 'They are here' }));
+    await waitFor(async () => expect((await row('b3')).getByText('Here')).toBeTruthy());
+    // b2's Table 6 is being served.
+    fireEvent.click((await row('b2')).getByRole('button', { name: 'They are here' }));
+    expect(await screen.findByText(/Table 6 still has an open bill/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Table 9' })).toBeTruthy());
+    // A table with a bill, or waiting to be cleaned, is not offered.
+    expect(screen.queryByRole('option', { name: /^Table (3|5|6)$/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Free table'), { target: { value: 't9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Seat them there' }));
+    await waitFor(async () => expect((await row('b2')).getByText('Here')).toBeTruthy());
+    expect(screen.getByTestId('booking-b2').textContent).toMatch(/Table 9/);
+  });
+
+  it('a no-show can only be said after the time, and a party is seated only on the day', async () => {
+    mount(TableBookings);
+    expect((await row('b3')).queryByRole('button', { name: 'Did not come' })).toBeNull();
+    fireEvent.click((await row('b2')).getByRole('button', { name: 'Did not come' }));
+    await waitFor(async () => expect((await row('b2')).getByText('Did not come')).toBeTruthy());
+    expect(hit('POST', '/api/dine-in/bookings/business/b2/no-show')).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: /^Tomorrow · 1/ }));
+    const tomorrow = await row('b6');
+    expect(tomorrow.queryByRole('button', { name: 'They are here' })).toBeNull();
+    expect(tomorrow.getByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(screen.queryByTestId('booking-b3')).toBeNull();
+  });
+
+  it('takes a booking from the free times, in Ghana’s time, and shows its day', async () => {
+    mount(TableBookings);
+    fireEvent.click(await screen.findByRole('button', { name: 'Take a booking' }));
+    fireEvent.change(screen.getByLabelText('Day', { selector: '[role=dialog] input' }), { target: { value: '2026-12-29' } });
+    fireEvent.change(screen.getByLabelText('People'), { target: { value: '5' } });
+    fireEvent.click(await screen.findByRole('button', { name: '18:30' }));
+    expect(screen.queryByRole('button', { name: '19:00' })).toBeNull();      // no table is free then
+    fireEvent.change(screen.getByLabelText('Whose booking is it?'), { target: { value: 'Ama Boateng' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Take the booking' }).pop());
+    expect(await screen.findByText(/Ama Boateng · 5 people/)).toBeTruthy();
+    expect(bodyOf('POST', '/api/dine-in/bookings/business')).toMatchObject({ startsAt: '2026-12-29T18:30:00.000Z', partySize: 5, guestName: 'Ama Boateng' });
+  });
+
+  it('gives no steps to somebody who may only see, and asks nothing for somebody who may not', async () => {
+    mount(TableBookings, { as: 'staff', rights: 'restaurant.floor.serve' });
+    expect((await row('b3')).queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Take a booking' })).toBeNull();
+    cleanup();
+    mount(TableBookings, { as: 'staff', rights: 'orders.view' });
+    expect(await screen.findByText(/do not have access to the bookings/)).toBeTruthy();
+    expect(touched('/api/dine-in/bookings')).toBe(false);
+  });
+
+  it('says a list that failed failed, with no zeros, and reads a server that does not name the waiting days', async () => {
+    mount(TableBookings, { fail: 'bookings' });
+    expect(await screen.findByText(/bookings could not be loaded just now/i)).toBeTruthy();
+    expect(tile('To come').textContent).not.toMatch(/0/);
+    cleanup();
+    mount(TableBookings, { extra: 'oldserver=1' });
+    await screen.findByTestId('booking-b3');
+    expect(tile('To confirm').textContent).toMatch(/1/);
+    expect(screen.queryByRole('group', { name: 'Days with bookings to confirm' })).toBeNull();
+    cleanup();
+    mount(TableBookings, { empty: true });
+    expect(await screen.findByText('Nobody has booked')).toBeTruthy();
   });
 });
 
@@ -836,6 +973,12 @@ describe('Notifications', () => {
     expect(await screen.findByTestId('notification-ntf-26')).toBeTruthy();
     expect(hit('GET', '/api/business/notifications')).toBe(true);
     expect(lines().some((l) => l.includes('cursor='))).toBe(true);
+  });
+
+  it('says what a business update is about and opens that page', async () => {
+    mount(Notifications);
+    const row = (await screen.findByText('Day off asked')).closest('[data-testid^=notification-]');
+    expect(row.textContent).toMatch(/Time off/);
   });
 
   it('names a table asking for the bill, which the server sends', async () => {

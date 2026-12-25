@@ -109,6 +109,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   // Business OS / dine-in routes.
   '/restaurant-table-codes': { level: 'mixed', ownerOnly: ['dine-in switches'] },
   '/restaurant-reports': { level: 'supported' },
+  '/table-bookings': { level: 'mixed', ownerOnly: ['locations'] },
   '/retail-inventory': { level: 'mixed', ownerOnly: ['product catalog'] },
   '/pos': { level: 'mixed', ownerOnly: ['product catalog'] },
   // GET /api/business/order-report resolves the scoped business (services/businessActor).

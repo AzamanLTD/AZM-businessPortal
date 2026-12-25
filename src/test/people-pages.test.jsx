@@ -30,7 +30,7 @@ vi.mock('@/lib/toast', () => ({ toast }));
 const { default: Finance } = await import('@/pages/FinanceV2');
 const { default: Employees } = await import('@/pages/employees/Employees');
 const { default: Scheduling } = await import('@/pages/employees/Scheduling');
-const { default: Payroll } = await import('@/pages/employees/Payroll');
+const { default: Payroll, payFigure } = await import('@/pages/employees/Payroll');
 const { default: TimeOff } = await import('@/pages/employees/TimeOff');
 
 let sent;
@@ -315,15 +315,16 @@ describe('Employees', () => {
     fireEvent.click(again.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(2));
     expect(asked('PATCH', /employees/)[1].body).toEqual({ salaryGhs: '12500' });
-    expect(await screen.findByText('≈ GH₵ 12,500.00 a month')).toBeTruthy();
+    // Kept in cedis as typed: an exact figure, not one worked back from USDC.
+    expect(await screen.findByText('GH₵ 12,500.00 a month')).toBeTruthy();
   });
 
-  it('with no rate, pay is not shown as a figure and cannot be set', async () => {
+  it('with no rate, pay from before cedis is not shown as a figure, and new pay can still be set', async () => {
     mount(<Employees />, startServer(), '/', { rate: null });
     const form = await editPay('ama.owusu');
     const pay = form.getByLabelText('Salary a month (GH₵)');
-    expect([pay.value, pay.disabled]).toEqual(['', true]);
-    expect(form.getByText(/an amount cannot be set right now/)).toBeTruthy();
+    expect([pay.value, pay.disabled]).toEqual(['', false]);
+    expect(document.body.textContent).not.toMatch(/GH₵ \d/);
     fireEvent.change(form.getByLabelText('Job title'), { target: { value: 'Deputy' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(1));
@@ -425,6 +426,24 @@ describe('Employees', () => {
     fireEvent.click(screen.getAllByText('Add employee').at(-1));
     await waitFor(() => expect(asked('POST', /\/business-os\/employees$/)).toHaveLength(1));
     expect(asked('POST', /\/business-os\/employees$/)[0].body).toMatchObject({ payrollType: 'HOURLY', hourlyRateGhs: '45.50' });
+  });
+
+  it('shows the pay agreed in cedis exactly, also on a day without a rate', async () => {
+    mount(<Employees />, startServer('rate=none'), '/', { rate: null });
+    await screen.findByTestId('employees-table');
+    fireEvent.click(screen.getAllByText('Add employee')[0]);
+    fireEvent.change(await screen.findByLabelText('Azaman username or email'), { target: { value: 'kobby.tetteh' } });
+    fireEvent.change(screen.getByLabelText('Rate an hour (GH₵)'), { target: { value: '45.50' } });
+    fireEvent.click(screen.getAllByText('Add employee').at(-1));
+    expect(await screen.findByText('GH₵ 45.50 an hour')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/≈ GH₵ 45\.50/);
+  });
+
+  it('payroll shows cedi pay exact, a dash for a figure nobody knows, and an older row as about', () => {
+    const pay = { currency: 'GHS', gross: '337.50', net: null, approximate: false };
+    expect(payFigure(pay, 'gross', '27', 12.5)).toBe('GH₵ 337.50');
+    expect(payFigure(pay, 'net', '27', 12.5)).toBe('—');
+    expect(payFigure({ ...pay, approximate: true }, 'gross', '27', 12.5)).toBe('≈ GH₵ 337.50');
   });
 });
 

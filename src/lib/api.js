@@ -123,6 +123,17 @@ export const shopOrders = {
   moveStage:   (id, stage) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify({ stage }) }),
   handOver:    (id, code, collected) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
   handOverByQr:(code, collected) => request('/api/business-os/shop/orders/handover', { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
+  one:         (id) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}`),
+  // `from` is the step on this screen: an order that moved meanwhile answers ORDER_CHANGED.
+  stepBack:    (id, from) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage/back`, { method: 'POST', body: JSON.stringify({ from }) }),
+  setBranch:   (id, locationId) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/branch`, { method: 'POST', body: JSON.stringify({ locationId }) }),
+  cancel:      (id, reason) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  problems:    (view = 'open') => request(`/api/business-os/shop/problems?view=${view === 'done' ? 'done' : 'open'}`),
+  answerProblem: (id, answer) => request(`/api/business-os/shop/problems/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify(answer) }),
+  problemGoods:(id, goods) => request(`/api/business-os/shop/problems/${encodeURIComponent(id)}/goods`, { method: 'POST', body: JSON.stringify(goods) }),
+  tillProducts:(q) => request(`/api/business-os/pos/products?${new URLSearchParams({ q, limit: '6' })}`),
+  // A cash sale taken back, once: { already, order, giveBackGhs, putBack, countByHand }.
+  undoSale:    (id, reason) => request(`/api/business-os/pos/orders/${encodeURIComponent(id)}/undo`, { method: 'POST', body: JSON.stringify({ reason }) }),
   settings:    () => request('/api/business-os/shop/fulfilment-settings'),
   saveSettings:(options) => request('/api/business-os/shop/fulfilment-settings', { method: 'PATCH', body: JSON.stringify(options) }),
 };

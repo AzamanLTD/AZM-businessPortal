@@ -18,6 +18,7 @@ const tasks = {
   '/retail-inventory': ['stock count', 'purchase orders', 'stock history', 'suppliers', 'low stock', 'receive delivery', 'stock movements'],
   '/restaurant-kitchen': ['kitchen tickets', 'meal prep', 'ready to serve'],
   '/restaurant-tables': ['table layout', 'dining room'],
+  '/table-bookings': ['table bookings', 'book a table', 'reservations'],
   '/restaurant-table-codes': ['table QR codes'],
   '/dine-in': ['table bill', 'open a tab', 'dine in', 'counter and tabs', 'take a table order'],
   '/restaurant-inventory': ['ingredients', 'kitchen stock'],
@@ -44,8 +45,7 @@ const tasks = {
 
 function taskNames(to, type) {
   if (to === '/' && type === 'FUEL') return ['station details', 'station directions', 'station phone'];
-  if (to === '/reservations') return type === 'HOTEL'
-    ? ['room bookings', 'stay requests'] : type === 'RESTAURANT' ? ['table bookings'] : [];
+  if (to === '/reservations') return type === 'HOTEL' ? ['room bookings', 'stay requests'] : [];
   if (to === '/locations') return type === 'FUEL'
     ? ['station hours', 'station map pin', 'fuel station address', 'opening hours']
     : ['opening hours', 'branch address', 'map pin'];

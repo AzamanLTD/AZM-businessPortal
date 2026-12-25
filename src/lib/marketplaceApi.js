@@ -140,8 +140,10 @@ export const marketplaceApi = {
   // For an item on the menu the server takes the price from the product (the
   // confirmed cedi price on a cedi tab) and ignores any price sent. `priceGhs`
   // is only for a line that is not on the menu, on a cedi tab: an exact string.
-  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity }) =>
-    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity }) }),
+  // `selection`: what was chosen ({ Size: 'Large', Extras: ['Egg'] }); `note`: for the kitchen, up to 300 letters.
+  // The server makes the dish's kitchen ticket in the same step.
+  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity, selection, note }) =>
+    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity, selection, note }) }),
 
   // The guest paid cash at the counter. Only an OPEN tab can be closed this
   // way. The server works out tax and the total, refuses short cash, and
@@ -437,6 +439,13 @@ function buildHotelOpsApi(request) {
     // Rate Calendar
     getRateCalendar: (days = 14) => request(`/api/business-os/hotel/rate-calendar?days=${days}`),
     upsertRateOverride: (data) => request('/api/business-os/hotel/rate-calendar', { method: 'POST', body: JSON.stringify(data) }),
+    // The hotel's own choices: a weekend price or none, rooms for the day or not, and its times.
+    // Read: hotel.rates.manage, settings.manage or hotel.front_desk.manage; saved with either of the first two.
+    // Only what is sent changes; the answer is { success, settings } as they now stand.
+    settings: () => request('/api/business-os/hotel/settings'),
+    saveSettings: (data) => request('/api/business-os/hotel/settings', { method: 'PUT', body: JSON.stringify(data) }),
+    // The usual price of a night, a weekend night or the day ({ kind: NIGHT | WEEKEND | DAY }), for a room, a type or all.
+    setRoomPrice: (data) => request('/api/business-os/hotel/room-price', { method: 'PUT', body: JSON.stringify(data) }),
     deleteRateOverride: (id) => request(`/api/business-os/hotel/rate-calendar/${id}`, { method: 'DELETE' }),
     // Room Block
     blockRoom: (roomId, data) => request(`/api/business-os/hotel/rooms/${roomId}/block`, { method: 'POST', body: JSON.stringify(data) }),
@@ -538,11 +547,11 @@ export const restaurantOpsApi = {
   },
 
   // ── Waitlist (Module 04) ────────────────────────────────────────────────
-  getWaitlist: (status) => {
-    const qs = status ? `?status=${status}` : '';
-    return request(`/api/business-os/restaurant/waitlist${qs}`);
-  },
+  // Everyone still to be seated, called or not, oldest first; one branch's (and those of no branch) when named.
+  getWaitlist: ({ locationId } = {}) => request(`/api/business-os/restaurant/waitlist${locationId ? `?locationId=${encodeURIComponent(locationId)}` : ''}`),
   addWaitlist: (data) => request('/api/business-os/restaurant/waitlist', { method: 'POST', body: JSON.stringify(data) }),
+  // Opens the table for the party (their bill is on their own phone when they have Azaman) and takes them off the list.
+  seatWaiting: (id, tableId) => request(`/api/business-os/restaurant/waitlist/${encodeURIComponent(id)}/seat`, { method: 'POST', body: JSON.stringify({ tableId }) }),
   updateWaitlist: (id, data) => request(`/api/business-os/restaurant/waitlist/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   removeWaitlist: (id) => request(`/api/business-os/restaurant/waitlist/${id}`, { method: 'DELETE' }),
 
@@ -666,7 +675,10 @@ export const cargoApi = {
   },
   create: (data) => request('/api/business-os/transit/cargo', { method: 'POST', body: JSON.stringify(data) }),
   setPrice: (id, priceGhs) => request(`/api/business-os/transit/cargo/${id}`, { method: 'PATCH', body: JSON.stringify({ priceGhs }) }),
-  updateStatus: (id, status) => request(`/api/business-os/transit/cargo/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateStatus: (id, status, reason) => request(`/api/business-os/transit/cargo/${id}/status`, { method: 'PATCH', body: JSON.stringify(reason ? { status, reason } : { status }) }),
+  handOver: (id, code) => request(`/api/business-os/transit/cargo/${id}/handover`, { method: 'POST', body: JSON.stringify({ code }) }),
+  renewCode: (id) => request(`/api/business-os/transit/cargo/${id}/code`, { method: 'POST', body: '{}' }),
+  moveToTrip: (parcelIds, tripId) => request('/api/business-os/transit/cargo/move', { method: 'POST', body: JSON.stringify({ parcelIds, tripId }) }),
   remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
   reassign: (data) => request('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
 

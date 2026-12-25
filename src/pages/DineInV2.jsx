@@ -8,7 +8,9 @@
  *     served: its bill is sent to the guest's app, and every figure on it is
  *     shown in cedis at the server rate, marked ≈);
  *   - items go on the tab one request each; the server prices them;
- *   - a round can be sent to the kitchen as a ticket;
+ *   - each dish goes on with its size, its extras and the note, and the
+ *     server gives it its kitchen ticket in the same step: nothing else is
+ *     sent to the kitchen from here;
  *   - a guest without the app gets a walk-in tab: named, or by its table,
  *     in cedis, and closed here with cash.
  * A sale with no tab is the till's (Point of sale), not the counter's.
@@ -17,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Plus } from '@/components/icons';
 
-import { marketplaceApi, restaurantOpsApi, bookingOpsApi } from '../lib/marketplaceApi';
+import { marketplaceApi, bookingOpsApi } from '../lib/marketplaceApi';
 import { products as productsApi, locations as locationsApi } from '../lib/api';
 import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
@@ -25,8 +27,10 @@ import { Empty, PageHead } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { refusalMessage } from '@/lib/refusal';
 import {
-  byBillRequest, estimateTax, guestsFrom, kitchenTicket, openTabsFrom, priceFor, tabCurrency, tabFrom, tabSubtotal,
+  byBillRequest, estimateTax, guestsFrom, openTabsFrom, priceFor, tabCurrency, tabFrom, tabSubtotal,
 } from '@/lib/counterModel';
+import ChooseOptions from '@/components/counter/ChooseOptions';
+import { choiceWords, choicesOf, lineKey, priceWith } from '@/lib/itemChoices';
 import OrderLine from '@/components/counter/OrderLine';
 import MenuGrid from '@/components/counter/MenuGrid';
 import { loadCatalog } from '@/lib/posCatalog';
@@ -43,12 +47,11 @@ const MENU_RIGHTS = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.v
 
 export default function DineInV2() {
   const queryClient = useQueryClient();
-  const { bizProfile, user, isAdminView } = useAuth();
+  const { bizProfile, isAdminView } = useAuth();
   const { hasPermission, isOwner } = usePermission();
   const can = {
     manage: hasPermission('restaurant.dinein.manage'),
     cash: hasPermission('orders.manage'),
-    kitchen: hasPermission('restaurant.kitchen.manage'),
   };
   const canSeeMenu = hasPermission(MENU_RIGHTS);
   // GET /api/business-os/tax-presets answers the owner, staff with an invoice
@@ -56,7 +59,8 @@ export default function DineInV2() {
   const canSeeTax = isOwner || isAdminView || hasPermission(['invoices.view', 'invoices.manage', 'settings.manage']);
 
   const [selectedTabId, setSelectedTabId] = useState(null);
-  const [round, setRound] = useState([]);          // [{ productId, name, unit: BigInt, quantity }]
+  const [round, setRound] = useState([]);          // [{ key, productId, name, selection?, choices?, unit: BigInt, quantity }]
+  const [choosing, setChoosing] = useState(null);  // the dish whose size or extras are being asked for
   const [note, setNote] = useState('');
   const [isNewTabOpen, setIsNewTabOpen] = useState(false);
   const [newTabLocationId, setNewTabLocationId] = useState('');
@@ -164,23 +168,39 @@ export default function DineInV2() {
   // A round belongs to one tab: picking another tab starts a new one.
   const pick = (tabId) => {
     if (tabId === selectedTabId) return;
-    setSelectedTabId(tabId); setRound([]); setNote('');
+    setSelectedTabId(tabId); setRound([]); setNote(''); setChoosing(null);
   };
 
   // ── This round ───────────────────────────────────────────────────────────
-  const quantities = useMemo(() => Object.fromEntries(round.map((l) => [l.productId, l.quantity])), [round]);
-  const setQuantity = (productOrId, quantity) => {
-    const productId = typeof productOrId === 'string' ? productOrId : productOrId.id;
-    setRound((lines) => {
-      const q = Math.max(0, Math.min(50, quantity));
-      const existing = lines.find((l) => l.productId === productId);
-      if (q === 0) return lines.filter((l) => l.productId !== productId);
-      if (existing) return lines.map((l) => (l.productId === productId ? { ...l, quantity: q } : l));
-      const product = typeof productOrId === 'string' ? products.find((p) => p.id === productId) : productOrId;
-      const unit = product ? priceFor(product, currency) : null;
-      if (!product || unit == null) return lines;
-      return [...lines, { productId, name: product.name, unit, quantity: q }];
-    });
+  const quantities = useMemo(() => round.reduce((all, l) => ({ ...all, [l.productId]: (all[l.productId] || 0) + l.quantity }), {}), [round]);
+  const setLine = (key, quantity) => setRound((lines) => {
+    const q = Math.max(0, Math.min(50, quantity));
+    return q === 0 ? lines.filter((l) => l.key !== key) : lines.map((l) => (l.key === key ? { ...l, quantity: q } : l));
+  });
+  /** One more of a dish, with its choices. Two sizes of one dish are two lines. */
+  const addOne = (product, selection = null) => {
+    const key = lineKey(product.id, selection);
+    const base = priceFor(product, currency);
+    const priced = base == null ? null : selection ? priceWith(product, selection, Number(base)) : base;
+    if (priced == null) return;
+    setRound((lines) => (lines.some((l) => l.key === key)
+      ? lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(50, l.quantity + 1) } : l))
+      : [...lines, {
+        key, productId: product.id, name: product.name, unit: BigInt(priced), quantity: 1,
+        ...(selection ? { selection, choices: choiceWords(selection) } : {}),
+      }]));
+  };
+  // The menu's own plus and minus.
+  const setQuantity = (product, quantity) => {
+    const now = quantities[product.id] || 0;
+    if (quantity > now) {
+      // An older tab priced in dollars has no cedi price for a choice: the dish goes on as it is.
+      if (currency === 'GHS' && choicesOf(product).length > 0) setChoosing(product);
+      else addOne(product);
+      return;
+    }
+    const line = [...round].reverse().find((l) => l.productId === product.id);
+    if (line) setLine(line.key, line.quantity - 1);
   };
 
   const refresh = () => {
@@ -208,30 +228,26 @@ export default function DineInV2() {
 
   // Items go on one request each, in order. If one is refused the ones before
   // it are on the tab and stay there; the rest stay on the round, and the
-  // person is told which. The kitchen gets a ticket for what went on.
+  // person is told which. The kitchen gets each dish with it.
   const addRoundMutation = useMutation({
-    mutationFn: async ({ kitchen }) => {
+    mutationFn: async () => {
+      const said = note.trim().slice(0, 300);
       const added = [];
       let refusal = null;
       for (const line of round) {
         try {
-          await marketplaceApi.addDineInItem(selectedTabId, { productId: line.productId, name: line.name, quantity: line.quantity });
+          await marketplaceApi.addDineInItem(selectedTabId, {
+            productId: line.productId, name: line.name, quantity: line.quantity,
+            ...(line.selection ? { selection: line.selection } : {}), ...(said ? { note: said } : {}),
+          });
           added.push(line);
         } catch (error) { refusal = { line, error }; break; }
       }
-      let ticket = null; let kitchenError = null;
-      if (kitchen && added.length > 0) {
-        const payload = kitchenTicket(tab || selectedTabSummary, added, { serverName: user?.username || user?.name, note, tableLabels });
-        if (payload) {
-          try { ticket = (await restaurantOpsApi.createKitchenOrder(payload))?.order || null; }
-          catch (error) { kitchenError = error; }
-        }
-      }
-      return { added, refusal, ticket, kitchenError, kitchen };
+      return { added, refusal };
     },
-    onSuccess: ({ added, refusal, ticket, kitchenError, kitchen }) => {
-      const done = new Set(added.map((l) => l.productId));
-      setRound((lines) => lines.filter((l) => !done.has(l.productId)));
+    onSuccess: ({ added, refusal }) => {
+      const done = new Set(added.map((l) => l.key));
+      setRound((lines) => lines.filter((l) => !done.has(l.key)));
       refresh();
       if (added.length > 0 && !refusal) setNote('');
       if (refusal) {
@@ -242,12 +258,7 @@ export default function DineInV2() {
             : `${refusalMessage(refusal.error, 'The server refused it.')} ${added.length} item${added.length === 1 ? ' was' : 's were'} added before it.`,
         });
       }
-      if (kitchen && added.length > 0) {
-        if (ticket) toast.go(`On the tab, and sent to the kitchen as ticket ${ticket.ticketNumber}`);
-        else toast.stop('On the tab, but the kitchen did not get it', { description: `${kitchenError?.message || 'The ticket was refused.'} Tell the kitchen by hand.` });
-      } else if (added.length > 0 && !refusal) {
-        toast.go(`${added.length} item${added.length === 1 ? '' : 's'} added to the tab`);
-      }
+      if (added.length > 0 && !refusal) toast.go(`On the tab, and with the kitchen: ${added.length} ${added.length === 1 ? 'item' : 'items'}`);
     },
   });
 
@@ -307,17 +318,22 @@ export default function DineInV2() {
           loading={!!selectedTabId && tabQuery.isLoading}
           failed={!!selectedTabId && tabQuery.isError}
           round={round} note={note} onNote={setNote}
-          onQuantity={setQuantity} onClearRound={() => { setRound([]); setNote(''); }}
+          onQuantity={setLine} onClearRound={() => { setRound([]); setNote(''); }}
           taxPreset={taxPreset} can={can}
           payments={tab?.status && tab.status !== 'OPEN' ? <TablePayments tab={tab} /> : null}
           busy={{ adding: addRoundMutation.isPending, billing: sendBillMutation.isPending }}
-          onAdd={(how) => addRoundMutation.mutate(how)}
+          onAdd={() => addRoundMutation.mutate()}
           onCash={() => { setCashClosed(false); setIsCashOpen(true); }}
           onSendBill={() => sendBillMutation.mutate()}
           onNew={() => { setOpenTabError(null); setIsNewTabOpen(true); }}
           tableLabels={tableLabels}
         />
       </div>
+
+      {choosing && (
+        <ChooseOptions product={choosing} base={Number(priceFor(choosing, 'GHS'))} into="round"
+          onClose={() => setChoosing(null)} onDone={(selection) => { addOne(choosing, selection); setChoosing(null); }} />
+      )}
 
       <OpenTabDialog
         open={isNewTabOpen} onClose={() => setIsNewTabOpen(false)}

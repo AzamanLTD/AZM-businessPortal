@@ -53,8 +53,20 @@ export function counterStandIn(q, who = null) {
   const till = q.get('till');
   let orderSeq = 0;
   const posOrders = new Map();
+  // ?sizes: a shirt counted by size (services/sizeStock.js): `sizeStock` { group, left }, and stockQty is always the sum.
+  if (q.has('sizes')) {
+    products.push({
+      ...products.find((p) => p.id === 'r3'), id: 'r9', name: 'Azonto tee', sku: 'AT-9', barcode: '6291003040099', priceGhs: '80.00',
+      stockQty: 3, sizeStock: { group: 'Size', left: { S: 1, M: 2, L: 0 } },
+      variants: [
+        { name: 'Size', options: [{ name: 'S' }, { name: 'M' }, { name: 'L' }] },
+        { name: 'Print', required: false, options: [{ name: 'Gold print', priceDeltaGhs: '12.50' }, { name: 'Foil print', priceDelta: 2 }] },
+      ],
+      modifierGroups: [],
+    });
+  }
   const productById = (id) => products.find((p) => p.id === id);
-  const cediPrice = (product) => CEDI_PRICES[product.id] ?? null;
+  const cediPrice = (product) => product.priceGhs ?? CEDI_PRICES[product.id] ?? null;
   const tables = [
     { id: 't4', locationId: 'loc-1', label: 'Table 4', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
     { id: 't6', locationId: 'loc-1', label: 'Table 6', isActive: true, metadata: null, createdAt: '2026-08-01T09:00:00.000Z' },
@@ -136,15 +148,27 @@ export function counterStandIn(q, who = null) {
     for (const item of body.items) {
       const product = products.find((p) => p.id === item.productId && p.isActive && p.isAvailable && !p.locationId);
       if (!product) return bad(`Invalid or unavailable global product: ${item.productId}`, 400, 'POS_VALIDATION_ERROR');
-      found.push({ item, product });
+      // A size that must be chosen and was not (INVALID_PRODUCT_OPTIONS); a choice with no cedi price of its own.
+      const groups = (product.variants || []).filter((g) => Array.isArray(g.options));
+      const chosen = item.selection || {};
+      let extra = 0n;
+      for (const group of groups) {
+        const option = group.options.find((o) => o.name === chosen[group.name]);
+        if (!option && (chosen[group.name] || group.required !== false)) return bad(`Variant option ${group.name} must be selected.`, 400, 'INVALID_PRODUCT_OPTIONS');
+        if (option?.priceDelta && option.priceDeltaGhs == null) return bad(`The option ${option.name} on ${product.name} has no price in cedis yet.`, 422, 'GHS_OPTION_PRICE_UNAVAILABLE');
+        if (option?.priceDeltaGhs) extra += pesewas(option.priceDeltaGhs);
+      }
+      const size = product.sizeStock ? chosen[product.sizeStock.group] : null;
+      const words = Object.entries(chosen).map(([group, value]) => `${group}: ${[value].flat().join(', ')}`).join(' · ');
+      found.push({ item, product, extra, size, words });
     }
     const unpriced = found.filter(({ product }) => !cediPrice(product)).map(({ product }) => ({ id: product.id, name: product.name }));
     if (unpriced.length) {
       return { status: 422, body: { currency: 'GHS', products: unpriced, success: false, code: 'GHS_PRICE_UNAVAILABLE',
         message: `No confirmed GHS price for: ${unpriced.map((p) => p.name).join(', ')}. Set and confirm a cedi price before selling ${unpriced.length === 1 ? 'this item' : 'these items'} at the till. Nothing was recorded.` } };
     }
-    const lines = found.map(({ item, product }) => ({ productId: product.id, name: product.name, quantity: item.quantity,
-      unit: pesewas(cediPrice(product)), total: pesewas(cediPrice(product)) * BigInt(item.quantity), product }));
+    const lines = found.map(({ item, product, extra, size, words }) => ({ productId: product.id, name: words ? `${product.name} — ${words}` : product.name, quantity: item.quantity,
+      unit: pesewas(cediPrice(product)) + extra, total: (pesewas(cediPrice(product)) + extra) * BigInt(item.quantity), product, size }));
     const subtotal = lines.reduce((s, l) => s + l.total, 0n);
     const taxPreset = defaultTax();
     const rate = taxPreset && taxPreset.type === 'PERCENTAGE' ? BigInt(Math.round(Number(taxPreset.value) * 1e8)) : 0n;
@@ -155,11 +179,17 @@ export function counterStandIn(q, who = null) {
       return { status: 400, body: { currency: 'GHS', required: cedi(grand), received: cedi(cash), shortBy: cedi(grand - cash), success: false, code: 'POS_INSUFFICIENT_CASH', message: 'Insufficient cash received.' } };
     }
     for (const l of lines) {
+      if (l.size && l.product.sizeStock.left[l.size] < l.quantity) {
+        return { status: 409, body: { productId: l.productId, size: l.size, name: l.name, success: false, code: 'POS_INSUFFICIENT_STOCK', message: `Insufficient stock for product: ${l.name}` } };
+      }
       if (l.product.stockQty != null && l.product.stockQty < l.quantity) {
         return { status: 409, body: { productId: l.productId, name: l.name, success: false, code: 'POS_INSUFFICIENT_STOCK', message: `Insufficient stock for product: ${l.name}` } };
       }
     }
-    for (const l of lines) if (l.product.stockQty != null) l.product.stockQty -= l.quantity;
+    for (const l of lines) {
+      if (l.product.stockQty != null) l.product.stockQty -= l.quantity;
+      if (l.size) l.product.sizeStock.left[l.size] -= l.quantity;
+    }
     orderSeq += 1;
     const orderRef = `POS-${String(orderSeq).padStart(5, '0')}`;
     const answer = {
@@ -276,6 +306,23 @@ export function counterStandIn(q, who = null) {
           settlement: { available: false, currency: null },
         },
       };
+    }],
+    // routes/businessOSPosRoutes.js POST /pos/orders/:orderId/undo { reason } — orders.refund; once: { already, order, giveBackGhs, putBack, countByHand }
+    ['POST', /^\/api\/business-os\/pos\/orders\/([^/]+)\/undo$/, 'pos', (m, body) => {
+      if (!holds('orders.refund')) return refused();
+      if (!String(body.reason || '').trim()) return bad('Say why this sale is undone.', 400, 'REASON_REQUIRED');
+      const sale = [...posOrders.values()].find((s) => s.order.id === m[1]);
+      if (!sale) return bad('Sale not found.', 404, 'SALE_NOT_FOUND');
+      const already = sale.order.status === 'CANCELLED';
+      const putBack = [];
+      if (!already) {
+        sale.order.status = 'CANCELLED';
+        for (const line of sale.lines) {
+          const product = products.find((p) => p.id === line.productId);
+          if (product?.stockQty != null) { product.stockQty += line.quantity; putBack.push({ productId: product.id, name: product.name, size: null, units: line.quantity }); }
+        }
+      }
+      return ok({ success: true, already, order: { id: sale.order.id, orderRef: sale.order.orderRef, status: 'CANCELLED', undone: { at: new Date().toISOString(), reason: body.reason } }, giveBackGhs: sale.computedGrand, putBack, countByHand: [] });
     }],
     // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods }
     ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', (m, body, url) => (holds('orders.manage')

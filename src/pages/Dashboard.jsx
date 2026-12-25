@@ -66,6 +66,7 @@ import FloorAttention from '@/components/home/FloorAttention';
 import { alertPage } from '@/lib/statsShapes';
 import ActionTiles, { tilesFor } from '@/components/home/ActionTiles';
 import { needsVerification } from '@/lib/testingBusiness';
+import { TABLE_BOOKINGS_READ, askTodaysTableBookings } from '@/lib/tableBookings';
 import { PAYMENT_RIGHTS, toDo, usePaymentCounts } from '@/lib/directPayments';
 import TodayStrip from '@/components/home/TodayStrip';
 import PresentNowPanel from '@/components/presence/PresentNowPanel';
@@ -304,7 +305,9 @@ export default function Dashboard() {
   const canSeeTrips = !isAdminView && may(['transit.trips.view', 'transit.trips.manage']);
   // The reservation row is for the kinds of business that take bookings.
   const takesBookings = hasWidget(typeConfig.type, 'reservations-pending');
-  const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
+  // A restaurant's bookings are of tables, read from their own list.
+  const tableBookings = typeConfig.type === 'RESTAURANT';
+  const canSeeReservations = takesBookings && may(tableBookings ? TABLE_BOOKINGS_READ : RESERVATION_COUNTS);
   // The check-in count is of reservations checked in (not transit passengers).
   const canSeeCheckIns = canSeeReservations && hasWidget(typeConfig.type, 'check-ins');
   const canSeeReviews = may(REVIEW_COUNTS);
@@ -318,7 +321,7 @@ export default function Dashboard() {
   // The counts are read raw here (homeFigures.js), so an answer in a shape the
   // page does not know is a failure, not a row of zeros.
   const invoiceQ = useQuery({ queryKey: ['home-figures', 'invoices'], queryFn: () => request('/api/business-os/invoices/stats'), refetchInterval: 60_000, enabled: canSeeInvoices });
-  const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => request('/api/business/reservations/stats'), enabled: canSeeReservations });
+  const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => (tableBookings ? askTodaysTableBookings() : request('/api/business/reservations/stats')), enabled: canSeeReservations });
   const checkInQ = useQuery({ queryKey: ['home-figures', 'check-ins'], queryFn: () => request('/api/business/checkin/stats'), enabled: canSeeCheckIns });
   const reviewQ = useQuery({ queryKey: ['home-figures', 'reviews'], queryFn: () => request('/api/business/reviews/stats'), enabled: canSeeReviews });
   const teamQ = useQuery({ queryKey: ['home-figures', 'team'], queryFn: () => request('/api/business-os/dashboard/employee-stats'), refetchInterval: 60_000, enabled: canSeeTeam });
@@ -574,12 +577,12 @@ export default function Dashboard() {
                   )}
 
                   {/* Reservations and check-ins */}
-                  {canSeeReservations && <NotReady feed={reservations} what="Reservation figures" right={RESERVATION_COUNTS} />}
+                  {canSeeReservations && <NotReady feed={reservations} what="Reservation figures" right={tableBookings ? TABLE_BOOKINGS_READ : RESERVATION_COUNTS} />}
                   {canSeeReservations && ready(reservations) && (
                     <div>
-                      <h3 className="h-group__name">Reservations</h3>
+                      <h3 className="h-group__name">{tableBookings ? 'Table bookings' : 'Reservations'}</h3>
                       <div data-testid="home-reservation-kpis" className="i-stat-strip">
-                        <KpiCard label="Reservations" value={fmtCount(reservations.data?.total)} hint="All bookings" icon={CalendarCheck} state={reservations.state} />
+                        <KpiCard label={tableBookings ? 'Tables booked' : 'Reservations'} value={fmtCount(reservations.data?.total)} hint={tableBookings ? 'Today' : 'All bookings'} icon={CalendarCheck} state={reservations.state} />
                         <KpiCard label="Pending" value={fmtCount(reservations.data?.pending)} hint="Awaiting confirmation" icon={Clock} state={reservations.state} />
                         {canSeeCheckIns && (
                           <KpiCard label="Checked in" value={fmtCount(checkIns.data?.today)} hint={checkIns.data ? `Today · ${fmtCount(checkIns.data.week)} in 7 days` : 'Today'}

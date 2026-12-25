@@ -229,7 +229,7 @@ export function restaurantStandIn(q, who) {
     tableRow('t2', 'Table 2', null, [tab('tab-t2', 't2', 'EATING', 302, 'yawdarko', 48, [tabItem('tab-t2', 1, 'Red red with plantain', 2, 4.5), tabItem('tab-t2', 2, 'Goat light soup', 1, 7)])]),
     tableRow('t3', 'Table 3', null),
     tableRow('t4', 'Table 4', plan(300, 20, 'rectangle', 6), [tab('tab-5', 't4', 'OPEN', 302, 'yawdarko', 18, [tabItem('tab-5', 1, 'Banku and tilapia', 1, 8), tabItem('tab-5', 2, 'Fresh pineapple juice', 2, 2)])]),
-    tableRow('t5', 'Table 5', null, [tab('tab-t5', 't5', 'CLEANING', 303, 'efua_m', 75, [tabItem('tab-t5', 1, 'Kelewele', 1, 2)])]),
+    { ...tableRow('t5', 'Table 5', null), needsCleaningAt: minutesAgo(6) },
     tableRow('t6', 'Table 6', plan(440, 20, 'round', 4), [tab('tab-1', 't6', 'OPEN', 301, 'ama.serwaa', 42, [
       tabItem('tab-1', 1, 'Jollof rice with grilled chicken', 2, 0, 95, 'p1'), tabItem('tab-1', 2, 'Sobolo', 2, 0, 18, 'p7'), tabItem('tab-1', 3, 'Kelewele', 1, 0, 25.5, 'p4'),
       // ?unpriced=1: a line with no cedi price on the cedi tab (an item priced in dollars only).
@@ -242,21 +242,31 @@ export function restaurantStandIn(q, who) {
     tableRow('tv', 'VIP Room', plan(300, 300, 'rectangle', 8), [tab('tab-8', 'tv', 'FINALIZED', 303, 'efua_m', 65, [tabItem('tab-8', 1, 'Jollof rice with grilled chicken', 2, 6.5)],
       { subtotalUsdc: 13, taxTotalUsdc: 0.325, grandTotalUsdc: 13.325 })]),
   ];
-  const activeTabOf = (t) => t.tabs.filter((x) => x.status !== 'CLOSED').sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1))[0] || null;
+  // services/tableState.js TAB_OVER: a bill in one of these no longer holds its table.
+  const isOver = (x) => ['CLOSED', 'PAID', 'CANCELLED'].includes(x.status);
+  const activeTabOf = (t) => t.tabs.filter((x) => !isOver(x)).sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1))[0] || null;
   // restaurantOpsService.getTableFloor
   const floorRow = (t) => {
-    const open = t.tabs.filter((x) => x.status !== 'CLOSED').sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1));
+    const open = t.tabs.filter((x) => !isOver(x)).sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1));
     const active = open[0] || null;
     return {
       id: t.id, label: t.label, locationId: t.locationId, isActive: t.isActive, metadata: t.metadata,
-      status: active?.status || 'OPEN',
+      status: active?.status || (t.needsCleaningAt ? 'CLEANING' : 'OPEN'),
+      needsCleaning: Boolean(t.needsCleaningAt), needsCleaningSince: t.needsCleaningAt || null,
       dineInTabs: open,
       currentTab: active ? {
-        id: active.id, status: active.status, customerName: active.customer?.username || 'Walk-in', itemCount: active.items.length,
+        id: active.id, status: active.status, customerName: active.customer?.username || active.guestLabel || 'Walk-in', itemCount: active.items.length,
         totalAmount: active.items.reduce((s, i) => s + parseFloat(i.unitPriceUsdc) * i.quantity, 0),
         openedAt: active.openedAt, durationMinutes: Math.round((Date.now() - new Date(active.openedAt)) / 60000),
       } : null,
     };
+  };
+  // A cedi bill for somebody without an account, under the name given.
+  const openWalkIn = (table, guestLabel) => {
+    const opened = tab(nextId('tab'), table.id, 'OPEN', null, null, 0, [], { currency: 'GHS', customer: null, guestLabel });
+    table.tabs.push(opened);
+    table.needsCleaningAt = null;
+    return opened;
   };
   const TABLE_STATUSES = ['OPEN', 'SEATED', 'ORDERED', 'EATING', 'BILLING', 'CLEANING'];
   // RestaurantWaitlistEntry (status is a free string: WAITING, NOTIFIED, SEATED, LEFT, CANCELLED)
@@ -269,6 +279,34 @@ export function restaurantStandIn(q, who) {
     wait(2, 'Kofi Boateng', '0201234567', 2, 10, 'WAITING', 9),
     wait(3, 'Efua Mensah and colleagues from the Ministries office', null, 9, null, 'WAITING', 4),
     wait(4, 'Yaw Darko', '0558765432', 3, 15, 'NOTIFIED', 22),
+  ];
+  // Efua has Azaman (she joined from her phone); the others were written down.
+  if (waitlist[2]) waitlist[2].customerId = 303;
+  const inQueue = (w) => ['WAITING', 'NOTIFIED'].includes(w.status);
+  const notCleared = (table) => fail(409, `${table.label} still has an open bill. Settle or close it first.`, { code: 'TABLE_NOT_CLEARED' });
+
+  // ── Table bookings (tableBookingService.bookingView). Ghana's day is UTC's. ──
+  const BOOKINGS_READ = ['reservations.view', 'reservations.manage', 'restaurant.tables.manage', 'restaurant.floor.serve'];
+  const BOOKINGS_WRITE = ['reservations.manage', 'restaurant.tables.manage'];
+  const dayOf = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const booking = (id, startsAt, partySize, over = {}) => ({
+    id, ref: `TB-${String(id).replace(/\W/g, '').toUpperCase().padStart(8, '0').slice(-8)}`, businessProfileId: BIZ, locationId: LOC, table: null, customer: null, guestName: null, phone: null, partySize,
+    startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 90 * 60_000).toISOString(), status: 'BOOKED', note: null, confirmedAt: null,
+    dineInTabId: null, seatedAt: null, cancelledAt: null, cancelledBy: null, createdAt: hoursAgo(30), ...over,
+  });
+  // Kept inside today whatever the hour the page is looked at.
+  const midnight = Date.parse(`${dayOf(0)}T00:00:00Z`);
+  const near = (mins) => new Date(Math.min(midnight + 1439 * 60_000, Math.max(midnight, Date.now() + mins * 60_000)));
+  const on = (days, time) => new Date(`${dayOf(days)}T${time}:00Z`);
+  const bookings = empty ? [] : [
+    booking('b1', near(-70), 4, { guestName: 'Mensah family', phone: '0244 555 010', status: 'SEATED', table: { id: 't4', label: 'Table 4' }, confirmedAt: hoursAgo(20), seatedAt: minutesAgo(18) }),
+    booking('b2', near(-25), 2, { customer: { id: 301, username: 'ama.serwaa' }, table: { id: 't6', label: 'Table 6' }, confirmedAt: hoursAgo(5) }),
+    booking('b3', near(50), 6, { customer: { id: 302, username: 'yawdarko' }, table: { id: 't3', label: 'Table 3' }, note: 'A birthday. A quiet corner if you can.' }),
+    booking('b4', near(110), 2, { guestName: 'Mr Addo', phone: '020 123 4567', table: { id: 'tb1', label: 'Bar 1' }, confirmedAt: hoursAgo(2) }),
+    booking('b5', near(110), 3, { customer: { id: 305, username: 'akua.frimpong' }, status: 'CANCELLED', cancelledAt: hoursAgo(1), cancelledBy: 'GUEST' }),
+    booking('b6', on(1, '19:00'), 8, { customer: { id: 303, username: 'efua_m' }, table: { id: 'tv', label: 'VIP Room' } }),
+    booking('b7', on(3, '13:00'), 2, { customer: { id: 304, username: 'kwesi' }, table: { id: 't9', label: 'Table 9' } }),
+    booking('b8', on(3, '20:00'), 5, { guestName: 'Church committee', phone: '0302 000 111', table: { id: 't10', label: 'Table 10' }, confirmedAt: hoursAgo(9) }),
   ];
   const waitRow = (w) => ({ ...w, table: w.tableId ? { label: tables.find((t) => t.id === w.tableId)?.label, id: w.tableId } : null });
   // controllers/businessLocationController.js _ownedProfile: no business at all (an admin owns none and is
@@ -403,6 +441,7 @@ export function restaurantStandIn(q, who) {
   const notes = empty ? [] : [
     note('NEW_ORDER', 'New Order', 'New order "Banku and tilapia" · 8 USDC', orderMeta(1, 'p3', 8), minutesAgo(4), false),
     note('DINE_IN_BILL_REQUESTED', 'A table asks for the bill', `${tabLabel(1)}: the customer would like the bill.`, { tabId: 'tab-5' }, minutesAgo(9), false),
+    note('BUSINESS_UPDATE', 'Day off asked', 'Kofi asks for Friday off.', { requestId: 'off-1', opens: 'TIME_OFF' }, minutesAgo(20)),
     note('ORDER_FUNDED', 'Escrow Funded', `A buyer locked 13 USDC for order ${refOf(2)}.`, orderMeta(2, 'p1', 13), minutesAgo(35), false),
     note('DINE_IN_TAB_PAID', 'Dine-in Tab Paid', `${tabLabel(2)} has been paid and closed.`, { tabId: 'tab-9' }, hoursAgo(2)),
     note('DINE_IN_TAB_FINALIZED', 'Dine-in Tab Finalized', `${tabLabel(3)} is awaiting customer payment · 13.325 USDC.`, { tabId: 'tab-8', totalAmount: 13.325 }, hoursAgo(2.5)),
@@ -538,21 +577,36 @@ export function restaurantStandIn(q, who) {
         return ok({ success: true, tables: tables.filter((t) => t.isActive && (!locationId || t.locationId === locationId))
           .sort((a, b) => byText(a.label, b.label)).map(floorRow) });
       }) },
-    // routes/businessOSRoutes.js PATCH /api/business-os/restaurant/tables/:id/status { status } — tables.manage; writes the status onto the table's
-    // open DineInTab (OPEN closes it); with no open tab it opens one for the walk-in guest user (assumed to exist); { success, tableId, status }
+    // PATCH /api/business-os/restaurant/tables/:id/status { status } — tables.manage; services/tableState.js setTableStatus: OPEN takes the
+    // cleaning mark off and calls off an empty bill, 409 BILL_NOT_PAID with amountGhs when there is something to pay; CLEANING only marks;
+    // the rest open a walk-in's cedi bill on a table without one, and put an older bill back to OPEN. { success, tableId, status, needsCleaning }
     { verb: 'PATCH', pattern: /^\/api\/business-os\/restaurant\/tables\/([^/]+)\/status$/, feed: 'tablestatus',
       answer: when(['restaurant.tables.manage'], (m, body) => {
-        if (!TABLE_STATUSES.includes(body.status)) return fail(400, `Invalid status. Must be one of: ${TABLE_STATUSES.join(', ')}`);
+        if (!TABLE_STATUSES.includes(body.status)) return fail(400, `Invalid status. Must be one of: ${TABLE_STATUSES.join(', ')}`, { code: 'INVALID_STATUS' });
         const table = tables.find((t) => t.id === m[1]);
-        if (!table || !table.isActive) return fail(404, 'Table not found');
+        if (!table || !table.isActive) return fail(404, 'Table not found', { code: 'TABLE_NOT_FOUND' });
         const active = activeTabOf(table);
+        const said = (status, needsCleaning = false) => ok({ success: true, tableId: table.id, status, needsCleaning });
         if (body.status === 'OPEN') {
-          if (active) Object.assign(active, { status: 'CLOSED', closedAt: nowIso() });
-          return ok({ success: true, tableId: table.id, status: 'OPEN' });
+          if (active?.items.length) {
+            const cedis = active.currency === 'GHS' && active.items.every((i) => i.lineTotalGhs != null);
+            const amountGhs = cedis ? active.items.reduce((sum, i) => sum + i.lineTotalGhs, 0).toFixed(2) : null;
+            return fail(409, amountGhs === null
+              ? 'The bill of this table is not paid yet. Take the payment first, or take the dishes off the bill.'
+              : `The bill of this table still has GHS ${amountGhs} to pay. Take the payment first, or take the dishes off the bill.`, { code: 'BILL_NOT_PAID', tabId: active.id, amountGhs });
+          }
+          if (active) Object.assign(active, { status: 'CANCELLED', closedAt: nowIso() });
+          table.needsCleaningAt = null;
+          return said('OPEN');
         }
-        if (active) active.status = body.status;
-        else table.tabs.push(tab(nextId('tab'), table.id, body.status, 999, 'guest-walkin', 0));
-        return ok({ success: true, tableId: table.id, status: body.status });
+        if (body.status === 'CLEANING') {
+          table.needsCleaningAt = table.needsCleaningAt || nowIso();
+          return said(active ? active.status : 'CLEANING', true);
+        }
+        table.needsCleaningAt = null;
+        if (!active) openWalkIn(table, table.label);
+        else if (!['OPEN', 'FINALIZED'].includes(active.status)) active.status = 'OPEN';
+        return said(body.status);
       }) },
     // routes/businessRoutes.js POST /api/business/locations/:locationId/tables { label } — controllers/businessLocationController.js createTable:
     // tables.manage or locations.manage; 201 { success, table }; duplicate label 409; no label 400; foreign location 404
@@ -592,12 +646,14 @@ export function restaurantStandIn(q, who) {
         const { tabs, ...row } = table;
         return ok({ success: true, data: row });
       }) },
-    // routes/businessOSRoutes.js GET /api/business-os/restaurant/waitlist?status= — tables.manage; ONE status, WAITING when none is asked for;
-    // { success, data:[RestaurantWaitlistEntry + table:{ label, id }|null] } oldest first. NOTE the key is `data`.
+    // GET /api/business-os/restaurant/waitlist?status=&locationId= — tables.manage; everybody still to be seated (WAITING and NOTIFIED) unless one
+    // status is asked for; { success, data:[RestaurantWaitlistEntry + table:{ label, id }|null] } oldest first. NOTE the key is `data`.
     { verb: 'GET', pattern: /^\/api\/business-os\/restaurant\/waitlist$/, feed: 'waitlist',
       answer: when(['restaurant.tables.manage'], (m, body, url) => {
-        const status = params(url).get('status') || 'WAITING';
-        return ok({ success: true, data: waitlist.filter((w) => w.status === status).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map(waitRow) });
+        const status = params(url).get('status');
+        const branch = params(url).get('locationId');
+        return ok({ success: true, data: waitlist.filter((w) => (status ? w.status === status : inQueue(w)) && (!branch || !w.locationId || w.locationId === branch))
+          .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map(waitRow) });
       }) },
     // routes/businessOSRoutes.js POST /api/business-os/restaurant/waitlist { partyName, phone, partySize, quotedWaitMinutes, locationId } — tables.manage;
     // 201 { success, data }; no name 400 'Party name is required'; a location that is not this business's 404 'Location not found'
@@ -612,21 +668,86 @@ export function restaurantStandIn(q, who) {
         const { table, ...row } = waitRow(entry);
         return created({ success: true, data: row });
       }) },
-    // routes/businessOSRoutes.js PATCH /api/business-os/restaurant/waitlist/:id { status, tableId } — tables.manage; status WAITING|NOTIFIED|SEATED|LEFT|CANCELLED;
-    // { success: true } and nothing else; 404 'Entry not found' / 'Table not found'
+    // PATCH /api/business-os/restaurant/waitlist/:id { status, tableId } — tables.manage; tableBookingService.moveWaitlist. NOTIFIED tells the guest that
+    // their table is ready: { success, guestTold }, false without an Azaman account; called again within two minutes there is no guestTold.
     { verb: 'PATCH', pattern: /^\/api\/business-os\/restaurant\/waitlist\/([^/]+)$/, feed: 'waitlistedit',
       answer: when(['restaurant.tables.manage'], (m, body) => {
-        if (body.status && !['WAITING', 'NOTIFIED', 'SEATED', 'LEFT', 'CANCELLED'].includes(body.status)) return fail(400, 'Invalid waitlist status');
-        if (body.tableId && !tables.some((t) => t.id === body.tableId)) return fail(404, 'Table not found');
+        if (body.status && !['WAITING', 'NOTIFIED', 'SEATED', 'LEFT', 'CANCELLED'].includes(body.status)) return fail(400, 'Invalid waitlist status', { code: 'INVALID_STATUS' });
+        if (body.tableId && !tables.some((t) => t.id === body.tableId)) return fail(404, 'Table not found', { code: 'TABLE_NOT_FOUND' });
         const entry = waitlist.find((w) => w.id === m[1]);
-        if (!entry) return fail(404, 'Entry not found');
+        if (!entry) return fail(404, 'Entry not found', { code: 'WAITLIST_NOT_FOUND' });
+        const calling = body.status === 'NOTIFIED';
+        if (calling && !inQueue(entry)) return fail(409, 'This party is no longer waiting.', { code: 'WAITLIST_NOT_OPEN' });
+        const again = calling && entry.notifiedAt && Date.now() - new Date(entry.notifiedAt) < 120_000;
+        if (again) return ok({ success: true });
         if (body.status) entry.status = body.status;
         if (body.tableId) entry.tableId = body.tableId;
         if (body.status === 'SEATED') entry.seatedAt = nowIso();
-        if (body.status === 'NOTIFIED') entry.notifiedAt = nowIso();
+        if (calling) entry.notifiedAt = nowIso();
         entry.updatedAt = nowIso();
-        return ok({ success: true });
+        return ok({ success: true, ...(calling ? { guestTold: entry.customerId != null } : {}) });
       }) },
+    // POST /api/business-os/restaurant/waitlist/:id/seat { tableId } — tables.manage; seatWaiting: opens the table, then they leave the list; { success, tabId }
+    { verb: 'POST', pattern: /^\/api\/business-os\/restaurant\/waitlist\/([^/]+)\/seat$/, feed: 'waitlistseat',
+      answer: when(['restaurant.tables.manage'], (m, body) => {
+        const entry = waitlist.find((w) => w.id === m[1]);
+        if (!entry) return fail(404, 'Entry not found', { code: 'WAITLIST_NOT_FOUND' });
+        if (!inQueue(entry)) return fail(409, 'This party is no longer waiting.', { code: 'WAITLIST_NOT_OPEN' });
+        const table = tables.find((t) => t.id === body.tableId);
+        if (!table) return fail(404, 'Table not found.', { code: 'TABLE_NOT_FOUND' });
+        if (activeTabOf(table)) return notCleared(table);
+        const opened = openWalkIn(table, entry.partyName);
+        Object.assign(entry, { status: 'SEATED', seatedAt: nowIso(), tableId: table.id });
+        return ok({ success: true, tabId: opened.id });
+      }) },
+    // routes/dineInRoutes.js GET /api/dine-in/bookings/business?date=&locationId= — any of BOOKINGS_READ; { success, date, bookings, toConfirm }.
+    // ?oldserver=1 leaves toConfirm out, as the server did before it had it.
+    { verb: 'GET', pattern: /^\/api\/dine-in\/bookings\/business$/, feed: 'bookings',
+      answer: when(BOOKINGS_READ, (m, body, url) => {
+        const date = params(url).get('date') || dayOf(0);
+        const branch = params(url).get('locationId');
+        const mine = bookings.filter((b) => !branch || !b.locationId || b.locationId === branch).sort((a, b) => (a.startsAt < b.startsAt ? -1 : 1));
+        const waits = {};
+        mine.filter((b) => b.status === 'BOOKED' && !b.confirmedAt && new Date(b.endsAt) > Date.now()).forEach((b) => { waits[b.startsAt.slice(0, 10)] = (waits[b.startsAt.slice(0, 10)] || 0) + 1; });
+        return ok({ success: true, date, bookings: mine.filter((b) => b.startsAt.startsWith(date)),
+          ...(q.get('oldserver') === '1' ? {} : { toConfirm: Object.entries(waits).map(([d, count]) => ({ date: d, count })) }) });
+      }) },
+    // POST same path { startsAt, partySize, guestName, phone, note, locationId } — any of BOOKINGS_WRITE; 201 { booking }, already confirmed
+    { verb: 'POST', pattern: /^\/api\/dine-in\/bookings\/business$/, feed: 'bookingtake',
+      answer: when(BOOKINGS_WRITE, (m, body) => {
+        if (!body.guestName?.trim()) return fail(422, 'Whose booking is it?', { code: 'GUEST_NAME_REQUIRED' });
+        if (Number.isNaN(Date.parse(body.startsAt))) return fail(422, 'Choose a time.', { code: 'INVALID_TIME' });
+        if (body.partySize > 12) return fail(409, 'No table is free for that many people then. Choose another time.', { code: 'NO_TABLE' });
+        const made = booking(nextId('bk'), new Date(body.startsAt), body.partySize, { guestName: body.guestName.trim(), phone: body.phone || null, note: body.note || null, confirmedAt: nowIso(), table: { id: 't9', label: 'Table 9' } });
+        bookings.push(made);
+        return created({ success: true, booking: made });
+      }) },
+    // POST …/bookings/business/:id/confirm | cancel | arrive | no-show — BOOKINGS_WRITE; 404 BOOKING_NOT_FOUND, 409 BOOKING_NOT_OPEN when it is settled already
+    { verb: 'POST', pattern: /^\/api\/dine-in\/bookings\/business\/([^/]+)\/(confirm|cancel|arrive|no-show)$/, feed: 'bookingstep',
+      answer: when(BOOKINGS_WRITE, (m, body) => {
+        const row = bookings.find((b) => b.id === m[1]);
+        if (!row) return fail(404, 'Booking not found.', { code: 'BOOKING_NOT_FOUND' });
+        if (row.status !== 'BOOKED') return fail(409, `This booking is already ${row.status.toLowerCase().replace('_', '-')}.`, { code: 'BOOKING_NOT_OPEN' });
+        const guestTold = row.customer != null;
+        if (m[2] === 'confirm') { row.confirmedAt = row.confirmedAt || nowIso(); return ok({ success: true, booking: row, guestTold }); }
+        if (m[2] === 'cancel') { Object.assign(row, { status: 'CANCELLED', cancelledAt: nowIso(), cancelledBy: 'STAFF' }); return ok({ success: true, booking: row, guestTold }); }
+        if (m[2] === 'no-show') { row.status = 'NO_SHOW'; return ok({ success: true, booking: row }); }
+        const table = tables.find((t) => t.id === (body.tableId || row.table?.id));
+        if (!table) return fail(404, 'Table not found.', { code: 'TABLE_NOT_FOUND' });
+        if (activeTabOf(table)) return notCleared(table);
+        const opened = openWalkIn(table, row.guestName || row.customer.username);
+        Object.assign(row, { status: 'SEATED', seatedAt: nowIso(), dineInTabId: opened.id, table: { id: table.id, label: table.label } });
+        return ok({ success: true, booking: row });
+      }) },
+    // GET /api/dine-in/bookings/slots?bizId&date&partySize&locationId — any signed-in person; readSlots; 409 BOOKINGS_OFF when the business takes none
+    { verb: 'GET', pattern: /^\/api\/dine-in\/bookings\/slots$/, feed: 'slots',
+      answer: (m, body, url) => {
+        const date = params(url).get('date');
+        const partySize = Number(params(url).get('partySize'));
+        return ok({ success: true, date, partySize, bookingMinutes: 90, largestTable: 12, tooLarge: partySize > 12, defaultHours: false,
+          slots: ['12:00', '12:30', '13:00', '18:00', '18:30', '19:00', '19:30'].map((at) => ({
+            startsAt: `${date}T${at}:00.000Z`, endsAt: new Date(Date.parse(`${date}T${at}:00.000Z`) + 90 * 60_000).toISOString(), available: partySize <= 12 && at !== '19:00' })) });
+      } },
     // routes/businessOSRoutes.js DELETE /api/business-os/restaurant/waitlist/:id — tables.manage; { success: true } even for an id that is not there
     { verb: 'DELETE', pattern: /^\/api\/business-os\/restaurant\/waitlist\/([^/]+)$/, feed: 'waitlistdel',
       answer: when(['restaurant.tables.manage'], (m) => {

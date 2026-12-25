@@ -34,6 +34,18 @@ const PROJECTION_EVENTS = {
   marketing: new Set(['AD_POST_CREATED']),
 };
 
+// What a BUSINESS_UPDATE changes, by the page it names (services/tellBusiness.js OPENS).
+const UPDATE_ROOTS = {
+  ORDER: ['orders', 'recent-orders', 'biz-stats'],
+  RESERVATION: ['reservations', 'reservation-stats', 'hotel'],
+  TRIP: ['transit', 'transit-bookings', 'transit-trips'],
+  PERSON: ['people'], TIME_OFF: ['people'], SWAP: ['people'],
+  ROOM_TASK: ['hotel'],
+  CUSTOMER_CHAT: ['business-inbox', 'chat-thread'],
+  REVIEW: ['reviews'],
+  VEHICLE: ['transit'],
+};
+
 /**
  * Apply a business notification to the appropriate read-model cache roots.
  * The callbacks are injected so this routing contract is independently
@@ -66,6 +78,9 @@ export function handleBusinessNotificationProjection(payload, { refreshNotifs, i
   }
   if (PROJECTION_EVENTS.businessProfile.has(type)) {
     invalidateRoots('business-profile', 'biz-profile', 'business');
+  }
+  if (type === 'BUSINESS_UPDATE') {
+    invalidateRoots(...(UPDATE_ROOTS[payload?.opens] || []));
   }
   if (PROJECTION_EVENTS.marketing.has(type)) {
     invalidateRoots('marketing', 'ads', 'business-ads');

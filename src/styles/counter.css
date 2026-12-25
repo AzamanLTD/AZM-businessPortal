@@ -237,3 +237,17 @@ button.pos-item__hit:active:not(:disabled) { transform: scale(0.97); transition-
 @media (pointer: coarse) {
   .pos-item__less { width: 48px; height: 48px; top: 10px; left: 10px; }
 }
+
+/* The choices of one question about an item (its size, its extras): thumb-sized, as many to a row as fit. */
+.pos-choose { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.pos-choose__one {
+  appearance: none; min-width: 0; min-height: 64px; padding: 10px 14px; display: grid; align-content: center; gap: 2px; text-align: left;
+  border-radius: var(--r4); border: 1px solid var(--line-firm); background: var(--surface); color: var(--text); cursor: pointer;
+  transition: transform var(--t-release) var(--ease);
+}
+.pos-choose__one:active:not(:disabled) { transform: scale(0.97); transition-duration: var(--t-press); }
+.pos-choose__one[aria-pressed='true'] { background: var(--text); border-color: var(--text); color: var(--surface); }
+.pos-choose__one:disabled { cursor: default; color: var(--text-3); background: var(--surface-sunk); }
+.pos-choose__one:focus-visible { outline: none; box-shadow: var(--focus); }
+.pos-choose__name { font: 500 15px/1.3 var(--font); overflow-wrap: anywhere; }
+.pos-choose__under { font: 400 12px/1.3 var(--font); opacity: 0.8; }

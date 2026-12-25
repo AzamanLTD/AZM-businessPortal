@@ -8,16 +8,20 @@
  *     `status`, `limit` and `cursor`. So the page walks the cursor (up to a
  *     bound) and filters by branch, search and dates on what it loaded, and
  *     says so when part of the list is not loaded.
- *   - A row has `reservationRef`, `customer { username, phoneNumber }`,
- *     `startDatetime` / `endDatetime`, `partySize`, `amountUsdc` (USDC),
+ *   - A row has `reservationRef`, `customer { username, phoneNumber }` (or, for
+ *     a guest without an account, `guest { name, phone }`), `startDatetime` /
+ *     `endDatetime`, `partySize`, `amountGhs` (an older one only `amountUsdc`),
  *     `status` (ReservationStatus) and, when a new time is on the table,
- *     `proposedStartDatetime` / `proposedEndDatetime` / `counterProposeMessage`
- *     (the business's own proposal and the guest's counter share them).
+ *     `proposedStartDatetime` / `proposedEndDatetime` / `counterProposeMessage`.
+ *   - A hotel's row also says its `kind`: NIGHT, kept by its dates, or DAY, by
+ *     its hours (`from`, `until`). Any other business sends null.
+ *   - A new time is offered by the business and answered by the guest: the
+ *     business can only take its offer back.
  *   - The business cancels with PATCH .../decline; .../cancel is the guest's.
  *   - Who may do what (the server's keys): read = reservations.view,
  *     reservations.manage, hotel.front_desk.manage or hotel.guests.view;
- *     confirm, check in/out, no-show, decline = reservations.manage or
- *     hotel.front_desk.manage; propose and answer a new time = reservations.manage;
+ *     confirm, check in/out, no-show, decline, offer a new time and take it
+ *     back = reservations.manage or hotel.front_desk.manage;
  *     opening hours and the overbooking setting's value = reservations.view;
  *     changing overbooking = settings.manage.
  *
@@ -39,6 +43,8 @@ import { locations } from '@/lib/api';
 import { reservations, bookingOpsApi } from '@/lib/marketplaceApi';
 import { fmtCount, fmtUsdcAsCedi, toNumber } from '@/lib/commerceMoney';
 import { formatDateTime } from '@/lib/utils';
+import { fmtGhs } from '@/lib/cedi';
+import { addDays, dayLabel as dateLabel, guestOf, hoursLine, isDayStay, nightsOf, stayLine } from '@/lib/hotelModel';
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
 import {
@@ -138,6 +144,19 @@ function orderForReading(rows, now) {
   ];
 }
 
+/** A hotel's stay: nights are kept by their dates, a day by its hours. */
+const isStay = (r) => r.kind === 'NIGHT' || r.kind === 'DAY';
+const nameOf = (r) => guestOf(r) || 'Unknown guest';
+const phoneOf = (r) => r.customer?.phoneNumber || r.guest?.phone || r.guestPhone || null;
+/** What it costs, from the server's own cedis; a booking from before them is kept in USDC and shown in cedis. */
+const priceOf = (r, rate) => (r.amountGhs != null ? fmtGhs(r.amountGhs) : fmtUsdcAsCedi(r.amountUsdc, rate));
+const dateOf = (iso) => new Date(iso).toISOString().slice(0, 10);
+/** The new time on the table, in the booking's own terms. */
+const offeredText = (r) => {
+  if (!isStay(r) || !r.proposedEndDatetime) return formatDateTime(r.proposedStartDatetime);
+  return stayLine({ kind: r.kind, startDatetime: r.proposedStartDatetime, endDatetime: r.proposedEndDatetime });
+};
+
 const hasProposal = (r) => Boolean(r.proposedStartDatetime);
 const isPaidIn = (r) => Boolean(r.escrowId);
 
@@ -154,7 +173,9 @@ export default function Reservations() {
   const can = {
     read: allow(READ),
     work: allow(WORK),
-    negotiate: allow('reservations.manage'),
+    negotiate: allow(WORK),
+    // the check-in page answers the owner and reservations.manage
+    byQr: allow('reservations.manage'),
     peek: allow('reservations.view'),
     branches: allow(BRANCH_READ),
     settings: allow('settings.manage'),
@@ -174,6 +195,7 @@ export default function Reservations() {
   const [cancelReason, setCancelReason] = useState('');
   const [moving, setMoving] = useState(null);
   const [moveTo, setMoveTo] = useState('');
+  const [moveUntil, setMoveUntil] = useState('');   // a hotel's nights: the new check-out date
   const [moveNote, setMoveNote] = useState('');
   const [noShowing, setNoShowing] = useState(null);
   const [overbookingSet, setOverbookingSet] = useState(null);
@@ -263,18 +285,15 @@ export default function Reservations() {
     mutationFn: ({ id, data }) => bookingOpsApi.proposeReschedule(id, data),
     onSuccess: () => {
       toast.go('New time proposed to the guest');
-      setMoving(null); setMoveTo(''); setMoveNote('');
+      closeMove();
       refresh();
     },
     onError: failed('The new time was not proposed.'),
   });
-  const answerM = useMutation({
-    mutationFn: ({ id, accept }) => bookingOpsApi.respondReschedule(id, accept),
-    onSuccess: (_, { accept }) => {
-      toast.go(accept ? 'New time accepted' : 'New time declined');
-      refresh();
-    },
-    onError: failed('The answer was not recorded.'),
+  const takeBackM = useMutation({
+    mutationFn: ({ id }) => bookingOpsApi.respondReschedule(id, false),
+    onSuccess: () => { toast.go('Your offer is taken back'); refresh(); },
+    onError: failed('The offer was not taken back.'),
   });
   const overbookingM = useMutation({
     mutationFn: ({ allowed }) => bookingOpsApi.setOverbooking(allowed),
@@ -286,7 +305,7 @@ export default function Reservations() {
     },
     onError: failed('The overbooking setting was not changed.'),
   });
-  const busyId = [confirmM, checkInM, checkOutM, noShowM, cancelM, proposeM, answerM].find((m) => m.isPending)?.variables?.id;
+  const busyId = [confirmM, checkInM, checkOutM, noShowM, cancelM, proposeM, takeBackM].find((m) => m.isPending)?.variables?.id;
 
   // ── What is shown ─────────────────────────────────────────────────────────
   const narrowing = Boolean(search.trim() || from || to || branchId !== 'all');
@@ -297,7 +316,7 @@ export default function Reservations() {
     const matching = everything.filter((r) => {
       if (branchId !== 'all' && r.locationId !== branchId) return false;
       if (needle) {
-        const hay = [r.reservationRef, r.customer?.username, r.customer?.phoneNumber].filter(Boolean).join(' ').toLowerCase();
+        const hay = [r.reservationRef, guestOf(r), phoneOf(r)].filter(Boolean).join(' ').toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       const startsAt = stamp(r.startDatetime);
@@ -310,10 +329,25 @@ export default function Reservations() {
 
   const clearNarrowing = () => { setBranchId('all'); setSearch(''); setFrom(''); setTo(''); };
 
-  const openMove = (r) => { setMoving(r); setMoveTo(toLocalInput(r.startDatetime)); setMoveNote(''); };
+  const openMove = (r) => {
+    setMoving(r); setMoveNote('');
+    setMoveTo(isStay(r) ? dateOf(r.startDatetime) : toLocalInput(r.startDatetime));
+    setMoveUntil(r.kind === 'NIGHT' ? dateOf(r.endDatetime) : '');
+  };
+  const closeMove = () => { setMoving(null); setMoveTo(''); setMoveUntil(''); setMoveNote(''); };
+  const moveNights = moving?.kind === 'NIGHT' && moveTo && moveUntil ? (Date.parse(moveUntil) - Date.parse(moveTo)) / 86_400_000 : null;
+  const moveReady = Boolean(moveTo) && !Number.isNaN(new Date(moveTo).getTime()) && (moving?.kind !== 'NIGHT' || moveNights >= 1);
   const sendMove = () => {
+    if (!moveReady) return;
+    if (isStay(moving)) {
+      // The hotel's dates as they are chosen; the server knows a day stay's hours and prices the new dates.
+      proposeM.mutate({
+        id: moving.id,
+        data: { proposedStartDatetime: moveTo, ...(moving.kind === 'NIGHT' ? { proposedEndDatetime: moveUntil } : {}), message: moveNote.trim() || undefined },
+      });
+      return;
+    }
     const start = new Date(moveTo);
-    if (Number.isNaN(start.getTime())) return;
     // Keep the booking's own length: the server reads an end of its own.
     const length = (stamp(moving.endDatetime) ?? 0) - (stamp(moving.startDatetime) ?? 0);
     const data = { proposedStartDatetime: start.toISOString(), message: moveNote.trim() || undefined };
@@ -451,7 +485,7 @@ export default function Reservations() {
                           onNoShow={setNoShowing}
                           onCancel={(r) => { setCancelling(r); setCancelReason(''); }}
                           onMove={openMove}
-                          onAnswer={(r, accept) => answerM.mutate({ id: r.id, accept })}
+                          onTakeBack={(r) => takeBackM.mutate({ id: r.id })}
                         />
                       )}
                     </>
@@ -494,16 +528,32 @@ export default function Reservations() {
       </Dialog>
 
       {/* Propose another time. */}
-      <Dialog open={moving !== null} onClose={() => { setMoving(null); setMoveTo(''); setMoveNote(''); }} width={460} title="Propose another time">
+      <Dialog open={moving !== null} onClose={closeMove} width={460} title={moving && isStay(moving) ? 'Offer other dates' : 'Propose another time'}>
         {moving && (
           <div style={{ display: 'grid', gap: 14 }}>
             <Summary r={moving} />
-            <Input type="datetime-local" label="New start" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} data-testid="reservation-move-to" />
+            {moving.kind === 'NIGHT' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Input type="date" label="New check-in" value={moveTo} data-testid="reservation-move-to"
+                  onChange={(e) => {
+                    const start = e.target.value;
+                    setMoveTo(start);
+                    // The stay keeps its length until its end is changed.
+                    if (start) setMoveUntil(addDays(start, moveNights >= 1 ? moveNights : nightsOf(moving)));
+                  }} />
+                <Input type="date" label="New check-out" value={moveUntil} onChange={(e) => setMoveUntil(e.target.value)} data-testid="reservation-move-until"
+                  hint={moveNights >= 1 ? `${moveNights} night${moveNights === 1 ? '' : 's'}` : 'After check-in.'} />
+              </div>
+            ) : moving.kind === 'DAY' ? (
+              <Input type="date" label="New day" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} hint="Your hours for the day and the room's price for the day." data-testid="reservation-move-to" />
+            ) : (
+              <Input type="datetime-local" label="New start" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} data-testid="reservation-move-to" />
+            )}
             <Textarea label="Message to the guest" hint="Optional." value={moveNote} maxLength={500} onChange={(e) => setMoveNote(e.target.value)} data-testid="reservation-move-note" />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button variant="ghost" onClick={() => { setMoving(null); setMoveTo(''); setMoveNote(''); }}>Close</Button>
-              <Button variant="primary" busy={proposeM.isPending} disabled={!moveTo || Number.isNaN(new Date(moveTo).getTime())} onClick={sendMove} data-testid="reservation-move-send">
-                Propose this time
+              <Button variant="ghost" onClick={closeMove}>Close</Button>
+              <Button variant="primary" busy={proposeM.isPending} disabled={!moveReady} onClick={sendMove} data-testid="reservation-move-send">
+                {isStay(moving) ? 'Offer these dates' : 'Propose this time'}
               </Button>
             </div>
           </div>
@@ -657,8 +707,8 @@ function Toolbar({
 function Summary({ r }) {
   return (
     <Well style={{ padding: '12px 16px', display: 'grid', gap: 2 }}>
-      <span className="i-strong">{r.customer?.username || 'Unknown guest'}</span>
-      <span className="i-small"><Code>{r.reservationRef}</Code>{` · ${formatDateTime(r.startDatetime)}`}</span>
+      <span className="i-strong">{nameOf(r)}</span>
+      <span className="i-small"><Code>{r.reservationRef}</Code>{` · ${isStay(r) ? stayLine(r) : formatDateTime(r.startDatetime)}`}</span>
     </Well>
   );
 }
@@ -669,7 +719,7 @@ function NoShowTerms({ r }) {
   const pct = toNumber(r.noShowPenaltyPct);
   const flat = toNumber(r.noShowPenaltyUsdc);
   const terms = [];
-  if (pct > 0) terms.push(`${percentOf(pct)} of the price (${fmtUsdcAsCedi(r.amountUsdc, rate)})`);
+  if (pct > 0) terms.push(`${percentOf(pct)} of the price (${priceOf(r, rate)})`);
   if (flat > 0) terms.push(fmtUsdcAsCedi(flat, rate));
   return (
     <div className="i-text" style={{ display: 'grid', gap: 8 }} data-testid="reservation-noshow-terms">
@@ -687,7 +737,7 @@ function NoShowTerms({ r }) {
 }
 
 function ReservationTable({
-  rows, can, busyId, branchName, branchesReady, onConfirm, onCheckIn, onCheckOut, onNoShow, onCancel, onMove, onAnswer,
+  rows, can, busyId, branchName, branchesReady, onConfirm, onCheckIn, onCheckOut, onNoShow, onCancel, onMove, onTakeBack,
 }) {
   const { rate } = useCediRate();
   const paymentOf = usePaymentsOf('STAY', rows.map((r) => r.id));
@@ -715,7 +765,8 @@ function ReservationTable({
               const busy = busyId === r.id;
               const proposal = hasProposal(r);
               const paid = isPaidIn(r);
-              const name = r.customer?.username || 'Unknown guest';
+              const name = nameOf(r);
+              const stay = isStay(r);
               return (
                 <tr key={r.id} data-testid="reservation-row" data-ref={r.reservationRef} style={{ verticalAlign: 'top' }}>
                   <td style={{ paddingTop: 12, paddingBottom: 12 }}>
@@ -724,7 +775,7 @@ function ReservationTable({
                       <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
                         <div className="i-strong" style={{ overflowWrap: 'anywhere' }}>{name}</div>
                         <div className="i-small">
-                          <Code>{r.reservationRef}</Code>{r.customer?.phoneNumber ? ` · ${r.customer.phoneNumber}` : ''}
+                          <Code>{r.reservationRef}</Code>{phoneOf(r) ? ` · ${phoneOf(r)}` : ''}
                         </div>
                         {r.customerNotes && <div className="i-small">{`“${r.customerNotes}”`}</div>}
                         {r.businessNotes && <div className="i-small">{`Your note: ${r.businessNotes}`}</div>}
@@ -732,20 +783,17 @@ function ReservationTable({
                     </div>
                   </td>
                   <td style={{ paddingTop: 12, paddingBottom: 12 }}>
-                    <div style={{ color: 'var(--text)', whiteSpace: 'nowrap' }}>{formatDateTime(r.startDatetime)}</div>
-                    {untilText(r.startDatetime, r.endDatetime) && <div className="i-small">{untilText(r.startDatetime, r.endDatetime)}</div>}
+                    <div style={{ color: 'var(--text)', whiteSpace: 'nowrap' }}>{!stay ? formatDateTime(r.startDatetime) : isDayStay(r) ? dateLabel(r.startDatetime) : `${dateLabel(r.startDatetime)} to ${dateLabel(r.endDatetime)}`}</div>
+                    {stay && <div className="i-small">{isDayStay(r) ? `For the day, ${hoursLine(r)}` : `${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`}</div>}
+                    {!stay && untilText(r.startDatetime, r.endDatetime) && <div className="i-small">{untilText(r.startDatetime, r.endDatetime)}</div>}
                     {proposal && (
                       <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 'var(--r2)', background: 'var(--hold-bg)', border: '1px solid var(--hold-edge)', display: 'grid', gap: 6 }} data-testid="reservation-proposal">
-                        <div style={{ font: '600 13px/1.3 var(--font)', color: 'var(--hold)' }}>New time proposed</div>
-                        <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{formatDateTime(r.proposedStartDatetime)}</div>
+                        <div style={{ font: '600 13px/1.3 var(--font)', color: 'var(--hold)' }}>{stay ? 'Other dates offered' : 'New time proposed'}</div>
+                        <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{offeredText(r)}</div>
                         {r.counterProposeMessage && <div className="i-small" style={{ color: 'var(--text-2)' }}>{`“${r.counterProposeMessage}”`}</div>}
+                        <div className="i-small">Waiting for the guest's answer.</div>
                         {can.negotiate && (
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            {!paid && (
-                              <Button size="sm" disabled={busy} aria-label={`Accept the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, true)}>Accept</Button>
-                            )}
-                            <Button size="sm" variant="ghost" disabled={busy} aria-label={`Decline the proposed time for ${r.reservationRef}`} onClick={() => onAnswer(r, false)}>Decline</Button>
-                          </div>
+                          <div><Button size="sm" variant="ghost" disabled={busy} aria-label={`Take back the time offered for ${r.reservationRef}`} onClick={() => onTakeBack(r)}>Take it back</Button></div>
                         )}
                       </div>
                     )}
@@ -755,7 +803,7 @@ function ReservationTable({
                     {!r.locationId ? 'No branch recorded' : branchesReady ? (branchName(r.locationId) || 'Branch no longer listed') : '—'}
                   </td>
                   <td data-numeric style={{ paddingTop: 12 }}>
-                    <div>{fmtUsdcAsCedi(r.amountUsdc, rate)}</div>
+                    <div>{priceOf(r, rate)}</div>
                     {paid && live && <div className="i-small">Paid in Azaman</div>}
                     <PaymentChip payment={paymentOf(r.id)} whose={r.reservationRef} />
                   </td>
@@ -769,7 +817,7 @@ function ReservationTable({
                         <Button size="sm" disabled={busy} aria-label={`Check in ${r.reservationRef}`} onClick={() => onCheckIn(r)}>Check in</Button>
                       )}
                       {r.status === 'CONFIRMED' && paid && (
-                        can.negotiate
+                        can.byQr
                           ? <Link to="/checkin" className="i-btn i-btn--sm" aria-label={`Check in ${r.reservationRef} by QR or ID check`}>Check in by QR or ID</Link>
                           : <span className="i-small">Checks in by QR or ID check</span>
                       )}
@@ -779,8 +827,8 @@ function ReservationTable({
                       {can.work && r.status === 'CONFIRMED' && ended && (
                         <Button size="sm" disabled={busy} aria-label={`Mark ${r.reservationRef} as a no-show`} onClick={() => onNoShow(r)}>No-show</Button>
                       )}
-                      {can.negotiate && live && !proposal && !paid && (
-                        <Button size="sm" variant="ghost" disabled={busy} aria-label={`Propose another time for ${r.reservationRef}`} onClick={() => onMove(r)}>Another time</Button>
+                      {can.negotiate && live && !proposal && !paid && r.customerId !== null && (
+                        <Button size="sm" variant="ghost" disabled={busy} aria-label={`Propose another time for ${r.reservationRef}`} onClick={() => onMove(r)}>{stay ? 'Other dates' : 'Another time'}</Button>
                       )}
                       {can.work && live && (
                         <Button size="sm" variant="danger" disabled={busy}
@@ -858,11 +906,11 @@ function CalendarView({ rows, month, onMonth }) {
                     const meta = statusOf(r.status);
                     const c = CHIP[meta.tone] || CHIP.neutral;
                     return (
-                      <div key={r.id} title={`${r.customer?.username || 'Unknown guest'} · ${r.reservationRef} · ${meta.label}`} style={{
+                      <div key={r.id} title={`${nameOf(r)} · ${isStay(r) ? `${stayLine(r)} · ` : ''}${r.reservationRef} · ${meta.label}`} style={{
                         padding: '3px 7px', borderRadius: 'var(--r2)', background: c.bg, color: c.fg, border: `1px solid ${c.edge}`,
                         font: '500 13px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}>
-                        {`${clock(r.startDatetime)} ${r.customer?.username || 'Unknown guest'}`}
+                        {r.kind === 'NIGHT' ? nameOf(r) : `${clock(r.startDatetime)} ${nameOf(r)}`}
                       </div>
                     );
                   })}

@@ -10,7 +10,8 @@
  *     description, and with a weight or price that is not a number; weightKg is a number and
  *     priceGhs the price in cedis, sent as it was typed
  *   - PATCH /:id { priceGhs } gives a price to a parcel written down before prices were in cedis
- *   - the proof of delivery PATCH marks an IN_TRANSIT parcel delivered
+ *   - POST answers { parcel, handoverCode }: the receiver's code, shown this once. The steps after
+ *     that (hand over by code, send back, lost, another trip) are in components/transit/ParcelSteps
  *   - the trip names come from GET /api/marketplace/business/trips (owner or staff holding
  *     transit.trips.view / .manage; an admin looking in is refused)
  */
@@ -28,6 +29,7 @@ import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
+import ParcelSteps, { ParcelCode } from '@/components/transit/ParcelSteps';
 import { cediAmount, isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -39,8 +41,6 @@ const COLUMNS = [
   { key: 'RETURNED', label: 'Returned', tone: 'neutral' },
   { key: 'LOST', label: 'Lost', tone: 'stop' },
 ];
-const NEXT = { PENDING: 'LOADED', LOADED: 'IN_TRANSIT', IN_TRANSIT: 'DELIVERED' };
-const LABEL = Object.fromEntries(COLUMNS.map((c) => [c.key, c.label]));
 const BLANK = {
   transitTripId: '', senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', receiverAddress: '',
   description: '', weightKg: '', priceGhs: '', fragile: false, notes: '',
@@ -66,10 +66,7 @@ export default function TransitCargo() {
   const [form, setForm] = useState(null);
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [moving, setMoving] = useState(null);
-  const [proofFor, setProofFor] = useState(null);
-  const [proofUrl, setProofUrl] = useState('');
-  const [proofError, setProofError] = useState('');
+  const [made, setMade] = useState(null);
 
   const cargoQ = useQuery({
     ...ASK_NOW,
@@ -118,40 +115,13 @@ export default function TransitCargo() {
     for (const k of ['senderPhone', 'receiverAddress', 'notes']) if (f[k].trim()) body[k] = f[k].trim();
     setBusy(true);
     try {
-      await cargoApi.create(body);
+      const answer = await cargoApi.create(body);
       toast.go('Parcel added');
       setForm(null);
+      if (answer?.handoverCode) setMade(answer);
       refresh();
     } catch (err) {
       setFormError(serverSaid(err, 'The parcel could not be added.'));
-    }
-    setBusy(false);
-  };
-
-  const move = async (p) => {
-    setMoving(p.id);
-    try {
-      await cargoApi.updateStatus(p.id, NEXT[p.status]);
-      toast.go(`Parcel is now ${LABEL[NEXT[p.status]].toLowerCase()}`);
-      refresh();
-    } catch (err) {
-      toast.stop(serverSaid(err, 'The status could not be changed.'));
-    }
-    setMoving(null);
-  };
-
-  const attachProof = async () => {
-    if (!/^https?:\/\/\S+$/.test(proofUrl.trim())) { setProofError('That is not a web address (it starts with https://).'); return; }
-    setBusy(true);
-    setProofError('');
-    try {
-      await cargoApi.attachProof(proofFor.id, proofUrl.trim());
-      toast.go('Proof attached; the parcel is delivered');
-      setProofFor(null);
-      setProofUrl('');
-      refresh();
-    } catch (err) {
-      setProofError(serverSaid(err, 'The proof could not be attached.'));
     }
     setBusy(false);
   };
@@ -204,6 +174,7 @@ export default function TransitCargo() {
                         <span className="i-num">{toNum(p.weightKg) == null ? '—' : `${toNum(p.weightKg)} kg`}</span>
                         <ParcelPrice parcel={p} mayManage={mayManage} onSaved={refresh} />
                       </div>
+                      {p.waybillNumber && <div className="i-small i-num">{p.waybillNumber}</div>}
                       {p.transitTrip && (
                         <div className="i-small">{p.transitTrip.routeName || `${p.transitTrip.origin} to ${p.transitTrip.destination}`}, {when(p.transitTrip.departureAt)}</div>
                       )}
@@ -216,12 +187,7 @@ export default function TransitCargo() {
                           </a>
                         </div>
                       )}
-                      {mayManage && p.status === 'IN_TRANSIT' && !p.proofOfDeliveryUrl && (
-                        <Button size="sm" icon={LinkIcon} onClick={() => { setProofFor(p); setProofUrl(''); setProofError(''); }} style={{ marginTop: 4 }}>Attach proof</Button>
-                      )}
-                      {mayManage && NEXT[p.status] && (
-                        <Button size="sm" icon={Truck} busy={moving === p.id} onClick={() => move(p)}>Move to {LABEL[NEXT[p.status]].toLowerCase()}</Button>
-                      )}
+                      {mayManage && <ParcelSteps parcel={p} trips={trips} onSaved={refresh} />}
                     </div>
                   ))}
                 </div>
@@ -292,7 +258,7 @@ export default function TransitCargo() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Parcels</h2>
-            <p className="i-section__lede">Each parcel moves one step at a time; delivery is closed with its proof.</p>
+            <p className="i-section__lede">Each parcel moves one step at a time; the receiver says a code to collect it.</p>
           </div>
         </div>
         <OutOfDate query={cargoQ} subject="The parcels" />
@@ -337,20 +303,7 @@ export default function TransitCargo() {
         )}
       </Dialog>
 
-      <Dialog open={Boolean(proofFor)} onClose={() => setProofFor(null)} title="Proof of delivery" width={460}>
-        <div style={{ display: 'grid', gap: 14 }}>
-          <p className="i-text" style={{ margin: 0 }}>
-            A link to the delivery photo or signature for the parcel from <span className="i-strong">{proofFor?.senderName}</span> to <span className="i-strong">{proofFor?.receiverName}</span>.
-            Attaching it marks the parcel delivered.
-          </p>
-          {proofError && <FormProblem>{proofError}</FormProblem>}
-          <Input label="Link to the proof" placeholder="https://..." value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} />
-          <div style={FOOT}>
-            <Button variant="ghost" onClick={() => setProofFor(null)}>Cancel</Button>
-            <Button variant="primary" busy={busy} disabled={!proofUrl.trim()} onClick={attachProof}>Attach and mark delivered</Button>
-          </div>
-        </div>
-      </Dialog>
+      <ParcelCode made={made} onDone={() => setMade(null)} />
     </div>
   );
 }

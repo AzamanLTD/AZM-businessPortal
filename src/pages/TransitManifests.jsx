@@ -26,7 +26,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, ArrowRight, Banknote, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
+  AlertTriangle, Banknote, DollarSign, MapPin, Package, Phone, Plus, QrCode, Scale, Shield, Ticket, Users,
 } from '@/components/icons';
 import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
 import {
@@ -46,6 +46,7 @@ import { RESERVATION_CONFIRM, holdText, owesOperator } from '@/lib/transitReserv
 import { saleOutcome } from '@/lib/transitCounterModel';
 import { useAuth } from '@/lib/AuthContext';
 import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
+import ParcelSteps, { ParcelCode } from '@/components/transit/ParcelSteps';
 import { cediAmount, clock, humanize, isOpenTrip, serverSaid, ghs, useRights, vehicleName, when } from '@/lib/transitView';
 
 // The app keeps the previous answer on screen while a new one loads; for one trip's
@@ -60,7 +61,6 @@ const PARCEL = {
   RETURNED: { label: 'Returned', tone: 'neutral' },
   LOST: { label: 'Lost', tone: 'stop' },
 };
-const FLOW = ['PENDING', 'LOADED', 'IN_TRANSIT', 'DELIVERED'];
 const PAYMENT = {
   HELD: { label: 'Fare held', tone: 'hold' },
   PAID_OUT: { label: 'Fare paid out', tone: 'go' },
@@ -138,7 +138,7 @@ export default function TransitManifests() {
   const [payFor, setPayFor] = useState(null); // the passenger whose payment to the business is being recorded
   const [parcelForm, setParcelForm] = useState(null);
   const [parcelError, setParcelError] = useState('');
-  const [moving, setMoving] = useState(null);
+  const [madeCode, setMadeCode] = useState(null);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [replacement, setReplacement] = useState('');
   const [reassignError, setReassignError] = useState('');
@@ -300,27 +300,15 @@ export default function TransitManifests() {
     setBusy(true);
     setParcelError('');
     try {
-      await cargoApi.create(body);
+      const answer = await cargoApi.create(body);
       toast.go('Parcel added');
       setParcelForm(null);
+      if (answer?.handoverCode) setMadeCode(answer);
       refreshManifest();
     } catch (e) {
       setParcelError(serverSaid(e, 'The parcel could not be added.'));
     }
     setBusy(false);
-  };
-
-  const advance = async (p) => {
-    const next = FLOW[FLOW.indexOf(p.status) + 1];
-    setMoving(p.id);
-    try {
-      await cargoApi.updateStatus(p.id, next);
-      toast.go(`Parcel is now ${PARCEL[next].label.toLowerCase()}`);
-      refreshManifest();
-    } catch (e) {
-      toast.stop(serverSaid(e, 'The status could not be changed.'));
-    }
-    setMoving(null);
   };
 
   const reassign = async () => {
@@ -470,7 +458,6 @@ export default function TransitManifests() {
               <div className="i-rows">
                 {parcels.map((p) => {
                   const meta = PARCEL[p.status] || { label: humanize(p.status), tone: 'neutral' };
-                  const canAdvance = FLOW.includes(p.status) && FLOW.indexOf(p.status) < FLOW.length - 1;
                   return (
                     <div key={p.id} className="i-row" style={ROW}>
                       <div className="i-row__main" style={{ flex: '1 1 280px' }}>
@@ -486,9 +473,7 @@ export default function TransitManifests() {
                       <div className="i-row__end">
                         <ParcelPrice parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
                         <Tag tone={meta.tone}>{meta.label}</Tag>
-                        {mayMoveCargo && canAdvance && (
-                          <Button size="sm" variant="ghost" iconOnly icon={ArrowRight} busy={moving === p.id} aria-label={`Move to ${PARCEL[FLOW[FLOW.indexOf(p.status) + 1]].label.toLowerCase()}`} title="Next step" onClick={() => advance(p)} />
-                        )}
+                        {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={refreshManifest} />}
                       </div>
                     </div>
                   );
@@ -621,6 +606,8 @@ export default function TransitManifests() {
       <ReservationAction act={payFor && { kind: 'paid', row: payFor, kept: true }} onClose={() => setPayFor(null)} />
 
       {/* A parcel */}
+      <ParcelCode made={madeCode} onDone={() => setMadeCode(null)} />
+
       <Dialog open={Boolean(parcelForm)} onClose={() => setParcelForm(null)}
         title={parcelForm && trip && parcelForm.tripId === trip.id ? `Add a parcel to ${trip.routeName || `${trip.origin} to ${trip.destination}`}` : 'Add a parcel'} width={480}>
         {parcelForm && (

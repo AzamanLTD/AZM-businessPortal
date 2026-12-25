@@ -54,6 +54,7 @@ const HotelRooms = lazy(() => import('@/pages/HotelRooms'));
 const HotelHousekeeping = lazy(() => import('@/pages/HotelHousekeeping'));
 const HotelFrontDesk = lazy(() => import('@/pages/HotelFrontDesk'));
 const RestaurantKitchen = lazy(() => import('@/pages/RestaurantKitchen'));
+const TableBookings = lazy(() => import('@/pages/TableBookings'));
 const RestaurantTables = lazy(() => import('@/pages/RestaurantTables'));
 const RestaurantTableCodes = lazy(() => import('@/pages/RestaurantTableCodes'));
 const RestaurantReports = lazy(() => import('@/pages/RestaurantReports'));
@@ -119,6 +120,13 @@ function CounterPage() {
   return businessTypeOf(bizProfile) === 'FUEL' ? <StationDesk /> : <POS />;
 }
 
+// A restaurant's bookings are of tables, on a page of their own; old links and notices still name this one.
+function ReservationsPage() {
+  const { bizProfile } = useAuth();
+  const { search } = useLocation();
+  return businessTypeOf(bizProfile) === 'RESTAURANT' ? <Navigate to={`/table-bookings${search}`} replace /> : <Reservations />;
+}
+
 function BusinessSetup() {
   const { isOwner, isAdminView } = useAuth();
   return isOwner && !isAdminView ? <Onboarding /> : <Navigate to="/" replace />;
@@ -146,7 +154,8 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/team-chat" element={<GatedRoute route="/team-chat" gate={gateFor("/team-chat")}>{<TeamChat />}</GatedRoute>} />
         <Route path="/settings" element={<GatedRoute route="/settings" gate={gateFor("/settings")}>{<Settings />}</GatedRoute>} />
         <Route path="/transit" element={<GatedRoute route="/transit" gate={gateFor("/transit")}>{<TransitTrips />}</GatedRoute>} />
-        <Route path="/reservations" element={<GatedRoute route="/reservations" gate={gateFor("/reservations")}>{<Reservations />}</GatedRoute>} />
+        <Route path="/reservations" element={<GatedRoute route="/reservations" gate={gateFor("/reservations")}>{<ReservationsPage />}</GatedRoute>} />
+        <Route path="/table-bookings" element={<GatedRoute route="/table-bookings" gate={gateFor("/table-bookings")}>{<TableBookings />}</GatedRoute>} />
         <Route path="/checkin" element={<GatedRoute route="/checkin" gate={gateFor("/checkin")}>{<CheckIn />}</GatedRoute>} />
         <Route path="/reviews" element={<GatedRoute route="/reviews" gate={gateFor("/reviews")}>{<Reviews />}</GatedRoute>} />
         <Route path="/dine-in" element={<GatedRoute route="/dine-in" gate={gateFor("/dine-in")}>{<DineIn />}</GatedRoute>} />

@@ -50,6 +50,7 @@ import FloorPreview from '@/components/today/FloorPreview';
 import ForecourtCard from '@/components/fuel3d/ForecourtCard';
 import { needsYouItems, verticalOf } from '@/components/today/verticals';
 import { needsVerification } from '@/lib/testingBusiness';
+import { TABLE_BOOKINGS_READ, askTodaysTableBookings } from '@/lib/tableBookings';
 import VerticalHero from '@/components/vertical/VerticalHero';
 import TwinDoors from '@/components/vertical/TwinDoors';
 import { useVerticalStyle } from '@/components/vertical/useVerticalStyle';
@@ -84,7 +85,9 @@ export default function TodayHome() {
   const canSeeOrders = !isAdminView && may(ORDER_READ);
   const canSeeInvoices = may('invoices.view');
   const takesBookings = hasWidget(type, 'reservations-pending');
-  const canSeeReservations = takesBookings && may(RESERVATION_COUNTS);
+  // A restaurant's bookings are of tables, read from their own list.
+  const tableBookings = type === 'RESTAURANT';
+  const canSeeReservations = takesBookings && may(tableBookings ? TABLE_BOOKINGS_READ : RESERVATION_COUNTS);
   const canSeeReviews = may(REVIEW_COUNTS);
   const canSeeAlerts = may('analytics.view');
   const can = !isAdminView ? todayFeedsFor(type, may) : {};
@@ -93,7 +96,7 @@ export default function TodayHome() {
   const statsQ = useQuery({ queryKey: ['biz-stats'], queryFn: () => ordersApi.stats(), refetchInterval: 60_000, enabled: canSeeOrders });
   const recentQ = useQuery({ queryKey: ['recent-orders'], queryFn: () => ordersApi.list({ limit: 5 }), refetchInterval: 30_000, enabled: canSeeOrders });
   const invoiceQ = useQuery({ queryKey: ['home-figures', 'invoices'], queryFn: () => request('/api/business-os/invoices/stats'), refetchInterval: 60_000, enabled: canSeeInvoices });
-  const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => request('/api/business/reservations/stats'), enabled: canSeeReservations });
+  const reservationQ = useQuery({ queryKey: ['home-figures', 'reservations'], queryFn: () => (tableBookings ? askTodaysTableBookings() : request('/api/business/reservations/stats')), enabled: canSeeReservations });
   const reviewQ = useQuery({ queryKey: ['home-figures', 'reviews'], queryFn: () => request('/api/business/reviews/stats'), enabled: canSeeReviews });
   // For somebody named for one branch only, the menu has asked already (Layout.jsx): its answer is read here.
   const asksPayments = !isAdminView && may(PAYMENT_RIGHTS);

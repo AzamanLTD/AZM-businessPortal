@@ -105,7 +105,7 @@ describe('Floor plan: arranging the twin', () => {
     mount(RestaurantTables);
     const t1 = await screen.findByTestId('table-t1');
     fireEvent.click(t1);
-    fireEvent.click(await screen.findByRole('button', { name: 'Eating' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Serve it at the counter' }));
     await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/tables/t1/status')).toBe(true));
     await waitFor(() => expect(screen.getByTestId('table-t1').closest('.az-twin').getAttribute('data-twin-state')).toBe('confirmed'));
   });

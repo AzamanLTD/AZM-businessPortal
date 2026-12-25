@@ -62,6 +62,13 @@ export const deductionsOf = (r) => {
   const parts = [num(r.deductionAmount), num(r.taxAmount), num(r.ewaDeduction)];
   return parts.every((p) => p === null) ? null : -parts.reduce((s, p) => s + (p ?? 0), 0);
 };
+/**
+ * One figure of a payroll row ('gross', 'net', 'base', 'overtime', 'takenEarly').
+ * Pay agreed in cedis comes exact in `pay`; a dash there is a figure nobody
+ * knows. An older row has only `older`, in USDC, shown as about so many cedis.
+ */
+export const payFigure = (pay, key, older, rate) => (pay && !pay.approximate ? fmtGhs(pay[key]) : usdcAt(older, rate));
+const inCedis = (record) => Boolean(record?.pay) && !record.pay.approximate;
 const PAY_TYPE_WORDS = { HOURLY: 'Hourly', SALARY: 'Salary' };
 
 // The large figure in a dialog: the same face as the words, figures of equal width.
@@ -490,16 +497,16 @@ export default function Payroll() {
       {tab === 'payroll' ? (
         <>
           <div className="i-stat-row">
-            <StatCard label="Gross wages" icon={Banknote} value={usdc(summary?.totalGross)}
+            <StatCard label="Gross wages" icon={Banknote} value={payFigure(summary?.pay, 'gross', summary?.totalGross, rate)}
               hint={summary ? `${summary.totalEmployees} on the register` : undefined}
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-gross" />
-            <StatCard label="Net wages" icon={Wallet} value={usdc(summary?.totalNet)}
-              hint="After EWA taken back"
+            <StatCard label="Net wages" icon={Wallet} value={payFigure(summary?.pay, 'net', summary?.totalNet, rate)}
+              hint={summary?.pay?.withoutFigure > 0 ? `${summary.pay.withoutFigure} without a figure` : 'After EWA taken back'}
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-net" />
-            <StatCard label="EWA taken back" icon={ArrowUpCircle} value={usdc(summary?.totalEwa)}
+            <StatCard label="EWA taken back" icon={ArrowUpCircle} value={payFigure(summary?.pay, 'takenEarly', summary?.totalEwa, rate)}
               hint="Early withdrawals deducted"
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-ewa-taken" />
-            <StatCard label="Overtime" icon={TrendingUp} value={usdc(summary?.totalOvertime)}
+            <StatCard label="Overtime" icon={TrendingUp} value={payFigure(summary?.pay, 'overtime', summary?.totalOvertime, rate)}
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-overtime" />
             <StatCard label="Waiting to be paid" icon={Clock} value={summary?.pending}
               tone={summary?.pending > 0 ? 'hold' : 'neutral'}
@@ -591,12 +598,12 @@ export default function Payroll() {
                               </div>
                             </td>
                             <td>{PAY_TYPE_WORDS[record.payrollType] || record.payrollType || 'Salary'}</td>
-                            <td data-numeric>{usdc(record.grossAmount)}</td>
+                            <td data-numeric>{payFigure(record.pay, 'gross', record.grossAmount, rate)}</td>
                             <td data-numeric style={{ paddingBlock: 10 }}>
-                              {usdc(deductionsOf(record))}
-                              {ewaTaken > 0 && <div className="i-small i-num" style={{ whiteSpace: 'nowrap' }}>incl. {usdc(ewaTaken)} EWA</div>}
+                              {inCedis(record) ? fmtGhs(record.pay.takenEarly) : usdc(deductionsOf(record))}
+                              {ewaTaken > 0 && !inCedis(record) && <div className="i-small i-num" style={{ whiteSpace: 'nowrap' }}>incl. {usdc(ewaTaken)} EWA</div>}
                             </td>
-                            <td data-numeric style={{ fontWeight: 600, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</td>
+                            <td data-numeric style={{ fontWeight: 600, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{payFigure(record.pay, 'net', record.netAmount, rate)}</td>
                             <td style={{ paddingBlock: 10 }}>
                               <StatusTag status={record.status} />
                               {record.failureReason && (
@@ -606,7 +613,7 @@ export default function Payroll() {
                             <td data-numeric>
                               <div style={{ display: 'inline-flex', gap: 6 }}>
                                 <Button size="sm" variant="ghost" onClick={() => setSelectedRecord(record)}>View breakdown</Button>
-                                {canDisburse && record.status === 'PENDING' && (
+                                {canDisburse && record.status === 'PENDING' && !inCedis(record) && (
                                   <Button size="sm" busy={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>
                                     Disburse
                                   </Button>
@@ -680,7 +687,7 @@ export default function Payroll() {
                                 <span style={{ fontWeight: 500, color: 'var(--text)' }}>{name}</span>
                               </div>
                             </td>
-                            <td data-numeric>{usdc(emp.accrued)}</td>
+                            <td data-numeric>{num(emp.accruedGhs) !== null ? fmtGhs(emp.accruedGhs) : usdc(emp.accrued)}</td>
                             <td data-numeric>{usdc(emp.withdrawn)}</td>
                             <td data-numeric style={{ fontWeight: 600 }}>{usdc(emp.available)}</td>
                             <td>{eligible ? <Tag tone="go">Eligible</Tag> : <Tag tone="neutral">Nothing to take</Tag>}</td>
@@ -866,19 +873,19 @@ function Breakdown({ record, onClose }) {
 
       <div style={{ display: 'grid' }}>
         <p className="i-caption" style={{ marginBottom: 4 }}>Earnings</p>
-        <Row label={record.payrollType === 'HOURLY' ? `Regular pay (${num(record.totalHours) ?? 0} h worked)` : 'Regular pay'} value={usdc(record.baseAmount)} />
-        <Row label={`Overtime (${num(record.overtimeHours) ?? 0} h)`} value={usdc(record.overtimeAmount)} />
+        <Row label={record.payrollType === 'HOURLY' ? `Regular pay (${num(record.totalHours) ?? 0} h worked)` : 'Regular pay'} value={payFigure(record.pay, 'base', record.baseAmount, rate)} />
+        <Row label={`Overtime (${num(record.overtimeHours) ?? 0} h)`} value={payFigure(record.pay, 'overtime', record.overtimeAmount, rate)} />
         {bonus > 0 && <Row label="Bonus" value={usdc(bonus)} />}
         {tips > 0 && <Row label="Tips" value={usdc(tips)} />}
-        <Row label="Gross earnings" value={usdc(record.grossAmount)} strong />
+        <Row label="Gross earnings" value={payFigure(record.pay, 'gross', record.grossAmount, rate)} strong />
       </div>
 
       <div style={{ display: 'grid' }}>
         <p className="i-caption" style={{ marginBottom: 4 }}>Deductions</p>
         <Row label="Tax withheld" value={usdc(minus(record.taxAmount))} />
         <Row label="Other deductions" value={usdc(minus(record.deductionAmount))} />
-        <Row label="Early wage access taken" value={usdc(minus(record.ewaDeduction))} />
-        <Row label="Total deductions" value={usdc(totalDeductions)} strong />
+        <Row label="Early wage access taken" value={inCedis(record) ? fmtGhs(minus(record.pay.takenEarly)) : usdc(minus(record.ewaDeduction))} />
+        <Row label="Total deductions" value={inCedis(record) ? fmtGhs(minus(record.pay.takenEarly)) : usdc(totalDeductions)} strong />
       </div>
 
       <div className="i-well" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 16 }}>
@@ -886,7 +893,7 @@ function Breakdown({ record, onClose }) {
           <div style={{ fontWeight: 600, color: 'var(--text)' }}>Net pay</div>
           <div className="i-small">{record.status === 'PROCESSED' ? 'Paid to the employee' : 'What they will be paid'}</div>
         </div>
-        <div className="i-num" style={{ ...bigFigure, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{usdc(record.netAmount)}</div>
+        <div className="i-num" style={{ ...bigFigure, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{payFigure(record.pay, 'net', record.netAmount, rate)}</div>
       </div>
 
       {record.paidAt && <p className="i-small" style={{ textAlign: 'right' }}>Paid on {dateOnly(record.paidAt)}</p>}

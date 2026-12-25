@@ -54,7 +54,7 @@ export const spokenStatus = (visual) => (visual.known ? visual.label : 'status u
  * What the server reports for a table, in the shape TwinStateFrame compares:
  * the status key, or undefined while it has not been reported.
  */
-export const serverStatusOf = (table) => (table ? (table.currentTab ? table.currentTab.status ?? null : 'FREE') : undefined);
+export const serverStatusOf = (table) => (table ? (table.currentTab ? table.currentTab.status ?? null : table.needsCleaning ? 'CLEANING' : 'FREE') : undefined);
 
 /* ---------- Placing tables ---------- */
 

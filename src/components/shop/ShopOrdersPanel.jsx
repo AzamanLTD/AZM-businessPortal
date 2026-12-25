@@ -9,6 +9,9 @@
 //   • Handing over needs the customer's code: typed, typed by a USB scanner
 //     reading the customer's QR, or read by this computer's camera where the
 //     browser can. A pay-at-the-store order also needs "I took the payment".
+//   • A wrong tap goes one step back, an order can be cancelled with a reason, and
+//     one that names no branch asks which (OrderTrouble.jsx). What a customer says
+//     is wrong with an order is answered in the card under this one.
 //   • The store's own pickup/delivery switches sit in the header.
 //
 // Rights: reading needs orders.view or orders.manage; moving and handing
@@ -16,12 +19,12 @@
 // storefront.manage. The server checks all of them again.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck } from '@/components/icons';
+import { Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck, Undo2 } from '@/components/icons';
 
 import { shopOrders as api } from '@/lib/api';
 import { getSocket, joinBusinessOrders, leaveBusinessOrders } from '@/lib/socket';
 import {
-  LANES, SHOP_RIGHTS_WORK, SHOP_SETTINGS_WORK, actionWord, addressLine, handoverRefusal, laneOf, moneyWord, nextStep,
+  LANES, SHOP_RIGHTS_GIVE_BACK, SHOP_RIGHTS_WORK, SHOP_SETTINGS_WORK, actionWord, addressLine, handoverRefusal, laneOf, mayCancel, moneyWord, nextStep,
   paymentWord, readCode, stageWord,
 } from '@/lib/shopOrdersModel';
 import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
@@ -29,6 +32,7 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
+import { BranchDialog, CancelDialog, OrderProblems } from '@/components/shop/OrderTrouble';
 
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const itemsLine = (o) => (o.items || []).map((i) => `${i.quantity} × ${i.name}`).join(', ') || o.title || '—';
@@ -129,7 +133,7 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
   );
 }
 
-function OrderTile({ order, mayWork, onStep, stepping, onHandOver, isNew }) {
+function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, onCancel, onBranch, isNew }) {
   const next = nextStep(order);
   const money = moneyWord(order);
   const where = addressLine(order.deliveryAddress);
@@ -147,9 +151,17 @@ function OrderTile({ order, mayWork, onStep, stepping, onHandOver, isNew }) {
       <div style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)' }}>{itemsLine(order)}</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <Tag tone={order.fulfilment === 'DELIVERY' ? 'cool' : 'neutral'}>{order.fulfilment === 'DELIVERY' ? 'Delivery' : 'Pickup'}</Tag>
-        <Tag tone={order.payment === 'PAID' ? 'go' : order.payment === 'AT_STORE' ? 'hold' : 'stop'}>{order.externalReceiptRequired ? 'External payment' : paymentWord(order)}</Tag>
+        <Tag tone={order.payment === 'PAID' || order.paymentState === 'CONFIRMED' ? 'go' : order.payment === 'AT_STORE' ? 'hold' : 'stop'}>{order.externalReceiptRequired && !order.paymentState ? 'External payment' : paymentWord(order)}</Tag>
         {order.stage && <Tag tone="flux">{stageWord(order.stage)}</Tag>}
+        {order.branch && <Tag tone="neutral">{order.branch.label || order.branch.address || 'Branch'}</Tag>}
       </div>
+      {order.customerNotes && <div className="i-text" style={{ fontSize: 13 }}>“{order.customerNotes}”</div>}
+      {order.branchNeeded && (
+        <div className="i-text" style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>Nobody said which branch packs this.</span>
+          {mayWork && <Button size="sm" onClick={() => onBranch(order)}>Choose</Button>}
+        </div>
+      )}
       {where && (
         <div className="i-text" style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13 }}>
           <MapPin size={14} aria-hidden style={{ marginTop: 2, flex: 'none' }} />
@@ -170,6 +182,16 @@ function OrderTile({ order, mayWork, onStep, stepping, onHandOver, isNew }) {
           {order.canHandOver && (
             <Button size="sm" variant={laneOf(order) === 'WAITING' ? 'primary' : 'ghost'} icon={QrCode} onClick={() => onHandOver(order)}>Hand over</Button>
           )}
+        </div>
+      )}
+      {mayWork && (order.canStepBack || mayCancel(order)) && (
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          {order.canStepBack ? (
+            <Button size="sm" variant="ghost" icon={Undo2} disabled={stepping} onClick={() => onStepBack(order)}>
+              Back to {stageWord(order.stageBefore).toLowerCase()}
+            </Button>
+          ) : <span />}
+          {mayCancel(order) && <Button size="sm" variant="ghost" onClick={() => onCancel(order)}>Cancel order</Button>}
         </div>
       )}
     </li>
@@ -209,6 +231,8 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   const qc = useQueryClient();
   const mayWork = can(SHOP_RIGHTS_WORK);
   const maySet = can(SHOP_SETTINGS_WORK);
+  const [cancelling, setCancelling] = useState(null);
+  const [branchFor, setBranchFor] = useState(null);
   const [handover, setHandover] = useState(null);
   const [scan, setScan] = useState('');
   const tellPage = useRef(onNewOrder);
@@ -228,7 +252,10 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
       if (payload?.orderId) tellPage.current?.(payload.orderId);
       toast.success(`New order${payload?.orderRef ? ` ${payload.orderRef}` : ''}${payload?.fulfilment === 'DELIVERY' ? ' for delivery' : ''}.`);
     };
-    const onUpdated = () => qc.invalidateQueries({ queryKey: ['shop-orders'] });
+    const onUpdated = () => {
+      qc.invalidateQueries({ queryKey: ['shop-orders'] });
+      qc.invalidateQueries({ queryKey: ['shop-problems'] });
+    };
     const join = () => joinBusinessOrders();
     // What came while the connection was down was never announced: read it.
     const rejoin = () => {
@@ -249,7 +276,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   }, [qc]);
 
   const step = useMutation({
-    mutationFn: ({ order, stage }) => api.moveStage(order.id, stage),
+    mutationFn: ({ order, stage, back }) => (back ? api.stepBack(order.id, order.stage) : api.moveStage(order.id, stage)),
     onSuccess: (res, { order }) => {
       toast.success(`${refOf(order)}: ${stageWord(res?.order?.stage)}.`);
       qc.invalidateQueries({ queryKey: ['shop-orders'] });
@@ -274,10 +301,12 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
     setHandover({ order, code: parsed.text });
   };
 
+  const reread = () => { qc.invalidateQueries({ queryKey: ['shop-orders'] }); qc.invalidateQueries({ queryKey: ['orders'] }); };
   const options = settingsQ.data?.options;
   const toggle = (key, value) => saveSettings.mutate({ [key]: value });
 
   return (
+    <>
     <Card style={{ marginTop: 32 }} data-testid="shop-orders-panel">
       <CardHead>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', width: '100%' }}>
@@ -345,6 +374,8 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
                       order={order} mayWork={mayWork} isNew={newIds?.has(order.id)}
                       stepping={step.isPending}
                       onStep={(o, stage) => step.mutate({ order: o, stage })}
+                      onStepBack={(o) => step.mutate({ order: o, back: true })}
+                      onCancel={setCancelling} onBranch={setBranchFor}
                       onHandOver={(o) => setHandover({ order: o, code: '' })}
                     />
                   ))}
@@ -360,9 +391,13 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
           order={handover.order}
           initialCode={handover.code}
           onClose={() => setHandover(null)}
-          onDone={() => { setHandover(null); qc.invalidateQueries({ queryKey: ['shop-orders'] }); qc.invalidateQueries({ queryKey: ['orders'] }); }}
+          onDone={() => { setHandover(null); reread(); }}
         />
       )}
+      {cancelling && <CancelDialog order={cancelling} onClose={() => setCancelling(null)} onDone={reread} />}
+      {branchFor && <BranchDialog order={branchFor} onClose={() => setBranchFor(null)} onDone={reread} />}
     </Card>
+    <OrderProblems mayWork={mayWork} mayGiveBack={can(SHOP_RIGHTS_GIVE_BACK)} />
+    </>
   );
 }

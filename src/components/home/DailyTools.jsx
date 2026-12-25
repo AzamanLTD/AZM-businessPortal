@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
 import { pageAvailable } from '@/lib/capabilities';
 import { gateFor } from '@/lib/routeGates';
+import { TABLE_BOOKINGS_READ } from '@/lib/tableBookings';
 
 const TILL = { to: '/pos', till: true, needs: [] };
 const ORDERS = { to: '/orders', label: 'Customer orders', needs: [['orders.view', 'orders.manage']] };
@@ -22,7 +23,7 @@ export const DAILY_TOOLS = {
     { to: '/dine-in', label: 'Counter and tabs', needs: ['restaurant.dinein.manage'] },
     { ...TILL, label: 'Takeaway till' },
     { to: '/restaurant-kitchen', label: 'Kitchen tickets', needs: ['restaurant.kitchen.view'] },
-    { to: '/reservations', label: 'Table bookings', needs: [BOOKINGS_READ] },
+    { to: '/table-bookings', label: 'Table bookings', needs: [TABLE_BOOKINGS_READ] },
     ORDERS,
   ],
   RETAIL: [

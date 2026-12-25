@@ -13,7 +13,8 @@
  *     suspend/reactivate and terminate `employees.terminate`; rights
  *     `employees.permissions`. Only changed fields are sent, so changing a
  *     title never asks for the pay right.
- *   - pay is USDC (salary a month, or a rate an hour).
+ *   - pay is agreed in cedis and kept as typed: `salaryAmountGhs` a month or `hourlyRateGhs` an
+ *     hour. Somebody added before that has only the USDC figure, shown as about so many cedis.
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,9 +29,9 @@ import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, DropdownMenu, DropdownMenuItem, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Switch, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
-import { dateOnly, failure, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
+import { dateOnly, failure, ghs, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
-import { CEDI_ENTRY_CLOSED, CEDI_ENTRY_HINT, cediInput, isCediInput } from '@/lib/cedi';
+import { cediInput, isCediInput } from '@/lib/cedi';
 import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
 import { businessTypeOf } from '@/lib/capabilities';
 import { mayManage } from '@/lib/teamAuthority';
@@ -71,10 +72,21 @@ const pair = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(mi
  */
 const payKnown = (e) => Boolean(e) && Object.prototype.hasOwnProperty.call(e, 'payrollType');
 
-/** What someone is paid. The server keeps pay in USDC; it is shown in cedis at `rate`. */
-const payOf = (e, rate) => (!payKnown(e) ? 'Shown to payroll staff only' : e.payrollType === 'SALARY'
-  ? (num(e.salaryAmount) != null ? `${usdc(e.salaryAmount, rate)} a month` : 'No salary set')
-  : (num(e.hourlyRate) != null ? `${usdc(e.hourlyRate, rate)} an hour` : 'No rate set'));
+/** What someone is paid: the cedis agreed, else the older USDC figure at `rate`. */
+const payOf = (e, rate) => {
+  if (!payKnown(e)) return 'Shown to payroll staff only';
+  const salary = e.payrollType === 'SALARY';
+  const [agreed, older] = salary ? [e.salaryAmountGhs, e.salaryAmount] : [e.hourlyRateGhs, e.hourlyRate];
+  if (num(agreed) == null && num(older) == null) return salary ? 'No salary set' : 'No rate set';
+  return `${num(agreed) != null ? ghs(agreed) : usdc(older, rate)} ${salary ? 'a month' : 'an hour'}`;
+};
+/** The same pay as the field of the form: exact when it was agreed in cedis. */
+const payInField = (e, rate) => {
+  if (!payKnown(e)) return '';
+  const salary = e.payrollType === 'SALARY';
+  const agreed = num(salary ? e.salaryAmountGhs : e.hourlyRateGhs);
+  return agreed != null ? agreed.toFixed(2) : cediInput(salary ? e.salaryAmount : e.hourlyRate, rate);
+};
 
 const blankAdd = () => ({ azmId: '', role: 'STAFF', title: '', department: '', payrollType: 'HOURLY', pay: '' });
 const payField = (type) => (type === 'SALARY' ? 'salaryGhs' : 'hourlyRateGhs');
@@ -82,12 +94,9 @@ const PAY_FORMAT = 'Give the pay in cedis, like 25 or 25.50.';
 /** Whether the server says it took the pay sent in cedis. One that does not know the fields says nothing. */
 const payTaken = (res, sent) => ['salaryGhs', 'hourlyRateGhs'].every((k) => sent[k] === undefined || Number(res?.entered?.[k] ?? NaN) === Number(sent[k]));
 
-/** Pay typed in cedis; the server converts it at its own rate, so without one it cannot be set. */
-function PayInput({ type, rate, ...rest }) {
-  return (
-    <Input label={type === 'SALARY' ? 'Salary a month (GH₵)' : 'Rate an hour (GH₵)'} inputMode="decimal" placeholder="0.00"
-      disabled={rate === null} hint={rate === null ? CEDI_ENTRY_CLOSED : CEDI_ENTRY_HINT} {...rest} />
-  );
+/** Pay typed in cedis, and kept in cedis as typed. */
+function PayInput({ type, ...rest }) {
+  return <Input label={type === 'SALARY' ? 'Salary a month (GH₵)' : 'Rate an hour (GH₵)'} inputMode="decimal" placeholder="0.00" {...rest} />;
 }
 
 export default function Employees() {
@@ -233,7 +242,7 @@ export default function Employees() {
   // ── Opening the dialogs ─────────────────────────────────────────────────
   const openEdit = (person) => {
     setEditing(person);
-    const pay = payKnown(person) ? cediInput(person.payrollType === 'SALARY' ? person.salaryAmount : person.hourlyRate, rate) : '';
+    const pay = payInField(person, rate);
     setEditForm({
       role: person.role, title: person.title || '', department: person.department || '',
       payrollType: person.payrollType || 'HOURLY', paymentPreference: person.paymentPreference || 'AZAMAN_BALANCE',
@@ -462,7 +471,7 @@ export default function Employees() {
             {may.pay && <Select label="Pay" value={addForm.payrollType} onChange={(e) => setAddForm({ ...addForm, payrollType: e.target.value })} options={PAY_TYPES} />}
           </div>
           {may.pay
-            ? <PayInput type={addForm.payrollType} rate={rate} value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
+            ? <PayInput type={addForm.payrollType} value={addForm.pay} onChange={(e) => setAddForm({ ...addForm, pay: e.target.value })} />
             : <p className="i-small" data-testid="add-pay-no-right">Pay is set by someone with the payroll right (“payroll.process”).</p>}
           <div style={actions}>
             <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
@@ -496,7 +505,7 @@ export default function Employees() {
             ) : may.pay && editing.userId !== user?.id ? (
               <div style={pair}>
                 <Select label="Pay" value={editForm.payrollType} onChange={(e) => setEditForm({ ...editForm, payrollType: e.target.value, pay: '' })} options={PAY_TYPES} />
-                <PayInput type={editForm.payrollType} rate={rate} value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
+                <PayInput type={editForm.payrollType} value={editForm.pay} onChange={(e) => setEditForm({ ...editForm, pay: e.target.value })} />
               </div>
             ) : (
               <p className="i-small">Pay: {payOf(editing, rate)}. {editing.userId === user?.id ? 'No one changes their own pay; the owner does.' : 'Changing pay needs the “payroll.process” right.'}</p>
