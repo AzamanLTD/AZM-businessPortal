@@ -535,6 +535,7 @@ export function peopleStandIn(q, who) {
   // ── The ledger (BusinessLedgerEntry) ──────────────────────────────────────
   // INCOME is stored positive, everything else negative; a native-cedi row has amount null.
   const ledger = [];
+  const papers = new Set(); // ids of the entries whose paper is kept
   const addLedger = (daysBack, hour, row) => ledger.push({
     id: uid(6, ledger.length + 1), businessProfileId: bizId, currency: null, amount: null, amountGhs: null, sourceType: null, sourceId: null,
     metadata: {}, reversalOfId: null, createdAt: daysAgo(daysBack, hour), ...row,
@@ -792,7 +793,20 @@ export function peopleStandIn(q, who) {
       if (p.has('limit') || p.has('offset')) return prismaInvalid('this.prisma.businessLedgerEntry.findMany()', `Argument \`${p.has('limit') ? 'take' : 'skip'}\`: Invalid value provided. Expected Int, provided String.`);
       let rows = inWindow(ledger, p.get('startDate'), p.get('endDate')).filter((e) => (!p.get('type') || e.type === p.get('type')) && (!p.get('category') || e.category === p.get('category')));
       rows = rows.slice().sort((a, c) => ms(c.createdAt) - ms(a.createdAt));
-      return ok({ success: true, result: { entries: rows.slice(0, 100), total: rows.length, hasMore: rows.length > 100 } });
+      // Each row also says who wrote it down (null when Azaman did) and whether its paper is kept.
+      return ok({ success: true, result: { entries: rows.slice(0, 100).map((e) => ({ ...e, hasPhoto: papers.has(e.id), by: e.by ?? null })), total: rows.length, hasMore: rows.length > 100 } });
+    })),
+    // routes/businessOSSpendingRoutes.js GET (finance.view) and POST (finance.ledger.manage, multipart `photo`) /finance/spending/:id/photo —
+    // GET { success, id, mime, image } in base64, 404 NO_PHOTO; POST { success, id, hasPhoto: true }, 409 NOT_BY_HAND for what Azaman wrote. The server decodes the picture; here it is only marked.
+    R('GET', at(`${B}/finance/spending/:id/photo`), 'finance-paper', need(['finance.view'], (m) => (papers.has(m[1])
+      ? ok({ success: true, id: m[1], mime: 'image/png', image: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==' })
+      : fail('There is no photo of this expense.', 404)))),
+    R('POST', at(`${B}/finance/spending/:id/photo`), 'finance-paper', need(['finance.ledger.manage'], (m) => {
+      const e = ledger.find((x) => x.id === m[1]);
+      if (!e || e.type === 'INCOME') return fail('This expense is not here.', 404);
+      if (e.sourceType !== 'MANUAL') return fail('Azaman wrote this one. It is put right where it happened.', 409);
+      papers.add(e.id);
+      return ok({ success: true, id: e.id, hasPhoto: true });
     })),
     // routes/businessOSRoutes.js POST /ledger — finance.ledger.manage; services/businessOS/businessLedgerService.js createEntry. Sign comes from the TYPE; `date` is NOT read (entryDate is), so the entry is stamped now; description is required though the page calls it optional. 201 { success, entry }; every refusal 400 { success:false, message }
     R('POST', at(`${B}/ledger`), 'finance-write', need(['finance.ledger.manage'], (m, body) => {

@@ -1,5 +1,6 @@
 /**
- * New invoice: find the customer by their AZM ID, write the lines and taxes,
+ * New invoice: choose the customer (somebody this shop has dealt with, or
+ * anybody by their AZM ID), write the lines and taxes, say by when to pay,
  * and either keep it as a draft or send it to the customer's app.
  *
  * What the server does with it (businessInvoiceController.createInvoice,
@@ -32,9 +33,10 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { Avatar, Button, Dialog, Input, Select, Textarea } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { fmtCedi, toNumber } from '@/lib/commerceMoney';
+import { formatDate } from '@/lib/utils';
 import { isRefused } from './QueryFailed';
 import {
-  parsePrice, parseQuantity, parseTaxValue, previewTotals, taxLineFromPreset, whyFailed,
+  dayIn, parsePrice, parseQuantity, parseTaxValue, previewTotals, taxLineFromPreset, whyFailed,
 } from './invoiceModel';
 import { useInvoiceRights } from './useInvoiceRights';
 import InvoicePaper from './InvoicePaper';
@@ -57,10 +59,29 @@ function CustomerLookup({ customer, onSelect, onClear }) {
   const [problem, setProblem] = useState(null);
   const [busy, setBusy] = useState(false);
 
+  // Typing asks once it rests. An AZM ID is looked up by Find, for it may be
+  // somebody new.
+  const [word, setWord] = useState('');
+  useEffect(() => {
+    const rests = setTimeout(() => setWord(azamanId.trim()), 250);
+    return () => clearTimeout(rests);
+  }, [azamanId]);
+  const known = useQuery({
+    queryKey: ['invoice-people', word],
+    queryFn: () => invoicesApi.people(word),
+    enabled: !customer,
+    retry: false,
+    placeholderData: (before) => before,
+  });
+  const people = (known.data?.people || []).slice(0, 6);
+
   const find = async () => {
     const id = azamanId.trim().toUpperCase();
     setProblem(null);
-    if (!id.startsWith('AZM-')) { setProblem('Enter an AZM ID that starts with AZM-, for example AZM-123456789.'); return; }
+    if (!id.startsWith('AZM-')) {
+      setProblem(people.length ? 'Choose them below, or type their whole AZM ID.' : 'Nobody you have dealt with has that name. Type their AZM ID, for example AZM-123456789.');
+      return;
+    }
     setBusy(true);
     try {
       const answer = await invoicesApi.lookupCustomer(id);
@@ -82,9 +103,9 @@ function CustomerLookup({ customer, onSelect, onClear }) {
         display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 'var(--r4)',
         border: '1px solid var(--line)', background: 'var(--surface-sunk)',
       }}>
-        <Avatar name={customer.username} src={customer.profilePictureUrl} size={36} />
+        <Avatar name={customer.name || customer.username} src={customer.profilePictureUrl} size={36} />
         <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
-          <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{customer.username}</div>
+          <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{customer.name || customer.username}</div>
           {customer.azamanId && <div className="i-small"><span className="i-code" style={{ fontSize: 13, color: 'var(--text-2)' }}>{customer.azamanId}</span></div>}
         </div>
         <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Choose a different customer" onClick={onClear} />
@@ -96,8 +117,8 @@ function CustomerLookup({ customer, onSelect, onClear }) {
       <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => { e.preventDefault(); find(); }}>
         <div style={{ flex: 1 }}>
           <Input
-            aria-label="Customer AZM ID"
-            placeholder="Customer AZM ID, for example AZM-123456789"
+            aria-label="Customer name or AZM ID"
+            placeholder="Name, or AZM ID"
             value={azamanId}
             onChange={(e) => { setAzamanId(e.target.value); setProblem(null); }}
           />
@@ -105,6 +126,41 @@ function CustomerLookup({ customer, onSelect, onClear }) {
         <Button type="submit" icon={Search} busy={busy}>Find</Button>
       </form>
       {problem && <div role="alert" style={problemStyle}>{problem}</div>}
+      {people.length > 0 && (
+        <div role="group" aria-label="People you have dealt with" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {people.map((person) => (
+            <button
+              key={person.id} type="button" data-testid="invoice-person" onClick={() => onSelect(person)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 40, maxWidth: '100%', padding: '4px 12px 4px 6px', cursor: 'pointer',
+                borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--text)', font: '500 13px/1.3 var(--font)',
+              }}
+            >
+              <Avatar name={person.name || person.username} src={person.profilePictureUrl} size={28} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name || person.username}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── By when ─────────────────────────────────────────────────────────────────
+const SOON = [['Today', 0], ['In 7 days', 7], ['In 14 days', 14], ['In 30 days', 30]];
+
+function PayBy({ day, onChange }) {
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div role="group" aria-label="Pay by" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {SOON.map(([words, days]) => {
+          const value = dayIn(days);
+          return <Button key={words} size="sm" variant={day === value ? 'primary' : undefined} aria-pressed={day === value} onClick={() => onChange(day === value ? '' : value)}>{words}</Button>;
+        })}
+      </div>
+      <div style={{ maxWidth: 220 }}>
+        <Input label="Another day (optional)" type="date" min={dayIn(0)} max={dayIn(366)} value={day} onChange={(e) => onChange(e.target.value)} />
+      </div>
     </div>
   );
 }
@@ -121,6 +177,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
   const [locationId, setLocationId] = useState('');
   const [tableId, setTableId] = useState('');
   const [note, setNote] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null); // null | 'save' | 'send'
 
@@ -150,7 +207,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
     if (preset) setTaxes((rows) => (rows.length ? rows : [taxLineFromPreset(preset)]));
   }, [defaultApplied, presetsQuery.isSuccess, presetsQuery.data]);
 
-  const dirty = Boolean(customer || note.trim() || taxTouched || lines.some((l) => l.description.trim() || l.unitPrice.trim()));
+  const dirty = Boolean(customer || dueDate || note.trim() || taxTouched || lines.some((l) => l.description.trim() || l.unitPrice.trim()));
 
   // ── Lines and taxes ──────────────────────────────────────────────────────
   const setLine = (i, key, value) => setLines((rows) => rows.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
@@ -177,8 +234,9 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
   const place = [chosenLocation?.label, tables.find((t) => t.id === tableId)?.label].filter(Boolean).join(', ');
   const paper = {
     shop: { name: bizProfile?.businessName || 'Your business', logoUrl: bizProfile?.logoUrl, place, colour: shopColour(null, bizProfile) },
-    billedTo: customer?.username || '—',
+    billedTo: customer?.name || customer?.username || '—',
     date: ['Sent', '—'],
+    due: dueDate ? formatDate(dueDate) : null,
     lines: written.length ? written.map((row) => ({
       key: row.i, quantity: parseQuantity(row.line.quantity) ?? '—', description: row.line.description.trim() || '—',
       each: parsePrice(row.line.unitPrice) !== null ? fmtCedi(row.line.unitPrice) : null,
@@ -197,7 +255,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
 
   // ── What is sent ─────────────────────────────────────────────────────────
   const build = () => {
-    if (!customer) return { error: 'Find the customer by their AZM ID first.' };
+    if (!customer) return { error: 'Choose the customer first.' };
     const lineItems = [];
     for (const [i, line] of lines.entries()) {
       const description = line.description.trim();
@@ -232,6 +290,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
         lineItems,
         ...(leaveTaxesToServer ? {} : { taxLines }),
         businessNote: note.trim() || undefined,
+        dueDate: dueDate || undefined,
       },
     };
   };
@@ -275,7 +334,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
     }
     try {
       await invoicesApi.send(invoice.id);
-      toast.go(`${invoice.invoiceRef} sent to ${customer.username}.`);
+      toast.go(`${invoice.invoiceRef} sent to ${customer.name || customer.username}.`);
     } catch (e) {
       // The draft exists now, so the dialog does not stay open to make a second one.
       toast.stop(`${invoice.invoiceRef} was saved as a draft but could not be sent`, { description: whyFailed(e) });
@@ -362,6 +421,11 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
             <Button variant="ghost" size="sm" icon={Plus} onClick={addTax}>Add a tax</Button>
             {totals.taxTotal > 0 && <span className="i-small">Taxes <strong className="i-num i-strong">{fmtCedi(totals.taxTotal)}</strong></span>}
           </div>
+        </section>
+
+        <section style={{ display: 'grid', gap: 10 }} aria-label="Pay by">
+          <h3 className="i-h3">Pay by</h3>
+          <PayBy day={dueDate} onChange={setDueDate} />
         </section>
 
         <section style={{ display: 'grid', gap: 10 }} aria-label="Place">

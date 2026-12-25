@@ -8,6 +8,8 @@
  * the business's products, and receiving says plainly how many lines will and
  * will not change stock.
  *
+ * Receiving asks what came, because a delivery is often short (WhatCame.jsx).
+ *
  * A line may be ordered in packs (`unitsPerPack`): its quantity is then packs
  * and its cost is the cost of one pack, and the form and the receive step say
  * how many units that is, because stock is kept in units.
@@ -26,6 +28,7 @@ import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from 
 import { toast } from '@/lib/toast';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
+import WhatCame, { deliveryOf } from './WhatCame';
 import {
   asList, cediFieldText, dateText, hasFigure, MAX_PACK_LINE_UNITS, NO_CEDI_COST, packsText, pesewasOf, pesewasText, plainMessage, PO_OPEN, PO_STATUS,
   statusOf, unitCountText, unitsOfLine, wholeNumber,
@@ -229,14 +232,18 @@ function OrderDetail({ order, start, canManage, onClose }) {
   const queryClient = useQueryClient();
   const [step, setStep] = useState(start); // null | 'receive' | 'cancel'
   const [problem, setProblem] = useState(null);
+  const [typed, setTyped] = useState({}); // what came, by line, as typed
   const lines = asList(order.items);
+  const delivery = deliveryOf(lines, typed);
+  // Orders received before anybody was asked how much came say 0 on every line.
+  const knowsWhatCame = order.status === 'RECEIVED' && lines.some((l) => l.receivedQty > 0);
   const tied = lines.filter((l) => l.productId).length;
   const packed = lines.filter((l) => l.productId && l.unitsPerPack);
   const open = PO_OPEN.includes(order.status);
 
   const change = useMutation({
-    mutationFn: (status) => retailApi.updatePurchaseOrder(order.id, { status }),
-    onSuccess: (_, status) => {
+    mutationFn: (body) => retailApi.updatePurchaseOrder(order.id, body),
+    onSuccess: (_, { status }) => {
       queryClient.invalidateQueries({ queryKey: ['retail'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
       toast.go(status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
@@ -270,7 +277,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
                 <tr key={l.id}>
                   <td style={{ color: 'var(--text)', paddingTop: 10, paddingBottom: 10 }}>{l.productName}{!l.productId && <div className="i-small">Not tied to a product</div>}</td>
                   <td>{l.sku ? <span className="i-code" style={CODE}>{l.sku}</span> : '—'}</td>
-                  <td data-numeric>{l.unitsPerPack ? <>{packsText(l.quantity, l.unitsPerPack)}<div className="i-small">{unitCountText(unitsOfLine(l))}</div></> : fmtCount(l.quantity)}</td>
+                  <td data-numeric>{l.unitsPerPack ? <>{packsText(l.quantity, l.unitsPerPack)}<div className="i-small">{unitCountText(unitsOfLine(l))}</div></> : fmtCount(l.quantity)}{knowsWhatCame && l.receivedQty !== l.quantity && <div className="i-small">{l.receivedQty === 0 ? 'None came' : `${fmtCount(l.receivedQty)} came`}</div>}</td>
                   <td data-numeric>{inCedis && hasFigure(l.unitCostGhs) ? fmtCedi(l.unitCostGhs) : '—'}{l.unitsPerPack && <div className="i-small">per pack</div>}</td>
                   <td data-numeric>{inCedis && hasFigure(l.lineTotalGhs) ? fmtCedi(l.lineTotalGhs) : '—'}</td>
                 </tr>
@@ -303,6 +310,8 @@ function OrderDetail({ order, start, canManage, onClose }) {
           </div>
         </div>
       )}
+      {step === 'receive' && <WhatCame lines={lines} typed={typed} onChange={setTyped} />}
+      {step === 'receive' && delivery.nothing && <div className="i-small" role="status">Nothing came at all? Go back and cancel the order instead.</div>}
       {step === 'cancel' && (
         <div className="i-banner">
           <X size={16} strokeWidth={1.75} />
@@ -324,7 +333,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
         {step === 'receive' && (
           <>
             <Button variant="ghost" onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
-            <Button variant="primary" icon={CheckCircle2} busy={change.isPending} onClick={() => change.mutate('RECEIVED')}>
+            <Button variant="primary" icon={CheckCircle2} busy={change.isPending} disabled={!delivery.ready} onClick={() => change.mutate(delivery.body)}>
               {tied > 0 ? 'Receive and add to stock' : 'Mark received'}
             </Button>
           </>
@@ -332,7 +341,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
         {step === 'cancel' && (
           <>
             <Button variant="ghost" onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
-            <Button variant="danger" busy={change.isPending} onClick={() => change.mutate('CANCELLED')}>Cancel this order</Button>
+            <Button variant="danger" busy={change.isPending} onClick={() => change.mutate({ status: 'CANCELLED' })}>Cancel this order</Button>
           </>
         )}
         {step === null && <Button variant="ghost" onClick={onClose}>Close</Button>}

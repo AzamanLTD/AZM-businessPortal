@@ -45,6 +45,7 @@ function Total({ text }) {
  * @param {string} [props.reference]        the invoice number, once there is one
  * @param {string} props.billedTo
  * @param {[string, string]} props.date     what the date is, and the date: ['Sent', '22 Dec 2026']
+ * @param {string} [props.due]              the day to pay by
  * @param {{ key: string|number, quantity: any, description: string, each: string, amount: string }[]} props.lines
  * @param {{ key: string, name: string, value: string }[]} props.sums
  * @param {{ label: string, value: string }} props.total
@@ -52,7 +53,7 @@ function Total({ text }) {
  * @param {string} [props.status]           the server's status; only it stamps the paper
  * @param {string} [props.stampedAt]
  */
-export default function InvoicePaper({ shop, reference, billedTo, date, lines, sums, total, note, status, stampedAt }) {
+export default function InvoicePaper({ shop, reference, billedTo, date, due, lines, sums, total, note, status, stampedAt }) {
   const { theme } = useTheme();
   const [tier] = useAzTier();
   const dark = theme === 'dark';
@@ -98,6 +99,7 @@ export default function InvoicePaper({ shop, reference, billedTo, date, lines, s
           <dl className="inv-meta">
             <div><dt>Billed to</dt><dd>{billedTo}</dd></div>
             <div><dt>{date[0]}</dt><dd>{date[1]}</dd></div>
+            {due && <div><dt>Pay by</dt><dd>{due}</dd></div>}
           </dl>
 
           <table className="inv-lines">

@@ -385,7 +385,14 @@ export const financeApi = {
     return request(`/api/business-os/ledger/expenses${qs}`);
   },
   createLedgerEntry: (data) => request('/api/business-os/ledger', { method: 'POST', body: JSON.stringify(data) }),
-  deleteLedgerEntry: (id) => request(`/api/business-os/ledger/${id}`, { method: 'DELETE' })
+  deleteLedgerEntry: (id) => request(`/api/business-os/ledger/${id}`, { method: 'DELETE' }),
+  // The paper of an expense: private, so it is read only when somebody opens it.
+  getExpensePaper: (id) => request(`/api/business-os/finance/spending/${encodeURIComponent(id)}/photo`, { cache: 'no-store' }),
+  sendExpensePaper: (id, file) => {
+    const body = new FormData();
+    body.append('photo', file, 'receipt'); // the name the file has on this device stays here
+    return request(`/api/business-os/finance/spending/${encodeURIComponent(id)}/photo`, { method: 'POST', body, timeoutMs: 120_000 });
+  },
 };
 
 export function hotelOpsApiFor(businessId) {
@@ -791,7 +798,6 @@ export const bookingOpsApi = {
   listRecurring: () => request('/api/business-os/invoices/recurring'),
   enableRecurring: (invoiceId, interval) => request(`/api/business-os/invoices/${invoiceId}/enable-recurring`, { method: 'POST', body: JSON.stringify({ interval }) }),
   disableRecurring: (invoiceId) => request(`/api/business-os/invoices/${invoiceId}/disable-recurring`, { method: 'POST' }),
-  processRecurring: () => request('/api/business-os/invoices/process-recurring', { method: 'POST' }),
 
   // Booking Dashboard
   bookingDashboard: () => request('/api/business-os/booking/dashboard'),

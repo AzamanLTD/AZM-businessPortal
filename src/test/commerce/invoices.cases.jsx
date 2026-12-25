@@ -101,8 +101,8 @@ export function registerInvoicesTests() {
         await waitFor(() => expect(screen.getByText('Total paid')).toBeTruthy());
         expect(screen.getAllByText('GH₵ 95.00').length).toBeGreaterThanOrEqual(2);
         expect(screen.getByText('Dine-in tab, Table 6 (cash at counter)')).toBeTruthy();
-        // A cedi invoice is not offered a repeat the server cannot make.
-        expect(screen.queryByRole('button', { name: 'Repeat this invoice' })).toBeNull();
+        // A cedi invoice can repeat like any other.
+        expect(screen.getByRole('button', { name: 'Repeat this invoice' })).toBeTruthy();
       });
     });
 
@@ -141,14 +141,88 @@ export function registerInvoicesTests() {
         expect(tile.textContent).not.toMatch(/\$|USDC/);
       });
 
-      it('says repeating invoices are not available yet, not "No recurring invoices"', async () => {
-        mountPage(Invoices, { route: '/invoices' });
+      it('says the repeating invoices could not be loaded, not that there are none', async () => {
+        mountPage(Invoices, { route: '/invoices', fail: 'recurring' });
         await rows();
-        fireEvent.click(screen.getByRole('tab', { name: 'Recurring' }));
-        const notYet = await screen.findByTestId('recurring-not-available');
-        expect(notYet.textContent).toContain('This is not available yet.');
-        expect(screen.queryByText(/No recurring invoices|No repeating invoices/i)).toBeNull();
-        expect(askedWith('GET', '/api/business-os/invoices/recurring')).toBe(true);
+        fireEvent.click(screen.getByRole('tab', { name: 'Repeating' }));
+        expect((await screen.findByTestId('recurring-failed')).textContent).toMatch(/could not be loaded just now/i);
+        expect(screen.queryByText(/No repeating invoices/i)).toBeNull();
+      });
+    });
+
+    // ── by when, asking again, and repeating ────────────────────────────────
+    describe('waiting to be paid', () => {
+      const day = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+      const openCedi = async (extra, opts = {}) => {
+        mountPage(Invoices, { route: '/invoices', extra, ...opts });
+        const row = (await rows()).find((r) => r.textContent.includes('GH₵ 1,788.00'));
+        fireEvent.click(within(row).getByRole('button', { name: /^View / }));
+        await screen.findByTestId('invoice-paper');
+        return row;
+      };
+
+      it('offers the people this shop has dealt with, and sends the day to pay by', async () => {
+        mountPage(Invoices, { route: '/invoices', extra: 'tax=none' });
+        await rows();
+        const sent = recordBodies();
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
+        expect((await screen.findAllByTestId('invoice-person')).length).toBeGreaterThan(1);
+        fireEvent.change(screen.getByLabelText('Customer name or AZM ID'), { target: { value: 'akua' } });
+        await waitFor(() => expect(screen.getAllByTestId('invoice-person')).toHaveLength(1));
+        fireEvent.click(screen.getByTestId('invoice-person'));
+        expect(screen.getByTestId('invoice-customer').textContent).toMatch(/akua/i);
+        fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Office lunch' } });
+        fireEvent.change(screen.getByLabelText('Item 1 price'), { target: { value: '12.50' } });
+        fireEvent.click(screen.getByRole('button', { name: 'In 7 days' }));
+        expect(within(screen.getByTestId('invoice-paper')).getByText('Pay by')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
+        await waitFor(() => expect(sent.some((s) => s.method === 'POST' && s.url.endsWith(LIST))).toBe(true));
+        expect(sent.find((s) => s.method === 'POST' && s.url.endsWith(LIST)).body.dueDate).toBe(day(7));
+      });
+
+      it('leaves the day out when none was chosen, and a second tap takes it off', async () => {
+        mountPage(Invoices, { route: '/invoices', extra: 'tax=none' });
+        await rows();
+        fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
+        const paper = await screen.findByTestId('invoice-paper');
+        expect(within(paper).queryByText('Pay by')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+        expect(within(paper).getByText('Pay by')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+        expect(within(paper).queryByText('Pay by')).toBeNull();
+      });
+
+      it('says how much waits and what is late', async () => {
+        const row = await openCedi('cedi=sent&due=late');
+        expect(row.textContent).toContain('Late, was due');
+        expect(screen.getByText('Late')).toBeTruthy();
+        await waitFor(() => expect(screen.getByTestId('invoice-stat-sent').textContent).toMatch(/to be paid, 1 late/));
+      });
+
+      it('asks the customer once, then says when, and offers it no more', async () => {
+        const row = await openCedi('cedi=sent&due=soon');
+        expect(row.textContent).toContain('Pay by');
+        expect(screen.queryByText('Late')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Remind' }));
+        expect(await screen.findByTestId('invoice-reminded')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Remind' })).toBeNull();
+        expect(askedWith('POST', '/remind')).toBe(true);
+      });
+
+      it('offers no reminder to someone who may only look, nor on a paid one', async () => {
+        await openCedi('cedi=sent', { as: 'staff', rights: 'invoices.view' });
+        expect(screen.queryByRole('button', { name: 'Remind' })).toBeNull();
+      });
+
+      it('repeats a cedi invoice with taxes and lists it', async () => {
+        await openCedi('cedi=sent');
+        fireEvent.click(screen.getByRole('button', { name: 'Repeat this invoice' }));
+        expect(await screen.findByRole('button', { name: 'Stop repeating' })).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        fireEvent.click(await screen.findByRole('tab', { name: 'Repeating' }));
+        const panel = await screen.findByTestId('recurring-panel');
+        await waitFor(() => expect(within(panel).getAllByText('GH₵ 1,788.00').length).toBe(1));
+        expect(within(panel).queryByRole('button', { name: /Process/ })).toBeNull();
       });
     });
 
@@ -207,7 +281,7 @@ export function registerInvoicesTests() {
         const sent = recordBodies();
         fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
         await waitFor(() => expect(screen.getByLabelText('Tax 1 name').value).toBe('Levies'));
-        fireEvent.change(screen.getByLabelText('Customer AZM ID'), { target: { value: 'azm-ama-301' } });
+        fireEvent.change(screen.getByLabelText('Customer name or AZM ID'), { target: { value: 'azm-ama-301' } });
         fireEvent.click(screen.getByRole('button', { name: 'Find' }));
         await screen.findByTestId('invoice-customer');
         fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Office lunch' } });
@@ -228,7 +302,7 @@ export function registerInvoicesTests() {
         await rows();
         const sent = recordBodies();
         fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
-        fireEvent.change(await screen.findByLabelText('Customer AZM ID'), { target: { value: 'azm-ama-301' } });
+        fireEvent.change(await screen.findByLabelText('Customer name or AZM ID'), { target: { value: 'azm-ama-301' } });
         fireEvent.click(screen.getByRole('button', { name: 'Find' }));
         await screen.findByTestId('invoice-customer');
         fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Office lunch' } });
@@ -247,7 +321,7 @@ export function registerInvoicesTests() {
         expect((await screen.findByTestId('tax-default-note')).textContent).toMatch(/default tax/i);
         expect(asked('/api/business-os/tax-presets')).toBe(false);
         expect(asked('/api/business/locations')).toBe(false);
-        fireEvent.change(screen.getByLabelText('Customer AZM ID'), { target: { value: 'AZM-AMA-301' } });
+        fireEvent.change(screen.getByLabelText('Customer name or AZM ID'), { target: { value: 'AZM-AMA-301' } });
         fireEvent.click(screen.getByRole('button', { name: 'Find' }));
         await screen.findByTestId('invoice-customer');
         fireEvent.change(screen.getByLabelText('Item 1 description'), { target: { value: 'Catering' } });
@@ -261,7 +335,7 @@ export function registerInvoicesTests() {
         mountPage(Invoices, { route: '/invoices' });
         await rows();
         fireEvent.click(screen.getByRole('button', { name: /Create an invoice/i }));
-        fireEvent.change(await screen.findByLabelText('Customer AZM ID'), { target: { value: 'AZM-000000000' } });
+        fireEvent.change(await screen.findByLabelText('Customer name or AZM ID'), { target: { value: 'AZM-000000000' } });
         fireEvent.click(screen.getByRole('button', { name: 'Find' }));
         expect((await screen.findByRole('alert')).textContent).toBe('No customer has that AZM ID.');
       });

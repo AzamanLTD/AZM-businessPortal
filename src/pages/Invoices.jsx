@@ -12,7 +12,8 @@
  *                                          totalRevenueUsdc, totalRevenueGhs } }; invoices.view. Paid
  *                                          invoices as one cedi figure: the cedi invoices' total as it
  *                                          is, the others' at the server rate, marked ≈ when any is.
- *   POST .../:id/send, .../:id/email       invoices.manage
+ *                                          `waiting` { count, ghs, late, lateGhs }: still to be paid.
+ *   POST .../:id/send, /email, /remind     invoices.manage
  *   POST .../:id/void                      invoices.void; no reason is read or kept
  *
  * The states are InvoiceStatus: DRAFT, SENT, PAID, VOIDED. A cedi invoice
@@ -38,7 +39,7 @@ import {
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { formatDate, formatDateTime } from '@/lib/utils';
-import { fmtCount, invoiceMoney, showMoney } from '@/lib/commerceMoney';
+import { fmtCedi, fmtCount, invoiceMoney, showMoney } from '@/lib/commerceMoney';
 import { useCediRate } from '@/lib/CediRate';
 import { RATE_UNAVAILABLE, cediFigure, showCedi } from '@/lib/cedi';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -50,7 +51,7 @@ import RecurringInvoicesPanel from '@/components/commerce/RecurringInvoicesPanel
 import { EmailForm, VoidConfirm } from '@/components/commerce/InvoiceActions';
 import { useInvoiceRights } from '@/components/commerce/useInvoiceRights';
 import {
-  READ_RIGHTS, TABS, canEmail, canSend, canVoid, statusOf, wholeInvoiceList, whyFailed,
+  READ_RIGHTS, TABS, canEmail, canSend, canVoid, dueOf, statusOf, wholeInvoiceList, whyFailed,
 } from '@/components/commerce/invoiceModel';
 
 const REFUSED = { statusCode: 403 };
@@ -88,6 +89,8 @@ function tell({ done, failed }, past, verb) {
 function whenLine(inv) {
   if (inv.status === 'PAID' && inv.paidAt) return { words: `Paid ${formatDate(inv.paidAt)}`, color: 'var(--text-2)' };
   if (inv.status === 'VOIDED' && inv.voidedAt) return { words: `Voided ${formatDate(inv.voidedAt)}`, color: 'var(--text-3)' };
+  const due = dueOf(inv);
+  if (due) return { words: `${due.late ? 'Late, was due' : 'Pay by'} ${formatDate(due.day)}`, color: due.late ? 'var(--stop)' : 'var(--text-2)' };
   if (inv.status === 'SENT' && inv.sentAt) return { words: `Sent ${formatDate(inv.sentAt)}`, color: 'var(--text-2)' };
   return { words: `Created ${formatDate(inv.createdAt)}`, color: 'var(--text-3)' };
 }
@@ -183,8 +186,9 @@ export default function Invoices() {
     },
   };
 
-  // Paid to the shop directly, and taking that back. The page waits for the
-  // invoice to be read again before it says so: the stamp follows the server.
+  // Paid to the shop directly, taking that back, and asking once more. The page
+  // waits for the invoice to be read again before it says so: the stamp follows
+  // the server.
   const settlePaid = async (call, done, failed) => {
     try {
       await call();
@@ -197,6 +201,7 @@ export default function Invoices() {
     } finally { refresh(); }
   };
   act.markPaid = (inv, paid) => settlePaid(() => invoicesApi.markPaid(inv.id, paid), `${inv.invoiceRef} is marked as paid.`, 'The invoice was not marked as paid');
+  act.remind = (inv) => settlePaid(() => invoicesApi.remind(inv.id), `${inv.customer?.username || 'The customer'} is reminded of ${inv.invoiceRef}.`, 'No reminder was sent');
   act.undoPaid = (inv) => settlePaid(() => invoicesApi.undoPaid(inv.id), `${inv.invoiceRef} is waiting to be paid again.`, 'The paid mark was not taken back');
 
   // The PDF is made here, from the invoice in full (the list has no lines).
@@ -219,13 +224,14 @@ export default function Invoices() {
   // ── Figures ──────────────────────────────────────────────────────────────
   const stats = statsQuery.data?.stats;
   const figure = { loading: !can.ready || statsQuery.isLoading, failed: statsQuery.isError };
+  const waiting = stats?.waiting?.count > 0 ? stats.waiting : null;
   const paidFigure = cediFigure({ ghs: stats?.totalRevenueGhs ?? null, usdc: stats?.totalRevenueUsdc ?? null }, rate);
   const figures = !can.stats ? null : statsQuery.isError && isRefused(statsQuery.error) ? (
     <QueryFailed inline query={statsQuery} what="the invoice totals" right="invoices.view" />
   ) : (
     <div className="i-stat-row" data-testid="invoice-figures">
       <StatCard testId="invoice-stat-draft" label="Drafts" icon={FileText} value={fmtCount(stats?.draft)} hint="Not sent yet" {...figure} />
-      <StatCard testId="invoice-stat-sent" label="Sent" icon={Send} value={fmtCount(stats?.sent)} hint="Waiting to be paid" {...figure} />
+      <StatCard testId="invoice-stat-sent" label="Sent" icon={Send} value={fmtCount(stats?.sent)} hint={waiting ? `${fmtCedi(waiting.ghs)} to be paid${waiting.late ? `, ${waiting.late} late` : ''}` : 'Waiting to be paid'} {...figure} />
       <StatCard testId="invoice-stat-paid" label="Paid" icon={CheckCircle2} value={fmtCount(stats?.paid)} {...figure} />
       <StatCard testId="invoice-stat-voided" label="Voided" icon={Ban} value={fmtCount(stats?.voided)} {...figure} />
       <StatCard
@@ -256,7 +262,7 @@ export default function Invoices() {
         <Empty
           icon={Receipt}
           title={tab === 'ALL' ? 'No invoices yet' : `No ${label} invoices`}
-          body={tab === 'ALL' ? 'Bill a customer by their AZM ID. They get the invoice in their Azaman app.' : EMPTY_TAB[tab]}
+          body={tab === 'ALL' ? 'Bill somebody you have dealt with, or anybody by their AZM ID. They get the invoice in their Azaman app.' : EMPTY_TAB[tab]}
           action={tab === 'ALL' && can.manage ? <Button icon={Plus} onClick={() => setCreating(true)}>Create an invoice</Button> : null}
         />
       </Card>

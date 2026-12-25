@@ -118,13 +118,19 @@ export function invoiceBook({ empty = false, bizId = 'biz-1', locationId = 'loc-
  * Decimal's own string (no trailing zeros; '0' when there are none), and
  * totalRevenueGhs: the sum of billTotalGhs over PAID cedi invoices at 2dp
  * ('0.00' when there are none). The two are never added by the server.
+ * `waiting`: the cedi invoices still to be paid, and how many are late.
  */
 export function invoiceStats(invoices) {
   const rows = invoices.map((v) => v.row);
   const n = (status) => rows.filter((r) => r.status === status).length;
   const paid = rows.filter((r) => r.status === 'PAID').reduce((s, r) => s + Number(r.billTotalUsdc || 0), 0);
   const paidGhs = rows.filter((r) => r.status === 'PAID' && r.currency === 'GHS').reduce((s, r) => s + Number(r.billTotalGhs || 0), 0);
+  const today = new Date().toISOString().slice(0, 10);
+  const open = rows.filter((r) => r.status === 'SENT' && r.currency === 'GHS');
+  const late = open.filter((r) => r.dueDate && r.dueDate.slice(0, 10) < today);
+  const ghs = (list) => list.reduce((s, r) => s + Number(r.billTotalGhs || 0), 0).toFixed(2);
   return {
+    waiting: { count: open.length, ghs: ghs(open), late: late.length, lateGhs: ghs(late) },
     draft: n('DRAFT'), sent: n('SENT'), paid: n('PAID'), voided: n('VOIDED'),
     totalRevenueUsdc: String(r8(paid)), totalRevenueGhs: paidGhs.toFixed(2),
   };

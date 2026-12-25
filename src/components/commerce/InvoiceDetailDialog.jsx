@@ -12,17 +12,18 @@
  * `outsidePayment`: { methods, canMark, canUndo, undoUntil, recorded }. Without
  * it "Mark as paid" and its undo are not offered.
  *
+ * Whoever may write invoices is also told, as `reminder` { can, lastAt, toCheck },
+ * whether the customer may be asked once more: at most once a day, and never
+ * while a payment they say they made waits to be looked at.
+ *
  * Void asks for no reason (the server neither reads nor stores one). Repeating
  * is turned on and off here (POST /business-os/invoices/:id/enable-recurring
- * and /disable-recurring, both invoices.manage). Two things the server cannot
- * do yet are said instead of offered: a cedi invoice cannot repeat (the copy
- * carries only the dollar columns, which are 0), and an invoice that carries
- * taxes cannot repeat (the copy writes tax columns that do not exist, so every
- * due copy in the business would fail).
+ * and /disable-recurring, both invoices.manage); the server makes each copy by
+ * itself, as a draft, and tells whoever may send it.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarClock, CheckCircle2, Download, Mail, Repeat, Send, Star, Undo2 } from '@/components/icons';
+import { Ban, Bell, CalendarClock, CheckCircle2, Download, Mail, Repeat, Send, Star, Undo2 } from '@/components/icons';
 
 import { invoices as invoicesApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
@@ -38,7 +39,7 @@ import { EmailForm, MarkPaidForm, VoidConfirm } from './InvoiceActions';
 import InvoicePaper from './InvoicePaper';
 import { shopColour } from './invoicePaperLook';
 import {
-  INTERVALS, PAID_BY, READ_RIGHTS, canEmail, canSend, canVoid, intervalWords, lineMoney, statusOf, taxMoney, whyFailed,
+  INTERVALS, PAID_BY, READ_RIGHTS, canEmail, canSend, canVoid, dueOf, intervalWords, lineMoney, statusOf, taxMoney, whyFailed,
 } from './invoiceModel';
 
 function Panel({ title, children }) {
@@ -89,16 +90,9 @@ function RepeatBlock({ invoice, canManage }) {
   }
   if (!canManage || !['SENT', 'PAID'].includes(invoice.status)) return null;
 
-  // What the server cannot do yet is said, not offered.
-  if (invoice.currency === 'GHS') {
-    return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>A cedi invoice cannot be set to repeat yet: the server cannot copy its cedi amounts.</p></Panel>;
-  }
-  if ((invoice.taxLines || []).length > 0) {
-    return <Panel title="Repeat"><p className="i-text" style={{ margin: 0 }}>An invoice with taxes cannot be set to repeat yet: the server cannot make the copy of its tax lines.</p></Panel>;
-  }
   return (
     <Panel title="Repeat">
-      <p className="i-text" style={{ margin: 0 }}>Make a new draft of this invoice on a schedule. Copies are made when you choose Process due on the Recurring tab.</p>
+      <p className="i-text" style={{ margin: 0 }}>The next copy is made by itself, as a draft. You are told, look at it and send it.</p>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 170 }}>
           <Select label="How often" value={interval} onChange={(e) => setEvery(e.target.value)} options={INTERVALS} />
@@ -149,6 +143,8 @@ function Body({ target, onClose, rights, act, onPdf }) {
   const recorded = outside?.recorded;
   const text = (money) => showMoney(money, rate);
   const place = [inv.location?.label, inv.table?.label].filter(Boolean).join(', ');
+  const due = dueOf(inv);
+  const reminder = query.data.reminder || null;
   const paper = {
     shop: {
       name: inv.businessProfile?.businessName || bizProfile?.businessName || 'Your business',
@@ -157,6 +153,7 @@ function Body({ target, onClose, rights, act, onPdf }) {
     reference: inv.invoiceRef,
     billedTo: inv.customer?.username || 'A customer',
     date: inv.sentAt ? ['Sent', formatDate(inv.sentAt)] : ['Written', formatDate(inv.createdAt)],
+    due: inv.dueDate && inv.status !== 'VOIDED' ? formatDate(inv.dueDate) : null,
     lines: (inv.lineItems || []).map((line, i) => {
       const each = lineMoney(inv, line, 'unitPrice');
       return { key: line.id ?? i, quantity: line.quantity, description: line.description, each: each && text(each), amount: text(lineMoney(inv, line, 'lineTotal')) };
@@ -184,7 +181,10 @@ function Body({ target, onClose, rights, act, onPdf }) {
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'grid', gap: 16, maxHeight: '62vh', overflowY: 'auto', paddingRight: 2 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-          <Tag tone={status.tone}>{status.label}</Tag>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Tag tone={status.tone}>{status.label}</Tag>
+            {due?.late && <Tag tone="stop">Late</Tag>}
+          </div>
           <dl style={{ margin: 0, display: 'grid', gap: 2, textAlign: 'right', font: '400 13px/1.45 var(--font)', color: 'var(--text-3)' }}>
             {dates.map(([name, when]) => (
               <div key={name}><dt style={{ display: 'inline' }}>{name} </dt><dd style={{ display: 'inline', margin: 0, color: 'var(--text-2)' }}>{formatDateTime(when)}</dd></div>
@@ -220,6 +220,8 @@ function Body({ target, onClose, rights, act, onPdf }) {
 
         {inv.status !== 'DRAFT' && inv.currency === 'GHS' && <PaymentLine kind="INVOICE" id={inv.id} />}
 
+        {reminder?.lastAt && <div className="i-small" data-testid="invoice-reminded">Reminded {formatDateTime(reminder.lastAt)}. You can ask once a day.</div>}
+
         <RepeatBlock invoice={inv} canManage={rights.manage} />
 
         <div ref={question} style={{ display: mode ? 'grid' : 'none' }}>
@@ -247,6 +249,9 @@ function Body({ target, onClose, rights, act, onPdf }) {
           <Button variant="ghost" onClick={onClose}>Close</Button>
           {!mode && rights.manage && outside?.canUndo && (
             <Button icon={Undo2} busy={working} onClick={() => run(() => act.undoPaid(inv))}>Mark as not paid</Button>
+          )}
+          {!mode && rights.manage && reminder?.can && (
+            <Button icon={Bell} busy={working} onClick={() => run(() => act.remind(inv))}>Remind</Button>
           )}
           {!mode && rights.manage && canEmail(inv) && <Button icon={Mail} onClick={() => setMode('email')}>Email invoice</Button>}
           {!mode && rights.void && canVoid(inv) && <Button variant="danger" icon={Ban} onClick={() => setMode('void')}>Void invoice</Button>}

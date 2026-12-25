@@ -63,17 +63,24 @@ export function readReviewStats(raw) {
   return { ...out, distribution: s.distribution && typeof s.distribution === 'object' ? s.distribution : {} };
 }
 
-/** Invoices by state. `sent` is sent and not yet paid. */
+/**
+ * Invoices by state. `sent` is sent and not yet paid. `waiting` is the cedis
+ * still to be paid and how much of it is late; it is left out when the server
+ * did not answer it in full, never shown as nothing owed.
+ */
 export function readInvoiceStats(raw) {
   const s = inner(raw);
   if (!s) return null;
-  return whole({
+  const w = s.waiting;
+  const waiting = w && whole({ count: n(w.count), ghs: n(w.ghs), late: n(w.late), lateGhs: n(w.lateGhs) });
+  const counts = whole({
     draft: n(s.draft ?? s.draftCount),
     sent: n(s.sent ?? s.sentCount),
     paid: n(s.paid ?? s.paidCount),
     voided: n(s.voided ?? s.voidedCount),
     totalRevenueUsdc: n(s.totalRevenueUsdc),
   });
+  return counts && waiting ? { ...counts, waiting } : counts;
 }
 
 /**
