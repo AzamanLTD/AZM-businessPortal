@@ -141,7 +141,7 @@ export const DOMAINS = [
         { to: '/finance/expenses', label: 'Expenses', icon: Receipt, perm: 'finance.view' },
       ] },
       { id: 'payouts', label: 'Payouts', icon: Banknote, items: [
-        { to: '/finance/payouts', label: 'Payouts', icon: Banknote, perm: 'finance.view' },
+        { to: '/finance/payouts', label: 'Payouts', icon: Banknote, perm: 'finance.view', action: 'businessPayout' },
       ] },
       { id: 'invoices', label: 'Invoices', icon: Receipt, items: [
         { to: '/invoices', label: 'Invoices', icon: Receipt, perm: ['invoices.view', 'invoices.manage'] },
@@ -228,11 +228,16 @@ export const DOMAINS = [
  * would refuse them stay listed and are switched off, with the reason, by the
  * desk (src/lib/adminContract.js). Hiding them would pretend the business has
  * no such page.
+ *
+ * A page about a money action (`action`) is on the map only while the server
+ * runs that action (src/lib/moneyActions.js): today a business is paid by its
+ * customers directly, so there is nothing to pay out. The address still opens.
  */
-export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {} }) {
+export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {}, moneyActions = {} }) {
   const allow = (n) =>
     (!n.vertical || n.vertical.includes(businessType)) &&
     (!n.to || pageAvailable(businessType, n.to)) &&
+    (!n.action || moneyActions[n.action] === true) &&
     (n.ownerOnly ? (isOwner || isAdminView) : true) &&
     (!n.answered || isOwner || isAdminView || counts[n.answered] !== undefined) &&
     (!n.perm || isOwner || isAdminView || hasPermission(n.perm));

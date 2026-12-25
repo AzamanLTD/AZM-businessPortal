@@ -24,6 +24,13 @@ describe('the map, for each kind of business', () => {
     }
   });
 
+  it('Payouts is on the map only while the server pays businesses out', () => {
+    const see = (moneyActions) => pages(resolveNav({ businessType: 'RETAIL', hasPermission: () => true, isOwner: true, moneyActions }));
+    expect(see(undefined)).not.toContain('/finance/payouts');
+    expect(see({ businessPayout: false })).not.toContain('/finance/payouts');
+    expect(see({ businessPayout: true })).toContain('/finance/payouts');
+  });
+
   it('no page is listed twice for one business, so where a person is is never in doubt', () => {
     for (const kind of KINDS) {
       const all = pages(owner(kind));

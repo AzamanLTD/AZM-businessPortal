@@ -110,7 +110,7 @@ describe('Money', () => {
     // Revenue: GH₵ 1,250.00 taken in cedis + 5,681.26 kept in USDC at 12.5 = ≈ GH₵ 72,265.75.
     expect((await screen.findAllByText('≈ GH₵ 72,265.75')).length).toBeGreaterThan(0);
     // GET /finance/escrow-held { data: { totalHeld: 64.5 } } and GET /finance/payroll-position { data: { totalLiability, ewaFloat } }
-    const held = screen.getByText('Held in escrow').closest('.i-stat');
+    const held = (await screen.findByText('Held in escrow')).closest('.i-stat');
     await waitFor(() => expect(within(held).getByText('≈ GH₵ 806.25')).toBeTruthy());
     const owed = await waitFor(() => {
       const card = screen.getByText('Payroll owed').closest('.i-stat');
@@ -134,7 +134,7 @@ describe('Money', () => {
   it('with no rate, a figure that needs converting is a dash with "Rate unavailable", never 0 and never USDC', async () => {
     mount(<Finance />, startServer(), '/finance', { rate: null });
     expect(await screen.findByTestId('rate-unavailable')).toBeTruthy();
-    const held = screen.getByText('Held in escrow').closest('.i-stat');
+    const held = (await screen.findByText('Held in escrow')).closest('.i-stat');
     await waitFor(() => expect(within(held).getByText('—')).toBeTruthy());
     expect(await screen.findByTestId('flow-rate-unavailable')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/USDC|\$\s?\d/);
@@ -197,6 +197,24 @@ describe('Money', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByLabelText('Mobile money number')).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/Binance|USDT|TRC20|ERC20|BEP20|wallet|crypto/i);
+  });
+
+  it('payouts, while Azaman pays nobody out: says how the business is paid, asks for no new number, and an old one can still be removed', async () => {
+    mount(<Finance />, startServer('money=closed'), '/finance/payouts');
+    expect(await screen.findByText('Customers pay you directly for now')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Getting paid' }).getAttribute('href')).toBe('/settings?section=getting-paid');
+    expect(await screen.findAllByTestId('payout-row')).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Add a destination' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Make default' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(5);
+  });
+
+  it('overview: held money is not spoken of when none is held', async () => {
+    mount(<Finance />, startServer('empty=1'), '/finance');
+    await waitFor(() => expect(asked('GET', /\/finance\/escrow-held$/)).toHaveLength(1));
+    await settle();
+    expect(screen.getByText('Payroll owed')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/held|escrow/i);
   });
 
   it('a repeat entry is typed and sent in cedis; without a rate it cannot be added', async () => {

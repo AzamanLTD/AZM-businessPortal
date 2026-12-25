@@ -10,6 +10,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useBizNotifications } from '@/hooks/useBizNotifications';
 import { useTeamUnread } from '@/hooks/useTeamUnread';
 import { toDo, usePaymentCounts } from '@/lib/directPayments';
+import { useMoneyActions } from '@/lib/moneyActions';
 import AdminContractGate from '@/components/AdminContractGate';
 import AdminContextBanner from '@/components/AdminContextBanner';
 import BusinessMovedNotice from '@/components/BusinessMovedNotice';
@@ -58,6 +59,7 @@ export function Layout({ renderPage, home = '/', only }) {
     return () => { clearTimeout(t); setTourRun(false); };
   }, [tourName, scope]);
 
+  const moneyActions = useMoneyActions();
   const navProps = useMemo(() => ({
     businessType: businessTypeOf(bizProfile),
     hasPermission,
@@ -74,7 +76,8 @@ export function Layout({ renderPage, home = '/', only }) {
       teamChat: teamUnread,
       paymentsToCheck,
     },
-  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData, teamUnread, paymentsToCheck]);
+    moneyActions,
+  }), [bizProfile, hasPermission, isOwner, isAdmin, isAdminView, notifData, teamUnread, paymentsToCheck, moneyActions]);
 
   // A page as it lies in a sheet: admin view's honesty about what the server
   // will answer, and a crash in one page that stays in that page.
