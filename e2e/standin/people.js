@@ -1108,18 +1108,26 @@ export function peopleStandIn(q, who) {
     })),
     // routes/businessOSRoutes.js POST /shifts/swaps/:id/reject — requirePermission('shifts.approve_swap'); shiftService.rejectShiftSwap runs updateMany with status in ['PENDING','OPEN'] straight away, so it is refused by the engine for every swap (same fault as approve)
     R('POST', at(`${B}/shifts/swaps/:id/reject`), 'swaps-write', need(['shifts.approve_swap'], () => prismaInvalid('this.prisma.shiftSwap.updateMany()', 'Invalid value for argument `in`: Expected ShiftSwapStatus (PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED), provided OPEN.'))),
-    // routes/businessOSRoutes.js POST /shifts/rotation — requirePermission(['shifts.create','shifts.publish']); shiftService.createShiftRotation reads { rotationPattern: [{employeeId,date,startTime,endTime,label,rotationId}], ... }, NOT the page's { employeeId, daysOfWeek, startTime, endTime, weeks }, so the page's call throws "rotationPattern is not iterable"
+    // routes/businessOSRoutes.js POST /shifts/rotation — requirePermission(['shifts.create','shifts.publish']); shiftService.createShiftRotation reads { rotationPattern: [{employeeId,date,startTime,endTime,label,rotationId}], skipRefused?, ... } and answers { shifts, skipped: [{ index, code, message }] }; without skipRefused one refusal refuses all, NOT the page's { employeeId, daysOfWeek, startTime, endTime, weeks }, so the page's call throws "rotationPattern is not iterable"
     R('POST', at(`${B}/shifts/rotation`), 'shifts-write', need(['shifts.create', 'shifts.publish'], (m, body) => {
       if (!Array.isArray(body.rotationPattern)) return invalid('rotationPattern is not iterable');
       const made = [];
-      for (const pat of body.rotationPattern) {
+      const skipped = [];
+      for (const [index, pat] of body.rotationPattern.entries()) {
         const e = empById(pat.employeeId);
         if (!e || e.businessProfileId !== bizId) return invalid('Employee not found in this business.');
         if (e.status !== 'ACTIVE') return invalid('Cannot schedule an inactive employee.');
+        const clash = shifts.some((s) => s.employeeId === e.id && ['SCHEDULED', 'CLOCKED_IN', 'LATE'].includes(s.status) && ms(s.startTime) < ms(pat.endTime) && ms(s.endTime) > ms(pat.startTime));
+        if (clash) {
+          const message = 'Employee already has a conflicting shift at this time.';
+          if (body.skipRefused !== true) return invalid(message);
+          skipped.push({ index, code: 'SHIFT_OVERLAP', message });
+          continue;
+        }
         pushShift(e, ms(pat.startTime), ms(pat.endTime), { shiftDate: new Date(pat.date).toISOString(), shiftLabel: pat.label || body.shiftLabel || null, rotationId: pat.rotationId ?? null, locationId: body.locationId ?? null, breakMinutes: body.breakMinutes ?? 30 });
         made.push(shiftWithEmployee(shifts[shifts.length - 1]));
       }
-      return created({ success: true, shifts: made });
+      return created({ success: true, shifts: made, skipped });
     })),
     // routes/businessOSRoutes.js GET /shifts — requirePermission('shifts.view'); { success, shifts } with employee { user { username, email } }; the date window applies only when BOTH startDate and endDate are sent (on shiftDate); ?employeeId ?status ?locationId
     R('GET', at(`${B}/shifts`), 'shifts', need(['shifts.view'], (m, b, url) => {

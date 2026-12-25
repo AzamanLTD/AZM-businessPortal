@@ -464,6 +464,28 @@ describe('Scheduling', () => {
     expect(screen.queryAllByTestId('shift-tile')).toHaveLength(0);
   });
 
+  it('a rotation leaves out the days that cannot be, and names them', async () => {
+    mount(<Scheduling />, startServer(), '/scheduling');
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan a rotation' }));
+    const who = await screen.findByLabelText('Who works');
+    await waitFor(() => expect(who.options.length).toBeGreaterThan(1));
+    fireEvent.change(who, { target: { value: who.options[1].value } });
+    for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) fireEvent.click(screen.getByRole('button', { name: day }));
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '00:30' } });
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '23:30' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Create \d+ shifts$/ }));
+
+    expect(await screen.findByText(/days could not be planned:/)).toBeTruthy();
+    const [{ body }] = asked('POST', /\/shifts\/rotation$/);
+    expect(body.skipRefused).toBe(true);
+    const named = screen.getAllByText(/another shift then/);
+    expect(named.length).toBeGreaterThan(1);
+    expect(screen.getByText(`${body.rotationPattern.length - named.length} shifts added`)).toBeTruthy();
+    expect(toast.go).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the schedule' }));
+    await waitFor(() => expect(screen.getAllByTestId('shift-tile').length).toBeGreaterThan(5));
+  });
+
   it('staff with shifts.view only are not asked for the employee list', async () => {
     mount(<Scheduling />, startServer('as=staff&rights=shifts.view'), '/scheduling');
     await waitFor(() => expect(screen.getAllByTestId('shift-tile').length).toBeGreaterThan(0));
