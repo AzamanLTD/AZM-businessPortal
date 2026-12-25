@@ -47,7 +47,7 @@ function startServer(search = '') {
     sent.push({
       method: (init.method || 'GET').toUpperCase(),
       path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''),
-      body: init.body ? JSON.parse(init.body) : undefined,
+      body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body) : undefined,
     });
     return inner(input, init);
   });
@@ -174,6 +174,27 @@ describe('Money', () => {
     expect(body).toMatchObject({ type: 'EXPENSE', currency: 'GHS', amountGhs: '45.50' });
     expect(body).not.toHaveProperty('amount');
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Entry added'));
+  });
+
+  it('an expense by hand can have its paper: added, then opened, never offered for what Azaman wrote', async () => {
+    mount(<Finance />, startServer(), '/finance/expenses');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add an entry' }));
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Transport' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Taxi to the market' } });
+    fireEvent.change(screen.getByLabelText('Amount (GH₵)'), { target: { value: '45.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the entry' }));
+    const row = (await screen.findByText('Taxi to the market')).closest('tr');
+    fireEvent.click(await within(row).findByRole('button', { name: 'Add its paper' }));
+    const file = new File([new Uint8Array(8)], 'receipt.png', { type: 'image/png' });
+    fireEvent.change(await screen.findByLabelText('Choose a picture of the paper'), { target: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+    expect(await screen.findByText('Choose a JPEG or PNG picture up to 3 MB.')).toBeTruthy();
+    expect(asked('POST', /\/photo$/)).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Choose a picture of the paper'), { target: { files: [file] } });
+    const seen = await screen.findByAltText('The paper of this expense');
+    expect(seen.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    expect(asked('POST', /\/finance\/spending\/[^/]+\/photo$/)).toHaveLength(1);
+    const sale = screen.getAllByText(/^POS Sale/)[0].closest('tr');
+    expect(within(sale).queryByRole('button', { name: /paper/i })).toBeNull();
   });
 
   it('a failed ledger is a failure, not "No ledger entries"', async () => {

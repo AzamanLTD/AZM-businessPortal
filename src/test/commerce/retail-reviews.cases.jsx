@@ -401,6 +401,30 @@ export function registerRetailTests() {
         expect(packed.textContent).toContain('+120 units');
       });
 
+      it('receives a short delivery: only what came is said to the server', async () => {
+        mountPage(RetailInventory, RETAIL);
+        const sent = watchBodies();
+        openTab(/Purchase orders/);
+        await screen.findByTestId('retail-purchase-orders');
+        fireEvent.click(buttonsNamed(/^Receive PO-/)[0]);
+        const what = await screen.findByTestId('po-what-came');
+        const [first, ...rest] = within(what).getAllByRole('textbox');
+        const ordered = Number(first.value);
+        const go = screen.getByRole('button', { name: /^(Receive and add to stock|Mark received)$/ });
+        fireEvent.change(first, { target: { value: String(ordered + 1) } });
+        expect(go).toBeDisabled();
+        [first, ...rest].forEach((field) => fireEvent.change(field, { target: { value: '0' } }));
+        expect(screen.getByText(/Nothing came at all/)).toBeTruthy();
+        expect(go).toBeDisabled();
+        fireEvent.change(first, { target: { value: String(ordered - 1) } });
+        fireEvent.click(go);
+        await waitFor(() => expect(sent.some((s) => s.call.startsWith('PATCH /api/business-os/retail/purchase-orders/'))).toBe(true));
+        const { status, came } = sent.find((s) => s.call.startsWith('PATCH')).body;
+        expect(status).toBe('RECEIVED');
+        expect(Object.values(came)).toEqual([ordered - 1, ...rest.map(() => 0)]);
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      });
+
       it('a USDC-only product brings in no cost, and a cost finer than a pesewa holds the order back', async () => {
         mountPage(RetailInventory, RETAIL);
         openTab(/Purchase orders/);

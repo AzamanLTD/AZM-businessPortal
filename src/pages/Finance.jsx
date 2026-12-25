@@ -28,7 +28,7 @@ import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Banknote, Download, Plus, Receipt, RotateCcw, Scale, Shield, Trash2, Wallet,
+  Banknote, Download, Image, Plus, Receipt, RotateCcw, Scale, Shield, Trash2, Wallet,
 } from '@/components/icons';
 
 import { financeApi } from '@/lib/marketplaceApi';
@@ -40,6 +40,7 @@ import {
   Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
 } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
+import ExpensePaper from '@/components/finance/ExpensePaper';
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, num, read, said, useRights } from '@/lib/peopleKit';
 import { CEDI_ENTRY_CLOSED, CEDI_ENTRY_HINT, RATE_UNAVAILABLE, cediFigure, isCediInput, sumFigures } from '@/lib/cedi';
@@ -573,7 +574,10 @@ function ExpensesTab() {
   const queryClient = useQueryClient();
   const { can } = useRights();
   const canManage = can('finance.ledger.manage');
+  // A paper is between the business and the people who keep its books.
+  const { isAdminView } = useAuth();
   const [source, setSource] = useState('ALL');
+  const [paperOf, setPaperOf] = useState(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entry, setEntry] = useState(blankEntry);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -698,20 +702,24 @@ function ExpensesTab() {
                 <Card>
                   <div className="i-table-wrap">
                     <table className="i-table" data-testid="ledger-table">
-                      <thead><tr><th>Date</th><th>Category</th><th>From</th><th>Description</th><th data-numeric>Amount</th>{canManage && <th />}</tr></thead>
+                      <thead><tr><th>Date</th><th>Category</th><th>From</th><th>Description</th><th data-numeric>Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
                       <tbody>
                         {shown.map((e) => {
                           const a = entryAmount(e, c);
                           const isReversal = Boolean(e.reversalOfId) || e.metadata?.reversal === true;
                           const canReverse = canManage && (e.sourceType || 'MANUAL') === 'MANUAL' && !isReversal && !reversed.has(e.id);
+                          const canAddPaper = canReverse && e.type !== 'INCOME';
                           return (
                             <tr key={e.id}>
                               <td style={{ whiteSpace: 'nowrap' }}>{dateOnly(e.createdAt)}</td>
                               <td style={{ color: 'var(--text)' }}>{e.category ? categoryWords(e.category) : '—'}</td>
-                              <td><Tag tone={isReversal ? 'hold' : 'neutral'}>{isReversal ? 'Reversal' : sourceLabel(e.sourceType)}</Tag></td>
+                              <td><Tag tone={isReversal ? 'hold' : 'neutral'}>{isReversal ? 'Reversal' : sourceLabel(e.sourceType)}</Tag>{e.by && <div className="i-small">{e.by}</div>}</td>
                               <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.description}>{e.description || '—'}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap', ...(a.n < 0 ? { color: 'var(--stop)' } : null) }}>{a.text}</td>
-                              {canManage && <td style={{ textAlign: 'right' }}>{canReverse && <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setReversing(e)}>Reverse</Button>}</td>}
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {!isAdminView && (e.hasPhoto || canAddPaper) && <Button size="sm" variant="ghost" icon={Image} onClick={() => setPaperOf({ entry: e, canAdd: canAddPaper })}>{e.hasPhoto ? 'Paper' : 'Add its paper'}</Button>}
+                                {canReverse && <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setReversing(e)}>Reverse</Button>}
+                              </td>
                             </tr>
                           );
                         })}
@@ -791,6 +799,11 @@ function ExpensesTab() {
           </div>
         </form>
       </Dialog>
+
+      {paperOf && (
+        <ExpensePaper key={paperOf.entry.id} entry={paperOf.entry} canAdd={paperOf.canAdd} onClose={() => setPaperOf(null)} onSaved={refreshLedger}
+          title={`${categoryWords(paperOf.entry.category)}, ${entryAmount(paperOf.entry, c).text}`} />
+      )}
 
       <Dialog open={Boolean(reversing)} onClose={() => setReversing(null)} title="Reverse this entry?">
         <div style={{ display: 'grid', gap: 12 }}>

@@ -1350,7 +1350,14 @@ export function commerceStandIn(q, who) {
     if (body.status !== undefined && body.status !== po.status && !transitions[po.status].includes(body.status)) return invalid(`Cannot move purchase order from ${po.status} to ${body.status}.`);
     if (body.status === 'RECEIVED') {
       if (po.status === 'RECEIVED') return invalid('Purchase order already received.');
-      po.items.forEach((it) => { const p = it.productId && findProduct(it.productId); if (p) p.stockQty = p.stockQty === null ? null : p.stockQty + it.quantity * (it.unitsPerPack || 1); });
+      // `came` { <line id>: n } when less came, `sizes` { <line id>: { S: 3 } } for a line with sizes; both refused whole when wrong.
+      const came = body.came || {};
+      if (Object.entries(came).some(([id, n]) => { const it = po.items.find((x) => x.id === id); return !it || !Number.isInteger(n) || n < 0 || n > it.quantity; })) return reply(400, { success: false, code: 'INVALID_DELIVERY', message: 'Say how many came for each line of this order.' });
+      const cameOf = (it) => came[it.id] ?? it.quantity;
+      if (po.items.every((it) => cameOf(it) === 0)) return reply(400, { success: false, code: 'NOTHING_CAME', message: 'Nothing came. Cancel the order instead.' });
+      const unshared = po.items.find((it) => it.sizes && cameOf(it) > 0 && Object.values(body.sizes?.[it.id] || {}).reduce((a, n) => a + n, 0) !== cameOf(it) * (it.unitsPerPack || 1));
+      if (unshared) return reply(409, { success: false, code: 'SIZES_REQUIRED', message: `Say how many of each size of ${unshared.productName} came: ${unshared.sizes.join(', ')}. Together ${cameOf(unshared) * (unshared.unitsPerPack || 1)}.` });
+      po.items.forEach((it) => { it.receivedQty = cameOf(it); const p = it.productId && findProduct(it.productId); if (p) p.stockQty = p.stockQty === null ? null : p.stockQty + it.receivedQty * (it.unitsPerPack || 1); });
       po.receivedDate = nowIso();
     }
     if (body.status !== undefined) po.status = body.status;
