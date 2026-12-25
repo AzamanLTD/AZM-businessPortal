@@ -1,38 +1,46 @@
 /**
- * What the shop is about to post, as people will see it in the app: the picture
- * itself, whole and softly over a blurred copy of it, with the shop's words (or
- * the product's name and one line) over the lower shade. Nothing on it is
- * for buying: the price and the choices come when somebody taps the picture.
- * Several products follow each other within the story, as photos do.
+ * What the shop is about to post, as people will see it in the app. A product
+ * stands in one plain, square box on a calm ground, its name and price at the
+ * bottom of the box, so nobody takes it for a photo. The choices and Buy come
+ * when somebody taps the box. The shop's own words stand under it. Several
+ * products follow each other within the story, as photos do.
  */
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from '@/components/icons';
+import { ghs } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { storySteps } from '@/lib/storiesApi';
 import { useAzTier } from '@/stage/useAzTier';
 
-const FRAME = 9 / 16;
-const CROP = 0.75; // a picture keeps at least this much when it fills the story
-const SOFT = 'linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent)';
+const squircle = (size) => ({ borderRadius: size, cornerShape: 'squircle' });
 const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
-const arrow = { position: 'absolute', top: '50%', width: 44, height: 44, marginTop: -22, padding: 0, border: 0, display: 'grid', placeItems: 'center', background: 'none', color: '#ffffff', cursor: 'pointer', filter: 'drop-shadow(0 1px 3px rgb(0 0 0 / .7))' };
+const arrow = { width: 44, height: 44, padding: 0, border: 0, display: 'grid', placeItems: 'center', background: 'none', color: 'inherit', cursor: 'pointer' };
 
-/** The picture over its own blurred ground; it fills the story when little is lost. */
-function Photo({ src, name }) {
-  const [shape, setShape] = useState(null);
-  const fills = shape && Math.min(shape / FRAME, FRAME / shape) >= CROP;
-  const soft = fills ? undefined : SOFT;
+/** The price as the app says it: a room is a night, a trip starts from. */
+const priceWords = ({ kind, priceGhs }) => {
+  if (priceGhs == null) return ghs(null);
+  return kind === 'ROOM' ? `${ghs(priceGhs)} a night` : kind === 'TRIP' ? `from ${ghs(priceGhs)}` : ghs(priceGhs);
+};
+
+/** One calm colour out of the picture: so soft that nothing of it can be made out. */
+function Ground({ src }) {
   return (
-    <>
-      <img src={src} alt="" aria-hidden="true" referrerPolicy="no-referrer" style={{ ...fill, objectFit: 'cover', transform: 'scale(1.25)', filter: 'blur(26px) brightness(.62)' }} />
-      <div style={{ ...fill, display: 'grid', placeItems: 'center' }}>
-        <img
-          src={src} alt={name} referrerPolicy="no-referrer" data-fills={Boolean(fills)}
-          onLoad={(e) => setShape(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || null)}
-          style={fills ? { ...fill, objectFit: 'cover' } : { display: 'block', maxWidth: '100%', maxHeight: '100%', minWidth: shape > FRAME ? '100%' : undefined, WebkitMaskImage: soft, maskImage: soft }}
-        />
+    <div aria-hidden="true" style={{ ...fill, overflow: 'hidden', background: '#3a3d42' }}>
+      {src && <img src={src} alt="" referrerPolicy="no-referrer" style={{ ...fill, objectFit: 'cover', transform: 'scale(4)', filter: 'blur(40px) saturate(.8) brightness(.5)' }} />}
+    </div>
+  );
+}
+
+/** The product: its picture or video, square, and two lines. */
+function Box({ item, children }) {
+  return (
+    <div data-testid="story-box" style={{ width: '82%', overflow: 'hidden', background: '#ffffff', color: '#111113', boxShadow: '0 12px 28px rgb(0 0 0 / .28)', ...squircle(30) }}>
+      <div style={{ position: 'relative', aspectRatio: '1 / 1', display: 'grid', placeItems: 'center', background: '#f1f2f4', color: 'rgb(17 17 19 / .35)' }}>{children}</div>
+      <div style={{ padding: '10px 16px 14px', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+        <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', fontSize: 15, fontWeight: 700 }}>{item.name}</span>
+        <span style={{ display: 'block', fontSize: 14, opacity: 0.72 }}>{priceWords(item)}</span>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -48,19 +56,30 @@ export default function StoryProductPreview({ business, items, picture, own, wor
   const name = item?.name ?? 'Your story';
   const text = words.trim();
   const logo = safeImageUrl(business.logoUrl);
+  // Square inside the box; an ordinary photo or video is shown whole on black in the app.
+  const seen = { ...fill, objectFit: item ? 'cover' : 'contain', background: item ? undefined : '#000000' };
+  const media = isVideo
+    ? <video key={src} src={src} aria-label={name} muted loop playsInline autoPlay={tier !== 'still'} style={seen} />
+    : src
+      ? <img key={src} src={src} alt={name} referrerPolicy="no-referrer" style={seen} />
+      : <span role="img" aria-label={`${name}, no picture`} style={{ display: 'grid', placeItems: 'center' }}><ImageIcon size={40} strokeWidth={1.5} /></span>;
 
   return (
     <div style={{ display: 'grid', justifyItems: 'center', gap: 8 }}>
-      <div data-testid="story-preview" style={{ position: 'relative', width: '100%', maxWidth: 270, aspectRatio: '9 / 16', overflow: 'hidden', isolation: 'isolate', background: '#1c1c1e', color: '#ffffff', borderRadius: 30, cornerShape: 'squircle' }}>
-        {isVideo
-          ? <video key={src} src={src} aria-label={name} muted loop playsInline autoPlay={tier !== 'still'} style={{ ...fill, objectFit: 'contain' }} />
-          : src
-            ? item
-              ? <Photo key={src} src={src} name={name} />
-              // An ordinary photo is shown whole on black in the app.
-              : <img key={src} src={src} alt={name} referrerPolicy="no-referrer" style={{ ...fill, objectFit: 'contain', background: '#000000' }} />
-            : <span role="img" aria-label={`${name}, no picture`} style={{ ...fill, display: 'grid', placeItems: 'center', color: 'rgb(255 255 255 / .6)' }}><ImageIcon size={40} strokeWidth={1.5} /></span>}
-        <div aria-hidden="true" style={{ ...fill, pointerEvents: 'none', background: 'linear-gradient(to bottom, rgb(0 0 0 / .55), transparent 20%, transparent 58%, rgb(0 0 0 / .78))' }} />
+      {/* The arrows stand beside the picture of the phone, not on it. */}
+      <div data-testid="story-preview" style={{ width: '100%', display: 'grid', gridTemplateColumns: steps.length > 1 ? '44px minmax(0, 270px) 44px' : 'minmax(0, 270px)', alignItems: 'center', justifyContent: 'center' }}>
+      {steps.length > 1 && (index > 0 ? <button type="button" aria-label="Product before" onClick={() => setAt(index - 1)} style={arrow}><ChevronLeft size={24} strokeWidth={1.75} /></button> : <span />)}
+      <div style={{ position: 'relative', aspectRatio: '9 / 16', overflow: 'hidden', isolation: 'isolate', background: '#1c1c1e', color: '#ffffff', borderRadius: 30, cornerShape: 'squircle' }}>
+        {item ? (
+          <>
+            <Ground key={src} src={isVideo ? safeImageUrl(item.pictures[0]) : src} />
+            <div style={{ position: 'absolute', inset: '66px 0 64px', display: 'grid', placeItems: 'center' }}>
+              <Box item={item}>{media}</Box>
+            </div>
+          </>
+        ) : media}
+        {/* A photo needs a shade for the words on it; the ground of a product is dark enough. */}
+        {!item && <div aria-hidden="true" style={{ ...fill, pointerEvents: 'none', background: 'linear-gradient(to bottom, rgb(0 0 0 / .55), transparent 20%, transparent 58%, rgb(0 0 0 / .78))' }} />}
 
         <div style={{ position: 'absolute', left: 14, right: 14, top: 14 }}>
           <div aria-hidden="true" style={{ display: 'flex', gap: 3 }}>
@@ -77,25 +96,13 @@ export default function StoryProductPreview({ business, items, picture, own, wor
           </div>
         </div>
 
-        {(text || item) && (
-          <div style={{ position: 'absolute', left: 18, right: 18, bottom: 22, maxHeight: '38%', overflow: 'hidden', fontSize: 15, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
-            {text || (
-              <>
-                <span style={{ display: 'block', fontWeight: 700 }}>{item.name}</span>
-                {item.about && <span style={{ display: 'block', fontSize: 13, opacity: 0.88 }}>{item.about}</span>}
-              </>
-            )}
-          </div>
-        )}
-
-        {steps.length > 1 && (
-          <>
-            {index > 0 && <button type="button" aria-label="Product before" onClick={() => setAt(index - 1)} style={{ ...arrow, left: 2 }}><ChevronLeft size={22} strokeWidth={1.75} /></button>}
-            {index < steps.length - 1 && <button type="button" aria-label="Next product" onClick={() => setAt(index + 1)} style={{ ...arrow, right: 2 }}><ChevronRight size={22} strokeWidth={1.75} /></button>}
-          </>
+        {text && (
+          <div style={{ position: 'absolute', left: 18, right: 18, bottom: 16, maxHeight: item ? 40 : '38%', overflow: 'hidden', fontSize: item ? 14 : 15, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{text}</div>
         )}
       </div>
-      {item && <p className="i-small" style={{ margin: 0, textAlign: 'center', maxWidth: 300 }}>Tapping the picture opens the price, the choices and Buy.{steps.length > 1 ? ` Product ${index + 1} of ${steps.length}.` : ''}</p>}
+      {steps.length > 1 && (index < steps.length - 1 ? <button type="button" aria-label="Next product" onClick={() => setAt(index + 1)} style={arrow}><ChevronRight size={24} strokeWidth={1.75} /></button> : <span />)}
+      </div>
+      {item && <p className="i-small" style={{ margin: 0, textAlign: 'center', maxWidth: 300 }}>Tapping the box opens the choices and Buy.{steps.length > 1 ? ` Product ${index + 1} of ${steps.length}.` : ''}</p>}
     </div>
   );
 }

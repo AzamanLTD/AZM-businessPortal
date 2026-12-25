@@ -30,14 +30,6 @@ export const offerNotice = (state) => (state === 'READY' ? null : {
   SOLD_OUT: 'Sold out', NO_PRICE: 'No cedi price', CLOSED: 'Closed now', PAUSED: 'Orders are paused',
 }[state] ?? 'Not on sale');
 
-/** The first line of a description, cut as the server cuts it for the story. */
-const oneLine = (text) => {
-  const line = String(text || '').split(/[\r\n]+/).map((part) => part.replace(/\s+/g, ' ').trim()).find(Boolean) ?? null;
-  if (!line || line.length <= 90) return line;
-  const cut = line.slice(0, 89);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > 45 ? cut.slice(0, space) : cut).trimEnd()}…`;
-};
 const fewLeft = (p) => (p.soldOut ? 'Sold out' : p.stockLeft === 1 ? 'One left' : p.stockLeft > 1 ? `${p.stockLeft} left` : null);
 
 /**
@@ -61,7 +53,7 @@ export function untilWords(opensAt, now = Date.now()) {
 
 const productItem = (p) => ({
   kind: 'PRODUCT', id: p.id, name: p.name, pictures: https(p.imageUrls), priceGhs: p.priceGhs ?? null,
-  note: p.soldOut ? 'Sold out' : p.priceGhs == null ? 'No cedi price yet' : null, about: oneLine(p.description), left: fewLeft(p),
+  note: p.soldOut ? 'Sold out' : p.priceGhs == null ? 'No cedi price yet' : null, left: fewLeft(p),
 });
 
 /** What this business can put on a story, as its customers see it. */
@@ -76,7 +68,6 @@ async function shelf({ id, bizId, category }) {
       items.push({
         kind: 'ROOM', id: room.id, name: roomName(room.roomType), pictures: https(room.imageUrls), priceGhs: room.priceGhs ?? null,
         note: room.priceGhs == null ? 'No cedi price yet' : null,
-        about: room.capacity > 0 ? `For ${room.capacity} ${room.capacity === 1 ? 'guest' : 'guests'}` : null,
       });
     }
   }
@@ -86,7 +77,7 @@ async function shelf({ id, bizId, category }) {
       if (!(new Date(trip.departureAt) > new Date())) continue;
       items.push({
         kind: 'TRIP', id: trip.id, name: `${trip.origin} to ${trip.destination}`, pictures: https([trip.vehicle?.imageUrl]),
-        priceGhs: trip.fareGhs ?? null, note: `Leaves ${leaves(trip.departureAt)}`, about: `Leaves ${leaves(trip.departureAt)}`,
+        priceGhs: trip.fareGhs ?? null, note: `Leaves ${leaves(trip.departureAt)}`,
       });
     }
   }

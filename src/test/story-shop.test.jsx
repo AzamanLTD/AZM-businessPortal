@@ -146,20 +146,23 @@ describe('posting', () => {
   const choose = async (id) => fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`Item ${id}`) }));
   const addFile = (name, type) => fireEvent.change(screen.getByLabelText('Photo or video for the story'), { target: { files: [new File(['x'], name, { type })] } });
 
-  it('shows the picture itself with the words on it, and nothing for buying', async () => {
+  it('shows the product in one box with its name and price, the words under it, and no button', async () => {
     world.products = [product('mug', { description: '\nThrown   by hand\nHolds 300 ml', stockLeft: 3 })];
     mount();
     await openTab();
     expect(screen.queryByTestId('story-preview')).toBeNull();
     await choose('mug');
     expect(preview().getByRole('img', { name: 'Item mug' }).getAttribute('src')).toBe('https://cdn.example/mug.jpg');
-    expect(preview().getByText('Item mug')).toBeTruthy();
-    expect(preview().getByText('Thrown by hand')).toBeTruthy();
+    const box = () => within(screen.getByTestId('story-box'));
+    expect(box().getByText('Item mug')).toBeTruthy();
+    expect(box().getByText('GH₵ 45.50')).toBeTruthy();
+    expect(preview().queryByText('Thrown by hand')).toBeNull();
     expect(preview().getByText('3 left')).toBeTruthy();
-    expect(screen.getByTestId('story-preview').textContent).not.toMatch(/GH₵|45\.50|Buy/);
+    expect(screen.getByTestId('story-preview').textContent).not.toMatch(/Buy/);
     fireEvent.change(screen.getByLabelText('A few words'), { target: { value: 'Back in the shop today' } });
     expect(preview().getByText('Back in the shop today')).toBeTruthy();
-    expect(preview().queryByText('Item mug')).toBeNull();
+    expect(box().queryByText('Back in the shop today')).toBeNull();
+    expect(box().getByText('Item mug')).toBeTruthy();
   });
 
   it('says nothing of the stock unless the server says it is few', async () => {
@@ -170,17 +173,15 @@ describe('posting', () => {
     expect(screen.getByTestId('story-preview').textContent).not.toMatch(/left|stock/);
   });
 
-  it('fills the story when little is lost, and keeps a wide picture whole', async () => {
+  it('an ordinary photo has no box: the two are never taken for each other', async () => {
     mount();
     await openTab();
     await choose('mug');
-    const picture = preview().getByRole('img', { name: 'Item mug' });
-    const load = (naturalWidth, naturalHeight) => {
-      Object.defineProperties(picture, { naturalWidth: { value: naturalWidth, configurable: true }, naturalHeight: { value: naturalHeight, configurable: true } });
-      fireEvent.load(picture);
-      return preview().getByRole('img', { name: 'Item mug' }).dataset.fills;
-    };
-    expect([load(900, 1600), load(1000, 1500), load(1000, 1000), load(1600, 900)]).toEqual(['true', 'true', 'false', 'false']);
+    expect(screen.getByTestId('story-box')).toBeTruthy();
+    await choose('mug');
+    addFile('a.png', 'image/png');
+    expect(screen.getByTestId('story-preview')).toBeTruthy();
+    expect(screen.queryByTestId('story-box')).toBeNull();
   });
 
   it('goes through several products one after the other', async () => {
