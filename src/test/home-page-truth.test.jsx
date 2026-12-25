@@ -63,7 +63,7 @@ let asked;
  * scoped to the business. `failing` feeds answer 500; `odd` feeds answer 200 in
  * a shape the route never sends.
  */
-function serve({ till = false, rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [], uncounted = false } = {}) {
+function serve({ till = false, rights = null, admin = false, failing = [], odd = [], manyTrips = false, unverified = [], uncounted = false, payments = { waiting: 0, refundsOwed: 0 } } = {}) {
   const owner = rights === null && !admin;
   const holds = (...keys) => owner || admin || keys.some((k) => (rights || []).includes(k));
   // resolveBusinessActor: the owner or staff with the right; an admin is not an actor.
@@ -73,6 +73,9 @@ function serve({ till = false, rights = null, admin = false, failing = [], odd =
   const need = (key) => json(403, { success: false, message: `You do not have permission to perform this action. Required: ${key}`, requiredPermission: key });
   const routes = [
     [/\/business-os\/pos\/settlement/, 'settlement', () => json(200, {success: true, available: till, methods: till ? ['CASH'] : [], currency: till ? 'GHS' : null})],
+    // routes/outsidePaymentRoutes.js: the owner, or staff with a right for some kind of bill
+    [/\/external-payments\/bills\/business\/[^/]+\/counts/, 'payments', () => (actsFor('orders.manage', 'invoices.manage', 'reservations.manage')
+      ? json(200, { success: true, counts: payments }) : json(404, { success: false, code: 'NOT_FOUND', message: 'This bill does not exist or is not yours.' }))],
     // requirePermission('finance.view') (a scoped admin passes)
     [/\/business-os\/finance\/dashboard/, 'money', () => (holds('finance.view') ? json(200, { data: { revenue: 12450.5, revenuePrevious: 9960 } }) : need('finance.view'))],
     // routes/businessOSRoutes.js GET /finance/escrow-held — finance.view; the business's SmartEscrows still held,
@@ -340,6 +343,14 @@ describe('the owner', () => {
     expect(disputed).toHaveAttribute('href', '/orders?status=DISPUTED');
     // The server's own list follows it, in the same card.
     await waitFor(() => expect(within(screen.getByTestId('home-attention')).getByTestId('at-risk-KITCHEN_AGING')).toBeInTheDocument());
+  });
+
+  it('is told of payments that wait for an answer, and led to them', async () => {
+    serve({ payments: { waiting: 1, refundsOwed: 0 } });
+    open();
+    const waiting = await screen.findByTestId('attention-PAYMENTS_TO_CHECK');
+    expect(waiting.textContent).toContain('1 payment to check');
+    expect(waiting).toHaveAttribute('href', '/payments');
   });
 
   it('is not told "All clear" when the alerts did not load', async () => {

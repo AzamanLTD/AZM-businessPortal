@@ -24,6 +24,13 @@ describe('the map, for each kind of business', () => {
     }
   });
 
+  it('Payouts is on the map only while the server pays businesses out', () => {
+    const see = (moneyActions) => pages(resolveNav({ businessType: 'RETAIL', hasPermission: () => true, isOwner: true, moneyActions }));
+    expect(see(undefined)).not.toContain('/finance/payouts');
+    expect(see({ businessPayout: false })).not.toContain('/finance/payouts');
+    expect(see({ businessPayout: true })).toContain('/finance/payouts');
+  });
+
   it('no page is listed twice for one business, so where a person is is never in doubt', () => {
     for (const kind of KINDS) {
       const all = pages(owner(kind));
@@ -44,6 +51,15 @@ describe('the map, for each kind of business', () => {
     for (const kind of ['SERVICES', 'GENERAL']) {
       expect(sectionIds(owner(kind), 'operations')).toEqual(['orders', 'products']);
     }
+  });
+
+  it('payments to check: the owner of every kind, and whoever the server gave a count', () => {
+    for (const kind of KINDS) expect(sectionIds(owner(kind), 'money').slice(0, 2), kind).toEqual(['overview', 'payments']);
+    const money = (counts) => resolveNav({ businessType: 'TRANSIT', isOwner: false, hasPermission: () => false, counts }).find((c) => c.id === 'money');
+    expect(money({})).toBeUndefined();
+    expect(money({ paymentsToCheck: undefined })).toBeUndefined();
+    // Nothing to check now is not the same as not allowed.
+    expect(money({ paymentsToCheck: 0 }).groups.map((s) => s.id)).toEqual(['payments']);
   });
 
   it('a page shown only to some kinds of business is shown only to them, in every bar', () => {

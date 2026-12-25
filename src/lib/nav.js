@@ -15,6 +15,9 @@
  *
  * `perm` is the exact key the server's requirePermission() checks for that
  * page; `ownerOnly` marks pages the server answers for the owner only.
+ * `answered` marks a page whose rights only the server knows (a branch named by
+ * the owner counts too): the owner has it, anyone else once the server has given
+ * them the count of that name.
  * Which kinds of business have a page is src/lib/capabilities.js, the one
  * list: a page it does not give a kind is never in that kind's bars, however
  * it is placed here. `vertical` on a section or page is only where it is
@@ -24,7 +27,7 @@
  */
 
 import {
-  BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock,
+  BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock, CheckCheck,
   ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
   Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Radar, Receipt, Route, Scale,
   Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
@@ -127,6 +130,10 @@ export const DOMAINS = [
       { id: 'overview', label: 'Overview', icon: Wallet, items: [
         { to: '/finance', label: 'Overview', icon: Wallet, perm: 'finance.view' },
       ] },
+      // What customers paid the business directly, waiting for its answer (/api/external-payments/bills).
+      { id: 'payments', label: 'Payments to check', icon: CheckCheck, waitingNoun: 'to check', items: [
+        { to: '/payments', label: 'Payments to check', icon: CheckCheck, count: 'paymentsToCheck', answered: 'paymentsToCheck' },
+      ] },
       { id: 'pnl', label: 'Profit and loss', icon: LineChart, items: [
         { to: '/finance/pnl', label: 'Profit and loss', icon: LineChart, perm: 'finance.view' },
       ] },
@@ -134,7 +141,7 @@ export const DOMAINS = [
         { to: '/finance/expenses', label: 'Expenses', icon: Receipt, perm: 'finance.view' },
       ] },
       { id: 'payouts', label: 'Payouts', icon: Banknote, items: [
-        { to: '/finance/payouts', label: 'Payouts', icon: Banknote, perm: 'finance.view' },
+        { to: '/finance/payouts', label: 'Payouts', icon: Banknote, perm: 'finance.view', action: 'businessPayout' },
       ] },
       { id: 'invoices', label: 'Invoices', icon: Receipt, items: [
         { to: '/invoices', label: 'Invoices', icon: Receipt, perm: ['invoices.view', 'invoices.manage'] },
@@ -204,7 +211,8 @@ export const DOMAINS = [
       { id: 'platform', label: 'Platform', icon: Webhook, items: [
         { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, perm: 'settings.manage' },
         { to: '/settings/devices', label: 'Paired phones', icon: Smartphone, perm: 'devices.manage' },
-        { to: '/settings/messaging', label: 'Messaging', icon: MessageSquare, perm: 'settings.manage' },
+        // Messaging (/settings/messaging) comes back when messages can leave from a
+        // business's own WhatsApp or text account.
         { to: '/settings/developer', label: 'Developer', icon: Webhook, perm: 'settings.manage' },
         { to: '/kyb', label: 'Verification', icon: ShieldCheck, ownerOnly: true },
       ] },
@@ -220,12 +228,18 @@ export const DOMAINS = [
  * would refuse them stay listed and are switched off, with the reason, by the
  * desk (src/lib/adminContract.js). Hiding them would pretend the business has
  * no such page.
+ *
+ * A page about a money action (`action`) is on the map only while the server
+ * runs that action (src/lib/moneyActions.js): today a business is paid by its
+ * customers directly, so there is nothing to pay out. The address still opens.
  */
-export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {} }) {
+export function resolveNav({ businessType, hasPermission, isOwner, isAdminView = false, counts = {}, moneyActions = {} }) {
   const allow = (n) =>
     (!n.vertical || n.vertical.includes(businessType)) &&
     (!n.to || pageAvailable(businessType, n.to)) &&
+    (!n.action || moneyActions[n.action] === true) &&
     (n.ownerOnly ? (isOwner || isAdminView) : true) &&
+    (!n.answered || isOwner || isAdminView || counts[n.answered] !== undefined) &&
     (!n.perm || isOwner || isAdminView || hasPermission(n.perm));
 
   return DOMAINS

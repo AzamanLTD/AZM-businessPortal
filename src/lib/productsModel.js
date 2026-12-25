@@ -265,7 +265,7 @@ export const BULK_MAX = 200;
 
 // ── The product form ────────────────────────────────────────────────────────
 export const BLANK_FORM = {
-  name: '', description: '', priceGhs: '', category: 'FOOD_BEVERAGE', catalogSectionId: '', locationId: '',
+  name: '', description: '', priceGhs: '', category: 'FOOD_BEVERAGE', subcategory: '', catalogSectionId: '', locationId: '',
   preparationMins: '', calorieCount: '', tags: [], deliveryTerms: '', estimatedDelivery: '',
   imageUrls: [], variants: [], modifierGroups: [], isActive: true,
 };
@@ -293,11 +293,11 @@ const optionBody = (name, row) => {
 };
 
 /** The form for a product (or a blank one); a number reads back without the server's padding zeros. */
-export function formFrom(product, { locationId = '' } = {}) {
-  if (!product) return { ...BLANK_FORM, locationId };
+export function formFrom(product, { locationId = '', category = BLANK_FORM.category } = {}) {
+  if (!product) return { ...BLANK_FORM, locationId, category };
   return {
     name: text(product.name), description: text(product.description), priceGhs: ghsPriceText(product.priceGhs) ?? '',
-    category: text(product.category), catalogSectionId: text(product.catalogSectionId), locationId: text(product.locationId),
+    category: text(product.category), subcategory: text(product.subcategory), catalogSectionId: text(product.catalogSectionId), locationId: text(product.locationId),
     preparationMins: text(product.preparationMins), calorieCount: text(product.calorieCount),
     tags: asList(product.tags).map(String), deliveryTerms: text(product.deliveryTerms), estimatedDelivery: text(product.estimatedDelivery),
     imageUrls: asList(product.imageUrls).filter((u) => typeof u === 'string'),
@@ -415,6 +415,8 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
   if (priceGhs !== null && (!editing || priceGhs !== ghsPriceText(product.priceGhs))) body.priceGhs = priceGhs;
   if (sectionsKnown) body.catalogSectionId = form.catalogSectionId || null;
   if (locationsKnown) body.locationId = form.locationId || null;
+  // Only when it changed, so a server from before subcategories is never sent one.
+  if (form.subcategory !== text(product?.subcategory)) body.subcategory = form.subcategory || null;
   if (editing) {
     // The enum also has HOSPITALITY, which the server will not take back: send a category only when it changed.
     if (form.category !== text(product.category)) body.category = form.category || null;
@@ -447,7 +449,10 @@ export function duplicateBody(product) {
     preparationMins: product.preparationMins ?? undefined, calorieCount: product.calorieCount ?? undefined,
     deliveryTerms: product.deliveryTerms || undefined, estimatedDelivery: product.estimatedDelivery || undefined,
   };
-  if (CATEGORIES.some((c) => c.value === product.category)) body.category = product.category;
+  const known = CATEGORIES.some((c) => c.value === product.category);
+  if (known) body.category = product.category;
+  // A subcategory belongs to its category: it is copied only with it.
+  if (product.subcategory && (known || !product.category)) body.subcategory = product.subcategory;
   return { body };
 }
 

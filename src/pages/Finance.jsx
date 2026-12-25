@@ -1,5 +1,5 @@
 /**
- * Money: what came in, what went out, and where payouts go.
+ * Money: what came in, what went out, and, while Azaman pays businesses out, where payouts go.
  *
  * One page with five addresses (its tabs): /finance (overview), /finance/pnl,
  * /finance/expenses, /finance/payouts, /finance/disputes. The tab is the
@@ -25,7 +25,7 @@
  * wages already drawn are paid, so they are shown beside it, not added in.
  */
 import { useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Banknote, Download, Plus, Receipt, RotateCcw, Scale, Shield, Trash2, Wallet,
@@ -35,6 +35,7 @@ import { financeApi } from '@/lib/marketplaceApi';
 import { orders as ordersApi } from '@/lib/api';
 import { request } from '@/lib/apiCore';
 import { useAuth } from '@/lib/AuthContext';
+import { useMoneyActions } from '@/lib/moneyActions';
 import {
   Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
 } from '@/components/instrument';
@@ -47,7 +48,7 @@ import { RateNote, useCedi } from '@/lib/CediRate';
 // The parts of Money, each at its own address. The frame's top bar moves
 // between them (src/lib/nav.js); the page names the one it is showing.
 const TABS = [
-  { value: 'overview', label: 'Money', to: '/finance', lede: 'What came in, what went out, and where payouts go.' },
+  { value: 'overview', label: 'Money', to: '/finance', lede: 'What came in and what went out, in cedis.' },
   { value: 'pnl', label: 'Profit and loss', to: '/finance/pnl', lede: 'Income against costs for the period, in cedis.' },
   { value: 'expenses', label: 'Expenses', to: '/finance/expenses', lede: 'Every entry in the books, and what you record by hand.' },
   { value: 'payouts', label: 'Payouts', to: '/finance/payouts', lede: 'Where the business is paid out, and when.' },
@@ -152,7 +153,7 @@ export default function Finance() {
   if (unresolved) {
     return (
       <div data-testid="finance">
-        <PageHead title="Money" lede="What came in, what went out, and where payouts go." />
+        <PageHead title="Money" lede={TABS[0].lede} />
         <Skel style={{ height: 140 }} />
       </div>
     );
@@ -284,6 +285,9 @@ function OverviewTab() {
   const escrow = useQuery({ queryKey: ['money', 'escrow'], queryFn: async () => read(await financeApi.getEscrowHeld(), 'data', 'object'), retry: false });
   const owed = useQuery({ queryKey: ['money', 'payroll-position'], queryFn: async () => read(await financeApi.getPayrollPosition(), 'data', 'object'), retry: false });
 
+  // Held money is spoken of only when some is held, or when that could not be read.
+  const showHeld = escrow.isError || (escrow.data ? num(escrow.data.totalHeld) !== 0 : false);
+
   const d = dash.data;
   // The cedi parts come with the dashboard, or (from an older server) with the P&L: wait for whichever is needed.
   const needsPl = Boolean(d && !d.nativeGhs);
@@ -337,12 +341,12 @@ function OverviewTab() {
       <section className="i-section">
         <div className="i-section__head">
           <div>
-            <h2 className="i-h2">Owed and held</h2>
-            <p className="i-section__lede">Payroll still to pay out, and customer money held until orders are fulfilled. Both are converted at the current rate.</p>
+            <h2 className="i-h2">{showHeld ? 'Owed and held' : 'Owed'}</h2>
+            <p className="i-section__lede">{showHeld ? 'Payroll still to pay out, and customer money held until orders are fulfilled. Both are' : 'Payroll still to pay out,'} converted at the current rate.</p>
           </div>
         </div>
         <div className="i-stat-row">
-          <StatCard label="Held in escrow" icon={Shield} hint="Not yet yours: released when orders are fulfilled" {...feed(escrow, (e) => c.usdc(e.totalHeld))} />
+          {showHeld && <StatCard label="Held in escrow" icon={Shield} hint="Not yet yours: released when orders are fulfilled" {...feed(escrow, (e) => c.usdc(e.totalHeld))} />}
           <StatCard label="Payroll owed" icon={Banknote}
             hint={owed.data && owed.data.ewaFloat != null
               ? `Prepared payroll not yet paid. Early wages drawn since the last payroll: ${c.usdc(owed.data.ewaFloat)}, already paid.`
@@ -808,6 +812,10 @@ function PayoutsTab() {
   const { isAdminView } = useAuth();
   const queryClient = useQueryClient();
   const { can, isOwner } = useRights();
+  // Nothing is paid out yet: customers pay the business directly. Destinations
+  // saved before stay in sight, and can be removed; a new one is not asked for.
+  const { businessPayout } = useMoneyActions();
+  const open = businessPayout === true;
   // Destinations belong to the signed-in person's own account, so who may add one is that person's own business.
   const mayChange = isOwner || can('finance.payouts.manage');
   const [adding, setAdding] = useState(false);
@@ -853,16 +861,24 @@ function PayoutsTab() {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Payout destinations</h2>
-          <p className="i-section__lede">Where money you withdraw is sent: a mobile money number.</p>
+          <p className="i-section__lede">{open ? 'Where money you withdraw is sent: a mobile money number.' : 'Used once Azaman pays businesses out.'}</p>
         </div>
-        {!isAdminView && mayChange && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button>}
+        {!isAdminView && open && mayChange && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button>}
       </div>
-      {!isAdminView && !isOwner && (
+      {!open && (
+        <Card>
+          <Empty icon={Banknote} title="Customers pay you directly for now"
+            body="Azaman does not hold your money, so there is nothing to pay out. Say where customers pay you in Settings, under Getting paid."
+            action={isAdminView ? null : <Link to="/settings?section=getting-paid" className="i-btn i-btn--outline">Open Getting paid</Link>} />
+        </Card>
+      )}
+      {!isAdminView && open && !isOwner && (
         <p className="i-muted" style={{ margin: 0 }} data-testid="payouts-own-account">These are saved against your own account, not the business's. The owner sets where the business is paid.</p>
       )}
       {isAdminView ? <OwnerOnlyRefusal label="Payout destinations" testId="payouts-owner-only" />
         : list.isLoading ? <Skel style={{ height: 120 }} />
           : list.isError ? <Card><ReadFailed error={list.error} what="the payout destinations" onRetry={() => list.refetch()} /></Card>
+            : list.data.length === 0 && !open ? null
             : list.data.length === 0 ? <Card><Empty icon={Banknote} title="No payout destinations yet" body="Add a mobile money number to receive withdrawals." action={mayChange ? <Button icon={Plus} onClick={() => setAdding(true)}>Add a destination</Button> : null} /></Card>
               : (
                 <Card>
@@ -893,7 +909,7 @@ function PayoutsTab() {
                             </div>
                             {mayChange && (
                               <div className="i-row__end">
-                                {!d.isDefault && supported && <Button size="sm" onClick={() => makeDefault.mutate(d.id)} disabled={makeDefault.isPending}>Make default</Button>}
+                                {open && !d.isDefault && supported && <Button size="sm" onClick={() => makeDefault.mutate(d.id)} disabled={makeDefault.isPending}>Make default</Button>}
                                 <Button size="sm" variant="ghost" icon={Trash2} onClick={() => remove.mutate(d.id)} disabled={remove.isPending}>Remove</Button>
                               </div>
                             )}
@@ -936,7 +952,7 @@ function DisputesTab() {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Disputed orders</h2>
-          <p className="i-section__lede">Orders a customer has disputed. Their money stays held until the dispute is settled.</p>
+          <p className="i-section__lede">Orders a customer has disputed. Money Azaman holds for one of them stays held until it is settled.</p>
         </div>
       </div>
       {isAdminView ? <OwnerOnlyRefusal label="Disputed orders" testId="disputes-owner-only" />

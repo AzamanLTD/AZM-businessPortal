@@ -220,7 +220,8 @@ describe('the Ride counter on a phone', () => {
     takeCash();
     fireEvent.click(await screen.findByRole('button', { name: 'Check the passenger list' }));
     await waitFor(() => expect(screen.queryByText('Not known whether the sale went through')).toBeNull());
-    expect(screen.queryByRole('button', { name: /: sell/ })).toBeNull();
+    // The box that asked for the cash fades out; asked again, it would stay.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /: sell/ })).toBeNull());
     expect(sales()).toHaveLength(1);
   });
 

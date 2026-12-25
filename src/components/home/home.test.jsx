@@ -110,9 +110,10 @@ describe('the money card', () => {
     expect(screen.getByTestId('money-hero-change').querySelector('.i-tag')).toHaveClass('i-tag--stop');
   });
 
-  it('says so plainly when nothing is held and nothing is unpaid', () => {
+  it('says plainly that nothing is unpaid, and does not speak of held money when none is held', () => {
     show({ money: { earned: 80, earnedBefore: 0, held: 0, heldOrders: 0 }, unpaidInvoices: 0 });
-    expect(screen.getByText('Nothing waiting on an order.')).toBeInTheDocument();
+    expect(screen.queryByTestId('money-hero-held')).toBeNull();
+    expect(screen.getByTestId('money-hero').textContent).not.toMatch(/held/i);
     expect(screen.getByText('All paid, or none sent.')).toBeInTheDocument();
     expect(screen.queryByTestId('money-hero-change')).toBeNull();
   });

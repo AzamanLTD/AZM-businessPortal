@@ -76,6 +76,12 @@ function buildProducts(request) {
     // Cedi prices, exact 2dp text. `items` is [{ productId, priceGhs, expectedPriceGhs }], at most 200, all or nothing.
     setPriceGhs: (id, data) => request(`/api/business-os/products/${id}/price-ghs`, { method: 'PUT', body: JSON.stringify(data) }),
     bulkPriceGhs: (items) => request('/api/business-os/products/price-ghs/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
+    // What a product is, for customers who browse across shops: see lib/subcategories.js.
+    subcategories: () => request('/api/business-os/subcategories'),
+    suggestSubcategory: ({ name, sectionId, category }) => request(`/api/business-os/products/subcategories/suggest?${new URLSearchParams({
+      name, ...(sectionId ? { sectionId } : {}), ...(category ? { category } : {}) })}`),
+    unsorted: (params = {}) => { const qs = new URLSearchParams(params).toString(); return request(`/api/business-os/products/unsorted${qs ? `?${qs}` : ''}`); },
+    setSubcategories: (items) => request('/api/business-os/products/subcategories', { method: 'POST', body: JSON.stringify({ items }) }),
   };
   return products;
 }
@@ -174,6 +180,9 @@ export const invoices = {
   send: (id) => request(`/api/business/invoices/${id}/send`, { method: 'POST' }),
   email: (id, email) => request(`/api/business/invoices/${id}/email`, { method: 'POST', body: JSON.stringify({ email }) }),
   void: (id) => request(`/api/business/invoices/${id}/void`, { method: 'POST' }),
+  // Paid to the shop directly (method CASH | MOMO | BANK), and taking that back.
+  markPaid: (id, { method, note }) => request(`/api/business/invoices/${id}/mark-paid`, { method: 'POST', body: JSON.stringify({ method, ...(note ? { note } : {}) }) }),
+  undoPaid: (id) => request(`/api/business/invoices/${id}/undo-paid`, { method: 'POST', body: JSON.stringify({}) }),
   lookupCustomer: (azamanId) => request(`/api/business/customers/lookup?azamanId=${encodeURIComponent(azamanId)}`),
 };
 

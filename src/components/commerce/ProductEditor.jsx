@@ -24,9 +24,11 @@ import {
   CATEGORIES, TAGS, categoryLabel, formFrom, ingredientProblem, productBody, readRecipes, recipeChanges, rowsFrom,
   sortedSections, tagLabel,
 } from '@/lib/productsModel';
+import { choicesFor } from '@/lib/subcategories';
 import { toast } from '@/lib/toast';
 import ProductImages from './ProductImages';
 import ProductIngredients, { useProductStock } from './ProductIngredients';
+import ProductSubcategoryField, { useSubcategoryChoices } from './ProductSubcategoryField';
 import { ModifierGroupRows, VariantRows } from './ProductOptionRows';
 
 const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))`, gap: 12 });
@@ -43,14 +45,20 @@ function CediNote({ product }) {
 }
 
 export default function ProductEditor({
-  product = null, sections, sectionsKnown, locations, locationsKnown, defaultLocationId = '', can, onClose, onSaved,
+  product = null, sections, sectionsKnown, locations, locationsKnown, defaultLocationId = '', defaultCategory, can, onClose, onSaved,
 }) {
   const [target, setTarget] = useState(product);
-  const [form, setForm] = useState(() => formFrom(product, { locationId: defaultLocationId }));
+  const [form, setForm] = useState(() => formFrom(product, { locationId: defaultLocationId, category: defaultCategory }));
   const [rows, setRows] = useState(() => (product ? null : []));
   const [problem, setProblem] = useState('');
   const stock = useProductStock({ enabled: can.stockRead });
+  const choices = useSubcategoryChoices();
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  // A subcategory of another category would be refused, so it goes with the old one.
+  const setCategory = (e) => {
+    const category = e.target.value;
+    setForm((f) => ({ ...f, category, subcategory: choicesFor(choices.data, category).some((s) => s.id === f.subcategory) ? f.subcategory : '' }));
+  };
 
   // An existing product's ingredients come from the recipes list, once.
   useEffect(() => {
@@ -133,7 +141,7 @@ export default function ProductEditor({
           <CediNote product={target} />
           <Textarea label="Description" placeholder="What it is, how it is made, how much there is" value={form.description} onChange={set('description')} maxLength={1000} />
           <div style={grid(170)}>
-            <Select label="Category" value={form.category} onChange={set('category')} options={categoryOptions} />
+            <Select label="Category" value={form.category} onChange={setCategory} options={categoryOptions} />
             <Select
               label="Section" value={form.catalogSectionId} onChange={set('catalogSectionId')} options={sectionOptions} disabled={!sectionsKnown}
               hint={sectionsKnown ? undefined : 'The sections could not be loaded, so the section is left as it is.'}
@@ -142,6 +150,10 @@ export default function ProductEditor({
               <Select label="Branch" value={form.locationId} onChange={set('locationId')} options={branchOptions} />
             )}
           </div>
+          <ProductSubcategoryField
+            choices={choices} name={form.name} sectionId={form.catalogSectionId} category={form.category}
+            value={form.subcategory} onChange={(subcategory) => setForm((f) => ({ ...f, subcategory }))}
+          />
           <div style={grid(170)}>
             <Input label="Preparation time (minutes)" type="number" min="0" step="1" value={form.preparationMins} onChange={set('preparationMins')} />
             <Input label="Calories" type="number" min="0" step="1" value={form.calorieCount} onChange={set('calorieCount')} />

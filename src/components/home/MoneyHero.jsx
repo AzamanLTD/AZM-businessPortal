@@ -7,7 +7,8 @@
  *     plus the older entries the server keeps in USDC at the current rate,
  *     marked "≈" (src/lib/cedi.js). With no rate it is a dash, never 0;
  *   - what is held for open orders (released as each order is completed),
- *     converted the same way;
+ *     converted the same way, and only when something is held: customers
+ *     may pay the business directly, and then nothing ever is;
  *   - how many invoices are still unpaid.
  * It does not show a wallet balance: the business is paid into its owner's
  * Azaman wallet, which also holds the owner's own money, and that is not a
@@ -175,16 +176,14 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
       </div>
 
       {/* Each figure is drawn only once it is known: null is "not heard", not 0. */}
-      {view === 'figures' && !loading && !failed && (money.held != null || unpaidInvoices != null) && (
+      {view === 'figures' && !loading && !failed && (money.held > 0 || unpaidInvoices != null) && (
         <div style={{ flex: '1 1 300px', maxWidth: 420, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 16, paddingTop: 2 }}>
-          {money.held != null && (
+          {money.held > 0 && (
             <Stat
               testId="money-hero-held"
               label="Held for open orders"
               value={c.usdc(money.held)}
-              hint={money.held > 0
-                ? `${money.heldOrders} order${money.heldOrders === 1 ? '' : 's'}. Released as each is completed.`
-                : 'Nothing waiting on an order.'}
+              hint={`${money.heldOrders} order${money.heldOrders === 1 ? '' : 's'}. Released as each is completed.`}
             />
           )}
           {unpaidInvoices != null && (

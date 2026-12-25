@@ -40,6 +40,7 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, PageHead, Skel, Tag, Textarea,
 } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
+import { PaymentLine } from '@/components/payments/PaymentLink';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 
 const NOTES_PLACEHOLDER = 'Enter courier, tracking link, dispatch timestamps, etc.';
@@ -416,12 +417,13 @@ export default function OrderDetail() {
               ) : (
                 <p className="i-text" style={{ margin: 0 }}>
                   {order.status === 'AWAITING_PAYMENT'
-                    ? 'Not paid yet. No escrow is attached to this order.'
+                    ? 'Not paid yet.'
                     : order.paymentMethod === 'CASH'
                       ? 'Paid in cash, so Azaman holds nothing for it.'
-                      : 'No escrow is attached to this order.'}
+                      : 'Azaman holds no money for this order.'}
                 </p>
               )}
+              <PaymentLine kind="ORDER" id={order.id} />
               {mayRefund && canRefund(order) && (
                 <div>
                   <Button variant="danger" icon={CornerUpLeft} onClick={() => setRefundOpen(true)}>Refund</Button>

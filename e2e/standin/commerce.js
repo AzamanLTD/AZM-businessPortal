@@ -201,6 +201,34 @@ export function commerceStandIn(q, who) {
   // The invoices are home.js's (who.invoiceBook; see invoiceRows.js INV_SPECS): the Invoices page lists and changes
   // them here, and home.js counts the same rows for the invoice figures.
   const { invoices, buildInvoice } = book;
+  // ?cedi=sent adds a cedi invoice waiting to be paid; ?cedi=paid and ?cedi=void, one already settled.
+  if (q.get('cedi') && !invoices.some((v) => v.row.id === 'inv-cedi')) {
+    const v = buildInvoice(['SENT', 0, 2, [['Adinkra wall panel', 3, 420], ['Kente cushion cover', 2, 85], ['Delivery in Accra', 1, 60]],
+      [['VAT', 'PERCENTAGE', 15], ['NHIL', 'PERCENTAGE', 2.5], ['GETFund', 'PERCENTAGE', 2.5]],
+      { ghs: true, loc: true, note: 'Panels are wrapped one by one. Please check them before the rider leaves.' }], 900);
+    v.row.id = 'inv-cedi';
+    if (q.get('cedi') === 'paid') Object.assign(v.row, { status: 'PAID', paidAt: nowIso(), paymentMethod: 'MOMO', customerPaidGhs: v.row.billTotalGhs, markedBy: 'Abby' });
+    if (q.get('cedi') === 'void') Object.assign(v.row, { status: 'VOIDED', voidedAt: nowIso() });
+    invoices.unshift(v);
+  }
+  // services/invoiceOutsidePaymentService.js describeForShop. ?outside=off is a server without it: no such object, and no such routes.
+  const outsideOn = q.get('outside') !== 'off';
+  const OUTSIDE = ['CASH', 'MOMO', 'BANK'];
+  const UNDO_MS = 24 * 3_600_000;
+  const paidOutside = (row) => row.status === 'PAID' && !row.payTxHash && OUTSIDE.includes(row.paymentMethod);
+  const describeOutside = (v) => {
+    const { row } = v;
+    const outside = paidOutside(row);
+    const until = outside ? new Date(row.paidAt).getTime() + UNDO_MS : null;
+    const may = actsFor('invoices.manage') && !row.tableId;
+    return {
+      methods: OUTSIDE,
+      canMark: may && row.status === 'SENT' && row.currency === 'GHS',
+      canUndo: Boolean(may && until && Date.now() <= until),
+      undoUntil: until ? ts(until) : null,
+      recorded: outside ? { method: row.paymentMethod, by: v.row.markedBy || null, note: v.row.shopNote || null, at: row.paidAt } : null,
+    };
+  };
   const findInvoice = (id) => invoices.find((v) => v.row.id === id);
   const withLocation = (row, full) => ({
     location: row.locationId ? (full ? { id: LOC.id, label: LOC.label, address: LOC.address } : { label: LOC.label }) : null,
@@ -211,7 +239,7 @@ export function commerceStandIn(q, who) {
   // getInvoice: everything, the review and the business included
   const detailed = (v) => ({
     ...v.row, lineItems: v.lineItems, taxLines: v.taxLines, review: v.review, customer: slim(v.customer),
-    businessProfile: { id: BIZ, bizId: BIZ_ID, businessName: BIZ_NAME, logoUrl: null }, ...withLocation(v.row, true),
+    businessProfile: { id: BIZ, bizId: BIZ_ID, businessName: BIZ_NAME, logoUrl: null, ...(outsideOn ? { accentColor: q.get('shop') ? `#${q.get('shop')}` : null } : {}) }, ...withLocation(v.row, true),
   });
   const plain = (v) => ({ ...v.row, lineItems: v.lineItems, taxLines: v.taxLines });
   const withCustomer = (v) => ({ ...plain(v), customer: slim(v.customer) });
@@ -721,7 +749,7 @@ export function commerceStandIn(q, who) {
     const v = findInvoice(m[1]);
     if (!v) return notFound('Invoice not found.');
     if (!actsFor(...INVOICE_READ)) return reply(403, { success: false, message: 'Not authorized.' });
-    return ok({ success: true, invoice: detailed(v) });
+    return ok({ success: true, invoice: detailed(v), ...(outsideOn ? { outsidePayment: describeOutside(v) } : {}) });
   });
   // controllers/businessInvoiceController.js createInvoice — POST /api/business/invoices — invoices.manage; 400 'customerId required.'; the lines and taxes are worked out to 8 places (utils/exactInvoiceMath.js);
   // 201 { success, invoice } with lineItems and taxLines (no customer). Every refusal from the service is 400 { success: false, message }.
@@ -760,6 +788,30 @@ export function commerceStandIn(q, who) {
     const to = body.email || v.customer.email;
     if (!to) return invalid('No email address available for this customer.');
     return ok({ success: true, message: `Invoice emailed to ${to}` });
+  }));
+  // controllers/businessInvoiceController.js markInvoicePaid — POST /api/business/invoices/:invoiceId/mark-paid { method, note? } — invoices.manage; SENT cedi invoices only;
+  // refusals { success: false, code, message }: 400 INVALID_METHOD, 409 INVOICE_STATE_CHANGED | INVOICE_NOT_IN_CEDIS | INVOICE_BELONGS_TO_TAB; already PAID answers it as it is.
+  const refusal = (status, code, message) => reply(status, { success: false, code, message });
+  if (outsideOn) route('POST', /^\/api\/business\/invoices\/([^/]+)\/mark-paid$/, 'invoice-act', invoiceGate(INVOICE_WORK, (m, body) => {
+    const v = findInvoice(m[1]);
+    if (!OUTSIDE.includes(body?.method)) return refusal(400, 'INVALID_METHOD', 'Say how it was paid: CASH, MOMO or BANK.');
+    if (!v) return refusal(404, 'INVOICE_NOT_FOUND', 'Invoice not found.');
+    if (v.row.tableId) return refusal(409, 'INVOICE_BELONGS_TO_TAB', 'This invoice belongs to a table. Take the payment at the till.');
+    if (v.row.status === 'PAID') return ok({ success: true, invoice: withCustomer(v), alreadyPaid: true });
+    if (v.row.currency !== 'GHS') return refusal(409, 'INVOICE_NOT_IN_CEDIS', 'Only an invoice in cedis can be marked as paid here.');
+    if (v.row.status !== 'SENT') return refusal(409, 'INVOICE_STATE_CHANGED', v.row.status === 'DRAFT' ? 'Send this invoice before marking it as paid.' : 'A cancelled invoice cannot be marked as paid.');
+    Object.assign(v.row, { status: 'PAID', paidAt: nowIso(), paymentMethod: body.method, customerPaidGhs: v.row.billTotalGhs, markedBy: 'Abby', shopNote: body.note || null });
+    return ok({ success: true, invoice: withCustomer(v) });
+  }));
+  // controllers/businessInvoiceController.js undoInvoicePaid — POST /api/business/invoices/:invoiceId/undo-paid — invoices.manage; within 24 hours of the mark; already SENT answers it as it is.
+  if (outsideOn) route('POST', /^\/api\/business\/invoices\/([^/]+)\/undo-paid$/, 'invoice-act', invoiceGate(INVOICE_WORK, (m) => {
+    const v = findInvoice(m[1]);
+    if (!v) return refusal(404, 'INVOICE_NOT_FOUND', 'Invoice not found.');
+    if (v.row.status === 'SENT') return ok({ success: true, invoice: withCustomer(v), alreadyOpen: true });
+    if (!paidOutside(v.row)) return refusal(409, 'PAID_IN_AZAMAN', 'This invoice was paid in Azaman, so the payment cannot be undone here.');
+    if (!describeOutside(v).canUndo) return refusal(409, 'UNDO_WINDOW_PASSED', 'An invoice can only be marked as not paid within 24 hours.');
+    Object.assign(v.row, { status: 'SENT', paidAt: null, paymentMethod: null, customerPaidGhs: null, markedBy: null, shopNote: null });
+    return ok({ success: true, invoice: withCustomer(v) });
   }));
   // controllers/businessInvoiceController.js voidInvoice — POST /api/business/invoices/:invoiceId/void — needs invoices.void (not invoices.manage); DRAFT or SENT to VOIDED; a reason is neither read nor stored; { success, invoice } (the row only)
   route('POST', /^\/api\/business\/invoices\/([^/]+)\/void$/, 'invoice-act', invoiceGate(INVOICE_VOID, (m) => {
@@ -972,6 +1024,7 @@ export function commerceStandIn(q, who) {
     if (b.deliveryTerms !== undefined) out.deliveryTerms = b.deliveryTerms ? String(b.deliveryTerms) : null;
     if (b.estimatedDelivery !== undefined) out.estimatedDelivery = b.estimatedDelivery ? String(b.estimatedDelivery) : null;
     if (b.isAvailable !== undefined) out.isAvailable = !!b.isAvailable;
+    if (b.subcategory !== undefined) out.subcategory = b.subcategory || null;
     return out;
   };
   const productRefusal = reply(403, { success: false, message: 'You do not own a business profile.' });
@@ -990,7 +1043,7 @@ export function commerceStandIn(q, who) {
     if (!actsFor(...PRODUCT_WORK)) return productRefusal;
     const row = findProduct(m[1]);
     if (!row) return invalid('Product not found.');
-    const allowed = ['name', 'description', 'priceUsdc', 'priceGhs', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable'];
+    const allowed = ['name', 'description', 'priceUsdc', 'priceGhs', 'imageUrls', 'category', 'isActive', 'catalogSectionId', 'tags', 'calorieCount', 'preparationMins', 'variants', 'modifierGroups', 'locationId', 'deliveryTerms', 'estimatedDelivery', 'isAvailable', 'subcategory'];
     const picked = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
     const out = checkProduct(picked, true);
     if (typeof out === 'string') return invalid(out);
@@ -1017,6 +1070,51 @@ export function commerceStandIn(q, who) {
     row.priceGhs = set.to;
     return ok({ success: true, price: { productId: row.id, name: row.name, priceGhs: set.to, previousPriceGhs: set.from } });
   }));
+  // routes/businessOSSubcategoryRoutes.js — the choices, one suggestion, the products with no subcategory and saving many (menu or retail right; manage to save).
+  // `?subcategories=off` is a server from before them: every one of these is a 404. The suggestion here is one word per subcategory; the server's list is longer.
+  if (q.get('subcategories') !== 'off') {
+    const SUBCATEGORIES = [
+      { category: 'FOOD_BEVERAGE', subcategories: [['MEALS', 'Main dishes', /tray|plate/i], ['DESSERTS', 'Desserts', /cake|ice cream/i], ['RICE_NOODLES', 'Rice and noodles', /rice|jollof/i], ['GRILLS', 'Grills', /grill|tilapia|kebab/i], ['DRINKS', 'Drinks', /juice|sobolo|water|drink/i]] },
+      { category: 'RETAIL', subcategories: [['CLOTHES', 'Clothes', /shirt|dress/i], ['SHOES', 'Shoes', /sandal|shoe/i], ['CLOTH_FABRICS', 'Cloth and fabrics', /kente|cloth|print/i], ['GROCERIES', 'Groceries', /oil|powder|hibiscus/i]] },
+    ];
+    const kinds = (category) => SUBCATEGORIES.find((c) => c.category === (category || 'FOOD_BEVERAGE'))?.subcategories || [];
+    const guess = (name, category) => {
+      const hit = kinds(category).find(([, , word]) => word.test(name));
+      return hit ? { id: hit[0], label: hit[1], from: 'NAME' } : null;
+    };
+    // One whose section already names a subcategory needs none of its own.
+    const bySection = (p) => kinds(p.category).some(([id]) => id === sections.find((s) => s.id === p.catalogSectionId)?.taxonomy);
+    const none = () => products.filter((p) => p.isActive && !p.subcategory && kinds(p.category).length > 0 && !bySection(p));
+    route('GET', /^\/api\/business-os\/subcategories$/, 'subcategories', permitted(SECTION_READ, () => ok({
+      success: true, businessCategory: 'FOOD_BEVERAGE',
+      categories: SUBCATEGORIES.map((c) => ({ category: c.category, subcategories: c.subcategories.map(([id, label]) => ({ id, label, description: null, icon: null })) })),
+    })));
+    route('GET', /^\/api\/business-os\/products\/subcategories\/suggest$/, 'subcategory-suggest', permitted(SECTION_READ, (m, body, url) => {
+      const asked = new URL(url, 'http://stand.in').searchParams;
+      return ok({ success: true, suggestion: guess(asked.get('name') || '', asked.get('category')) });
+    }));
+    route('GET', /^\/api\/business-os\/products\/unsorted$/, 'unsorted', permitted(SECTION_READ, (m, body, url) => {
+      const rows = none();
+      const after = rows.findIndex((p) => p.id === new URL(url, 'http://stand.in').searchParams.get('cursor')) + 1;
+      const page = rows.slice(after, after + 6);
+      return ok({
+        success: true, total: rows.length, nextCursor: after + 6 < rows.length ? page.at(-1).id : null,
+        products: page.map((p) => ({
+          id: p.id, name: p.name, category: p.category, imageUrl: p.imageUrls[0] || null,
+          section: sections.filter((s) => s.id === p.catalogSectionId).map((s) => ({ id: s.id, name: s.name }))[0] || null, suggestion: guess(p.name, p.category),
+        })),
+      });
+    }));
+    route('POST', /^\/api\/business-os\/products\/subcategories$/, 'subcategory-act', permitted(PRODUCT_WORK, (m, body) => {
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) return reply(400, { success: false, code: 'NOTHING_TO_SAVE', message: 'Send at least one product.' });
+      const wrong = items.find((i) => { const p = findProduct(i.productId); return !p || !kinds(p.category).some(([id]) => id === i.subcategory); });
+      if (wrong) return reply(400, { success: false, code: 'SUBCATEGORY_UNKNOWN', message: 'Choose a subcategory from the list.', productId: wrong.productId });
+      const open = items.filter((i) => !findProduct(i.productId).subcategory);
+      open.forEach((i) => { findProduct(i.productId).subcategory = i.subcategory; });
+      return ok({ success: true, saved: open, skipped: items.filter((i) => !open.includes(i)).map((i) => i.productId) });
+    }));
+  }
   route('POST', /^\/api\/business-os\/products\/price-ghs\/bulk$/, 'product-price', permitted(PRODUCT_WORK, (m, body) => {
     const items = body.items;
     if (!Array.isArray(items) || items.length === 0) return priceFailure(400, 'BULK_PRICE_ITEMS_REQUIRED', 'items must be a non-empty list of { productId, priceGhs }.');

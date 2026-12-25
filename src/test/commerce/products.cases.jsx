@@ -574,6 +574,119 @@ export function registerProductsTests() {
       });
     });
 
+    // ── Subcategories: suggested by the server, chosen by a person ──────────
+    describe('subcategories', () => {
+      const sorting = async () => {
+        await loaded();
+        fireEvent.click(await screen.findByRole('button', { name: 'Sort them' }, BUSY));
+        return screen.findByTestId('product-sorting', {}, BUSY);
+      };
+
+      it('says how many products have none, and saves the suggestions in one go', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        // Kelewele sits in "Starters and sides", which names no subcategory; so do the 8 retail things with no section.
+        await waitFor(() => expect(screen.getByTestId('unsorted-note').textContent).toContain('9 products have no subcategory'), BUSY);
+        const list = await sorting();
+        const kente = within(list).getByRole('combobox', { name: 'Subcategory of Kente strip scarf' });
+        expect(kente.value).toBe('CLOTH_FABRICS');
+        expect(within(screen.getByTestId('unsorted-r3')).getByText('Suggested from its name')).toBeTruthy();
+        // No word fits this one: nothing is chosen for it, and it is not sent.
+        expect(within(list).getByRole('combobox', { name: 'Subcategory of Kelewele' }).value).toBe('');
+        // A list belongs to the product's own kind of business.
+        expect(within(kente).queryByRole('option', { name: 'Drinks' })).toBeNull();
+
+        const sent = recordBodies();
+        expect(sent.length).toBe(0);
+        fireEvent.click(within(list).getByRole('button', { name: 'Save 3 products' }));
+        await waitFor(() => expect(screen.queryByTestId('unsorted-r3')).toBeNull(), BUSY);
+        const saved = sent.filter((s) => s.method === 'POST');
+        expect(saved).toHaveLength(1);
+        expect(saved[0].body.items).toEqual([
+          { productId: 'r3', subcategory: 'CLOTH_FABRICS' }, { productId: 'r4', subcategory: 'GROCERIES' }, { productId: 'r5', subcategory: 'GROCERIES' },
+        ]);
+        await waitFor(() => expect(screen.getByTestId('product-sorting').textContent).toContain('6 products with no subcategory'), BUSY);
+      });
+
+      it('leaves out a product set to "Leave for now", and reads the next ones on request', async () => {
+        mountPage(Products, { route: '/products' });
+        const list = await sorting();
+        fireEvent.change(within(list).getByRole('combobox', { name: 'Subcategory of Kente strip scarf' }), { target: { value: '' } });
+        expect(within(list).getByRole('button', { name: 'Save 2 products' })).toBeTruthy();
+        expect(screen.queryByTestId('unsorted-r8')).toBeNull();
+        fireEvent.click(within(list).getByRole('button', { name: 'Show more' }));
+        await waitFor(() => expect(screen.getByTestId('unsorted-r8')).toBeTruthy(), BUSY);
+        expect(within(list).getByRole('button', { name: 'Save 3 products' })).toBeTruthy();
+      });
+
+      it('a save the server refuses is not called done, and the products stay', async () => {
+        const go = vi.spyOn(toast, 'go');
+        mountPage(Products, { route: '/products', fail: 'subcategory-act' });
+        const list = await sorting();
+        fireEvent.click(within(list).getByRole('button', { name: 'Save 3 products' }));
+        expect((await within(list).findByRole('alert', {}, BUSY)).textContent).toMatch(/Nothing was saved/);
+        expect(screen.getByTestId('unsorted-r3')).toBeTruthy();
+        expect(go).not.toHaveBeenCalled();
+        go.mockRestore();
+      });
+
+      it('a list that did not load says so; a server without subcategories is not mentioned at all', async () => {
+        const first = mountPage(Products, { route: '/products', fail: 'unsorted' });
+        await loaded();
+        expect(await screen.findByTestId('unsorted-note-failed', {}, BUSY)).toBeTruthy();
+        first.unmount();
+        mountPage(Products, { route: '/products', extra: 'subcategories=off' });
+        await loaded();
+        await waitFor(() => expect(asked('/products/unsorted')).toBe(true), BUSY);
+        const editor = await openEditorFor('Kelewele');
+        await waitFor(() => expect(asked('/api/business-os/subcategories')).toBe(true), BUSY);
+        await settle();
+        expect(screen.queryByTestId('unsorted-note')).toBeNull();
+        expect(screen.queryByTestId('unsorted-note-failed')).toBeNull();
+        expect(within(editor).queryByLabelText('Subcategory')).toBeNull();
+      });
+
+      it('the editor offers the suggestion as a button and chooses nothing by itself', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const editor = await openEditorFor('Kente strip scarf');
+        const field = await within(editor).findByLabelText('Subcategory', {}, BUSY);
+        const use = await within(editor).findByTestId('use-suggestion', {}, BUSY);
+        expect(use.textContent).toContain('Use Cloth and fabrics');
+        expect(field.value).toBe('');
+        fireEvent.click(use);
+        expect(field.value).toBe('CLOTH_FABRICS');
+        const sent = recordBodies();
+        fireEvent.click(within(editor).getByRole('button', { name: 'Save product' }));
+        await waitFor(() => expect(sent.some((s) => s.method === 'PATCH')).toBe(true), BUSY);
+        expect(sent.find((s) => s.method === 'PATCH').body.subcategory).toBe('CLOTH_FABRICS');
+      });
+
+      it('another category empties a subcategory that does not belong to it', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const editor = await openEditorFor('Kente strip scarf');
+        const field = await within(editor).findByLabelText('Subcategory', {}, BUSY);
+        fireEvent.change(field, { target: { value: 'SHOES' } });
+        fireEvent.change(within(editor).getByLabelText('Category'), { target: { value: 'FOOD_BEVERAGE' } });
+        expect(within(editor).getByLabelText('Subcategory').value).toBe('');
+      });
+
+      it('sends a subcategory only when it changed, starts a shop on Retail, and copies it with its category', () => {
+        const product = { id: 'p', name: 'Ahenema', priceGhs: '120.00', category: 'RETAIL', subcategory: 'SHOES', isActive: true };
+        const form = formFrom(product);
+        expect(form.subcategory).toBe('SHOES');
+        expect('subcategory' in productBody(form, { product }).body).toBe(false);
+        expect(productBody({ ...form, subcategory: '' }, { product }).body.subcategory).toBeNull();
+        expect('subcategory' in productBody({ ...formFrom(null), name: 'Sobolo', priceGhs: '18' }).body).toBe(false);
+        expect(formFrom(null).category).toBe('FOOD_BEVERAGE');
+        expect(formFrom(null, { category: 'RETAIL' }).category).toBe('RETAIL');
+        expect(duplicateBody(product).body.subcategory).toBe('SHOES');
+        // A category the server will not take back is not copied, so neither is what belongs to it.
+        expect('subcategory' in duplicateBody({ ...product, category: 'HOSPITALITY', subcategory: 'HOTELS' }).body).toBe(false);
+      });
+    });
+
     // ── (e) admin view ──────────────────────────────────────────────────────
     describe('admin view', () => {
       it('shows the owner-only refusal and never asks for products or branches', async () => {

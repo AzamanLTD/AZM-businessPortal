@@ -259,7 +259,7 @@ describe('Trips', () => {
     expect(await screen.findByText('Cancel this trip?')).toBeTruthy();
     // Asking is not cancelling: nothing was sent to the cancel route.
     expect(askedFor('/cancel', 'POST')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel the trip and refund' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the trip' }));
     await waitFor(() => expect(askedFor('/cancel', 'POST')).toBe(true));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/^Trip cancelled\. 2 booking\(s\) refunded/)));
   }, T);

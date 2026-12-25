@@ -28,6 +28,7 @@ const PROJECTION_EVENTS = {
     'DINE_IN_TAB_OPENED', 'DINE_IN_TAB_ITEM_ADDED', 'DINE_IN_TAB_ITEM_REMOVED',
     'DINE_IN_TAB_FINALIZED', 'DINE_IN_TAB_PAID', 'DINE_IN_TAB_CANCELLED',
   ]),
+  payment: new Set(['PAYMENT_TO_CHECK']),
   trust: new Set(['TRUST_LEVEL_CHANGED', 'PENALTY_CHARGED', 'PENALTY_REFUNDED']),
   businessProfile: new Set(['KYB_STATUS_CHANGED', 'FOLLOWED_BUSINESS']),
   marketing: new Set(['AD_POST_CREATED']),
@@ -56,6 +57,9 @@ export function handleBusinessNotificationProjection(payload, { refreshNotifs, i
   }
   if (PROJECTION_EVENTS.dineIn.has(type)) {
     invalidateRoots('dine-in', 'dine-in-tabs', 'openTabs', 'dineInTab');
+  }
+  if (PROJECTION_EVENTS.payment.has(type)) {
+    invalidateRoots('direct-payments');
   }
   if (PROJECTION_EVENTS.trust.has(type)) {
     invalidateRoots('business-profile', 'biz-profile', 'biz-stats');

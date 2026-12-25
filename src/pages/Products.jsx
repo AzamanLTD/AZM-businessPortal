@@ -19,10 +19,12 @@
  * the owner or staff), so admin view shows that refusal and asks nothing.
  */
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search } from '@/components/icons';
+import { AlertTriangle, FolderPlus, Layers, Package, PackageX, Percent, Plus, Search, Tag } from '@/components/icons';
 
 import { Button, Card, Empty, Input, PageHead, Select, Skel, StatCard, Tabs } from '@/components/instrument';
+import { storiesApi } from '@/lib/storiesApi';
 import { products as productsApi, locations as locationsApi, request } from '@/lib/api';
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
@@ -43,6 +45,8 @@ import ProductEditor from '@/components/commerce/ProductEditor';
 import ProductSectionDialog from '@/components/commerce/ProductSectionDialog';
 import ProductBulkPriceDialog from '@/components/commerce/ProductBulkPriceDialog';
 import ProductConfirm from '@/components/commerce/ProductConfirm';
+import ProductSorting, { useUnsorted } from '@/components/commerce/ProductSorting';
+import { useSubcategoryChoices } from '@/components/commerce/ProductSubcategoryField';
 import ShopShelfPreview from '@/components/commerce/ShopShelfPreview';
 import MenuGuestPreview from '@/components/commerce/MenuGuestPreview';
 
@@ -55,6 +59,7 @@ const asRefusal = (error) => (error?.statusCode === 404 && /business profile/i.t
 export default function Products() {
   const qc = useQueryClient();
   const { isAdminView, bizProfile } = useAuth() || {};
+  const navigate = useNavigate();
   // A restaurant sells a menu; a shop, a catalogue (src/lib/capabilities.js).
   const kind = bizProfile ? businessTypeOf(bizProfile) : null;
   const words = sellingWords(kind);
@@ -70,11 +75,16 @@ export default function Products() {
     locations: may(LOCATION_READ), stockRead: holds(STOCK_READ), stockWork: holds(STOCK_WORK),
   };
 
+  // An admin looking in may not post a story in the business's name.
+  const maySell = holds('marketing.publish') && !isAdminView;
+  const selling = useQuery({ queryKey: ['story-selling'], queryFn: storiesApi.selling, enabled: maySell, staleTime: 300_000 });
+  const sellFromStory = maySell && selling.data === true ? (p) => navigate(`/marketing?sell=${encodeURIComponent(p.id)}`) : undefined;
+
   const [branch, setBranch] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
-  const [pane, setPane] = useState('items');          // items | guest: the working list, or the menu as a guest sees it
+  const [pane, setPane] = useState('items');          // items | guest | sort: the working list, the menu as a guest sees it, or the products with no subcategory
   const [editor, setEditor] = useState(null);           // { product | null, n }
   const [sectionDialog, setSectionDialog] = useState(null); // { section | null, n }
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -114,6 +124,12 @@ export default function Products() {
     queryFn: () => walkProducts(productsApi.list, {}),
     enabled: can.read && bulkOpen && Boolean(branch),
   });
+
+  // Which products customers cannot find by what they are. A server without
+  // subcategories answers nothing, and then nothing is said about them here.
+  const unsorted = useUnsorted({ enabled: can.read });
+  const choices = useSubcategoryChoices({ enabled: can.read && pane === 'sort' });
+  const unsortedTotal = unsorted.data?.pages?.at(-1)?.total ?? 0;
 
   const products = useMemo(() => catalog.data?.products || [], [catalog.data]);
   const complete = catalog.data?.complete !== false;
@@ -258,6 +274,21 @@ export default function Products() {
         />
       </div>
 
+      {can.work && unsorted.isError && pane !== 'sort' && (
+        <div style={{ marginTop: 16 }}>
+          <QueryFailed query={unsorted} inline what="the products with no subcategory" right={MENU_READ} testId="unsorted-note-failed" />
+        </div>
+      )}
+      {can.work && unsortedTotal > 0 && pane !== 'sort' && (
+        <div className="i-banner" data-testid="unsorted-note" style={{ marginTop: 16, alignItems: 'center' }}>
+          <Tag size={16} strokeWidth={1.75} />
+          <div className="i-banner__body">
+            {fmtCount(unsortedTotal)} {unsortedTotal === 1 ? 'product has' : 'products have'} no subcategory, so customers who browse by what they want do not see {unsortedTotal === 1 ? 'it' : 'them'} there.
+          </div>
+          <Button size="sm" onClick={() => setPane('sort')}>Sort {unsortedTotal === 1 ? 'it' : 'them'}</Button>
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 24 }}>
         <aside style={{ flex: '1 1 240px', minWidth: 0 }}>
           <ProductSectionsPanel
@@ -278,9 +309,14 @@ export default function Products() {
         <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 16 }}>
           <Tabs
             label={words.view} value={pane} onValueChange={setPane}
-            options={[{ value: 'items', label: 'Items' }, { value: 'guest', label: words.guest }]}
+            options={[
+              { value: 'items', label: 'Items' }, { value: 'guest', label: words.guest },
+              ...(unsortedTotal > 0 || pane === 'sort' ? [{ value: 'sort', label: 'No subcategory', count: unsortedTotal }] : []),
+            ]}
           />
-          {pane === 'guest' ? (
+          {pane === 'sort' ? (
+            <ProductSorting query={unsorted} choices={choices} canEdit={can.work} onSaved={refresh} />
+          ) : pane === 'guest' ? (
             catalog.isError ? (
               <Card><QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="guest-preview-failed" /></Card>
             ) : loading || sectionsLoading ? (
@@ -355,6 +391,7 @@ export default function Products() {
                     onEdit={openEditor} onDuplicate={(p) => duplicate.mutate(p)}
                     onDeactivate={(p) => setConfirm({ kind: 'product', row: p })}
                     onMark={(p, is86ed) => mark.mutate({ product: p, is86ed })}
+                    onSell={sellFromStory}
                   />
                 ))}
               </div>
@@ -369,6 +406,7 @@ export default function Products() {
           key={editor.n} product={editor.product}
           sections={allSections} sectionsKnown={sectionsReady}
           locations={locations} locationsKnown={Boolean(locationsQuery.data)} defaultLocationId={branch}
+          defaultCategory={kind === 'RETAIL' ? 'RETAIL' : undefined}
           can={{ stockRead: can.stockRead, stockWork: can.stockWork }}
           onClose={() => setEditor(null)} onSaved={refresh}
         />

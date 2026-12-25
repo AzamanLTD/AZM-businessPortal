@@ -29,7 +29,9 @@ const formOptions = {
     "classic": "From layout",
     "alternating": "Alternating rows",
     "diner": "Diner grid",
-    "framed": "Colour frames"
+    "framed": "Colour frames",
+    "swipeStack": "Swipe stack",
+    "swipeMosaic": "Swipe mosaic"
   },
   "basket": {
     "classic": "Photo rows",

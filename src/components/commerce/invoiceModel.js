@@ -26,6 +26,9 @@ export const canSend = (invoice) => invoice?.status === 'DRAFT';
 export const canEmail = (invoice) => invoice?.status === 'DRAFT' || invoice?.status === 'SENT';
 export const canVoid = (invoice) => invoice?.status === 'DRAFT' || invoice?.status === 'SENT';
 
+/** The ways a customer can pay the shop directly, in the server's own keys. */
+export const PAID_BY = { CASH: 'Cash', MOMO: 'MoMo', BANK: 'Bank' };
+
 export const TABS = [
   { value: 'ALL', label: 'All' },
   { value: 'DRAFT', label: 'Draft' },

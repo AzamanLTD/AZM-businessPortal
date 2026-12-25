@@ -207,6 +207,17 @@ describe('A "New seat booked" notice', () => {
     expect(screen.getByTestId('where').textContent).toBe('/transit');
   }, T);
 
+  it('a payment to check opens that very payment, or the list when it names none', async () => {
+    const payment = (metadata) => [{ ...notice(metadata)[0], answer: () => ({ status: 200, body: { success: true, notifications: [{ id: 'n1', type: 'PAYMENT_TO_CHECK', title: 'Payment to check', body: 'Seat 4A', isRead: true, createdAt: new Date().toISOString(), metadata }], hasMore: false, nextCursor: null, unreadCount: 0 } }) }];
+    open(Notifications, 'type=TRANSIT', { route: '/notifications', extraRoutes: payment({ kind: 'SEAT', billId: 'b 1' }) });
+    fireEvent.click(await screen.findByTestId('notification-n1'));
+    expect(screen.getByTestId('where').textContent).toBe('/payments/seat/b%201');
+    cleanup();
+    open(Notifications, 'type=TRANSIT', { route: '/notifications', extraRoutes: payment(null) });
+    fireEvent.click(await screen.findByTestId('notification-n1'));
+    expect(screen.getByTestId('where').textContent).toBe('/payments');
+  }, T);
+
   it('that trip\'s reservations are shown alone, and every trip\'s are one press away', async () => {
     open(TransitTrips, 'reservations=1', { route: '/transit?trip=none-here' });
     expect(await screen.findByText('Nothing waiting for payment on this trip')).toBeTruthy();

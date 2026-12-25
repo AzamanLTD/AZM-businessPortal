@@ -1129,10 +1129,10 @@ export function growthStandIn(q, who) {
     }),
 
     // ═════════ Messaging channels ═════════
-    // routes/businessOSRoutes.js GET /api/business-os/messaging-config — protect only; finds the business by the caller's own ownership (staff and admins get all-false); { waConnected, waPhoneNumber, smsConnected, smsSenderId, smsProvider, lastTestNumber, lastTestAt } (no success key)
+    // routes/businessOSRoutes.js GET /api/business-os/messaging-config — protect only; finds the business by the caller's own ownership (staff and admins get all-false); { open, waConnected, waPhoneNumber, smsConnected, smsSenderId, smsProvider, lastTestNumber, lastTestAt } (no success key)
     r('GET', /^\/api\/business-os\/messaging-config$/, 'msg-config', () => ok(msgSees()
-      ? { waConnected: msg.waConnected, waPhoneNumber: msg.waPhoneNumber, smsConnected: msg.smsConnected, smsSenderId: msg.smsSenderId, smsProvider: msg.smsProvider, lastTestNumber: msg.lastTestNumber, lastTestAt: msg.lastTestAt }
-      : { waConnected: false, smsConnected: false })),
+      ? { open: true, waConnected: msg.waConnected, waPhoneNumber: msg.waPhoneNumber, smsConnected: msg.smsConnected, smsSenderId: msg.smsSenderId, smsProvider: msg.smsProvider, lastTestNumber: msg.lastTestNumber, lastTestAt: msg.lastTestAt }
+      : { open: true, waConnected: false, smsConnected: false })),
     // routes/businessOSRoutes.js GET /api/business-os/messaging-config/preferences — protect only; the caller's own business; { preferences } (no success key)
     r('GET', /^\/api\/business-os\/messaging-config\/preferences$/, 'msg-prefs', () => ok({ preferences: msgSees() && prefRow ? prefRow : {} })),
     // routes/businessOSRoutes.js GET /api/business-os/messaging-stats — protect only; the caller's own business; { whatsapp, sms, messages, whatsappCount, smsCount, failed } (cedi cost as numbers)

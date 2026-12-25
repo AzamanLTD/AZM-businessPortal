@@ -45,6 +45,7 @@ import { growthStandIn } from './standin/growth';
 import { presenceStandIn } from './standin/presence';
 import { fuelStandIn } from './standin/fuel';
 import { storefrontStandIn } from './standin/storefront';
+import { paymentsStandIn } from './standin/payments';
 import { serve } from './standin/serve';
 
 const q = new URLSearchParams(window.location.search);
@@ -96,6 +97,7 @@ const areas = [
   ...presenceStandIn(q, home.who).routes,
   ...fuelStandIn(q).routes,
   ...storefrontStandIn(q, home.who).routes,
+  ...paymentsStandIn(q, home.who).routes,
 ];
 serve([unread, lookRoute('PUT'), lookRoute('DELETE'), ...areas], { failing: home.failing, delay: 90 });
 
