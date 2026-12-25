@@ -88,7 +88,7 @@ export function registerOrdersTests() {
       it('shows the same orders in the table view', async () => {
         const view = mountPage(Orders, { route: '/orders' });
         await board();
-        fireEvent.click(screen.getByRole('tab', { name: /Table/ }));
+        fireEvent.click(screen.getByRole('tab', { name: /List/ }));
         const row = await screen.findByTestId('orders-row-o29');
         expect(within(row).getByText(refOf(view, 'o29'))).toBeTruthy();
         expect(within(row).getByText('kofi.boateng')).toBeTruthy();
