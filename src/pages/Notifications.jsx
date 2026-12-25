@@ -12,8 +12,8 @@ import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, Bell, Ban, CalendarCheck, Check, CheckCheck, CheckCircle2, FileText, Receipt, RotateCcw, ShieldCheck,
-  ShoppingBag, Truck, UtensilsCrossed, Wallet, XCircle,
+  AlertTriangle, Bell, Ban, CalendarCheck, Check, CheckCheck, CheckCircle2, FileText, MessageSquare, Receipt, RotateCcw, ShieldCheck,
+  ShoppingBag, Star, Truck, Users, UtensilsCrossed, Wallet, XCircle,
 } from '@/components/icons';
 import { notifications as notifApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
@@ -27,6 +27,7 @@ import { failureText } from '@/lib/restaurantModel';
 
 // Every type the server can create (enum BizNotifType), with how it reads and where it leads.
 const T = (icon, label, group, tone = 'neutral', go = null) => ({ icon, label, group, tone, go });
+const FALLBACK = T(Bell, 'Update', 'account');
 const TYPE_META = {
   NEW_ORDER: T(ShoppingBag, 'New order', 'orders'),
   PAYMENT_TO_CHECK: T(Wallet, 'Payment to check', 'orders', 'hold', '/payments'),
@@ -57,7 +58,22 @@ const TYPE_META = {
   FOLLOWED_BUSINESS: T(Bell, 'New follower', 'account'),
   AD_POST_CREATED: T(Bell, 'Ad posted', 'account'),
 };
-const FALLBACK = T(Bell, 'Update', 'account');
+// BUSINESS_UPDATE says which page it is about in `metadata.opens` (services/tellBusiness.js OPENS).
+const OPENS = {
+  ORDER: T(ShoppingBag, 'Order', 'orders', 'neutral', '/orders'),
+  RESERVATION: T(CalendarCheck, 'Booking', 'bookings', 'neutral', '/reservations'),
+  TRIP: T(Truck, 'Trip', 'bookings', 'neutral', '/transit'),
+  // Table bookings are answered in the app: the portal has no page for them.
+  TABLE_BOOKING: T(CalendarCheck, 'Table booking', 'bookings'),
+  PERSON: T(Users, 'Team', 'account', 'neutral', '/employees'),
+  TIME_OFF: T(CalendarCheck, 'Time off', 'account', 'hold', '/time-off'),
+  SWAP: T(CalendarCheck, 'Shift swap', 'account', 'neutral', '/scheduling'),
+  ROOM_TASK: T(Bell, 'Room request', 'bookings', 'hold', '/hotel-housekeeping'),
+  CUSTOMER_CHAT: T(MessageSquare, 'Message', 'orders', 'neutral', '/messages'),
+  REVIEW: T(Star, 'Review', 'account', 'neutral', '/reviews'),
+  VEHICLE: T(Truck, 'Vehicle', 'account', 'neutral', '/transit-fleet'),
+};
+const metaOf = (n) => (n.type === 'BUSINESS_UPDATE' ? OPENS[n.metadata?.opens] : TYPE_META[n.type]) || FALLBACK;
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -95,7 +111,7 @@ export default function Notifications() {
   const loaded = useMemo(() => (list.data?.pages || []).flatMap((p) => p.notifications || []), [list.data]);
   const unread = list.data?.pages?.[0]?.unreadCount;
   const rows = useMemo(
-    () => loaded.filter((n) => ['all', 'unread'].includes(filter) || (TYPE_META[n.type] || FALLBACK).group === filter),
+    () => loaded.filter((n) => ['all', 'unread'].includes(filter) || metaOf(n).group === filter),
     [loaded, filter],
   );
 
@@ -125,11 +141,12 @@ export default function Notifications() {
   const open = (n) => {
     if (!n.isRead) markOne.mutate(n.id);
     const m = n.metadata || {};
-    const meta = TYPE_META[n.type] || FALLBACK;
+    const meta = metaOf(n);
     if (n.type === 'PAYMENT_TO_CHECK') navigate(m.kind && m.billId ? paymentPath(m.kind, m.billId) : meta.go);
     else if (m.orderId) navigate(`/orders/${m.orderId}`);
     // A reservation leads to its own trip, where it is confirmed.
-    else if (n.type === 'TRANSIT_BOOKING_NEW' && m.tripId && (!kind || pageAvailable(kind, meta.go))) navigate(`${meta.go}?trip=${encodeURIComponent(m.tripId)}`);
+    else if (meta.go === '/transit' && m.tripId && (!kind || pageAvailable(kind, meta.go))) navigate(`${meta.go}?trip=${encodeURIComponent(m.tripId)}`);
+    else if (m.opens === 'CUSTOMER_CHAT' && m.customerId) navigate(`/messages?userId=${encodeURIComponent(m.customerId)}`);
     else if (meta.go && (!kind || pageAvailable(kind, meta.go))) navigate(meta.go);
   };
 
@@ -180,7 +197,7 @@ export default function Notifications() {
               <div className="i-section__head"><h2 className="i-h2">{title}</h2></div>
               <Card flush>
                 {items.map((n, index) => {
-                  const meta = TYPE_META[n.type] || FALLBACK;
+                  const meta = metaOf(n);
                   const Icon = meta.icon;
                   return (
                     <div

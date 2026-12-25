@@ -403,6 +403,7 @@ export function restaurantStandIn(q, who) {
   const notes = empty ? [] : [
     note('NEW_ORDER', 'New Order', 'New order "Banku and tilapia" · 8 USDC', orderMeta(1, 'p3', 8), minutesAgo(4), false),
     note('DINE_IN_BILL_REQUESTED', 'A table asks for the bill', `${tabLabel(1)}: the customer would like the bill.`, { tabId: 'tab-5' }, minutesAgo(9), false),
+    note('BUSINESS_UPDATE', 'Day off asked', 'Kofi asks for Friday off.', { requestId: 'off-1', opens: 'TIME_OFF' }, minutesAgo(20)),
     note('ORDER_FUNDED', 'Escrow Funded', `A buyer locked 13 USDC for order ${refOf(2)}.`, orderMeta(2, 'p1', 13), minutesAgo(35), false),
     note('DINE_IN_TAB_PAID', 'Dine-in Tab Paid', `${tabLabel(2)} has been paid and closed.`, { tabId: 'tab-9' }, hoursAgo(2)),
     note('DINE_IN_TAB_FINALIZED', 'Dine-in Tab Finalized', `${tabLabel(3)} is awaiting customer payment · 13.325 USDC.`, { tabId: 'tab-8', totalAmount: 13.325 }, hoursAgo(2.5)),

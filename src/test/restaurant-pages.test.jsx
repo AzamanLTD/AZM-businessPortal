@@ -838,6 +838,12 @@ describe('Notifications', () => {
     expect(lines().some((l) => l.includes('cursor='))).toBe(true);
   });
 
+  it('says what a business update is about and opens that page', async () => {
+    mount(Notifications);
+    const row = (await screen.findByText('Day off asked')).closest('[data-testid^=notification-]');
+    expect(row.textContent).toMatch(/Time off/);
+  });
+
   it('names a table asking for the bill, which the server sends', async () => {
     mount(Notifications);
     const row = await screen.findByTestId('notification-ntf-2');

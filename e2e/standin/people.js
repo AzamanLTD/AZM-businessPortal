@@ -186,7 +186,9 @@ export function peopleStandIn(q, who) {
   const payFixed = (q.get('fixed') || '').split(',').includes('employee-pay');
   // services/cediEntry.js: cedis typed into a field kept in USDC. ?rate=none answers as with no usable rate;
   // ?cedis=ignored as an older server, which does not know the fields.
+  // Pay is also kept in cedis exactly as typed (KEEP), so saving it needs no rate.
   const CEDI_FIELDS = { salaryGhs: 'salaryAmount', hourlyRateGhs: 'hourlyRate', amountGhs: 'amount' };
+  const KEEP = { salaryGhs: 'salaryAmountGhs', hourlyRateGhs: 'hourlyRateGhs' };
   const takeCedis = (source) => {
     const body = { ...source };
     const entered = {};
@@ -196,6 +198,7 @@ export function peopleStandIn(q, who) {
       delete body[from];
       if (q.get('cedis') === 'ignored') continue;
       if (!/^\d+(\.\d{1,2})?$/.test(cedis)) return { bad: invalid(`${from} must be an amount in cedis with at most 2 decimals, e.g. 120 or 120.50.`) };
+      if (KEEP[from]) { body[KEEP[from]] = Number(cedis).toFixed(2); entered[from] = Number(cedis).toFixed(2); body[to] = q.get('rate') === 'none' ? null : (Number(cedis) / 12.5).toFixed(8); continue; }
       if (q.get('rate') === 'none') return { bad: fail('Amounts in cedis cannot be saved right now. Nothing was saved. Try again later.', 503, { code: 'RATE_UNAVAILABLE' }) };
       body[to] = (Number(cedis) / 12.5).toFixed(8);
       entered[from] = Number(cedis).toFixed(2);
@@ -203,7 +206,7 @@ export function peopleStandIn(q, who) {
     return { body, ...(q.get('cedis') === 'ignored' ? {} : { answer: { entered } }) };
   };
 
-  const PAY_FIELDS = ['payrollType', 'salaryAmount', 'hourlyRate', 'paymentPreference', 'accruedWages', 'withdrawnEarly', 'ewaEligible'];
+  const PAY_FIELDS = ['payrollType', 'salaryAmount', 'hourlyRate', 'salaryAmountGhs', 'hourlyRateGhs', 'paymentPreference', 'accruedWages', 'withdrawnEarly', 'ewaEligible'];
   const seesPay = unlimited || ownerOrAdmin || holds('payroll.view') || holds('payroll.process');
   const payView = (row) => (!payFixed || seesPay ? row : Object.fromEntries(Object.entries(row).filter(([k]) => !PAY_FIELDS.includes(k))));
 
@@ -955,6 +958,7 @@ export function peopleStandIn(q, who) {
       const row = {
         id: uid(1, 100 + employees.length), businessProfileId: bizId, userId: found.id, role, status: 'ACTIVE', title: body.title ?? null, department: body.department ?? null,
         payrollType: body.payrollType || 'SALARY', salaryAmount: body.salaryAmount ? Number(body.salaryAmount) : null, hourlyRate: body.hourlyRate ? Number(body.hourlyRate) : null,
+        salaryAmountGhs: body.salaryAmountGhs ?? null, hourlyRateGhs: body.hourlyRateGhs ?? null,
         paymentPreference: body.paymentPreference || 'AZAMAN_BALANCE', smartRouteId: null, permissions: granted, totalShifts: 0, totalHours: 0, lateCount: 0, noShowCount: 0, rating: 5, ratingCount: 0,
         accruedWages: 0, withdrawnEarly: 0, ewaEligible: true, hireDate: new Date().toISOString(), terminationDate: null, emergencyContact: body.emergencyContact ?? null, notes: body.notes ?? null,
         pinCode: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -983,7 +987,7 @@ export function peopleStandIn(q, who) {
         }
       }
       const data = {};
-      for (const k of ['title', 'department', 'payrollType', 'salaryAmount', 'hourlyRate', 'paymentPreference', 'emergencyContact', 'notes', 'ewaEligible']) {
+      for (const k of ['title', 'department', 'payrollType', 'salaryAmount', 'hourlyRate', 'salaryAmountGhs', 'hourlyRateGhs', 'paymentPreference', 'emergencyContact', 'notes', 'ewaEligible']) {
         if (k in body) {
           if ((k === 'salaryAmount' || k === 'hourlyRate') && body[k] !== null) { const bad = exactPay(body[k], k); if (bad) return bad; data[k] = Number(body[k]); } else data[k] = body[k];
         }
