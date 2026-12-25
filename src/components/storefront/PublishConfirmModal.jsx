@@ -27,7 +27,7 @@ export default function PublishConfirmModal({ draft, published, onConfirm, onCan
   const cancel = () => { if (!sent.current) onCancel(); };
 
   return (
-    <Dialog open containFocus onClose={cancel} title="Publish your storefront">
+    <Dialog open onClose={cancel} title="Publish your storefront">
       <div className="grid gap-4">
         <p className="i-muted" style={{ margin: 0 }}>Make your changes live for customers.</p>
         <dl className="i-kv">

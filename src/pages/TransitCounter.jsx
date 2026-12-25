@@ -675,13 +675,8 @@ export default function TransitCounter() {
         confirmLabel={total === null ? 'Sell' : `I have ${ghs(pesewasText(total))}: sell`}
         cancelLabel={saleBlocked || !trip ? 'Go back' : 'Not yet'}
         busy={sell.isPending}
-        onClose={() => {
-          setAsking(false);
-          if (held) {
-            retrySale.current?.focus();
-            retrySale.current?.scrollIntoView?.({ block: 'center' });
-          }
-        }}
+        onClose={() => setAsking(false)}
+        focusAfter={() => (held ? retrySale.current : null)}
         onConfirm={doSell}
       >
         <p style={{ margin: 0 }}>
@@ -693,7 +688,7 @@ export default function TransitCounter() {
           : <p style={{ margin: 0 }}>The sale is recorded at once and the seats are taken off the app.</p>}
       </ConfirmDialog>
 
-      <Dialog containFocus open={Boolean(shown)} onClose={() => setShown(null)} title={shown?.justSold ? 'Sold: the ticket' : 'Ticket'} width={560}>
+      <Dialog open={Boolean(shown)} onClose={() => setShown(null)} title={shown?.justSold ? 'Sold: the ticket' : 'Ticket'} width={560}>
         {shown && (
           <CounterTicket
             onDone={() => setShown(null)}

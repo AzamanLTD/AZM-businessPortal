@@ -69,6 +69,7 @@ export function ToastHost() {
           return (
             <m.div
               key={t.id}
+              data-toast
               layout
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

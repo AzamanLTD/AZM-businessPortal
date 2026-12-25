@@ -70,8 +70,8 @@ export default function NotificationPrefs() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}><BellRing size={16} strokeWidth={1.75} color="var(--text-3)" />{evt.label}</div>
                             <div className="i-small" style={{ marginLeft: 24 }}>{evt.desc}</div>
                           </td>
-                          <td data-numeric><Switch checked={Boolean(pref.portal)} onChange={() => toggle(evt.key, 'portal')} disabled={!canManage || update.isPending} /></td>
-                          <td data-numeric><Switch checked={Boolean(pref.email)} onChange={() => toggle(evt.key, 'email')} disabled={!canManage || update.isPending} /></td>
+                          <td data-numeric><Switch label={`${evt.label}: in the portal`} checked={Boolean(pref.portal)} onChange={() => toggle(evt.key, 'portal')} disabled={!canManage || update.isPending} /></td>
+                          <td data-numeric><Switch label={`${evt.label}: by email`} checked={Boolean(pref.email)} onChange={() => toggle(evt.key, 'email')} disabled={!canManage || update.isPending} /></td>
                         </tr>
                       );
                     })}

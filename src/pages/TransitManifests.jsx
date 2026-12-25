@@ -45,7 +45,8 @@ import Reservations, { ReservationAction } from '@/components/transit/Reservatio
 import { RESERVATION_CONFIRM, holdText, owesOperator } from '@/lib/transitReservations';
 import { saleOutcome } from '@/lib/transitCounterModel';
 import { useAuth } from '@/lib/AuthContext';
-import { clock, humanize, isOpenTrip, serverSaid, ghs, useRights, vehicleName, when } from '@/lib/transitView';
+import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
+import { cediAmount, clock, humanize, isOpenTrip, serverSaid, ghs, useRights, vehicleName, when } from '@/lib/transitView';
 
 // The app keeps the previous answer on screen while a new one loads; for one trip's
 // passengers and parcels that would put trip A's data under trip B's name.
@@ -71,7 +72,7 @@ const PAYMENT = {
 };
 const TO_COLLECT = { label: 'To collect', tone: 'hold' };
 const BOOKING_TONE = { IN_PROGRESS: 'go', COMPLETED: 'neutral', NO_SHOW: 'stop' };
-const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceUsdc: '', fragile: false };
+const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceGhs: '', fragile: false };
 // Two fields side by side, one above the other on a phone.
 const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
 const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
@@ -213,7 +214,7 @@ export default function TransitManifests() {
 
   const countdown = useDepartureCountdown(manifest?.trip?.departureAt || trip?.departureAt);
   const summary = manifestSummary(manifest);
-  const { weightKg: totalWeight } = cargoTotals(parcels);
+  const { weightKg: totalWeight, valueGhs, unpriced } = cargoTotals(parcels);
 
   // ── actions ─────────────────────────────────────────────────────────────
   const board = async () => {
@@ -280,12 +281,12 @@ export default function TransitManifests() {
   const addParcel = async () => {
     const f = parcelForm;
     const weightKg = Number(f.weightKg);
-    const priceUsdc = Number(f.priceUsdc);
+    const priceGhs = cediAmount(f.priceGhs, { allowZero: true });
     if (!f.senderName.trim() || !f.receiverName.trim() || !f.receiverPhone.trim() || !f.description.trim()) {
       setParcelError('Fill in who sends it, who receives it (and their phone), and what it is.'); return;
     }
     if (!Number.isFinite(weightKg) || weightKg <= 0) { setParcelError('The weight is a number of kilograms above 0.'); return; }
-    if (!Number.isFinite(priceUsdc) || priceUsdc < 0) { setParcelError('The price is an amount in USDC.'); return; }
+    if (priceGhs === null) { setParcelError(PRICE_PROBLEM); return; }
     // The trip the form was opened for, and only while it is still the one on screen.
     if (!f.tripId || f.tripId !== selectedTrip) {
       setParcelError('This form was opened for another trip. Close it and add the parcel from the trip on screen.');
@@ -293,7 +294,7 @@ export default function TransitManifests() {
     }
     const body = {
       transitTripId: f.tripId, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(),
-      description: f.description.trim(), weightKg, priceUsdc, fragile: f.fragile,
+      description: f.description.trim(), weightKg, priceGhs, fragile: f.fragile,
     };
     if (f.senderPhone.trim()) body.senderPhone = f.senderPhone.trim();
     setBusy(true);
@@ -452,7 +453,7 @@ export default function TransitManifests() {
         <div className="i-stat-row">
           <StatCard label="Parcels" icon={Package} value={parcels.length} loading={loading} />
           <StatCard label="Total weight" icon={Scale} value={`${totalWeight.toFixed(1)} kg`} loading={loading} />
-          <StatCard label="Cargo value" icon={DollarSign} value="—" hint="The server keeps no cedi price for a parcel yet" loading={loading} />
+          <StatCard label="Cargo value" icon={DollarSign} value={ghs(valueGhs)} hint={unpriced > 0 ? `${unpriced} ${unpriced === 1 ? 'parcel has' : 'parcels have'} no price yet` : 'What the parcels cost to send'} loading={loading} />
         </div>
         <Card>
           <CardHead>
@@ -483,6 +484,7 @@ export default function TransitManifests() {
                         </div>
                       </div>
                       <div className="i-row__end">
+                        <ParcelPrice parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
                         <Tag tone={meta.tone}>{meta.label}</Tag>
                         {mayMoveCargo && canAdvance && (
                           <Button size="sm" variant="ghost" iconOnly icon={ArrowRight} busy={moving === p.id} aria-label={`Move to ${PARCEL[FLOW[FLOW.indexOf(p.status) + 1]].label.toLowerCase()}`} title="Next step" onClick={() => advance(p)} />
@@ -576,7 +578,7 @@ export default function TransitManifests() {
       </Dialog>
 
       {/* Board by the code on a counter ticket */}
-      <Dialog containFocus open={mayBoard && Boolean(ticket)} onClose={closeTicket} title="Board by ticket code" width={460}>
+      <Dialog open={mayBoard && Boolean(ticket)} onClose={closeTicket} title="Board by ticket code" width={460}>
         {ticket && (
           <form onSubmit={boardTicket} style={{ display: 'grid', gap: 14 }}>
             <div style={{ minWidth: 0 }}>
@@ -635,7 +637,7 @@ export default function TransitManifests() {
             <Input label="What it is" placeholder="Document envelope" value={parcelForm.description} onChange={(e) => setParcelForm({ ...parcelForm, description: e.target.value })} />
             <div style={PAIR}>
               <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" value={parcelForm.weightKg} onChange={(e) => setParcelForm({ ...parcelForm, weightKg: e.target.value })} />
-              <Input label="Price (USDC)" type="number" min="0" step="0.01" inputMode="decimal" value={parcelForm.priceUsdc} onChange={(e) => setParcelForm({ ...parcelForm, priceUsdc: e.target.value })} />
+              <Input label="Price (GHS)" inputMode="decimal" autoComplete="off" placeholder="25.00" value={parcelForm.priceGhs} onChange={(e) => setParcelForm({ ...parcelForm, priceGhs: e.target.value })} />
             </div>
             <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)' }}>
               <input type="checkbox" checked={parcelForm.fragile} onChange={(e) => setParcelForm({ ...parcelForm, fragile: e.target.checked })} /> Fragile

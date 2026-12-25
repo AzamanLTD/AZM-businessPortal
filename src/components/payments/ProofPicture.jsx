@@ -45,7 +45,7 @@ function Shot({ businessId, payment, attempt, position, name }) {
       <button type="button" className="pay-shot" onClick={() => setWhole(true)} aria-label={`${alt}. Open it full size.`}>
         <img src={url} alt="" onError={() => setBroken(true)} />
       </button>
-      <Dialog open={whole} onClose={() => setWhole(false)} title={alt} width={980} containFocus>
+      <Dialog open={whole} onClose={() => setWhole(false)} title={alt} width={980}>
         <img src={url} alt={alt} className="pay-shot__whole" />
         <div className="pay-form__end" style={{ marginTop: 16 }}><Button onClick={() => setWhole(false)}>Close</Button></div>
       </Dialog>

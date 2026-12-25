@@ -281,7 +281,7 @@ describe('a seat map that could not be read again', () => {
     fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
     expect(await screen.findByText(/Read them again before taking the cash/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
-    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus());
     expect(sales()).toHaveLength(0);
   });
 });

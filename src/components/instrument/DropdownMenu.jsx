@@ -12,8 +12,16 @@ export function DropdownMenu({ trigger, children, align = 'right' }) {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  // Escape closes the menu alone, not the dialog it may be standing in.
+  const onKeyDown = (event) => {
+    if (event.key !== 'Escape' || !open) return;
+    event.stopPropagation();
+    setOpen(false);
+    ref.current?.querySelector('button')?.focus();
+  };
+
   return (
-    <div ref={ref} style={{ position: 'relative', display: 'inline-block' }}>
+    <div ref={ref} onKeyDown={onKeyDown} style={{ position: 'relative', display: 'inline-block' }}>
       <div onClick={() => setOpen(!open)} style={{ cursor: 'pointer' }}>{trigger}</div>
       {open && (
         <div style={{

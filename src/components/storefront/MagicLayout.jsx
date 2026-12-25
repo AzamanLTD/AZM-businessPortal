@@ -248,7 +248,7 @@ export default function MagicLayout({ businessType, widgets, themes, draft, onAp
       </div>
 
       {/* Confirmation */}
-      <Dialog containFocus open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
+      <Dialog open={showConfirm && !!generated} onClose={() => setShowConfirm(false)} title={generated?.presetName}>
         {generated && (
           <div className="grid gap-4">
             <p className="i-muted" style={{ margin: 0 }}>

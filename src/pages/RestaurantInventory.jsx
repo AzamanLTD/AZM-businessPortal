@@ -408,7 +408,7 @@ export default function RestaurantInventory() {
                 <tbody>
                   {dishes.map((d) => (
                     <tr key={d.id} data-testid={`dish-${d.id}`} data-selected={d.id === productId} onClick={() => setProductId(d.id)} style={{ cursor: 'pointer' }}>
-                      <td style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{d.name}</td>
+                      <td style={{ overflowWrap: 'anywhere' }}><button type="button" className="i-row-button" aria-pressed={d.id === productId} onClick={(e) => { e.stopPropagation(); setProductId(d.id); }}>{d.name}</button></td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(d.priceGhs)}</td>
                       <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.ingredients?.length ? cedi(d.totalCostGhs) : '—'}</td>
                       <td data-numeric>{d.ingredients?.length || 0}</td>

@@ -1085,6 +1085,28 @@ describe('Cargo', () => {
     expect(document.querySelectorAll('a[href^="https://res.cloudinary.com"]').length).toBe(1);
   }, T);
 
+  it('gives a parcel without a cedi price one, sent as it was typed', async () => {
+    open(TransitCargo, '', { route: '/transit-cargo' });
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Set the price of / }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Parcel price' });
+    fireEvent.change(within(dialog).getByLabelText('Price (GHS)'), { target: { value: '25.505' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    expect(await within(dialog).findByText(/amount in cedis/)).toBeTruthy();
+    expect(asked.some((r) => r.method === 'PATCH')).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText('Price (GHS)'), { target: { value: '25.50' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    await waitFor(() => expect(asked.some((r) => r.method === 'PATCH')).toBe(true));
+    const sent = asked.find((r) => r.method === 'PATCH');
+    expect(sent.path).toMatch(/\/transit\/cargo\/[^/]+$/);
+    expect(sent.body).toEqual({ priceGhs: '25.50' });
+  }, T);
+
+  it('staff who may only look at cargo are not offered the price', async () => {
+    open(TransitCargo, 'as=staff&rights=transit.cargo.view', { route: '/transit-cargo' });
+    expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Set the price of / })).toBeNull();
+  }, T);
+
   it('moves a parcel one step and attaches proof only with a web address', async () => {
     open(TransitCargo, '', { route: '/transit-cargo' });
     fireEvent.click((await screen.findAllByRole('button', { name: /^Move to loaded/ }))[0]);
@@ -1196,7 +1218,7 @@ describe('Manifests', () => {
       enter(' abc 234 ');
       await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Efua Sarpong boarded'));
       expect(boardings().map((r) => r.body)).toEqual([{ bookingRef: REF, code: 'ABC234' }]);
-      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(() => expect(within(row()).getByText('Boarded')).toBeTruthy());
       expect(within(row('Yaw Mensah')).getByText('Waiting')).toBeTruthy();
       // Another ticket starts with an empty box, not the last code.
@@ -1302,7 +1324,7 @@ describe('Manifests', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Cargo/ }));
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
     expect(screen.queryByText('≈ GH₵ 180.00')).toBeNull();
-    // Cargo has no cedi price on the server: the value is a dash, not 0.
+    // A parcel here has no cedi price yet: the total is a dash, not 0.
     expect(within(figure('Cargo value')).getByText('—')).toBeTruthy();
   }, T);
 
@@ -1327,12 +1349,15 @@ describe('Manifests', () => {
     fireEvent.change(screen.getByLabelText('Receiver phone'), { target: { value: '0244000000' } });
     fireEvent.change(screen.getByLabelText('What it is'), { target: { value: 'Box' } });
     fireEvent.change(screen.getByLabelText('Weight (kg)'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('Price (USDC)'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Price (GHS)'), { target: { value: '3.50' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add parcel' }));
     await waitFor(() => expect(asked.some((r) => r.method === 'POST' && r.path.endsWith('/transit/cargo'))).toBe(true));
     const posted = asked.find((r) => r.method === 'POST' && r.path.endsWith('/transit/cargo')).body.transitTripId;
     const shown = asked.filter((r) => r.method === 'GET' && r.path.includes('/transit/manifests/')).at(-1).path.split('/').pop();
     expect(posted).toBe(shown);
+    const sent = asked.find((r) => r.method === 'POST' && r.path.endsWith('/transit/cargo')).body;
+    expect(sent.priceGhs).toBe('3.50');
+    expect(sent).not.toHaveProperty('priceUsdc');
   }, T);
 
   it('says the manifest failed, never "No passengers booked yet"', async () => {

@@ -374,7 +374,7 @@ function Campaigns() {
                               <td style={{ minWidth: 130 }}>{formatDateOnly(p.startDate)} to {formatDateOnly(p.endDate)}</td>
                               <td data-numeric style={{ whiteSpace: 'nowrap' }}>{count(p.usageCount)} of {p.usageLimit == null ? 'no limit' : count(p.usageLimit)}</td>
                               <td><Tag tone={tone}>{label}</Tag></td>
-                              {canManagePromos && <td><Switch checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></td>}
+                              {canManagePromos && <td><Switch label={`${p.name}: running`} checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></td>}
                               <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                                 {canManagePromos && (
                                   <>

@@ -665,6 +665,7 @@ export const cargoApi = {
     return request(`/api/business-os/transit/cargo${qs ? `?${qs}` : ''}`);
   },
   create: (data) => request('/api/business-os/transit/cargo', { method: 'POST', body: JSON.stringify(data) }),
+  setPrice: (id, priceGhs) => request(`/api/business-os/transit/cargo/${id}`, { method: 'PATCH', body: JSON.stringify({ priceGhs }) }),
   updateStatus: (id, status) => request(`/api/business-os/transit/cargo/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
   reassign: (data) => request('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),

@@ -8,7 +8,8 @@
  *   - a parcel's status is PENDING, LOADED, IN_TRANSIT, DELIVERED, RETURNED or LOST
  *   - POST (transit.cargo.manage) is refused by the database without a name, receiver phone and
  *     description, and with a weight or price that is not a number; weightKg is a number and
- *     priceUsdc a USDC amount
+ *     priceGhs the price in cedis, sent as it was typed
+ *   - PATCH /:id { priceGhs } gives a price to a parcel written down before prices were in cedis
  *   - the proof of delivery PATCH marks an IN_TRANSIT parcel delivered
  *   - the trip names come from GET /api/marketplace/business/trips (owner or staff holding
  *     transit.trips.view / .manage; an admin looking in is refused)
@@ -26,7 +27,8 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
-import { isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
+import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
+import { cediAmount, isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
 
 const COLUMNS = [
@@ -41,7 +43,7 @@ const NEXT = { PENDING: 'LOADED', LOADED: 'IN_TRANSIT', IN_TRANSIT: 'DELIVERED' 
 const LABEL = Object.fromEntries(COLUMNS.map((c) => [c.key, c.label]));
 const BLANK = {
   transitTripId: '', senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', receiverAddress: '',
-  description: '', weightKg: '', priceUsdc: '', fragile: false, notes: '',
+  description: '', weightKg: '', priceGhs: '', fragile: false, notes: '',
 };
 // Two fields side by side, one above the other on a phone.
 const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
@@ -106,12 +108,12 @@ export default function TransitCargo() {
       setFormError('Fill in who sends it, who receives it (and their phone), and what it is.'); return;
     }
     const weightKg = Number(f.weightKg);
-    const priceUsdc = Number(f.priceUsdc);
+    const priceGhs = cediAmount(f.priceGhs, { allowZero: true });
     if (!Number.isFinite(weightKg) || weightKg <= 0) { setFormError('The weight is a number of kilograms above 0.'); return; }
-    if (!Number.isFinite(priceUsdc) || priceUsdc < 0) { setFormError('The price is an amount in USDC.'); return; }
+    if (priceGhs === null) { setFormError(PRICE_PROBLEM); return; }
     const body = {
       transitTripId: f.transitTripId, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(),
-      receiverPhone: f.receiverPhone.trim(), description: f.description.trim(), weightKg, priceUsdc, fragile: f.fragile,
+      receiverPhone: f.receiverPhone.trim(), description: f.description.trim(), weightKg, priceGhs, fragile: f.fragile,
     };
     for (const k of ['senderPhone', 'receiverAddress', 'notes']) if (f[k].trim()) body[k] = f[k].trim();
     setBusy(true);
@@ -200,7 +202,7 @@ export default function TransitCargo() {
                       <div className="i-text" style={{ overflowWrap: 'anywhere' }}>{p.description}</div>
                       <div className="i-small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: 'var(--text-2)' }}>
                         <span className="i-num">{toNum(p.weightKg) == null ? '—' : `${toNum(p.weightKg)} kg`}</span>
-                        <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>—</span>
+                        <ParcelPrice parcel={p} mayManage={mayManage} onSaved={refresh} />
                       </div>
                       {p.transitTrip && (
                         <div className="i-small">{p.transitTrip.routeName || `${p.transitTrip.origin} to ${p.transitTrip.destination}`}, {when(p.transitTrip.departureAt)}</div>
@@ -321,7 +323,7 @@ export default function TransitCargo() {
             <Input label="What it is" placeholder="Documents, a laptop, sacks of garri" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             <div style={PAIR}>
               <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" placeholder="5" value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} />
-              <Input label="Price (USDC)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="12.50" value={form.priceUsdc} onChange={(e) => setForm({ ...form, priceUsdc: e.target.value })} />
+              <Input label="Price (GHS)" inputMode="decimal" autoComplete="off" placeholder="25.00" value={form.priceGhs} onChange={(e) => setForm({ ...form, priceGhs: e.target.value })} />
             </div>
             <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)' }}>
               <input type="checkbox" checked={form.fragile} onChange={(e) => setForm({ ...form, fragile: e.target.checked })} /> Fragile

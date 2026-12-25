@@ -9,7 +9,7 @@ export const queryClient = new QueryClient({
       staleTime: 30_000,
       gcTime: 5 * 60_000,
       refetchOnWindowFocus: true,
-      retry: (count, err) => err?.status >= 500 && count < 2,
+      retry: (count, err) => (err?.statusCode ?? err?.status) >= 500 && count < 2,
       // A changed key may mean a different customer, table or pay period.
       // Only a pager that verifies its own scope may retain previous rows.
     },

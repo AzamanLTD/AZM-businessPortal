@@ -143,7 +143,7 @@ const FORMS = {
 export default function PaymentAnswer({ what, payment, busy, error, onSend, onClose }) {
   const chosen = FORMS[what];
   return (
-    <Dialog open={Boolean(chosen)} onClose={busy ? undefined : onClose} title={chosen?.title || ''} width={480} containFocus>
+    <Dialog open={Boolean(chosen)} onClose={busy ? undefined : onClose} title={chosen?.title || ''} width={480}>
       {chosen && <chosen.Form payment={payment} busy={busy} error={error} onClose={onClose} onSend={(body) => onSend(what, body)} />}
     </Dialog>
   );

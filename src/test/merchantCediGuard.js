@@ -3,23 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SCHEMA = 'blocked on schema: the server field stores USDC and has no cedi column yet, and a USDC-storing input is never relabelled as cedis';
-
 /**
- * Lines allowed to keep text the rules would catch, each with why. Every
- * entry is an INPUT (its label, hint or check) whose server field stores
- * USDC: the owner's rule is never to fake a cedi input that stores USDC, so
- * these stay until the schema gives them cedi columns. Figures they produce
- * are still shown in cedis. Keep this short.
- *
- * { file, line: a piece of the line, why }
+ * Lines allowed to keep text the rules would catch, each with why:
+ *   { file, line: a piece of the line, why }
+ * Empty since parcels got a cedi price: no box a merchant fills in stores
+ * dollars. Keep it empty. An input whose server field stores USDC is never
+ * relabelled as cedis; the server gets a cedi column first.
  */
-export const ALLOW = [
-  { file: 'pages/TransitCargo.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitCargo.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitManifests.jsx', line: 'an amount in USDC', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-  { file: 'pages/TransitManifests.jsx', line: 'label="Price (USDC)"', why: `TransitCargo.priceUsdc. ${SCHEMA}` },
-];
+export const ALLOW = [];
 
 /** Every shipped source file under `dir` (tests left out). */
 export function sourceFiles(dir, out = []) {

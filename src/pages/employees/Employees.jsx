@@ -376,7 +376,7 @@ export default function Employees() {
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
                                   <Avatar name={personName(e.user)} size={32} />
                                   <div style={{ minWidth: 0 }}>
-                                    <div style={{ color: 'var(--text)', fontWeight: 500, maxWidth: 240, ...clip }}>{personName(e.user)}</div>
+                                    <button type="button" className="i-row-button" style={{ maxWidth: 240, ...clip }} onClick={(ev) => { ev.stopPropagation(); setViewing(e); }}>{personName(e.user)}</button>
                                     <div className="i-small" style={{ maxWidth: 240, ...clip }}>{e.user?.email || ''}</div>
                                   </div>
                                 </div>

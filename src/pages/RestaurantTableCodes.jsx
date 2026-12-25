@@ -67,8 +67,8 @@ function OwnerSwitches() {
                   <p className="i-strong" style={{ margin: 0 }}>{s.title}</p>
                   <p className="i-small" style={{ margin: '2px 0 0' }}>{on ? s.on : s.off}</p>
                 </div>
-                <span aria-label={s.title} style={{ flex: 'none', display: 'inline-flex' }}>
-                  <Switch checked={on} disabled={!isOwner || busy === s.key} onChange={(next) => flip(s.key, next)} />
+                <span style={{ flex: 'none', display: 'inline-flex' }}>
+                  <Switch label={s.title} checked={on} disabled={!isOwner || busy === s.key} onChange={(next) => flip(s.key, next)} />
                 </span>
               </div>
             );

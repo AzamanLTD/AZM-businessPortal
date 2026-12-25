@@ -192,7 +192,7 @@ export default function TripDrivers({ trip, maySeeTeam, onClose, onTripChanged }
 
   const canSend = open && maySeeTeam && !unknown && rosterQ.isSuccess && teamQ.isSuccess && choices.length > 0;
   return (
-    <Dialog containFocus open onClose={close} title={`Drivers · ${trip.routeName}`} width={480}>
+    <Dialog open onClose={close} title={`Drivers · ${trip.routeName}`} width={480}>
       <form onSubmit={assign} style={{ display: 'grid', gap: 14 }}>
         <div className="i-small">
           Leaves {when(trip.departureAt)} · {vehicleName(trip.vehicle)}{trip.vehicle?.licensePlate ? `, ${trip.vehicle.licensePlate}` : ''}

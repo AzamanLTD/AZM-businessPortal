@@ -303,7 +303,7 @@ function Shift({ who, place }) {
           <div><Button variant="primary" style={TALL} busy={Boolean(sending)} onClick={() => start(startable)}>{LABEL[sending] || 'Start shift'}</Button></div>
         )}
       </div>
-      <Dialog containFocus open={active && !unsure && Boolean(ending) && open?.id === ending} onClose={() => setEnding(null)} title="End your shift?">
+      <Dialog open={active && !unsure && Boolean(ending) && open?.id === ending} onClose={() => setEnding(null)} title="End your shift?">
         <p className="i-text" style={{ marginTop: 0 }}>
           {open && Date.parse(open.endTime) > now ? `It is scheduled until ${when(open.endTime, now)}. ` : ''}
           Once it ends you cannot start this shift again.

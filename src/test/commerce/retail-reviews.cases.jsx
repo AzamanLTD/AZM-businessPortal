@@ -394,6 +394,8 @@ export function registerRetailTests() {
         expect(await screen.findByText(/Shea butter 250g, 5 packs of 24 = 120 units/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Receive and add to stock' }));
         await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/business-os\/retail\/purchase-orders\//.test(l))).toBe(true));
+        // The page can be reached again once the dialog has gone.
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         openTab(/History/);
         const packed = (await screen.findByText(/Ordered as 5 packs of 24/)).closest('li');
         expect(packed.textContent).toContain('+120 units');
