@@ -13,11 +13,12 @@ import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, FileCheck, Lo
 import { kyb as kybApi } from '@/lib/api';
 import PaymentReview from '@/components/shop/PaymentReview';
 import { useAuth } from '@/lib/AuthContext';
-import { Card, CardBody, PageHead, Tag, Button, Input, Failed, Skel } from '@/components/instrument';
+import { Card, CardBody, PageHead, Tag, Button, Empty, Input, Failed, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
 import { Problem } from '@/components/growth/Problem';
 import { plainError, PAGE_STYLE } from '@/lib/growthShared';
+import { isTestingBusiness } from '@/lib/testingBusiness';
 
 const DOC_TYPES = [
   { value: 'BUSINESS_REGISTRATION_CERT', label: 'Business registration certificate', desc: "The certificate from the Registrar General's Department" },
@@ -50,7 +51,8 @@ const STATE_TEXT = {
 export default function KYB() {
   const { bizProfile, user, isAdminView } = useAuth() || {};
   const qc = useQueryClient();
-  const owner = Boolean(bizProfile && user && bizProfile.userId === user.id) && !isAdminView;
+  const testing = isTestingBusiness(bizProfile);
+  const owner = Boolean(bizProfile && user && bizProfile.userId === user.id) && !isAdminView && !testing;
   const [urls, setUrls] = useState({});
   const [expanded, setExpanded] = useState(null);
   const [uploading, setUploading] = useState(null);
@@ -87,10 +89,12 @@ export default function KYB() {
 
   return (
     <div style={PAGE_STYLE}>
-      {!isAdminView && <PaymentReview />}
+      {!isAdminView && !testing && <PaymentReview />}
       <PageHead title="Verification" lede="Send your business documents to unlock public orders and posting on the marketplace." />
 
-      {!owner ? (
+      {testing ? (
+        <Card data-testid="kyb-testing"><Empty icon={FileCheck} title="A testing business is not verified." body="It shows in the app with a Testing tag instead, and takes orders and bookings without any payment." /></Card>
+      ) : !owner ? (
         <Card><Failed testId="kyb-owner-only" title="Verification belongs to the business owner." body="The server shows it only to the owner, so it is not shown to staff or to an admin looking in." /></Card>
       ) : q.isLoading ? <Skel h={120} />
         : q.isError ? <Card><Problem error={q.error} what="your verification status" inline={false} onRetry={() => q.refetch()} testId="kyb-failed" /></Card>

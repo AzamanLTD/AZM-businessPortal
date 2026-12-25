@@ -8,6 +8,7 @@
  * person has typed but the server has not confirmed is a draft.
  */
 import { ONBOARDING_CATEGORIES } from '@/lib/onboardingCategories';
+import { isTestingBusiness } from '@/lib/testingBusiness';
 
 /** The five verticals, in the words a business owner uses. Values are the server's categories. */
 const VERTICAL_WORDS = {
@@ -223,7 +224,8 @@ export function goLiveChecklist({ profile, locations, products }) {
   const items = [];
 
   const kyb = profile ? String(profile.kybStatus || 'UNVERIFIED') : null;
-  items.push({
+  // One of Azaman's own testing businesses takes orders without verification.
+  if (!isTestingBusiness(profile)) items.push({
     id: 'verified', group: 'orders', label: 'Your business is verified',
     state: !profile ? 'unknown' : profile.isVerified || kyb === 'VERIFIED' ? 'done' : 'todo',
     detail: !profile ? '—' : profile.isVerified || kyb === 'VERIFIED' ? 'Verified'

@@ -20,6 +20,7 @@ import { formatDateTime } from '@/lib/utils';
 import { Problem, NoRight } from '@/components/growth/Problem';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
 import { safeImageUrl, safeUrl } from '@/lib/safeUrl';
+import { needsVerification } from '@/lib/testingBusiness';
 
 const SHOWCASE_WORK = ['marketing.publish', 'showcase.manage', 'storefront.manage'];
 
@@ -153,7 +154,7 @@ export default function Showcase() {
     );
   }
 
-  const unverified = bizProfile?.kybStatus && bizProfile.kybStatus !== 'VERIFIED';
+  const unverified = bizProfile?.kybStatus && needsVerification(bizProfile);
 
   return (
     <div style={PAGE_STYLE}>
