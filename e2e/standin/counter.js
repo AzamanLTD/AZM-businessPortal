@@ -307,6 +307,23 @@ export function counterStandIn(q, who = null) {
         },
       };
     }],
+    // routes/businessOSPosRoutes.js POST /pos/orders/:orderId/undo { reason } — orders.refund; once: { already, order, giveBackGhs, putBack, countByHand }
+    ['POST', /^\/api\/business-os\/pos\/orders\/([^/]+)\/undo$/, 'pos', (m, body) => {
+      if (!holds('orders.refund')) return refused();
+      if (!String(body.reason || '').trim()) return bad('Say why this sale is undone.', 400, 'REASON_REQUIRED');
+      const sale = [...posOrders.values()].find((s) => s.order.id === m[1]);
+      if (!sale) return bad('Sale not found.', 404, 'SALE_NOT_FOUND');
+      const already = sale.order.status === 'CANCELLED';
+      const putBack = [];
+      if (!already) {
+        sale.order.status = 'CANCELLED';
+        for (const line of sale.lines) {
+          const product = products.find((p) => p.id === line.productId);
+          if (product?.stockQty != null) { product.stockQty += line.quantity; putBack.push({ productId: product.id, name: product.name, size: null, units: line.quantity }); }
+        }
+      }
+      return ok({ success: true, already, order: { id: sale.order.id, orderRef: sale.order.orderRef, status: 'CANCELLED', undone: { at: new Date().toISOString(), reason: body.reason } }, giveBackGhs: sale.computedGrand, putBack, countByHand: [] });
+    }],
     // routes/businessOSPosRoutes.js GET /pos/settlement — orders.manage; { success, available, currency, methods }
     ...(till === 'open' || till === 'closed' ? [['GET', /^\/api\/business-os\/pos\/settlement$/, 'pos', (m, body, url) => (holds('orders.manage')
       ? ok(till === 'open' ? { success: true, available: true, currency: 'GHS', methods: ['CASH'],

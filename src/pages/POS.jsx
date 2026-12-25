@@ -43,6 +43,7 @@ import {
 } from '@/lib/itemChoices';
 import { dismissLegacySale, legacySales, posOutbox } from '@/lib/posOutbox';
 import { toast } from '@/lib/toast';
+import { UndoSaleDialog } from '@/components/shop/OrderTrouble';
 import { Button, Tag, Dialog, Empty, Skel, Input } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import ChooseOptions from '@/components/counter/ChooseOptions';
@@ -226,7 +227,7 @@ function useOnlineStatus() {
   return online;
 }
 
-export function ReceiptModal({ order, bizName, onClose }) {
+export function ReceiptModal({ order, bizName, onClose, onTakeBack }) {
   // The time of the sale, not of each redraw: a receipt open for a minute keeps its time.
   const [openedAt] = useState(() => Date.now());
   const now = when(order.at ?? openedAt);
@@ -303,6 +304,7 @@ export function ReceiptModal({ order, bizName, onClose }) {
           <Button size="lg" icon={Printer} onClick={() => window.print()} style={{ flex: 1 }}>Print</Button>
           <Button variant="primary" size="lg" icon={CheckCircle2} onClick={onClose} style={{ flex: 1 }}>Done</Button>
         </div>
+        {onTakeBack && <Button variant="ghost" size="sm" onClick={onTakeBack}>Something wrong? Take this sale back</Button>}
       </div>
     </Dialog>
   );
@@ -425,6 +427,7 @@ export default function POS() {
   const [shown, setShown] = useState(SHOWN);
   const [showPayment, setShowPayment] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [takingBack, setTakingBack] = useState(null);
   const [choosing, setChoosing] = useState(null);   // the item whose size or extras are being asked for
   const [cartOpen, setCartOpen] = useState(false);
   const [outboxCount, setOutboxCount] = useState(() => outbox.queued().length);
@@ -731,6 +734,7 @@ export default function POS() {
       checkoutIntentRef.current = null;
       const amounts = receiptAmounts(data?.offline ? null : data, { ...vars.estimate, cashGiven: vars.cashGiven });
       setCompletedOrder({
+        id: data?.offline ? null : data?.order?.id ?? null,
         at: data?.order?.completedAt ?? Date.now(), reference: data?.order?.orderRef, items: vars.sold, lines: data?.offline ? null : data?.lines, amounts,
         paymentMethod: vars.method, cashGiven: vars.cashGiven, offline: data?.offline || false,
       });
@@ -1052,7 +1056,17 @@ export default function POS() {
           })} isLoading={placeOrderMutation.isPending} />
       )}
       {completedOrder && (
-        <ReceiptModal order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)} />
+        <ReceiptModal
+          order={completedOrder} bizName={bizProfile?.businessName} onClose={() => setCompletedOrder(null)}
+          onTakeBack={completedOrder.id && hasPermission('orders.refund')
+            ? () => { setTakingBack({ id: completedOrder.id, orderRef: completedOrder.reference }); setCompletedOrder(null); } : undefined}
+        />
+      )}
+      {takingBack && (
+        <UndoSaleDialog
+          sale={takingBack} onClose={() => setTakingBack(null)}
+          onDone={() => { qc.invalidateQueries({ queryKey: ['orders'] }); refreshAfterSale(null); }}
+        />
       )}
     </div>
   );

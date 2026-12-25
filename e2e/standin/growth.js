@@ -376,7 +376,7 @@ export function growthStandIn(q, who) {
   // 'YYYY-MM-DD' for a chosen one. The text is the engine's; whether it also refuses a date-only
   // string could not be run here (this assumes it does: it is what the Prisma docs say).
   const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-  const PROMO_FIELDS = ['code', 'name', 'discountType', 'discountValue', 'buyQuantity', 'getQuantity', 'scope', 'minSpendUsdc', 'applicableProductIds', 'startDate', 'endDate', 'usageLimit', 'perCustomerLimit', 'isActive', 'notes'];
+  const PROMO_FIELDS = ['code', 'name', 'discountType', 'discountValue', 'buyQuantity', 'getQuantity', 'scope', 'minSpendUsdc', 'amountOffGhs', 'minSpendGhs', 'applicableProductIds', 'startDate', 'endDate', 'usageLimit', 'perCustomerLimit', 'isActive', 'notes'];
   const promoFault = (call, data, requireAll) => {
     for (const key of Object.keys(data)) {
       if (!PROMO_FIELDS.includes(key) && key !== 'businessProfileId') return prismaFault(call, `Unknown argument \`${key}\`.`);
@@ -385,7 +385,7 @@ export function growthStandIn(q, who) {
       for (const key of ['name', 'discountType', 'scope', 'startDate', 'endDate']) {
         if (data[key] === undefined) return prismaFault(call, `Argument \`${key}\` is missing.`);
       }
-      if (Number.isNaN(data.discountValue)) return prismaFault(call, 'Argument `discountValue`: Invalid value provided. Expected Decimal, provided NaN.');
+      if (Number.isNaN(data.discountValue) && !data.amountOffGhs) return prismaFault(call, 'Argument `discountValue`: Invalid value provided. Expected Decimal, provided NaN.');
     }
     for (const key of ['startDate', 'endDate']) {
       if (data[key] !== undefined && !ISO_DATETIME.test(String(data[key]))) {
@@ -746,7 +746,7 @@ export function growthStandIn(q, who) {
       const denial = need(...PROMO_WRITE); if (denial) return denial;
       const row = promos.find((p) => p.id === m[1]);
       if (!row) return { status: 404, body: { message: 'Promotion not found' } };
-      const WHITELIST = ['name', 'code', 'discountType', 'discountValue', 'buyQuantity', 'getQuantity', 'scope', 'minSpendUsdc', 'applicableProductIds', 'startDate', 'endDate', 'usageLimit', 'perCustomerLimit', 'isActive', 'notes'];
+      const WHITELIST = ['name', 'code', 'discountType', 'discountValue', 'buyQuantity', 'getQuantity', 'scope', 'minSpendUsdc', 'amountOffGhs', 'minSpendGhs', 'applicableProductIds', 'startDate', 'endDate', 'usageLimit', 'perCustomerLimit', 'isActive', 'notes'];
       const data = {};
       WHITELIST.forEach((k) => { if (body && body[k] !== undefined) data[k] = body[k]; });
       if (data.discountValue !== undefined) data.discountValue = parseFloat(data.discountValue);

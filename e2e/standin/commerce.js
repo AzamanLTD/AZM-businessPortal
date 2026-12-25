@@ -608,6 +608,8 @@ export function commerceStandIn(q, who) {
   // POST /shop/orders/:id/handover { code, collected } and POST /shop/orders/handover { code } (the QR names the order) — orders.manage.
   //   409 PICKUP_CODE_MISMATCH / PICKUP_CODE_WRONG_ORDER / PAYMENT_NOT_COLLECTED / ALREADY_HANDED_OVER; 400 PICKUP_CODE_REQUIRED.
   // GET|PATCH /shop/fulfilment-settings — read: orders.view|orders.manage|retail.manage|storefront.manage; write: retail.manage|storefront.manage.
+  // POST /shop/orders/:id/stage/back { from }, /branch { locationId }, /cancel { reason } — orders.manage; GET /shop/problems?view=open|done,
+  //   POST /shop/problems/:id/answer and /goods (services/shopOrderCancelService.js, shopOrderProblemService.js).
   // The stand-in's code for every order is 246810 (the server derives one per order).
   const SHOP_CODE = '246810';
   const RANK = { ACCEPTED: 1, PACKED: 2, READY: 3, OUT_FOR_DELIVERY: 3, HANDED_OVER: 4 };
@@ -623,6 +625,19 @@ export function commerceStandIn(q, who) {
       deliveryAddress: null, customer: { id: 33, displayName: 'Esi Boateng' }, items: [{ id: 'i3', name: 'Fast charger 33W', quantity: 1, productId: 'p3' }],
       currency: null, amount: null, createdAt: ts(t0 - 3 * H) },
   ];
+  // ?shoporders=paid: one more order, paid straight to the shop and confirmed, that names no branch of two.
+  if (q.get('shoporders') === 'paid') {
+    shopRows.push({ id: 's4', orderRef: 'ORD-SHOP-4', title: 'Bluetooth speaker', status: 'AWAITING_PAYMENT', payment: 'AT_STORE', paymentState: 'CONFIRMED', externalReceiptRequired: true, fulfilment: 'PICKUP', stage: 'PACKED',
+      deliveryAddress: null, customer: { id: 34, displayName: 'Yaw Darko' }, items: [{ id: 'i4', name: 'Bluetooth speaker', quantity: 1, productId: 'p4' }],
+      currency: 'GHS', amount: '320.00', branch: null, branchNeeded: true, createdAt: ts(t0 - 2 * H) });
+  }
+  // ?problems=1: two requests, one each way.
+  const shopProblems = q.get('problems') ? [
+    { id: 'pr1', what: 'WRONG_ITEM', wants: 'EXCHANGE', note: 'I asked for the black one.', status: 'OPEN', createdAt: ts(t0 - 5 * H), lines: [{ itemId: 'i9', name: 'Clear case — Colour: Red', quantity: 2 }], answer: null, goods: null,
+      order: { id: 's9', orderRef: 'ORD-SHOP-9' }, customer: { id: 35, displayName: 'Efua Sarpong' } },
+    { id: 'pr2', what: 'DAMAGED', wants: 'MONEY_BACK', note: null, status: 'OPEN', createdAt: ts(t0 - 2 * H), lines: [{ itemId: 'i8', name: 'Fast charger 33W', quantity: 1 }], answer: null, goods: null,
+      order: { id: 's8', orderRef: 'ORD-SHOP-8' }, customer: { id: 36, displayName: 'Kwame Asante' } },
+  ] : [];
   let shopOptions = { pickup: true, delivery: true };
   const third = (o) => (o.fulfilment === 'DELIVERY' ? 'OUT_FOR_DELIVERY' : 'READY');
   const nextOf = (o) => (o.stage === 'HANDED_OVER' ? [] : ['ACCEPTED', 'PACKED', third(o)].filter((st) => RANK[st] > (RANK[o.stage] || 0)));
@@ -631,6 +646,8 @@ export function commerceStandIn(q, who) {
     stageAt: o.stageAt || null,
     steps: [{ stage: 'PLACED', done: true }, ...['ACCEPTED', 'PACKED', third(o), 'HANDED_OVER'].map((st) => ({ stage: st, done: (RANK[o.stage] || 0) >= RANK[st] }))],
     nextStages: nextOf(o),
+    canStepBack: Boolean(o.stage) && o.stage !== 'HANDED_OVER',
+    stageBefore: { PACKED: 'ACCEPTED', READY: 'PACKED', OUT_FOR_DELIVERY: 'PACKED' }[o.stage] || null,
     canHandOver: o.stage !== 'HANDED_OVER',
   });
   const SHOP_READ = ['orders.view', 'orders.manage'];
@@ -647,6 +664,59 @@ export function commerceStandIn(q, who) {
     if (!nextOf(o).includes(stage)) return reply(409, { success: false, code: 'STAGE_NOT_FORWARD', message: 'An order only moves forward.' });
     Object.assign(o, { stage, stageAt: nowIso() });
     return ok({ success: true, order: shopView(o) });
+  });
+  const shopOrder = (act) => (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const o = shopRows.find((r) => r.id === m[1]);
+    return o ? act(o, body || {}) : reply(404, { success: false, code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+  };
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/stage\/back$/, 'shop-orders-act', shopOrder((o, body) => {
+    if (!o.stage) return reply(409, { success: false, code: 'NOTHING_TO_TAKE_BACK', message: 'Nobody has accepted this order yet.' });
+    if (body.from !== o.stage) return reply(409, { success: false, code: 'ORDER_CHANGED', message: 'This order just changed. Refresh and try again.' });
+    Object.assign(o, { stage: shopView(o).stageBefore, stageAt: nowIso() });
+    return ok({ success: true, order: shopView(o) });
+  }));
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/branch$/, 'shop-orders-act', shopOrder((o, body) => {
+    if (body.locationId !== LOC.id) return reply(404, { success: false, code: 'BRANCH_NOT_FOUND', message: 'Branch not found.' });
+    Object.assign(o, { branch: { id: LOC.id, label: LOC.label, address: LOC.address, phone: null }, branchNeeded: false });
+    return ok({ success: true, order: shopView(o) });
+  }));
+  route('POST', /^\/api\/business-os\/shop\/orders\/([^/]+)\/cancel$/, 'shop-orders-act', shopOrder((o, body) => {
+    if (!String(body.reason || '').trim()) return reply(400, { success: false, code: 'REASON_REQUIRED', message: 'Say why you cancel this order. The customer reads it.' });
+    if (o.payment === 'PAID') return reply(409, { success: false, code: 'PAID_IN_AZAMAN', message: 'This order is paid inside Azaman. Give the money back from the order instead.' });
+    shopRows.splice(shopRows.indexOf(o), 1);
+    return ok({ success: true, already: false, moneyOwedGhs: o.paymentState === 'CONFIRMED' ? o.amount : null, paymentToCheck: o.paymentState === 'PROOF_TO_CHECK', order: { ...shopView(o), status: 'CANCELLED', nextStages: [], canHandOver: false, canStepBack: false } });
+  }));
+  route('GET', /^\/api\/business-os\/shop\/problems(\?.*)?$/, 'shop-problems', (m, body, url) => {
+    if (!actsFor(...SHOP_READ)) return ORDERS_REFUSED;
+    const done = queryOf(url || '').get('view') === 'done';
+    return ok({ success: true, problems: shopProblems.filter((p) => (p.status !== 'OPEN') === done) });
+  });
+  const problemAct = (act) => (m, body) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const p = shopProblems.find((r) => r.id === m[1]);
+    return p ? act(p, body || {}) : reply(404, { success: false, code: 'REQUEST_NOT_FOUND', message: 'This request was not found.' });
+  };
+  route('POST', /^\/api\/business-os\/shop\/problems\/([^/]+)\/answer$/, 'shop-problems-act', problemAct((p, body) => {
+    if (p.status !== 'OPEN') return reply(409, { success: false, code: 'ALREADY_ANSWERED', message: 'Somebody already answered this request.' });
+    if (body.answer === 'REFUSED' && !body.note) return reply(400, { success: false, code: 'NOTE_REQUIRED', message: 'Say why not. The customer reads it.' });
+    if (body.answer === 'MONEY_BACK' && !actsFor('orders.refund')) return reply(403, { success: false, code: 'NOT_ALLOWED', message: 'You may not agree to give money back. Ask the owner.' });
+    Object.assign(p, { status: body.answer, answer: { note: body.note || null, amountGhs: body.amountGhs ? Number(body.amountGhs).toFixed(2) : null, at: nowIso() } });
+    return ok({ success: true, already: false, order: null });
+  }));
+  route('POST', /^\/api\/business-os\/shop\/problems\/([^/]+)\/goods$/, 'shop-problems-act', problemAct((p, body) => {
+    if (!(body.back || []).length && !(body.given || []).length) return reply(400, { success: false, code: 'NOTHING_CHOSEN', message: 'Choose what came back or what you handed out.' });
+    p.goods = { at: nowIso(), back: body.back, given: body.given || [] };
+    return ok({ success: true, already: false, order: null });
+  }));
+  route('GET', /^\/api\/business-os\/pos\/products(\?.*)?$/, 'pos-products', (m, body, url) => {
+    if (!actsFor(...ORDER_WORK)) return ORDERS_REFUSED;
+    const term = (queryOf(url || '').get('q') || '').toLowerCase();
+    const rows = [
+      { id: 'p2', name: 'Clear case', priceGhs: '45.00', soldOut: false, counted: true, stockQty: 9, countedGroup: 'Colour', stockBySize: [{ name: 'Black', left: 6 }, { name: 'Red', left: 3 }] },
+      { id: 'p3', name: 'Fast charger 33W', priceGhs: '120.00', soldOut: false, counted: true, stockQty: 4, countedGroup: null, stockBySize: null },
+    ];
+    return ok({ success: true, products: rows.filter((p) => p.name.toLowerCase().includes(term)), counts: null, nextCursor: null });
   });
   const handOver = (o, body) => {
     const raw = String(body.code || '').trim();

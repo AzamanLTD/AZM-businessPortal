@@ -297,6 +297,97 @@ export function registerOrdersTests() {
         await waitFor(() => expect(within(screen.getByRole('region', { name: 'Accepted' })).getByTestId('shop-order-s1')).toBeTruthy());
       });
 
+      it('takes a wrong tap one step back, naming the step it saw', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const s3 = await tile('s3');
+        const sent = recordBodies();
+        fireEvent.click(within(s3).getByRole('button', { name: 'Back to packed' }));
+        await waitFor(() => expect(askedWith('POST', '/api/business-os/shop/orders/s3/stage/back')).toBe(true));
+        expect(sent.find((x) => x.url.includes('/stage/back')).body).toEqual({ from: 'READY' });
+        await waitFor(() => expect(within(screen.getByRole('region', { name: 'Packed' })).getByTestId('shop-order-s3')).toBeTruthy());
+        // Nobody has accepted s1, so there is no step to go back from.
+        expect(within(screen.getByTestId('shop-order-s1')).queryByRole('button', { name: /^Back to/ })).toBeNull();
+      });
+
+      it('cancels an order with a reason, never one whose money Azaman holds', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const s1 = await tile('s1');
+        expect(within(screen.getByTestId('shop-order-s2')).queryByRole('button', { name: 'Cancel order' })).toBeNull();
+        const sent = recordBodies();
+        fireEvent.click(within(s1).getByRole('button', { name: 'Cancel order' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const go = dialog.getByRole('button', { name: 'Cancel the order' });
+        expect(go.disabled).toBe(true);
+        fireEvent.click(dialog.getByRole('button', { name: 'Sold out' }));
+        fireEvent.click(go);
+        await waitFor(() => expect(askedWith('POST', '/api/business-os/shop/orders/s1/cancel')).toBe(true));
+        expect(sent.find((x) => x.url.includes('/s1/cancel')).body).toEqual({ reason: 'Sold out' });
+        await waitFor(() => expect(screen.queryByTestId('shop-order-s1')).toBeNull());
+      });
+
+      it('says what has to be given back when a paid order is cancelled, and asks who packs one without a branch', async () => {
+        mountPage(Orders, { route: '/orders', extra: 'shoporders=paid' });
+        const s4 = await tile('s4');
+        expect(within(s4).getByText('Paid to you')).toBeTruthy();
+        fireEvent.click(within(s4).getByRole('button', { name: 'Choose' }));
+        const branch = within(await screen.findByRole('dialog'));
+        await waitFor(() => expect(branch.getAllByRole('option').length).toBeGreaterThan(1));
+        fireEvent.change(branch.getByLabelText('Branch'), { target: { value: 'loc-1' } });
+        fireEvent.click(branch.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(within(screen.getByTestId('shop-order-s4')).queryByText(/Nobody said which branch/)).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        fireEvent.click(within(screen.getByTestId('shop-order-s4')).getByRole('button', { name: 'Cancel order' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        fireEvent.change(dialog.getByLabelText('Why?'), { target: { value: 'The last one was broken' } });
+        fireEvent.click(dialog.getByRole('button', { name: 'Cancel the order' }));
+        expect((await screen.findByTestId('cancel-money')).textContent).toContain('GH₵ 320.00');
+        expect(screen.getByRole('link', { name: 'Open Payments to check' }).getAttribute('href')).toBe('/payments');
+      });
+
+      it('answers what a customer says is wrong, then books what was handed out instead by its size', async () => {
+        mountPage(Orders, { route: '/orders', extra: 'problems=1' });
+        const card = within(await screen.findByTestId('order-problems', {}, { timeout: 4000 }));
+        const pr1 = within(card.getByTestId('problem-pr1'));
+        expect(pr1.getByText('It is the wrong item')).toBeTruthy();
+        const sent = recordBodies();
+        fireEvent.click(pr1.getByRole('button', { name: 'Answer' }));
+        fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send the answer' }));
+        await waitFor(() => expect(askedWith('POST', '/shop/problems/pr1/answer')).toBe(true));
+        expect(sent.find((x) => x.url.includes('/pr1/answer')).body).toEqual({ answer: 'EXCHANGE' });
+        // The goods follow: one came back, a black one went out.
+        fireEvent.click(await screen.findByRole('button', { name: /One more: Clear case/ }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Clear case' }));
+        const change = screen.getByRole('button', { name: 'Change my stock' });
+        expect(change.disabled).toBe(true);
+        fireEvent.change(screen.getByLabelText('Size of Clear case'), { target: { value: 'Black' } });
+        fireEvent.click(change);
+        await waitFor(() => expect(askedWith('POST', '/shop/problems/pr1/goods')).toBe(true));
+        expect(sent.find((x) => x.url.includes('/pr1/goods')).body).toEqual({
+          back: [{ itemId: 'i9', quantity: 1 }], given: [{ productId: 'p2', quantity: 1, size: 'Black' }],
+        });
+      });
+
+      it('gives money back only by somebody who may, and only as cedis', async () => {
+        const view = mountPage(Orders, { route: '/orders', extra: 'problems=1' });
+        fireEvent.click(within(await screen.findByTestId('problem-pr2', {}, { timeout: 4000 })).getByRole('button', { name: 'Answer' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const send = dialog.getByRole('button', { name: 'Send the answer' });
+        fireEvent.change(dialog.getByLabelText('How much, in cedis'), { target: { value: '12.345' } });
+        expect(send.disabled).toBe(true);
+        fireEvent.change(dialog.getByLabelText('How much, in cedis'), { target: { value: '120' } });
+        expect(send.disabled).toBe(false);
+        view.unmount();
+        mountPage(Orders, { route: '/orders', as: 'staff', rights: 'orders.view,orders.manage', extra: 'problems=1' });
+        fireEvent.click(within(await screen.findByTestId('problem-pr2', {}, { timeout: 4000 })).getByRole('button', { name: 'Answer' }));
+        expect(within(await screen.findByRole('dialog')).queryByText('Money back')).toBeNull();
+      });
+
+      it('shows no "something is wrong" card when nothing is', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await tile('s1');
+        expect(screen.queryByTestId('order-problems')).toBeNull();
+      });
+
       it('hands over only with the right code, and asks for the payment at the store', async () => {
         mountPage(Orders, { route: '/orders' });
         const s1 = await tile('s1');

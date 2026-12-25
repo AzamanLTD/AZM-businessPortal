@@ -35,7 +35,7 @@ import { Problem, NoRight } from '@/components/growth/Problem';
 import {
   num, count, useMay, plainError, isRefusal, formatDateOnly, onColour, PAGE_STYLE,
 } from '@/lib/growthShared';
-import { fromUsdc } from '@/lib/cedi';
+import { fmtGhs, fromUsdc } from '@/lib/cedi';
 import { useCediRate } from '@/lib/CediRate';
 import { storiesApi } from '@/lib/storiesApi';
 import StoryShop from '@/components/growth/StoryShop';
@@ -45,11 +45,12 @@ const PROMO_WRITE = ['marketing.publish', 'marketing.promotions.manage'];
 const FOLLOWER_READ = ['marketing.view', 'followers.broadcast'];
 const BROADCAST_WRITE = ['marketing.publish', 'followers.broadcast'];
 
-// Not offered: a fixed amount off and a minimum spend. The server keeps both
-// in USDC and refuses them on a cedi order (services/promotionService.js
-// computeDiscount), so they would never reach a customer.
+// An amount off and a smallest order are kept in cedis (amountOffGhs,
+// minSpendGhs). An older offer that has them only in USDC is left off every
+// cedi order by the server (services/promotionService.js computeDiscount).
 const TYPES = [
   { value: 'PERCENT', label: 'Percent off' },
+  { value: 'FLAT', label: 'Cedis off' },
   { value: 'BUY_X_GET_Y', label: 'Buy some, get some free' },
 ];
 const SCOPES = [
@@ -64,7 +65,7 @@ const AD_TEMPLATES = [
 ];
 
 const BLANK_PROMO = {
-  code: '', name: '', discountType: 'PERCENT', discountValue: '', buyQuantity: '', getQuantity: '', scope: 'ORDER',
+  code: '', name: '', discountType: 'PERCENT', discountValue: '', amountOffGhs: '', minSpendGhs: '', buyQuantity: '', getQuantity: '', scope: 'ORDER',
   startDate: '', endDate: '', usageLimit: '', perCustomerLimit: '',
 };
 const BLANK_AD = { templateType: 'PROMO', title: '', bodyText: '', mediaUrl: '', ctaLabel: '', ctaTarget: '' };
@@ -81,16 +82,20 @@ function CardTitle({ title, lede }) {
     </div>
   );
 }
-// A flat discount and a minimum spend are kept in USDC by the server
-// (BusinessPromotion has no cedi columns yet); they are shown in cedis at
-// the current rate.
+const CEDIS = /^\d{1,9}(\.\d{1,2})?$/;
+// An older offer kept in USDC only is shown in cedis at the current rate.
 const offerOf = (p, rate) => {
   if (p.discountType === 'PERCENT') return `${num(p.discountValue)}% off`;
+  if (p.discountType === 'FLAT' && p.amountOffGhs != null) return `${fmtGhs(p.amountOffGhs)} off`;
   if (p.discountType === 'FLAT') return `${fromUsdc(p.discountValue, rate)} off`;
   if (p.discountType === 'BUY_X_GET_Y') return `Buy ${p.buyQuantity}, get ${p.getQuantity} free`;
   return String(p.discountType);
 };
 const scopeOf = (p, rate) => {
+  if (p.minSpendGhs != null) {
+    const who = { FIRST_TIME: 'First orders', PRODUCT: 'Chosen products, in orders' }[p.scope] || 'Orders';
+    return `${who} of ${fmtGhs(p.minSpendGhs)} or more`;
+  }
   if (p.scope === 'ORDER') return 'The whole order';
   if (p.scope === 'FIRST_TIME') return 'First orders';
   if (p.scope === 'MIN_SPEND') return `Orders over ${fromUsdc(p.minSpendUsdc, rate)}`;
@@ -98,7 +103,8 @@ const scopeOf = (p, rate) => {
   return String(p.scope);
 };
 /** An older promotion the server leaves off every cedi order. */
-const leftOff = (p) => p.discountType === 'FLAT' || p.scope === 'MIN_SPEND' || p.minSpendUsdc != null;
+const leftOff = (p) => (p.discountType === 'FLAT' && p.amountOffGhs == null)
+  || (p.minSpendGhs == null && (p.scope === 'MIN_SPEND' || p.minSpendUsdc != null));
 const stateOf = (p) => {
   const now = Date.now();
   if (!p.isActive) return ['Off', 'neutral'];
@@ -177,7 +183,9 @@ function Campaigns() {
     setEditing(p);
     setForm({
       code: p.code || '', name: p.name || '', discountType: p.discountType, discountValue: String(num(p.discountValue) ?? ''),
-      buyQuantity: p.buyQuantity ?? '', getQuantity: p.getQuantity ?? '', scope: p.scope,
+      amountOffGhs: p.amountOffGhs ?? '', minSpendGhs: p.minSpendGhs ?? '',
+      // "Orders of at least" is one field here, whatever the offer applies to.
+      buyQuantity: p.buyQuantity ?? '', getQuantity: p.getQuantity ?? '', scope: p.scope === 'MIN_SPEND' && p.minSpendGhs != null ? 'ORDER' : p.scope,
       startDate: dateInput(p.startDate), endDate: dateInput(p.endDate), usageLimit: p.usageLimit ?? '', perCustomerLimit: p.perCustomerLimit ?? '',
     });
     setPromoOpen(true);
@@ -203,9 +211,13 @@ function Campaigns() {
     e.preventDefault();
     const kept = Boolean(editing) && leftOff(editing);
     const type = form.discountType;
-    const value = type === 'BUY_X_GET_Y' ? 0 : Number(form.discountValue);
+    const value = type === 'PERCENT' ? Number(form.discountValue) : 0;
+    const off = String(form.amountOffGhs).trim();
+    const least = String(form.minSpendGhs).trim();
     if (!form.name.trim()) return toast.stop('Give the promotion a name.');
-    if (!kept && type !== 'BUY_X_GET_Y' && (!(value > 0) || (type === 'PERCENT' && value > 100))) return toast.stop(type === 'PERCENT' ? 'A percentage is between 0 and 100.' : 'Enter the amount off.');
+    if (type === 'PERCENT' && !kept && !(value > 0 && value <= 100)) return toast.stop('A percentage is between 0 and 100.');
+    if (type === 'FLAT' && !kept && !(CEDIS.test(off) && Number(off) > 0)) return toast.stop('Type the amount off in cedis, for example 20 or 20.50.');
+    if (!kept && least && !(CEDIS.test(least) && Number(least) > 0)) return toast.stop('Type the smallest order in cedis, or leave it empty.');
     if (type === 'BUY_X_GET_Y' && !(Number(form.buyQuantity) > 0 && Number(form.getQuantity) > 0)) return toast.stop('Say how many to buy and how many come free.');
     if (!form.startDate || !form.endDate) return toast.stop('A promotion needs a start date and an end date.');
     if (form.endDate < form.startDate) return toast.stop('The end date is before the start date.');
@@ -214,7 +226,9 @@ function Campaigns() {
       name: form.name.trim(),
       // An offer kept in USDC is left as it is: only its name, code, dates and limits are sent.
       ...(kept ? {} : {
-        discountType: type, discountValue: value,
+        discountType: type,
+        ...(type === 'FLAT' ? { amountOffGhs: off } : { discountValue: value, amountOffGhs: null }),
+        minSpendGhs: least || null,
         ...(type === 'BUY_X_GET_Y' ? { buyQuantity: Number(form.buyQuantity), getQuantity: Number(form.getQuantity) } : { buyQuantity: null, getQuantity: null }),
         scope: form.scope, minSpendUsdc: null,
       }),
@@ -562,6 +576,8 @@ function Campaigns() {
                     <Input label="Buy" type="number" min="1" value={form.buyQuantity} onChange={set('buyQuantity')} />
                     <Input label="Get free" type="number" min="1" value={form.getQuantity} onChange={set('getQuantity')} />
                   </div>
+                ) : form.discountType === 'FLAT' ? (
+                  <Input label="Cedis off" inputMode="decimal" placeholder="20" value={form.amountOffGhs} onChange={set('amountOffGhs')} />
                 ) : (
                   <Input label="Percent off" type="number" min="0" step="any" value={form.discountValue} onChange={set('discountValue')} />
                 )}
@@ -571,6 +587,7 @@ function Campaigns() {
                   label="Applies to" value={form.scope} onChange={set('scope')}
                   options={editing?.scope === 'PRODUCT' ? [...SCOPES, { value: 'PRODUCT', label: 'Chosen products (set in the app)' }] : SCOPES}
                 />
+                <Input label="Only for orders of at least" hint="In cedis. Empty for any order" inputMode="decimal" placeholder="100" value={form.minSpendGhs} onChange={set('minSpendGhs')} />
               </div>
             </>
           )}

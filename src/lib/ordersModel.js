@@ -69,6 +69,8 @@ const HANDOVER = ['FUNDED', 'IN_PROGRESS', 'PENDING_SETTLEMENT'];
 
 /** A refund is a dispute on the escrow: only an order whose payment is held can have one raised. */
 export const canRefund = (order) => Boolean(order?.escrow) && DISPUTABLE.includes(order.escrow.status);
+/** A cash sale rung up at the till that can still be taken back. The till's references start with POS-. */
+export const canUndoSale = (order) => String(order?.orderRef || '').startsWith('POS-') && order.status === 'COMPLETED' && order.currency === 'GHS';
 /** Only a PAID order is handed over; an escrow-backed one only while its payment is still held. */
 export const canHandOver = (order) => order?.status === 'PAID' && (!order.escrow || HANDOVER.includes(order.escrow.status));
 

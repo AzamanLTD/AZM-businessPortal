@@ -31,7 +31,7 @@ import { useCediRate } from '@/lib/CediRate';
 import { useMoneyActions } from '@/lib/moneyActions';
 import { RATE_UNAVAILABLE } from '@/lib/cedi';
 import {
-  ORDER_READ, ORDER_REFUND, ORDER_WORK, buyerOf, canHandOver, canRefund, escrowOf, freshnessOf, orderRefreshInterval,
+  ORDER_READ, ORDER_REFUND, ORDER_WORK, buyerOf, canHandOver, canRefund, canUndoSale, escrowOf, freshnessOf, orderRefreshInterval,
   paidOutAt, paymentMethodOf, statusOf, timelineOf, useOrderRights,
 } from '@/lib/ordersModel';
 import { toast } from '@/lib/toast';
@@ -40,6 +40,7 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Failed, PageHead, Skel, Tag, Textarea,
 } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
+import { UndoSaleDialog } from '@/components/shop/OrderTrouble';
 import { PaymentLine } from '@/components/payments/PaymentLink';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 
@@ -138,6 +139,7 @@ export default function OrderDetail() {
   // The right, and a server that takes refunds now.
   const { orderRefund } = useMoneyActions();
   const mayRefund = can(ORDER_REFUND) && orderRefund === true;
+  const [undoing, setUndoing] = useState(false);
 
   const [notes, setNotes] = useState('');
   const [editing, setEditing] = useState(false);
@@ -320,6 +322,7 @@ export default function OrderDetail() {
                 cash('cashChange') && ['Change given', <span className="i-num">{cash('cashChange')}</span>],
                 order.ticket && ['Ticket', order.ticket.name || order.ticket.id],
                 order.customerNotes && ['Customer\'s note', order.customerNotes],
+                order.cancelNote && ['Why it was cancelled', order.cancelNote],
               ]} />
             </CardBody>
           </Card>
@@ -424,6 +427,11 @@ export default function OrderDetail() {
                 </p>
               )}
               <PaymentLine kind="ORDER" id={order.id} />
+              {can(ORDER_REFUND) && canUndoSale(order) && (
+                <div>
+                  <Button icon={CornerUpLeft} onClick={() => setUndoing(true)}>Take the sale back</Button>
+                </div>
+              )}
               {mayRefund && canRefund(order) && (
                 <div>
                   <Button variant="danger" icon={CornerUpLeft} onClick={() => setRefundOpen(true)}>Refund</Button>
@@ -444,6 +452,8 @@ export default function OrderDetail() {
           </Card>
         </div>
       </div>
+
+      {undoing && <UndoSaleDialog sale={order} onClose={() => setUndoing(false)} onDone={refresh} />}
 
       <Dialog open={refundOpen} onClose={() => setRefundOpen(false)} title="Refund this order" width={480}>
         <div style={{ display: 'grid', gap: 16 }}>

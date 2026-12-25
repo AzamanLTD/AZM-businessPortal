@@ -215,6 +215,23 @@ describe('the till', () => {
     expect(toast.go).toHaveBeenCalledWith('Sale recorded');
   });
 
+  it('takes a sale back from its receipt, with a reason, and says what to give back', async () => {
+    mount('till=open&stock=untracked');
+    await waitFor(() => expect(item('Kelewele').disabled).toBe(false));
+    fireEvent.click(item('Kelewele'));
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    fireEvent.change(await screen.findByRole('spinbutton'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm payment/ }));
+    await screen.findByTestId('receipt-total');
+    fireEvent.click(screen.getByRole('button', { name: /Take this sale back/ }));
+    const take = await screen.findByRole('button', { name: 'Take the sale back' });
+    expect(take.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Rung up twice' }));
+    fireEvent.click(take);
+    // 25.50 and its 2.5% levy, as the server worked it out.
+    expect(await screen.findByTestId('undo-give-back')).toHaveTextContent('Give GH₵ 26.14 back from the drawer.');
+  });
+
   it('rings up a shop’s item from its barcode, as a scanner types it and presses Enter', async () => {
     mount('type=RETAIL&till=open');
     const find = await screen.findByRole('textbox', { name: 'Search items' });
