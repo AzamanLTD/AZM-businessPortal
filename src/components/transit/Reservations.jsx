@@ -46,7 +46,7 @@ const WORDS = {
  */
 export function ReservationAction({ act, onClose }) {
   return (
-    <Dialog containFocus open={Boolean(act)} onClose={onClose} title={act ? WORDS[act.kind].title : ''} width={460}>
+    <Dialog open={Boolean(act)} onClose={onClose} title={act ? WORDS[act.kind].title : ''} width={460}>
       {act && <ActionForm key={`${act.kind}-${act.row.id}`} act={act} onClose={onClose} />}
     </Dialog>
   );

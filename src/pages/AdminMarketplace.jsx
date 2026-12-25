@@ -11,7 +11,7 @@
 // =============================================================================
 
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { isTestingBusiness } from '@/lib/testingBusiness';
@@ -39,7 +39,9 @@ export default function AdminMarketplace() {
   // details (the server says contactsHidden): nothing here needs them, and
   // the page does not offer to search by them.
   const contactsHidden = adminContactsHidden === true;
-  const [search, setSearch] = useState('');
+  // The admin portal links here with one business already asked for.
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(() => params.get('find') || '');
   const navigate = useNavigate();
 
   const businesses = useMemo(() => {
@@ -47,6 +49,7 @@ export default function AdminMarketplace() {
     if (!q) return adminBusinesses || [];
     return (adminBusinesses || []).filter(b =>
       b.businessName?.toLowerCase().includes(q) ||
+      b.bizId?.toLowerCase().includes(q) ||
       b.category?.toLowerCase().includes(q) ||
       b.azamanId?.toLowerCase().includes(q) ||
       b.user?.email?.toLowerCase().includes(q)

@@ -147,7 +147,7 @@ describe('one payment', () => {
     expect(posts()).toEqual([{ verb: 'POST', path: `/api/external-payments/bills/TABLE/${payment.id}/review`, body: { version: 1, type: 'CONFIRM', received: '184.50', checkedExternally: true, method: 'MOMO' } }]);
     expect(said.go).toHaveBeenCalledWith('The money came', expect.anything());
     // The next one is offered, not opened by itself.
-    expect(screen.getByRole('button', { name: /^Next to check: / })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Next to check: / })).toBeTruthy();
   });
 
   it('sends the reason the customer reads when it did not come', async () => {

@@ -52,10 +52,10 @@ export function LoadFailed({ query, subject, inline = false, unavailable = false
 
 /** A step before something that cannot be taken back. */
 export function ConfirmDialog({
-  open, title, children, confirmLabel = 'Confirm', cancelLabel = 'Go back', danger = false, busy = false, disabled = false, onConfirm, onClose, width = 440,
+  open, title, children, confirmLabel = 'Confirm', cancelLabel = 'Go back', danger = false, busy = false, disabled = false, onConfirm, onClose, focusAfter, width = 440,
 }) {
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} title={title} width={width}>
+    <Dialog open={open} onClose={busy ? undefined : onClose} focusAfter={focusAfter} title={title} width={width}>
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-text" style={{ display: 'grid', gap: 8 }}>{children}</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>

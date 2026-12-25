@@ -86,7 +86,7 @@ export function OrderSoundControl() {
       >
         {state.word}
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="New order sound" width={420} containFocus>
+      <Dialog open={open} onClose={() => setOpen(false)} title="New order sound" width={420}>
         <div className="no-set">
           <p className="i-text" style={{ margin: 0 }} role="status">{state.says} These choices stay on this device.</p>
           {status !== 'unsupported' && (

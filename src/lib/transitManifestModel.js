@@ -79,8 +79,12 @@ export function manifestTrips(trips, now = Date.now()) {
 /** Cargo amounts arrive as decimal strings. */
 export function cargoTotals(parcels) {
   const list = Array.isArray(parcels) ? parcels : [];
+  const unpriced = list.filter((p) => p.priceGhs === null || p.priceGhs === undefined || !Number.isFinite(Number(p.priceGhs))).length;
   return {
     weightKg: list.reduce((s, p) => s + num(p.weightKg), 0),
+    // A total with a hole in it is not a total: null until every parcel has a price.
+    valueGhs: unpriced ? null : (list.reduce((s, p) => s + Math.round(Number(p.priceGhs) * 100), 0) / 100).toFixed(2),
+    unpriced,
   };
 }
 

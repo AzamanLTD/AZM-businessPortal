@@ -152,7 +152,7 @@ describe('the Ride counter', () => {
     fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
     expect(await screen.findByText('Not known whether the sale went through')).toBeTruthy();
     expect(screen.queryByTestId('counter-ticket')).toBeNull();
-    expect(screen.getByRole('button', { name: /Sell for/ }).disabled).toBe(true);
+    expect((await screen.findByRole('button', { name: /Sell for/ })).disabled).toBe(true);
 
     // It did go through: the passenger list has it.
     server.manifest = [{ id: 'bk-1', bookingRef: TICKET.bookingRef, channel: 'COUNTER', status: 'CONFIRMED', buyerName: 'Ama Mensah', seats: [{ seatId: '1A' }, { seatId: '2A' }] }];
@@ -174,7 +174,7 @@ describe('the Ride counter', () => {
     await screen.findByText('Not known whether the sale went through');
 
     server.taken = ['1A'];
-    fireEvent.click(screen.getByRole('button', { name: 'Check the seats' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the seats' }));
     expect(await screen.findByTestId('counter-unknown-note')).toBeTruthy();
     expect(asked.some((r) => r.path.includes('/manifests/'))).toBe(false);
 
@@ -281,7 +281,7 @@ describe('a seat map that could not be read again', () => {
     fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
     expect(await screen.findByText(/Read them again before taking the cash/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
-    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus());
     expect(sales()).toHaveLength(0);
   });
 });

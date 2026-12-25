@@ -750,7 +750,7 @@ function ExpensesTab() {
                         {r.nextDueAt && <p className="i-small" style={{ margin: 0 }}>Next due {dateOnly(r.nextDueAt)}</p>}
                         {canManage && (
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 4 }}>
-                            <Switch checked={Boolean(r.isActive)} onChange={() => toggleTemplate.mutate(r)} disabled={toggleTemplate.isPending} />
+                            <Switch checked={Boolean(r.isActive)} label={`${r.name}: active`} onChange={() => toggleTemplate.mutate(r)} disabled={toggleTemplate.isPending} />
                             <Button size="sm" variant="ghost" icon={Trash2} onClick={() => removeTemplate.mutate(r)} disabled={removeTemplate.isPending}>Remove</Button>
                           </div>
                         )}

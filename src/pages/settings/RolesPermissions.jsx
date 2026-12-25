@@ -131,6 +131,7 @@ export default function RolesPermissions() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
                 <span className="i-h3">{mod}</span>
                 <Switch
+                  label={`Everything in ${mod}`}
                   checked={grouped[mod].every((k) => chosen.has(k.key))}
                   onChange={(on) => setChosen((s) => { const n = new Set(s); grouped[mod].forEach((k) => (on ? n.add(k.key) : n.delete(k.key))); return n; })}
                 />

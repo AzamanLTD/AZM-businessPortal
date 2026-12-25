@@ -1,23 +1,19 @@
-export function Switch({ checked, onChange, disabled, label }) {
+/**
+ * On or off. `label` names it for a screen reader; it is needed wherever the
+ * switch does not sit inside a <label> with words of its own.
+ */
+export function Switch({ checked, onChange, disabled, label, 'aria-label': ariaLabel }) {
   return (
     <button
       type="button"
       role="switch"
-      aria-label={label}
-      aria-checked={checked}
+      className="i-switch"
+      aria-label={label || ariaLabel}
+      aria-checked={Boolean(checked)}
       disabled={disabled}
       onClick={() => onChange?.(!checked)}
-      style={{
-        width: 36, height: 20, borderRadius: 999, border: 0, cursor: 'pointer',
-        background: checked ? 'var(--accent)' : 'var(--line-firm)',
-        position: 'relative', transition: 'background 0.15s', padding: 0,
-      }}
     >
-      <span style={{
-        position: 'absolute', top: 2, left: checked ? 18 : 2,
-        width: 16, height: 16, borderRadius: '50%', background: '#fff',
-        transition: 'left 0.15s',
-      }} />
+      <span className="i-switch__knob" />
     </button>
   );
 }

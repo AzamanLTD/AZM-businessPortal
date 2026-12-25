@@ -89,5 +89,8 @@ it('lists trips from a day ago onward, soonest first', () => {
 });
 
 it('adds cargo amounts sent as decimal strings', () => {
-  expect(cargoTotals([{ weightKg: '2.5', priceUsdc: '3.00' }, { weightKg: 1, priceUsdc: null }])).toEqual({ weightKg: 3.5 });
+  expect(cargoTotals([{ weightKg: '2.5', priceUsdc: '3.00' }, { weightKg: 1, priceUsdc: null }])).toEqual({ weightKg: 3.5, valueGhs: null, unpriced: 2 });
+  // The value is told only once every parcel has a price in cedis; 0 is a price.
+  expect(cargoTotals([{ weightKg: 1, priceGhs: '45.10' }, { weightKg: 1, priceGhs: '0' }, { weightKg: 1, priceGhs: '0.20' }])).toEqual({ weightKg: 3, valueGhs: '45.30', unpriced: 0 });
+  expect(cargoTotals([{ weightKg: 1, priceGhs: '45.10' }, { weightKg: 1, priceGhs: null }]).valueGhs).toBeNull();
 });

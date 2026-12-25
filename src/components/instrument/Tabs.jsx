@@ -18,11 +18,28 @@
 import { useId, useState } from 'react';
 import { m } from 'motion/react';
 
+/** Where the arrow keys go: along the track and round its ends, Home and End to the first and last. */
+function nextIndex(key, at, count) {
+  if (key === 'ArrowRight' || key === 'ArrowDown') return (at + 1) % count;
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return (at - 1 + count) % count;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return -1;
+}
+
 function Track({ entries, chosen, onChoose, label }) {
   const id = useId();
+  const hasChosen = entries.some((entry) => entry.value === chosen);
+  const move = (event, at) => {
+    const to = nextIndex(event.key, at, entries.length);
+    if (to < 0) return;
+    event.preventDefault();
+    event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[to]?.focus();
+    onChoose(entries[to].value);
+  };
   return (
     <div className="i-tabs" role="tablist" aria-label={label}>
-      {entries.map((entry) => {
+      {entries.map((entry, at) => {
         const on = chosen === entry.value;
         const Icon = entry.icon;
         return (
@@ -31,6 +48,9 @@ function Track({ entries, chosen, onChoose, label }) {
             type="button"
             role="tab"
             aria-selected={on}
+            // One stop for the Tab key; the arrows move along the track.
+            tabIndex={on || (!hasChosen && at === 0) ? 0 : -1}
+            onKeyDown={(event) => move(event, at)}
             data-on={on || undefined}
             className="i-tabs__tab"
             onClick={() => onChoose(entry.value)}

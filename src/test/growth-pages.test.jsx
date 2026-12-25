@@ -553,6 +553,7 @@ describe('Locations', () => {
     await waitFor(() => expect(screen.getByText('Online only')).toBeTruthy());
     expect(screen.getAllByText('Online only').length).toBe(1); // the branches with a point carry no tag
     // Opening it to edit shows empty, disabled coordinate fields marked with a dash, never 0.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     let card = screen.getByText('Online Store');
     while (card.parentElement && within(card).queryAllByRole('button', { name: /Edit/ }).length === 0) card = card.parentElement;
     fireEvent.click(within(card).getByRole('button', { name: /Edit/ }));

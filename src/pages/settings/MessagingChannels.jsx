@@ -261,7 +261,7 @@ export default function MessagingChannels() {
                           <div className="i-small" style={{ marginLeft: 24 }}>{n.desc}</div>
                         </td>
                         {CHANNELS.map((c) => (
-                          <td key={c.id} data-numeric><Switch checked={Boolean(route[c.id])} onChange={() => toggle(n.id, c.id)} disabled={c.id === 'app' || !canManage || saveRoute.isPending} /></td>
+                          <td key={c.id} data-numeric><Switch label={`${n.label}: ${c.label}`} checked={Boolean(route[c.id])} onChange={() => toggle(n.id, c.id)} disabled={c.id === 'app' || !canManage || saveRoute.isPending} /></td>
                         ))}
                       </tr>
                     );

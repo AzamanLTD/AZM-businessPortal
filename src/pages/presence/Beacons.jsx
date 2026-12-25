@@ -265,7 +265,7 @@ function EditDialog({ beacon, onClose, mutation }) {
             <span className="i-strong" style={{ display: 'block', fontSize: 14 }}>Active</span>
             <span className="i-small">A paused beacon keeps its IDs but no phone is matched to it.</span>
           </span>
-          <Switch checked={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: v }))} />
+          <Switch label="Active" checked={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: v }))} />
         </div>
         <p className="i-small" style={{ margin: 0 }}>The IDs do not change here. To give the beacon new IDs, rotate it.</p>
         {mutation.isError && <FieldError>{beaconErrorText(mutation.error, 'The beacon was not saved. Try again.')}</FieldError>}

@@ -195,7 +195,7 @@ describe('the Ride counter on a phone', () => {
     takeCash();
     const words = 'Not known whether the sale went through';
     await screen.findByText(words);
-    expect(screen.getByRole('button', { name: /Sell for/ })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /Sell for/ })).toBeDisabled();
     press('Back to seats');
     expect(screen.getByText(words)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Seat 2A: free/ })).toBeDisabled();

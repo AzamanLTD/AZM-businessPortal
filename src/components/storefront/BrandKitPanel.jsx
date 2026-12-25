@@ -267,7 +267,7 @@ export default function BrandKitPanel({ onClose }) {
   };
 
   return (
-    <Dialog open onClose={close} containFocus title="Brand kit" width={560}>
+    <Dialog open onClose={close} title="Brand kit" width={560}>
       <div className="grid gap-4" data-testid="brand-kit">
         {confirmClose && <div role="alert" className="grid gap-2">
           <strong>Discard unsaved brand changes?</strong>

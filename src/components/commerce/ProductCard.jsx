@@ -79,7 +79,7 @@ export default function ProductCard({
           <Tag tone="neutral">Off the menu</Tag>
         ) : canMark ? (
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: marking ? 'progress' : 'pointer' }}>
-            <Switch checked={!soldOut} disabled={marking} onChange={(onSale) => onMark(product, !onSale)} />
+            <Switch checked={!soldOut} disabled={marking} onChange={(onSale) => onMark(product, !onSale)} label={`${product.name}: on sale`} />
             <span style={{ font: '500 13px/1.3 var(--font)', color: soldOut ? 'var(--stop)' : 'var(--text-2)' }}>{soldOut ? 'Sold out' : 'On sale'}</span>
           </label>
         ) : (

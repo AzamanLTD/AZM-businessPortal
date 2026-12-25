@@ -22,7 +22,8 @@ it('opens a scrollable kit, protects unfinished colours on Escape and restores f
   trigger.focus();
   fireEvent.click(trigger);
   const kit = await screen.findByRole('dialog', { name: 'Brand kit' });
-  expect(kit.style.overflowY).toBe('auto');
+  // The heading stays; what is under it scrolls.
+  expect(kit.querySelector('.i-dialog__body').style.overflowY).toBe('auto');
   expect(kit.contains(document.activeElement)).toBe(true);
   fireEvent.click(screen.getByTestId('brand-manual'));
   const field = screen.getByLabelText('Primary hex code');
