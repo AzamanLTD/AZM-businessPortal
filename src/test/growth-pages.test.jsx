@@ -685,6 +685,29 @@ describe('Verification', () => {
     fireEvent.click(screen.getByText("Director's ID, front"));
     expect(screen.getByText(/cut off at the edge/)).toBeTruthy();
   });
+  it('a picture goes up through our own server, and what it answers is what is sent for review', async () => {
+    mount(KYB, { extra: 'kyb=REJECTED' });
+    await waitFor(() => expect(screen.getByTestId('kyb-status')).toBeTruthy());
+    const served = window.fetch;
+    const uploads = [];
+    window.fetch = (input, init = {}) => {
+      const url = String(input);
+      if (!url.includes('/api/business/upload/image')) return served(input, init);
+      uploads.push({ url, file: init.body.get('file') });
+      return Promise.resolve(new Response(JSON.stringify({ success: true, url: 'paper:abc' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    };
+    fireEvent.click(screen.getByText("Director's ID, front"));
+    expect(screen.queryByLabelText('Document address')).toBeNull();
+    const id = new File(['x'], 'id.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText("Picture of Director's ID, front"), { target: { files: [id] } });
+    await waitFor(() => expect(screen.getByText('Picture ready. It is not sent yet.')).toBeTruthy());
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0].url).toMatch(/\/api\/business\/upload\/image\?folder=kyb$/);
+    expect(uploads[0].file.name).toBe('id.jpg');
+    fireEvent.click(screen.getByRole('button', { name: 'Send this document again' }));
+    await waitFor(() => expect(sent.find((r) => r.url.includes('/api/business/kyb/submit'))?.body)
+      .toEqual({ documents: [{ documentType: 'DIRECTOR_ID_FRONT', documentUrl: 'paper:abc' }] }));
+  });
   it('staff are not asked for it (the server answers only the owner)', async () => {
     mount(KYB, { as: 'staff' });
     expect(screen.getByTestId('kyb-owner-only')).toBeTruthy();

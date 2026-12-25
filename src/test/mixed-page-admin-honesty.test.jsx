@@ -128,9 +128,8 @@ vi.mock('@/services/storefrontApi', () => ({
   },
 }));
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn() }, ToastHost: () => null }));
-vi.mock('@/lib/cloudinary', () => ({
-  uploadImageToCloudinary: vi.fn(),
-  isCloudinaryConfigured: () => false,
+vi.mock('@/lib/uploads', () => ({
+  uploadPicture: vi.fn(),
   validateImageFile: () => null,
 }));
 vi.mock('@/lib/invoicePdf', () => ({ generateInvoicePDF: vi.fn() }));

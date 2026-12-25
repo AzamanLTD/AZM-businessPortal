@@ -24,7 +24,7 @@ import {
 import { useAuth } from '@/lib/AuthContext';
 import { business as businessApi } from '@/lib/api';
 import { marketingApi, marketplaceApi } from '@/lib/marketplaceApi';
-import { uploadImageToCloudinary } from '@/lib/cloudinary';
+import { uploadPicture } from '@/lib/uploads';
 import {
   Card, CardHead, CardBody, PageHead, StatCard, Button, Tag, Input, Select, Textarea, Dialog, Empty, Failed,
   Skel, Switch, Tabs,
@@ -252,7 +252,7 @@ function Campaigns() {
     if (!file || !canPostAds || uploading || postAd.isPending) return;
     setUploading(true);
     try {
-      const url = await uploadImageToCloudinary(file, 'marketing_ads');
+      const url = await uploadPicture(file, 'adverts');
       if (!storyImage(url)) throw new Error('Upload a different picture.');
       setAd((a) => ({ ...a, mediaUrl: url }));
       toast.go('Picture uploaded');

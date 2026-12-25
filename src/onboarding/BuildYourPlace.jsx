@@ -24,7 +24,7 @@ import { Button, Card, CardBody, Input, Tabs, Tag } from '@/components/instrumen
 import { toast } from '@/lib/toast';
 import { plainError } from '@/lib/growthShared';
 import { registerErrorMessage } from '@/lib/onboardingCategories';
-import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
+import { uploadPicture, validateImageFile } from '@/lib/uploads';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { useAzTier } from '@/stage/useAzTier';
 import AzamanMark from './AzamanMark';
@@ -160,7 +160,7 @@ export default function BuildYourPlace() {
     const bad = validateImageFile(file);
     if (bad) return setError(bad);
     setUploading(true);
-    try { setLogoDraft(await uploadImageToCloudinary(file, 'azaman-logos')); setError(''); }
+    try { setLogoDraft(await uploadPicture(file, 'logos')); setError(''); }
     catch (err) { setError(plainError(err, 'The logo could not be added.')); }
     finally { setUploading(false); }
   };
@@ -316,9 +316,8 @@ export default function BuildYourPlace() {
                         <div style={{ display: 'grid', gap: 8 }}>
                           <span className="i-label">Logo (optional)</span>
                           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: uploading ? 'wait' : 'pointer' }} className="i-small">
-                            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={!isCloudinaryConfigured() || uploading} aria-label="Upload your logo" />
+                            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={uploading} aria-label="Upload your logo" />
                           </label>
-                          {!isCloudinaryConfigured() && <span className="i-small">Logo upload is not set up on this device. You can add the logo later in Settings.</span>}
                           {logoDraft && <span className="i-small" role="status">Logo ready. It is saved with the name.</span>}
                           {profile?.logoUrl && !logoDraft && <span className="i-small">A logo is saved.</span>}
                         </div>

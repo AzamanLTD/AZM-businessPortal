@@ -46,9 +46,8 @@ vi.mock('@/lib/marketplaceApi', () => ({
   transitOpsApi: { fleet: vi.fn(async () => ({ success: true, fleet: [] })) },
 }));
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
-vi.mock('@/lib/cloudinary', () => ({
-  uploadImageToCloudinary: vi.fn(async () => 'https://res.cloudinary.com/x/logo.png'),
-  isCloudinaryConfigured: () => true,
+vi.mock('@/lib/uploads', () => ({
+  uploadPicture: vi.fn(async () => 'https://res.cloudinary.com/x/logo.png'),
   validateImageFile: () => null,
 }));
 

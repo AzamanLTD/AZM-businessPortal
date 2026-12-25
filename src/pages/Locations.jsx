@@ -17,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, ChevronDown, ChevronUp, Clock, ImagePlus, MapPin, Pencil, Plus, Trash2, X } from '@/components/icons';
 import { locations as locApi, businessOS } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
-import { uploadImageToCloudinary, isCloudinaryConfigured, validateImageFile } from '@/lib/cloudinary';
+import { uploadPicture, validateImageFile } from '@/lib/uploads';
 import { Card, CardBody, PageHead, Button, Input, Tag, Empty, Skel, Dialog } from '@/components/instrument';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { toast } from '@/lib/toast';
@@ -271,7 +271,7 @@ export default function Locations() {
     if (bad) return toast.stop(bad);
     if (form.galleryUrls.length >= 10) return toast.stop('A location holds at most 10 photos.');
     setUploading(true);
-    try { const url = await uploadImageToCloudinary(file, 'azaman-locations'); setForm((f) => ({ ...f, galleryUrls: [...f.galleryUrls, url] })); toast.go('Photo added'); }
+    try { const url = await uploadPicture(file, 'branches'); setForm((f) => ({ ...f, galleryUrls: [...f.galleryUrls, url] })); toast.go('Photo added'); }
     catch (err) { toast.stop(plainError(err, 'The photo could not be added.')); }
     finally { setUploading(false); }
   };
@@ -380,7 +380,6 @@ export default function Locations() {
                 </label>
               )}
             </div>
-            {!isCloudinaryConfigured() && <span className="i-small">Photo upload is not set up on this device.</span>}
           </div>
           <label className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
             <input type="checkbox" checked={form.isPrimary} onChange={(e) => setForm((f) => ({ ...f, isPrimary: e.target.checked }))} /> This is the primary location

@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowDown, ArrowUp, GitCommit, History, Image as ImageIcon, RefreshCw, Smartphone, Trash2, Upload } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { request } from '@/lib/api';
-import { uploadImageToCloudinary } from '@/lib/cloudinary';
+import { uploadPicture } from '@/lib/uploads';
 import { Card, CardHead, CardBody, PageHead, Button, Empty, Input, Skel, Tag, Dialog } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
@@ -108,7 +108,7 @@ export default function Showcase() {
     if (!file) return;
     setUploading(true);
     try {
-      const url = await uploadImageToCloudinary(file, 'showcase');
+      const url = await uploadPicture(file, 'showcase');
       await request('/api/showcases', { method: 'POST', body: JSON.stringify({ businessProfileId: bizId, mediaUrl: url }) });
       toast.go('Photo added to the showcase');
       refreshSlides();
