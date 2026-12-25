@@ -7,6 +7,7 @@ import { baseSections, contrastingInk, Lettering, stickerUrl } from './SectionCo
 import { Fragment, useEffect } from 'react';
 import { ArrowRight, ChevronRight, Search, ShoppingBag, Store, UtensilsCrossed, X } from '@/components/icons';
 import { COMPONENTS } from '@/lib/storefrontComponents';
+import SwipeBanner, { SWIPE_FORMS, swipeGroups } from './SwipeBanner';
 import './components.css';
 
 /** The store's name beside its buttons. */
@@ -36,12 +37,15 @@ export function ComponentHeader({ sections, components, name, branch, eat, findi
  * @param {string} props.title        the merchant's own heading; empty names the first item
  * @param {string|null} props.search  what is searched for, or null while the search is closed
  * @param {Function} props.press      LayoutPreview's own: a piece that opens its item
+ * @param {{ current: object }} props.fronts  the item in front of each swipe banner, kept the same way
  * @param {{ current: string }} props.drawn  the parts last drawn, kept while an item is open
  */
-export default function ComponentStore({ components, sections, items, title, eat, group, onGroup, search, onSearch, showDescription, press, photo, cost, drawn, screen, Grow }) {
+export default function ComponentStore({ name, fronts, components, sections, items, title, eat, group, onGroup, search, onSearch, showDescription, press, photo, cost, drawn, screen, Grow }) {
   const { banner, edge, type, categories, cards: layout, action } = components;
   const form = sections?.forms?.card || 'classic';
-  const cards = form === 'classic' ? layout : form === 'alternating' ? 'rows' : 'grid';
+  const swipe = SWIPE_FORMS.includes(form);
+  // An item alone on a swipe banner has nothing to swipe to: it is the layout's own card.
+  const cards = form === 'classic' || swipe ? layout : form === 'alternating' ? 'rows' : 'grid';
   // A changed part is brought into view.
   const { flow, price: position, blocks } = sections || baseSections;
   const parts = JSON.stringify(components);
@@ -94,8 +98,9 @@ export default function ComponentStore({ components, sections, items, title, eat
     </button>
   );
 
+  const caloriesOf = (x) => eat && sections?.calories && x.facts?.find(f => f[0] === 'Calories')?.[1];
   const card = (x) => {
-    const calories = eat && sections?.calories && x.facts?.find(f => f[0] === 'Calories')?.[1];
+    const calories = caloriesOf(x);
     const price = <span className="sfc-price">{cost(x)}</span>;
     return press(x, <>
       {photo(x, 'sfc-photo')}
@@ -111,6 +116,10 @@ export default function ComponentStore({ components, sections, items, title, eat
       </span>
     </>, 'sfc-card');
   };
+
+  const list = (some, look = form) => <div key={some[0].id} className="sfc-cards" data-form={look} data-cards={cards} data-frame={sections?.frame}>{some.map(card)}</div>;
+  const banners = (some) => swipeGroups(some).map((of) => (of.length === 1 ? list(of, 'classic')
+    : <SwipeBanner key={of.map((x) => x.id).join(' ')} form={form} items={of} name={name} type={type} frame={sections?.frame} fronts={fronts} press={press} photo={photo} cost={cost} calories={caloriesOf} />));
 
   const feature = b => {
     const item = items.find(x => x.id === b.productId);
@@ -132,7 +141,7 @@ export default function ComponentStore({ components, sections, items, title, eat
         </div>}
         {b.kind === 'products' && <section data-part="cards">
           <h3 className="sfc-title" data-type={type}>{current || (wanted ? 'Search results' : eat ? 'Menu' : 'The collection')}</h3>
-          {shown.length ? <Grow key={`${current}:${wanted}`} items={shown}>{(list) => <div className="sfc-cards" data-form={form} data-cards={cards} data-frame={sections?.frame}>{list.map(card)}</div>}</Grow>
+          {shown.length ? <Grow key={`${current}:${wanted}`} items={shown}>{(some) => (swipe ? banners(some) : list(some))}</Grow>
             : <p className="sfc-nothing" role="status">No matching items</p>}
         </section>}
       </Fragment>)}
