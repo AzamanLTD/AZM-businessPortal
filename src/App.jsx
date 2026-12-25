@@ -1,6 +1,6 @@
 import StationDesk from '@/components/home/StationDesk';
 import { businessTypeOf } from '@/lib/capabilities';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { PermissionGate } from '@/components/PermissionGate';
 import { lazy, memo, Suspense, useEffect } from 'react';
 
@@ -23,6 +23,7 @@ function GatedRoute({ route, gate, children }) {
 }
 
 const Login = lazy(() => import('@/pages/Login'));
+const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 const Home = lazy(() => import('@/pages/Home'));
 const Orders = lazy(() => import('@/pages/Orders'));
 const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
@@ -210,6 +211,7 @@ const renderMarketplace = (location) => <MarketplaceOnly location={location} />;
 export function AppRoutes() {
   const { authed, loading, bizProfile, isAdmin, selectedBusinessId, switching, pendingEntry, clearPendingEntry } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   // ── Dashboard entry across the switching gate ───────────────────────────
   // The marketplace page is unmounted by the switching gate while a context
@@ -225,6 +227,9 @@ export function AppRoutes() {
       navigate('/', { replace: true });
     }
   }, [isAdmin, pendingEntry, switching, selectedBusinessId, clearPendingEntry, navigate]);
+
+  // A reset link opens for everyone, whoever is signed in here.
+  if (pathname === '/reset-password') return <Suspense fallback={null}><ResetPassword /></Suspense>;
 
   if (loading) {
     return (
