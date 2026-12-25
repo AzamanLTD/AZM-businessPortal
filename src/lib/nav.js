@@ -204,7 +204,8 @@ export const DOMAINS = [
       { id: 'platform', label: 'Platform', icon: Webhook, items: [
         { to: '/settings/stays', label: 'Stays and check-in', icon: BedDouble, perm: 'settings.manage' },
         { to: '/settings/devices', label: 'Paired phones', icon: Smartphone, perm: 'devices.manage' },
-        { to: '/settings/messaging', label: 'Messaging', icon: MessageSquare, perm: 'settings.manage' },
+        // Messaging (/settings/messaging) comes back when messages can leave from a
+        // business's own WhatsApp or text account.
         { to: '/settings/developer', label: 'Developer', icon: Webhook, perm: 'settings.manage' },
         { to: '/kyb', label: 'Verification', icon: ShieldCheck, ownerOnly: true },
       ] },

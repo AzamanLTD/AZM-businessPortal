@@ -3,7 +3,7 @@
  * this month's cost, and choose which channel each kind of message uses.
  *
  * The server (routes/businessOSRoutes.js):
- *   GET  /messaging-config              { waConnected, waPhoneNumber, smsConnected, smsSenderId, ... }
+ *   GET  /messaging-config              { open, waConnected, waPhoneNumber, smsConnected, smsSenderId, ... }
  *   GET  /messaging-config/preferences  { preferences: { <type>: { app, whatsapp, sms } } }
  *   GET  /messaging-stats               { whatsapp, sms, messages, failed } (cedi cost as numbers)
  *   POST /messaging-config/whatsapp | /sms  { action: 'connect' | 'disconnect', ... }   (settings.manage)
@@ -147,6 +147,34 @@ export default function MessagingChannels() {
       </CardBody>
     </Card>
   );
+
+  // No gateway sends for a business's own number yet, and the server says so
+  // (`open`). Until it does, no key is asked for and nothing is called sent; a
+  // key given earlier can be taken away.
+  if (known && cfg.open !== true) {
+    const given = [
+      cfg.waConnected && { id: 'wa', title: 'WhatsApp', stop: disconnectWa },
+      cfg.smsConnected && { id: 'sms', title: 'SMS', stop: disconnectSms },
+    ].filter(Boolean);
+    return (
+      <div style={PAGE_STYLE} data-testid="messaging-not-open">
+        <PageHead title="Messaging" lede="Messages to customers from your own WhatsApp or SMS account are not open yet." />
+        <Card>
+          <CardBody>
+            <div style={{ display: 'grid', gap: 14 }}>
+              <p style={{ margin: 0 }}>Customers get every confirmation and update as a notice in Azaman, and you can write to them in Messages. Nothing is sent by WhatsApp or SMS from your account, and nothing is charged.</p>
+              {given.map(({ id, title, stop }) => (
+                <div key={id} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>A {title} key from you is still stored. It is not used.</span>
+                  <Button variant="danger" icon={XCircle} disabled={!canManage || stop.isPending} busy={stop.isPending} onClick={() => stop.mutate()}>Remove it</Button>
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div style={PAGE_STYLE}>
