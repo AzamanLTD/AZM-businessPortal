@@ -152,7 +152,7 @@ describe('the Ride counter', () => {
     fireEvent.click(screen.getByRole('button', { name: /: sell/ }));
     expect(await screen.findByText('Not known whether the sale went through')).toBeTruthy();
     expect(screen.queryByTestId('counter-ticket')).toBeNull();
-    expect(screen.getByRole('button', { name: /Sell for/ }).disabled).toBe(true);
+    expect((await screen.findByRole('button', { name: /Sell for/ })).disabled).toBe(true);
 
     // It did go through: the passenger list has it.
     server.manifest = [{ id: 'bk-1', bookingRef: TICKET.bookingRef, channel: 'COUNTER', status: 'CONFIRMED', buyerName: 'Ama Mensah', seats: [{ seatId: '1A' }, { seatId: '2A' }] }];
