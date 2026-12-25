@@ -203,6 +203,7 @@ export async function request(path, options = {}) {
     // generic failures.
     err.statusCode = res.status;
     if (data.code) err.code = data.code;
+    if (data.productId) err.productId = data.productId; // the one line of many that was refused
     if (data.requiredPermission !== undefined) err.requiredPermission = data.requiredPermission;
     // A 403 that names a right (requirePermission's refusal) proves the
     // cached permission view is stale (revoked role/permission). Invalidate
