@@ -1,11 +1,16 @@
 /**
- * One invoice in full: who it is for, its lines, taxes and totals in cedis
- * (a cedi invoice as it is; an invoice billed in the app at the server rate,
- * marked ≈), and what can still be done to it.
+ * One invoice in full, as the sheet of paper the customer gets (InvoicePaper):
+ * who it is for, its lines, taxes and totals in cedis (a cedi invoice as it is;
+ * an invoice billed in the app at the server rate, marked ≈), and below it what
+ * can still be done to it.
  *
  * `GET /api/business/invoices/:id` answers { success, invoice } with the lines,
  * taxes, review, customer { id, username, profilePictureUrl } (no AZM ID),
  * location { id, label, address } and table { id, label }.
+ *
+ * A server that can record a payment made to the shop directly also answers
+ * `outsidePayment`: { methods, canMark, canUndo, undoUntil, recorded }. Without
+ * it "Mark as paid" and its undo are not offered.
  *
  * Void asks for no reason (the server neither reads nor stores one). Repeating
  * is turned on and off here (POST /business-os/invoices/:id/enable-recurring
@@ -15,22 +20,25 @@
  * taxes cannot repeat (the copy writes tax columns that do not exist, so every
  * due copy in the business would fail).
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarClock, Download, Mail, Repeat, Send, Star } from '@/components/icons';
+import { Ban, CalendarClock, CheckCircle2, Download, Mail, Repeat, Send, Star, Undo2 } from '@/components/icons';
 
 import { invoices as invoicesApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
-import { Avatar, Button, Card, Dialog, Failed, Select, Skel, Tag } from '@/components/instrument';
+import { Button, Dialog, Failed, Select, Skel, Tag } from '@/components/instrument';
+import { useAuth } from '@/lib/AuthContext';
 import { toast } from '@/lib/toast';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import { fmtUsdcAsCedi, invoiceMoney, showMoney, toNumber } from '@/lib/commerceMoney';
 import { RateNote, useCediRate } from '@/lib/CediRate';
 import { PaymentLine } from '@/components/payments/PaymentLink';
 import QueryFailed from './QueryFailed';
-import { EmailForm, VoidConfirm } from './InvoiceActions';
+import { EmailForm, MarkPaidForm, VoidConfirm } from './InvoiceActions';
+import InvoicePaper from './InvoicePaper';
+import { shopColour } from './invoicePaperLook';
 import {
-  INTERVALS, READ_RIGHTS, canEmail, canSend, canVoid, intervalWords, lineMoney, statusOf, taxMoney, whyFailed,
+  INTERVALS, PAID_BY, READ_RIGHTS, canEmail, canSend, canVoid, intervalWords, lineMoney, statusOf, taxMoney, whyFailed,
 } from './invoiceModel';
 
 function Panel({ title, children }) {
@@ -38,15 +46,6 @@ function Panel({ title, children }) {
     <div style={{ display: 'grid', gap: 8, alignContent: 'start', padding: '14px 16px', borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface)' }}>
       <h3 className="i-caption">{title}</h3>
       {children}
-    </div>
-  );
-}
-
-function SumRow({ name, value, strong, quiet }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, font: `${strong ? 600 : 400} 14px/1.4 var(--font)`, color: quiet ? 'var(--text-3)' : strong ? 'var(--text)' : 'var(--text-2)' }}>
-      <span>{name}</span>
-      <span className="i-num" style={{ fontWeight: strong ? 600 : 500, color: quiet ? 'var(--text-3)' : 'var(--text)' }}>{value}</span>
     </div>
   );
 }
@@ -112,7 +111,10 @@ function RepeatBlock({ invoice, canManage }) {
 
 // ── The body ────────────────────────────────────────────────────────────────
 function Body({ target, onClose, rights, act, onPdf }) {
-  const [mode, setMode] = useState(null); // null | 'email' | 'void'
+  const { bizProfile } = useAuth() || {};
+  const [mode, setMode] = useState(null); // null | 'email' | 'void' | 'paid'
+  const question = useRef(null);
+  useEffect(() => { if (mode) question.current?.scrollIntoView?.({ block: 'nearest' }); }, [mode]);
   const [working, setWorking] = useState(false);
   const { rate } = useCediRate();
   const query = useQuery({
@@ -143,6 +145,35 @@ function Body({ target, onClose, rights, act, onPdf }) {
   const tip = invoiceMoney(inv, 'tip');
   const fee = inv.currency === 'GHS' ? null : toNumber(inv.feeUsdc);
   const total = paid ? (invoiceMoney(inv, 'customerPaid') || invoiceMoney(inv, 'billTotal')) : invoiceMoney(inv, 'billTotal');
+  const outside = query.data.outsidePayment || null;
+  const recorded = outside?.recorded;
+  const text = (money) => showMoney(money, rate);
+  const place = [inv.location?.label, inv.table?.label].filter(Boolean).join(', ');
+  const paper = {
+    shop: {
+      name: inv.businessProfile?.businessName || bizProfile?.businessName || 'Your business',
+      logoUrl: inv.businessProfile?.logoUrl || bizProfile?.logoUrl, place, colour: shopColour(inv, bizProfile),
+    },
+    reference: inv.invoiceRef,
+    billedTo: inv.customer?.username || 'A customer',
+    date: inv.sentAt ? ['Sent', formatDate(inv.sentAt)] : ['Written', formatDate(inv.createdAt)],
+    lines: (inv.lineItems || []).map((line, i) => {
+      const each = lineMoney(inv, line, 'unitPrice');
+      return { key: line.id ?? i, quantity: line.quantity, description: line.description, each: each && text(each), amount: text(lineMoney(inv, line, 'lineTotal')) };
+    }),
+    sums: [
+      { key: 'subtotal', name: 'Subtotal', value: text(invoiceMoney(inv, 'subtotal')) },
+      ...(inv.taxLines || []).map((tax, i) => ({
+        key: tax.id ?? `tax-${i}`, name: `${tax.name}${tax.type === 'PERCENTAGE' ? ` ${toNumber(tax.value) ?? ''}%` : ''}`, value: text(taxMoney(inv, tax)),
+      })),
+      ...(paid && tip && tip.amount > 0 ? [{ key: 'tip', name: 'Tip', value: text(tip) }] : []),
+      ...(paid && fee > 0 ? [{ key: 'fee', name: `Platform fee${inv.customerCoveredFee ? ' (paid by the customer)' : ''}`, value: fmtUsdcAsCedi(fee, rate) }] : []),
+    ],
+    total: { label: paid ? 'Total paid' : inv.status === 'VOIDED' ? 'Total' : 'Total to pay', value: text(total) },
+    note: inv.businessNote,
+    status: inv.status,
+    stampedAt: paid ? inv.paidAt : inv.voidedAt,
+  };
   const dates = [
     ['Created', inv.createdAt], ['Sent', inv.sentAt], ['Paid', inv.paidAt], ['Voided', inv.voidedAt],
   ].filter(([, when]) => when);
@@ -161,58 +192,20 @@ function Body({ target, onClose, rights, act, onPdf }) {
           </dl>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 12 }}>
-          <Panel title="Customer">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Avatar name={inv.customer?.username} src={inv.customer?.profilePictureUrl} size={34} />
-              <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>{inv.customer?.username || 'A customer'}</div>
+        <InvoicePaper {...paper} />
+        {inv.currency !== 'GHS' && (rate === null
+          ? <RateNote />
+          : <div className="i-small">Billed in the app: approximate values in cedis at the current rate.</div>)}
+
+        {paid && recorded && (
+          <Panel title="Paid to you directly">
+            <div data-testid="paid-outside" className="i-text" style={{ overflowWrap: 'anywhere' }}>
+              {PAID_BY[recorded.method] || 'Method not known'}{recorded.by ? `, marked by ${recorded.by}` : ''}.
+              {recorded.note ? ` Your note: ${recorded.note}` : ''}
+              {outside.canUndo && outside.undoUntil && <div className="i-small">You can take this back until {formatDateTime(outside.undoUntil)}. Your customer is told.</div>}
             </div>
           </Panel>
-          {(inv.location || inv.table) && (
-            <Panel title="Place">
-              {inv.location && <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{inv.location.label}</div>}
-              {inv.location?.address && <div className="i-text">{inv.location.address}</div>}
-              {inv.table && <div className="i-text">{inv.table.label}</div>}
-            </Panel>
-          )}
-        </div>
-
-        <Card>
-          <div className="i-table-wrap">
-            <table className="i-table">
-              <thead>
-                <tr><th>Item</th><th data-numeric>Qty</th><th data-numeric>Price</th><th data-numeric>Total</th></tr>
-              </thead>
-              <tbody>
-                {(inv.lineItems || []).map((line) => (
-                  <tr key={line.id}>
-                    <td style={{ color: 'var(--text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{line.description}</td>
-                    <td data-numeric>{line.quantity}</td>
-                    <td data-numeric>{showMoney(lineMoney(inv, line, 'unitPrice'), rate)}</td>
-                    <td data-numeric>{showMoney(lineMoney(inv, line, 'lineTotal'), rate)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        <div style={{ display: 'grid', gap: 8, padding: '14px 16px', borderRadius: 'var(--r4)', background: 'var(--surface-sunk)' }}>
-          <SumRow name="Subtotal" value={showMoney(invoiceMoney(inv, 'subtotal'), rate)} />
-          {(inv.taxLines || []).map((tax) => (
-            <SumRow key={tax.id} name={`${tax.name}${tax.type === 'PERCENTAGE' ? ` (${toNumber(tax.value) ?? ''}%)` : ''}`} value={showMoney(taxMoney(inv, tax), rate)} />
-          ))}
-          {paid && tip && tip.amount > 0 && <SumRow name="Tip" value={showMoney(tip, rate)} />}
-          {paid && fee > 0 && <SumRow quiet name={`Platform fee${inv.customerCoveredFee ? ' (paid by the customer)' : ''}`} value={fmtUsdcAsCedi(fee, rate)} />}
-          <div style={{ borderTop: '1px solid var(--line-firm)', paddingTop: 8 }}>
-            <SumRow strong name={paid ? 'Total paid' : 'Bill total'} value={showMoney(total, rate)} />
-          </div>
-          {inv.currency !== 'GHS' && (rate === null
-            ? <RateNote />
-            : <div className="i-small">Billed in the app: approximate values in cedis at the current rate.</div>)}
-        </div>
-
-        {inv.businessNote && <Panel title="Your note"><p className="i-text" style={{ margin: 0 }}>{inv.businessNote}</p></Panel>}
+        )}
         {inv.customerNote && <Panel title="Customer's note"><p className="i-text" style={{ margin: 0 }}>{inv.customerNote}</p></Panel>}
         {inv.review && (
           <Panel title="Customer review">
@@ -229,6 +222,12 @@ function Body({ target, onClose, rights, act, onPdf }) {
 
         <RepeatBlock invoice={inv} canManage={rights.manage} />
 
+        <div ref={question} style={{ display: mode ? 'grid' : 'none' }}>
+        {mode === 'paid' && (
+          <Panel title="Mark as paid">
+            <MarkPaidForm amount={text(total)} methods={outside?.methods} busy={working} onCancel={() => setMode(null)} onPaid={(how) => run(() => act.markPaid(inv, how))} />
+          </Panel>
+        )}
         {mode === 'void' && (
           <Panel title="Void this invoice">
             <VoidConfirm refs={[inv.invoiceRef]} busy={working} onCancel={() => setMode(null)} onConfirm={() => run(() => act.void([inv]))} />
@@ -239,14 +238,21 @@ function Body({ target, onClose, rights, act, onPdf }) {
             <EmailForm busy={working} onCancel={() => setMode(null)} onSend={(email) => run(() => act.email(inv.id, email))} />
           </Panel>
         )}
+        </div>
       </div>
 
       <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap', paddingTop: 14, borderTop: '1px solid var(--line)' }}>
         <Button icon={Download} onClick={() => onPdf(inv)}>Download PDF</Button>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
           <Button variant="ghost" onClick={onClose}>Close</Button>
+          {!mode && rights.manage && outside?.canUndo && (
+            <Button icon={Undo2} busy={working} onClick={() => run(() => act.undoPaid(inv))}>Mark as not paid</Button>
+          )}
           {!mode && rights.manage && canEmail(inv) && <Button icon={Mail} onClick={() => setMode('email')}>Email invoice</Button>}
           {!mode && rights.void && canVoid(inv) && <Button variant="danger" icon={Ban} onClick={() => setMode('void')}>Void invoice</Button>}
+          {!mode && rights.manage && outside?.canMark && (
+            <Button variant="primary" icon={CheckCircle2} onClick={() => setMode('paid')}>Mark as paid</Button>
+          )}
           {!mode && rights.manage && canSend(inv) && (
             <Button variant="primary" icon={Send} busy={working} onClick={() => run(() => act.send([inv]))}>Send invoice</Button>
           )}

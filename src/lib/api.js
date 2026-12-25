@@ -174,6 +174,9 @@ export const invoices = {
   send: (id) => request(`/api/business/invoices/${id}/send`, { method: 'POST' }),
   email: (id, email) => request(`/api/business/invoices/${id}/email`, { method: 'POST', body: JSON.stringify({ email }) }),
   void: (id) => request(`/api/business/invoices/${id}/void`, { method: 'POST' }),
+  // Paid to the shop directly (method CASH | MOMO | BANK), and taking that back.
+  markPaid: (id, { method, note }) => request(`/api/business/invoices/${id}/mark-paid`, { method: 'POST', body: JSON.stringify({ method, ...(note ? { note } : {}) }) }),
+  undoPaid: (id) => request(`/api/business/invoices/${id}/undo-paid`, { method: 'POST', body: JSON.stringify({}) }),
   lookupCustomer: (azamanId) => request(`/api/business/customers/lookup?azamanId=${encodeURIComponent(azamanId)}`),
 };
 

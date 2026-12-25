@@ -201,6 +201,34 @@ export function commerceStandIn(q, who) {
   // The invoices are home.js's (who.invoiceBook; see invoiceRows.js INV_SPECS): the Invoices page lists and changes
   // them here, and home.js counts the same rows for the invoice figures.
   const { invoices, buildInvoice } = book;
+  // ?cedi=sent adds a cedi invoice waiting to be paid; ?cedi=paid and ?cedi=void, one already settled.
+  if (q.get('cedi') && !invoices.some((v) => v.row.id === 'inv-cedi')) {
+    const v = buildInvoice(['SENT', 0, 2, [['Adinkra wall panel', 3, 420], ['Kente cushion cover', 2, 85], ['Delivery in Accra', 1, 60]],
+      [['VAT', 'PERCENTAGE', 15], ['NHIL', 'PERCENTAGE', 2.5], ['GETFund', 'PERCENTAGE', 2.5]],
+      { ghs: true, loc: true, note: 'Panels are wrapped one by one. Please check them before the rider leaves.' }], 900);
+    v.row.id = 'inv-cedi';
+    if (q.get('cedi') === 'paid') Object.assign(v.row, { status: 'PAID', paidAt: nowIso(), paymentMethod: 'MOMO', customerPaidGhs: v.row.billTotalGhs, markedBy: 'Abby' });
+    if (q.get('cedi') === 'void') Object.assign(v.row, { status: 'VOIDED', voidedAt: nowIso() });
+    invoices.unshift(v);
+  }
+  // services/invoiceOutsidePaymentService.js describeForShop. ?outside=off is a server without it: no such object, and no such routes.
+  const outsideOn = q.get('outside') !== 'off';
+  const OUTSIDE = ['CASH', 'MOMO', 'BANK'];
+  const UNDO_MS = 24 * 3_600_000;
+  const paidOutside = (row) => row.status === 'PAID' && !row.payTxHash && OUTSIDE.includes(row.paymentMethod);
+  const describeOutside = (v) => {
+    const { row } = v;
+    const outside = paidOutside(row);
+    const until = outside ? new Date(row.paidAt).getTime() + UNDO_MS : null;
+    const may = actsFor('invoices.manage') && !row.tableId;
+    return {
+      methods: OUTSIDE,
+      canMark: may && row.status === 'SENT' && row.currency === 'GHS',
+      canUndo: Boolean(may && until && Date.now() <= until),
+      undoUntil: until ? ts(until) : null,
+      recorded: outside ? { method: row.paymentMethod, by: v.row.markedBy || null, note: v.row.shopNote || null, at: row.paidAt } : null,
+    };
+  };
   const findInvoice = (id) => invoices.find((v) => v.row.id === id);
   const withLocation = (row, full) => ({
     location: row.locationId ? (full ? { id: LOC.id, label: LOC.label, address: LOC.address } : { label: LOC.label }) : null,
@@ -211,7 +239,7 @@ export function commerceStandIn(q, who) {
   // getInvoice: everything, the review and the business included
   const detailed = (v) => ({
     ...v.row, lineItems: v.lineItems, taxLines: v.taxLines, review: v.review, customer: slim(v.customer),
-    businessProfile: { id: BIZ, bizId: BIZ_ID, businessName: BIZ_NAME, logoUrl: null }, ...withLocation(v.row, true),
+    businessProfile: { id: BIZ, bizId: BIZ_ID, businessName: BIZ_NAME, logoUrl: null, ...(outsideOn ? { accentColor: q.get('shop') ? `#${q.get('shop')}` : null } : {}) }, ...withLocation(v.row, true),
   });
   const plain = (v) => ({ ...v.row, lineItems: v.lineItems, taxLines: v.taxLines });
   const withCustomer = (v) => ({ ...plain(v), customer: slim(v.customer) });
@@ -721,7 +749,7 @@ export function commerceStandIn(q, who) {
     const v = findInvoice(m[1]);
     if (!v) return notFound('Invoice not found.');
     if (!actsFor(...INVOICE_READ)) return reply(403, { success: false, message: 'Not authorized.' });
-    return ok({ success: true, invoice: detailed(v) });
+    return ok({ success: true, invoice: detailed(v), ...(outsideOn ? { outsidePayment: describeOutside(v) } : {}) });
   });
   // controllers/businessInvoiceController.js createInvoice — POST /api/business/invoices — invoices.manage; 400 'customerId required.'; the lines and taxes are worked out to 8 places (utils/exactInvoiceMath.js);
   // 201 { success, invoice } with lineItems and taxLines (no customer). Every refusal from the service is 400 { success: false, message }.
@@ -760,6 +788,30 @@ export function commerceStandIn(q, who) {
     const to = body.email || v.customer.email;
     if (!to) return invalid('No email address available for this customer.');
     return ok({ success: true, message: `Invoice emailed to ${to}` });
+  }));
+  // controllers/businessInvoiceController.js markInvoicePaid — POST /api/business/invoices/:invoiceId/mark-paid { method, note? } — invoices.manage; SENT cedi invoices only;
+  // refusals { success: false, code, message }: 400 INVALID_METHOD, 409 INVOICE_STATE_CHANGED | INVOICE_NOT_IN_CEDIS | INVOICE_BELONGS_TO_TAB; already PAID answers it as it is.
+  const refusal = (status, code, message) => reply(status, { success: false, code, message });
+  if (outsideOn) route('POST', /^\/api\/business\/invoices\/([^/]+)\/mark-paid$/, 'invoice-act', invoiceGate(INVOICE_WORK, (m, body) => {
+    const v = findInvoice(m[1]);
+    if (!OUTSIDE.includes(body?.method)) return refusal(400, 'INVALID_METHOD', 'Say how it was paid: CASH, MOMO or BANK.');
+    if (!v) return refusal(404, 'INVOICE_NOT_FOUND', 'Invoice not found.');
+    if (v.row.tableId) return refusal(409, 'INVOICE_BELONGS_TO_TAB', 'This invoice belongs to a table. Take the payment at the till.');
+    if (v.row.status === 'PAID') return ok({ success: true, invoice: withCustomer(v), alreadyPaid: true });
+    if (v.row.currency !== 'GHS') return refusal(409, 'INVOICE_NOT_IN_CEDIS', 'Only an invoice in cedis can be marked as paid here.');
+    if (v.row.status !== 'SENT') return refusal(409, 'INVOICE_STATE_CHANGED', v.row.status === 'DRAFT' ? 'Send this invoice before marking it as paid.' : 'A cancelled invoice cannot be marked as paid.');
+    Object.assign(v.row, { status: 'PAID', paidAt: nowIso(), paymentMethod: body.method, customerPaidGhs: v.row.billTotalGhs, markedBy: 'Abby', shopNote: body.note || null });
+    return ok({ success: true, invoice: withCustomer(v) });
+  }));
+  // controllers/businessInvoiceController.js undoInvoicePaid — POST /api/business/invoices/:invoiceId/undo-paid — invoices.manage; within 24 hours of the mark; already SENT answers it as it is.
+  if (outsideOn) route('POST', /^\/api\/business\/invoices\/([^/]+)\/undo-paid$/, 'invoice-act', invoiceGate(INVOICE_WORK, (m) => {
+    const v = findInvoice(m[1]);
+    if (!v) return refusal(404, 'INVOICE_NOT_FOUND', 'Invoice not found.');
+    if (v.row.status === 'SENT') return ok({ success: true, invoice: withCustomer(v), alreadyOpen: true });
+    if (!paidOutside(v.row)) return refusal(409, 'PAID_IN_AZAMAN', 'This invoice was paid in Azaman, so the payment cannot be undone here.');
+    if (!describeOutside(v).canUndo) return refusal(409, 'UNDO_WINDOW_PASSED', 'An invoice can only be marked as not paid within 24 hours.');
+    Object.assign(v.row, { status: 'SENT', paidAt: null, paymentMethod: null, customerPaidGhs: null, markedBy: null, shopNote: null });
+    return ok({ success: true, invoice: withCustomer(v) });
   }));
   // controllers/businessInvoiceController.js voidInvoice — POST /api/business/invoices/:invoiceId/void — needs invoices.void (not invoices.manage); DRAFT or SENT to VOIDED; a reason is neither read nor stored; { success, invoice } (the row only)
   route('POST', /^\/api\/business\/invoices\/([^/]+)\/void$/, 'invoice-act', invoiceGate(INVOICE_VOID, (m) => {

@@ -89,11 +89,11 @@ function invalidateEvent(queryClient, event, payload) {
     invalidateOrder(queryClient, null);
   }
 
-  // invoice_paid and invoice_voided change the business invoice resource, not
+  // invoice_paid, invoice_payment_undone and invoice_voided change the business invoice resource, not
   // the order resource. Keep them on their own convergence path so invoice
   // list/detail/statistics reflect the backend immediately without coupling
   // unrelated order queries to invoice lifecycle events.
-  if (event === 'invoice_paid' || event === 'invoice_voided') {
+  if (event === 'invoice_paid' || event === 'invoice_payment_undone' || event === 'invoice_voided') {
     invalidateInvoices(queryClient, invoiceIdFrom(payload));
   }
 
@@ -144,6 +144,7 @@ export function installRealtimeQueryBridge(queryClient) {
     'escrow_terms_updated',
     'escrow_refunded',
     'invoice_paid',
+    'invoice_payment_undone',
     'invoice_voided',
     'outside_payment_updated',
     'biz_notification',
