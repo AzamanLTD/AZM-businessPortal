@@ -1,10 +1,10 @@
 // The counter's rules: which price list a tab uses, exact cedi arithmetic,
-// the tax the till will add, and what goes to the kitchen.
+// and the tax the till will add.
 
 import { describe, expect, it } from 'vitest';
 
 import {
-  byBillRequest, changeDue, estimateTax, guestName, guestsFrom, isWalkIn, kitchenTicket, minorToString, minutesOpen, money,
+  byBillRequest, changeDue, estimateTax, guestName, guestsFrom, isWalkIn, minorToString, minutesOpen, money,
   openTabsFrom, priceFor, roundSubtotal, sellable, tabCurrency, tabFrom, tabState, tabSubtotal, tabTitle, tableName, toMinor,
 } from './counterModel';
 
@@ -162,28 +162,6 @@ describe('what the person at the counter is told about a tab', () => {
     const now = Date.parse('2026-11-28T20:42:30Z');
     expect(minutesOpen({ openedAt: '2026-11-28T20:00:00Z' }, now)).toBe(42);
     expect(minutesOpen({}, now)).toBeNull();
-  });
-});
-
-describe('the kitchen ticket for a round', () => {
-  const tab = { locationId: 'loc-1', tableId: 't6' };
-  const lines = [{ productId: 'p2', name: 'Waakye', unit: 7000n, quantity: 2 }, { productId: 'p7', name: 'Sobolo', unit: 1800n, quantity: 1 }];
-
-  it('is the items by product and quantity, the table, who sent it, and the note', () => {
-    expect(kitchenTicket(tab, lines, { serverName: 'kofi', note: ' no pepper ', tableLabels: { t6: 'Table 6' } })).toEqual({
-      locationId: 'loc-1', tableNumber: 'Table 6', serverName: 'kofi', specialInstructions: 'no pepper',
-      items: [{ productId: 'p2', quantity: 2 }, { productId: 'p7', quantity: 1 }],
-    });
-  });
-
-  it('sends no price: the kitchen cooks, it does not charge', () => {
-    const ticket = kitchenTicket(tab, lines);
-    expect(JSON.stringify(ticket)).not.toMatch(/unit|price|7000|1800/i);
-  });
-
-  it('leaves off a line that is not on the menu, and is nothing when no line is', () => {
-    expect(kitchenTicket(tab, [...lines, { productId: null, name: 'Corkage', unit: 500n, quantity: 1 }]).items).toHaveLength(2);
-    expect(kitchenTicket(tab, [{ productId: null, name: 'Corkage', unit: 500n, quantity: 1 }])).toBeNull();
   });
 });
 

@@ -186,6 +186,48 @@ describe('the checkout, end to end', () => {
     expect(screen.getByTestId('receipt-lines')).toHaveTextContent(/1×\s*Kente strip scarf/);
   });
 
+  it('asks for the size, sells no size that is out, counts each size, and sends what was chosen', async () => {
+    mount('type=RETAIL&till=open&sizes');
+    await waitFor(() => expect(item('Azonto tee')).toBeTruthy());
+    fireEvent.click(item('Azonto tee'));
+    const ask = await screen.findByTestId('choose-options');
+    expect(ask).toHaveTextContent('Choose one. 1 of 2.');
+    expect(within(ask).getByRole('button', { name: /^L/ })).toBeDisabled();
+    expect(within(ask).getByRole('button', { name: /^L/ })).toHaveTextContent('Sold out');
+    fireEvent.click(within(ask).getByRole('button', { name: /^S/ }));
+    // The second question. A print whose cedi price nobody set cannot be sold.
+    expect(await screen.findByRole('button', { name: /Foil print/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Foil print/ })).toHaveTextContent('No cedi price');
+    fireEvent.click(screen.getByRole('button', { name: /Gold print/ }));
+    await waitFor(() => expect(screen.queryByTestId('choose-options')).toBeNull());
+    expect(screen.getByRole('button', { name: 'One more Azonto tee, S, Gold print' })).toBeDisabled();   // one S is all there is
+
+    // The same shirt in M, without a print, is another line at its own price.
+    fireEvent.click(item('Azonto tee'));
+    fireEvent.click(within(await screen.findByTestId('choose-options')).getByRole('button', { name: /^M/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Without' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'One more Azonto tee, M' }));
+    expect(screen.getByRole('button', { name: 'One more Azonto tee, M' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Charge/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Exact/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Confirm payment/ }));
+    expect(await screen.findByTestId('receipt-lines')).toHaveTextContent('Size: S · Print: Gold print');
+    expect(orders()[0].body.items).toEqual([
+      { productId: 'r9', quantity: 1, selection: { Size: 'S', Print: 'Gold print' } },
+      { productId: 'r9', quantity: 2, selection: { Size: 'M' } },
+    ]);
+  });
+
+  it('a scan of an item with sizes asks for the size and says nothing was added yet', async () => {
+    mount('type=RETAIL&till=open&sizes');
+    await waitFor(() => expect(item('Azonto tee')).toBeTruthy());
+    act(() => phone.handlers.get('device_scan')({ kind: 'BARCODE', value: '6291003040099', staffName: 'esi' }));
+    expect(await screen.findByTestId('choose-options')).toBeInTheDocument();
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
   it('charges a restaurant’s exact cash to the pesewa, with the server’s tax', async () => {
     mount('till=open&stock=untracked');
     await waitFor(() => expect(item('Kelewele').disabled).toBe(false));

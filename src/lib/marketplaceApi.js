@@ -140,8 +140,10 @@ export const marketplaceApi = {
   // For an item on the menu the server takes the price from the product (the
   // confirmed cedi price on a cedi tab) and ignores any price sent. `priceGhs`
   // is only for a line that is not on the menu, on a cedi tab: an exact string.
-  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity }) =>
-    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity }) }),
+  // `selection`: what was chosen ({ Size: 'Large', Extras: ['Egg'] }); `note`: for the kitchen, up to 300 letters.
+  // The server makes the dish's kitchen ticket in the same step.
+  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity, selection, note }) =>
+    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity, selection, note }) }),
 
   // The guest paid cash at the counter. Only an OPEN tab can be closed this
   // way. The server works out tax and the total, refuses short cash, and

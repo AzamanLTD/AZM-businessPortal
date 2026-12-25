@@ -9,6 +9,8 @@
  * included, so a long catalogue is walked at a pace that leaves room to sell.
  */
 
+import { withoutSold } from '@/lib/itemChoices';
+
 export const PAGE_SIZE = 50;
 /** The pages asked for one after the other; from there on, one every PACE_MS. */
 const QUICK_PAGES = 20;
@@ -106,11 +108,12 @@ export function searchProducts(products, text) {
 /** The catalogue with the units of a sale the server recorded taken off the stock it counts. */
 export function takeSold(catalog, sold) {
   if (!catalog) return catalog;
-  const units = new Map(sold.map((line) => [line.id, line.qty]));
+  // Two sizes of one item are two lines of the sale.
+  const lines = new Map();
+  for (const line of sold) lines.set(line.id, [...(lines.get(line.id) || []), line]);
   return {
     ...catalog,
-    products: catalog.products.map((p) => (units.has(p.id) && Number.isInteger(p.stockQty)
-      ? { ...p, stockQty: Math.max(0, p.stockQty - units.get(p.id)) } : p)),
+    products: catalog.products.map((p) => (lines.has(p.id) ? withoutSold(p, lines.get(p.id)) : p)),
   };
 }
 

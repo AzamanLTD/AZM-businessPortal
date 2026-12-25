@@ -188,23 +188,6 @@ export function minutesOpen(tab, now = Date.now()) {
   return Number.isFinite(opened) ? Math.max(0, Math.floor((now - opened) / 60_000)) : null;
 }
 
-/**
- * The kitchen ticket for one round. The kitchen takes items that are on the
- * menu (a product id); a line with none is left off the ticket and counted,
- * so the counter can say so. null when nothing on the round can be sent.
- */
-export function kitchenTicket(tab, lines, { serverName, note, tableLabels } = {}) {
-  const items = lines.filter((l) => l.productId).map((l) => ({ productId: l.productId, quantity: l.quantity }));
-  if (items.length === 0) return null;
-  return {
-    ...(tab?.locationId ? { locationId: tab.locationId } : {}),
-    tableNumber: tableName(tab, tableLabels).slice(0, 20),
-    ...(serverName ? { serverName: String(serverName).slice(0, 100) } : {}),
-    ...(note && note.trim() ? { specialInstructions: note.trim().slice(0, 500) } : {}),
-    items,
-  };
-}
-
 // GET /api/dine-in/tabs answers { success, tabs }.
 export function openTabsFrom(response) {
   if (Array.isArray(response?.tabs)) return response.tabs;

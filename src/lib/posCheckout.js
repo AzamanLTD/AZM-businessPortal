@@ -18,12 +18,15 @@
  *    server-computed truth.
  */
 
-/** Stable identity of a cart's contents: id:qty pairs, order-independent. */
+/** A cart line: the item, or the item with what was chosen (lib/itemChoices.js lineKey). */
+const lineOf = (i) => String(i.key ?? i.id);
+
+/** Stable identity of a cart's contents: line:qty pairs, order-independent. */
 export function cartFingerprint(cart) {
   return (cart || [])
     .slice()
-    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
-    .map(i => `${i.id}:${i.qty}`)
+    .sort((a, b) => lineOf(a).localeCompare(lineOf(b)))
+    .map(i => `${lineOf(i)}:${i.qty}`)
     .join('|');
 }
 
@@ -38,11 +41,7 @@ export function cartFingerprint(cart) {
  */
 export function checkoutIntentFingerprint(checkout) {
   const { cart, paymentMethod, cashGiven, azmAmount, source, businessProfileId } = checkout || {};
-  const items = (cart || [])
-    .slice()
-    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
-    .map(i => `${i.id}:${i.qty}`)
-    .join('|');
+  const items = cartFingerprint(cart);
   return [
     `biz:${businessProfileId == null ? '' : businessProfileId}`,
     `items:${items}`,

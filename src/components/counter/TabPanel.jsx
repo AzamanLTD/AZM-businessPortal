@@ -21,7 +21,7 @@
  * shows of payments made to the restaurant directly.
  */
 import { useState } from 'react';
-import { Banknote, ChefHat, ChevronDown, ChevronUp, CloudOff, Minus, Plus, Receipt, Send, Smartphone, Trash2, Users } from '@/components/icons';
+import { Banknote, ChefHat, ChevronDown, ChevronUp, CloudOff, Minus, Plus, Receipt, Smartphone, Trash2, Users } from '@/components/icons';
 
 import { Button, Tag, Skel, Empty } from '@/components/instrument';
 import {
@@ -179,21 +179,19 @@ export default function TabPanel({
               <Button variant="ghost" size="sm" icon={Trash2} onClick={onClearRound} aria-label="Clear this round">Clear</Button>
             </div>
             {round.map((line) => (
-              <div key={line.productId} className="pos-round__line" data-testid={`round-line-${line.productId}`}>
-                <span className="pos-round__name">{line.name}</span>
+              <div key={line.key} className="pos-round__line" data-testid={`round-line-${line.productId}`}>
+                <span className="pos-round__name">{line.name}{line.choices && <span className="i-small" style={{ display: 'block' }}>{line.choices}</span>}</span>
                 <span className="pos-round__step">
-                  <Button iconOnly icon={Minus} aria-label={`One fewer ${line.name}`} onClick={() => onQuantity(line.productId, line.quantity - 1)} style={step} />
+                  <Button iconOnly icon={Minus} aria-label={`One fewer ${line.name}${line.choices ? `, ${line.choices}` : ''}`} onClick={() => onQuantity(line.key, line.quantity - 1)} style={step} />
                   <span className="i-num" style={{ minWidth: 24, textAlign: 'center', fontWeight: 600, color: 'var(--text)' }}>{line.quantity}</span>
-                  <Button iconOnly icon={Plus} aria-label={`One more ${line.name}`} onClick={() => onQuantity(line.productId, line.quantity + 1)} disabled={line.quantity >= 50} style={step} />
+                  <Button iconOnly icon={Plus} aria-label={`One more ${line.name}${line.choices ? `, ${line.choices}` : ''}`} onClick={() => onQuantity(line.key, line.quantity + 1)} disabled={line.quantity >= 50} style={step} />
                 </span>
                 <span className="pos-ticket__fig i-num" style={{ minWidth: 72, textAlign: 'right' }}>{money(line.unit * BigInt(line.quantity), currency)}</span>
               </div>
             ))}
-            {can.kitchen && (
-              <input className="i-input" value={note} onChange={(e) => onNote(e.target.value)} maxLength={500}
-                placeholder="Note for the kitchen (no onions, allergy…)" aria-label="Note for the kitchen"
-                style={{ height: 'var(--h-lg)', background: 'var(--surface)' }} />
-            )}
+            <input className="i-input" value={note} onChange={(e) => onNote(e.target.value)} maxLength={300}
+              placeholder="Note for the kitchen (no onions, allergy…)" aria-label="Note for the kitchen"
+              style={{ height: 'var(--h-lg)', background: 'var(--surface)' }} />
           </section>
         )}
       </div>
@@ -243,13 +241,8 @@ export default function TabPanel({
 
         {isOpen && can.manage && round.length > 0 && (
           <div className="pos-ticket__actions">
-            {can.kitchen && (
-              <Button variant="primary" size="lg" icon={ChefHat} busy={busy.adding} onClick={() => onAdd({ kitchen: true })} style={{ flex: '1 1 180px' }} data-testid="add-and-send">
-                Add {roundCount} and send to kitchen
-              </Button>
-            )}
-            <Button variant={can.kitchen ? 'default' : 'primary'} size="lg" icon={Send} busy={busy.adding} onClick={() => onAdd({ kitchen: false })} style={{ flex: can.kitchen ? '0 1 auto' : '1 1 120px' }} data-testid="add-only">
-              {can.kitchen ? 'Add only' : `Add ${roundCount} to the tab`}
+            <Button variant="primary" size="lg" icon={ChefHat} busy={busy.adding} onClick={onAdd} style={{ flex: '1 1 180px' }} data-testid="add-and-send">
+              Add {roundCount} and send to kitchen
             </Button>
           </div>
         )}
