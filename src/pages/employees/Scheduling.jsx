@@ -600,9 +600,18 @@ function OnDuty({ query }) {
 }
 
 // ── Rotations ────────────────────────────────────────────────────────────────
+/** Why one shift could not be made, in words that fit after its day. */
+const LEFT_OUT = {
+  ON_LEAVE: 'day off',
+  SHIFT_OVERLAP: 'another shift then',
+  PERSON_NOT_ACTIVE: 'does not work here now',
+  PERSON_NOT_FOUND: 'does not work here now',
+};
+
 function RotationForm({ choices, peopleQ, onMade }) {
   const [form, setForm] = useState({ employeeId: '', days: [], start: '09:00', end: '17:00', breakMinutes: '30', weeks: '4', label: '' });
   const [error, setError] = useState(null);
+  const [leftOut, setLeftOut] = useState(null);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const weeks = Math.min(12, Math.max(1, Number.parseInt(form.weeks, 10) || 1));
   const entries = form.employeeId && form.days.length
@@ -615,17 +624,43 @@ function RotationForm({ choices, peopleQ, onMade }) {
       return shiftApi.createRotation({
         rotationPattern: entries, shiftLabel: form.label.trim() || undefined,
         breakMinutes: Number.isFinite(breakMinutes) && breakMinutes >= 0 ? breakMinutes : 30,
+        skipRefused: true,
       });
     },
     onSuccess: (answer) => {
       const made = Array.isArray(answer?.shifts) ? answer.shifts.length : entries.length;
+      const skipped = (Array.isArray(answer?.skipped) ? answer.skipped : []).filter((one) => entries[one.index]);
+      if (skipped.length) {
+        setLeftOut({ made, rows: skipped.map((one) => ({ start: entries[one.index].startTime, why: LEFT_OUT[one.code] || one.message })) });
+        return;
+      }
       toast.go(`${made} shift${made === 1 ? '' : 's'} added`);
       onMade();
     },
-    onError: (e) => setError(`${said(e, 'The rotation was not created.')} Shifts made before the problem stay on the schedule.`),
+    onError: (e) => setError(said(e, 'The rotation was not created.')),
   });
 
   const toggle = (d) => setForm((f) => ({ ...f, days: f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d] }));
+  if (leftOut) {
+    return (
+      <Card>
+        <CardHead>{leftOut.made === 0 ? 'No shifts were added' : `${leftOut.made} shift${leftOut.made === 1 ? '' : 's'} added`}</CardHead>
+        <CardBody>
+          <div style={{ display: 'grid', gap: 12, maxWidth: 560 }} role="status">
+            <p className="i-muted">{leftOut.rows.length === 1 ? 'One day could not be planned:' : `${leftOut.rows.length} days could not be planned:`}</p>
+            <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6 }}>
+              {leftOut.rows.map((row) => (
+                <li key={row.start}>
+                  {new Date(row.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: {row.why}
+                </li>
+              ))}
+            </ul>
+            <div><Button variant="primary" onClick={onMade}>Show the schedule</Button></div>
+          </div>
+        </CardBody>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardHead>New rotation</CardHead>
@@ -660,7 +695,7 @@ function RotationForm({ choices, peopleQ, onMade }) {
               Create {entries.length || ''} shift{entries.length === 1 ? '' : 's'}
             </Button>
             <span className="i-small">
-              {!form.employeeId || !form.days.length ? 'Choose a person and at least one day.' : entries.length === 0 ? 'None of those days are still ahead.' : 'They are made one by one; a clash stops the rest.'}
+              {!form.employeeId || !form.days.length ? 'Choose a person and at least one day.' : entries.length === 0 ? 'None of those days are still ahead.' : 'A day off or another shift is left out and named.'}
             </span>
           </div>
         </div>
