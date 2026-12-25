@@ -171,7 +171,10 @@ describe('route gates mirror the backend permission catalog', () => {
     const navPaths = [];
     const walk = n => { if (n && Array.isArray(n.items)) n.items.forEach(i => { if (i.to) navPaths.push(i); }); };
     DOMAINS.forEach(d => (d.groups || []).forEach(g => walk(g)));
-    for (const p of ['/settings/messaging', '/settings/developer']) {
+    // Messaging is out of the menu until messages can leave from a business's
+    // own account; its address keeps its gate.
+    expect(navPaths.find(i => i.to === '/settings/messaging')).toBeUndefined();
+    for (const p of ['/settings/developer']) {
       const item = navPaths.find(i => i.to === p);
       expect(item, `${p} must be in the nav`).toBeDefined();
       const gate = gateFor(p);
