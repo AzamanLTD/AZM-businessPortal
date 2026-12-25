@@ -243,7 +243,7 @@ describe('posting', () => {
       expect(postButton().disabled).toBe(true);
       addFile('a.png', 'image/png');
       fireEvent.change(screen.getByLabelText('A few words'), { target: { value: 'We are open' } });
-      expect(preview().getByRole('img', { name: 'Your story' })).toBeTruthy();
+      expect(preview().getByRole('img', { name: 'Your story' }).style.objectFit).toBe('contain'); // whole on black, as the app shows a photo
       expect(preview().getByText('We are open')).toBeTruthy();
       fireEvent.click(postButton());
       await waitFor(() => expect(posted).toHaveLength(1));

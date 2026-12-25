@@ -55,7 +55,10 @@ export default function StoryProductPreview({ business, items, picture, own, wor
         {isVideo
           ? <video key={src} src={src} aria-label={name} muted loop playsInline autoPlay={tier !== 'still'} style={{ ...fill, objectFit: 'contain' }} />
           : src
-            ? <Photo key={src} src={src} name={name} />
+            ? item
+              ? <Photo key={src} src={src} name={name} />
+              // An ordinary photo is shown whole on black in the app.
+              : <img key={src} src={src} alt={name} referrerPolicy="no-referrer" style={{ ...fill, objectFit: 'contain', background: '#000000' }} />
             : <span role="img" aria-label={`${name}, no picture`} style={{ ...fill, display: 'grid', placeItems: 'center', color: 'rgb(255 255 255 / .6)' }}><ImageIcon size={40} strokeWidth={1.5} /></span>}
         <div aria-hidden="true" style={{ ...fill, pointerEvents: 'none', background: 'linear-gradient(to bottom, rgb(0 0 0 / .55), transparent 20%, transparent 58%, rgb(0 0 0 / .78))' }} />
 
