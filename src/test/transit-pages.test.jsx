@@ -1113,11 +1113,69 @@ describe('Cargo', () => {
     await waitFor(() => expect(askedFor('/status', 'PATCH')).toBe(true));
     expect(asked.find((r) => r.method === 'PATCH').body).toEqual({ status: 'LOADED' });
 
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Attach proof' }))[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Hand over' }))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a photo instead' }));
     fireEvent.change(await screen.findByLabelText('Link to the proof'), { target: { value: 'not a link' } });
     fireEvent.click(screen.getByRole('button', { name: 'Attach and mark delivered' }));
     expect(await screen.findByText(/not a web address/)).toBeTruthy();
     expect(askedFor('/proof', 'PATCH')).toBe(false);
+  }, T);
+
+  it('shows the receiver\u2019s code once when a parcel is added, and never in the list', async () => {
+    open(TransitCargo, '', { route: '/transit-cargo' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a parcel' }));
+    const form = await screen.findByRole('dialog', { name: 'Add a parcel' });
+    const trip = within(form).getByLabelText('Trip');
+    await waitFor(() => expect(within(trip).getAllByRole('option').length).toBeGreaterThan(1));
+    fireEvent.change(trip, { target: { value: within(trip).getAllByRole('option')[1].value } });
+    for (const [label, value] of [['Sender', 'Kojo'], ['Receiver', 'Esi'], ['Receiver phone', '0244000000'], ['What it is', 'Box'], ['Weight (kg)', '2'], ['Price (GHS)', '3.50']]) {
+      fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+    }
+    expect(document.body.textContent).not.toMatch(/482 ?913/);
+    fireEvent.click(within(form).getByRole('button', { name: 'Add parcel' }));
+    const shown = await screen.findByRole('dialog', { name: 'Code for the receiver' });
+    expect(within(shown).getByLabelText('Handover code').textContent).toBe('482 913');
+    expect(within(shown).getByText('W-7K3M9P')).toBeTruthy();
+    fireEvent.click(within(shown).getByRole('button', { name: 'I have given it' }));
+    await waitFor(() => expect(document.body.textContent).not.toMatch(/482 ?913/));
+  }, T);
+
+  it('hands a parcel over by the code the receiver says, and counts the tries left', async () => {
+    open(TransitCargo, '', { route: '/transit-cargo' });
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Hand over' }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Hand over the parcel' });
+    const code = within(dialog).getByLabelText('Code the receiver says');
+    fireEvent.change(code, { target: { value: '123' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hand over' }));
+    expect(await within(dialog).findByText('The code has six numbers.')).toBeTruthy();
+    expect(askedFor('/handover', 'POST')).toBe(false);
+    fireEvent.change(code, { target: { value: '111 111' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hand over' }));
+    expect(await within(dialog).findByText('That code is not right. 4 tries left.')).toBeTruthy();
+    expect(toast.go).not.toHaveBeenCalled();
+    fireEvent.change(code, { target: { value: '482 913' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hand over' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Handed over'));
+    expect(asked.filter((r) => r.path.endsWith('/handover')).at(-1).body).toEqual({ code: '482913' });
+  }, T);
+
+  it('says a parcel is lost only with a reason, and makes a new code', async () => {
+    open(TransitCargo, '', { route: '/transit-cargo' });
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Something else for / }))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'It cannot be found' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as lost' }));
+    expect(await screen.findByText('Say what happened in a few words.')).toBeTruthy();
+    expect(askedFor('/status', 'PATCH')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a new code for the receiver' }));
+    expect((await screen.findByLabelText('Handover code')).textContent).toBe('730 264');
+    fireEvent.click(screen.getByRole('button', { name: 'I have given it' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Something else for / }))[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'It cannot be found' }));
+    fireEvent.change(await screen.findByLabelText('What happened?'), { target: { value: 'Not on the coach at Kumasi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as lost' }));
+    await waitFor(() => expect(askedFor('/status', 'PATCH')).toBe(true));
+    expect(asked.find((r) => r.path.endsWith('/status')).body).toEqual({ status: 'LOST', reason: 'Not on the coach at Kumasi' });
   }, T);
 
   it('an admin looking in is told the trip names are owner-only and the trip list is never asked for', async () => {

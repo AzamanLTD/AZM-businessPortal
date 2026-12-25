@@ -675,7 +675,10 @@ export const cargoApi = {
   },
   create: (data) => request('/api/business-os/transit/cargo', { method: 'POST', body: JSON.stringify(data) }),
   setPrice: (id, priceGhs) => request(`/api/business-os/transit/cargo/${id}`, { method: 'PATCH', body: JSON.stringify({ priceGhs }) }),
-  updateStatus: (id, status) => request(`/api/business-os/transit/cargo/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateStatus: (id, status, reason) => request(`/api/business-os/transit/cargo/${id}/status`, { method: 'PATCH', body: JSON.stringify(reason ? { status, reason } : { status }) }),
+  handOver: (id, code) => request(`/api/business-os/transit/cargo/${id}/handover`, { method: 'POST', body: JSON.stringify({ code }) }),
+  renewCode: (id) => request(`/api/business-os/transit/cargo/${id}/code`, { method: 'POST', body: '{}' }),
+  moveToTrip: (parcelIds, tripId) => request('/api/business-os/transit/cargo/move', { method: 'POST', body: JSON.stringify({ parcelIds, tripId }) }),
   remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
   reassign: (data) => request('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
 

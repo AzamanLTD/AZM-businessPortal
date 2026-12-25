@@ -181,7 +181,9 @@ export function transitStandIn(q, who) {
       senderName: PAX[sender].name, senderPhone: o.noSenderPhone ? null : `+23324${String(5100000 + sender * 7311).slice(0, 7)}`,
       receiverName: PAX[receiver].name, receiverPhone: `+23355${String(2200000 + receiver * 4177).slice(0, 7)}`,
       receiverAddress: o.noAddress ? null : (o.address || `House ${10 + n}, ${['Adum', 'Osu', 'Kaneshie', 'Takoradi Market Circle', 'Tamale Central'][n % 5]}`),
-      description, weightKg: kg, priceUsdc: usdc(price), fragile: Boolean(o.fragile), notes: o.notes ?? null, status,
+      description, weightKg: kg, priceUsdc: usdc(price), priceGhs: null, fragile: Boolean(o.fragile), notes: o.notes ?? null, status,
+      // The two oldest parcels were taken in before parcels had a number and a code.
+      waybillNumber: n <= 2 ? null : `W-${String(n * 7919).padStart(6, '2').slice(-6)}`, code: n <= 2 ? null : '482913', tries: 0,
       loadedAt: o.loadedAt ?? null, deliveredAt: o.deliveredAt ?? null, proofOfDeliveryUrl: o.proof ?? null,
       createdAt: hoursAgo(90 - n * 3), updatedAt: hoursAgo(20 - n),
     });
@@ -553,7 +555,16 @@ export function transitStandIn(q, who) {
     const peer = e && { id: e.id, role: e.role, title: e.title, department: e.department, status: e.status, userId: e.userId, user: { id: e.userId, username: e._user.username } };
     return { ...a, employee: peer, trip: a.tripId ? tripById(a.tripId) : null, vehicle: a.vehicleId ? vehicleById(a.vehicleId) : null };
   };
-  const parcelRow = (c) => ({ ...c, transitTrip: (({ origin, destination, departureAt, routeName }) => ({ origin, destination, departureAt, routeName }))(tripById(c.transitTripId) || {}) });
+  // services/businessOS/cargoService.js: NEXT, parcelView. The code is never in a list.
+  const PARCEL_NEXT = { PENDING: ['LOADED', 'RETURNED', 'LOST'], LOADED: ['IN_TRANSIT', 'PENDING', 'RETURNED', 'LOST'], IN_TRANSIT: ['DELIVERED', 'RETURNED', 'LOST'], LOST: ['RETURNED', 'DELIVERED'], DELIVERED: [], RETURNED: [] };
+  const parcelRow = ({ code, tries, ...c }) => {
+    const trip = tripById(c.transitTripId) || {};
+    return {
+      ...c, nextSteps: PARCEL_NEXT[c.status], hasCode: Boolean(code), codeBlocked: Boolean(code) && tries >= 5,
+      needsTrip: ['PENDING', 'LOADED'].includes(c.status) && (trip.status === 'CANCELLED' || (c.status === 'PENDING' && ['DEPARTED', 'ARRIVED', 'COMPLETED'].includes(trip.status))),
+      transitTrip: (({ id, origin, destination, departureAt, routeName, status }) => ({ id, origin, destination, departureAt, routeName, status }))(trip),
+    };
+  };
 
   // ── the routes ──────────────────────────────────────────────────────────────
   const routes = [];
@@ -1282,48 +1293,95 @@ export function transitStandIn(q, who) {
     return ok({ success: true, parcels });
   }));
 
-  // routes/businessOSRoutes.js POST /api/business-os/transit/cargo — requirePermission('transit.cargo.manage'); 200 (not 201) { success, parcel }; 404 'Trip not found'; no field is checked by the route (the database refuses a missing name, receiver phone, description or a non-number weight / price)
+  // routes/businessOSRideRoutes.js POST /api/business-os/transit/cargo — requirePermission('transit.cargo.manage'); { success, parcel, handoverCode }: the code is answered here and nowhere else
   add('POST', /^\/api\/business-os\/transit\/cargo$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
-    const trip = b.transitTripId ? tripById(b.transitTripId) : null;
-    if (b.transitTripId && !trip) return notFound('Trip not found');
-    if (!trip) return prismaInvalid('cargoParcel.create', 'Argument `transitTrip` is missing.');
-    for (const k of ['senderName', 'receiverName', 'receiverPhone', 'description']) {
-      if (b[k] === undefined || b[k] === null) return prismaInvalid('cargoParcel.create', `Argument \`${k}\` is missing.`);
+    const trip = b.transitTripId ? tripById(b.transitTripId) || tripNo[b.transitTripId] : null; // the home trip list names them t1, t2
+    if (b.priceGhs === undefined && b.priceUsdc === undefined) return invalid('The parcel price is required, in cedis.', { code: 'CEDI_AMOUNT_INVALID' });
+    if (!trip) return notFound('Trip not found');
+    if (['DEPARTED', 'ARRIVED', 'COMPLETED', 'CANCELLED'].includes(trip.status)) return conflict('This trip has left or was cancelled. Choose another one.', { code: 'TRIP_CLOSED' });
+    const weight = Number(b.weightKg);
+    if (!Number.isFinite(weight) || weight <= 0) return invalid('Type the weight in kilos.', { code: 'WEIGHT_INVALID' });
+    for (const [k, what] of [['receiverPhone', "the receiver's phone"], ['senderName', "the sender's name"], ['receiverName', "the receiver's name"], ['description', 'what it is']]) {
+      if (!String(b[k] ?? '').trim()) return invalid(`Type ${what}.`, { code: 'PARCEL_FIELD_REQUIRED' });
     }
-    const weight = parseFloat(b.weightKg); const price = parseFloat(b.priceUsdc);
-    if (!Number.isFinite(weight)) return prismaInvalid('cargoParcel.create', 'Invalid value for argument `weightKg`: Expected Float.');
-    if (!Number.isFinite(price)) return prismaInvalid('cargoParcel.create', 'Invalid value for argument `priceUsdc`: Expected Decimal.');
     const parcel = {
       id: fresh(7), transitTripId: trip.id, businessProfileId: BP, senderName: b.senderName, senderPhone: b.senderPhone ?? null, receiverName: b.receiverName,
-      receiverPhone: b.receiverPhone, receiverAddress: b.receiverAddress ?? null, description: b.description, weightKg: weight, priceUsdc: usdc(price),
+      receiverPhone: b.receiverPhone, receiverAddress: b.receiverAddress ?? null, description: b.description, weightKg: weight, priceUsdc: null, priceGhs: b.priceGhs ?? null,
       fragile: b.fragile === true || b.fragile === 'true', notes: b.notes ?? null, status: 'PENDING', loadedAt: null, deliveredAt: null,
-      proofOfDeliveryUrl: null, createdAt: nowIso(), updatedAt: nowIso(),
+      proofOfDeliveryUrl: null, waybillNumber: 'W-7K3M9P', code: '482913', tries: 0, createdAt: nowIso(), updatedAt: nowIso(),
     };
     cargo.push(parcel);
-    return ok({ success: true, parcel });
+    return ok({ success: true, parcel: parcelRow(parcel), handoverCode: parcel.code });
   }));
 
-  // routes/businessOSRoutes.js PATCH /api/business-os/transit/cargo/:id/status — requirePermission('transit.cargo.manage'); { success: true }; 400 'Invalid status'; 404 'Parcel not found'
+  // One step, as setStatus does: the same step again changes nothing, a step out of order is a 409, sent back and lost need a reason.
+  const parcelStep = (c, status, extra = {}) => {
+    if (c.status === status) return ok({ success: true, parcel: parcelRow(c), changed: false });
+    if (!PARCEL_NEXT[c.status].includes(status)) return conflict('That step does not come next.', { code: 'PARCEL_STEP', parcelStatus: c.status, nextSteps: PARCEL_NEXT[c.status] });
+    Object.assign(c, extra, { status, updatedAt: nowIso() });
+    if (status === 'LOADED') c.loadedAt = nowIso();
+    if (status === 'PENDING') c.loadedAt = null;
+    if (status === 'DELIVERED') c.deliveredAt = nowIso();
+    return ok({ success: true, parcel: parcelRow(c), changed: true });
+  };
+
+  // routes/businessOSRideRoutes.js PATCH /api/business-os/transit/cargo/:id/status { status, reason }
   add('PATCH', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/status$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
-    if (!['PENDING', 'LOADED', 'IN_TRANSIT', 'DELIVERED', 'RETURNED', 'LOST'].includes(b.status)) return invalid('Invalid status');
+    if (!PARCEL_NEXT[b.status]) return invalid('Invalid status', { code: 'STATUS_INVALID' });
     const c = parcelById(m[1]);
     if (!c) return notFound('Parcel not found');
-    c.status = b.status;
-    if (b.status === 'LOADED') c.loadedAt = nowIso();
-    if (b.status === 'DELIVERED') c.deliveredAt = nowIso();
-    c.updatedAt = nowIso();
-    return ok({ success: true });
+    if (['RETURNED', 'LOST'].includes(b.status) && String(b.reason ?? '').trim().length < 3) return invalid('Say what happened, in at most 300 letters.', { code: 'REASON_REQUIRED' });
+    return parcelStep(c, b.status);
   }));
 
-  // routes/businessOSRoutes.js PATCH /api/business-os/transit/cargo/:id/proof — requirePermission('transit.cargo.manage'); { success, cargo }; an IN_TRANSIT parcel becomes DELIVERED; 404 'Cargo parcel not found'
+  // routes/businessOSRideRoutes.js POST .../cargo/:id/handover { code } — a wrong code is counted, the fifth blocks it
+  add('POST', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/handover$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
+    const c = parcelById(m[1]);
+    if (!c) return notFound('Parcel not found');
+    if (c.status === 'DELIVERED' || !PARCEL_NEXT[c.status].includes('DELIVERED')) return parcelStep(c, 'DELIVERED');
+    if (!c.code) return conflict('This parcel has no code. Make one, or hand it over without.', { code: 'NO_CODE' });
+    if (c.tries >= 5) return conflict('Too many wrong codes. Make a new code for the receiver.', { code: 'CODE_BLOCKED' });
+    if (String(b.code ?? '').replace(/\D/g, '') !== c.code) {
+      c.tries += 1;
+      return conflict('That code is not right.', { code: 'CODE_WRONG', triesLeft: 5 - c.tries });
+    }
+    return parcelStep(c, 'DELIVERED');
+  }));
+
+  // routes/businessOSRideRoutes.js POST .../cargo/:id/code — a new code, answered once; a parcel from before gets its number too
+  add('POST', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/code$/, 'cargo-write', gated(['transit.cargo.manage'], (m) => {
+    const c = parcelById(m[1]);
+    if (!c) return notFound('Parcel not found');
+    if (PARCEL_NEXT[c.status].length === 0) return conflict('That step does not come next.', { code: 'PARCEL_STEP' });
+    Object.assign(c, { code: '730264', tries: 0, waybillNumber: c.waybillNumber || 'W-4H8TQX' });
+    return ok({ success: true, parcel: parcelRow(c), handoverCode: c.code });
+  }));
+
+  // routes/businessOSRideRoutes.js POST .../cargo/move { parcelIds, tripId }
+  add('POST', /^\/api\/business-os\/transit\/cargo\/move$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
+    const trip = tripById(b.tripId);
+    if (!trip) return notFound('Trip not found');
+    const rows = (b.parcelIds || []).map(parcelById).filter(Boolean);
+    rows.forEach((c) => Object.assign(c, { transitTripId: trip.id, status: 'PENDING', loadedAt: null }));
+    return ok({ success: true, moved: rows.length, trip: { id: trip.id }, parcels: rows.map(parcelRow) });
+  }));
+
+  // routes/businessOSRideRoutes.js PATCH .../cargo/:id { priceGhs }
+  add('PATCH', /^\/api\/business-os\/transit\/cargo\/([^/]+)$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
+    const c = parcelById(m[1]);
+    if (!c) return notFound('Parcel not found');
+    c.priceGhs = b.priceGhs;
+    return ok({ success: true, parcel: parcelRow(c) });
+  }));
+
+  // routes/businessOSRideRoutes.js PATCH .../cargo/:id/proof — an IN_TRANSIT parcel becomes DELIVERED; { success, parcel, cargo }
   add('PATCH', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/proof$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
     const c = parcelById(m[1]);
-    if (!c) return notFound('Cargo parcel not found');
-    const inTransit = c.status === 'IN_TRANSIT';
+    if (!c) return notFound('Parcel not found');
+    if (!/^https?:\/\/\S+$/i.test(String(b.proofOfDeliveryUrl))) return invalid('Add the photo of the handover.', { code: 'PROOF_INVALID' });
+    if (c.status === 'IN_TRANSIT') parcelStep(c, 'DELIVERED');
     c.proofOfDeliveryUrl = b.proofOfDeliveryUrl;
-    if (inTransit) { c.status = 'DELIVERED'; c.deliveredAt = nowIso(); }
-    c.updatedAt = nowIso();
-    return ok({ success: true, cargo: c });
+    return ok({ success: true, parcel: parcelRow(c), cargo: parcelRow(c) });
   }));
 
   // routes/businessOSRoutes.js DELETE /api/business-os/transit/cargo/:id — requirePermission('transit.cargo.manage'); { success: true }; only a PENDING parcel: 404 'Parcel not found or already loaded'
