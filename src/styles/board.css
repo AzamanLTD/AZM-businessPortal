@@ -203,6 +203,9 @@
 
 /* Housekeeping: five columns side by side; on a phone one under the other,
    and only the ones that hold something. */
+/* The shop's order board. On a phone only the lanes with an order in them. */
+.so-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; padding: 16px; }
+@media (max-width: 760px) { .so-lanes > [data-empty] { display: none; } }
 .hk-board { display: grid; grid-template-columns: repeat(5, minmax(230px, 1fr)); gap: 12px; align-items: start; min-width: 1180px; }
 @media (max-width: 760px) {
   .hk-board { grid-template-columns: minmax(0, 1fr); min-width: 0; }

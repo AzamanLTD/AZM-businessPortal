@@ -65,6 +65,8 @@ const swapRefusal = (error, fallback) => (looksLikeEngine(error?.message)
   : said(error, fallback));
 
 /** A toggle (a weekday, a mark): the business colour behind it when it is on. */
+// One tap fills both times; they can still be changed below.
+const USUAL_SHIFTS = [['Morning', '06:00', '14:00'], ['Day', '08:00', '17:00'], ['Evening', '14:00', '22:00'], ['Night', '22:00', '06:00']];
 const chosenLook = {
   '--btn-bg': 'var(--accent-soft)', '--btn-hover': 'var(--accent-soft)', '--btn-line': 'var(--accent-ink)', '--btn-fg': 'var(--accent-ink)',
 };
@@ -440,6 +442,17 @@ function ShiftDialog({ state, choices, peopleQ, rights, onClose, onChanged }) {
         )}
         {editable ? (
           <>
+            {adding && (
+              <div role="group" aria-label="Usual times" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {USUAL_SHIFTS.map(([name, from, to]) => {
+                  const on = form.start === from && form.end === to;
+                  return (
+                    <Button key={name} size="sm" aria-pressed={on} style={on ? chosenLook : undefined} title={`${from} to ${to}`}
+                      onClick={() => setForm((f) => ({ ...f, start: from, end: to }))}>{name}</Button>
+                  );
+                })}
+              </div>
+            )}
             <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
               <Input label="Starts" type="time" value={form.start} onChange={set('start')} />
               <Input label="Ends" type="time" value={form.end} onChange={set('end')}

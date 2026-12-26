@@ -36,7 +36,7 @@ let writes;
 const reads = () => (window.__harnessRequests || []).filter((l) => l.includes('86ed-items')).length;
 const says = () => document.querySelector('[aria-live="polite"]').textContent;
 const button = (name) => screen.getAllByRole('button', { name })[0];
-const sellJollof = () => button(`86: sell ${JOLLOF} out`);
+const sellJollof = () => button(`Mark sold out: ${JOLLOF}`);
 const restoreJollof = () => button(`Back on: put ${JOLLOF} back on the menu`);
 const marks = () => screen.queryAllByText('Sold out').length;
 const pass = (ms = SOLD_OUT_EVERY) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -95,7 +95,7 @@ describe('the dishes, each with its picture', () => {
     open();
     fireEvent.click(await screen.findByRole('tab', { name: 'Dishes' }));
     const dishes = await screen.findByTestId('kitchen-dishes');
-    fireEvent.click(await within(dishes).findByRole('button', { name: `86: sell ${JOLLOF} out` }));
+    fireEvent.click(await within(dishes).findByRole('button', { name: `Mark sold out: ${JOLLOF}` }));
     await within(dishes).findByRole('button', { name: `Back on: put ${JOLLOF} back on the menu` });
     expect(writes).toEqual([{ productId: 'p1', is86ed: true }]);
     fireEvent.click(within(dishes).getByRole('button', { name: /^Sold out\s*1$/ }));
@@ -231,7 +231,7 @@ describe('the person\'s own change', () => {
     const first = deferred();
     const second = deferred();
     onToggle = (body) => (body.productId === 'p1' ? first.promise : second.promise);
-    const other = screen.getAllByRole('button', { name: /^86: sell/ }).find((b) => !b.getAttribute('aria-label').includes(JOLLOF));
+    const other = screen.getAllByRole('button', { name: /^Mark sold out: / }).find((b) => !b.getAttribute('aria-label').includes(JOLLOF));
     fireEvent.click(sellJollof());
     fireEvent.click(other);
     await pass(50);

@@ -44,6 +44,13 @@ const ROLES = [
   { value: 'CHEF', label: 'Chef' }, { value: 'RECEPTIONIST', label: 'Receptionist' }, { value: 'CONCIERGE', label: 'Concierge' },
   { value: 'SECURITY', label: 'Security' }, { value: 'CASHIER', label: 'Cashier' },
 ];
+// Work that belongs to one kind of place. A shop is not asked about a concierge.
+const ROLE_PLACES = {
+  DRIVER: ['TRANSIT', 'RESTAURANT', 'RETAIL', 'HOTEL'], HOUSEKEEPER: ['HOTEL'], WAITER: ['RESTAURANT', 'HOTEL'], CHEF: ['RESTAURANT', 'HOTEL'],
+  RECEPTIONIST: ['HOTEL'], CONCIERGE: ['HOTEL'],
+};
+/** Whether a role belongs in this kind of business. A kind we do not know keeps every role. */
+export const roleFits = (role, kind) => !ROLE_PLACES[role] || !kind || kind === 'GENERAL' || ROLE_PLACES[role].includes(kind);
 const roleLabel = (r) => ROLES.find((x) => x.value === r)?.label || (r === 'OWNER' ? 'Owner' : r);
 
 // EmployeeStatus.
@@ -151,12 +158,13 @@ export default function Employees() {
   // A role is offered when its default rights sit within the person's own (the server refuses the rest).
   const assignableRoles = useMemo(() => {
     return ROLES.filter(({ value }) => {
+      if (!roleFits(value, kind)) return false;
       const defaults = templates.data?.roles?.[value];
       // Old servers have no cashier role. Never infer empty rights for a missing template.
       if (value === 'CASHIER' && !Array.isArray(defaults)) return false;
       return unlimited || (Array.isArray(defaults) && defaults.every((p) => permissions?.includes(p)));
     });
-  }, [unlimited, templates.data, permissions]);
+  }, [unlimited, templates.data, permissions, kind]);
 
   const employees = list.data || [];
   const shown = employees.filter((e) => {
@@ -349,7 +357,7 @@ export default function Employees() {
               ...STATUSES.map((st) => ({ value: st.value, label: st.label, count: list.data ? employees.filter((e) => e.status === st.value).length : null, tone: st.value === 'ACTIVE' ? 'money' : undefined })),
             ]} />
             <Find name="Search employees" placeholder="Name, username or title" value={search} onChange={setSearch} />
-            <Sift groups={[{ key: 'role', name: 'Role', value: roleFilter === 'ALL' ? '' : roleFilter, onChange: (v) => setRoleFilter(v || 'ALL'), options: [{ value: '', label: 'Every role' }, ...ROLES] }]} />
+            <Sift groups={[{ key: 'role', name: 'Role', value: roleFilter === 'ALL' ? '' : roleFilter, onChange: (v) => setRoleFilter(v || 'ALL'), options: [{ value: '', label: 'Every role' }, ...ROLES.filter((r) => roleFits(r.value, kind) || employees.some((e) => e.role === r.value))] }]} />
           </Over>
 
           {list.isLoading ? <Skel style={{ height: 260 }} />

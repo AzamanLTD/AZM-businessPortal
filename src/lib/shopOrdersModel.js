@@ -50,6 +50,13 @@ export function laneOf(order) {
   return LANES.find((lane) => lane.match(order))?.key || 'NEW';
 }
 
+/** What waits, in words: "2 to accept, 1 to pack". Nothing waiting is ''. */
+export function waitingWords(orders) {
+  const words = { NEW: 'to accept', ACCEPTED: 'to pack', PACKED: 'packed', WAITING: 'ready or on the way' };
+  return LANES.map(({ key }) => [orders.filter((o) => laneOf(o) === key).length, words[key]])
+    .filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(', ');
+}
+
 /** The one next step staff are offered first: the nearest one. */
 export function nextStep(order) {
   return Array.isArray(order.nextStages) && order.nextStages.length ? order.nextStages[0] : null;

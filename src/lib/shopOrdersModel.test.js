@@ -1,4 +1,4 @@
-import { addressLine, handoverRefusal, laneOf, moneyWord, nextStep, paymentWord, readCode, stageWord } from './shopOrdersModel';
+import { addressLine, handoverRefusal, laneOf, moneyWord, nextStep, paymentWord, readCode, stageWord, waitingWords } from './shopOrdersModel';
 
 describe('shop orders model', () => {
   it('reads a typed code or a scanner\u2019s QR text, and nothing else', () => {
@@ -17,6 +17,11 @@ describe('shop orders model', () => {
     expect(nextStep({ nextStages: [] })).toBeNull();
     expect(stageWord('READY')).toBe('Ready for pickup');
     expect(stageWord(null)).toBe('New');
+  });
+
+  it('says in words what waits, and nothing when nothing does', () => {
+    expect(waitingWords([{ stage: null }, { stage: null }, { stage: 'ACCEPTED' }, { stage: 'READY' }])).toBe('2 to accept, 1 to pack, 1 ready or on the way');
+    expect(waitingWords([])).toBe('');
   });
 
   it('shows cedis only, and says who pays where', () => {
