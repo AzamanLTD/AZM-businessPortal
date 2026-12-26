@@ -1,31 +1,14 @@
-/* How something stands (components: StateMark). No coloured dots.
-   The bars and the edge move by transform only, so a page of tickets costs
-   nothing to paint. */
+/* How something stands (component: StateMark). A plain word and at most one
+   small drawing. Only the bars move, slowly, by transform, and only while the
+   server says it is going on. */
 .st-mark { flex: none; }
 .st-bars { display: inline-flex; align-items: center; gap: 2px; width: 13px; height: 12px; flex: none; }
-.st-bars > b { width: 3px; height: 12px; border-radius: 1.5px; background: currentColor; transform: scaleY(0.7); animation: st-rise 1100ms ease-in-out infinite; }
-.st-bars > b:nth-child(1) { animation-delay: -700ms; }
-.st-bars > b:nth-child(2) { transform: scaleY(1); animation-delay: -350ms; }
-.st-bars > b:nth-child(3) { transform: scaleY(0.65); }
-@keyframes st-rise { 0%, 100% { transform: scaleY(0.6); } 50% { transform: scaleY(1); } }
+.st-bars > b { width: 3px; height: 12px; border-radius: 1.5px; background: var(--accent-ink); transform: scaleY(0.6); animation: st-rise 1800ms ease-in-out infinite; }
+.st-bars > b:nth-child(1) { animation-delay: -1200ms; }
+.st-bars > b:nth-child(2) { transform: scaleY(1); animation-delay: -600ms; }
+@keyframes st-rise { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1); } }
 
-/* Round a picture: a broken line that goes once round in six seconds. */
-.st-ring { position: relative; display: inline-grid; flex: none; padding: 4px; color: var(--go); }
-.st-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.st-ring rect { animation: st-turn 6s linear infinite; }
-@keyframes st-turn { to { stroke-dashoffset: -100; } }
-
-/* On a card: a short line that runs along its upper edge; on hold, the edge is a broken line. */
-[data-state-edge] { position: relative; }
-[data-state-edge='live']::before { content: ''; position: absolute; z-index: 1; left: 0; top: 0; width: 30%; height: 3px; border-radius: 0 3px 3px 0; background: var(--go); animation: st-run 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
-@keyframes st-run { from { transform: translateX(0); } to { transform: translateX(233%); } }
-[data-state-edge='paused'] { border-style: dashed !important; border-color: var(--hold-edge) !important; }
-
-/* Lite: a look when it appears, then at rest. */
-:root[data-motion='lite'] :is(.st-bars > b, .st-ring rect) { animation-iteration-count: 2; }
-:root[data-motion='lite'] [data-state-edge='live']::before { animation-iteration-count: 2; }
-/* Less movement, asked for on the device or in the portal: the same drawing at rest. */
-:root[data-motion='calm'] .st-bars > b, :root[data-motion='calm'] .st-ring rect, :root[data-motion='calm'] [data-state-edge='live']::before { animation: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .st-bars > b, .st-ring rect, [data-state-edge='live']::before { animation: none !important; }
-}
+/* Lite: a look when it appears, then at rest. Less movement: the same drawing at rest. */
+:root[data-motion='lite'] .st-bars > b { animation-iteration-count: 2; }
+:root[data-motion='calm'] .st-bars > b { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .st-bars > b { animation: none !important; } }

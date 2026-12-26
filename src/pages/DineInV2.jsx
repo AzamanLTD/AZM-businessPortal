@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Plus } from '@/components/icons';
 
-import { marketplaceApi, bookingOpsApi } from '../lib/marketplaceApi';
+import { marketplaceApi, bookingOpsApi, restaurantOpsApi } from '../lib/marketplaceApi';
 import { products as productsApi, locations as locationsApi } from '../lib/api';
 import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
@@ -241,7 +241,7 @@ export default function DineInV2() {
       for (const line of round) {
         try {
           await marketplaceApi.addDineInItem(selectedTabId, {
-            productId: line.productId, name: line.name, quantity: line.quantity,
+            productId: line.productId, name: line.name, quantity: line.quantity, send: true,
             ...(line.selection ? { selection: line.selection } : {}), ...(said ? { note: said } : {}),
           });
           added.push(line);
@@ -264,6 +264,17 @@ export default function DineInV2() {
       }
       if (added.length > 0 && !refusal) toast.go(`On the tab, and with the kitchen: ${added.length} ${added.length === 1 ? 'item' : 'items'}`);
     },
+  });
+
+  // What a guest ordered from their own phone waits for somebody's yes.
+  const confirmMutation = useMutation({
+    mutationFn: (tabId) => restaurantOpsApi.confirmTabKitchen(tabId),
+    onSuccess: (answer) => {
+      refresh();
+      const n = answer?.confirmed?.length || 0;
+      toast.go(n ? `With the kitchen: ${n} ${n === 1 ? 'dish' : 'dishes'}` : 'Nothing was waiting any more');
+    },
+    onError: (error) => toast.stop(`Not sent to the kitchen: ${refusalMessage(error, 'try again.')}`),
   });
 
   const sendBillMutation = useMutation({
@@ -325,7 +336,8 @@ export default function DineInV2() {
           onQuantity={setLine} onClearRound={() => { setRound([]); setNote(''); }}
           taxPreset={taxPreset} can={can}
           payments={tab?.status && tab.status !== 'OPEN' ? <TablePayments tab={tab} /> : null}
-          busy={{ adding: addRoundMutation.isPending, billing: sendBillMutation.isPending }}
+          busy={{ adding: addRoundMutation.isPending, billing: sendBillMutation.isPending, confirming: confirmMutation.isPending }}
+          onConfirm={() => confirmMutation.mutate(selectedTabId)}
           onAdd={() => addRoundMutation.mutate()}
           onCash={() => { setCashClosed(false); setIsCashOpen(true); }}
           onSendBill={() => sendBillMutation.mutate()}

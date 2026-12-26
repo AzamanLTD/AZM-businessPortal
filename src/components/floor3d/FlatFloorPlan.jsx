@@ -3,8 +3,9 @@
  * for reduced motion and for browsers with no WebGL2, the view while the 3D
  * loads, and the keyboard way to arrange tables.
  *
- * A table is a plain tile: its status is the word on a tinted label, never its
- * fill; an unknown status is a grey "—". Each tile is wrapped in TwinStateFrame,
+ * A table's status is the word on it, and its ground says the same at a
+ * glance: guests at it in the business's own colour, free white, being cleaned
+ * hatched; an unknown status is a grey "—". Each tile is wrapped in TwinStateFrame,
  * so a change the server has not confirmed shows dashed with "updating…".
  *
  * Arranging (when `editing`): drag a tile with the mouse (10 px grid), or focus
@@ -17,10 +18,13 @@ import { Users } from '@/components/icons';
 import TwinStateFrame from '@/stage/states/TwinStateFrame';
 import { nudgeSpot, spokenStatus, turnDegrees, twinVisual } from './floorTwinModel';
 import { PX_PER_UNIT } from './floor3dSupport';
+import { groundOf } from '@/lib/ground';
 import './flatFloorPlan.css';
 
-const TONE_INK = { go: 'var(--go)', hold: 'var(--hold)', stop: 'var(--stop)', cool: 'var(--cool)' };
 const KEY_COMMIT_MS = 800;
+/** Guests are at it, it is being cleaned, or it is free. */
+const GROUND_OF = { free: 'free', clearing: 'work', paid: 'work' };
+const groundFor = (visual) => groundOf(!visual.known ? 'free' : GROUND_OF[visual.dressing] || 'taken');
 const cm = (px) => Math.round((px / PX_PER_UNIT) * 100);
 
 export default function FlatFloorPlan({
@@ -99,10 +103,13 @@ export default function FlatFloorPlan({
     timer.current = setTimeout(flushLive, KEY_COMMIT_MS);
   };
 
+  // A floor wider than its place is moved sideways; it is never cut off.
+  const reach = (at, size) => tables.reduce((far, table, index) => { const spot = spotOf(table, index); return Math.max(far, spot[at] + spot[size]); }, 0) + (editing ? 160 : 20);
   const announce = live ? tables.find((t) => t.id === live.id) : null;
 
   return (
     <>
+      <div className="flat-floor-view" style={{ height }}>
       <div
         ref={canvas}
         data-testid="floor-canvas"
@@ -110,12 +117,13 @@ export default function FlatFloorPlan({
         onMouseUp={endDrag}
         onMouseLeave={endDrag}
         // The dot grid is the floor's own: tables snap to it when they are moved.
-        style={{ position: 'relative', height, borderRadius: 'var(--r4)', border: '1px solid var(--line)', background: 'var(--surface-sunk)', backgroundImage: 'radial-gradient(var(--line-firm) 1px, transparent 1px)', backgroundSize: '20px 20px', overflow: 'hidden' }}
+        style={{ position: 'relative', minHeight: Math.max(height - 2, reach('y', 'h')), minWidth: reach('x', 'w'), background: 'var(--surface-sunk)', backgroundImage: 'radial-gradient(var(--line-firm) 1px, transparent 1px)', backgroundSize: '20px 20px' }}
       >
         {tables.map((table, index) => {
           const spot = shown(table, index);
           const visual = twinVisual(table);
           const on = table.id === selectedId;
+          const ground = groundFor(visual);
           const round = spot.shape === 'round';
           const tight = spot.h < 100;
           return (
@@ -139,32 +147,31 @@ export default function FlatFloorPlan({
                     if (editing) onConfigure?.(table, spot);
                     onSelect(table.id);
                   }}
-                  // A table is a plain tile: its status is the word on a tinted label, never its fill.
                   style={{
                     width: spot.w, height: spot.h, display: 'flex', flexDirection: 'column',
                     alignItems: 'center', justifyContent: 'center', gap: tight ? 3 : 5, padding: tight ? 6 : 8, cursor: editing ? 'grab' : 'pointer', userSelect: 'none',
                     borderRadius: round ? '50%' : 'var(--r4)', font: 'inherit',
-                    border: `1px solid ${on ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
-                    outline: on ? '1px solid var(--accent-ink)' : 'none', outlineOffset: -2,
-                    background: on ? 'var(--accent-soft)' : 'var(--surface)',
-                    color: 'var(--text)', opacity: visual.known ? 1 : 0.7,
+                    border: `1px solid ${on ? 'var(--accent-ink)' : ground.edge}`,
+                    outline: on ? '2px solid var(--accent-ink)' : 'none', outlineOffset: 2,
+                    background: ground.background, color: ground.color, opacity: visual.known ? 1 : 0.7,
                   }}
                 >
                   <span style={{ font: '600 14px/1.2 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: tight ? 1 : 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', padding: tight ? '2px 6px' : '3px 8px', borderRadius: 'var(--rp)', font: '500 13px/1.1 var(--font)', color: TONE_INK[visual.tone] || 'var(--text-2)', background: TONE_INK[visual.tone] ? `var(--${visual.tone}-bg)` : 'var(--surface-sunk)', textAlign: 'center' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', font: `${visual.tone === 'hold' || visual.tone === 'stop' ? 650 : 500} 13px/1.1 var(--font)`, color: ground.soft, textAlign: 'center' }}>
                     {visual.label}
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                     {spot.seats != null && (
-                      <span className="i-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, lineHeight: 1, color: 'var(--text-3)' }}><Users size={14} strokeWidth={1.75} />{spot.seats}</span>
+                      <span className="i-num" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, lineHeight: 1, color: ground.soft }}><Users size={14} strokeWidth={1.75} />{spot.seats}</span>
                     )}
-                    {spot.rotation ? <span className="i-num" style={{ fontSize: 13, lineHeight: 1, color: 'var(--text-3)' }} title="Turned">{spot.rotation}°</span> : null}
+                    {spot.rotation ? <span className="i-num" style={{ fontSize: 13, lineHeight: 1, color: ground.soft }} title="Turned">{spot.rotation}°</span> : null}
                   </span>
                 </button>
               </TwinStateFrame>
             </div>
           );
         })}
+      </div>
       </div>
       <p className="flat-floor-sr" role="status" aria-live="polite">
         {announce ? `${announce.label}: ${cm(live.x)} cm across, ${cm(live.y)} cm down, turned ${live.rotation ?? 0} degrees. Press Enter to save.` : ''}

@@ -141,9 +141,10 @@ export const marketplaceApi = {
   // confirmed cedi price on a cedi tab) and ignores any price sent. `priceGhs`
   // is only for a line that is not on the menu, on a cedi tab: an exact string.
   // `selection`: what was chosen ({ Size: 'Large', Extras: ['Egg'] }); `note`: for the kitchen, up to 300 letters.
-  // The server makes the dish's kitchen ticket in the same step.
-  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity, selection, note }) =>
-    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity, selection, note }) }),
+  // The server makes the dish's kitchen ticket in the same step; `send` says the
+  // person adding it sends it too, so it does not wait for a waiter's yes.
+  addDineInItem: (tabId, { productId, name, unitPriceUsdc, priceGhs, quantity, selection, note, send }) =>
+    request(`/api/dine-in/tabs/${tabId}/items`, { method: 'POST', body: JSON.stringify({ productId, name, unitPriceUsdc, priceGhs, quantity, selection, note, send }) }),
 
   // The guest paid cash at the counter. Only an OPEN tab can be closed this
   // way. The server works out tax and the total, refuses short cash, and
@@ -520,6 +521,15 @@ export const restaurantOpsApi = {
   updateItemStatus: (orderId, itemId, status, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { ...atWorkplace(businessId), method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
   // The server reads `employeeId` (it was sent as `chefId` and ignored).
   assignChef: (orderId, employeeId, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/assign-chef`, { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ employeeId }) }),
+  // A ticket that waits for a waiter: yes sends it in, no takes the dish off the tab.
+  confirmKitchenOrder: (id, businessId) => request(`/api/business-os/restaurant/kds/${id}/confirm`, { ...atWorkplace(businessId), method: 'POST' }),
+  declineKitchenOrder: (id, businessId) => request(`/api/business-os/restaurant/kds/${id}/decline`, { ...atWorkplace(businessId), method: 'POST' }),
+  confirmTabKitchen: (dineInTabId) => request('/api/business-os/restaurant/kds/confirm-tab', { method: 'POST', body: JSON.stringify({ dineInTabId }) }),
+  // The hold: new tickets queue until it is let go, or until one is released by hand.
+  kitchenSettings: (businessId) => request('/api/business-os/restaurant/kitchen/settings', atWorkplace(businessId)),
+  setKitchenRouting: (kitchenRouting, businessId) => request('/api/business-os/restaurant/kitchen/settings', { ...atWorkplace(businessId), method: 'PUT', body: JSON.stringify({ kitchenRouting }) }),
+  holdKitchen: (on, businessId) => request('/api/business-os/restaurant/kitchen/hold', { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ on, ...(on ? {} : { releaseQueued: true }) }) }),
+  releaseKitchenOrders: (orderIds, businessId) => request('/api/business-os/restaurant/kitchen/release', { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ orderIds }) }),
   getKitchenStats: (businessId) => request('/api/business-os/restaurant/kds/stats', atWorkplace(businessId)),
 
   // Tables

@@ -3,8 +3,8 @@
  * for reduced motion and for browsers with no WebGL2, the view while the 3D
  * loads, and the keyboard way round the building.
  *
- * A room is a plain tile: its status is the word on a tinted label, never its
- * fill; an unknown status is a grey "—". Each tile is wrapped in TwinStateFrame,
+ * A room is a tile: its status is the word on it, and its ground says the same
+ * (the business's colour: a guest is in; hatched: dirty); an unknown status is a grey "—". Each tile is wrapped in TwinStateFrame,
  * so a change the server has not confirmed shows dashed with "updating…".
  *
  * Keyboard: Tab goes to the building once; the arrow keys then move between
@@ -12,11 +12,12 @@
  * Space opens the room.
  */
 import { useRef, useState } from 'react';
+import { groundStyle } from '@/lib/ground';
 import TwinStateFrame from '@/stage/states/TwinStateFrame';
 import { allRooms, neighbourRoom, roomVisual, serverStatusOf, spokenRoom } from './stayTwinModel';
 
-const toneInk = (tone) => (tone === 'neutral' ? 'var(--text-2)' : `var(--${tone})`);
-const toneFill = (tone) => (tone === 'neutral' ? 'var(--surface-sunk)' : `var(--${tone}-bg)`);
+// What the ground of a room says (lib/ground.js).
+const ROOM_GROUND = { vacant: 'free', occupied: 'taken', reserved: 'booked', dirty: 'work', cleaning: 'work', maintenance: 'out' };
 
 export default function FlatBuildingPlan({ building, selectedId = null, selectedFloor = null, tier = 'still', pendingOf, onSelect }) {
   const root = useRef(null);
@@ -67,13 +68,13 @@ export default function FlatBuildingPlan({ building, selectedId = null, selected
                     onClick={() => onSelect(placed.id)}
                     style={{
                       display: 'grid', gap: 2, justifyItems: 'start', width: 92, height: 62, padding: '8px 10px', cursor: 'pointer', borderRadius: 'var(--r3)',
-                      border: `1px solid ${selected ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
-                      background: selected ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)', textAlign: 'left',
+                      ...groundStyle(ROOM_GROUND[visual.key] || 'out'), textAlign: 'left',
+                      ...(selected ? { outline: '2.5px solid var(--accent-ink)', outlineOffset: 2 } : {}),
                       opacity: visual.known ? 1 : 0.6,
                     }}
                   >
                     <span style={{ font: '600 14px/1.2 var(--font)' }}>{room.roomNumber}</span>
-                    <span style={{ maxWidth: '100%', padding: '2px 6px', marginLeft: -2, borderRadius: 'var(--rp)', font: '500 12px/1.2 var(--font)', color: toneInk(visual.tone), background: toneFill(visual.tone) }}>
+                    <span style={{ maxWidth: '100%', font: '500 12px/1.2 var(--font)' }}>
                       {visual.label}
                     </span>
                   </button>

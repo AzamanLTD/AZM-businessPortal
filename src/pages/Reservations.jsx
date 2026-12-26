@@ -37,6 +37,7 @@ import {
 } from '@/components/icons';
 
 import { toast } from '@/lib/toast';
+import { groundStyle } from '@/lib/ground';
 import { describeNoShowOutcome } from '@/lib/mutationOutcome';
 import { locations } from '@/lib/api';
 import { reservations, bookingOpsApi } from '@/lib/marketplaceApi';
@@ -82,14 +83,8 @@ const STATUS_OPTIONS = [
   ...Object.entries(STATUS).map(([value, meta]) => ({ value, label: meta.label })),
 ];
 
-// A booking on the calendar takes the colour of its status, flat; its title says the status in words.
-const CHIP = {
-  go: { bg: 'var(--go-bg)', fg: 'var(--go)', edge: 'var(--go-edge)' },
-  hold: { bg: 'var(--hold-bg)', fg: 'var(--hold)', edge: 'var(--hold-edge)' },
-  stop: { bg: 'var(--stop-bg)', fg: 'var(--stop)', edge: 'var(--stop-edge)' },
-  cool: { bg: 'var(--cool-bg)', fg: 'var(--cool)', edge: 'var(--cool-edge)' },
-  neutral: { bg: 'var(--surface-sunk)', fg: 'var(--text-2)', edge: 'var(--line)' },
-};
+// A booking on the calendar says its state by its ground (lib/ground.js); its title says it in words.
+const CHIP = { CHECKED_IN: 'taken', CONFIRMED: 'booked', PENDING: 'free' };
 
 /** A code or an ID (a booking reference): the one place for the monospace face. */
 const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
@@ -882,10 +877,10 @@ function CalendarView({ rows, month, onMonth }) {
                   <span className="i-num" style={{ font: `${isToday ? 600 : 500} 13px/1.2 var(--font)`, color: isToday ? 'var(--accent-ink)' : cell.inMonth ? 'var(--text-2)' : 'var(--text-3)' }}>{cell.date.getDate()}</span>
                   {list.slice(0, 3).map((r) => {
                     const meta = statusOf(r.status);
-                    const c = CHIP[meta.tone] || CHIP.neutral;
+                    const ground = groundStyle(CHIP[r.status] || 'out');
                     return (
                       <div key={r.id} title={`${nameOf(r)} · ${isStay(r) ? `${stayLine(r)} · ` : ''}${r.reservationRef} · ${meta.label}`} style={{
-                        padding: '3px 7px', borderRadius: 'var(--r2)', background: c.bg, color: c.fg, border: `1px solid ${c.edge}`,
+                        padding: '3px 7px', borderRadius: 'var(--r2)', ...ground,
                         font: '500 13px/1.35 var(--font)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}>
                         {r.kind === 'NIGHT' ? nameOf(r) : `${clock(r.startDatetime)} ${nameOf(r)}`}

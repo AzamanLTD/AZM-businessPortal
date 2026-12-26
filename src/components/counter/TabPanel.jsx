@@ -51,7 +51,7 @@ function Row({ label, children, testId }) {
 
 export default function TabPanel({
   tab, loading, failed, round, note, onNote, onQuantity, onClearRound,
-  taxPreset, can, busy, onAdd, onCash, onSendBill, onNew, tableLabels, room = 'mid', payments = null,
+  taxPreset, can, busy, onAdd, onConfirm, onCash, onSendBill, onNew, tableLabels, room = 'mid', payments = null,
 }) {
   // On a phone the lines fold away under the ticket's head until asked for.
   const [open, setOpen] = useState(false);
@@ -93,6 +93,7 @@ export default function TabPanel({
   const lineCount = items.reduce((n, i) => n + (i.quantity || 0), 0);
   const named = tabTitle(tab, tableLabels);
   const guests = tableGuests(tab);
+  const toConfirm = isOpen ? items.filter((i) => i.kitchenState === 'AWAITING_CONFIRMATION') : [];
   const shared = sharedBillOf(tab);
   const cediBillToApp = canSendCediBill(tab);
 
@@ -117,6 +118,12 @@ export default function TabPanel({
       <div className="pos-ticket__scroll" hidden={folded}>
         <section aria-label="On the tab">
           <p className="i-caption" style={{ marginBottom: 10 }}>On the tab</p>
+          {toConfirm.length > 0 && can.manage && onConfirm && (
+            <div className="pos-ticket__ask" data-testid="tab-to-confirm">
+              <span>{toConfirm.length === 1 ? 'One dish has not gone to the kitchen yet.' : `${toConfirm.length} dishes have not gone to the kitchen yet.`}</span>
+              <Button size="sm" variant="primary" icon={ChefHat} busy={busy.confirming} onClick={onConfirm}>Send to kitchen</Button>
+            </div>
+          )}
           {items.length === 0 ? (
             <div data-testid="tab-no-items" className="i-muted">Nothing yet.</div>
           ) : (
@@ -126,6 +133,7 @@ export default function TabPanel({
                   <span style={{ color: 'var(--text)', minWidth: 0 }}>
                     <span className="i-num" style={{ color: 'var(--text-3)' }}>{item.quantity}×</span> {item.name}
                     {orderedBy(tab, item) && <span className="i-small" data-testid={`tab-line-by-${item.id}`} style={{ marginLeft: 6 }}>{orderedBy(tab, item)}</span>}
+                    {toConfirm.includes(item) && <span style={{ marginLeft: 8 }}><Tag tone="hold" mark="waiting">Not sent</Tag></span>}
                   </span>
                   <span className="pos-ticket__fig i-num">
                     {money(currency === 'GHS' ? toMinor(item.lineTotalGhs, 'GHS') : toMinor(item.lineTotalUsdc, 'USDC'), currency)}

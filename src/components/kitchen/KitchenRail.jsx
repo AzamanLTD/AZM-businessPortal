@@ -22,22 +22,48 @@ import { HANDED_OVER_MAX, moreHandedOver, railColumns, ticketAge, waitingTickets
 const PAPER = {
   fresh: { background: 'var(--surface)', border: 'var(--line)' },
   cream: { background: 'var(--surface-sunk)', border: 'var(--line-firm)' },
-  amber: { background: 'var(--hold-bg)', border: 'var(--hold-edge)' },
+  // Late: the whole ticket takes the orange that says "waits" on the first page, and its words the dark ink that reads on it.
+  amber: { background: '#ff9d73', border: '#ff9d73', '--surface': '#ffffff', '--surface-sunk': '#ffffff66', '--text': '#17181a', '--text-2': '#3a241a', '--text-3': '#4d3125', '--stop': '#17181a' },
 };
 const TONE_WORD = { cream: 'Past half its target time', amber: 'Over target time' };
 const asWords = (s) => (typeof s === 'string' && s && !/[a-z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : s);
 
-function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
+/** What can be done with a ticket that is not in the kitchen yet. */
+export function WaitingSteps({ ticket, act, moving }) {
+  const [sure, setSure] = useState(false);
+  if (!act) return null;
+  const wide = { width: '100%' };
+  if (ticket.status === 'HELD') return act.release ? <Button size="lg" variant="primary" busy={moving} style={wide} onClick={() => act.release(ticket)}>Let it in</Button> : null;
+  if (ticket.status !== 'PENDING' || !act.confirm) return null;
+  if (sure) {
+    return (
+      <div style={{ display: 'grid', gap: 8 }}>
+        <p className="i-small" style={{ margin: 0 }}>Say no? The dish comes off the tab and the guest sees it.</p>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button style={{ flex: 1 }} onClick={() => setSure(false)}>Back</Button>
+          <Button variant="danger" busy={moving} style={{ flex: 1 }} onClick={() => act.decline(ticket)}>Take it off</Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <Button size="lg" variant="primary" busy={moving} style={{ flex: '1 1 auto' }} onClick={() => act.confirm(ticket)} aria-label={`Send to kitchen, ticket ${ticket.ticketNumber}`}>Send to kitchen</Button>
+      <Button size="lg" disabled={moving} style={{ flex: '1 0 auto' }} onClick={() => setSure(true)} aria-label={`Say no to ticket ${ticket.ticketNumber}`}>No</Button>
+    </div>
+  );
+}
+
+function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew, act }) {
   const age = ticketAge(ticket, now);
-  const paper = PAPER[age.tone];
+  const { background, border, ...inks } = PAPER[age.tone];
   const items = ticket.items || [];
   const waiting = WAITING[ticket.status];
   const cooking = ticket.status === 'NEW' || ticket.status === 'PREPARING';
   return (
     <li
       data-testid={`rail-ticket-${ticket.id}`} data-tone={age.tone} data-new={isNew || undefined}
-      data-state-edge={ticket.status === 'PREPARING' ? 'live' : waiting?.mark === 'paused' ? 'paused' : undefined}
-      style={{ ...(isNew ? { outline: '3px solid var(--accent)' } : {}), listStyle: 'none', borderRadius: 'var(--r4)', border: `1px solid ${paper.border}`, background: paper.background, overflow: 'hidden' }}
+      style={{ ...(isNew ? { outline: '3px solid var(--accent)' } : {}), listStyle: 'none', borderRadius: 'var(--r4)', border: `1px solid ${border}`, background, ...inks, overflow: 'hidden' }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, padding: '12px 14px 8px' }}>
         <div style={{ minWidth: 0 }}>
@@ -68,7 +94,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
         </div>
       )}
       {ticket.allergyAlerts?.length > 0 && (
-        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: 'var(--stop-bg)', color: 'var(--stop)', font: '600 13px/1.35 var(--font)' }}>
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: 'var(--danger-fill)', color: '#fff', font: '600 13px/1.35 var(--font)' }}>
           <AlertTriangle size={14} strokeWidth={1.75} aria-hidden style={{ flex: 'none' }} />
           Allergy: {ticket.allergyAlerts.map(asWords).join(', ')}
         </div>
@@ -85,6 +111,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
       {ticket.specialInstructions && (
         <div style={{ padding: '0 14px 10px', font: 'italic 400 13px/1.4 var(--font)', color: 'var(--text-2)' }}>“{ticket.specialInstructions}”</div>
       )}
+      {waiting && act && <div style={{ padding: '0 14px 14px' }}><WaitingSteps ticket={ticket} act={act} moving={moving} /></div>}
       {canMove && step && (
         <div style={{ padding: '0 14px 14px' }}>
           <Button size="lg" busy={moving} onClick={() => onMove(ticket)} style={{ width: '100%' }} aria-label={`${step}, ticket ${ticket.ticketNumber}`}>{step}</Button>
@@ -98,7 +125,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
  * `sources` is { cooking, ready, served }: each { tickets, loading, failed } or
  * omitted. A rail whose answer failed says so instead of looking empty.
  */
-export default function KitchenRail({ sources, canMove, movingId, onMove, servedShown, onShowMore, newIds }) {
+export default function KitchenRail({ sources, canMove, movingId, onMove, servedShown, onShowMore, newIds, act }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -139,7 +166,7 @@ export default function KitchenRail({ sources, canMove, movingId, onMove, served
                 {column.tickets.map((ticket) => (
                   <RailTicket
                     key={ticket.id} ticket={ticket} now={now} step={column.step} canMove={canMove}
-                    moving={movingId === ticket.id} onMove={onMove} isNew={newIds?.has(ticket.id)}
+                    moving={movingId === ticket.id} onMove={onMove} act={act} isNew={newIds?.has(ticket.id)}
                   />
                 ))}
               </ul>

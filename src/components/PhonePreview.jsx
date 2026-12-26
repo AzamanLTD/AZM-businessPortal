@@ -241,8 +241,7 @@ function HotelScreen({ typeConfig, business }) {
             <div className="p-3 flex-1 min-w-0">
               <p className="text-[13px] font-semibold text-gray-800 truncate">{room}</p>
               <p className="text-[12px] text-gray-500 mt-0.5">GHS {180 + i * 60}/night</p>
-              <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold"
-                   style={{ backgroundColor: `${typeConfig.color}18`, color: typeConfig.color }}>
+              <div className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-gray-800">
                 <BedDouble className="w-3 h-3" /> Available
               </div>
             </div>

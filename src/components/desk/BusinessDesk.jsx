@@ -71,7 +71,7 @@ export function BusinessDesk({
         logo={profile?.logoUrl}
         card={<BusinessCard navProps={navProps} brandName={brandName} brandShort={brandShort} />}
         chip={kyb ? (
-          <NavLink to="/kyb" className="az-chip" data-state style={{ color: kyb.color, background: kyb.bg }}>
+          <NavLink to="/kyb" className="az-chip">
             {kyb.label}
           </NavLink>
         ) : null}

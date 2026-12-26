@@ -103,7 +103,7 @@
 .az-icon-btn__count {
   position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px;
   display: grid; place-items: center; border-radius: var(--rp);
-  background: var(--stop); color: #fff; font: 600 12px/1 var(--font);
+  background: var(--text); color: var(--surface); font: 600 12px/1 var(--font);
   box-shadow: 0 0 0 2px var(--desk);
 }
 
@@ -121,7 +121,6 @@
   border-radius: var(--rp); border: 1px solid var(--line); background: var(--surface); color: var(--text);
   font: 500 13px/1 var(--font); text-decoration: none; white-space: nowrap;
 }
-.az-chip[data-state] { border-color: transparent; }
 
 .az-account { position: relative; }
 .az-avatar {
@@ -346,8 +345,7 @@
   min-width: 20px; height: 20px; padding: 0 6px; flex: none; display: grid; place-items: center;
   border-radius: var(--rp); background: var(--surface-sunk); color: var(--text); font: 600 12px/1 var(--font);
 }
-.az-tab__figure[data-tone='hold'] { background: var(--hold-bg); color: var(--hold); }
-.az-tab__figure[data-tone='stop'] { background: var(--stop-bg); color: var(--stop); }
+.az-tab__figure:is([data-tone='hold'], [data-tone='stop']) { background: var(--text); color: var(--surface); }
 .az-tab__figure[data-state='failed'], .az-tab__figure[data-state='refused'] { color: var(--text-3); }
 .az-tab__close { margin-right: 3px; }
 .az-tab-ghost {
@@ -432,8 +430,8 @@
 .az-bar__link[data-on] { background: var(--text); color: var(--surface); }
 .az-bar__link.is-disabled { opacity: 0.45; cursor: not-allowed; }
 .az-bar__icon { position: relative; display: grid; }
-.az-bar__count { position: absolute; top: -7px; left: 12px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--stop); color: #fff; font: 600 11px/18px var(--font); text-align: center; box-shadow: 0 0 0 2px var(--surface); }
-.az-bar__link[data-on] .az-bar__count { box-shadow: 0 0 0 2px var(--text); }
+.az-bar__count { position: absolute; top: -7px; left: 12px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--text); color: var(--surface); font: 600 11px/18px var(--font); text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+.az-bar__link[data-on] .az-bar__count { background: var(--surface); color: var(--text); box-shadow: 0 0 0 2px var(--text); }
 
 /* ── Hover, for a mouse only ─────────────────────────────────────────────── */
 @media (hover: hover) and (pointer: fine) {

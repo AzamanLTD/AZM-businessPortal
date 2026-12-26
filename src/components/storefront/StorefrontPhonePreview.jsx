@@ -438,8 +438,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
         <span className="text-xs font-semibold" style={{ color: 'var(--f-text-3)' }}>Live Preview</span>
       </div>
       {theme && (
-        <span className="px-2 py-0.5 rounded-full font-medium"
-          style={{ background: 'var(--f-surface-sunken)', color: 'var(--f-tint-color)', fontSize: typePx('micro') }}>
+        <span className="font-medium" style={{ color: 'var(--f-text-2)', fontSize: typePx('micro') }}>
           {theme.name}
         </span>
       )}

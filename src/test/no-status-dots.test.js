@@ -59,4 +59,19 @@ describe('no status dots', () => {
   it('there are none in the pages', () => {
     expect(files('src', /\.jsx$/).flatMap((f) => marksInPages(readFileSync(f, 'utf8')).map((m) => `${f}: ${m}`))).toEqual([]);
   });
+
+  it('a label is words in ink: no ground, no edge, no colour of its own', () => {
+    const css = readFileSync('src/styles/instrument.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => /(^|[\s,+])\.i-tag(--\w+)?(?=[\s,{]|$)/.test(selector));
+    expect(rules.length).toBeGreaterThan(2);
+    for (const [, selector, body] of rules) {
+      expect(body, selector).not.toMatch(/background|border(?!-radius)/);
+      expect(body, selector).not.toMatch(/color:(?!\s*var\(--text(-[23])?\))/);
+    }
+    for (const name of ['go', 'hold', 'cool', 'flux']) {
+      const said = [...css.matchAll(new RegExp(`--${name}:\\s*([^;]+);`, 'g'))].map(([, v]) => v.trim());
+      expect(said.length, name).toBeGreaterThan(1);
+      for (const v of said) expect(v, name).toMatch(/^var\(--text(-[23])?\)$/);
+    }
+  });
 });

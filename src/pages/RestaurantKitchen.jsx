@@ -30,7 +30,8 @@ import { qk } from '@/lib/queryKeys';
 import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenDishes from '@/components/kitchen/KitchenDishes';
-import KitchenRail from '@/components/kitchen/KitchenRail';
+import KitchenControls from '@/components/kitchen/KitchenControls';
+import KitchenRail, { WaitingSteps } from '@/components/kitchen/KitchenRail';
 import { NewOrderNotice, OrderSoundControl, OrderSoundQuestion } from '@/components/orders/NewOrderAlert';
 import { useAuth } from '@/lib/AuthContext';
 import { useKitchenSoldOut } from '@/hooks/useKitchenSoldOut';
@@ -112,6 +113,8 @@ export default function RestaurantKitchen() {
   const businessId = useAuth()?.bizProfile?.id;
   const view = useRight('restaurant.kitchen.view');
   const manage = useRight('restaurant.kitchen.manage').can;
+  const floor = useRight('restaurant.dinein.manage').can;
+  const settingsRight = useRight('settings.manage').can;
   const chefList = useRight('employees.view');
   const menuView = useRight('restaurant.menu.view');
   const sellOut = useRight('restaurant.menu.manage').can;
@@ -219,6 +222,19 @@ export default function RestaurantKitchen() {
     onSuccess: (_data, { at }) => { told(at, () => toast.go('Ticket moved on')); refresh(at); },
     onError: (err, { at }) => told(at, () => refused(err, 'move this ticket on')),
   });
+  // A ticket that is not in the kitchen yet: yes, no, or let it in from the hold.
+  const [WAIT, DONE] = [{ confirm: restaurantApi.confirmKitchenOrder, decline: restaurantApi.declineKitchenOrder, release: (id, at) => restaurantApi.releaseKitchenOrders([id], at) },
+    { confirm: 'Confirmed', decline: 'Taken off the tab', release: 'With the kitchen' }];
+  const waitStep = useMutation({
+    mutationFn: ({ at, orderId, how }) => WAIT[how](orderId, at),
+    onSuccess: (_data, { at, how }) => { told(at, () => toast.go(DONE[how])); refresh(at); },
+    onError: (err, { at }) => { told(at, () => refused(err, 'change this ticket')); refresh(at); },
+  });
+  const waited = (how) => (ticket) => waitStep.mutate({ at: businessId, orderId: ticket.id, how });
+  const act = {
+    ...(manage || floor ? { confirm: waited('confirm'), decline: waited('decline') } : {}),
+    ...(manage ? { release: waited('release') } : {}),
+  };
   const itemStep = useMutation({
     mutationFn: ({ at, orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status, at),
     onSuccess: (_data, { at }) => refresh(at),
@@ -230,7 +246,7 @@ export default function RestaurantKitchen() {
     onError: (err, { at }) => told(at, () => refused(err, 'assign this chef')),
   });
   const running = (change) => (change.isPending && change.variables.at === businessId ? change.variables : null);
-  const movingId = running(bump)?.orderId ?? null;
+  const movingId = running(bump)?.orderId ?? running(waitStep)?.orderId ?? null;
   const steppingId = running(itemStep)?.itemId ?? null;
   const dishes = useMemo(
     () => new Map(shown.flatMap((t) => t.items || []).filter((i) => i.productId).map((i) => [i.productId, i.name || 'A dish'])),
@@ -363,6 +379,8 @@ export default function RestaurantKitchen() {
       <OrderSoundQuestion />
       <NewOrderNotice fresh={alert.fresh} onGotIt={alert.gotIt} what={['new ticket', 'new tickets']} />
 
+      {mode !== 'dishes' && <KitchenControls key={businessId} businessId={businessId} ask={ask} canHold={manage} canRoute={settingsRight} onChanged={refresh} />}
+
       {mode !== 'rail' && soldOut.failed && (
         <div className="i-banner i-banner--hold" role="status" data-testid="kitchen-sold-out-failed" style={{ marginBottom: 16 }}>
           <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
@@ -377,6 +395,7 @@ export default function RestaurantKitchen() {
         <KitchenRail
           newIds={alert.newIds}
           canMove={manage}
+          act={act}
           movingId={movingId}
           onMove={(ticket) => bump.mutate({ at: businessId, orderId: ticket.id })}
           servedShown={servedLimit}
@@ -435,11 +454,11 @@ export default function RestaurantKitchen() {
                       {order.isRush && <Tag tone="stop">Rush</Tag>}
                     </div>
                     <div className="i-small" style={{ marginTop: 4, fontWeight: 400 }}>
-                      {order.serverName ? `Server: ${order.serverName}` : 'No server named'}
+                      {order.serverName ? `Waiter: ${order.serverName}` : 'No waiter named'}
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, flex: 'none' }}>
-                    <Tag tone={STATUS_TONE[order.status] || 'neutral'}>{STATUS_WORD[order.status] || order.status}</Tag>
+                    <Tag tone={STATUS_TONE[order.status] || 'neutral'} mark={WAITING[order.status]?.mark || (order.status === 'PREPARING' ? 'live' : undefined)}>{STATUS_WORD[order.status] || order.status}</Tag>
                     <TicketTimer ticket={order} onThreshold={onThreshold} />
                   </div>
                 </CardHead>
@@ -447,10 +466,11 @@ export default function RestaurantKitchen() {
                 {isWaiting(order) && (
                   <div className="i-small" data-testid={`ticket-reason-${order.ticketNumber}`} style={{ padding: '10px 20px', borderBottom: '1px solid var(--line)' }}>
                     {WAITING[order.status].reason}
+                    <div style={{ marginTop: 10 }}><WaitingSteps ticket={order} act={act} moving={movingId === order.id} /></div>
                   </div>
                 )}
                 {order.allergyAlerts?.length > 0 && (
-                  <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--stop-bg)', borderBottom: '1px solid var(--stop-edge)', color: 'var(--stop)', font: '600 14px/1.35 var(--font)' }}>
+                  <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--danger-fill)', color: '#fff', font: '600 14px/1.35 var(--font)' }}>
                     <AlertTriangle size={16} strokeWidth={1.75} style={{ flex: 'none' }} />
                     Allergy: {order.allergyAlerts.map(asWords).join(', ')}
                   </div>

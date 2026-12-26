@@ -29,16 +29,3 @@ export function StateMark({ of }) {
     </svg>
   );
 }
-
-/** A broken line that runs slowly round a house-shaped picture: this person is at work now. */
-export function LiveRing({ on = true, children }) {
-  if (!on) return children;
-  return (
-    <span className="st-ring">
-      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
-        <rect x="1.5" y="1.5" width="45" height="45" rx="16.5" pathLength="100" strokeDasharray="38 12" />
-      </svg>
-      {children}
-    </span>
-  );
-}

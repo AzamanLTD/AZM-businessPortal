@@ -19,7 +19,7 @@ export { ConfirmRail } from './ConfirmRail';
 export { Tabs } from './Tabs';
 export { Segmented } from './Segmented';
 export { Avatar } from './Avatar';
-export { LiveRing, StateMark } from './StateMark';
+export { StateMark } from './StateMark';
 export { Progress } from './Progress';
 export { Spinner } from './Spinner';
 export { Textarea } from './Textarea';
