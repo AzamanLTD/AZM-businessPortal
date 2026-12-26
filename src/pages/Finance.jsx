@@ -79,10 +79,17 @@ const codeWords = (s) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
+/** Whether any of these figures was converted, or could not be for want of a rate. A business in cedis has neither, and is told of neither. */
+const approx = (figures) => Object.values(figures || {}).some((f) => f?.approx && !f.unavailable);
+const noRate = (figures) => Object.values(figures || {}).some((f) => f?.unavailable);
+
 /** What the ledger calls where an entry came from (sourceType), in words. */
 const SOURCE_LABEL = {
   MANUAL: 'Entered by hand', POS_SALE: 'Till sale', DINE_IN_CASH: 'Table paid in cash', INVENTORY_RESTOCK: 'Stock bought',
   PAYROLL: 'Payroll', EWA: 'Early wage',
+  // Paid straight to the business, outside Azaman.
+  ORDER_OUTSIDE: 'Order paid to you', DINE_IN_OUTSIDE: 'Table paid to you', DINE_IN_SHARE_OUTSIDE: 'Share of a table paid to you',
+  STAY_OUTSIDE: 'Stay paid to you', SEAT_OUTSIDE: 'Seat paid to you', INVOICE_OUTSIDE: 'Invoice paid to you',
 };
 const sourceLabel = (s) => SOURCE_LABEL[s] || (s ? codeWords(s) : 'Entered by hand');
 
@@ -325,7 +332,7 @@ function OverviewTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">The last 30 days</h2>
-            <p className="i-section__lede">In cedis, against the 30 days before. A figure marked ≈ is converted at the current rate.</p>
+            <p className="i-section__lede">In cedis, against the 30 days before.{approx(tiles) && ' A figure marked ≈ is converted at the current rate.'}</p>
           </div>
         </div>
         <div className="i-stat-row">
@@ -336,14 +343,14 @@ function OverviewTab() {
           <StatCard label="Profit" icon={Scale} loading={tilesLoading} failed={dash.isError}
             value={tiles ? c.show(tiles.profit) : null} tone={tiles ? lossTone(tiles.profit.amount) : undefined} hint={tiles ? `Before: ${c.show(tiles.profitBefore)}` : null} />
         </div>
-        <RateNote style={{ marginTop: 8 }} />
+        <RateNote show={noRate(tiles)} style={{ marginTop: 8 }} />
       </section>
 
       <section className="i-section">
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">{showHeld ? 'Owed and held' : 'Owed'}</h2>
-            <p className="i-section__lede">{showHeld ? 'Payroll still to pay out, and customer money held until orders are fulfilled. Both are' : 'Payroll still to pay out,'} converted at the current rate.</p>
+            <p className="i-section__lede">{showHeld ? 'Payroll still to pay out, and customer money held until orders are fulfilled.' : 'Payroll still to pay out, in cedis.'}</p>
           </div>
         </div>
         <div className="i-stat-row">
@@ -484,7 +491,7 @@ function PnlTab() {
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">The last {days} days</h2>
-          <p className="i-section__lede">Revenue less what was spent, against the same stretch just before. A figure marked ≈ is converted at the current rate.</p>
+          <p className="i-section__lede">Revenue less what was spent, against the same stretch just before.{anyApprox && ' A figure marked ≈ is converted at the current rate.'}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <Tabs options={RANGES} value={days} onValueChange={setDays} label="Period" />
@@ -501,7 +508,7 @@ function PnlTab() {
                 <StatCard label="Spent" value={c.show(pnl.now.totalExpenses)} hint={prior ? `Before: ${c.show(pnl.before.totalExpenses)}` : null} />
                 <StatCard label="Profit" value={c.show(pnl.now.netProfit)} tone={lossTone(pnl.now.netProfit.amount)} hint={prior ? `Before: ${c.show(pnl.before.netProfit)}` : null} />
               </div>
-              <RateNote />
+              <RateNote show={noRate({ ...pnl.now, ...pnl.before })} />
               <Card>
                 <div className="i-table-wrap">
                   <table className="i-table" data-testid="pnl-table">
@@ -678,7 +685,7 @@ function ExpensesTab() {
                       <CategoryBar key={l.category} name={categoryWords(l.category)} count={l.count} amount={c.show(l.figure)}
                         value={Math.max(0, l.figure.amount || 0)} max={Math.max(1, spending.total.amount || 0)} />
                     ))}
-                    <RateNote />
+                    <RateNote show={spending.lines.some((l) => l.figure.unavailable)} />
                   </div>}
           </CardBody>
         </Card>
@@ -688,7 +695,7 @@ function ExpensesTab() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Ledger</h2>
-            <p className="i-section__lede">Every entry, newest first, in cedis. An older entry marked ≈ is converted at the current rate.</p>
+            <p className="i-section__lede">Every entry, newest first, in cedis.</p>
           </div>
           {canManage && <Button variant="primary" icon={Plus} onClick={() => setEntryOpen(true)}>Add an entry</Button>}
         </div>

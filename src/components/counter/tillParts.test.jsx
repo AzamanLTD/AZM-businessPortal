@@ -6,6 +6,7 @@ import React from 'react';
 
 import { roomFor } from './useRoom';
 import ItemTile, { initials, productPhoto } from './ItemTile';
+import TicketLine from './TicketLine';
 
 describe('room on the sheet', () => {
   it('is narrow on a phone, mid beside the ticket, wide with a rail; mid when it cannot be measured', () => {
@@ -46,6 +47,15 @@ describe('an item\'s card', () => {
     expect(onLess).toHaveBeenCalledTimes(1);
   });
 
+  it('its corner is a plus until there is one, then a cross that takes every one of it off', () => {
+    const onNone = vi.fn();
+    const { rerender } = render(<ItemTile product={product} price="x" quantity={0} why={null} onAdd={() => {}} onLess={() => {}} onNone={onNone} />);
+    expect(screen.queryByRole('button', { name: 'Take Kelewele off' })).toBeNull();
+    rerender(<ItemTile product={product} price="x" quantity={3} why={null} onAdd={() => {}} onLess={() => {}} onNone={onNone} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Take Kelewele off' }));
+    expect(onNone).toHaveBeenCalledTimes(1);
+  });
+
   it('cannot be added past the most a round may hold, or while locked', () => {
     const { rerender } = render(<ItemTile product={product} price="x" quantity={50} why={null} onAdd={() => {}} onLess={() => {}} />);
     expect(screen.getByRole('button', { name: 'Add Kelewele' })).toBeDisabled();
@@ -57,5 +67,16 @@ describe('an item\'s card', () => {
     render(<ItemTile product={product} testId="t" price="" quantity={0} why="No cedi price set" onAdd={() => {}} onLess={() => {}} />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByTestId('t-why')).toHaveTextContent('No cedi price set');
+  });
+});
+
+describe('a line of the order', () => {
+  it('counts one up or down, and its cross takes the line off', () => {
+    const onQuantity = vi.fn();
+    render(<TicketLine name="Azonto tee" choices="M" quantity={2} most={2} amount="GH₵ 60.00" onQuantity={onQuantity} />);
+    expect(screen.getByRole('button', { name: 'One more Azonto tee, M' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'One fewer Azonto tee, M' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Take Azonto tee, M off' }));
+    expect(onQuantity.mock.calls).toEqual([[1], [0]]);
   });
 });

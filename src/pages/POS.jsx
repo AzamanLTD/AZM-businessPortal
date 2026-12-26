@@ -55,7 +55,9 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import ChooseOptions from '@/components/counter/ChooseOptions';
 import CustomerPhone from '@/components/counter/CustomerPhone';
 import ItemTile, { productPhoto } from '@/components/counter/ItemTile';
-import CategoryRail, { categoryWords } from '@/components/counter/CategoryRail';
+import TicketLine from '@/components/counter/TicketLine';
+import CategoryRail from '@/components/counter/CategoryRail';
+import { useMenuGroups } from '@/hooks/useMenuGroups';
 import { useRoom } from '@/components/counter/useRoom';
 import '@/styles/counter.css';
 import {
@@ -222,7 +224,6 @@ export function reconcileCart(cart, catalog, { complete = true } = {}) {
 
 const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 };
 const figure = { fontSize: 14, color: 'var(--text)', flex: 'none', whiteSpace: 'nowrap' };
-const stepper = { width: 'var(--h-md)', height: 'var(--h-md)' };
 
 function useOnlineStatus() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -555,17 +556,13 @@ export default function POS() {
   });
   const tillClosed = settlementQuery.data?.available === false;
 
-  const categories = useMemo(() => {
-    const counts = new Map();
-    for (const p of productsData) counts.set(p.category || 'OTHER', (counts.get(p.category || 'OTHER') || 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, [productsData]);
+  const { groups: categories, keyOf: kindOf, labelOf, nameOf } = useMenuGroups(productsData, { businessId: bizProfile?.id, enabled: !isAdminView && productsData.length > 0 });
 
   const needle = searchQ.trim();
   const found = useMemo(() => searchProducts(productsData, needle), [productsData, needle]);
   const visibleProducts = useMemo(
-    () => (activeCategory === 'ALL' ? found : found.filter((p) => (p.category || 'OTHER') === activeCategory)),
-    [found, activeCategory],
+    () => (activeCategory === 'ALL' ? found : found.filter((p) => kindOf(p) === activeCategory)),
+    [found, activeCategory, kindOf],
   );
   useEffect(() => { setShown(SHOWN); }, [needle, activeCategory]);
   /** Why a code or word found nothing: never "no such item" about items that are not here. */
@@ -626,6 +623,8 @@ export default function POS() {
     const line = [...cartRef.current].reverse().find((i) => i.id === product.id);
     if (line) updateQty(keyOf(line), -1);
   };
+  /** Off altogether, in every size it was put in. */
+  const noneOf = (product) => !locked && setCart((prev) => prev.filter((i) => i.id !== product.id));
   const clearCart = () => setCart([]);
 
   // The cart kept up with the catalogue: when the server sends the items
@@ -860,7 +859,7 @@ export default function POS() {
   } else if (visibleProducts.length === 0) {
     const elsewhere = needle && activeCategory !== 'ALL' ? found.length : 0;
     items = (
-      <Empty icon={ShoppingCart} title={elsewhere ? `Nothing in ${categoryWords(activeCategory)}` : 'No items found'}
+      <Empty icon={ShoppingCart} title={elsewhere ? `Nothing in ${nameOf(activeCategory)}` : 'No items found'}
         body={elsewhere ? null : (needle && notFound(needle)) || (productsData.length ? 'Try another word, code or category.' : say.noItems)}
         action={elsewhere ? <Button size="sm" onClick={() => setActiveCategory('ALL')}>Show {elsewhere} in all items</Button> : null} />
     );
@@ -875,13 +874,13 @@ export default function POS() {
           const left = tracked(product);
           return (
             <ItemTile key={product.id} product={product} hitTestId="pos-item" inertButton
-              category={retail ? (product.sku ? `SKU ${product.sku}` : null) : categoryWords(product.category)}
+              category={retail ? (product.sku ? `SKU ${product.sku}` : labelOf(product)) : labelOf(product)}
               price={price === null ? '' : fmt(price)} quantity={inCart} why={why} most={mostOf(product)}
               counted={say.counted} locked={locked}
               note={left !== null && left > 0 ? (
                 <span className="pos-item__stock i-num" data-low={left <= lowAt(product) ? '' : undefined}>{left} in stock</span>
               ) : null}
-              onAdd={() => { const no = addToCart(product); if (no) toast.stop(`${product.name}: ${no}`); }} onLess={() => lessOf(product)} />
+              onAdd={() => { const no = addToCart(product); if (no) toast.stop(`${product.name}: ${no}`); }} onLess={() => lessOf(product)} onNone={() => noneOf(product)} />
           );
         })}
       </div>
@@ -914,13 +913,13 @@ export default function POS() {
     );
   }
   // A count of part of a catalogue is not its count.
-  const railCategories = loadingProducts || productsFailed ? [] : partial ? categories.map(([key]) => [key, null]) : categories;
+  const railCategories = loadingProducts || productsFailed ? [] : partial ? categories.map(([key, , name]) => [key, null, name]) : categories;
   const railTotal = loadingProducts || productsFailed || partial || isAdminView ? null : productsData.length;
 
   return (
     // The till fills its sheet beside the desk's lists: the items scroll beside
     // the cart. On a phone the page scrolls and the cart is held at the bottom.
-    <div ref={frame} className="pos" data-size={room} data-testid="till">
+    <div ref={frame} className="pos" data-size={room} data-testid="till" data-parts="off">
       <h1 className="sr-only">Point of sale</h1>
       <div className="pos-tillbar">
         <div className="pos-menu__find pos-tillbar__find">
@@ -999,9 +998,7 @@ export default function POS() {
 
       <div className="pos-body">
         <section aria-label="Items" className="pos-menu">
-          {room === 'wide'
-            ? <div className="pos-menu__rail"><CategoryRail categories={railCategories} total={railTotal} value={activeCategory} onChange={setActiveCategory} /></div>
-            : <div className="pos-menu__bar"><CategoryRail categories={railCategories} total={railTotal} value={activeCategory} onChange={setActiveCategory} /></div>}
+          <div className="pos-menu__bar"><CategoryRail categories={railCategories} total={railTotal} value={activeCategory} onChange={setActiveCategory} /></div>
           <div className="pos-menu__main">
             {catalogNote}
             <div className="pos-menu__scroll">{items}</div>
@@ -1037,32 +1034,11 @@ export default function POS() {
                 ? <p className="i-small" style={{ margin: 0 }}>Nothing {say.counted} yet. {say.emptyBody}</p>
                 : <div style={{ margin: 'auto 0' }}><Empty icon={ShoppingCart} title={`Nothing ${say.counted} yet`} body={say.emptyBody} /></div>
             ) : (
-              <div className="pos-ticket__lines" style={{ gap: 14 }}>
+              <div className="pos-ticket__cards">
                 {cart.map(item => (
-                  <div key={keyOf(item)} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                    <div style={{ width: 44, height: 44, flex: 'none', borderRadius: 'var(--r3)', overflow: 'hidden', display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)' }}>
-                      {item.photo
-                        ? <img src={item.photo.src} alt="" style={{ width: item.photo.cutout ? '84%' : '100%', height: item.photo.cutout ? '84%' : '100%', objectFit: item.photo.cutout ? 'contain' : 'cover' }} />
-                        : <span className="pos-item__mono" style={{ fontSize: 13 }} aria-hidden>{item.name.slice(0, 2).toUpperCase()}</span>}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 6 }}>
-                      <div style={row}>
-                        <span style={{ font: '500 14px/1.35 var(--font)', color: 'var(--text)', minWidth: 0, overflowWrap: 'anywhere' }}>
-                          {item.name}
-                          {item.choices && <span className="i-small" style={{ display: 'block' }}>{item.choices}</span>}
-                        </span>
-                        <span className="i-num" style={{ ...figure, fontWeight: 600 }}>{fmt(item.price * item.qty)}</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <span className="i-small i-num">{fmt(item.price)} each</span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
-                          <Button iconOnly icon={Minus} aria-label={`One fewer ${item.name}${item.choices ? `, ${item.choices}` : ''}`} onClick={() => updateQty(keyOf(item), -1)} style={stepper} />
-                          <span className="i-num" style={{ minWidth: 26, textAlign: 'center', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{item.qty}</span>
-                          <Button iconOnly icon={Plus} aria-label={`One more ${item.name}${item.choices ? `, ${item.choices}` : ''}`} disabled={item.qty >= (item.most ?? MOST)} onClick={() => updateQty(keyOf(item), 1)} style={stepper} />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <TicketLine key={keyOf(item)} name={item.name} choices={item.choices} photo={item.photo ?? null} locked={locked}
+                    quantity={item.qty} most={item.most ?? MOST} each={`${fmt(item.price)} each`} amount={fmt(item.price * item.qty)}
+                    onQuantity={(quantity) => updateQty(keyOf(item), quantity - item.qty)} />
                 ))}
               </div>
             )}

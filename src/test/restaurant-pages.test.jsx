@@ -811,10 +811,11 @@ describe('Guest book', () => {
     await waitFor(() => expect(screen.getByText('3 guests on record')).toBeTruthy());
   });
 
-  it('says plainly what it does not have, and invents none of it', async () => {
+  it('invents no visits, spending or level, and shows no note about the making of the page', async () => {
     mount(Guests);
     await screen.findByText('ama.serwaa');
-    expect(screen.getByText(/Visits, spending and trust level are not available yet/)).toBeTruthy();
+    expect(screen.queryByText(/visits|spending|spent|trust level/i)).toBeNull();
+    expect(screen.queryByText(/server/i)).toBeNull();
     expect(screen.queryByText(/USDC/)).toBeNull();
     expect(screen.queryByText(/GOLD|SILVER|BRONZE/)).toBeNull();
   });

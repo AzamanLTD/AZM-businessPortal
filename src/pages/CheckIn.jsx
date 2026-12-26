@@ -171,7 +171,7 @@ export default function CheckIn() {
 
   const statsFailed = statsQuery.isError;
   const statsLoading = canRead && statsQuery.isLoading;
-  const recentFailure = recentQuery.isError ? loadFailure(recentQuery.error, { what: 'recent check-ins', right: 'a reservations or front-desk right' }) : null;
+  const recentFailure = recentQuery.isError ? loadFailure(recentQuery.error, { what: 'the guests who are here', right: 'a reservations or front-desk right' }) : null;
 
   return (
     <div data-testid="check-in">
@@ -226,15 +226,15 @@ export default function CheckIn() {
           </Card>
 
           <Card style={{ minWidth: 0 }}>
-            <CardHead>Recent check-ins</CardHead>
+            <CardHead>Here now</CardHead>
             {!canRead ? (
-              <CardBody><Failed inline title="Recent check-ins need a reservations or front-desk right." /></CardBody>
+              <CardBody><Failed inline title="Seeing who is here needs a reservations or front-desk right." /></CardBody>
             ) : recentQuery.isLoading ? (
               <CardBody><div style={{ display: 'grid', gap: 8 }}>{[0, 1, 2, 3].map((i) => <Skel key={i} className="h-10" />)}</div></CardBody>
             ) : recentFailure ? (
               <CardBody><Failed inline title={recentFailure.title} onRetry={recentFailure.refused ? undefined : () => recentQuery.refetch()} /></CardBody>
             ) : recent.length === 0 ? (
-              <Empty icon={Clock} title="No guests checked in yet" body="Stays you check in appear here, newest first." />
+              <Empty icon={Clock} title="Nobody is checked in now" body="Guests you check in are listed here until they leave, newest first." />
             ) : (
               <div className="i-table-wrap">
                 <table className="i-table" data-testid="recent-checkins">

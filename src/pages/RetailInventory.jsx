@@ -78,7 +78,7 @@ function RetailInventoryBoard() {
   if (live && !canRead && !canProducts) {
     return (
       <div data-testid="retail-page" style={{ display: 'grid', gap: 20, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-        <PageHead title="Products" lede={LEDE} />
+        <PageHead title="Stock" lede={LEDE} />
         <Card><QueryFailed error={{ statusCode: 403 }} what="the stock" right="retail.view" testId="retail-refused" /></Card>
       </div>
     );
@@ -88,7 +88,7 @@ function RetailInventoryBoard() {
   if (live && !canRead) {
     return (
       <div data-testid="retail-page" style={{ display: 'grid', gap: 20, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-        <PageHead title="Products" lede={LEDE} />
+        <PageHead title="Stock" lede={LEDE} />
         <Card>
           <QueryFailed
             error={{ statusCode: 403 }} testId="retail-refused"
@@ -122,8 +122,8 @@ function RetailInventoryBoard() {
 
   return (
     <div data-testid="retail-page" style={{ display: 'grid', gap: 20, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-      <PageHead title="Products" lede={LEDE}>
-        <Tabs value={tab} onValueChange={setTab} options={tabs} label="Products sections" />
+      <PageHead title="Stock" lede={LEDE}>
+        <Tabs value={tab} onValueChange={setTab} options={tabs} label="Stock sections" />
       </PageHead>
 
       <div className="i-stat-row" data-testid="retail-stats">

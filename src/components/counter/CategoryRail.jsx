@@ -1,7 +1,7 @@
 /**
  * A till's categories: 'All' and each category the items are in, with how
- * many items each holds. A row that scrolls sideways, or (with room) a rail
- * down the side; the till's own `data-size` decides which (counter.css).
+ * many items each holds: one bar of pills that scrolls sideways, the chosen
+ * one in ink with its count in a small round of its own.
  *
  * The count for 'All' is shown only once the items have arrived: a menu that
  * failed or was refused has no count, not 0.
@@ -16,7 +16,7 @@ export function categoryWords(s) {
 
 /**
  * @param {object} props
- * @param {Array<[string, number]>} props.categories  [key, how many], most first
+ * @param {Array<[string, number|null, string?]>} props.categories  [key, how many, its name], in the order shown
  * @param {number|null} props.total                   every item, or null when not known
  * @param {string} props.value                        'ALL' or a key
  * @param {(key: string) => void} props.onChange
@@ -31,9 +31,8 @@ export default function CategoryRail({ categories, total, value, onChange, label
   );
   return (
     <nav className="pos-cats" aria-label={label}>
-      <span className="pos-cats__label" aria-hidden>{label}</span>
       {chip('ALL', 'All', total)}
-      {categories.map(([key, n]) => chip(key, categoryWords(key), n))}
+      {categories.map(([key, n, name]) => chip(key, name || categoryWords(key), n))}
     </nav>
   );
 }

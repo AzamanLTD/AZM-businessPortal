@@ -199,6 +199,10 @@ export default function DineInV2() {
       else addOne(product);
       return;
     }
+    if (quantity === 0) {   // off altogether, in every size it was put on in
+      setRound((lines) => lines.filter((l) => l.productId !== product.id));
+      return;
+    }
     const line = [...round].reverse().find((l) => l.productId === product.id);
     if (line) setLine(line.key, line.quantity - 1);
   };
@@ -286,7 +290,7 @@ export default function DineInV2() {
       : null;
 
   return (
-    <div ref={frame} data-testid="counter" className="pos" data-size={room}>
+    <div ref={frame} data-testid="counter" className="pos" data-size={room} data-parts="off">
       <h1 className="sr-only">Counter</h1>
       {/* The line: opening a tab, then every open tab. The ticket's own action
           is the one main action of the view, so opening a tab is a plain tile. */}
@@ -302,7 +306,7 @@ export default function DineInV2() {
       </section>
 
       <div className="pos-body">
-        <MenuGrid key={JSON.stringify(menuKey)} products={menuRefused ? [] : products}
+        <MenuGrid key={JSON.stringify(menuKey)} businessId={bizProfile?.id} products={menuRefused ? [] : products}
           loading={menuQuery.isLoading && canSeeMenu} failed={menuQuery.isError && !menuQuery.data} refused={menuRefused}
           partial={menuQuery.data?.complete === false} refreshing={menuQuery.isFetching}
           stale={menuQuery.isError && !!menuQuery.data} retry={() => menuQuery.refetch()}
@@ -311,7 +315,7 @@ export default function DineInV2() {
           refusedWhy={isAdminView ? (
             <><strong className="i-strong">The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
           ) : null}
-          currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} room={room} />
+          currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} />
         <TabPanel
           room={room}
           tab={selectedTabId ? tab : null}

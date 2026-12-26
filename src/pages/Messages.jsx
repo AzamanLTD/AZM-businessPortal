@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from '@/components/icons';
+import { ArrowLeft, Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from '@/components/icons';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Avatar, Button, Card, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
@@ -56,7 +56,7 @@ export default function Messages() {
 
 function ShopMessages({ businessId }) {
   const qc = useQueryClient();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const right = useRight('customers.messages');
 
   const [selected, setSelected] = useState(null);       // the conversation's `user`
@@ -158,9 +158,9 @@ function ShopMessages({ businessId }) {
     <div data-testid="messages">
       <PageHead title="Messages" lede="Customer chats: read them and answer here." />
 
-      {/* The chats beside the open chat; on a phone the two stack. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, height: 'min(640px, calc(100vh - 230px))', minHeight: 420 }}>
-        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '1 1 300px' }}>
+      {/* The chats beside the open chat; on a phone one at a time. */}
+      <div className="duo" data-parts="off" data-open={selected ? '' : undefined}>
+        <Card flush className="duo__list">
           <CardHead>Chats</CardHead>
           <div style={{ flex: 1, overflowY: 'auto' }}>
             {right.pending || inbox.isLoading ? (
@@ -202,13 +202,14 @@ function ShopMessages({ businessId }) {
           </div>
         </Card>
 
-        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '999 1 360px' }}>
+        <Card flush className="duo__one">
           {!selected ? (
             <Empty icon={MessageSquare} title="Choose a chat" body="Pick a customer on the left to read the conversation and answer it." />
           ) : (
             <>
               <CardHead style={{ padding: '10px 12px 10px 16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <Button variant="ghost" size="sm" iconOnly icon={ArrowLeft} aria-label="All chats" className="duo__back" onClick={() => { setSearchParams({}, { replace: true }); setSelected(null); }} />
                   <Avatar name={selected.name} src={selected.avatarUrl || undefined} size={32} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected.name || 'Customer'}</span>
                 </div>

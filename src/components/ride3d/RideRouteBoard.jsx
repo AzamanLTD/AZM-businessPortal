@@ -84,7 +84,7 @@ export default function RideRouteBoard({ trips, capped = false, now }) {
           </div>
           {(capped || board.more > 0) && (
             <p className="i-small" role="status" data-testid="ride-board-partial" style={{ margin: 0 }}>
-              {capped ? 'The server sent its first 100 trips, so some may be missing here. ' : ''}
+              {capped ? 'These are the first 100 trips; later ones are not drawn here. ' : ''}
               {board.more > 0 ? `Showing the ${board.shown} nearest departures; ${board.more} more are in the table below.` : ''}
             </p>
           )}

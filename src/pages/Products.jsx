@@ -39,7 +39,7 @@ import {
 } from '@/lib/productsModel';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import ProductCard, { SelectedBar } from '@/components/commerce/ProductCard';
+import ProductCard, { SelectedBar, ViewSwitch, savedView } from '@/components/commerce/ProductCard';
 import ProductSectionsPanel from '@/components/commerce/ProductSectionsPanel';
 import ProductEditor from '@/components/commerce/ProductEditor';
 import ProductSectionDialog from '@/components/commerce/ProductSectionDialog';
@@ -88,6 +88,7 @@ export default function Products() {
   const [editor, setEditor] = useState(null);           // { product | null, n }
   const [sectionDialog, setSectionDialog] = useState(null); // { section | null, n }
   const [picked, setPicked] = useState(() => new Set()); // the products selected on their cards
+  const [view, setView] = useState(savedView);          // tall | wide cards
   const [arranging, setArranging] = useState(false);    // a phone: the sections with their tools
   const [bulkOpen, setBulkOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);         // { kind: 'product' | 'section', row, error? }
@@ -153,6 +154,8 @@ export default function Products() {
     inactive: products.filter((p) => p.isActive === false).length,
   }), [products, ids]);
 
+  const chosen = visible.filter((p) => picked.has(p.id) && p.isActive !== false);
+
   // ── Changes ──────────────────────────────────────────────────────────────
   const refresh = () => {
     qc.invalidateQueries({ queryKey: [QUERY] });
@@ -173,7 +176,6 @@ export default function Products() {
   // Several at once, one after another. Those the server refused stay selected.
   const markPicked = useMutation({
     mutationFn: async (is86ed) => {
-      const chosen = visible.filter((p) => picked.has(p.id) && p.isActive !== false);
       const refused = [];
       for (const p of chosen) {
         try { await restaurantOpsApi.toggle86({ productId: p.id, is86ed }); } catch { refused.push(p); }
@@ -184,6 +186,23 @@ export default function Products() {
       setPicked(new Set(refused.map((p) => p.id)));
       if (done) toast.go(`${fmtCount(done)} ${is86ed ? 'sold out' : 'on sale again'}`);
       if (refused.length) toast.stop('Some were not changed', { description: refused.map((p) => p.name).join(', ') });
+    },
+    onSettled: () => refresh(),
+  });
+  // Off the menu, several at once. Those with open orders are refused and stay selected.
+  const hidePicked = useMutation({
+    mutationFn: async (chosen) => {
+      const refused = [];
+      for (const p of chosen) {
+        try { await productsApi.remove(p.id); } catch (err) { refused.push({ p, why: err.message }); }
+      }
+      return { done: chosen.length - refused.length, refused };
+    },
+    onSuccess: ({ done, refused }) => {
+      setPicked(new Set(refused.map(({ p }) => p.id)));
+      setConfirm(null);
+      if (done) toast.go(`${fmtCount(done)} off the ${words.place}`);
+      if (refused.length) toast.stop('Some were not hidden', { description: refused.map(({ p, why }) => (why ? `${p.name}: ${why}` : p.name)).join(' ') });
     },
     onSettled: () => refresh(),
   });
@@ -371,6 +390,7 @@ export default function Products() {
             <div style={{ flex: '1 1 180px', minWidth: 150 }}>
               <Input icon={Search} aria-label="Find an item" placeholder="Find an item" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
+            <ViewSwitch value={view} onChange={setView} />
             {locations.length > 0 && (
               <div style={{ flex: '0 1 200px', minWidth: 150 }}>
                 <Select
@@ -385,8 +405,8 @@ export default function Products() {
           )}
 
           {loading ? (
-            <div className="dish-grid">
-              {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={300} style={{ borderRadius: 'var(--r5)' }} />)}
+            <div className="dish-grid" data-view={view}>
+              {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={view === 'wide' ? 132 : 300} style={{ borderRadius: 'var(--r5)' }} />)}
             </div>
           ) : catalog.isError ? (
             <Card><QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="products-failed" /></Card>
@@ -412,13 +432,13 @@ export default function Products() {
                   </div>
                 </div>
               )}
-              <div data-testid="products-grid" className="dish-grid">
+              <div data-testid="products-grid" className="dish-grid" data-view={view}>
                 {visible.map((product) => (
                   <ProductCard
                     key={product.id} product={product} sectionName={sectionNames[product.catalogSectionId]}
                     soldOut={isSoldOut(product, ids)} canEdit={can.work} canMark={can.soldOutWork}
                     marking={mark.isPending && mark.variables?.product.id === product.id}
-                    selected={picked.has(product.id)} onSelect={can.soldOutWork ? pick : undefined}
+                    selected={picked.has(product.id)} onSelect={can.soldOutWork || can.work ? pick : undefined}
                     onEdit={openEditor} onDuplicate={(p) => duplicate.mutate(p)}
                     onDeactivate={(p) => setConfirm({ kind: 'product', row: p })}
                     onMark={(p, is86ed) => mark.mutate({ product: p, is86ed })}
@@ -427,8 +447,11 @@ export default function Products() {
                 ))}
               </div>
               <SelectedBar
-                count={visible.filter((p) => picked.has(p.id)).length} busy={markPicked.isPending}
-                onSoldOut={() => markPicked.mutate(true)} onSale={() => markPicked.mutate(false)} onClear={() => setPicked(new Set())}
+                count={chosen.length} busy={markPicked.isPending || hidePicked.isPending}
+                onSoldOut={can.soldOutWork ? () => markPicked.mutate(true) : undefined}
+                onSale={can.soldOutWork ? () => markPicked.mutate(false) : undefined}
+                onHide={can.work ? () => setConfirm({ kind: 'picked', rows: chosen }) : undefined}
+                onClear={() => setPicked(new Set())}
               />
             </>
           )}
@@ -470,6 +493,15 @@ export default function Products() {
         >
           Guests can no longer order it. It stays in your records and in past orders, and you can put it back from Edit.
           The server will not do this while the item has open orders.
+        </ProductConfirm>
+      )}
+      {confirm?.kind === 'picked' && (
+        <ProductConfirm
+          title={`Hide ${fmtCount(confirm.rows.length)} ${confirm.rows.length === 1 ? 'item' : 'items'} from the ${words.place}?`} confirmLabel="Hide"
+          busy={hidePicked.isPending} onConfirm={() => hidePicked.mutate(confirm.rows)} onClose={() => setConfirm(null)}
+        >
+          {confirm.rows.map((p) => p.name).join(', ')}. Guests can no longer order what is hidden. It stays in your records, and you can put it back from Edit.
+          An item with open orders stays on until they are done.
         </ProductConfirm>
       )}
       {confirm?.kind === 'section' && (

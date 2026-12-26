@@ -147,7 +147,7 @@ export default function TodayHome() {
   const today = useMemo(() => (stats ? takenToday(stats) : null), [stats]);
   const daily = useMemo(() => (stats ? revenueByDay(stats) : null), [stats]);
 
-  const needs = needsYouItems(type, { payments, orders, invoices, tabs, lowStock, reservations, alerts, housekeeping, frontDesk, trips, tripsCapped: Boolean(tripsQ.data?.capped) });
+  const needs = needsYouItems(type, { payments, orders, invoices, tabs, lowStock, reservations, alerts, housekeeping, frontDesk, trips, tripsCapped: Boolean(tripsQ.data?.capped), boardingCapped: tripsQ.data?.cappedIn?.includes('BOARDING') });
   const todayFeeds = {
     orders, today, reviews, kitchen, tabs, soldOut, frontDesk, housekeeping, trips, lowStock,
     tripsCapped: Boolean(tripsQ.data?.capped),

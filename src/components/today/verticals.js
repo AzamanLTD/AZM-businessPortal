@@ -37,7 +37,8 @@ const ready = (feed) => Boolean(feed) && feed.state === 'ready';
  * business has none) makes no item at all.
  *
  * @param {string} type  business type
- * @param {object} feeds { payments, orders, invoices, tabs, lowStock, reservations, alerts } in the feedOf shape
+ * @param {object} feeds { payments, orders, invoices, tabs, lowStock, reservations, alerts, trips } in the feedOf shape;
+ *   tripsCapped / boardingCapped say the trips, or the boarding ones, may be more than were sent
  */
 export function needsYouItems(type, feeds) {
   const items = [];
@@ -63,7 +64,7 @@ export function needsYouItems(type, feeds) {
   add('inspect-cleans', 'Awaiting inspection', 'Check the completed work', '/hotel-housekeeping', feeds.housekeeping,
     (d) => d.toInspect, { widget: 'housekeeping', act: 'Inspect the rooms', right: 'hotel.housekeeping.manage' });
   add('boarding-now', 'Boarding now', 'Open departures', '/transit', feeds.trips,
-    (rows) => feeds.tripsCapped || rows.some((t) => !t?.status) ? null : rows.filter((t) => t.status === 'BOARDING').length,
+    (rows) => (feeds.boardingCapped ?? feeds.tripsCapped) || rows.some((t) => !t?.status) ? null : rows.filter((t) => t.status === 'BOARDING').length,
     { widget: 'active-trips', act: 'See who is boarding', right: ['transit.trips.view', 'transit.trips.manage'] });
 
   add('payments-to-check', 'Payments to check', 'Customers say they paid you, or money has to go back', '/payments', feeds.payments, toDo, { act: 'Check the payments' });

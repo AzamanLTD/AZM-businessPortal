@@ -89,10 +89,31 @@ export const TRIP_ANSWER_CAP = 100;
 /** The trips still to leave, as nextDepartures reads them. */
 export const UPCOMING_TRIP_STATUSES = ['SCHEDULED', 'BOARDING'];
 
+/** How many answers are read one after another for a long timetable: 500 trips. */
+export const TRIP_PAGES = 5;
+
+/** Every trip of one question, following the server's nextCursor: { trips, capped }, or null when unreadable. */
+async function wholeAnswer(list, params) {
+  const trips = [];
+  let cursor = null;
+  for (let page = 0; page < TRIP_PAGES; page += 1) {
+    const answer = await list(cursor ? { ...params, cursor } : params);
+    if (!Array.isArray(answer?.trips)) return null;
+    trips.push(...answer.trips);
+    // An older server sends no cursor: a full answer may then not be all.
+    if (!answer.nextCursor) return { trips, capped: answer.hasMore !== false && answer.trips.length >= TRIP_ANSWER_CAP };
+    cursor = answer.nextCursor;
+  }
+  return { trips, capped: true };
+}
+
 /**
  * The trips in these statuses, one request per status (the route filters on
- * ?status=), merged into { success, trips, capped }. `capped` is true when any
- * answer came back full (see TRIP_ANSWER_CAP). Each answer is also filtered
+ * ?status=), merged into { success, trips, capped, cappedIn }. A long timetable is read to
+ * its end, answer after answer (TRIP_PAGES). `capped` is true when there are
+ * more trips than were read and `cappedIn` names the statuses
+ * that did: two weeks of timetable fill the scheduled answer and say nothing
+ * about how many are boarding. Each answer is also filtered
  * to its own status here, so a server that ignores the filter (and sends all
  * trips) still gives the right list, capped when it is full. An answer not in
  * the route's shape makes the whole result unreadable ({ trips: null }),
@@ -101,18 +122,18 @@ export const UPCOMING_TRIP_STATUSES = ['SCHEDULED', 'BOARDING'];
  * @param {(params: object) => Promise<any>} list   transit.list from marketplaceApi
  */
 export async function tripsByStatus(list, statuses = UPCOMING_TRIP_STATUSES) {
-  const answers = await Promise.all(statuses.map((status) => list({ status })));
+  const answers = await Promise.all(statuses.map((status) => wholeAnswer(list, { status })));
   const byId = new Map();
-  let capped = false;
+  const cappedIn = [];
   for (let i = 0; i < answers.length; i += 1) {
     const rows = answers[i]?.trips;
-    if (!Array.isArray(rows)) return { success: false, trips: null, capped: false };
-    if (rows.length >= TRIP_ANSWER_CAP) capped = true;
+    if (!Array.isArray(rows)) return { success: false, trips: null, capped: false, cappedIn: [] };
+    if (answers[i].capped) cappedIn.push(statuses[i]);
     for (const t of rows) {
       if (t && String(t.status || '').toUpperCase() === statuses[i]) byId.set(t.id, t);
     }
   }
-  return { success: true, trips: [...byId.values()], capped };
+  return { success: true, trips: [...byId.values()], capped: cappedIn.length > 0, cappedIn };
 }
 
 /** The upcoming trips (scheduled and boarding): the home page, its tab and the trip figures share this answer. */

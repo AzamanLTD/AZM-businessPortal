@@ -297,7 +297,7 @@ export default function Analytics() {
           />
           <StatCard
             label="Orders a day" icon={BarChart2} loading={loading} failed={failed || (!loading && ordersShown == null)}
-            value={ordersShown == null ? null : (ordersShown / 30).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}
+            value={ordersShown == null ? null : ordersShown > 0 && ordersShown < 3 ? 'Under 0.1' : (ordersShown / 30).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}
           />
           <StatCard
             label="Customers who have gone quiet" icon={Users}

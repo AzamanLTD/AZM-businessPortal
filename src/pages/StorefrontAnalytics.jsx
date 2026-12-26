@@ -20,6 +20,7 @@ import { Card, CardHead, CardBody, PageHead, StatCard, Empty, Failed, Skel, Tabs
 import { NoRight, Problem } from '@/components/growth/Problem';
 import { num, count, useMay, statusOf, isRefusal, PAGE_STYLE } from '@/lib/growthShared';
 import { useCedi } from '@/lib/CediRate';
+import { fmtCedi } from '@/lib/commerceMoney';
 
 const RANGES = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '90 days' }];
 const WIDGETS = {
@@ -41,6 +42,14 @@ const words = (s) => {
 const AXIS = { fill: 'var(--text-3)', fontSize: 13 };
 // Views are the focus series and carry the accent; taps stay in neutral ink, dashed on the line chart so the two differ by more than colour.
 const SECOND = 'var(--text-2)';
+
+/** What the orders came to: cedi orders at their own amounts, older dollar ones converted and added in words. */
+export function worthOf(stats, cedi) {
+  const { GHS, USDC } = stats?.totalOrderValueByCurrency || {};
+  const older = Number(USDC ?? stats?.totalOrderValue ?? 0);
+  const said = [GHS != null && fmtCedi(GHS), older > 0 && cedi.usdc(older)].filter(Boolean);
+  return said.length ? `Worth ${said.join(' and ')}` : undefined;
+}
 
 function Tip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
@@ -175,7 +184,7 @@ export default function StorefrontAnalytics() {
             <StatCard label="Tap rate" icon={Target} loading={q.isLoading || !ready} value={summary.avgCTR == null ? '—' : `${summary.avgCTR}%`} hint="Button taps per storefront view" />
             <StatCard
               label="Orders placed" icon={ShoppingBag} loading={q.isLoading || !ready} value={count(a?.orderStats?.totalOrders)}
-              hint={a?.orderStats ? `Worth ${cedi.usdc(a.orderStats.totalOrderValue)}, cedi orders not included` : undefined}
+              hint={worthOf(a?.orderStats, cedi)}
             />
           </div>
 
