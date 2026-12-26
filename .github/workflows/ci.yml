@@ -47,3 +47,14 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # What the published page is made of has no serious known weakness.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm audit --omit=dev --audit-level=high

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Alignment, Fit, Layout, useRive, useViewModel, useViewModelInstance } from '@rive-app/react-canvas';
+import { Alignment, Fit, Layout, RuntimeLoader, useRive, useViewModel, useViewModelInstance } from '@rive-app/react-canvas';
+import riveRuntime from '@rive-app/canvas/rive.wasm?url';
+import riveRuntimePlain from '@rive-app/canvas/rive_fallback.wasm?url';
 import { useAzTier } from '../../stage/useAzTier';
 import { applyViewModelProps } from './riveProps';
+
+// The player comes from our own address, never from another company's: the page
+// allows no other (vercel.json), and a shop on a slow line asks one place only.
+RuntimeLoader.setWasmUrl(riveRuntime);
+RuntimeLoader.setWasmFallbackUrl(riveRuntimePlain);
 
 /**
  * Plays a .riv file by URL and binds its view model from props.
