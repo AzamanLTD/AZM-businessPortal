@@ -69,6 +69,7 @@ function gridGeometry(room) {
 /** The label over a table: its name and its status, drawn the way every twin draws live state. */
 function TableLabel({ item, selected, serverState, pending, tier, onSelect, compact }) {
   const { visual } = item;
+  const toned = visual.known && visual.tone !== 'neutral';
   return (
     <TwinStateFrame serverState={serverState} pending={pending} tier={tier}>
       <button
@@ -83,16 +84,14 @@ function TableLabel({ item, selected, serverState, pending, tier, onSelect, comp
         className="floor-twin-label"
         style={{
           font: '600 13px/1.2 var(--font)', whiteSpace: 'nowrap', padding: '4px 10px', borderRadius: 'var(--rp)', cursor: 'pointer',
-          border: `1px solid ${selected ? 'var(--accent-ink)' : 'var(--line-firm)'}`,
-          background: selected ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)',
+          // A small preview has no room for the word: the label itself takes the status colour; the spoken name still carries the word.
+          border: `1px solid ${selected ? 'var(--accent-ink)' : compact && toned ? `var(--${visual.tone}-edge)` : 'var(--line-firm)'}`,
+          background: compact && toned ? `var(--${visual.tone}-bg)` : selected ? 'var(--accent-soft)' : 'var(--surface)', color: 'var(--text)',
           opacity: visual.known ? 1 : 0.6,
         }}
       >
         {item.label}
-        {compact ? (
-          // A small preview has no room for the word: a dot in the status colour (grey for unknown); the spoken name still carries the word.
-          <i aria-hidden style={{ display: 'inline-block', width: 7, height: 7, marginLeft: 6, borderRadius: '50%', background: visual.known && visual.tone !== 'neutral' ? `var(--${visual.tone})` : 'var(--text-3)' }} />
-        ) : (
+        {compact ? null : (
           <span style={{ marginLeft: 6, fontWeight: 500, color: visual.tone === 'neutral' ? 'var(--text-2)' : `var(--${visual.tone})` }}>{visual.label}</span>
         )}
       </button>

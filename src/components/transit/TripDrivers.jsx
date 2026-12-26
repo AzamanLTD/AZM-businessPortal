@@ -210,7 +210,7 @@ export default function TripDrivers({ trip, maySeeTeam, onClose, onTripChanged }
                         <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                           <span className="i-strong">{driverLabel(a.employee)}</span> <span className="i-small">{humanize(a.role)}</span>
                         </span>
-                        <Tag tone={st.tone}>{st.label}</Tag>
+                        <Tag tone={st.tone} mark={st.mark}>{st.label}</Tag>
                       </li>
                     );
                   })}

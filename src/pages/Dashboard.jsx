@@ -734,7 +734,7 @@ function RecentOrder({ order }) {
         </div>
       </div>
       <div className="h-tr__who">{who || '—'}</div>
-      <div className="h-tr__status"><Tag tone={status.tone}>{status.label}</Tag></div>
+      <div className="h-tr__status"><Tag tone={status.tone} mark={status.mark}>{status.label}</Tag></div>
       <span className="h-tr__amount" data-testid={`recent-order-${order.id}-money`}>{showMoney(orderMoney(order), rate)}</span>
     </Link>
   );

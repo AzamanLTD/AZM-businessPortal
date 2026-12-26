@@ -36,6 +36,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
   return (
     <li
       data-testid={`rail-ticket-${ticket.id}`} data-tone={age.tone} data-new={isNew || undefined}
+      data-state-edge={ticket.status === 'PREPARING' ? 'live' : waiting?.mark === 'paused' ? 'paused' : undefined}
       style={{ ...(isNew ? { outline: '3px solid var(--accent)' } : {}), listStyle: 'none', borderRadius: 'var(--r4)', border: `1px solid ${paper.border}`, background: paper.background, overflow: 'hidden' }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, padding: '12px 14px 8px' }}>
@@ -44,7 +45,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew }) {
             <span className="i-num" style={{ font: '600 16px/1.2 var(--font)', color: 'var(--text-2)' }}>#{ticket.ticketNumber ?? '—'}</span>
             <span style={{ font: '600 16px/1.2 var(--font)', color: 'var(--text)' }}>{ticket.tableNumber || 'Bar / counter'}</span>
             {ticket.isRush && <Tag tone="stop">Rush</Tag>}
-            {waiting && <Tag tone={waiting.tone}>{waiting.word}</Tag>}
+            {waiting && <Tag tone={waiting.tone} mark={waiting.mark}>{waiting.word}</Tag>}
           </div>
           {ticket.serverName && <div className="i-small" style={{ marginTop: 2 }}>{ticket.serverName}</div>}
         </div>

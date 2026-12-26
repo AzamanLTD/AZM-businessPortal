@@ -105,7 +105,7 @@ export default function TabPanel({
         </div>
         <div className="pos-ticket__tags">
           <Tag tone="neutral">{currency === 'GHS' ? (isWalkIn(tab) ? 'Walk-in, cash in cedis' : 'Cash, in cedis') : 'Pays in the Azaman app'}</Tag>
-          {state === 'ASKED' && <Tag tone="hold">Asked for the bill</Tag>}
+          {state === 'ASKED' && <Tag tone="hold" mark="waiting">Asked for the bill</Tag>}
           {state === 'BILL_SENT' && <Tag tone="neutral">Bill sent</Tag>}
           <Button variant="ghost" size="sm" className="pos-ticket__toggle" icon={folded ? ChevronUp : ChevronDown}
             aria-expanded={!folded} onClick={() => setOpen((v) => !v)} style={{ marginLeft: 'auto' }}>

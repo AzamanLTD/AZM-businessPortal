@@ -89,8 +89,8 @@ function BeaconRow({ beacon, canWrite, onEdit, onRotate, onRetire }) {
       <div className="i-row__main" style={{ flex: '1 1 260px', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span className="i-row__title">{beacon.label}</span>
-          <Tag tone="neutral" dot={false}>{frameLabel(beacon.frameType)}</Tag>
-          {!beacon.isActive && <Tag tone="hold" dot={false}>Paused</Tag>}
+          <Tag tone="neutral">{frameLabel(beacon.frameType)}</Tag>
+          {!beacon.isActive && <Tag tone="hold" mark="paused">Paused</Tag>}
         </div>
         {place && <div className="i-row__meta">{place}</div>}
         <BeaconIds beacon={beacon} />
@@ -118,7 +118,7 @@ function RetiredRow({ beacon, replacedBy }) {
       <div className="i-row__main" style={{ flex: '1 1 260px', gap: 6 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span className="i-row__title" style={{ color: 'var(--text-2)' }}>{beacon.label}</span>
-          <Tag tone="neutral" dot={false}>{frameLabel(beacon.frameType)}</Tag>
+          <Tag tone="neutral">{frameLabel(beacon.frameType)}</Tag>
         </div>
         <BeaconIds beacon={beacon} />
       </div>

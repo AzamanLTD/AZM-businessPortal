@@ -123,7 +123,7 @@ function Journey({ row: { trip, vehicle, status, role, assignmentDate } }) {
     <li data-testid="my-journey" style={{ borderTop: '1px solid var(--line)', paddingTop: 'calc(var(--u) * 3)', overflowWrap: 'anywhere' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'calc(var(--u) * 2)', justifyContent: 'space-between' }}>
         <span className="i-strong">{trip ? `${day(trip.departureAt)}, ${clock(trip.departureAt)}` : day(assignmentDate)}</span>
-        <Tag tone={duty.tone}>{duty.label}</Tag>
+        <Tag tone={duty.tone} mark={duty.mark}>{duty.label}</Tag>
       </div>
       {trip ? (
         <>

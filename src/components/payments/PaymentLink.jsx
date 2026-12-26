@@ -25,7 +25,7 @@ function Line({ payment, who, style }) {
   const latest = latestOf(payment);
   return (
     <div className="pay-line" style={style} data-testid={`payment-line-${payment.id}`}>
-      <Tag tone={state.tone}>{state.label}</Tag>
+      <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
       <span className="pay-line__text">{who ? `${who}, paid` : 'Paid'} to you directly: <strong className="i-num">{cedis(sumOf(payment))}</strong>{latest && `, proof sent ${moment(latest.sentAt)}`}</span>
       <Link className="pay-chip" to={paymentPath(payment.kind, payment.id)} aria-label={who ? `Open the payment of ${who}` : undefined}>{payment.state === 'WAITING' ? 'Check this payment' : 'Open the payment'}</Link>
     </div>

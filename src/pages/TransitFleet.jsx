@@ -230,7 +230,7 @@ export default function TransitFleet() {
                     <div className="i-h3" style={{ overflowWrap: 'anywhere' }}>{vehicleName(v)}</div>
                     <div className="i-small">{v.licensePlate ? <Code>{v.licensePlate}</Code> : 'No licence plate'}</div>
                   </div>
-                  <Tag tone={state.tone}>{state.label}</Tag>
+                  <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
                 </div>
                 {safeImageUrl(v.imageUrl) && (
                   <img

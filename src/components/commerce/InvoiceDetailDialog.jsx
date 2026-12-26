@@ -182,7 +182,7 @@ function Body({ target, onClose, rights, act, onPdf }) {
       <div style={{ display: 'grid', gap: 16, maxHeight: '62vh', overflowY: 'auto', paddingRight: 2 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Tag tone={status.tone}>{status.label}</Tag>
+            <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag>
             {due?.late && <Tag tone="stop">Late</Tag>}
           </div>
           <dl style={{ margin: 0, display: 'grid', gap: 2, textAlign: 'right', font: '400 13px/1.45 var(--font)', color: 'var(--text-3)' }}>

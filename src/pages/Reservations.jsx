@@ -67,11 +67,11 @@ const LEDE = 'Who is booked, what is waiting for your answer, and the days ahead
 
 // ReservationStatus (schema.prisma): every value, with the tone it carries.
 const STATUS = {
-  PENDING: { label: 'Pending', tone: 'hold' },
+  PENDING: { label: 'Pending', tone: 'hold', mark: 'waiting' },
   CONFIRMED: { label: 'Confirmed', tone: 'cool' },
   CHECKED_IN: { label: 'Checked in', tone: 'go' },
   CHECKED_OUT: { label: 'Checked out', tone: 'neutral' },
-  COMPLETED: { label: 'Completed', tone: 'go' },
+  COMPLETED: { label: 'Completed', tone: 'go', mark: 'done' },
   CANCELLED_CUSTOMER: { label: 'Cancelled by guest', tone: 'stop' },
   CANCELLED_BUSINESS: { label: 'Cancelled by business', tone: 'stop' },
   NO_SHOW: { label: 'No-show', tone: 'stop' },
@@ -794,7 +794,7 @@ function ReservationTable({
               {paid && live ? <span className="rw-pair__sub">Paid in Azaman</span> : null}
               <PaymentChip payment={paymentOf(r.id)} whose={ref} />
             </td>
-            <Pair main={<Stands tone={meta.tone}>{meta.label}</Stands>} />
+            <Pair main={<Stands tone={meta.tone} mark={meta.mark}>{meta.label}</Stands>} />
             <Says>
               {can.work && r.status === 'PENDING' && (
                 <Do icon={CheckCircle2} tone="go" disabled={busy} label={`Confirm booking ${ref}`} onClick={() => onConfirm(r)}>Confirm</Do>

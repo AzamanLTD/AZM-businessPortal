@@ -2,6 +2,7 @@
 @import '@fontsource-variable/geist-mono';
 @import './desk.css';
 @import './kit.css';
+@import './mark.css';
 @import './board.css';
 @import './rows.css';
 @import './phone.css';
@@ -387,27 +388,22 @@ body {
 @keyframes i-turn { to { transform: rotate(360deg); } }
 
 /* ==========================================================================
-   9. TAG / STATUS — a still dot and a word
+   9. TAG / STATUS — a word on a label in the colour of its state. No dot:
+      the owner's rule (no small coloured circles for how something stands).
    ========================================================================== */
 .i-tag {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 24px; padding: 0 10px 0 8px;
+  height: 24px; padding: 0 10px;
   border: 0; border-radius: var(--rp);
   font: 500 var(--t-sm)/1 var(--font);
   white-space: nowrap;
 }
-.i-tag > i { width: 6px; height: 6px; border-radius: 50%;
-  background: currentColor; flex: none; }
 .i-tag--neutral { color: var(--text-2); background: var(--surface-sunk); }
 .i-tag--go   { color: var(--go);   background: var(--go-bg); }
 .i-tag--hold { color: var(--hold); background: var(--hold-bg); }
 .i-tag--stop { color: var(--stop); background: var(--stop-bg); }
-/* Colour is for status that wants a decision: go, hold, stop. Cool and flux
-   are information (a channel, a stage), so the pill stays neutral and only
-   its dot carries the hue. */
-.i-tag--cool, .i-tag--flux { color: var(--text-2); background: var(--surface-sunk); }
-.i-tag--cool > i { background: var(--cool); }
-.i-tag--flux > i { background: var(--flux); }
+.i-tag--cool { color: var(--cool); background: var(--cool-bg); }
+.i-tag--flux { color: var(--flux); background: var(--flux-bg); }
 
 /* ==========================================================================
   10. KBD

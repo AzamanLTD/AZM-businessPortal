@@ -483,7 +483,7 @@ export default function TransitTrips() {
                       {capacity && takenKnown !== null ? <Progress value={taken} max={capacity} /> : null}
                     </td>
                     <td data-numeric className="i-num">{ghs(t.fareGhs)}</td>
-                    <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                    <td><Tag tone={status.tone} mark={status.mark}>{status.label}</Tag></td>
                     <td>
                       <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
                         <Button variant="ghost" size="sm" iconOnly icon={Armchair} aria-label={`Seats of ${t.routeName}`} title="Seats" onClick={() => setSeatsFor(t)} />

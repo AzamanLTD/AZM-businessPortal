@@ -332,7 +332,7 @@ export default function RestaurantTables() {
                         </div>
                       )}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <Tag tone={state.tone}>{state.label}</Tag>
+                        <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
                         {selected.currentTab && <span className="i-small">{selected.currentTab.customerName} · opened <span className="i-num">{when(selected.currentTab.openedAt)} ({minutesBetween(selected.currentTab.openedAt)} min)</span></span>}
                       </div>
 

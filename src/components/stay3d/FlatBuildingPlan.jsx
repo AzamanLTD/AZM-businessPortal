@@ -3,7 +3,7 @@
  * for reduced motion and for browsers with no WebGL2, the view while the 3D
  * loads, and the keyboard way round the building.
  *
- * A room is a plain tile: its status is the dot and the word on it, never its
+ * A room is a plain tile: its status is the word on a tinted label, never its
  * fill; an unknown status is a grey "—". Each tile is wrapped in TwinStateFrame,
  * so a change the server has not confirmed shows dashed with "updating…".
  *
@@ -15,7 +15,8 @@ import { useRef, useState } from 'react';
 import TwinStateFrame from '@/stage/states/TwinStateFrame';
 import { allRooms, neighbourRoom, roomVisual, serverStatusOf, spokenRoom } from './stayTwinModel';
 
-const toneInk = (tone) => (tone === 'neutral' ? 'var(--text-3)' : `var(--${tone})`);
+const toneInk = (tone) => (tone === 'neutral' ? 'var(--text-2)' : `var(--${tone})`);
+const toneFill = (tone) => (tone === 'neutral' ? 'var(--surface-sunk)' : `var(--${tone}-bg)`);
 
 export default function FlatBuildingPlan({ building, selectedId = null, selectedFloor = null, tier = 'still', pendingOf, onSelect }) {
   const root = useRef(null);
@@ -72,8 +73,7 @@ export default function FlatBuildingPlan({ building, selectedId = null, selected
                     }}
                   >
                     <span style={{ font: '600 14px/1.2 var(--font)' }}>{room.roomNumber}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, font: '500 12px/1.2 var(--font)', color: 'var(--text-2)' }}>
-                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: toneInk(visual.tone), flex: 'none' }} />
+                    <span style={{ maxWidth: '100%', padding: '2px 6px', marginLeft: -2, borderRadius: 'var(--rp)', font: '500 12px/1.2 var(--font)', color: toneInk(visual.tone), background: toneFill(visual.tone) }}>
                       {visual.label}
                     </span>
                   </button>

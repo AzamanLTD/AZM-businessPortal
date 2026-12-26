@@ -367,7 +367,7 @@ export default function Employees() {
                     const stars = num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} of 5 from ${e.ratingCount}` : null;
                     return (
                       <Row key={e.id} testId="employee-row" quiet={e.status === 'TERMINATED'} onOpen={() => setViewing(e)}>
-                        <Who name={personName(e.user)} detail={personDetail(e.user)} onOpen={() => setViewing(e)} after={e.status === 'ACTIVE' ? null : <Tag tone={st.tone}>{st.label}</Tag>} />
+                        <Who name={personName(e.user)} detail={personDetail(e.user)} onOpen={() => setViewing(e)} after={e.status === 'ACTIVE' ? null : <Tag tone={st.tone} mark={st.mark}>{st.label}</Tag>} />
                         <Pair main={roleLabel(e.role)} sub={[e.title, e.department].filter(Boolean).join(', ') || null} />
                         <Pair figure main={amount} sub={every} />
                         <Pair wide figure main={num(e.totalHours) == null ? null : `${num(e.totalHours).toLocaleString('en-GB')} h`}

@@ -16,7 +16,7 @@ export default function VerticalHero({ vertical, title, lede }) {
   return (
     <header className="td-head vh" data-testid="vertical-hero" data-vertical={vertical?.key || 'none'}>
       <div className="vh__text">
-        {vertical ? <span className="vh__kicker" data-testid="vh-kicker"><i aria-hidden />{vertical.label}</span> : null}
+        {vertical ? <span className="vh__kicker" data-testid="vh-kicker">{vertical.label}</span> : null}
         <h1 className="td-title">{title}</h1>
         <p className="td-lede">{lede}</p>
       </div>

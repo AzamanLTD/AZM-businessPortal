@@ -204,7 +204,7 @@ export default function HotelRooms() {
                                   {sells.weekend && room.weekendPriceGhs != null && <span className="i-small"> · weekend {fmtGhs(room.weekendPriceGhs)}</span>}
                                   {sells.day && room.dayPriceGhs != null && <span className="i-small"> · day {fmtGhs(room.dayPriceGhs)}</span>}
                                 </td>
-                                <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                                <td><Tag tone={status.tone} mark={status.mark}>{status.label}</Tag></td>
                                 <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => setEditingId(room.id)}>{can.manage ? 'Manage' : 'View'}</Button></td>
                               </tr>
                             );
@@ -522,7 +522,7 @@ function RoomDialog({ room, canManage, types, sells, onClose, onChanged, onBlock
         <form onSubmit={(e) => { e.preventDefault(); if (canManage && valid) save.mutate(); }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <section style={{ display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="i-caption">Status</span><Tag tone={current.tone}>{current.label}</Tag>
+              <span className="i-caption">Status</span><Tag tone={current.tone} mark={current.mark}>{current.label}</Tag>
             </div>
             {canManage ? (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

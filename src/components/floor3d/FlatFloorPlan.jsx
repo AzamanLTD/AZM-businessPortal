@@ -3,7 +3,7 @@
  * for reduced motion and for browsers with no WebGL2, the view while the 3D
  * loads, and the keyboard way to arrange tables.
  *
- * A table is a plain tile: its status is the dot and the word on it, never its
+ * A table is a plain tile: its status is the word on a tinted label, never its
  * fill; an unknown status is a grey "—". Each tile is wrapped in TwinStateFrame,
  * so a change the server has not confirmed shows dashed with "updating…".
  *
@@ -139,7 +139,7 @@ export default function FlatFloorPlan({
                     if (editing) onConfigure?.(table, spot);
                     onSelect(table.id);
                   }}
-                  // A table is a plain tile: its status is the dot and the word on it, never its fill.
+                  // A table is a plain tile: its status is the word on a tinted label, never its fill.
                   style={{
                     width: spot.w, height: spot.h, display: 'flex', flexDirection: 'column',
                     alignItems: 'center', justifyContent: 'center', gap: tight ? 3 : 5, padding: tight ? 6 : 8, cursor: editing ? 'grab' : 'pointer', userSelect: 'none',
@@ -151,8 +151,8 @@ export default function FlatFloorPlan({
                   }}
                 >
                   <span style={{ font: '600 14px/1.2 var(--font)', textAlign: 'center', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: tight ? 1 : 2, WebkitBoxOrient: 'vertical', maxWidth: '100%' }}>{table.label}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', font: '500 13px/1.1 var(--font)', color: TONE_INK[visual.tone] || 'var(--text-2)', textAlign: 'center' }}>
-                    <i aria-hidden style={{ width: 6, height: 6, flex: 'none', borderRadius: '50%', background: 'currentColor' }} />{visual.label}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', padding: tight ? '2px 6px' : '3px 8px', borderRadius: 'var(--rp)', font: '500 13px/1.1 var(--font)', color: TONE_INK[visual.tone] || 'var(--text-2)', background: TONE_INK[visual.tone] ? `var(--${visual.tone}-bg)` : 'var(--surface-sunk)', textAlign: 'center' }}>
+                    {visual.label}
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                     {spot.seats != null && (

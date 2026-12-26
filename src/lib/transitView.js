@@ -127,11 +127,11 @@ export function vehicleName(v) {
 // server's own routes write (the cancel route, the reassignment, the page).
 export const TRIP_STATUS = {
   SCHEDULED: { label: 'Scheduled', tone: 'neutral' },
-  BOARDING: { label: 'Boarding', tone: 'hold' },
-  DEPARTED: { label: 'On the road', tone: 'cool' },
+  BOARDING: { label: 'Boarding', tone: 'hold', mark: 'live' },
+  DEPARTED: { label: 'On the road', tone: 'cool', mark: 'live' },
   COMPLETED: { label: 'Completed', tone: 'go' },
   CANCELLED: { label: 'Cancelled', tone: 'stop' },
-  DELAYED: { label: 'Delayed', tone: 'hold' },
+  DELAYED: { label: 'Delayed', tone: 'hold', mark: 'paused' },
   ACTIVE: { label: 'Replacement trip', tone: 'cool' },
   ARRIVED: { label: 'Arrived', tone: 'go' },
 };

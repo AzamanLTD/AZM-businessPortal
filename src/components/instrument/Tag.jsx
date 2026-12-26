@@ -1,14 +1,17 @@
 import clsx from 'clsx';
 
+import { StateMark } from './StateMark';
+
 /**
- * A status: a still dot and a word. `live` marks a state that is changing
- * right now (on duty, cooking); it is said in words by the tag itself and
- * the dot does not move.
+ * A status: a word on a label in the colour of its state, never a coloured dot
+ * beside it. `mark` draws what kind of state it is (StateMark): live, paused,
+ * waiting, done or stopped. `live` is the short way to write mark="live", for a
+ * state that is going on right now (on duty, cooking).
  */
-export function Tag({ tone = 'neutral', live = false, dot = true, children, className }) {
+export function Tag({ tone = 'neutral', live = false, mark = live ? 'live' : undefined, children, className }) {
   return (
-    <span className={clsx('i-tag', `i-tag--${tone}`, live && 'i-tag--live', !dot && 'i-tag--plain', className)}>
-      {dot ? <i aria-hidden /> : null}
+    <span className={clsx('i-tag', `i-tag--${tone}`, className)}>
+      {mark ? <StateMark of={mark} /> : null}
       {children}
     </span>
   );

@@ -29,22 +29,22 @@ export const ORDER_REFUND = 'orders.refund';
 
 /**
  * The seven order statuses, in the order an order moves through them. `tone` is
- * the Tag's; `dot` is the colour of a board column's dot.
+ * the Tag's.
  */
 export const ORDER_STATUSES = [
-  { value: 'AWAITING_PAYMENT', label: 'Awaiting payment', tone: 'hold', dot: 'var(--hold)', hint: 'The customer has not paid yet.' },
-  { value: 'PAID', label: 'Paid', tone: 'cool', dot: 'var(--cool)', hint: 'Paid, and waiting to be handed over.' },
-  { value: 'DELIVERED', label: 'Delivered', tone: 'neutral', dot: 'var(--accent-ink)', hint: 'Handed over, waiting for the customer.' },
-  { value: 'COMPLETED', label: 'Completed', tone: 'go', dot: 'var(--go)', hint: 'Done.' },
-  { value: 'DISPUTED', label: 'Disputed', tone: 'stop', dot: 'var(--stop)', hint: 'A dispute is open on the payment.' },
-  { value: 'REFUNDED', label: 'Refunded', tone: 'neutral', dot: 'var(--text-3)', hint: 'The payment went back to the customer.' },
-  { value: 'CANCELLED', label: 'Cancelled', tone: 'neutral', dot: 'var(--text-3)', hint: 'Cancelled.' },
+  { value: 'AWAITING_PAYMENT', label: 'Awaiting payment', tone: 'hold', mark: 'waiting', hint: 'The customer has not paid yet.' },
+  { value: 'PAID', label: 'Paid', tone: 'cool', hint: 'Paid, and waiting to be handed over.' },
+  { value: 'DELIVERED', label: 'Delivered', tone: 'neutral', hint: 'Handed over, waiting for the customer.' },
+  { value: 'COMPLETED', label: 'Completed', tone: 'go', mark: 'done', hint: 'Done.' },
+  { value: 'DISPUTED', label: 'Disputed', tone: 'stop', hint: 'A dispute is open on the payment.' },
+  { value: 'REFUNDED', label: 'Refunded', tone: 'neutral', hint: 'The payment went back to the customer.' },
+  { value: 'CANCELLED', label: 'Cancelled', tone: 'neutral', hint: 'Cancelled.' },
 ];
 const BY_STATUS = Object.fromEntries(ORDER_STATUSES.map((s) => [s.value, s]));
 const words = (value) => String(value || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 /** A status the page does not know is shown in plain words, never hidden or called something else. */
-export const statusOf = (value) => BY_STATUS[value] || { value, label: value ? words(value) : 'Unknown', tone: 'neutral', dot: 'var(--text-3)', hint: '' };
+export const statusOf = (value) => BY_STATUS[value] || { value, label: value ? words(value) : 'Unknown', tone: 'neutral', hint: '' };
 export const isStatus = (value) => Boolean(BY_STATUS[value]);
 
 /** The escrow's statuses (EscrowStatus), as a person would say them. */

@@ -199,7 +199,7 @@ function OrderRow({ order }) {
       </span>
       <span className="td-order__end">
         <span className="td-order__amount" data-testid={`td-order-${order.id}-money`}>{showMoney(orderMoney(order), rate)}</span>
-        <Tag tone={status.tone}>{status.label}</Tag>
+        <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag>
       </span>
     </Link>
   );

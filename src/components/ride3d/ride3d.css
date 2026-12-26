@@ -4,7 +4,7 @@
 .ride-line__name { font: 600 13px/1.3 var(--font); color: var(--text); }
 .ride-line__track { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .ride-post { display: grid; gap: 2px; justify-items: center; font: 500 12px/1.2 var(--font); color: var(--text-2); max-width: 96px; text-align: center; }
-.ride-post::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); }
+.ride-post::before { content: ''; width: 4px; height: 18px; border-radius: 2px; background: var(--text-3); }
 .ride-ribbon { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 64px; padding: 0 8px; }
 .ride-ribbon::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--line-firm); z-index: 0; }
 .ride-side { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }

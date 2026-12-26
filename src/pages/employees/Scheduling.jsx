@@ -21,7 +21,7 @@ import {
 import { shiftApi, employeeApi } from '@/lib/marketplaceApi';
 import { clock, dateOnly, dateTime, failure, personName, said, useRights } from '@/lib/peopleKit';
 import {
-  Avatar, Button, Card, CardBody, CardHead, ConfirmRail, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
+  Avatar, Button, Card, CardBody, CardHead, ConfirmRail, Dialog, Empty, Failed, Input, LiveRing, PageHead, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 
@@ -579,7 +579,7 @@ function OnDuty({ query }) {
           <Card key={s.id} data-testid="duty-row">
             <CardBody>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                <Avatar name={who} size={40} />
+                <LiveRing><Avatar name={who} size={40} squircle /></LiveRing>
                 <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
                   <div className="i-h3">{who}</div>
                   <div className="i-small i-num">

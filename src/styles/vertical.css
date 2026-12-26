@@ -27,7 +27,6 @@
   margin-bottom: calc(var(--u) * 2); border-radius: var(--rp); background: var(--v-soft); color: var(--v-ink);
   font: 600 var(--t-xs)/1 var(--font);
 }
-.vh__kicker > i { width: calc(var(--u) * 2); height: calc(var(--u) * 2); border-radius: 50%; background: var(--v); }
 
 /* ── The picture ───────────────────────────────────────────────────────── */
 .vs { display: block; width: 100%; height: auto; overflow: visible; }

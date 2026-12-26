@@ -464,7 +464,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
       style={{ paddingLeft: chromePx('statusBarHorizontalPaddingDp'), paddingRight: chromePx('statusBarHorizontalPaddingDp'), paddingTop: chromePx('statusBarVerticalPaddingDp'), paddingBottom: chromePx('statusBarVerticalPaddingDp'), fontSize: chromePx('statusBarFontSizeDp'), background: accent, color: labelInk(accent) }}>
       <span className="font-semibold">9:41</span>
       <div style={{ display: 'flex', gap: chromePx('statusBarIconGapDp') }}>
-        <span>●●●</span><span>WiFi</span><span>100%</span>
+        <span>Azaman</span><span>WiFi</span><span>100%</span>
       </div>
     </div>
 
@@ -540,7 +540,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
     <div style={{ height: chromePx('navHeightDp'), background: surface, borderTop: `${chromePx('identityBorderWidthDp')}px solid ${tokens.border || '#eee'}`, display: 'flex', alignItems: 'center', justifyContent: 'space-around', paddingLeft: chromePx('navHorizontalPaddingDp'), paddingRight: chromePx('navHorizontalPaddingDp') }}>
       {navTabs.map((tab, i) => (
         <div key={tab} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: chromePx('navItemGapDp') }}>
-          <div style={{ width: chromePx('navIndicatorDp'), height: chromePx('navIndicatorDp'), borderRadius: '50%', background: i === 0 ? accent : `${accent}20` }} />
+          <div style={{ width: chromePx('navIndicatorDp'), height: chromePx('navIndicatorDp'), borderRadius: '30%', background: i === 0 ? accent : `${accent}20` }} />
           <span style={{ fontSize: chromePx('navLabelFontSizeDp'), color: i === 0 ? accent : tokens.textSecondary || '#aaa', fontWeight: i === 0 ? 700 : 400 }}>{tab}</span>
         </div>
       ))}

@@ -21,7 +21,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronLeft, CornerUpLeft, Edit3, RefreshCw, SearchX, Truck } from '@/components/icons';
+import { AlertTriangle, Check, ChevronLeft, CornerUpLeft, Edit3, RefreshCw, SearchX, Truck } from '@/components/icons';
 
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
@@ -71,18 +71,22 @@ function Timeline({ order }) {
   return (
     <ol style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="order-timeline">
       {steps.map((s, i) => (
-        <li key={s.key} style={{ position: 'relative', display: 'grid', gridTemplateColumns: '16px 1fr', gap: 12, paddingBottom: i < steps.length - 1 ? 18 : 0 }}>
+        <li key={s.key} style={{ position: 'relative', display: 'grid', gridTemplateColumns: '24px 1fr', gap: 12, paddingBottom: i < steps.length - 1 ? 18 : 0 }}>
           {i < steps.length - 1 && (
-            <span aria-hidden style={{ position: 'absolute', left: 7, top: 18, bottom: 0, width: 2, borderRadius: 1, background: steps[i + 1].reached ? 'var(--accent)' : 'var(--line)' }} />
+            <span aria-hidden style={{ position: 'absolute', left: 11, top: 26, bottom: 0, width: 2, borderRadius: 1, background: steps[i + 1].reached ? 'var(--accent)' : 'var(--line)' }} />
           )}
           <span
             aria-hidden
             style={{
-              width: 16, height: 16, marginTop: 2, borderRadius: '50%', boxSizing: 'border-box',
-              border: `2px solid ${s.reached ? 'var(--accent)' : 'var(--line-firm)'}`,
-              background: s.current ? 'var(--accent)' : 'var(--surface)',
+              width: 24, height: 24, borderRadius: 8, boxSizing: 'border-box', display: 'grid', placeItems: 'center',
+              font: '600 12px/1 var(--font)',
+              border: `1.5px solid ${s.reached ? 'var(--accent)' : 'var(--line-firm)'}`,
+              color: s.reached ? 'var(--accent-text)' : 'var(--text-3)',
+              background: s.reached ? 'var(--accent)' : 'var(--surface)',
             }}
-          />
+          >
+            {s.reached ? <Check size={14} strokeWidth={2.5} /> : i + 1}
+          </span>
           <div style={{ minWidth: 0 }}>
             <div style={{ font: '500 14px/1.4 var(--font)', color: s.reached ? 'var(--text)' : 'var(--text-3)' }}>{s.label}</div>
             <div className="i-small">{s.reached ? (when(s.at) || 'Time not recorded') : 'Not yet'}</div>
@@ -292,7 +296,7 @@ export default function OrderDetail() {
           <Card data-testid="order-summary">
             <CardHead>
               <span>The order</span>
-              <Tag tone={status.tone}>{status.label}</Tag>
+              <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag>
             </CardHead>
             <CardBody style={{ display: 'grid', gap: 20 }}>
               <div style={{ display: 'grid', gap: 4 }}>
@@ -402,7 +406,7 @@ export default function OrderDetail() {
           <Card data-testid="order-payment">
             <CardHead>
               <span>Payment</span>
-              {held && <Tag tone={held.tone}>{held.label}</Tag>}
+              {held && <Tag tone={held.tone} mark={held.mark}>{held.label}</Tag>}
             </CardHead>
             <CardBody style={{ display: 'grid', gap: 16 }}>
               {escrow ? (

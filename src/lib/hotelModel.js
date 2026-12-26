@@ -105,8 +105,8 @@ export const ROOM_STATUS = {
   OCCUPIED: { label: 'Occupied', tone: 'cool' },
   RESERVED: { label: 'Reserved', tone: 'neutral' },
   DIRTY: { label: 'Dirty', tone: 'hold' },
-  CLEANING: { label: 'Being cleaned', tone: 'hold' },
-  MAINTENANCE: { label: 'Out of service', tone: 'stop' },
+  CLEANING: { label: 'Being cleaned', tone: 'hold', mark: 'live' },
+  MAINTENANCE: { label: 'Out of service', tone: 'stop', mark: 'paused' },
 };
 export const roomStatus = (status) => ROOM_STATUS[status] || { label: status ? String(status) : 'Unknown', tone: 'neutral' };
 
@@ -283,7 +283,7 @@ export const RACK_KINDS = {
   occupied: { label: 'In house', tone: 'cool' },
   reserved: { label: 'Booked', tone: 'neutral' },
   dirty: { label: 'Dirty', tone: 'hold' },
-  cleaning: { label: 'Cleaning', tone: 'hold' },
+  cleaning: { label: 'Cleaning', tone: 'hold', mark: 'live' },
   out: { label: 'Out of service', tone: 'stop' },
 };
 

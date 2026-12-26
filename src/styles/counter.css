@@ -66,7 +66,7 @@
 .pos-tab__time { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .pos-tab__tags { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .pos-tab__pay { font: 500 12px/1 var(--font); color: var(--text-3); white-space: nowrap; }
-.pos-tab .i-tag { height: 22px; padding: 0 8px 0 7px; font-size: 12px; gap: 5px; }
+.pos-tab .i-tag { height: 22px; padding: 0 8px; font-size: 12px; gap: 5px; }
 
 /* ── The body: the menu beside the ticket ───────────────────────────────── */
 .pos-body { display: grid; gap: 16px; min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
