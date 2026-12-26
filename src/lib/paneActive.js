@@ -2,11 +2,11 @@
  * Whether the page asking is the one in use.
  *
  * Pages stay open on the desk when another page is brought forward
- * (components/desk). A folded page cannot be clicked or tabbed into, but
+ * (components/desk). A page out of sight cannot be clicked or tabbed into, but
  * anything it listens for on the whole window still reaches it: a key pressed
- * while typing on another page would be heard by every folded page that
+ * while typing on another page would be heard by every open page that
  * listens for keys. So a page that listens beyond itself (keys on `window` or
- * `document`) asks this first and stays deaf while it is folded.
+ * `document`) asks this first and stays deaf while it is out of sight.
  *
  * Outside the desk (a test, a harness, the sign-in page) the answer is yes.
  */

@@ -49,7 +49,7 @@ export function BusinessDesk({
     ? (to) => (adminRouteRenderable(adminContractFor(to)) ? null : adminRefusal(to))
     : undefined), [navProps.isAdminView]);
 
-  // A spine's figure is fetched only for someone the server would answer.
+  // A tab's figure is fetched only for someone the server would answer.
   const { isAdminView, isOwner, hasPermission } = navProps;
   const may = useCallback(
     (perm) => !isAdminView && (!!isOwner || !!hasPermission?.(perm)),

@@ -12,7 +12,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 //   - every entry is a link, and the one in use says so (aria-current);
 //   - the admin-view contract: a page the server would refuse an admin stays
 //     in its bar, switched off, with the reason, and pressing it goes nowhere;
-//   - pages laid on the desk fold to spines and come back.
+//   - every page opened is a tab, and comes back from it.
 
 const mockAuth = {
   adminBusinesses: [],
@@ -204,32 +204,31 @@ describe('Admin-view contract, in every bar', () => {
   });
 });
 
-describe('Choosing a page lays it on the desk', () => {
-  it('opens beside the home sheet, which folds to a spine and stays', () => {
+describe('Choosing a page opens it as a tab', () => {
+  it('opens over the home page, which keeps its tab', () => {
     renderDesk(navProps());
     press(linkIn(top(), '/messages'));
 
     expect(where()).toBe('/messages');
     expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'false');
-    expect(screen.getByTestId('spine-/')).toBeTruthy();
-    // Both pages are still drawn: the folded one keeps what was on it.
+    expect(screen.getByTestId('tab-/')).toBeTruthy();
+    // Both pages are still drawn: the one out of sight keeps what was on it.
     expect(screen.getAllByTestId('page-slot')).toHaveLength(2);
     expect(linkIn(top(), '/messages')).toHaveAttribute('aria-current', 'page');
 
-    // Pressing the spine brings the home sheet back; the other folds.
-    press(screen.getByTestId('spine-/'));
+    // Pressing its tab brings the home page back; the other stays open.
+    press(screen.getByTestId('tab-/'));
     expect(where()).toBe('/');
     expect(screen.getByTestId('pane-/')).toHaveAttribute('data-active', 'true');
     expect(screen.getByTestId('pane-/messages')).toBeTruthy();
   });
 
-  it('closing the sheet in use shows its neighbour; home has no close', () => {
+  it('closing the page in use shows its neighbour; home has no close', () => {
     renderDesk(navProps());
     press(linkIn(top(), '/messages'));
-    const messages = screen.getByTestId('pane-/messages');
-    press(within(messages).getAllByLabelText('Close Messages')[0]);
+    press(within(screen.getByTestId('open-tabs')).getByLabelText('Close Messages'));
     expect(screen.queryByTestId('pane-/messages')).toBeNull();
     expect(where()).toBe('/');
-    expect(within(screen.getByTestId('pane-/')).queryByLabelText('Close Home')).toBeNull();
+    expect(screen.queryByLabelText('Close Home')).toBeNull();
   });
 });

@@ -115,7 +115,7 @@ export async function tripsByStatus(list, statuses = UPCOMING_TRIP_STATUSES) {
   return { success: true, trips: [...byId.values()], capped };
 }
 
-/** The upcoming trips (scheduled and boarding): the home page, the desk spine and the trip figures share this answer. */
+/** The upcoming trips (scheduled and boarding): the home page, its tab and the trip figures share this answer. */
 export const askUpcomingTrips = (list) => tripsByStatus(list, UPCOMING_TRIP_STATUSES);
 
 /**

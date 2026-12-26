@@ -33,6 +33,8 @@ export const MODES = { light: 'Light', dark: 'Dark', auto: 'Device' };
 // Full and Lite move; Calm is the Still tier (nothing moves). The same three
 // tiers as the visual quality in the app (src/stage/tier.js).
 export const MOTIONS = { full: 'Full', lite: 'Lite', calm: 'Calm' };
+/** Where the open pages stand on a wide screen; on a phone they are always at the top. */
+export const TABS_AT = { top: 'At the top', left: 'At the left' };
 
 /** The visual tier a movement choice stands for: Full, Lite or Still. */
 export const tierOfMotion = (motion) => (motion === 'calm' ? 'still' : motion === 'lite' ? 'lite' : 'full');
@@ -80,7 +82,7 @@ export function defaultLook(kind) {
   return presetLook(LOOK_FOR_TYPE[kind] || HOUSE_LOOK) || presetLook('ink');
 }
 
-export const DEFAULT_COMFORT = { mode: 'light', motion: 'full', sidenav: 'open' };
+export const DEFAULT_COMFORT = { mode: 'light', motion: 'full', sidenav: 'open', tabs: 'top' };
 
 const oneOf = (value, table, fallback) => (Object.prototype.hasOwnProperty.call(table, value) ? value : fallback);
 
@@ -110,6 +112,7 @@ export function normalizeComfort(raw) {
     mode: oneOf(r.mode, MODES, DEFAULT_COMFORT.mode),
     motion: oneOf(r.motion, MOTIONS, DEFAULT_COMFORT.motion),
     sidenav: r.sidenav === 'collapsed' ? 'collapsed' : 'open',
+    tabs: oneOf(r.tabs, TABS_AT, DEFAULT_COMFORT.tabs),
   };
 }
 

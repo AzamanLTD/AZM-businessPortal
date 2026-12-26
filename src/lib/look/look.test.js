@@ -162,11 +162,11 @@ describe('what was stored is never trusted', () => {
   });
 
   it('comfort falls back to light, full movement, page names shown', () => {
-    expect(normalizeComfort(undefined)).toEqual({ mode: 'light', motion: 'full', sidenav: 'open' });
-    expect(normalizeComfort({ mode: 'auto', motion: 'calm', sidenav: 'collapsed' })).toEqual({ mode: 'auto', motion: 'calm', sidenav: 'collapsed' });
-    expect(normalizeComfort({ mode: 'sepia', motion: 3, sidenav: {} })).toEqual({ mode: 'light', motion: 'full', sidenav: 'open' });
+    expect(normalizeComfort(undefined)).toEqual({ mode: 'light', motion: 'full', sidenav: 'open', tabs: 'top' });
+    expect(normalizeComfort({ mode: 'auto', motion: 'calm', sidenav: 'collapsed', tabs: 'left' })).toEqual({ mode: 'auto', motion: 'calm', sidenav: 'collapsed', tabs: 'left' });
+    expect(normalizeComfort({ mode: 'sepia', motion: 3, sidenav: {}, tabs: 'bottom' })).toEqual({ mode: 'light', motion: 'full', sidenav: 'open', tabs: 'top' });
     // The old menu choice is dropped, not carried.
-    expect(normalizeComfort({ mode: 'dark', menu: 'pinned' })).toEqual({ mode: 'dark', motion: 'full', sidenav: 'open' });
+    expect(normalizeComfort({ mode: 'dark', menu: 'pinned' })).toEqual({ mode: 'dark', motion: 'full', sidenav: 'open', tabs: 'top' });
   });
 });
 

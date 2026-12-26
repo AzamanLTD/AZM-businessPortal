@@ -25,7 +25,7 @@ const cx = (...names) => names.filter(Boolean).join(' ');
 const currentness = (isHere, isExact) => (isHere ? (isExact ? 'page' : 'true') : undefined);
 
 /** A link that may be switched off: it stays in place, says why, and goes nowhere. */
-function BarLink({
+export function BarLink({
   to, refusedBecause, current, className, title, onClick, children, ...rest
 }) {
   if (refusedBecause || !to) {
