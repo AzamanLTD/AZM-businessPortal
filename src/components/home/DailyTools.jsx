@@ -53,6 +53,7 @@ export const DAILY_TOOLS = {
   ],
   // Station operations come first while fuel purchases are unavailable.
   FUEL: [
+    { to: '/fuel-board', label: 'Fuel and prices', needs: ['fuel.board.manage'] },
     { to: '/locations', label: 'Station details and hours', needs: ['locations.manage'] },
     // shifts.view is held by every worker, whose own shift is already on Home;
     // the roster is for whoever plans it.

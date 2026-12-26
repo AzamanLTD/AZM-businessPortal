@@ -25,6 +25,7 @@ const tasks = {
   '/hotel-front-desk': ['check in a guest', 'walk in', 'move room', 'check out', 'arrivals', 'departures', 'room rack', 'change room'],
   '/hotel-housekeeping': ['clean a room', 'room cleaning'],
   '/hotel-rooms': ['room rates', 'room types'],
+  '/fuel-board': ['petrol price', 'diesel price', 'fuel finished', 'price per litre', 'gas price'],
   '/transit-counter': ['sell a ticket', 'reprint a ticket', 'bus seats', 'cash sale'],
   '/transit-manifests': ['passenger list', 'boarding', 'board passengers', 'board by ticket', 'board by ID'],
   '/transit': ['bus departures', 'routes', 'assign a driver'],

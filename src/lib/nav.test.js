@@ -77,6 +77,10 @@ describe('the map, for each kind of business', () => {
     const all = pages(owner('FUEL'));
     expect(all).toEqual(expect.arrayContaining(['/', '/finance', '/employees', '/storefront', '/settings']));
     expect(all).toContain('/pos');
+    expect(all).toContain('/fuel-board');
+    expect(pages(staff('FUEL', ['fuel.board.manage']))).toContain('/fuel-board');
+    expect(pages(staff('FUEL', ['orders.manage']))).not.toContain('/fuel-board');
+    expect(pages(owner('RETAIL'))).not.toContain('/fuel-board');
     for (const gone of ['/hotel-rooms', '/restaurant-kitchen', '/transit', '/guests', '/products', '/retail-inventory']) expect(all).not.toContain(gone);
   });
 

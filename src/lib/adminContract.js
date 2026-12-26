@@ -64,6 +64,7 @@ export const ADMIN_ROUTE_CONTRACT = {
   '/settings/appearance': { level: 'supported' },
   '/hotel-rooms': { level: 'supported' },
   '/hotel-housekeeping': { level: 'supported' },
+  '/fuel-board': { level: 'supported' },
   '/guests': { level: 'supported' },
   '/storefront': { level: 'supported' },
   '/storefront/analytics': { level: 'supported' },

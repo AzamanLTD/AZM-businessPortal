@@ -64,6 +64,7 @@ export default function StationDesk() {
             </section>;
           })}
         </div>}
+      {(isOwner || hasPermission('fuel.board.manage')) && <Link style={{ ...action, marginRight: 20 }} to="/fuel-board">Say what fuel there is</Link>}
       {(isOwner || hasPermission('locations.manage')) && <Link style={action} to="/locations">Edit station details and hours</Link>}
     </CardBody>
   </Card>;
