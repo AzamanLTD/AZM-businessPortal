@@ -1037,7 +1037,7 @@ export function growthStandIn(q, who) {
       addAudit('LOCATION_CREATED', 'BusinessLocation', loc.id, { label: loc.label });
       return created({ success: true, location: loc });
     }),
-    // controllers/businessLocationController.js PATCH /api/business/locations/:id — locations.manage; UPDATABLE_LOCATION_FIELDS has no latitude/longitude, so those are ignored; { success, location }
+    // controllers/businessLocationController.js PATCH /api/business/locations/:id — locations.manage; the point moves as a pair (both numbers, or both empty to take it away); { success, location }
     r('PATCH', /^\/api\/business\/locations\/([^/]+)$/, 'location-write', (m, body) => {
       const denial = locActor(['locations.manage']); if (denial) return denial;
       const loc = locations.find((l) => l.id === m[1]);
@@ -1047,6 +1047,12 @@ export function growthStandIn(q, who) {
       for (const [k, v] of Object.entries(body || {})) {
         if (!FIELDS.includes(k)) continue;
         data[k] = k === 'galleryUrls' ? (Array.isArray(v) ? v.slice(0, 10).map((u) => String(u).trim()).filter(Boolean) : null) : v;
+      }
+      if ('latitude' in (body || {}) || 'longitude' in (body || {})) {
+        const none = (v) => v === null || v === undefined || String(v).trim() === '';
+        if (none(body.latitude) !== none(body.longitude)) return invalid('Give both latitude and longitude, or neither.');
+        data.latitude = none(body.latitude) ? null : Number(body.latitude);
+        data.longitude = none(body.longitude) ? null : Number(body.longitude);
       }
       if (Object.keys(data).length === 0) return invalid('No valid fields to update.');
       if (data.isPrimary === true) locations = locations.map((l) => (l.id !== loc.id && l.isPrimary ? { ...l, isPrimary: false } : l));

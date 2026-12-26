@@ -6,8 +6,10 @@
  * locations.manage, restaurant.tables.manage, reservations.view or
  * reservations.manage, and finds the business through the caller's own
  * ownership or employment (an admin looking in gets 404); each location comes
- * with its active tables. Changing a location needs locations.manage and
- * cannot change its coordinates; a deactivated location stays in the list.
+ * with its active tables. Changing a location needs locations.manage; its point
+ * can be moved or taken away (both numbers or neither), a day left out of the
+ * hours is a day nobody spoke about, and a deactivated location stays in the
+ * list and can be opened again.
  * Tables need restaurant.tables.manage or locations.manage, and a table's
  * label stays taken even after it is removed. Holiday hours are
  * /api/business-os/locations/:id/hours-exceptions (locations.manage).
@@ -26,11 +28,9 @@ import { useMay, plainError, formatDateOnly, PAGE_STYLE } from '@/lib/growthShar
 import { businessTypeOf } from '@/lib/capabilities';
 import { parseCoordinate } from '@/onboarding/placeModel';
 import { safeImageUrl } from '@/lib/safeUrl';
-import { hasCoordinates, readCoordinates } from '@/lib/locationCoordinates';
+import { hasCoordinates, pastedPair, readCoordinates } from '@/lib/locationCoordinates';
+import { DAYS, DAY_CHOICES, DAY_LABELS, parseWeek, sameWeek, serializeWeek, weekProblem, weekSummary } from '@/lib/weekHours';
 
-const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const DAY_LABELS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
-const BLANK_HOURS = Object.fromEntries(DAYS.map((d) => [d, { open: '08:00', close: '22:00', closed: d === 'sun' }]));
 const BLANK = { label: '', address: '', city: '', region: '', country: 'GH', latitude: '', longitude: '', phoneNumber: '', galleryUrls: [], isPrimary: false };
 const LIST_RIGHTS = ['locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage'];
 const TABLE_READ = ['restaurant.tables.manage', 'restaurant.dinein.manage', 'locations.manage'];
@@ -38,23 +38,6 @@ const TABLE_WRITE = ['restaurant.tables.manage', 'locations.manage'];
 
 // The branches, two to a row on a wide screen; one alone keeps its width.
 const GRID = { display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', alignItems: 'start' };
-
-const serialize = (hours) => Object.fromEntries(DAYS.map((d) => [d, hours[d].closed ? 'closed' : `${hours[d].open}-${hours[d].close}`]));
-const parseHours = (raw) => {
-  if (!raw) return BLANK_HOURS;
-  return Object.fromEntries(DAYS.map((d) => {
-    const v = raw[d] || 'closed';
-    if (v === 'closed') return [d, { open: '08:00', close: '22:00', closed: true }];
-    const [open, close] = v.split('-');
-    return [d, { open: open || '08:00', close: close || '22:00', closed: false }];
-  }));
-};
-const summary = (raw) => {
-  if (!raw) return 'Hours not set';
-  const open = DAYS.filter((d) => raw[d] && raw[d] !== 'closed').length;
-  if (open === 0) return 'Closed all week';
-  return open === 7 ? 'Open every day' : `Open ${open} day${open > 1 ? 's' : ''} a week`;
-};
 
 function Holidays({ loc }) {
   const qc = useQueryClient();
@@ -124,7 +107,7 @@ function StationPin({ loc }) {
     href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}>Check map pin</a>;
 }
 
-function LocationCard({ loc, station, dining, canManage, canTables, canTablesRead, onEdit, onDeactivate }) {
+function LocationCard({ loc, station, dining, canManage, canTables, canTablesRead, onEdit, onDeactivate, onReopen, reopening }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState('');
@@ -157,7 +140,7 @@ function LocationCard({ loc, station, dining, canManage, canTables, canTablesRea
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="i-h3" style={{ overflowWrap: 'anywhere' }}>{loc.label}</span>
                   {loc.isPrimary && <Tag>Primary</Tag>}
-                  {!hasCoordinates(loc) && <Tag>Online only</Tag>}
+                  {!hasCoordinates(loc) && <Tag>Not on the map</Tag>}
                 </div>
                 <div className="i-small">{loc.address}</div>
                 {(loc.city || loc.region) && <div className="i-small">{[loc.city, loc.region].filter(Boolean).join(', ')}</div>}
@@ -166,7 +149,7 @@ function LocationCard({ loc, station, dining, canManage, canTables, canTablesRea
             <Tag tone={loc.isActive ? 'go' : 'neutral'}>{loc.isActive ? 'Active' : 'Deactivated'}</Tag>
           </div>
           <div className="i-small" style={{ display: 'flex', gap: '6px 16px', flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Clock size={16} strokeWidth={1.75} /> {summary(loc.operatingHours)}</span>
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Clock size={16} strokeWidth={1.75} /> {weekSummary(loc.operatingHours)}</span>
             <span className="i-num" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ImagePlus size={16} strokeWidth={1.75} /> {gallery} photo{gallery === 1 ? '' : 's'}</span>
             {dining && <span className="i-num">{(loc.tables || []).length} table{(loc.tables || []).length === 1 ? '' : 's'}</span>}
           </div>
@@ -176,6 +159,7 @@ function LocationCard({ loc, station, dining, canManage, canTables, canTablesRea
             {canManage && <Button size="sm" icon={Pencil} onClick={onEdit}>Edit</Button>}
             {(canTablesRead || canManage) && <Button size="sm" icon={open ? ChevronUp : ChevronDown} onClick={() => setOpen((o) => !o)}>{dining ? 'Tables and holidays' : 'Holiday hours'}</Button>}
             {canManage && loc.isActive && <Button size="sm" variant="danger" icon={Trash2} onClick={onDeactivate}>Deactivate</Button>}
+            {canManage && !loc.isActive && <Button size="sm" variant="primary" busy={reopening} onClick={onReopen}>Open it again</Button>}
           </div>
           {open && (
             <div style={{ display: 'grid', gap: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
@@ -227,7 +211,7 @@ export default function Locations() {
 
   const [modal, setModal] = useState(null); // null | 'create' | a location
   const [form, setForm] = useState(BLANK);
-  const [hours, setHours] = useState(BLANK_HOURS);
+  const [hours, setHours] = useState(() => parseWeek(null));
   const [uploading, setUploading] = useState(false);
 
   const q = useQuery({ queryKey: ['biz-locations'], queryFn: () => locApi.list(), enabled: ready && canList, retry: false });
@@ -254,14 +238,24 @@ export default function Locations() {
     onError: (e) => toast.stop(plainError(e, 'The location could not be deactivated.')),
   });
 
-  const openCreate = () => { setForm(BLANK); setHours(BLANK_HOURS); setModal('create'); };
+  const reopen = useMutation({
+    mutationFn: (id) => locApi.update(id, { isActive: true }),
+    onSuccess: () => { toast.go('Location opened again'); refresh(); },
+    onError: (e) => toast.stop(plainError(e, 'The location could not be opened again.')),
+  });
+
+  const openCreate = () => { setForm(BLANK); setHours(parseWeek(null)); setModal('create'); };
   const openEdit = (loc) => {
     const has = hasCoordinates(loc);
     setForm({ ...BLANK, ...loc, latitude: has ? String(loc.latitude) : '', longitude: has ? String(loc.longitude) : '', city: loc.city || '', region: loc.region || '', country: loc.country || '', phoneNumber: loc.phoneNumber || '', galleryUrls: loc.galleryUrls || [] });
-    setHours(parseHours(loc.operatingHours));
+    setHours(parseWeek(loc.operatingHours));
     setModal(loc);
   };
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  // One paste from Google Maps fills both boxes.
+  const setPoint = (k) => (e) => { const pair = pastedPair(e.target.value); setForm((f) => ({ ...f, ...(pair || { [k]: e.target.value }) })); };
+  const setDay = (d, change) => setHours((h) => ({ ...h, [d]: { ...h[d], ...change } }));
 
   const upload = async (e) => {
     const file = e.target.files?.[0];
@@ -281,12 +275,21 @@ export default function Locations() {
     if (!form.address.trim()) return toast.stop('Enter the address.');
     const editing = modal !== 'create';
     // Coordinates are optional (an online-only location has none) but never half given.
-    const point = editing ? { ok: true, coordinates: null } : readCoordinates(form.latitude, form.longitude);
+    const point = readCoordinates(form.latitude, form.longitude);
     if (!point.ok) return toast.stop(point.error);
+    const wrong = weekProblem(hours);
+    if (wrong) return toast.stop(wrong);
+    // An edit sends the point and the hours only when somebody changed them:
+    // correcting a phone number must not put words in the mouth of the branch.
+    const before = editing ? readCoordinates(modal.latitude, modal.longitude).coordinates : null;
+    const had = editing && hasCoordinates(modal) ? before : null;
+    const moved = JSON.stringify(had) !== JSON.stringify(point.coordinates);
+    const newHours = !editing || !sameWeek(hours, parseWeek(modal.operatingHours));
     const payload = {
       label: form.label.trim(), address: form.address.trim(), city: form.city, region: form.region, country: form.country, phoneNumber: form.phoneNumber,
-      galleryUrls: form.galleryUrls, isPrimary: form.isPrimary, operatingHours: serialize(hours),
-      ...(point.coordinates || {}),
+      galleryUrls: form.galleryUrls, isPrimary: form.isPrimary,
+      ...(newHours ? { operatingHours: serializeWeek(hours) } : {}),
+      ...(moved ? point.coordinates || { latitude: null, longitude: null } : {}),
     };
     if (editing) update.mutate({ id: modal.id, data: payload }); else create.mutate(payload);
   };
@@ -307,7 +310,8 @@ export default function Locations() {
               {locs.map((loc) => (
                 <LocationCard
                   key={loc.id} loc={loc} station={station} dining={dining} canManage={canManage} canTables={canTables} canTablesRead={canTablesRead}
-                  onEdit={() => openEdit(loc)} onDeactivate={() => { if (window.confirm(`Deactivate "${loc.label}"? It stays on the list as deactivated.`)) deactivate.mutate(loc.id); }}
+                  onEdit={() => openEdit(loc)} onReopen={() => reopen.mutate(loc.id)} reopening={reopen.isPending && reopen.variables === loc.id}
+                  onDeactivate={() => { if (window.confirm(`Deactivate "${loc.label}"? It stays on the list as deactivated.`)) deactivate.mutate(loc.id); }}
                 />
               ))}
             </div>
@@ -335,32 +339,36 @@ export default function Locations() {
           </div>
           <Input label="Country" hint="Two letters, such as GH" maxLength={2} value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))} />
           <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-            <Input label={editing ? 'Latitude' : 'Latitude (optional)'} placeholder={editing ? '—' : '5.6037'} value={form.latitude} onChange={set('latitude')} disabled={editing} />
-            <Input label={editing ? 'Longitude' : 'Longitude (optional)'} placeholder={editing ? '—' : '-0.1870'} value={form.longitude} onChange={set('longitude')} disabled={editing} />
+            <Input label="Latitude (optional)" placeholder="5.6037" inputMode="text" value={form.latitude} onChange={setPoint('latitude')} />
+            <Input label="Longitude (optional)" placeholder="-0.1870" inputMode="text" value={form.longitude} onChange={setPoint('longitude')} />
           </div>
           <p className="i-small" style={{ margin: '-4px 0 0' }}>
-            {editing
-              ? 'The coordinates are fixed when a location is added; the server does not change them.'
-              : 'In Google Maps, right-click the spot and copy the coordinates. Leave both empty for an online-only location with no place to visit.'}
+            In Google Maps, right-click the spot, copy the two numbers and paste them into either box. Leave both empty for an online-only location with no place to visit.
           </p>
           <Input label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} maxLength={20} />
           <div style={{ display: 'grid', gap: 8 }}>
-            <span className="i-label">Opening hours</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 36 }}>
+              <span className="i-label">Opening hours</span>
+              {hours.mon.mode !== 'unsaid' && DAYS.some((d) => JSON.stringify(hours[d]) !== JSON.stringify(hours.mon)) && (
+                <Button size="sm" variant="ghost" onClick={() => setHours((h) => Object.fromEntries(DAYS.map((d) => [d, { ...h.mon }])))}>Same as Monday, every day</Button>
+              )}
+            </div>
             {DAYS.map((d) => (
               <div key={d} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minHeight: 40 }}>
-                <span style={{ width: 92, color: 'var(--text-2)' }}>{DAY_LABELS[d]}</span>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={hours[d].closed} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], closed: e.target.checked } }))} /> Closed
-                </label>
-                {!hours[d].closed && (
+                <span style={{ width: 88, color: 'var(--text-2)' }}>{DAY_LABELS[d]}</span>
+                <select className="i-input" style={{ width: 160, cursor: 'pointer', appearance: 'auto' }} aria-label={`${DAY_LABELS[d]} hours`} value={hours[d].mode} onChange={(e) => setDay(d, { mode: e.target.value })}>
+                  {DAY_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+                {hours[d].mode === 'times' && (
                   <>
-                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], open: e.target.value } }))} />
+                    <input type="time" className="i-input i-num" style={{ width: 104 }} aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setDay(d, { open: e.target.value })} />
                     <span className="i-small">to</span>
-                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setHours((h) => ({ ...h, [d]: { ...h[d], close: e.target.value } }))} />
+                    <input type="time" className="i-input i-num" style={{ width: 104 }} aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setDay(d, { close: e.target.value })} />
                   </>
                 )}
               </div>
             ))}
+            <span className="i-small">A day marked "Not said" shows customers no hours for it. A closing time earlier than the opening time runs past midnight.</span>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             <span className="i-label">Photos (up to 10)</span>
