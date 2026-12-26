@@ -342,14 +342,17 @@ describe('a product card', () => {
   it('offers the story only where it can be sold', () => {
     const onSell = vi.fn();
     card({ onSell });
-    fireEvent.click(screen.getByRole('button', { name: 'Sell Item mug from a story' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for Item mug' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sell from a story' }));
     expect(onSell).toHaveBeenCalledWith(expect.objectContaining({ id: 'mug' }));
     cleanup();
     card({});
-    expect(screen.queryByRole('button', { name: /from a story/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More for Item mug' }));
+    expect(screen.queryByRole('menuitem', { name: /from a story/ })).toBeNull();
     cleanup();
     card({ onSell, product: product('mug', { isActive: false }) });
-    expect(screen.queryByRole('button', { name: /from a story/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More for Item mug' }));
+    expect(screen.queryByRole('menuitem', { name: /from a story/ })).toBeNull();
   });
   it('says when Azaman hid it, and offers no way to put it back or sell it', () => {
     card({ onSell: vi.fn(), canMark: true, product: product('mug', { isActive: false, hiddenAt: '2026-12-26T09:00:00.000Z' }) });
