@@ -20,6 +20,7 @@ import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag } from '@/compone
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
+import { hiddenByAzaman } from '@/lib/productsModel';
 import QueryFailed from './QueryFailed';
 import {
   asList, cediFieldText, hasFigure, NO_CEDI_COST, pesewasOf, pesewasText, plainMessage, reservedUnits, unitCountText, wholeNumber,
@@ -226,7 +227,7 @@ export default function RetailProductTable({ query, reserved, adminView, canEdit
                           {(() => { const chipFor = stockChip(p); if (!chipFor) return null;
                             const hidden = chipFor.key === 'out' && outOfStockDisplayOf(p) === 'HIDE';
                             return <span data-testid={`stock-chip-${p.id}`}><Tag tone={hidden ? 'neutral' : chipFor.tone}>{hidden ? 'Sold out, hidden' : chipFor.label}</Tag></span>; })()}
-                          {p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
+                          {hiddenByAzaman(p) ? <Tag tone="stop">Hidden by Azaman</Tag> : p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
                         </span>
                       </td>
                       <td>{p.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.sku}</span> : '—'}</td>

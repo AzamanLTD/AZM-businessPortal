@@ -6,7 +6,7 @@ import { Copy, Megaphone, Package, Pencil, PowerOff } from '@/components/icons';
 
 import { Button, Card, CardBody, Switch, Tag } from '@/components/instrument';
 import { fmtCedi } from '@/lib/commerceMoney';
-import { asList, categoryLabel, tagLabel } from '@/lib/productsModel';
+import { asList, categoryLabel, hiddenByAzaman, tagLabel } from '@/lib/productsModel';
 import { safeImageUrl } from '@/lib/safeUrl';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -19,7 +19,8 @@ const CHIP = {
 export default function ProductCard({
   product, sectionName, soldOut, canEdit, canMark, marking, onEdit, onDuplicate, onDeactivate, onMark, onSell,
 }) {
-  const inactive = product.isActive === false;
+  const heldByAzaman = hiddenByAzaman(product);
+  const inactive = heldByAzaman || product.isActive === false;
   const photo = asList(product.imageUrls).find((u) => typeof u === 'string');
   const tags = asList(product.tags);
   const variants = asList(product.variants).length;
@@ -76,7 +77,7 @@ export default function ProductCard({
       </CardBody>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 14px 10px 20px', borderTop: '1px solid var(--line)', flexWrap: 'wrap', minHeight: 52 }}>
         {inactive ? (
-          <Tag tone="neutral">Off the menu</Tag>
+          <Tag tone={heldByAzaman ? 'stop' : 'neutral'}>{heldByAzaman ? 'Hidden by Azaman' : 'Off the menu'}</Tag>
         ) : canMark ? (
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: marking ? 'progress' : 'pointer' }}>
             <Switch checked={!soldOut} disabled={marking} onChange={(onSale) => onMark(product, !onSale)} label={`${product.name}: on sale`} />
@@ -90,7 +91,9 @@ export default function ProductCard({
         )}
         {canEdit && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Button size="sm" variant="ghost" iconOnly icon={Copy} aria-label={`Copy ${product.name}`} title="Make a copy" onClick={() => onDuplicate(product)} />
+            {!heldByAzaman && (
+              <Button size="sm" variant="ghost" iconOnly icon={Copy} aria-label={`Copy ${product.name}`} title="Make a copy" onClick={() => onDuplicate(product)} />
+            )}
             {!inactive && (
               <Button size="sm" variant="ghost" iconOnly icon={PowerOff} aria-label={`Take ${product.name} off the menu`} title="Take off the menu" onClick={() => onDeactivate(product)} />
             )}

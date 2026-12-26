@@ -31,6 +31,13 @@ describe('the stock chip in the products table', () => {
     expect(within(lowRow).getAllByRole('cell')[5].textContent).toBe('8');
   });
 
+  it('says when Azaman hid a product, not that the shop switched it off', () => {
+    mount([row('h', { isActive: false, hiddenAt: '2026-12-26T09:00:00.000Z' }), row('i', { isActive: false })]);
+    expect(within(screen.getByText('P h').closest('tr')).getByText('Hidden by Azaman')).toBeTruthy();
+    expect(within(screen.getByText('P h').closest('tr')).queryByText('Inactive')).toBeNull();
+    expect(within(screen.getByText('P i').closest('tr')).getByText('Inactive')).toBeTruthy();
+  });
+
   it('does not decide "low" from the numbers itself: a server without the fields gets a dash', () => {
     mount([row('a', { stockQty: 1, lowStockThreshold: 5 })]);
     expect(screen.getByTestId('stock-chip-a').textContent).toBe('—');
