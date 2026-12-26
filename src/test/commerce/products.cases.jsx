@@ -341,10 +341,22 @@ export function registerProductsTests() {
         expect(unchanged.textContent).toMatch(/Bottled water \(the price stays the same\)/);
       });
 
+      it('several are selected on their pictures and marked sold out together', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        for (const id of ['p1', 'p10']) fireEvent.click(await within(card(id)).findByRole('checkbox', {}, BUSY));
+        const bar = screen.getByTestId('selected-bar');
+        expect(bar.textContent).toContain('2 selected');
+        fireEvent.click(within(bar).getByRole('button', { name: 'Sold out' }));
+        await waitFor(() => expect(screen.queryByTestId('selected-bar')).toBeNull(), BUSY);
+        await waitFor(() => { for (const id of ['p1', 'p10']) expect(within(card(id)).getByText('Sold out')).toBeTruthy(); }, BUSY);
+      });
+
       it('taking a product off the menu asks first, then deactivates it', async () => {
         mountPage(Products, { route: '/products' });
         await loaded();
-        fireEvent.click(within(card('p10')).getByRole('button', { name: 'Take Bofrot (3 pieces) off the menu' }));
+        fireEvent.click(within(card('p10')).getByRole('button', { name: 'More for Bofrot (3 pieces)' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Take off the menu' }));
         const confirm = await screen.findByTestId('product-confirm');
         expect(askedWith('DELETE', '/api/business/products/p10')).toBe(false);
         fireEvent.click(within(confirm).getByRole('button', { name: 'Take off the menu' }));
