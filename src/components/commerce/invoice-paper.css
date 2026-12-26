@@ -98,5 +98,10 @@
   .inv-write { grid-template-columns: minmax(0, 1fr) 400px; align-items: start; }
   .inv-write__paper { position: sticky; top: 0; }
 }
+/* On a phone the words take the first line; the numbers share the second. */
+@media (max-width: 560px) {
+  .inv-row > :first-child { flex: 1 1 100% !important; }
+  .inv-row > :nth-child(3) { flex: 1 1 112px !important; }
+}
 .inv-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .inv-ways .i-btn { height: 48px; }
