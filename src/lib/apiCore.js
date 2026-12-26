@@ -6,7 +6,7 @@
 
 import { disconnectSocket, updateSocketToken } from './socket';
 
-const BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://azm-backend.onrender.com' : 'http://localhost:3000');
+const BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://azm-backend-9o0b.onrender.com' : 'http://localhost:3000');
 const REQUEST_TIMEOUT_MS = 30_000;
 let accessToken = null;
 let refreshPromise = null;
