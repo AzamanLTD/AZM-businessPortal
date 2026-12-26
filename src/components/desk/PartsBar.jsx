@@ -36,6 +36,8 @@ export function usePageParts({ pageRef, on, location }) {
   const [chosen, setChosen] = useState(/** @type {string|null} */ (location.state?.part || null));
   const [divided, setDivided] = useState(false);
   const frontAt = useRef(0);
+  // Somebody is at work in the whole page: it does not fold up under their hands.
+  const atWork = useRef(false);
 
   // The address says which part is open, so the phone's own Back leads from a
   // part to the boxes. A filter the page itself writes into the address does
@@ -44,7 +46,7 @@ export function usePageParts({ pageRef, on, location }) {
   useEffect(() => {
     const moved = path.current !== location.pathname;
     path.current = location.pathname;
-    if (moved) setDivided(false);
+    if (moved) { setDivided(false); atWork.current = false; }
     if (location.state?.part) setChosen(location.state.part);
     else if (moved || how === 'POP') setChosen(null);
     // `how` belongs to the same step as the key.
@@ -64,14 +66,22 @@ export function usePageParts({ pageRef, on, location }) {
       setParts((was) => (same(was, found) ? was : found));
       // Once divided it stays so: the page is short because it is divided.
       const long = found.length > 2 ? LONG.more : LONG.two;
-      if (found.length > 1 && page.scrollHeight > page.clientHeight * long) setDivided(true);
+      if (found.length > 1 && !atWork.current && page.scrollHeight > page.clientHeight * long) setDivided(true);
     };
     const later = () => { if (!frame) frame = requestAnimationFrame(look); };
     look();
     if (typeof MutationObserver === 'undefined') return undefined;
+    const working = (/** @type {Event} */ e) => { if (/** @type {Element} */ (e.target).closest?.('button, a, input, select, textarea, label, summary')) atWork.current = true; };
     const watch = new MutationObserver(later);
     watch.observe(page, { childList: true, subtree: true, characterData: true });
-    return () => { watch.disconnect(); if (frame) cancelAnimationFrame(frame); };
+    page.addEventListener('click', working, true);
+    page.addEventListener('input', working, true);
+    return () => {
+      watch.disconnect();
+      page.removeEventListener('click', working, true);
+      page.removeEventListener('input', working, true);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [on, pageRef, location.pathname]);
 
   const show = on && divided && parts.length > 1;
