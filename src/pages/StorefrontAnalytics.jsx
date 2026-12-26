@@ -45,9 +45,9 @@ const SECOND = 'var(--text-2)';
 
 /** What the orders came to: cedi orders at their own amounts, older dollar ones converted and added in words. */
 export function worthOf(stats, cedi) {
-  const { GHS, USDC } = stats?.totalOrderValueByCurrency || {};
-  const older = Number(USDC ?? stats?.totalOrderValue ?? 0);
-  const said = [GHS != null && fmtCedi(GHS), older > 0 && cedi.usdc(older)].filter(Boolean);
+  const by = stats?.totalOrderValueByCurrency || {};
+  const older = Number(by.USDC ?? stats?.totalOrderValue ?? 0);
+  const said = [by.GHS != null && fmtCedi(by.GHS), older > 0 && cedi.usdc(older)].filter(Boolean);
   return said.length ? `Worth ${said.join(' and ')}` : undefined;
 }
 
