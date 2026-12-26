@@ -418,6 +418,8 @@ export function growthStandIn(q, who) {
     { id: uuid(2003), title: 'Weekend feast', message: 'Jollof, grilled tilapia and kelewele for two, this weekend only. Code WEEKEND15.', recipientCount: 214, sentAt: daysAgo(3) },
   ];
 
+  const newsThisWeek = () => broadcasts.filter((b) => Date.now() - new Date(b.sentAt).getTime() < 7 * DAY).length;
+
   // ── Ads (BusinessAdPost) ────────────────────────────────────────────────────
   let adPosts = empty ? [] : [
     { id: uuid(2501), businessProfileId: BIZ, templateType: 'FLASH_SALE', title: 'Jollof and chicken, GH₵ 60 until 3pm', bodyText: 'Our lunch deal is back for today only. Order at the counter or on the app.', mediaUrl: img(18, 'Lunch deal'), ctaLabel: 'Order now', ctaTarget: '/menu', storyId: 41, status: 'ACTIVE', expiresAt: new Date(Date.now() + 9 * 3_600_000).toISOString(), createdAt: hoursAgo(15) },
@@ -794,24 +796,21 @@ export function growthStandIn(q, who) {
     }),
 
     // ═════════ Marketing: followers and broadcasts ═════════
-    // routes/businessOSRoutes.js GET /api/business-os/marketing/followers — requirePermission(marketing.view | followers.broadcast); { data: { total, newThisMonth } } (not followerCount / growthRate)
+    // routes/businessOSRoutes.js GET /api/business-os/marketing/followers — requirePermission(marketing.view | followers.broadcast); { data: { total, wantNews, newThisMonth } }
     r('GET', /^\/api\/business-os\/marketing\/followers$/, 'followers', () => need('marketing.view', 'followers.broadcast')
-      || ok({ data: empty ? { total: 0, newThisMonth: 0 } : { total: 214, newThisMonth: 27 } })),
-    // routes/businessOSRoutes.js GET /api/business-os/marketing/broadcast/history — requirePermission(marketing.view | followers.broadcast); queries BusinessNotification type 'BROADCAST', which BizNotifType lacks: 400 from Prisma. ?ideal answers { success, broadcasts: [{id,title,message,recipientCount,sentAt}], total, page, totalPages }
+      || ok({ data: empty ? { total: 0, wantNews: 0, newThisMonth: 0 } : { total: 214, wantNews: 201, newThisMonth: 27 } })),
+    // routes/businessOSRoutes.js GET /api/business-os/marketing/broadcast/history — requirePermission(marketing.view | followers.broadcast); services/marketplace/shopNews.js: { success, broadcasts: [{id,title,message,recipientCount,sentAt}], total, page, totalPages, perWeek, leftThisWeek, nextAt }
     r('GET', /^\/api\/business-os\/marketing\/broadcast\/history$/, 'broadcasts', () => {
       const denial = need('marketing.view', 'followers.broadcast'); if (denial) return denial;
-      if (!IDEAL) return prismaFault('businessNotification.findMany', 'Invalid value for argument `type`. Expected BizNotifType.');
-      return ok({ success: true, broadcasts: [...broadcasts].sort((a, b) => new Date(b.sentAt) - new Date(a.sentAt)), total: broadcasts.length, page: 1, totalPages: 1 });
+      return ok({ success: true, broadcasts: [...broadcasts].sort((a, b) => new Date(b.sentAt) - new Date(a.sentAt)), total: broadcasts.length, page: 1, totalPages: 1, perWeek: 3, leftThisWeek: Math.max(0, 3 - newsThisWeek()), nextAt: newsThisWeek() < 3 ? null : new Date(Date.now() + 2 * DAY).toISOString() });
     }),
-    // routes/businessOSRoutes.js POST /api/business-os/marketing/broadcast — requirePermission(marketing.publish | followers.broadcast); 400 { message } with no message; then counts type 'BROADCAST' (not in BizNotifType): 400 from Prisma. ?ideal: 3 a week, then { ok, sentTo }
+    // routes/businessOSRoutes.js POST /api/business-os/marketing/broadcast — requirePermission(marketing.publish | followers.broadcast); 400 { message } with no message; 3 in 7 days, then 429; { ok, sentTo }
     r('POST', /^\/api\/business-os\/marketing\/broadcast$/, 'promo-write', (m, body) => {
       const denial = need('marketing.publish', 'followers.broadcast'); if (denial) return denial;
       if (!body || !String(body.message || '').trim()) return { status: 400, body: { message: 'Message required' } };
-      if (!IDEAL) return prismaFault('businessNotification.count', 'Invalid value for argument `type`. Expected BizNotifType.');
-      const recent = broadcasts.filter((b) => Date.now() - new Date(b.sentAt).getTime() < 7 * DAY).length;
-      if (recent >= 3) return { status: 429, body: { message: 'Broadcast limit reached (3 per week). Try again later.' } };
-      broadcasts = [{ id: uuid(2100 + (seq += 1)), title: body.title || 'Update from your business', message: body.message, recipientCount: 214, sentAt: new Date().toISOString() }, ...broadcasts];
-      return ok({ ok: true, sentTo: 214 });
+      if (newsThisWeek() >= 3) return { status: 429, body: { message: 'Broadcast limit reached (3 per week). Try again later.' } };
+      broadcasts = [{ id: uuid(2100 + (seq += 1)), title: body.title || null, message: body.message, recipientCount: 201, sentAt: new Date().toISOString() }, ...broadcasts];
+      return ok({ ok: true, sentTo: 201 });
     }),
 
     // ═════════ Showcase ═════════

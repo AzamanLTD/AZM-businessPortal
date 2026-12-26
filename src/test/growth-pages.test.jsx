@@ -304,15 +304,32 @@ describe('Campaigns', () => {
     expect(screen.getByLabelText('Title').value).toBe('');
   });
 
-  it('the ads come from /api/ad-posts, and past broadcasts say they are not available', async () => {
+  it('the ads come from /api/ad-posts, and the news that went out is listed', async () => {
     mount(Marketing);
     await waitFor(() => expect(screen.getByTestId('promotions-table')).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: 'Ads' }));
     await waitFor(() => expect(screen.getByText('Jollof and chicken, GH₵ 60 until 3pm')).toBeTruthy());
     expect(asked('/api/business/ads')).toBe(false);
-    fireEvent.click(screen.getByRole('tab', { name: 'Broadcasts' }));
-    await waitFor(() => expect(screen.getByTestId('broadcasts-failed').textContent).toMatch(/not available yet/));
+    fireEvent.click(screen.getByRole('tab', { name: 'News' }));
+    expect(await screen.findByText('Weekend feast')).toBeTruthy();
+    expect(screen.getByText(/2 of 3 left this week/)).toBeTruthy();
     expect(screen.queryByText(/Weekend Special Announcement/)).toBeNull();
+  });
+  it('news is seen first, then sent once to those who want it', async () => {
+    mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'News' }));
+    await screen.findByText('Weekend feast');
+    const posts = () => sent.filter((s) => s.method === 'POST' && s.url.includes('/marketing/broadcast'));
+    const before = posts().length;
+    fireEvent.change(screen.getByLabelText('What is new?'), { target: { value: ' Open until ten ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'See it and send' }));
+    expect((await screen.findByTestId('news-preview')).textContent).toBe('News from Chef Abby KitchenOpen until ten');
+    expect(screen.getByText(/It goes to 201 people now/)).toBeTruthy();
+    expect(posts().length).toBe(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Send it now' }));
+    await waitFor(() => expect(posts().length).toBe(before + 1));
+    expect(posts().at(-1).body).toEqual({ message: 'Open until ten' });
+    expect(await screen.findByText(/1 of 3 left this week/)).toBeTruthy();
   });
   it('only the owner is offered "Remove" on an ad (the server removes ads for the owner only)', async () => {
     mount(Marketing);
@@ -331,15 +348,15 @@ describe('Campaigns', () => {
     expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Brand colour' })).toBeNull();
     expect(screen.queryByTestId('followers-stat')).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Broadcasts' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'News' })).toBeNull();
     expect(screen.queryByTestId('new-promotion')).toBeNull();
     expect(asked('/api/business-os/marketing/promotions')).toBe(false);
     expect(asked('/api/business-os/marketing/followers')).toBe(false);
     expect(asked('/api/business-os/marketing/broadcast/history')).toBe(false);
   });
-  it('lands a broadcast-only worker on the message composer', async () => {
+  it('lands somebody who may only send news on it', async () => {
     mount(Marketing, { as: 'staff', rights: 'followers.broadcast' });
-    expect(await screen.findByText('Message your followers')).toBeTruthy();
+    expect(await screen.findByText('News to your followers')).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
     expect(screen.queryByTestId('new-promotion')).toBeNull();
   });
