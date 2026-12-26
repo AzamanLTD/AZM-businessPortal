@@ -13,9 +13,10 @@
 // Shows the active business name and its actual backend category, carries the
 // switch error state (a failed switch leaves the OLD context visible — this
 // banner keeps saying so), and provides the return-to-marketplace action.
+// Past the first page a testing business says so in one line.
 // =============================================================================
 
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { isTestingBusiness } from '@/lib/testingBusiness';
@@ -31,6 +32,7 @@ const asWords = (value) => {
 export default function AdminContextBanner() {
   const { isAdminView, actsAsOwner, bizProfile, switching, switchError, clearSwitchError, selectBusiness } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const testing = isTestingBusiness(bizProfile);
   if (!isAdminView && !actsAsOwner && !testing) return null;
   const scoped = isAdminView || actsAsOwner; // an admin who came from the marketplace
@@ -44,15 +46,16 @@ export default function AdminContextBanner() {
   return (
     <div
       data-testid="admin-context-banner"
-      className={testing ? 'i-banner i-banner--hold' : 'i-banner i-banner--cool'}
-      style={{ marginBottom: 16, alignItems: 'center', flexWrap: 'wrap' }}
+      className={testing ? 'i-banner i-banner--hold ctx-banner' : 'i-banner i-banner--cool ctx-banner'}
+      data-brief={testing && pathname !== '/' ? '' : undefined}
+      style={{ marginBottom: 16, alignItems: 'center' }}
     >
       <Icon size={18} strokeWidth={1.75} aria-hidden style={{ marginTop: 0 }} />
-      <div className="i-banner__body" style={{ minWidth: 200 }}>
+      <div className="i-banner__body">
         <div className="i-banner__title">{!testing ? 'Admin view' : isAdminView ? 'Testing · Admin view' : 'Testing'}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span>{bizProfile?.businessName || '—'}</span>
-          <Tag tone="neutral">{kind}</Tag>
+          <span className="ctx-banner__kind"><Tag tone="neutral">{kind}</Tag></span>
         </div>
         {testing && (
           <div data-testid="testing-business-note" className="i-small" style={{ marginTop: 4 }}>
@@ -85,7 +88,7 @@ export default function AdminContextBanner() {
           data-testid="return-to-marketplace"
           onClick={() => { clearSwitchError(); selectBusiness(null); navigate('/admin-marketplace'); }}
         >
-          Return to marketplace
+          Return<span className="ctx-banner__more"> to marketplace</span>
         </Button>
       )}
     </div>

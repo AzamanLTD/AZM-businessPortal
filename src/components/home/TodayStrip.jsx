@@ -103,7 +103,7 @@ function Departures({ query }) {
         <div data-testid="today-departures-failed" role="status" className="i-muted">The trips could not be loaded just now.</div>
       ) : trips.length === 0 ? (
         <div data-testid="today-departures-none" className="i-muted">
-          {capped ? 'None to leave among the first 100 trips the server sent. Open all trips to see the rest.' : 'No trips are scheduled.'}
+          {capped ? 'None of the first trips is still to leave. Open all trips to see the rest.' : 'No trips are scheduled.'}
         </div>
       ) : (<>
         {capped && (

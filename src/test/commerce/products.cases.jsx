@@ -352,6 +352,35 @@ export function registerProductsTests() {
         await waitFor(() => { for (const id of ['p1', 'p10']) expect(within(card(id)).getByText('Sold out')).toBeTruthy(); }, BUSY);
       });
 
+      it('several are hidden together, after asking; one with open orders stays on and stays selected', async () => {
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        const chosen = ['p10', 'p7'];   // the bofrot is in an open order, the other is in none
+        for (const id of chosen) fireEvent.click(await within(card(id)).findByRole('checkbox', {}, BUSY));
+        fireEvent.click(within(screen.getByTestId('selected-bar')).getByRole('button', { name: 'Hide' }));
+        const confirm = await screen.findByTestId('product-confirm');
+        for (const id of chosen) expect(askedWith('DELETE', `/api/business/products/${id}`)).toBe(false);
+        fireEvent.click(within(confirm).getByRole('button', { name: 'Hide' }));
+        await waitFor(() => { for (const id of chosen) expect(askedWith('DELETE', `/api/business/products/${id}`)).toBe(true); }, BUSY);
+        await waitFor(() => expect(screen.getByTestId('selected-bar').textContent).toContain('1 selected'), BUSY);
+        await waitFor(() => expect(within(card('p7')).getByText('Off the menu')).toBeTruthy(), BUSY);
+        expect(within(card('p10')).queryByText('Off the menu')).toBeNull();
+      });
+
+      it('the cards lie wide when asked, and the device remembers it', async () => {
+        window.localStorage.removeItem('az.products.view');
+        const page = mountPage(Products, { route: '/products' });
+        await loaded();
+        expect(screen.getByTestId('products-grid').dataset.view).toBe('tall');
+        fireEvent.click(screen.getByRole('button', { name: 'Wide cards' }));
+        expect(screen.getByTestId('products-grid').dataset.view).toBe('wide');
+        page.unmount();
+        mountPage(Products, { route: '/products' });
+        await loaded();
+        expect(screen.getByTestId('products-grid').dataset.view).toBe('wide');
+        window.localStorage.removeItem('az.products.view');
+      });
+
       it('taking a product off the menu asks first, then deactivates it', async () => {
         mountPage(Products, { route: '/products' });
         await loaded();

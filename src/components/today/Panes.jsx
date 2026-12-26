@@ -115,7 +115,7 @@ export function todayTiles({ type, feeds, cedi }) {
     const seats = sumKnown(list, (t) => t.vehicle?.capacity);
     tiles.push(
       { id: 'active-trips', to: '/transit', label: 'Active trips', icon: Bus, subject: 'system', state: stateOf(trips), error: trips.error, right: ['transit.trips.view', 'transit.trips.manage'],
-        value: trips.data && countText(list.length, capped), hint: trips.data && (capped ? 'Scheduled and boarding. At least: the server sent 100.' : 'Scheduled and boarding.') },
+        value: trips.data && countText(list.length, capped), hint: trips.data && 'Scheduled and boarding.' },
       { id: 'seats-taken', to: '/transit', label: 'Seats taken', icon: Users, subject: 'people', state: stateOf(trips), error: trips.error, right: ['transit.trips.view', 'transit.trips.manage'],
         value: trips.data && totalText(taken, capped), hint: trips.data && (seats > 0 && !capped ? `Of ${fmtCount(seats)} still to leave.` : 'On scheduled and boarding trips.'),
         drawing: !capped && taken !== null && seats > 0 ? <Ring part={taken} whole={seats}><b>{percent(taken, seats)}</b></Ring> : null },

@@ -111,6 +111,21 @@ function useDepartureCountdown(departureAt) {
   return label;
 }
 
+/** The trips under the day they leave, in the order they came: [{ key, label, trips }]. */
+function tripDays(trips) {
+  const days = new Map();
+  for (const t of trips) {
+    const at = new Date(t.departureAt);
+    const key = at.toDateString();
+    if (!days.has(key)) {
+      const today = key === new Date().toDateString();
+      days.set(key, { key, label: today ? 'Today' : at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }), trips: [] });
+    }
+    days.get(key).trips.push(t);
+  }
+  return [...days.values()];
+}
+
 export default function TransitManifests() {
   const qc = useQueryClient();
   const { ready, can } = useRights();
@@ -127,6 +142,7 @@ export default function TransitManifests() {
 
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [tab, setTab] = useState('passengers');
+  const [day, setDay] = useState(null); // the day whose trips are listed; null: the day of the chosen or the next trip
   const [boardTarget, setBoardTarget] = useState(null);
   const [azamanId, setAzamanId] = useState('');
   const [boardError, setBoardError] = useState('');
@@ -334,19 +350,29 @@ export default function TransitManifests() {
     if (isLost(tripsQ)) return <Card><LoadFailed query={tripsQ} subject="the trips" /></Card>;
     if (tripsQ.isLoading) return <Skel style={{ height: 40 }} />;
     if (trips.length === 0) return <Card><Empty icon={Ticket} title="No trips from yesterday on" body="Trips are made under Trips; the manifest of each shows here." /></Card>;
+    // A long timetable is chosen by its day first; a short one is all on the page.
+    const days = trips.length > 8 ? tripDays(trips) : [];
+    const shownDay = days.find((d) => d.key === day) || days.find((d) => d.trips.some((t) => t.id === selectedTrip))
+      || days.find((d) => d.trips.some((t) => new Date(t.departureAt).getTime() >= Date.now())) || days[0];
+    const shown = days.length > 1 ? shownDay.trips : trips;
     return (
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {trips.map((t) => {
-          const chosen = selectedTrip === t.id;
-          return (
-            <Button
-              key={t.id} size="sm" icon={MapPin} aria-pressed={chosen} style={chosen ? CHOSEN : CHIP}
-              onClick={() => { setSelectedTrip(t.id); setTab('passengers'); }}
-            >
-              {t.origin} to {t.destination}, {new Date(t.departureAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
-            </Button>
-          );
-        })}
+      <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+        {days.length > 1 && (
+          <Tabs value={shownDay.key} onValueChange={setDay} label="Day" options={days.map((d) => ({ value: d.key, label: d.label, count: d.trips.length }))} />
+        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {shown.map((t) => {
+            const chosen = selectedTrip === t.id;
+            return (
+              <Button
+                key={t.id} size="sm" icon={MapPin} aria-pressed={chosen} style={chosen ? CHOSEN : CHIP}
+                onClick={() => { setSelectedTrip(t.id); setTab('passengers'); }}
+              >
+                {t.origin} to {t.destination}, {new Date(t.departureAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+              </Button>
+            );
+          })}
+        </div>
       </div>
     );
   };

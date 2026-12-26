@@ -32,6 +32,9 @@ describe('what needs you now', () => {
     const trips = ready([{status:'BOARDING'}, {status:'SCHEDULED'}]);
     expect(needsYouItems('TRANSIT', {trips})).toMatchObject([{value:1, to:'/transit'}]);
     expect(needsYouItems('TRANSIT', {trips, tripsCapped:true})).toMatchObject([{value:null}]);
+    // A long timetable fills the scheduled answer; the boarding one came whole.
+    expect(needsYouItems('TRANSIT', {trips, tripsCapped:true, boardingCapped:false})).toMatchObject([{state:'ready', value:1}]);
+    expect(needsYouItems('TRANSIT', {trips, tripsCapped:true, boardingCapped:true})).toMatchObject([{value:null}]);
     expect(needsYouItems('HOTEL', {trips})).toEqual([]);
   });
   it('has an item only for what was asked, and counts only the server\'s numbers', () => {

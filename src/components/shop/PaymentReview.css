@@ -1,4 +1,4 @@
-.shop-review { margin: 1rem 0; padding: 1rem; border: 1px solid currentColor; border-radius: 16px; overflow-wrap: anywhere; }
+.shop-review { margin: 1rem 0; padding: 4px 16px; border: 1px solid var(--line); border-radius: var(--r4); background: var(--surface); overflow-wrap: anywhere; }
 .shop-review summary { cursor: pointer; font-weight: 600; }
 .shop-review fieldset { border: 0; min-width: 0; padding: 0; }
 .shop-review form, .shop-review section { display:flex; flex-wrap: wrap; align-items:end; gap: 12px; padding-block: 16px; border-bottom: 1px solid #8885; }
@@ -8,7 +8,9 @@
 .shop-review img { max-width:100%; max-height: 65vh; object-fit:contain; }
 .shop-review article { width:100%; }
 
-.shop-review summary { min-height: 48px; display: flex; align-items: center; }
+.shop-review summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; }
+.shop-review summary::after { content: ''; width: 8px; height: 8px; margin-inline: 12px 4px; border: solid var(--text-3); border-width: 0 1.75px 1.75px 0; transform: translateY(-2px) rotate(45deg); }
+.shop-review[open] summary::after { transform: translateY(2px) rotate(225deg); }
 .shop-review form, .shop-review label, .shop-review select, .shop-review input { box-sizing: border-box; max-width: 100%; min-width: 0; }
 .shop-review label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 10px; min-height: 48px; }
 .shop-review input[type=checkbox] { flex: 0 0 20px; height: 20px; }

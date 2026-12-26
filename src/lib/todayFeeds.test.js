@@ -153,10 +153,31 @@ describe('the trips asked for by status', () => {
     expect(answer.capped).toBe(false);
   });
 
+  it('reads a long timetable to its end, so the count is exact', async () => {
+    const page = (from, n) => Array.from({ length: n }, (_, i) => trip(`s${from + i}`, 'SCHEDULED', 60 + from + i));
+    const asked = [];
+    const answer = await tripsByStatus(async (params) => {
+      asked.push(params);
+      if (params.status !== 'SCHEDULED') return { success: true, trips: [], hasMore: false, nextCursor: null };
+      return params.cursor ? { success: true, trips: page(100, 12), hasMore: false, nextCursor: null } : { success: true, trips: page(0, 100), hasMore: true, nextCursor: 'next' };
+    });
+    expect(asked).toContainEqual({ status: 'SCHEDULED', cursor: 'next' });
+    expect(answer).toMatchObject({ capped: false, cappedIn: [] });
+    expect(answer.trips).toHaveLength(112);
+  });
+
+  it('stops after five answers and says there may be more', async () => {
+    let asked = 0;
+    const answer = await tripsByStatus(async () => { asked += 1; return { success: true, trips: [trip(`s${asked}`, 'SCHEDULED')], hasMore: true, nextCursor: `c${asked}` }; }, ['SCHEDULED']);
+    expect(asked).toBe(5);
+    expect(answer).toMatchObject({ capped: true, cappedIn: ['SCHEDULED'] });
+  });
+
   it('marks a full answer (100 rows) as capped, so counts from it read "at least"', async () => {
     const hundred = Array.from({ length: TRIP_ANSWER_CAP }, (_, i) => trip(`s${i}`, 'SCHEDULED', 60 + i));
     const answer = await tripsByStatus(async ({ status }) => ({ success: true, trips: status === 'SCHEDULED' ? hundred : [] }));
     expect(answer.capped).toBe(true);
+    expect(answer.cappedIn).toEqual(['SCHEDULED']);
     const summary = upcomingSummary(answer, NOW);
     expect(summary).toMatchObject({ count: 100, capped: true });
     expect(countText(summary.count, summary.capped)).toBe('100+');

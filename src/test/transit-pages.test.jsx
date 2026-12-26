@@ -1188,6 +1188,20 @@ describe('Cargo', () => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe('Manifests', () => {
+  it('lists a long timetable a day at a time, starting with the day of the next trip', async () => {
+    const noon = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+    const many = [1, 2, 3].flatMap((days) => [8, 10, 12, 14].map((hour) => ({
+      id: `d${days}h${hour}`, routeName: 'Route', origin: `Start ${days}`, destination: 'End', departureAt: noon(days, hour), status: 'SCHEDULED', vehicle: null, _count: { bookings: 0, seats: 0 },
+    })));
+    open(TransitManifests, '', { route: '/transit-manifests', extraRoutes: () => [{ verb: 'GET', pattern: /^\/api\/business-os\/transit\/trips$/, feed: 'ops-trips', answer: () => ({ status: 200, body: many }) }] });
+    expect(await screen.findAllByRole('button', { name: /Start 1 to End/ })).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: /Start 2 to End/ })).toBeNull();
+    const second = new Date(many[4].departureAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const day = within(screen.getByRole('tablist', { name: 'Day' })).getByRole('tab', { name: new RegExp(second) });
+    fireEvent.mouseDown(day); fireEvent.click(day);
+    expect(await screen.findAllByRole('button', { name: /Start 2 to End/ })).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: /Start 1 to End/ })).toBeNull();
+  }, T);
 
   const chooseFirstKumasiTrip = async () => {
     const chips = await screen.findAllByRole('button', { name: /Accra Neoplan Station to Kumasi Asafo Terminal/ });

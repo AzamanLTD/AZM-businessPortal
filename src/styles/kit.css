@@ -221,9 +221,9 @@ a.i-stat:focus-visible { outline: 2px solid var(--focus, var(--text)); outline-o
 .i-switch:disabled { opacity: 0.5; cursor: default; }
 .i-switch__knob {
   position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
-  transition: translate var(--t-hover) var(--ease);
+  transition: background-color var(--t-hover) var(--ease), translate var(--t-hover) var(--ease);
 }
-.i-switch[aria-checked='true'] .i-switch__knob { translate: 16px 0; }
+.i-switch[aria-checked='true'] .i-switch__knob { translate: 16px 0; background: var(--surface); }
 
 /* Fingers get 44 points to land on, whatever size a control is drawn. */
 .i-switch::after { content: ''; position: absolute; inset: -12px -4px; }
@@ -363,3 +363,31 @@ a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration:
 
 /* Text selection and long unbroken strings never push a card wider. */
 .i-row__title, .i-row__meta, .i-stat__hint { overflow-wrap: anywhere; }
+
+/* The banner of an administrator in a business: its button stays beside the
+   words, and on a phone the words are short. */
+.ctx-banner { flex-wrap: wrap; }
+.ctx-banner .i-banner__body { flex: 1 1 200px; }
+.ctx-banner[data-brief] { flex-wrap: nowrap; padding: 8px 10px 8px 14px; }
+.ctx-banner[data-brief] .i-banner__body { flex: 1 1 0; min-width: 0; }
+.ctx-banner[data-brief] .i-small, .ctx-banner[data-brief] .ctx-banner__kind { display: none; }
+@media (min-width: 641px) {
+  .ctx-banner[data-brief] .i-banner__body { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
+}
+@media (max-width: 640px) {
+  .ctx-banner__more { display: none; }
+}
+
+/* A list beside the one that is open (chats, the team). On a phone they are
+   one at a time: the list, and the open one with a way back. */
+.duo { display: flex; gap: 16px; height: min(640px, calc(100vh - 230px)); min-height: 420px; }
+.duo > * { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.duo__list { flex: 1 1 300px; }
+.duo__one { flex: 999 1 360px; }
+.duo .duo__back { display: none; }
+@media (max-width: 760px) {
+  .duo { height: auto; min-height: 0; }
+  .duo:not([data-open]) .duo__one, .duo[data-open] .duo__list { display: none; }
+  .duo[data-open] { height: calc(100dvh - 300px); min-height: 380px; }
+  .duo .duo__back { display: inline-flex; }
+}

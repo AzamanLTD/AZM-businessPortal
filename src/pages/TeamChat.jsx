@@ -21,7 +21,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, MessageCircle, Send } from '@/components/icons';
+import { ArrowLeft, Ban, MessageCircle, Send } from '@/components/icons';
 import { Avatar, Button, Card, CardHead, Empty, Failed, Input, PageHead, Skel, Tag } from '@/components/instrument';
 import { teamChat } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
@@ -368,9 +368,9 @@ function TeamConversations({ businessId, userId }) {
         </Card>
       )}
 
-      {/* The team beside the open conversation; on a phone the two stack. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, height: 'min(640px, calc(100vh - 230px))', minHeight: 420 }}>
-        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '1 1 300px' }}>
+      {/* The team beside the open conversation; on a phone one at a time. */}
+      <div className="duo" data-parts="off" data-open={selectedId ? '' : undefined}>
+        <Card flush className="duo__list">
           <CardHead>Team</CardHead>
           <div style={{ flex: 1, overflowY: 'auto' }}>
             {team.isError && (
@@ -422,7 +422,7 @@ function TeamConversations({ businessId, userId }) {
           </div>
         </Card>
 
-        <Card flush style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '999 1 360px' }}>
+        <Card flush className="duo__one">
           {!selected ? (
             <Empty icon={MessageCircle} title={selectedId ? 'This person is no longer available' : 'Choose a colleague'}
               body={selectedId ? 'They may have left the team. Pick someone else from the list.' : 'Only the two of you can read what you write to each other.'} />
@@ -430,6 +430,7 @@ function TeamConversations({ businessId, userId }) {
             <>
               <CardHead style={{ padding: '10px 16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <Button variant="ghost" size="sm" iconOnly icon={ArrowLeft} aria-label="The whole team" className="duo__back" onClick={() => setSelectedId(null)} />
                   <Avatar name={selected.name} src={selected.avatarUrl} size={32} />
                   <span style={{ minWidth: 0 }}>
                     <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selected.name || '—'}</span>

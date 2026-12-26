@@ -28,7 +28,7 @@ const PRESET_META = {
 
 const NAVIGATION_LABELS = { CONTEXTUAL: 'Contextual guidance', FLOOR_TRAVERSE: 'Traverse by floor', AISLE_TRAVERSE: 'Traverse by collection', JOURNEY_TIMELINE: 'Journey timeline' };
 const DETAIL_LABELS = { MORPH: 'Focused detail', DISH_DOSSIER: 'Dish dossier', PRODUCT_DOSSIER: 'Product dossier', ROOM_DOSSIER: 'Room dossier', SEAT_DOSSIER: 'Seat dossier', SERVICE_DOSSIER: 'Service dossier' };
-const LEDE = 'Design how customers move through your business. This is not a page builder: AZM owns the interaction grammar and accessibility; you control the character, context and transaction feel.';
+const LEDE = 'Choose how your page looks and how customers move through it. Azaman keeps it easy to read and to use.';
 
 const COMMIT_LABELS = { MATERIAL: 'Material commit', PAPER_RIP: 'Paper rip into tray', LIFT_INTO_TRAY: 'Lift into tray / bag' };
 

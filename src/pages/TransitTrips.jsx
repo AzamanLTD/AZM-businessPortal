@@ -410,11 +410,11 @@ export default function TransitTrips() {
     return (
       <div className="i-stat-row">
         <StatCard label="Trips" icon={Bus} testId="trips-count" value={countText(trips.length, listCapped)}
-          hint={listCapped ? 'The server sends 100 at most; there are more' : 'On the list below'} loading={loading} failed={failed} />
+          hint={listCapped ? 'The next 100 are on the list below' : 'On the list below'} loading={loading} failed={failed} />
         <StatCard label="Open" icon={Clock} testId="trips-open" value={countText(open.length, openCapped)}
-          hint={openCapped ? 'Scheduled, boarding or delayed · at least: the server sent 100 of a status' : 'Scheduled, boarding or delayed'} loading={openLoading} failed={openFailed} />
+          hint={openCapped ? 'Scheduled, boarding or delayed, or more' : 'Scheduled, boarding or delayed'} loading={openLoading} failed={openFailed} />
         <StatCard label="Seats taken" icon={Users} testId="trips-seats-taken" value={totalText(sumKnown(open, (t) => t._count?.seats), openCapped)} hint="On open trips" loading={openLoading} failed={openFailed} />
-        <StatCard label="Seats left" icon={Armchair} testId="trips-seats-left" value={totalText(sumKnown(open, (t) => t.availableSeats), openCapped)} hint="On open trips, as the server counts them" loading={openLoading} failed={openFailed} />
+        <StatCard label="Seats left" icon={Armchair} testId="trips-seats-left" value={totalText(sumKnown(open, (t) => t.availableSeats), openCapped)} hint="On open trips" loading={openLoading} failed={openFailed} />
       </div>
     );
   };

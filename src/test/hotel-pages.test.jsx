@@ -515,14 +515,14 @@ describe('check-in', () => {
     const recent = await screen.findByTestId('recent-checkins');
     expect(within(recent).getByText('RES-0D7E5A13')).toBeTruthy();
     expect(within(recent).getByText('GH₵ 2,400.00')).toBeTruthy(); // the server's own cedi figure (amountGhs), not converted
-    expect(screen.queryByText('No guests checked in yet')).toBeNull();
+    expect(screen.queryByText('Nobody is checked in now')).toBeNull();
   });
 
   it('says so when the counts and the list fail, instead of 0 and "No check-ins"', async () => {
     mount(<CheckIn />, startServer('fail=checkins'));
-    expect(await screen.findByText('Recent check-ins could not be loaded just now.')).toBeTruthy();
+    expect(await screen.findByText('The guests who are here could not be loaded just now.')).toBeTruthy();
     expect(screen.getAllByText('Could not be loaded just now.')).toHaveLength(3);
-    expect(screen.queryByText('No guests checked in yet')).toBeNull();
+    expect(screen.queryByText('Nobody is checked in now')).toBeNull();
   });
 
   it('asks staff without a reservations or front-desk right for neither', async () => {

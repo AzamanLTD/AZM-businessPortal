@@ -11,6 +11,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Bell, Building2, Code2, Eye, History, KeyRound, Palette, Save, Shield, TriangleAlert, Users, BadgeCheck, Wallet } from '@/components/icons';
 import { business as businessApi } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
+import PictureChoice from '@/components/PictureChoice';
 import { Card, CardHead, CardBody, PageHead, Button, Input, Textarea, Select, Tag, Tabs } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import PublicProfilePreview from '@/components/PublicProfilePreview';
@@ -138,7 +139,7 @@ export function ProfileTab() {
                 {safeImageUrl(form.logoUrl) ? <img src={safeImageUrl(form.logoUrl)} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.businessName || 'B').charAt(0)}
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Input placeholder="Logo address" value={form.logoUrl} onChange={set('logoUrl')} disabled={!canManage} />
+                <PictureChoice what="logo" value={form.logoUrl} onChange={(logoUrl) => setForm((f) => ({ ...f, logoUrl }))} disabled={!canManage} />
               </div>
             </div>
           </CardBody>
@@ -147,8 +148,8 @@ export function ProfileTab() {
           <CardHead><h2 className="i-h3">Cover photo</h2></CardHead>
           <CardBody>
             <div style={{ display: 'grid', gap: 10 }}>
-              {safeImageUrl(form.coverPhotoUrl) && <img src={safeImageUrl(form.coverPhotoUrl)} alt="Cover" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 'var(--r2)' }} />}
-              <Input placeholder="Cover photo address" value={form.coverPhotoUrl} onChange={set('coverPhotoUrl')} disabled={!canManage} />
+              {safeImageUrl(form.coverPhotoUrl) && <img src={safeImageUrl(form.coverPhotoUrl)} alt="Cover" style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 'var(--r2)' }} />}
+              <PictureChoice what="cover photo" value={form.coverPhotoUrl} onChange={(coverPhotoUrl) => setForm((f) => ({ ...f, coverPhotoUrl }))} disabled={!canManage} />
             </div>
           </CardBody>
         </Card>

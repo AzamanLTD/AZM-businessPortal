@@ -29,6 +29,7 @@ import { getSocket } from '@/lib/socket';
 import { qk } from '@/lib/queryKeys';
 import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
+import KitchenDishes from '@/components/kitchen/KitchenDishes';
 import KitchenRail from '@/components/kitchen/KitchenRail';
 import { NewOrderNotice, OrderSoundControl, OrderSoundQuestion } from '@/components/orders/NewOrderAlert';
 import { useAuth } from '@/lib/AuthContext';
@@ -114,6 +115,7 @@ export default function RestaurantKitchen() {
   const chefList = useRight('employees.view');
   const menuView = useRight('restaurant.menu.view');
   const sellOut = useRight('restaurant.menu.manage').can;
+  const sellsOut = sellOut && menuView.can;
   // Nothing is asked until the workplace is known: a request naming none is answered for the person's default one.
   const paneActive = usePaneActive();
   const ask = paneActive && view.ask && Boolean(businessId);
@@ -121,7 +123,7 @@ export default function RestaurantKitchen() {
   const current = useRef(businessId);
   current.current = businessId;
 
-  const [mode, setMode] = useState('rail');    // rail (opens first) | tickets
+  const [mode, setMode] = useState('rail');    // rail (opens first) | tickets | dishes
   const [tab, setTab] = useState('active');   // active | served | all
   const [station, setStation] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -234,9 +236,9 @@ export default function RestaurantKitchen() {
     () => new Map(shown.flatMap((t) => t.items || []).filter((i) => i.productId).map((i) => [i.productId, i.name || 'A dish'])),
     [shown],
   );
-  // The marks are on the ticket cards only, so the rail does not ask for them.
+  // The marks are on the ticket cards and the dishes, so the rail does not ask for them.
   const soldOut = useKitchenSoldOut({
-    businessId, canRead: sellOut && menuView.can, showing: mode === 'tickets', dishes,
+    businessId, canRead: sellsOut, showing: mode !== 'rail', dishes,
     onRefused: (err) => refused(err, 'change this dish'),
   });
 
@@ -339,6 +341,7 @@ export default function RestaurantKitchen() {
           options={[
             { value: 'tickets', label: 'Tickets' },
             { value: 'rail', label: 'Rail' },
+            ...(sellsOut ? [{ value: 'dishes', label: 'Dishes' }] : []),
           ]}
         />
         {mode === 'tickets' && (
@@ -360,7 +363,17 @@ export default function RestaurantKitchen() {
       <OrderSoundQuestion />
       <NewOrderNotice fresh={alert.fresh} onGotIt={alert.gotIt} what={['new ticket', 'new tickets']} />
 
-      {mode === 'rail' ? (
+      {mode !== 'rail' && soldOut.failed && (
+        <div className="i-banner i-banner--hold" role="status" data-testid="kitchen-sold-out-failed" style={{ marginBottom: 16 }}>
+          <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
+          <div className="i-banner__body">
+            {soldOut.known ? 'Sold-out dishes could not be checked just now, so the marks below may be out of date.' : 'Sold-out dishes could not be loaded, so none are marked below.'}
+          </div>
+          <Button size="sm" busy={soldOut.checking} onClick={soldOut.retry}>Try again</Button>
+        </div>
+      )}
+
+      {mode === 'dishes' ? <KitchenDishes key={businessId} businessId={businessId} soldOut={soldOut} /> : mode === 'rail' ? (
         <KitchenRail
           newIds={alert.newIds}
           canMove={manage}
@@ -390,16 +403,6 @@ export default function RestaurantKitchen() {
           </div>
         )}
       </div>
-
-      {soldOut.failed && (
-        <div className="i-banner i-banner--hold" role="status" data-testid="kitchen-sold-out-failed" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
-          <div className="i-banner__body">
-            {soldOut.known ? 'Sold-out dishes could not be checked just now, so the marks below may be out of date.' : 'Sold-out dishes could not be loaded, so none are marked below.'}
-          </div>
-          <Button size="sm" busy={soldOut.checking} onClick={soldOut.retry}>Try again</Button>
-        </div>
-      )}
 
       {settling || board.isLoading ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>

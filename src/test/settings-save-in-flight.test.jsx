@@ -9,6 +9,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const update = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal()), business: { update: (...a) => update(...a), me: vi.fn() } }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/apiCore', async (importOriginal) => ({ ...(await importOriginal()), request: (...a) => (String(a[0]).includes('/upload/') ? upload(...a) : Promise.reject(new Error('not asked here'))) }));
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
 
 import { AuthContext } from '@/lib/AuthContext';
@@ -50,6 +52,23 @@ const field = (label) => screen.getByLabelText(label);
 const type = (label, value) => fireEvent.change(field(label), { target: { value } });
 
 describe('saving the business profile', () => {
+  it('takes a logo as a picture, says why a wrong file is not taken, and saves its address', async () => {
+    const answer = heldSave();
+    mount(() => ({ logoUrl: 'https://pictures.example/logo.webp' }));
+    const input = screen.getByLabelText('Upload the logo');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'logo.pdf', { type: 'application/pdf' })] } });
+    expect(await screen.findByText('Only JPEG, PNG, and WebP images are supported.')).toBeTruthy();
+    expect(upload).not.toHaveBeenCalled();
+    upload.mockResolvedValue({ url: 'https://pictures.example/logo.webp' });
+    fireEvent.change(input, { target: { files: [new File(['x'], 'logo.webp', { type: 'image/webp' })] } });
+    expect(await screen.findByRole('button', { name: 'Change the logo' })).toBeTruthy();
+    expect(upload.mock.calls[0][0]).toBe('/api/business/upload/image?folder=logos');
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][0]).toMatchObject({ logoUrl: 'https://pictures.example/logo.webp' });
+    await answer();
+  });
+
   it('keeps what was typed while the save was in flight', async () => {
     const answer = heldSave();
     mount(() => ({ description: 'New words', website: 'https://chefabby.example/' }));

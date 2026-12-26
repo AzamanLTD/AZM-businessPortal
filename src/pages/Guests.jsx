@@ -106,10 +106,6 @@ export default function Guests() {
             ))}
           </Rows>
         )}
-
-        <p className="i-small">
-          Visits, spending and trust level are not available yet. Nothing in the server sends them.
-        </p>
       </div>
     </div>
   );

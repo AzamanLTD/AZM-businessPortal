@@ -113,7 +113,7 @@ export default function KitchenRail({ sources, canMove, movingId, onMove, served
   return (
     <div
       data-testid="kitchen-rail"
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 12, alignItems: 'start' }}
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(230px, 100%), 1fr))', gap: 12, alignItems: 'start' }}
     >
       {columns.map((column) => {
         const source = sourceOf[column.status] || {};

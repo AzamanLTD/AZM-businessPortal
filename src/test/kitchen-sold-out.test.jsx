@@ -3,7 +3,7 @@
 // replaced, by the stand-in servers with the two sold-out routes held here so a
 // test decides what the menu says and when each answer lands.
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
@@ -49,6 +49,8 @@ function open({ rights } = {}) {
   serve([
     { verb: 'GET', pattern: /\/restaurant\/86ed-items$/, answer: (m, body, url, headers) => onList(new Headers(headers).get('x-azaman-business')) },
     { verb: 'POST', pattern: /\/restaurant\/toggle-86$/, answer: (m, body, url, headers) => { writes.push(body); return onToggle(body, new Headers(headers).get('x-azaman-business')); } },
+    // controllers/businessProductController.js listProducts: { success, products, hasMore, nextCursor }
+    { verb: 'GET', pattern: /^\/api\/business\/products$/, answer: () => ({ status: 200, body: { success: true, products: home.who.products, hasMore: false, nextCursor: null } }) },
     ...home.routes, ...kitchen.routes,
   ]);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } } });
@@ -87,6 +89,27 @@ beforeEach(() => {
   };
 });
 afterEach(() => { cleanup(); live.socket = null; focusManager.setFocused(undefined); vi.useRealTimers(); });
+
+describe('the dishes, each with its picture', () => {
+  it('sells a dish out before a guest orders it, lists it under Sold out, and brings it back', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Dishes' }));
+    const dishes = await screen.findByTestId('kitchen-dishes');
+    fireEvent.click(await within(dishes).findByRole('button', { name: `86: sell ${JOLLOF} out` }));
+    await within(dishes).findByRole('button', { name: `Back on: put ${JOLLOF} back on the menu` });
+    expect(writes).toEqual([{ productId: 'p1', is86ed: true }]);
+    fireEvent.click(within(dishes).getByRole('button', { name: /^Sold out\s*1$/ }));
+    expect(within(dishes).getAllByRole('article')).toHaveLength(1);
+    fireEvent.click(within(dishes).getByRole('button', { name: `Back on: put ${JOLLOF} back on the menu` }));
+    await within(dishes).findByText('Nothing is sold out');
+  });
+
+  it('is not offered to someone who may not change the menu', async () => {
+    open({ rights: 'restaurant.kitchen.view,restaurant.menu.view' });
+    await screen.findByRole('tab', { name: 'Tickets' });
+    expect(screen.queryByRole('tab', { name: 'Dishes' })).toBeNull();
+  });
+});
 
 describe('a colleague changes a dish while the tickets stay open', () => {
   it('names the selected kitchen on the read and the write', async () => {
