@@ -173,14 +173,15 @@ describe('Build your place', () => {
     it('sends no coordinates when the person gave none', async () => {
       server.profile = ready;
       mount();
-      fireEvent.click(await screen.findByText('Continue')); // hours
+      fireEvent.change(await screen.findByLabelText('Sunday hours'), { target: { value: 'closed' } });
+      fireEvent.click(screen.getByText('Continue')); // hours
       await fill();
       fireEvent.click(screen.getByText('Save outlet and continue'));
       await waitFor(() => expect(server.calls.find((c) => c[0] === 'location')).toBeTruthy());
       const body = server.calls.find((c) => c[0] === 'location')[1];
       expect('latitude' in body).toBe(false);
       expect('longitude' in body).toBe(false);
-      expect(body.operatingHours.sun).toBe('closed');
+      expect(body.operatingHours).toEqual({ sun: 'closed' }); // only the day that was said
       expect(body.isPrimary).toBe(true);
       expect(await screen.findByLabelText('Item name')).toBeInTheDocument();
     });
@@ -190,8 +191,7 @@ describe('Build your place', () => {
       mount();
       fireEvent.click(await screen.findByText('Continue'));
       await fill();
-      fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '5.6037' } });
-      fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '-0.187' } });
+      fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '5.6037, -0.187' } }); // pasted from a map
       fireEvent.click(screen.getByText('Save outlet and continue'));
       await waitFor(() => expect(server.calls.find((c) => c[0] === 'location')[1]).toMatchObject({ latitude: 5.6037, longitude: -0.187 }));
     });

@@ -7,6 +7,7 @@
  * says so (the profile, the locations list, the products list). What the
  * person has typed but the server has not confirmed is a draft.
  */
+import { parseWeek, serializeWeek, weekProblem } from '@/lib/weekHours';
 import { ONBOARDING_CATEGORIES } from '@/lib/onboardingCategories';
 import { isTestingBusiness } from '@/lib/testingBusiness';
 
@@ -105,30 +106,8 @@ export function readability(colour) {
 }
 
 // ── Opening hours ─────────────────────────────────────────────────────────
-export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-export const DAY_LABELS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
-
-export const defaultHours = () => Object.fromEntries(DAYS.map((d) => [d, { open: '08:00', close: '22:00', closed: d === 'sun' }]));
-
-/** The server's shape: { mon: '08:00-22:00', sun: 'closed' } (the same one the Locations page sends). */
-export const serializeHours = (hours) => Object.fromEntries(DAYS.map((d) => [d, hours[d].closed ? 'closed' : `${hours[d].open}-${hours[d].close}`]));
-
-/** Hours the server holds, in words. An unknown set is "—", never "closed". */
-export function hoursSummary(raw) {
-  if (!raw || typeof raw !== 'object') return '—';
-  const open = DAYS.filter((d) => raw[d] && raw[d] !== 'closed').length;
-  if (open === 0) return 'Closed all week';
-  return open === 7 ? 'Open every day' : `Open ${open} day${open > 1 ? 's' : ''} a week`;
-}
-
-/** Every open day has an opening time before its closing time. */
-export function hoursProblem(hours) {
-  for (const d of DAYS) {
-    const h = hours[d];
-    if (!h.closed && !(h.open && h.close && h.open < h.close)) return `${DAY_LABELS[d]} must open before it closes.`;
-  }
-  return null;
-}
+/** Nobody has said a day yet: the form starts empty, never with hours nobody chose. */
+export const defaultHours = () => parseWeek(null);
 
 // ── The first outlet ──────────────────────────────────────────────────────
 /**
@@ -145,8 +124,9 @@ export function outletBody({ label, address, city, region, phoneNumber, latitude
     country: 'GH',
     phoneNumber: String(phoneNumber || '').trim(),
     isPrimary: true,
-    operatingHours: serializeHours(hours),
   };
+  const week = serializeWeek(hours);
+  if (week) body.operatingHours = week;
   const lat = parseCoordinate(latitude, 90);
   const lng = parseCoordinate(longitude, 180);
   if (lat !== null && lng !== null) { body.latitude = lat; body.longitude = lng; }
@@ -167,7 +147,7 @@ export function outletProblem(f) {
   const lng = String(f.longitude ?? '').trim();
   if ((lat && !lng) || (!lat && lng)) return 'Give both the latitude and the longitude, or leave both empty.';
   if (lat && (parseCoordinate(lat, 90) === null || parseCoordinate(lng, 180) === null)) return 'The coordinates are not valid.';
-  return hoursProblem(f.hours);
+  return weekProblem(f.hours);
 }
 
 // ── What the server holds ─────────────────────────────────────────────────

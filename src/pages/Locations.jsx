@@ -29,7 +29,8 @@ import { businessTypeOf } from '@/lib/capabilities';
 import { parseCoordinate } from '@/onboarding/placeModel';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { hasCoordinates, pastedPair, readCoordinates } from '@/lib/locationCoordinates';
-import { DAYS, DAY_CHOICES, DAY_LABELS, parseWeek, sameWeek, serializeWeek, weekProblem, weekSummary } from '@/lib/weekHours';
+import WeekHoursFields from '@/components/WeekHoursFields';
+import { parseWeek, sameWeek, serializeWeek, weekProblem, weekSummary } from '@/lib/weekHours';
 
 const BLANK = { label: '', address: '', city: '', region: '', country: 'GH', latitude: '', longitude: '', phoneNumber: '', galleryUrls: [], isPrimary: false };
 const LIST_RIGHTS = ['locations.manage', 'restaurant.tables.manage', 'reservations.view', 'reservations.manage'];
@@ -255,7 +256,6 @@ export default function Locations() {
 
   // One paste from Google Maps fills both boxes.
   const setPoint = (k) => (e) => { const pair = pastedPair(e.target.value); setForm((f) => ({ ...f, ...(pair || { [k]: e.target.value }) })); };
-  const setDay = (d, change) => setHours((h) => ({ ...h, [d]: { ...h[d], ...change } }));
 
   const upload = async (e) => {
     const file = e.target.files?.[0];
@@ -346,30 +346,7 @@ export default function Locations() {
             In Google Maps, right-click the spot, copy the two numbers and paste them into either box. Leave both empty for an online-only location with no place to visit.
           </p>
           <Input label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} maxLength={20} />
-          <div style={{ display: 'grid', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 36 }}>
-              <span className="i-label">Opening hours</span>
-              {hours.mon.mode !== 'unsaid' && DAYS.some((d) => JSON.stringify(hours[d]) !== JSON.stringify(hours.mon)) && (
-                <Button size="sm" variant="ghost" onClick={() => setHours((h) => Object.fromEntries(DAYS.map((d) => [d, { ...h.mon }])))}>Same as Monday, every day</Button>
-              )}
-            </div>
-            {DAYS.map((d) => (
-              <div key={d} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minHeight: 40 }}>
-                <span style={{ width: 88, color: 'var(--text-2)' }}>{DAY_LABELS[d]}</span>
-                <select className="i-input" style={{ width: 160, cursor: 'pointer', appearance: 'auto' }} aria-label={`${DAY_LABELS[d]} hours`} value={hours[d].mode} onChange={(e) => setDay(d, { mode: e.target.value })}>
-                  {DAY_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </select>
-                {hours[d].mode === 'times' && (
-                  <>
-                    <input type="time" className="i-input i-num" style={{ width: 104 }} aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setDay(d, { open: e.target.value })} />
-                    <span className="i-small">to</span>
-                    <input type="time" className="i-input i-num" style={{ width: 104 }} aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setDay(d, { close: e.target.value })} />
-                  </>
-                )}
-              </div>
-            ))}
-            <span className="i-small">A day marked "Not said" shows customers no hours for it. A closing time earlier than the opening time runs past midnight.</span>
-          </div>
+          <WeekHoursFields value={hours} onChange={setHours} />
           <div style={{ display: 'grid', gap: 8 }}>
             <span className="i-label">Photos (up to 10)</span>
             <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))' }}>
