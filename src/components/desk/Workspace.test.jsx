@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
-// The stack of sheets, with real pages inside it: what a page keeps while it
-// is folded, what it stops doing, and where its links go.
+// The open pages, with real pages inside them: what a page keeps while it is
+// out of sight, what it stops doing, where its links go, and two side by side.
 
 const kitchenOrders = vi.fn();
 const getOpenTabs = vi.fn();
@@ -69,20 +69,20 @@ beforeEach(() => {
   window.sessionStorage.clear();
 });
 
-describe('a folded page', () => {
+describe('a page out of sight', () => {
   it('keeps what was typed on it', async () => {
     mount();
     act(() => go('/orders'));
     fireEvent.change(screen.getByLabelText('note on /orders'), { target: { value: 'two jollof, no pepper' } });
 
-    fireEvent.click(screen.getByTestId('spine-/'));
+    fireEvent.click(screen.getByTestId('tab-/'));
     expect(where()).toBe('/');
     await waitFor(() => expect(active('/orders')).toBe('false'));
     // Still on the desk, out of reach, with its words.
     expect(screen.getByTestId('pane-/orders').querySelector('.az-pane__body')).toHaveAttribute('inert');
     expect(screen.getByLabelText('note on /orders')).toHaveValue('two jollof, no pepper');
 
-    fireEvent.click(screen.getByTestId('spine-/orders'));
+    fireEvent.click(screen.getByTestId('tab-/orders'));
     expect(where()).toBe('/orders');
     expect(screen.getByLabelText('note on /orders')).toHaveValue('two jollof, no pepper');
   });
@@ -100,10 +100,10 @@ describe('a folded page', () => {
     // The page in use carries on polling meanwhile...
     const messagesBefore = count('/messages');
     await waitFor(() => expect(count('/messages')).toBeGreaterThan(messagesBefore + 2), { timeout: 4000 });
-    // ...and the folded one asked for nothing in all that time.
+    // ...and the one out of sight asked for nothing in all that time.
     expect(count('/orders')).toBe(whenFolded);
 
-    fireEvent.click(screen.getByTestId('spine-/orders'));
+    fireEvent.click(screen.getByTestId('tab-/orders'));
     await waitFor(() => expect(count('/orders')).toBeGreaterThan(whenFolded), { timeout: 4000 });
   });
 
@@ -113,7 +113,7 @@ describe('a folded page', () => {
     act(() => go('/messages'));
     expect(where()).toBe('/messages');
 
-    // The folded Orders page follows one of its own links.
+    // The Orders page, out of sight, follows one of its own links.
     fireEvent.click(screen.getByText('deeper in /orders'));
     expect(where()).toBe('/messages');
     expect(screen.getByTestId('at-/orders')).toHaveTextContent('/orders/9');
@@ -124,13 +124,13 @@ describe('a folded page', () => {
     expect(screen.queryByTestId('pane-/reviews')).toBeNull();
 
     // Opened, it is where it took itself.
-    fireEvent.click(screen.getByTestId('spine-/orders'));
+    fireEvent.click(screen.getByTestId('tab-/orders'));
     expect(where()).toBe('/orders/9');
   });
 });
 
-describe('the sheet in use', () => {
-  it('a link to another page lays that page beside it', () => {
+describe('the page in use', () => {
+  it('a link to another page opens it, and leaves this one open', () => {
     mount();
     act(() => go('/orders'));
     fireEvent.click(screen.getByText('from /orders to reviews'));
@@ -140,7 +140,7 @@ describe('the sheet in use', () => {
     expect(screen.getByTestId('pane-/')).toBeTruthy();
   });
 
-  it('a link inside the page moves the same sheet', () => {
+  it('a link inside the page moves the same page', () => {
     mount();
     act(() => go('/orders'));
     fireEvent.click(screen.getByText('deeper in /orders'));
@@ -148,7 +148,7 @@ describe('the sheet in use', () => {
     expect(document.querySelectorAll('.az-pane')).toHaveLength(2);
   });
 
-  it('a page that sends its visitor straight on leaves no sheet behind', async () => {
+  it('a page that sends its visitor straight on leaves no tab behind', async () => {
     mount();
     act(() => go('/pos'));
     await waitFor(() => expect(where()).toBe('/'));
@@ -178,13 +178,13 @@ describe('the sheet in use', () => {
   });
 });
 
-describe('what a spine says', () => {
+describe('what a tab says', () => {
   it('asks nothing for someone without the right', async () => {
     mount({ start: '/restaurant-kitchen', may: () => false });
     act(() => go('/'));
     await pause(40);
     expect(kitchenOrders).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('spine-figure-/restaurant-kitchen')).toBeNull();
+    expect(screen.queryByTestId('tab-figure-/restaurant-kitchen')).toBeNull();
   });
 
   it('shows the figure when it loads', async () => {
@@ -194,26 +194,26 @@ describe('what a spine says', () => {
     ] } });
     mount({ start: '/restaurant-kitchen', may: () => true });
     act(() => go('/'));
-    await waitFor(() => expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).toHaveTextContent('2'));
-    expect(screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/2 tickets cooking/);
+    await waitFor(() => expect(screen.getByTestId('tab-figure-/restaurant-kitchen')).toHaveTextContent('2'));
+    expect(screen.getByTestId('tab-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/2 tickets cooking/);
   });
 
   it('a figure that did not load says so, and is never shown as 0', async () => {
     kitchenOrders.mockRejectedValue(new Error('500'));
     mount({ start: '/restaurant-kitchen', may: () => true });
     act(() => go('/'));
-    await waitFor(() => expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'failed'), { timeout: 4000 });
-    expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).not.toHaveTextContent('0');
-    expect(screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/Could not be loaded/);
+    await waitFor(() => expect(screen.getByTestId('tab-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'failed'), { timeout: 4000 });
+    expect(screen.getByTestId('tab-figure-/restaurant-kitchen')).not.toHaveTextContent('0');
+    expect(screen.getByTestId('tab-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/Could not be loaded/);
   });
 
   it('a figure refused because the business is not verified says so, and points to verification', async () => {
     kitchenOrders.mockRejectedValue(Object.assign(new Error('KYB verification required before posting on the marketplace.'), { statusCode: 403, code: 'KYB_REQUIRED' }));
     mount({ start: '/restaurant-kitchen', may: () => true });
     act(() => go('/'));
-    await waitFor(() => expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'refused'), { timeout: 4000 });
-    expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).not.toHaveTextContent('0');
-    const said = screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label');
+    await waitFor(() => expect(screen.getByTestId('tab-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'refused'), { timeout: 4000 });
+    expect(screen.getByTestId('tab-figure-/restaurant-kitchen')).not.toHaveTextContent('0');
+    const said = screen.getByTestId('tab-/restaurant-kitchen').getAttribute('aria-label');
     expect(said).toMatch(/once the business is verified/);
     expect(said).not.toMatch(/Could not be loaded|needs restaurant/);
   });
@@ -222,8 +222,8 @@ describe('what a spine says', () => {
     kitchenOrders.mockRejectedValue(Object.assign(new Error('Required: restaurant.kitchen.view'), { statusCode: 403 }));
     mount({ start: '/restaurant-kitchen', may: () => true });
     act(() => go('/'));
-    await waitFor(() => expect(screen.getByTestId('spine-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'refused'), { timeout: 4000 });
-    expect(screen.getByTestId('spine-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/Not open to you: it needs restaurant\.kitchen\.view/);
+    await waitFor(() => expect(screen.getByTestId('tab-figure-/restaurant-kitchen')).toHaveAttribute('data-state', 'refused'), { timeout: 4000 });
+    expect(screen.getByTestId('tab-/restaurant-kitchen').getAttribute('aria-label')).toMatch(/Not open to you: it needs restaurant\.kitchen\.view/);
   });
 });
 
@@ -239,5 +239,105 @@ describe('a query client at rest', () => {
     expect(options.refetchOnWindowFocus).toBe(false);
     // The real client is untouched.
     expect(client.defaultQueryOptions({ queryKey: ['k'], refetchInterval: 10 }).refetchInterval).toBe(10);
+  });
+});
+
+describe('two pages side by side', () => {
+  const widths = { current: 1200 };
+  beforeEach(() => {
+    widths.current = 1200;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(say) { this.say = say; }
+      observe() { this.say([{ contentRect: { width: widths.current } }]); }
+      disconnect() {}
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const place = (key) => screen.getByTestId(`pane-${key}`).getAttribute('data-place');
+  const besides = (name) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Two pages side by side' }));
+    fireEvent.click(screen.getByText(name, { selector: '.az-menu__item' }));
+  };
+
+  it('the page put beside stays in reach and goes on asking the server; the address does not change', async () => {
+    mount({ start: '/orders' });
+    act(() => go('/messages'));
+    besides('Orders');
+    expect(where()).toBe('/messages');
+    expect(place('/messages')).toBe('left');
+    expect(place('/orders')).toBe('right');
+    expect(screen.getByTestId('pane-/orders').querySelector('.az-pane__body')).not.toHaveAttribute('inert');
+    asked.mockClear();
+    await waitFor(() => expect(asked.mock.calls.filter(([q]) => q === '/orders').length).toBeGreaterThan(1), { timeout: 4000 });
+  });
+
+  it('pressing in the other page makes it the one in use, and neither moves', () => {
+    mount({ start: '/orders' });
+    act(() => go('/messages'));
+    besides('Orders');
+    fireEvent.pointerDown(screen.getByTestId('page-/orders'));
+    expect(where()).toBe('/orders');
+    expect(active('/orders')).toBe('true');
+    expect(place('/messages')).toBe('left');
+    expect(place('/orders')).toBe('right');
+    // A link in it now moves this page, not the other.
+    fireEvent.click(screen.getByText('from /orders to reviews'));
+    expect(where()).toBe('/reviews');
+    expect(place('/reviews')).toBe('right');
+    expect(place('/messages')).toBe('left');
+    expect(place('/orders')).toBe(null);
+  });
+
+  it('closing one of the two leaves the other alone on the desk', () => {
+    mount({ start: '/orders' });
+    act(() => go('/messages'));
+    besides('Orders');
+    fireEvent.click(screen.getByRole('button', { name: 'Close Messages' }));
+    expect(where()).toBe('/orders');
+    expect(place('/orders')).toBe(null);
+    expect(screen.queryByTestId('pane-/messages')).toBeNull();
+  });
+
+  it('the x over a page takes it from the side and keeps its tab', () => {
+    mount({ start: '/orders' });
+    act(() => go('/messages'));
+    besides('Orders');
+    fireEvent.click(screen.getByRole('button', { name: 'Take Orders from the side' }));
+    expect(place('/orders')).toBe(null);
+    expect(screen.getByTestId('tab-/orders')).toBeTruthy();
+    expect(where()).toBe('/messages');
+  });
+
+  it('a tab dragged onto the right half lies there; dragged along the strip it changes place', () => {
+    mount({ start: '/orders' });
+    act(() => go('/messages'));
+    const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+    document.querySelector('.az-stack').getBoundingClientRect = () => box(0, 50, 1200, 700);
+    document.querySelector('.az-tabs').getBoundingClientRect = () => box(0, 0, 1200, 44);
+    document.querySelectorAll('[data-tab]').forEach((el, i) => { el.getBoundingClientRect = () => box(i * 100, 4, 100, 36); });
+    const order = () => [...document.querySelectorAll('[data-tab]')].map((el) => el.getAttribute('data-tab'));
+    const drag = (key, to) => {
+      const tab = document.querySelector(`[data-tab="${key}"]`);
+      fireEvent.pointerDown(tab, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 20 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: to.x, clientY: to.y });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: to.x, clientY: to.y });
+    };
+    expect(order()).toEqual(['/', '/orders', '/messages']);
+    drag('/orders', { x: 290, y: 20 });
+    expect(order()).toEqual(['/', '/messages', '/orders']);
+    drag('/orders', { x: 900, y: 400 });
+    expect(place('/orders')).toBe('right');
+    expect(where()).toBe('/messages');
+  });
+
+  it('a phone has no room for two: neither the button nor the halves are there', () => {
+    widths.current = 390;
+    mount({ start: '/orders' });
+    act(() => go('/messages'));
+    expect(screen.queryByRole('button', { name: 'Two pages side by side' })).toBeNull();
+    expect(place('/messages')).toBe(null);
+    // Every open page is still one press away, along the top.
+    fireEvent.click(screen.getByTestId('tab-/orders'));
+    expect(where()).toBe('/orders');
   });
 });

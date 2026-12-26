@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MOST_PANES, close, hrefOf, initStack, neighbourOf, relocate, remember, stackReducer, trim, visit,
+  MOST_PANES, alone, beside, close, hrefOf, initStack, move, neighbourOf, relocate, remember, stackReducer, trim, visit,
 } from './paneStack';
 import { crumbFor, pageByKey, pageFor } from './pages';
 
@@ -172,5 +172,53 @@ describe('the stack', () => {
     s = stackReducer(s, { type: 'close', key: '/orders' });
     expect(keys(s)).toEqual(['/']);
     expect(stackReducer(s, { type: 'unknown' })).toBe(s);
+  });
+});
+
+describe('two pages side by side, and the order of the tabs', () => {
+  const three = () => ['/orders', '/finance'].reduce((s, key) => visit(s, key, at(key)), start('/'));
+
+  it('the page put aside lies beside the one in use, and is woken', () => {
+    const s = beside(three(), '/', 'left');
+    expect(s.split).toEqual({ key: '/', side: 'left' });
+    expect(s.activeKey).toBe('/finance');
+    expect(s.panes[0].asleep).toBe(false);
+  });
+
+  it('putting the page in use aside gives the other half to the page before it', () => {
+    expect(beside(three(), '/finance', 'right').split).toEqual({ key: '/orders', side: 'left' });
+    const only = start('/');
+    expect(beside(only, '/', 'right')).toBe(only);
+  });
+
+  it('turning to the page beside swaps the parts, not the places; a third page takes the half in use', () => {
+    let s = beside(three(), '/orders', 'right');
+    s = visit(s, '/orders', at('/orders'));
+    expect(s.activeKey).toBe('/orders');
+    expect(s.split).toEqual({ key: '/finance', side: 'left' });
+    s = visit(s, '/reviews', at('/reviews'));
+    expect(s.split).toEqual({ key: '/finance', side: 'left' });
+  });
+
+  it('two become one when either closes, and when asked', () => {
+    const s = beside(three(), '/orders', 'right');
+    expect(close(s, '/orders').split).toBe(null);
+    expect(close(s, '/finance')).toMatchObject({ activeKey: '/orders', split: null });
+    expect(alone(s).split).toBe(null);
+  });
+
+  it('a page beside is never the one closed for room', () => {
+    const s = beside(three(), '/orders', 'right');
+    const later = visit({ ...s, panes: s.panes.map((p) => (p.key === '/orders' ? { ...p, used: 0 } : p)) }, '/reviews', at('/reviews'));
+    expect(keys(trim(later, 3))).toContain('/orders');
+  });
+
+  it('a tab moves among the others; home stays first', () => {
+    const s = three();
+    expect(keys(move(s, '/finance', 1))).toEqual(['/', '/finance', '/orders']);
+    expect(keys(move(s, '/finance', 0))).toEqual(['/', '/finance', '/orders']);
+    expect(keys(move(s, '/orders', 3))).toEqual(['/', '/finance', '/orders']);
+    expect(move(s, '/orders', 2)).toBe(s);
+    expect(move(s, '/', 2)).toBe(s);
   });
 });

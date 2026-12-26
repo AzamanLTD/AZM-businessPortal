@@ -21,15 +21,19 @@ const TONES = new Set(['go', 'hold', 'stop']);
  * @param {boolean} [props.loading]
  * @param {boolean} [props.failed]
  * @param {string} [props.testId]
+ * @param {string} [props.subject]   the colour of what it is about (styles/desk.css): money, wait, people, trade, system, growth, ink; a figure that waits (`hold`) has the colour of waiting by itself
+ * @param {import('react').ReactNode} [props.children]   the figure as a drawing (components/board), only when it is known
  * @param {'sm'} [props.size]   the small figure, for a page of many (kit.css .i-stat--sm)
  */
 export function StatCard({
-  label, value, delta, deltaLabel, tone = 'neutral', icon: Icon, hint, loading, failed, testId, size,
+  label, value, delta, deltaLabel, tone = 'neutral', icon: Icon, hint, loading, failed, testId, size, subject, children,
 }) {
   const way = delta == null ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
   const Arrow = way === 'up' ? ArrowUpRight : way === 'down' ? ArrowDownRight : Minus;
+  // A long amount is set as large as its box allows, on one line.
+  const long = typeof value === 'string' && value.length > 9;
   return (
-    <div className={size === 'sm' ? 'i-stat i-stat--sm' : 'i-stat'} data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
+    <div className={size === 'sm' ? 'i-stat i-stat--sm' : 'i-stat'} data-subject={subject || (tone === 'hold' && !failed && !loading ? 'wait' : undefined)} data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={1.75} /></span>}
@@ -40,7 +44,7 @@ export function StatCard({
         <div className="i-stat__failed" role="status">Could not be loaded just now.</div>
       ) : (
         <>
-          <div className="i-stat__value" data-tone={TONES.has(tone) ? tone : undefined}>{value}</div>
+          <div className="i-stat__value" data-tone={TONES.has(tone) ? tone : undefined} data-long={long ? '' : undefined} style={long ? { '--letters': value.length } : undefined}>{value}</div>
           {hint && <div className="i-stat__hint">{hint}</div>}
           {way && (
             <span className="i-stat__delta" data-way={way}>
@@ -49,6 +53,7 @@ export function StatCard({
               {deltaLabel && <span style={{ fontWeight: 500, opacity: 0.8 }}>{deltaLabel}</span>}
             </span>
           )}
+          {children ? <div className="i-stat__drawing">{children}</div> : null}
         </>
       )}
     </div>

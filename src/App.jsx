@@ -5,7 +5,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { lazy, memo, Suspense, useEffect } from 'react';
 
 // The route gates live in src/lib/routeGates.js, where the desk can read them
-// too (a spine is not fetched for a page its person may not open). Re-exported
+// too (a tab's figure is not fetched for a page its person may not open). Re-exported
 // here, where they were first defined.
 import { ROUTE_GATES, gateFor } from '@/lib/routeGates';
 export { ROUTE_GATES, gateFor };
@@ -111,7 +111,7 @@ function SheetLoading() {
 /**
  * Every page of the portal, for one address. The desk draws this once for
  * each open sheet, each with that sheet's own address (components/desk), so
- * a page folded to its spine keeps what was on it. A page whose code has not
+ * a page that is open but not on screen keeps what was on it. A page whose code has not
  * arrived yet holds up its own sheet only, never the desk.
  */
 // A new account has a separate registration route below. Only a confirmed

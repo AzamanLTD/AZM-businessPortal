@@ -31,6 +31,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import { AuthContext } from '../src/lib/AuthContext';
 import { ThemeProvider } from '../src/lib/theme';
+import { CediRateProvider } from '../src/lib/CediRate';
 import { presetLook } from '../src/lib/look/looks';
 import { Layout, ToastHost } from '../src/components/instrument';
 import { renderBusinessPage } from '../src/App.jsx';
@@ -133,6 +134,7 @@ const auth = {
 
 createRoot(document.getElementById('root')).render(
   <QueryClientProvider client={new QueryClient({ queryCache: new QueryCache({ onError: forgetRefusedRead }), defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
+    <CediRateProvider>
     <AuthContext.Provider value={auth}>
       <LazyMotion features={domMax} strict>
         <ThemeProvider>
@@ -143,5 +145,6 @@ createRoot(document.getElementById('root')).render(
         </ThemeProvider>
       </LazyMotion>
     </AuthContext.Provider>
+    </CediRateProvider>
   </QueryClientProvider>,
 );

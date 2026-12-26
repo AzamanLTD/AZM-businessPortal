@@ -1,7 +1,7 @@
 /**
- * What a spine says about its page right now.
+ * What a tab says about its page right now.
  *
- * A folded page still tells you its one figure: tickets cooking, tabs open,
+ * A page that is open but not on screen still tells you its one figure: tickets cooking, tabs open,
  * rooms to clean. Each figure is the same request the home page's "today"
  * strip makes (same key, so the two share one answer), made only for someone
  * with the right the page itself asks for (so a page someone is refused never
@@ -22,7 +22,7 @@ import {
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const s = (n) => (n === 1 ? '' : 's');
 
-export const SPINE_FEEDS = {
+export const TAB_FEEDS = {
   '/restaurant-kitchen': {
     id: 'kitchen',
     perm: ['restaurant.kitchen.view', 'restaurant.kitchen.manage'],
@@ -119,17 +119,17 @@ export const SPINE_FEEDS = {
 };
 
 /**
- * @param {string[]} keys   pages folded on the desk
+ * @param {string[]} keys   pages open and not on screen
  * @param {(perm: string|string[]) => boolean} may   whether this person may read a feed
  * @returns {Record<string, {state:'loading'|'failed'|'refused'|'ready', kind?:string, figure?:number, tone?:string|null, line:string}>}
  */
-export function useSpineFigures(keys, may) {
+export function useTabFigures(keys, may) {
   // The page's own gate decides: a figure is not fetched for a page this person may not open.
-  const wanted = keys.filter((key) => SPINE_FEEDS[key] && may(gateFor(key)?.permission || SPINE_FEEDS[key].perm));
+  const wanted = keys.filter((key) => TAB_FEEDS[key] && may(gateFor(key)?.permission || TAB_FEEDS[key].perm));
   const answers = useQueries({
     queries: wanted.map((key) => ({
-      queryKey: ['home-today', SPINE_FEEDS[key].id],
-      queryFn: SPINE_FEEDS[key].ask,
+      queryKey: ['home-today', TAB_FEEDS[key].id],
+      queryFn: TAB_FEEDS[key].ask,
       refetchInterval: 60_000,
       staleTime: 20_000,
       retry: 1,
@@ -140,7 +140,7 @@ export function useSpineFigures(keys, may) {
     const answer = answers[i];
     // A refusal is said as what it is (src/lib/refusal.js): a business not
     // verified yet, or the right this person lacks. Never "could not be loaded".
-    const refusal = answer.isError ? refusalWords(answer.error, { right: gateFor(key)?.permission || SPINE_FEEDS[key].perm }) : null;
+    const refusal = answer.isError ? refusalWords(answer.error, { right: gateFor(key)?.permission || TAB_FEEDS[key].perm }) : null;
     if (refusal) {
       figures[key] = { state: 'refused', kind: refusal.kind, line: refusal.line };
     } else if (answer.isError) {
@@ -148,7 +148,7 @@ export function useSpineFigures(keys, may) {
       figures[key] = { state: 'failed', line: 'Could not be loaded just now.' };
     } else if (answer.data !== undefined) {
       let shown = null;
-      try { shown = SPINE_FEEDS[key].show(answer.data); } catch { shown = null; }
+      try { shown = TAB_FEEDS[key].show(answer.data); } catch { shown = null; }
       // An answer in a shape the reader does not know is a failure, not a zero.
       figures[key] = shown ? { state: 'ready', ...shown } : { state: 'failed', line: 'Could not be read just now.' };
     } else {

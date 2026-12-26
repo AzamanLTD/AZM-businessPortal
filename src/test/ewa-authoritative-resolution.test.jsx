@@ -94,9 +94,9 @@ const render = (ui) => rtlRender(createElement(
 ));
 
 async function openWithdrawForm() {
-  fireEvent.click(screen.getByText('EWA Management'));
-  await waitFor(() => screen.getByText('Manage EWA'));
-  await act(async () => { fireEvent.click(screen.getByText('Manage EWA')); });
+  fireEvent.click(screen.getByText('Early wages'));
+  await waitFor(() => screen.getByText('Manage'));
+  await act(async () => { fireEvent.click(screen.getByText('Manage')); });
   await waitFor(() => screen.getByTestId('withdraw-amount-input'));
 }
 
@@ -111,7 +111,7 @@ async function submitAmount(value) {
 
 async function closeAndReopen() {
   await act(async () => { fireEvent.click(screen.getByText('dialog-close')); });
-  await act(async () => { fireEvent.click(screen.getByText('Manage EWA')); });
+  await act(async () => { fireEvent.click(screen.getByText('Manage')); });
   await waitFor(() => screen.getByTestId('withdraw-amount-input'));
 }
 

@@ -9,9 +9,10 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, Search, Users } from '@/components/icons';
+import { Copy, Users } from '@/components/icons';
 import { marketplaceApi } from '@/lib/marketplaceApi';
-import { Avatar, Button, Card, CardBody, Empty, Failed, Input, PageHead, Skel, StatCard } from '@/components/instrument';
+import { Card, CardBody, Empty, Failed, PageHead, Skel } from '@/components/instrument';
+import { Do, Find, Over, Row, Rows, Says, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { failureText, useRight } from '@/lib/restaurantModel';
 
@@ -45,6 +46,11 @@ export default function Guests() {
   const failure = source.isError ? failureText(source.error, 'the guest book') : null;
   const loading = right.pending || source.isLoading;
 
+  const known = list.data?.guests.length;
+  const says = query.trim() && !searching ? `Type at least ${MIN_SEARCH} letters to search.`
+    : known == null ? '' : known >= LIST_LIMIT ? `The first ${LIST_LIMIT}. Search finds the others.`
+      : `${known} ${known === 1 ? 'guest' : 'guests'} on record`;
+
   const copy = async (guest) => {
     try {
       await navigator.clipboard.writeText(guest.azamanId);
@@ -73,55 +79,33 @@ export default function Guests() {
       <PageHead title="Guest book" lede="The people who have had a tab here: find one by name or AZM-ID." />
 
       <div className="i-stack">
-        <div className="i-stat-row">
-          <StatCard
-            label="Guests on record" icon={Users}
-            value={list.data ? (list.data.guests.length >= LIST_LIMIT ? `${LIST_LIMIT}+` : list.data.guests.length) : null}
-            hint={list.data?.guests.length >= LIST_LIMIT ? `Showing the first ${LIST_LIMIT}; search finds the others` : 'People who have had a tab here'}
-            loading={right.pending || list.isLoading} failed={list.isError}
-          />
-        </div>
+        <Over>
+          <Find name="Search guests" placeholder="Name or AZM-ID" value={query} onChange={setQuery} />
+          <p className="i-small" aria-live="polite">{says}</p>
+        </Over>
 
-        <div className="i-toolbar">
-          <div style={{ flex: '0 1 380px', minWidth: 0 }}>
-            <Input icon={Search} aria-label="Search guests" placeholder="Name or AZM-ID" value={query} onChange={(e) => setQuery(e.target.value)}
-              hint={query.trim().length > 0 && !searching ? `Type at least ${MIN_SEARCH} letters to search.` : undefined} />
-          </div>
-        </div>
-
-        <Card style={{ minWidth: 0 }}>
-          {loading ? (
-            <CardBody><div style={{ display: 'grid', gap: 10 }}><Skel h={40} /><Skel h={40} /><Skel h={40} /></div></CardBody>
-          ) : failure ? (
-            <CardBody><Failed testId="guests-failed" title={failure.title} body={failure.body} onRetry={() => source.refetch()} /></CardBody>
-          ) : guests.length === 0 ? (
+        {loading ? (
+          <Card><CardBody><div style={{ display: 'grid', gap: 10 }}><Skel h={40} /><Skel h={40} /><Skel h={40} /></div></CardBody></Card>
+        ) : failure ? (
+          <Card><CardBody><Failed testId="guests-failed" title={failure.title} body={failure.body} onRetry={() => source.refetch()} /></CardBody></Card>
+        ) : guests.length === 0 ? (
+          <Card>
             <Empty
               icon={Users}
               title={searching ? 'No guest found' : 'No guests yet'}
               body={searching ? 'Nobody who has had a tab here matches that. Check the spelling or the AZM-ID.' : 'Guests appear here after their first tab.'}
             />
-          ) : (
-            <div className="i-table-wrap">
-              <table className="i-table">
-                <thead><tr><th>Guest</th><th>AZM-ID</th><th><span className="sr-only">Actions</span></th></tr></thead>
-                <tbody>
-                  {guests.map((guest) => (
-                    <tr key={guest.id} data-testid={`guest-${guest.id}`}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ flex: 'none', display: 'inline-flex' }}><Avatar name={guest.username} size={30} /></span>
-                          <span className="i-strong" style={{ overflowWrap: 'anywhere' }}>{guest.username}</span>
-                        </div>
-                      </td>
-                      <td><span className="i-code" style={{ color: 'var(--text-2)' }}>{guest.azamanId}</span></td>
-                      <td style={{ textAlign: 'right' }}><Button size="sm" variant="ghost" icon={Copy} onClick={() => copy(guest)}>Copy ID</Button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+          </Card>
+        ) : (
+          <Rows name="Guests" dots={false}>
+            {guests.map((guest) => (
+              <Row key={guest.id} testId={`guest-${guest.id}`}>
+                <Who name={guest.username} detail={guest.azamanId} />
+                <Says><Do icon={Copy} label={`Copy the ID of ${guest.username}`} onClick={() => copy(guest)}>Copy ID</Do></Says>
+              </Row>
+            ))}
+          </Rows>
+        )}
 
         <p className="i-small">
           Visits, spending and trust level are not available yet. Nothing in the server sends them.

@@ -80,7 +80,7 @@ it('draws the first shortcut as the main button, and nothing when there are none
   const { container, rerender } = render(show(dailyToolsFor('HOTEL', all)));
   const links = screen.getAllByRole('link');
   expect(links[0]).toHaveAttribute('href', '/hotel-front-desk');
-  expect(links.map((link) => link.classList.contains('i-btn--primary'))).toEqual([true, false, false, false]);
+  expect(links.map((link) => link.hasAttribute('data-first'))).toEqual([true, false, false, false]);
   rerender(show([]));
   expect(container).toBeEmptyDOMElement();
 });

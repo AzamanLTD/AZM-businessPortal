@@ -1,7 +1,7 @@
 import * as Modal from '@radix-ui/react-dialog';
 import { useRef } from 'react';
 import { m, AnimatePresence } from 'motion/react';
-import { V } from '@/lib/motion';
+import { V, onPhone } from '@/lib/motion';
 
 // A message at the top of the screen is not "outside the dialog": tapping it
 // away must not close what somebody is filling in.
@@ -56,7 +56,7 @@ export function Dialog({ open, onClose, children, title, label, width = 440, foc
                 opener.current.focus({ preventScroll: true });
               }}
             >
-              <m.div {...V.dialog} className="i-dialog" style={{ width: `min(${Number(width) || 440}px, 92vw)` }}>
+              <m.div {...(onPhone() ? V.foot : V.dialog)} className="i-dialog" style={{ width: `min(${Number(width) || 440}px, 92vw)` }}>
                 {title
                   ? <Modal.Title className="i-dialog__head">{title}</Modal.Title>
                   : <Modal.Title className="i-only-heard">{label || 'Dialog'}</Modal.Title>}

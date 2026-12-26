@@ -6,6 +6,9 @@ import { usePermission } from '@/hooks/usePermission';
 import { pageAvailable } from '@/lib/capabilities';
 import { gateFor } from '@/lib/routeGates';
 import { TABLE_BOOKINGS_READ } from '@/lib/tableBookings';
+import {
+  CalendarDays, Clock, ConciergeBell, Fuel, MapPin, Package, Settings, ShoppingBag, Sparkles, Store, Ticket, Truck, UserCheck, Users, Utensils, Bus, Hotel,
+} from '@/components/icons';
 
 const TILL = { to: '/pos', till: true, needs: [] };
 const ORDERS = { to: '/orders', label: 'Customer orders', needs: [['orders.view', 'orders.manage']] };
@@ -93,14 +96,28 @@ export function useDailyTools(type) {
   return isAdminView ? [] : dailyToolsFor(type, canUse, { till: cash, owner: isTheOwner });
 }
 
+/** Each tool's own picture, the same as in the menu of the page it opens. */
+const PICTURES = {
+  '/dine-in': ConciergeBell, '/pos': Store, '/restaurant-kitchen': Utensils, '/table-bookings': CalendarDays, '/orders': ShoppingBag,
+  '/products': Package, '/retail-inventory': Package, '/hotel-front-desk': Hotel, '/checkin': UserCheck, '/reservations': CalendarDays, '/hotel-housekeeping': Sparkles,
+  '/transit-counter': Ticket, '/transit-manifests': Users, '/transit': Bus, '/transit-cargo': Truck,
+  '/fuel-board': Fuel, '/locations': MapPin, '/scheduling': Clock, '/onboarding': Settings,
+};
+
+/** The day's tools: pills on a wide screen; on a phone, a picture with its name under it. */
 export function DailyTools({ shortcuts }) {
   if (!shortcuts.length) return null;
   return (
     <nav aria-label="Daily tools" className="daily-tools">
-      {shortcuts.map(({ to, label }, i) => (
-        <Link key={to} to={to} className={i === 0 ? 'i-btn i-btn--primary' : 'i-btn i-btn--outline'}
-          style={{ minHeight: 48 }}>{label}</Link>
-      ))}
+      {shortcuts.map(({ to, label }, i) => {
+        const Picture = PICTURES[to] || Store;
+        return (
+          <Link key={to} to={to} className="daily-tool" data-first={i === 0 || undefined}>
+            <span className="daily-tool__picture"><Picture size={20} strokeWidth={1.75} aria-hidden /></span>
+            <span className="daily-tool__name">{label}</span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }

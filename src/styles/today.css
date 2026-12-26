@@ -3,8 +3,8 @@
 
    The upper pane sits on the sunk tone (--surface-sunk) with its cards on the
    surface tone; the panes below sit on the sheet. Nothing glows, nothing is
-   raised at rest, status is a colour and a word, the brand colour appears
-   only as --accent on one chart point. Spacing and radii are the kit's
+   raised at rest, status is a colour and a word. A box has the colour of what
+   it is about (styles/desk.css), the same on every page. Spacing and radii are the kit's
    tokens (--u, --r*). Motion: Full staggers each figure in, Lite fades them,
    Still and reduced motion draw them in place (data-tier on .td).
    ============================================================================ */
@@ -17,7 +17,8 @@
   border-radius: var(--r5); background: var(--surface-sunk);
 }
 .td-lower { display: grid; gap: calc(var(--u) * 5); min-width: 0; }
-@media (max-width: 699px) { .td-upper { padding: calc(var(--u) * 4); } }
+/* On a phone the page is one tone already: the boxes have its whole width. */
+@media (max-width: 699px) { .td-upper { padding: 0; background: none; border-radius: 0; } }
 
 .td-title { margin: 0; font: 600 var(--t-2xl)/var(--lh-2xl) var(--font); letter-spacing: var(--tr-2xl); color: var(--text); }
 .td-lede { margin: var(--u) 0 0; font: 400 var(--t-md)/var(--lh-md) var(--font); color: var(--text-2); }
@@ -31,9 +32,6 @@
 .td-kyb__main strong { font-weight: 600; color: var(--text); }
 .td-kyb:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
-/* The money card keeps its own plain look; on this tone it only needs room. */
-.td-upper > [data-testid='money-hero'] { background: var(--surface); }
-
 /* ── A section of a pane: a caption, then a row ────────────────────────── */
 .td-pane-section { display: grid; gap: calc(var(--u) * 3); min-width: 0; }
 .td-cap {
@@ -46,36 +44,99 @@
   display: inline-flex; align-items: center; height: calc(var(--u) * 6); padding: 0 calc(var(--u) * 3);
   border-radius: var(--rp); background: var(--surface-sunk); color: var(--text-2); font: 500 var(--t-xs)/1 var(--font);
 }
-.td-row { display: grid; gap: calc(var(--u) * 3); grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); min-width: 0; }
-.td-row--tiles { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+.td-row { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
+@container bd (min-width: 700px) { .td-row { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
+@container bd (min-width: 1000px) { .td-row:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
-/* ── One figure ────────────────────────────────────────────────────────── */
+/* ── One figure: a box in its subject's colour, or one line at rest ───── */
 .td-frame { min-width: 0; display: grid; }
-.td-frame > .az-twin { display: grid; border-radius: var(--r4); height: 100%; }
+.td-frame > .az-twin { display: grid; border-radius: var(--bd-round); height: 100%; }
 .td-frame > .az-twin > .td-fig { height: 100%; box-sizing: border-box; }
-.td-fig {
-  display: grid; grid-template-rows: auto 1fr auto; gap: calc(var(--u) * 2); min-width: 0;
-  padding: calc(var(--u) * 3) calc(var(--u) * 4); border: 1px solid var(--line); border-radius: var(--r4);
-  background: var(--surface); color: var(--text); text-decoration: none;
-  transition: border-color var(--t-hover) var(--ease), background-color var(--t-hover) var(--ease);
-}
-.td-fig[data-kind='tile'] { min-height: calc(var(--u) * 28); }
-a.td-fig:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { a.td-fig:hover { border-color: var(--line-firm); } }
-.td-fig__top { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 2); color: var(--text-3); }
-.td-fig__label { display: inline-flex; align-items: center; gap: calc(var(--u) * 1.5); font: 500 var(--t-xs)/var(--lh-xs) var(--font); color: var(--text-3); }
-.td-fig__value {
-  align-self: start; font: 600 var(--t-2xl)/var(--lh-2xl) var(--font); letter-spacing: var(--tr-2xl);
-  font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere;
-}
-.td-fig[data-kind='chip'] .td-fig__value { font-size: var(--t-2xl); line-height: var(--lh-2xl); letter-spacing: var(--tr-2xl); }
-.td-fig__value--none { color: var(--text-3); }
-.td-fig[data-tone='hold'] .td-fig__value { color: var(--hold); }
-.td-fig[data-tone='stop'] .td-fig__value { color: var(--stop); }
-.td-fig__skel { align-self: start; height: calc(var(--u) * 8); width: calc(var(--u) * 16); border-radius: var(--r2); background: var(--surface-sunk); }
+.td-fig { min-width: 0; color: var(--text); text-decoration: none; }
+.td-fig__label { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.td-fig__icon { display: grid; place-items: center; flex: none; }
+.td-fig__skel { align-self: start; height: calc(var(--u) * 8); width: calc(var(--u) * 16); border-radius: var(--r2); background: var(--tone-well, var(--surface-sunk)); }
 .td-fig__foot { display: flex; align-items: center; gap: calc(var(--u) * 2); flex-wrap: wrap; min-width: 0; }
-.td-fig__hint { font: 400 var(--t-xs)/var(--lh-xs) var(--font); color: var(--text-3); min-width: 0; }
-.td-fig .i-tag { height: calc(var(--u) * 5); font-size: var(--t-xs); }
+.td-fig .i-tag { height: calc(var(--u) * 5.5); font-size: var(--t-xs); }
+a.td-fig:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.td-fig[data-kind='tile'] {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto 1fr; gap: 6px 12px; min-height: 176px; padding: 18px 20px;
+  border-radius: var(--bd-round); background: var(--tone, var(--surface)); color: var(--tone-ink);
+}
+.td-fig[data-kind='tile'] .td-fig__top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.td-fig[data-kind='tile'] .td-fig__label { font: 500 14px/1.25 var(--font); }
+.td-fig[data-kind='tile'] .td-fig__icon { width: 32px; height: 32px; border-radius: 11px; background: var(--tone-well); }
+.td-fig[data-kind='tile'] .td-fig__value { margin-top: 6px; white-space: nowrap; font: 600 40px/1.05 var(--font); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.td-fig[data-kind='tile'] .td-fig__value[data-long] { font-size: 28px; letter-spacing: -0.035em; }
+.td-fig[data-kind='tile'] .td-fig__hint { font: 500 13px/1.35 var(--font); color: var(--tone-soft); min-width: 0; }
+.td-fig[data-kind='tile'] :is(.td-fig__value, .td-fig__skel, .td-fig__foot) { grid-column: 1 / -1; }
+.td-fig[data-kind='tile'] .td-fig__foot { align-content: start; }
+.td-fig[data-kind='tile']:has(.bd-ring) :is(.td-fig__value, .td-fig__foot) { grid-column: 1; }
+.td-fig[data-kind='tile'] .td-fig__drawing { grid-column: 1 / -1; align-self: end; padding: 8px 0 4px; }
+.td-fig[data-kind='tile'] .td-fig__drawing:has(.bd-ring) { grid-column: 2; grid-row: 2 / span 2; align-self: end; padding: 0; }
+.td-fig .bd-ring { width: 84px; height: 84px; }
+.td-fig .bd-ring__in b { font-size: 16px; }
+.td-fig .bd-ring__in svg { width: 22px; height: 22px; }
+.td-fig__value--none { opacity: 0.45; }
+.td-named { display: flex; flex-wrap: wrap; gap: 6px; }
+.td-named i { max-width: 100%; height: 26px; padding: 0 10px; overflow: hidden; border-radius: 99px; background: var(--tone-well); font: 500 12.5px/26px var(--font); text-overflow: ellipsis; white-space: nowrap; }
+
+@container bd (max-width: 699px) {
+  .td-row > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  .td-row > :first-child:nth-last-child(odd) .td-fig__value[data-long] { font-size: 28px; }
+  .td-fig[data-kind='tile'] { min-height: 150px; padding: 14px 16px; }
+  .td-row > :first-child:nth-last-child(odd) .td-fig[data-kind='tile'] { min-height: 0; }
+  .td-fig[data-kind='tile'] .td-fig__value { font-size: 34px; }
+  .td-fig[data-kind='tile'] .td-fig__value[data-long] { font-size: clamp(19px, 6cqi, 28px); }
+  .td-fig[data-kind='tile']:has(.bd-ring) .td-fig__value { grid-column: 1 / -1; }
+  .td-fig[data-kind='tile'] .td-fig__drawing:has(.bd-ring) { grid-row: 3; }
+  .td-fig[data-kind='tile'] .td-fig__top > svg { display: none; }
+  .td-fig .bd-ring { width: 58px; height: 58px; }
+  .td-fig .bd-ring__in b { font-size: 13px; }
+}
+
+/* One line: what was asked and is at rest, or did not arrive. */
+.td-rest { display: grid; border-radius: var(--bd-round); background: var(--surface); overflow: hidden; }
+.td-rest .td-frame > .az-twin { border-radius: 0; }
+.td-fig[data-kind='line'] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 48px; padding: 6px 20px 6px 14px; }
+.td-rest .td-frame + .td-frame .td-fig { border-top: 1px solid var(--line); }
+.td-fig[data-kind='line'] .td-fig__top > svg { display: none; }
+.td-fig[data-kind='line'] .td-fig__label { font: 500 14px/1.25 var(--font); color: var(--text-2); }
+.td-fig[data-kind='line'] .td-fig__icon { width: 30px; height: 30px; border-radius: 10px; background: var(--surface-sunk); color: var(--text-3); }
+.td-fig[data-kind='line'] .td-fig__value { font: 600 15px/1 var(--font); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.td-fig[data-kind='line'] .td-fig__skel { align-self: center; height: 12px; width: 24px; }
+.td-fig[data-kind='line'] .td-fig__foot { grid-column: 1 / -1; padding-left: 39px; }
+.td-fig[data-kind='line'] .td-fig__foot:not(:has(.td-fig__hint:not(:empty))) { display: none; }
+.td-fig[data-kind='line'] .td-fig__hint { font: 400 13px/1.35 var(--font); color: var(--text-3); }
+@media (hover: hover) and (pointer: fine) { a.td-fig[data-kind='line']:hover { background: var(--surface-sunk); } }
+
+/* ── The morning: what waits beside the money ──────────────────────────── */
+.td-morning { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.td-wait { display: grid; gap: 12px; min-width: 0; align-content: start; }
+@container bd (min-width: 900px) {
+  .td-morning { grid-template-columns: 340px minmax(0, 1fr); align-items: stretch; }
+  .td-morning[data-first='money'] { grid-template-columns: minmax(0, 1fr) 340px; }
+  .td-morning > :only-child { grid-column: 1 / -1; }
+}
+.td-money { min-height: 0; gap: 14px; justify-content: space-between; }
+.td-money__figure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.td-money__days { min-width: 0; }
+.td-money__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.td-act {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 99px; background: var(--tone-well); color: var(--tone-ink); text-decoration: none; font: 600 14px/1 var(--font);
+}
+.td-act--first { background: var(--tone-ink); color: var(--tone, var(--surface)); }
+.td-act:focus-visible { outline: 2px solid var(--tone-ink); outline-offset: 2px; }
+.td-days { display: grid; gap: 12px; }
+.td-days .bd-box__says { margin: 0; }
+.td-days .bd-box__says b { color: var(--tone-ink); font-weight: 600; }
+.td-days .bd-usual { margin-bottom: 0; }
+@container bd (min-width: 900px) { .td-days .bd-usual { height: 190px; } }
+.td-days .bd-strip { background: var(--tone-well); }
+.td-days .bd-strip__day:not([data-on]) { color: var(--tone-soft); }
+.td-days .bd-strip__day:not([data-on]) b { color: var(--tone-ink); }
+.td-days .bd-strip__day:not([data-on]) i { background: var(--tone-soft); }
 
 /* Entrance: Full staggers, Lite fades together, Still draws in place. */
 @keyframes td-rise { from { opacity: 0; transform: translateY(calc(var(--u) * 2)); } to { opacity: 1; transform: none; } }
@@ -124,9 +185,6 @@ a.td-fig:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .td-order__end { display: grid; justify-items: end; gap: var(--u); }
 .td-order__amount { font: 500 var(--t-sm)/var(--lh-sm) var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.td-total { display: flex; justify-content: space-between; align-items: baseline; gap: calc(var(--u) * 2); font: 400 var(--t-sm)/var(--lh-sm) var(--font); color: var(--text-2); }
-.td-total strong { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.td-chart { height: calc(var(--u) * 32); }
 
 .td-alert {
   display: flex; align-items: center; gap: calc(var(--u) * 3); padding: calc(var(--u) * 3) calc(var(--u) * 4);

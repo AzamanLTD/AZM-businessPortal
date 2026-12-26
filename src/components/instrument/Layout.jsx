@@ -70,7 +70,7 @@ export function Layout({ renderPage, home = '/', only }) {
     // The menu shows three counts: unread alerts (GET /api/business/notifications/
     // unread-count), payments to check and, on duty only, unread team messages. The figures for right now
     // (tickets cooking, arrivals, rooms to clean, trips) are on the pages'
-    // spines, from the pages' own feeds.
+    // tabs, from the pages' own feeds.
     counts: {
       notifications: notifData?.count,
       teamChat: teamUnread,

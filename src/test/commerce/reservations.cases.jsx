@@ -26,7 +26,23 @@ async function rowFor(i) {
   if (!row) throw new Error(`No row for reservation ${i} (${refOf(i)})`);
   return row;
 }
-const buttonNames = (row) => within(row).queryAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent);
+/** Presses one thing in a row's "..." menu. */
+async function pick(row, name) {
+  fireEvent.click(within(row).getByRole('button', { name: /^More for / }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
+const LABEL = { CANCELLED_BUSINESS: 'Cancelled by business', CHECKED_OUT: 'Checked out' };
+/** Everything a row offers: the buttons on it and the words in its menu, which is closed again. */
+async function offers(row) {
+  const names = within(row).queryAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent);
+  const dots = within(row).queryByRole('button', { name: /^More for / });
+  if (!dots) return names;
+  fireEvent.click(dots);
+  const words = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+  fireEvent.click(dots);
+  await waitFor(() => expect(screen.queryAllByRole('menuitem')).toHaveLength(0));
+  return [...names.filter((n) => !/^More for /.test(n)), ...words];
+}
 
 /** Wraps the stand-in's fetch to keep what was sent (the stand-in only logs the path). */
 function recordBodies() {
@@ -90,11 +106,11 @@ export function registerReservationsTests() {
       it('reaches every status through the filter, and the server is asked only for real ones', async () => {
         mountPage(Reservations, { route: '/reservations' });
         await loaded();
-        fireEvent.change(screen.getByTestId('reservations-status'), { target: { value: 'CANCELLED_BUSINESS' } });
+        fireEvent.click(screen.getByRole('tab', { name: LABEL.CANCELLED_BUSINESS }));
         await waitFor(() => expect(screen.getAllByTestId('reservation-row')).toHaveLength(1));
         expect(requests().some((line) => line.includes('status=CANCELLED_BUSINESS'))).toBe(true);
         expect(requests().some((line) => line.startsWith('500'))).toBe(false);
-        fireEvent.change(screen.getByTestId('reservations-status'), { target: { value: 'CHECKED_OUT' } });
+        fireEvent.click(screen.getByRole('tab', { name: LABEL.CHECKED_OUT }));
         await waitFor(() => expect(screen.getAllByTestId('reservation-row')).toHaveLength(2));
       });
 
@@ -154,11 +170,11 @@ export function registerReservationsTests() {
         expect(day.textContent).toContain('For the day, 09:00 to 17:00');
         expect(within(day).getByText('Esi Badu')).toBeTruthy();
         // Nobody can answer an offer on a phone they do not have.
-        expect(buttonNames(day).some((n) => /another time/i.test(n))).toBe(false);
+        expect((await offers(day)).some((n) => /another time/i.test(n))).toBe(false);
 
         // Other dates for the nights: the stay keeps its length, and only dates are sent.
         const sent = recordBodies();
-        fireEvent.click(within(night).getByRole('button', { name: 'Propose another time for AZM-1' }));
+        await pick(night, /^Offer (other dates|another time)$/);
         fireEvent.change(await screen.findByTestId('reservation-move-to'), { target: { value: '2031-02-01' } });
         expect(screen.getByTestId('reservation-move-until').value).toBe('2031-02-03');
         fireEvent.click(screen.getByTestId('reservation-move-send'));
@@ -182,7 +198,7 @@ export function registerReservationsTests() {
       it('shows the counts as failed, not as 0, and the list is untouched', async () => {
         mountPage(Reservations, { fail: 'reservations', route: '/reservations' });
         await waitFor(() => expect(screen.getByTestId('reservations-stat-total')).toHaveAttribute('data-state', 'failed'));
-        for (const key of ['total', 'pending', 'confirmed', 'checked-in', 'completed', 'no-show']) {
+        for (const key of ['total', 'pending', 'checked-in', 'no-show']) {
           const tile = screen.getByTestId(`reservations-stat-${key}`);
           expect(tile).toHaveAttribute('data-state', 'failed');
           expect(tile.textContent).toMatch(/could not be loaded just now/i);
@@ -247,9 +263,9 @@ export function registerReservationsTests() {
         expect(screen.queryByTestId('reservations-slots-toggle')).toBeNull();
         expect(screen.queryByTestId('reservations-overbooking')).toBeNull();
         // ... and may act on the bookings.
-        expect(buttonNames(await rowFor(13))).toContain(`Confirm booking ${refOf(13)}`);
-        expect(buttonNames(await rowFor(14))).toContain(`Cancel booking ${refOf(14)}`);
-        expect(buttonNames(await rowFor(14))).toContain(`Propose another time for ${refOf(14)}`);
+        expect((await offers(await rowFor(13)))).toContain(`Confirm booking ${refOf(13)}`);
+        expect(await offers(await rowFor(14))).toContain('Cancel the booking');
+        expect((await offers(await rowFor(14)))).toContain('Offer another time');
       });
 
       it('with no reservations right: is not asked, and is told which right is missing', async () => {
@@ -270,9 +286,9 @@ export function registerReservationsTests() {
         await loaded();
         expect(asked('/booking/dashboard')).toBe(true);
         expect(screen.getByTestId('reservations-slots-toggle')).toBeTruthy();
-        expect(buttonNames(await rowFor(13))).toEqual([]);
-        expect(buttonNames(await rowFor(14))).toEqual([]);
-        expect(buttonNames(await rowFor(15))).toEqual([]);
+        expect((await offers(await rowFor(13)))).toEqual([]);
+        expect((await offers(await rowFor(14)))).toEqual([]);
+        expect((await offers(await rowFor(15)))).toEqual([]);
         // not settings.manage: nothing to change overbooking with
         expect(screen.queryByTestId('overbooking-on')).toBeNull();
       });
@@ -282,18 +298,18 @@ export function registerReservationsTests() {
         await loaded();
         expect(asked('/api/business/locations')).toBe(false);
         expect(asked('/booking/dashboard')).toBe(false);
-        const pending = buttonNames(await rowFor(13));
+        const pending = (await offers(await rowFor(13)));
         expect(pending).toContain(`Confirm booking ${refOf(13)}`);
         // The server lets the desk offer a time and take it back; the check-in page stays with reservations.manage.
         expect(pending.some((n) => /another time/i.test(n))).toBe(true);
-        expect(buttonNames(await rowFor(15)).some((n) => /take back/i.test(n))).toBe(true);
+        expect((await offers(await rowFor(15))).some((n) => /take back/i.test(n))).toBe(true);
         expect(within(await rowFor(12)).queryByRole('link')).toBeNull();
       });
 
       it('offers a paid stay no check-in or new time by hand: the server refuses both', async () => {
         mountPage(Reservations, { route: '/reservations' });
         const paid = await rowFor(12);
-        const names = buttonNames(paid);
+        const names = (await offers(paid));
         expect(names.some((n) => /^Check in /.test(n) && !/QR/.test(n))).toBe(false);
         expect(names.some((n) => /another time/i.test(n))).toBe(false);
         expect(within(paid).getByRole('link', { name: new RegExp(`Check in ${refOf(12)} by QR or ID check`) })).toBeTruthy();
@@ -307,7 +323,7 @@ export function registerReservationsTests() {
         mountPage(Reservations, { route: '/reservations' });
         const row = await rowFor(14);
         const sent = recordBodies();
-        fireEvent.click(within(row).getByRole('button', { name: `Cancel booking ${refOf(14)}` }));
+        await pick(row, 'Cancel the booking');
         const confirm = await screen.findByTestId('reservation-cancel-confirm');
         expect(confirm).toBeDisabled(); // a reason is asked for first
         fireEvent.change(screen.getByTestId('reservation-cancel-reason'), { target: { value: 'The kitchen is closed that night.' } });
@@ -324,7 +340,7 @@ export function registerReservationsTests() {
       it('declines a pending request on the same route', async () => {
         mountPage(Reservations, { route: '/reservations' });
         const row = await rowFor(13);
-        fireEvent.click(within(row).getByRole('button', { name: `Decline booking ${refOf(13)}` }));
+        await pick(row, 'Decline it');
         fireEvent.change(await screen.findByTestId('reservation-cancel-reason'), { target: { value: 'Fully booked.' } });
         fireEvent.click(screen.getByTestId('reservation-cancel-confirm'));
         await waitFor(() => expect(requests().some((l) => /^200 PATCH \/api\/reservations\/[^/]+\/decline$/.test(l))).toBe(true));
@@ -344,7 +360,7 @@ export function registerReservationsTests() {
 
       it('marks a booking whose time has passed as a no-show, and never offers it before then', async () => {
         mountPage(Reservations, { route: '/reservations' });
-        expect(buttonNames(await rowFor(14)).some((n) => /no-show/i.test(n))).toBe(false); // starts tomorrow
+        expect((await offers(await rowFor(14))).some((n) => /no-show/i.test(n))).toBe(false); // starts tomorrow
         const overdue = await rowFor(9);
         fireEvent.click(within(overdue).getByRole('button', { name: `Mark ${refOf(9)} as a no-show` }));
         const terms = await screen.findByTestId('reservation-noshow-terms');
@@ -359,7 +375,7 @@ export function registerReservationsTests() {
         mountPage(Reservations, { route: '/reservations' });
         const row = await rowFor(14);
         const sent = recordBodies();
-        fireEvent.click(within(row).getByRole('button', { name: `Propose another time for ${refOf(14)}` }));
+        await pick(row, /^Offer (other dates|another time)$/);
         fireEvent.change(await screen.findByTestId('reservation-move-to'), { target: { value: '2031-03-08T19:00' } });
         fireEvent.change(screen.getByTestId('reservation-move-note'), { target: { value: 'Could you come an hour later?' } });
         fireEvent.click(screen.getByTestId('reservation-move-send'));

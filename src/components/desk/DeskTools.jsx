@@ -1,25 +1,23 @@
-import { businessTypeOf } from '@/lib/capabilities';
-import { useAuth } from '@/lib/AuthContext';
 /**
  * The tools around the bars.
  *
  *   HeaderTools  at the top right: search, alerts, light or dark, the account
- *   StripTools   above the sheets: the open pages (when some are not drawn as
- *                spines) and, on a narrow screen, the section's pages
+ *   StripTools   at the end of the tabs: on a narrow screen, the section's pages
+ *   PhonePages   on a phone, the whole map behind the name of the category
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  Bell, Keyboard, Layers, LogOut, Moon, Palette, PanelLeft, Search, Settings, Sun, X,
+  Bell, ChevronDown, Keyboard, LogOut, Moon, Palette, PanelLeft, Search, Settings, Sun, X,
 } from '@/components/icons';
 
 import { useCommandPalette } from '@/lib/command';
-import { MODES } from '@/lib/look/looks';
+import { MODES, TABS_AT } from '@/lib/look/looks';
 import { useTheme } from '@/lib/theme';
 import { AnimatePresence, m } from './motion';
-import { pageByKey } from './pages';
 import { SideNav } from './Bars';
+import { NavTree } from './NavTree';
 
 /** Menus open and close quickly, from the control that opened them. */
 export const pop = {
@@ -127,6 +125,16 @@ function Account({ user, role, onLogout, settingsTo, appearanceTo }) {
                 ))}
               </div>
             </div>
+            <div className="az-menu__group az-menu__group--wide">
+              <p className="az-menu__label" id="az-tabs-label">Open pages</p>
+              <div className="az-seg" role="group" aria-labelledby="az-tabs-label">
+                {Object.entries(TABS_AT).map(([id, label]) => (
+                  <button key={id} type="button" data-on={comfort.tabs === id || undefined} aria-pressed={comfort.tabs === id} onClick={() => setComfort({ tabs: id })}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="az-menu__group">
               <button type="button" className="az-menu__item" onClick={() => { close(); onLogout?.(); }}>
                 <LogOut size={17} strokeWidth={1.75} /> Sign out
@@ -180,44 +188,6 @@ export function HeaderTools({
   );
 }
 
-function OpenPages({ stack }) {
-  const kind = businessTypeOf(useAuth()?.bizProfile);
-  const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
-  const panes = stack?.panes || [];
-  return (
-    <div ref={ref} className="az-strip__menu">
-      <button type="button" className="az-strip__btn" aria-label={`Open pages, ${panes.length}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Layers size={16} strokeWidth={1.75} />
-        <span className="i-num">{panes.length}</span>
-      </button>
-      <AnimatePresence>
-        {open && (
-          <m.div className="az-menu az-menu--end" {...pop}>
-            <p className="az-menu__label">Open pages</p>
-            {panes.map((pane) => {
-              const page = pageByKey(pane.key, kind);
-              if (!page) return null;
-              return (
-                <div key={pane.key} className="az-menu__row" data-on={pane.key === stack.activeKey || undefined}>
-                  <button type="button" className="az-menu__item" aria-current={pane.key === stack.activeKey ? 'page' : undefined} onClick={() => { setOpen(false); stack.open(pane.key); }}>
-                    <page.icon size={17} strokeWidth={1.75} /> {page.label}
-                  </button>
-                  {pane.key !== panes[0].key && (
-                    <button type="button" className="az-icon-btn az-icon-btn--sm" aria-label={`Close ${page.label}`} onClick={() => stack.close(pane.key)}>
-                      <X size={15} strokeWidth={1.75} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </m.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
 function SectionPages({ section, currentTo, refusal, openKeys }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
@@ -241,65 +211,46 @@ function SectionPages({ section, currentTo, refusal, openKeys }) {
 
 /**
  * @param {object} props
- * @param {any} props.stack            the open sheets and how to open or close one
  * @param {any} [props.section]        the section in use, when it has pages of its own
  * @param {string|null} [props.currentTo]
  * @param {(to: string) => (string|null)} [props.refusal]
  * @param {Set<string>} [props.openKeys]
  */
-export function StripTools({ stack, section, currentTo, refusal, openKeys }) {
-  return (
-    <>
-      <span className="az-strip__gap" />
-      {section ? <SectionPages section={section} currentTo={currentTo} refusal={refusal} openKeys={openKeys} /> : null}
-      <OpenPages stack={stack} />
-    </>
-  );
+export function StripTools({ section, currentTo, refusal, openKeys }) {
+  return section ? <SectionPages section={section} currentTo={currentTo} refusal={refusal} openKeys={openKeys} /> : null;
 }
 
-
-// On a phone, the page title opens both the current section and the other
-// desks. The task can then use the entire area below the single header.
-export function MobilePages({ nav, category, stack, currentTo, openKeys, refusal, title }) {
-  const kind = businessTypeOf(useAuth()?.bizProfile);
+/**
+ * On a phone the name of the category opens the whole map, so the page has
+ * everything between the tabs and the bottom bar.
+ *
+ * @param {object} props
+ * @param {any[]} props.nav
+ * @param {any} props.category
+ * @param {string|null} props.currentTo
+ * @param {Set<string>} [props.openKeys]
+ * @param {(to: string) => (string|null)} [props.refusal]
+ * @param {string|null} [props.passed]   the page's own name, once its heading is scrolled away
+ */
+export function PhonePages({ nav, category, currentTo, openKeys, refusal, passed = null }) {
   const [open, setOpen] = useState(false);
-  const panes = stack?.panes || [];
+  const title = category?.label || 'Pages';
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger className="az-phone-pages" aria-label={`Pages, ${title}`}>
-        <span>{title}</span><Layers size={16} aria-hidden />
+        <span className="az-phone-title" data-passed={passed ? '' : undefined}>
+          <span>{title}<ChevronDown size={16} strokeWidth={2} aria-hidden /></span>
+          <span aria-hidden>{passed}</span>
+        </span>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="i-scrim" />
+        <Dialog.Overlay className="az-scrim" />
         <Dialog.Content className="az-phone-menu" aria-describedby={undefined}>
           <div className="az-phone-head">
             <Dialog.Title>Pages</Dialog.Title>
             <Dialog.Close className="az-icon-btn" aria-label="Close pages"><X size={18} /></Dialog.Close>
           </div>
-          {panes.length > 0 && <div className="az-phone-open">
-            <p className="az-sidenav__title">Open now</p>
-            {panes.map((pane, index) => {
-              const page = pageByKey(pane.key, kind);
-              if (!page) return null;
-              return <div key={pane.key} className="az-menu__row">
-                <button className="az-menu__item" type="button" aria-current={pane.key === stack.activeKey ? 'page' : undefined}
-                  onClick={() => { setOpen(false); stack.open(pane.key); }}>
-                  <page.icon size={18} />{page.label}
-                </button>
-                {index > 0 && <button className="az-icon-btn" type="button" aria-label={`Close ${page.label}`}
-                  onClick={() => stack.close(pane.key)}><X size={16} /></button>}
-              </div>;
-            })}
-          </div>}
-          {nav.map((area) => (
-            <details key={area.id} open={area.id === category?.id}>
-              <summary>{area.label}</summary>
-              {area.groups.map((section) => (
-                <SideNav key={section.id} section={section} currentTo={currentTo}
-                  refusal={refusal} openKeys={openKeys} inSheet onChosen={() => setOpen(false)} />
-              ))}
-            </details>
-          ))}
+          <NavTree nav={nav} categoryId={category?.id} currentTo={currentTo} refusal={refusal} openKeys={openKeys} onChosen={() => setOpen(false)} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

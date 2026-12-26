@@ -27,6 +27,9 @@ export function applyLook(root, derived, { dark, motion }) {
   Object.entries(derived.vars).forEach(([name, value]) => root.style.setProperty(name, value));
   Object.entries(derived.attrs).forEach(([name, value]) => root.setAttribute(name, value));
   root.setAttribute('data-motion', motion);
+  // The phone's own bar over the page, in the colour of the header under it.
+  const paper = getComputedStyle(root).getPropertyValue('--surface').trim();
+  if (paper) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', paper);
 }
 
 /**

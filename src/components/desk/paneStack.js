@@ -1,11 +1,16 @@
 /**
- * The stack: which pages are open on the desk, in what order, and which one
- * is the full sheet.
+ * The open pages: which there are, in what order, which one is in use, and
+ * which one (if any) lies beside it.
  *
- * The address bar decides which sheet is in use. Everything here follows from
- * "the address is now X": if X's page is already open it comes forward where
- * it lies, otherwise it is laid down beside the sheet that was in use. The
- * other sheets fold to spines and keep what was on them.
+ * The address bar decides which page is in use. Everything here follows from
+ * "the address is now X": if X's page is already open it comes forward,
+ * otherwise it is opened next to the one that was in use. The others are out
+ * of sight and keep what was on them.
+ *
+ * Two pages may lie side by side: `split` names the second one and the side
+ * it is on. Going to a third page changes the page in use and leaves the
+ * second where it is; going to the second itself only moves the attention, so
+ * the two stay where they lie.
  *
  * Pure functions over plain data, so the rules can be tested without a browser.
  */
@@ -35,7 +40,7 @@ export function initStack({ home, key, location, remembered = [] }) {
   const panes = [];
   const seen = new Set();
   const lay = (pane) => { if (!seen.has(pane.key)) { seen.add(pane.key); panes.push(pane); } };
-  // A sheet from last time is asleep: it shows its spine and is not drawn
+  // A sheet from last time is asleep: it shows its tab and is not drawn
   // (or asked for anything) until someone opens it.
   const asleep = (k, href) => {
     const [path, hash = ''] = String(href || k).split('#');
@@ -47,7 +52,7 @@ export function initStack({ home, key, location, remembered = [] }) {
   };
   lay(asleep(home, home));
   remembered.slice(0, MOST_PANES).forEach((r) => { if (r && typeof r.key === 'string') lay(asleep(r.key, r.href)); });
-  const state = { home, panes, activeKey: home, clock: 0 };
+  const state = { home, panes, activeKey: home, clock: 0, split: null };
   return visit(state, key, location, MOST_PANES);
 }
 
@@ -63,7 +68,46 @@ export function visit(state, key, location, most = MOST_PANES) {
     panes = [...state.panes];
     panes.splice(at + 1, 0, { key, location: loc, used: clock, asleep: false });
   }
-  return trim({ ...state, panes, activeKey: key, clock }, most);
+  // The page beside the one in use was chosen: the two change parts, not places.
+  const split = state.split?.key === key && state.activeKey !== key
+    ? { key: state.activeKey, side: other(state.split.side) }
+    : state.split ?? null;
+  return trim({ ...state, panes, activeKey: key, clock, split }, most);
+}
+
+const other = (side) => (side === 'left' ? 'right' : 'left');
+
+/**
+ * Put a page on one side, beside the page in use. When it is the page in use
+ * that is put aside, the page used before it takes the other half.
+ * @param {any} state
+ * @param {string} key
+ * @param {'left'|'right'} side
+ */
+export function beside(state, key, side) {
+  if (!state.panes.some((p) => p.key === key)) return state;
+  let at = { key, side };
+  if (key === state.activeKey) {
+    const partner = state.split
+      ? state.panes.find((p) => p.key === state.split.key)
+      : [...state.panes].filter((p) => p.key !== key).sort((a, b) => b.used - a.used)[0];
+    if (!partner) return state;
+    at = { key: partner.key, side: other(side) };
+  }
+  return { ...state, split: at, panes: state.panes.map((p) => (p.key === at.key && p.asleep ? { ...p, asleep: false } : p)) };
+}
+
+/** Back to one page: the one in use. */
+export const alone = (state) => (state.split ? { ...state, split: null } : state);
+
+/** A tab was put in another place. Home stays first. `to` counts the places before the move. */
+export function move(state, key, to) {
+  const from = state.panes.findIndex((p) => p.key === key);
+  if (from < 1) return state;
+  const panes = [...state.panes];
+  const [pane] = panes.splice(from, 1);
+  panes.splice(Math.max(1, to > from ? to - 1 : to), 0, pane);
+  return panes.every((p, i) => p === state.panes[i]) ? state : { ...state, panes };
 }
 
 /** A sheet moved within itself while it was not the one in use. */
@@ -73,14 +117,15 @@ export function relocate(state, key, location) {
 }
 
 /**
- * Fold away the sheets used longest ago until `most` remain. Home stays, the
- * sheet in use stays, and so does the one used just before it (the page a
- * person is most likely going back to).
+ * Close the pages used longest ago until `most` remain. Home stays, the page in
+ * use stays, and so do the one beside it and the one used just before it (the
+ * page a person is most likely going back to).
  */
 export function trim(state, most = MOST_PANES) {
   const limit = Math.max(1, Math.min(MOST_PANES, most));
   if (state.panes.length <= limit) return state;
   const keep = new Set([state.home, state.activeKey]);
+  if (state.split) keep.add(state.split.key);
   const before = [...state.panes].filter((p) => !keep.has(p.key)).sort((a, b) => b.used - a.used)[0];
   if (before && limit >= 3) keep.add(before.key);
   let panes = [...state.panes];
@@ -92,8 +137,9 @@ export function trim(state, most = MOST_PANES) {
   return { ...state, panes };
 }
 
-/** The sheet to show when `key` is closed: the one to its left, else home. */
+/** The page to show when `key` is closed: the one beside it, else the tab before it, else home. */
 export function neighbourOf(state, key) {
+  if (key === state.activeKey && state.split) return state.panes.find((p) => p.key === state.split.key) || null;
   const at = state.panes.findIndex((p) => p.key === key);
   if (at < 0) return null;
   return state.panes[at - 1] || state.panes[at + 1] || null;
@@ -111,6 +157,8 @@ export function close(state, key) {
     ...state,
     panes: state.panes.filter((p) => p.key !== key),
     activeKey: next ? next.key : state.activeKey,
+    // Two become one when either of them closes.
+    split: state.split && key !== state.activeKey && key !== state.split.key ? state.split : null,
   };
 }
 
@@ -119,7 +167,9 @@ export function stackReducer(state, action) {
     case 'visit': return visit(state, action.key, action.location, action.most);
     case 'relocate': return relocate(state, action.key, action.location);
     case 'close': return close(state, action.key);
-    case 'trim': return trim(state, action.most);
+    case 'beside': return beside(state, action.key, action.side);
+    case 'alone': return alone(state);
+    case 'move': return move(state, action.key, action.to);
     default: return state;
   }
 }

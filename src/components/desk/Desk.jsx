@@ -4,8 +4,12 @@
  *   the header      the business's mark, the sections of the category in use
  *                   (./Bars.jsx TopNav), search, alerts, the account
  *   the side        the pages of the section in use, when it has more than one
- *   the stack       the open pages, side by side (./Workspace.jsx)
+ *   the pages       the open ones as tabs, the one in use below (./Workspace.jsx)
  *   the bottom bar  the categories: Home, Operations, Money, People, Growth
+ *
+ * Whoever keeps the open pages at the left has them in one column there, with
+ * the whole map under them as a tree (./NavTree.jsx); the three bars are then
+ * not needed. On a phone it is always the bars.
  *
  * The address is the truth about where a person is: every bar reads it, and
  * every entry in a bar is a link.
@@ -21,16 +25,32 @@ import { barCategories, locate, sectionHref } from '@/lib/nav';
 import { useTheme } from '@/lib/theme';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { BottomBar, SideNav, TopNav } from './Bars';
-import { MobilePages, HeaderTools, StripTools, pop, useDismiss } from './DeskTools';
+import { HeaderTools, PhonePages, StripTools, pop, useDismiss } from './DeskTools';
 import { AnimatePresence, m } from './motion';
+import { NavTree } from './NavTree';
 import { pageFor } from './pages';
 import { Workspace } from './Workspace';
+
+/** Whether the window is wide enough for a column at the left. */
+function useWide() {
+  const ask = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null);
+  const [wide, setWide] = useState(() => ask()?.matches ?? false);
+  useEffect(() => {
+    const query = ask();
+    if (!query) return undefined;
+    const say = () => setWide(query.matches);
+    say();
+    query.addEventListener?.('change', say);
+    return () => query.removeEventListener?.('change', say);
+  }, []);
+  return wide;
+}
 
 /**
  * @param {object} props
  * @param {Array<object>} props.nav       the map, already cut to what this person may see (lib/nav.js)
  * @param {(to: string) => (string|null)} [props.refusal]  why a listed page cannot be opened, or null
- * @param {(perm: string|string[]) => boolean} props.may   whether this person may read a spine's figure
+ * @param {(perm: string|string[]) => boolean} props.may   whether this person may read a tab's figure
  * @param {string} props.brandName
  * @param {string} props.brandShort
  * @param {string} [props.logo]
@@ -75,12 +95,17 @@ export function Desk({
   const onStack = useCallback((next) => setStack(next), []);
   const openKeys = useMemo(() => new Set((stack?.panes || []).map((p) => p.key)), [stack?.panes]);
 
+  // On a phone: the page's name, while its own heading is scrolled away.
+  const [passed, setPassed] = useState(/** @type {string|null} */ (null));
+
   const [cardOpen, setCardOpen] = useState(false);
   const brandRef = useDismiss(cardOpen, () => setCardOpen(false));
   useEffect(() => { setCardOpen(false); }, [location.pathname]);
 
-  const bar = barCategories(nav);
-  const hasSide = !!section && section.items.length > 1;
+  const wide = useWide();
+  const left = wide && comfort.tabs === 'left';
+  const bar = left ? [] : barCategories(nav);
+  const hasSide = !left && !!section && section.items.length > 1;
   const collapsed = comfort.sidenav === 'collapsed';
   const settings = nav.find((d) => d.id === 'settings');
   const settingsTo = settings ? settings.groups.map((s) => sectionHref(s, refusal)).find(Boolean) || null : null;
@@ -120,9 +145,8 @@ export function Desk({
           </AnimatePresence>
         </div>
 
-        <MobilePages nav={nav} category={category} stack={stack} currentTo={currentTo}
-          openKeys={openKeys} refusal={refusal} title={here?.item.label || pageFor(location.pathname)?.label || brandName} />
-        <TopNav category={category} sectionId={section?.id || null} pathname={location.pathname} refusal={refusal} />
+        <PhonePages passed={passed} nav={nav} category={category} currentTo={currentTo} openKeys={openKeys} refusal={refusal} />
+        {left ? null : <TopNav category={category} sectionId={section?.id || null} pathname={location.pathname} refusal={refusal} />}
 
         <div className="az-header__end">
           <HeaderTools
@@ -156,9 +180,11 @@ export function Desk({
             renderPage={renderPage}
             may={may}
             onStack={onStack}
+            onPassed={setPassed}
+            left={left}
+            tree={left ? <NavTree nav={nav} categoryId={category?.id} currentTo={currentTo} refusal={refusal} openKeys={openKeys} /> : null}
             tools={(
               <StripTools
-                stack={stack}
                 section={hasSide ? section : null}
                 currentTo={currentTo}
                 refusal={refusal}

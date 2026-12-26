@@ -26,7 +26,7 @@ import { useTheme } from '@/lib/theme';
 import { cleanHex } from '@/lib/look/color';
 import { HOUSE_LOOK } from '@/lib/look/house';
 import {
-  MODES, MOTIONS, PAPERS, PRESETS, deriveLook, presetLook,
+  MODES, MOTIONS, PAPERS, PRESETS, TABS_AT, deriveLook, presetLook,
 } from '@/lib/look/looks';
 import { Button, PageHead } from '@/components/instrument';
 
@@ -255,6 +255,7 @@ export default function Appearance() {
         <div className="az-look__cols" style={{ marginTop: 6 }}>
           <Choice label="Light or dark" options={MODES} value={comfort.mode} onPick={(mode) => setComfort({ mode })} />
           <Choice label="Movement" options={MOTIONS} value={comfort.motion} onPick={(motion) => setComfort({ motion })} />
+          <Choice label="Open pages" options={TABS_AT} value={comfort.tabs} onPick={(tabs) => setComfort({ tabs })} />
           <Choice label="Side bar" options={SIDENAV} value={comfort.sidenav} onPick={(sidenav) => setComfort({ sidenav })} />
         </div>
         <p data-testid="motion-note" style={{ margin: '12px 0 0', color: 'var(--text-3)', font: '400 var(--t-xs)/var(--lh-xs) var(--font)' }}>

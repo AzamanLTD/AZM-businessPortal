@@ -65,11 +65,11 @@ export function registerOrdersTests() {
           expect(within(column).getByText(s.label)).toBeTruthy();
           expect(column.querySelectorAll('[data-testid^="orders-card-"]').length).toBeGreaterThan(0);
         }
-        const filter = screen.getByLabelText('Status');
-        const offered = [...filter.querySelectorAll('option')].map((o) => o.value).filter(Boolean);
-        expect(offered).toEqual(ORDER_STATUSES.map((s) => s.value));
+        const filter = screen.getByRole('tablist', { name: 'Which orders' });
+        const offered = within(filter).getAllByRole('tab').map((o) => o.textContent);
+        expect(offered).toEqual(['All', ...ORDER_STATUSES.map((s) => s.label)]);
         // Choosing one asks the server for it.
-        fireEvent.change(filter, { target: { value: 'REFUNDED' } });
+        fireEvent.click(within(filter).getByRole('tab', { name: ORDER_STATUSES.find((s) => s.value === 'REFUNDED').label }));
         await waitFor(() => expect(asked('status=REFUNDED')).toBe(true));
         await waitFor(() => expect(screen.queryByTestId('orders-card-o0')).toBeNull());
         expect(screen.getByTestId('orders-card-o25')).toBeTruthy();
@@ -90,8 +90,9 @@ export function registerOrdersTests() {
         await board();
         fireEvent.click(screen.getByRole('tab', { name: /List/ }));
         const row = await screen.findByTestId('orders-row-o29');
-        expect(within(row).getByText(refOf(view, 'o29'))).toBeTruthy();
-        expect(within(row).getByText('kofi.boateng')).toBeTruthy();
+        // The reference stands under the name, and the name leads to the order.
+        expect(row.querySelector('.rw-who__detail').textContent).toContain(refOf(view, 'o29'));
+        expect(within(row).getByRole('link', { name: 'kofi.boateng' }).getAttribute('href')).toBe('/orders/o29');
         expect(within(row).getByText('GH₵ 95.50')).toBeTruthy();
         expect(within(row).getByText('Paid')).toBeTruthy();
       });
@@ -104,7 +105,7 @@ export function registerOrdersTests() {
         const failed = await screen.findByTestId('orders-failed');
         expect(failed.textContent).toMatch(/could not be loaded just now/i);
         expect(within(failed).getByRole('button', { name: /Try again/ })).toBeTruthy();
-        await waitFor(() => expect(container.querySelectorAll('.i-stat[data-state="failed"]').length).toBe(6));
+        await waitFor(() => expect(container.querySelectorAll('.i-stat[data-state="failed"]').length).toBe(4));
         expect(container.querySelectorAll('.i-stat__value').length).toBe(0);
         expect(screen.queryByText('No orders yet')).toBeNull();
       });

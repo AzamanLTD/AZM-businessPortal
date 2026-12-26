@@ -3,9 +3,9 @@ import { DailyTools, useDailyTools } from '@/components/home/DailyTools';
 /**
  * Today: the new home page. A stack of panes, calm and two-tone.
  *
- *   upper tone   the business and the date, the money card, what needs you now
+ *   upper tone   the business and the date, what needs you now, the money box
  *   today        the figures for this kind of business (Eat, Shop, Stay, Ride, Fuel)
- *   lower tone   recent orders, the revenue trend, the server's own alerts
+ *   lower tone   recent orders, the server's own alerts
  *
  * Every figure comes from the same requests the classic dashboard makes
  * (same query keys, so the answers are shared), asked only for someone the
@@ -22,6 +22,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { FileCheck, ChevronRight } from '@/components/icons';
 import { Tag } from '@/components/instrument';
+import '@/styles/board.css';
 import '@/styles/today.css';
 import '@/styles/vertical.css';
 
@@ -45,7 +46,9 @@ import FloorAttention from '@/components/home/FloorAttention';
 import {
   REVIEW_COUNTS, RESERVATION_COUNTS, feedOf, invoiceFigures, ordersOf, reservationFigures, reviewFigures, revenueByDay, takenToday,
 } from '@/components/home/homeFigures';
-import { Alerts, NeedsYou, RecentOrders, RevenueTrend, TodayPane } from '@/components/today/Panes';
+import { Alerts, RecentOrders, TodayPane } from '@/components/today/Panes';
+import { NeedsYou } from '@/components/today/Waiting';
+import MoneyDays from '@/components/today/MoneyDays';
 import FloorPreview from '@/components/today/FloorPreview';
 import ForecourtCard from '@/components/fuel3d/ForecourtCard';
 import { needsYouItems, verticalOf } from '@/components/today/verticals';
@@ -156,7 +159,8 @@ export default function TodayHome() {
   const kybMeta = KYB_STATUS_META[bizProfile?.kybStatus || 'UNVERIFIED'];
   const shortcuts = useDailyTools(type);
   const heroActions = [
-    hasWidget(type, 'open-the-counter') && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
+    // Said once: not here when it already stands among the day's tools.
+    hasWidget(type, 'open-the-counter') && !shortcuts.some((s) => s.to === '/dine-in') && (isOwner || hasPermission('restaurant.dinein.manage')) && { to: '/dine-in', label: 'Open the counter' },
     isOwner && { to: '/invoices', label: 'Send an invoice' },
     canSeeMoney && { to: '/finance', label: 'Money' },
     !canSeeMoney && (isOwner || hasPermission(ORDER_READ)) && { to: '/orders', label: 'Orders' },
@@ -176,8 +180,8 @@ export default function TodayHome() {
           note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so the server does not answer them in admin view.</p> : null} />
   );
   return (
-    <div className="td" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type} style={verticalStyle}>
-      <div className="td-upper">
+    <div className="td bd" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type} style={verticalStyle}>
+      <div className="td-upper" data-part-front>
         <VerticalHero vertical={vertical}
           title={name ? `Welcome, ${name}` : 'Today'} lede={`${typeConfig.label}. ${dayText.format(new Date())}.`} />
 
@@ -203,6 +207,7 @@ export default function TodayHome() {
           </Link>
         )}
 
+        <div className="td-morning" data-first={serviceFirst ? 'needs' : 'money'}>
         {serviceFirst && needsPanel}
         <MoneyHero
           view={canSeeMoney ? 'figures' : 'staff'}
@@ -213,20 +218,21 @@ export default function TodayHome() {
           actions={isAdminView ? [] : heroActions}
           businessName={name}
           nothingOpen={nothingOpen}
-        />
-
+        >
+          {canSeeMoney && orders.state === 'ready' ? <MoneyDays daily={daily} /> : null}
+        </MoneyHero>
         {!serviceFirst && needsPanel}
+        </div>
+        {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
       </div>
 
       <div className="td-lower">
-        {!isAdminView && <TodayPane type={type} feeds={todayFeeds} tier={tier} cedi={cedi} />}
         {!isAdminView && hasWidget(type, 'floor-preview') && <FloorPreview />}
         {!isAdminView && type === 'FUEL' && <StationDesk />}
         {!isAdminView && hasWidget(type, 'forecourt') && <ForecourtCard />}
         {!isAdminView && <TwinDoors type={type} may={may} />}
         <div className="td-cols">
           {(isAdminView || canSeeOrders) && <RecentOrders feed={recent} adminView={isAdminView} />}
-          {canSeeMoney && orders.state === 'ready' && <RevenueTrend daily={daily} />}
           <Alerts feed={alerts} />
         </div>
       </div>

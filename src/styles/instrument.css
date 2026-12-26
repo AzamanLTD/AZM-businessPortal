@@ -2,6 +2,9 @@
 @import '@fontsource-variable/geist-mono';
 @import './desk.css';
 @import './kit.css';
+@import './board.css';
+@import './rows.css';
+@import './phone.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -314,11 +317,21 @@ body {
    dialog that confirms it. A press scales the button down a little.
    ========================================================================== */
 .daily-tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.daily-tools .i-btn { height: auto; padding-block: 8px; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+.daily-tool {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 20px 5px 5px; border-radius: 99px;
+  background: var(--surface); color: var(--text); text-decoration: none; font: 600 14px/1.2 var(--font); transition: background-color var(--t-hover) var(--ease);
+}
+.daily-tool__picture { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--surface-sunk); }
+.daily-tool[data-first] { background: var(--text); color: var(--surface); }
+.daily-tool[data-first] .daily-tool__picture { background: var(--surface); color: var(--text); }
+.daily-tool:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .daily-tool:not([data-first]):hover { background: var(--surface-sunk); } }
+/* On a phone they are what an app opens on: a row of pictures, their names under them. */
 @media (max-width: 600px) {
-  .daily-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-  .daily-tools .i-btn { padding-inline: 6px; min-width: 0; }
-  .daily-tools .i-btn:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  .daily-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 12px 2px; }
+  .daily-tool, .daily-tool[data-first] { flex-direction: column; justify-content: flex-start; gap: 7px; min-height: 0; padding: 0; border-radius: 20px; background: none; color: var(--text); font: 500 11.5px/1.2 var(--font); letter-spacing: -0.01em; text-align: center; }
+  .daily-tool__picture { width: 56px; height: 56px; border-radius: 19px; background: var(--surface); }
+  .daily-tool[data-first] .daily-tool__picture { background: var(--text); color: var(--surface); }
 }
 
 .i-btn {

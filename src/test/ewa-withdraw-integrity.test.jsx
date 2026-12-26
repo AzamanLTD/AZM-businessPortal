@@ -95,10 +95,10 @@ const serverSuccess = { success: true, result: {
 
 async function openWithdrawForm() {
   // Switch to the EWA tab
-  fireEvent.click(screen.getByText('EWA Management'));
+  fireEvent.click(screen.getByText('Early wages'));
   // Open the single employee's EWA panel
-  await waitFor(() => screen.getByText('Manage EWA'));
-  await act(async () => { fireEvent.click(screen.getByText('Manage EWA')); });
+  await waitFor(() => screen.getByText('Manage'));
+  await act(async () => { fireEvent.click(screen.getByText('Manage')); });
   // The withdrawal form renders only for an eligible employee with capacity
   await waitFor(() => screen.getByTestId('withdraw-amount-input'));
 }

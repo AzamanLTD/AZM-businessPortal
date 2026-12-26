@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (p) => readFileSync(resolve(__dirname, '..', p), 'utf8');
-const JSX = ['pages/TodayHome.jsx', 'pages/Home.jsx', 'components/today/Figure.jsx', 'components/today/Panes.jsx'];
+const JSX = ['pages/TodayHome.jsx', 'pages/Home.jsx', 'components/today/Figure.jsx', 'components/today/Panes.jsx', 'components/today/Waiting.jsx', 'components/today/MoneyDays.jsx'];
 const CSS = read('styles/today.css');
 
 describe('the today page keeps to the theme', () => {

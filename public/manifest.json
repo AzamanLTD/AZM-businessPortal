@@ -1,0 +1,47 @@
+{
+  "id": "/",
+  "name": "Azaman Business",
+  "short_name": "Business",
+  "description": "Run your business on Azaman.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffd766",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Orders",
+      "url": "/orders"
+    },
+    {
+      "name": "Till",
+      "url": "/pos"
+    },
+    {
+      "name": "Messages",
+      "url": "/messages"
+    }
+  ]
+}

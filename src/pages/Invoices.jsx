@@ -27,7 +27,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban, CheckCircle2, Download, Eye, FileText, Mail, Percent, Plus, Receipt, Search, Send,
+  Ban, Download, FileText, Mail, Percent, Plus, Receipt, Search, Send,
 } from '@/components/icons';
 
 import { useAuth } from '@/lib/AuthContext';
@@ -35,10 +35,11 @@ import { invoices as invoicesApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { generateInvoicePDF } from '@/lib/invoicePdf';
 import {
-  BulkBar, Button, Card, Dialog, Empty, Input, PageHead, Skel, StatCard, Tabs, Tag,
+  BulkBar, Button, Card, Dialog, Empty, PageHead, Skel, StatCard, Tag,
 } from '@/components/instrument';
+import { Do, Dots, Find, Over, Pair, Row, Rows, Says, Stands, Which, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
-import { formatDate, formatDateTime } from '@/lib/utils';
+import { formatDateTime, shortDay } from '@/lib/utils';
 import { fmtCedi, fmtCount, invoiceMoney, showMoney } from '@/lib/commerceMoney';
 import { useCediRate } from '@/lib/CediRate';
 import { RATE_UNAVAILABLE, cediFigure, showCedi } from '@/lib/cedi';
@@ -85,14 +86,13 @@ function tell({ done, failed }, past, verb) {
   );
 }
 
-/** The one date that says most about where the invoice is. */
-function whenLine(inv) {
-  if (inv.status === 'PAID' && inv.paidAt) return { words: `Paid ${formatDate(inv.paidAt)}`, color: 'var(--text-2)' };
-  if (inv.status === 'VOIDED' && inv.voidedAt) return { words: `Voided ${formatDate(inv.voidedAt)}`, color: 'var(--text-3)' };
+/** The word for how it stands, when its status alone does not say it, and the day that goes with it. */
+function standsOf(inv) {
+  if (inv.status === 'PAID') return [null, inv.paidAt ? shortDay(inv.paidAt) : null];
+  if (inv.status === 'VOIDED') return [null, inv.voidedAt ? shortDay(inv.voidedAt) : null];
   const due = dueOf(inv);
-  if (due) return { words: `${due.late ? 'Late, was due' : 'Pay by'} ${formatDate(due.day)}`, color: due.late ? 'var(--stop)' : 'var(--text-2)' };
-  if (inv.status === 'SENT' && inv.sentAt) return { words: `Sent ${formatDate(inv.sentAt)}`, color: 'var(--text-2)' };
-  return { words: `Created ${formatDate(inv.createdAt)}`, color: 'var(--text-3)' };
+  if (due) return [due.late ? 'Late' : null, `${due.late ? 'Was due' : 'Pay by'} ${shortDay(due.day)}`];
+  return [null, inv.status === 'SENT' && inv.sentAt ? shortDay(inv.sentAt) : `Made ${shortDay(inv.createdAt)}`];
 }
 
 function ListSkeleton() {
@@ -226,18 +226,19 @@ export default function Invoices() {
   const figure = { loading: !can.ready || statsQuery.isLoading, failed: statsQuery.isError };
   const waiting = stats?.waiting?.count > 0 ? stats.waiting : null;
   const paidFigure = cediFigure({ ghs: stats?.totalRevenueGhs ?? null, usdc: stats?.totalRevenueUsdc ?? null }, rate);
+  // How many of each, beside its name; nothing where the server did not say.
+  const countOf = { DRAFT: stats?.draft, SENT: stats?.sent, PAID: stats?.paid, VOIDED: stats?.voided };
   const figures = !can.stats ? null : statsQuery.isError && isRefused(statsQuery.error) ? (
     <QueryFailed inline query={statsQuery} what="the invoice totals" right="invoices.view" />
   ) : (
     <div className="i-stat-row" data-testid="invoice-figures">
-      <StatCard testId="invoice-stat-draft" label="Drafts" icon={FileText} value={fmtCount(stats?.draft)} hint="Not sent yet" {...figure} />
-      <StatCard testId="invoice-stat-sent" label="Sent" icon={Send} value={fmtCount(stats?.sent)} hint={waiting ? `${fmtCedi(waiting.ghs)} to be paid${waiting.late ? `, ${waiting.late} late` : ''}` : 'Waiting to be paid'} {...figure} />
-      <StatCard testId="invoice-stat-paid" label="Paid" icon={CheckCircle2} value={fmtCount(stats?.paid)} {...figure} />
-      <StatCard testId="invoice-stat-voided" label="Voided" icon={Ban} value={fmtCount(stats?.voided)} {...figure} />
       <StatCard
-        testId="invoice-stat-revenue" label="Paid invoices" icon={Receipt} value={showCedi(paidFigure)}
+        testId="invoice-stat-revenue" label="Paid invoices" icon={Receipt} subject="money" value={showCedi(paidFigure)}
         hint={paidFigure.unavailable ? `${RATE_UNAVAILABLE}. Shown once the rate is back.` : 'Every paid invoice, in cedis'} {...figure}
       />
+      <StatCard testId="invoice-stat-sent" label="Waiting to be paid" icon={Send} subject="wait" value={fmtCount(stats?.sent)}
+        hint={waiting ? `${fmtCedi(waiting.ghs)} to be paid${waiting.late ? `, ${waiting.late} late` : ''}` : stats?.sent === 0 ? 'Nobody owes you on an invoice' : 'Sent, and not paid yet'} {...figure} />
+      <StatCard testId="invoice-stat-draft" label="Drafts" icon={FileText} value={fmtCount(stats?.draft)} hint="Not sent yet" {...figure} />
     </div>
   );
 
@@ -275,72 +276,41 @@ export default function Invoices() {
     );
   } else {
     body = (
-      <Card>
-        <div className="i-table-wrap">
-          <table className="i-table" data-testid="invoice-table">
-            <thead>
-              <tr>
-                {selectable && (
-                  <th style={{ width: 36 }}>
-                    <input type="checkbox" aria-label="Select every invoice shown" checked={allVisibleSelected} onChange={(e) => toggleAll(e.target.checked)} />
-                  </th>
-                )}
-                <th>Invoice</th>
-                <th>Status</th>
-                <th data-numeric>Bill total</th>
-                <th>When</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((inv) => {
-                const status = statusOf(inv.status);
-                const voided = inv.status === 'VOIDED';
-                const when = whenLine(inv);
-                const place = [inv.location?.label, inv.table?.label].filter(Boolean).join(', ');
-                const isSelected = selectedIds.includes(inv.id);
-                return (
-                  <tr key={inv.id} data-selected={isSelected || undefined} data-testid="invoice-row">
-                    {selectable && (
-                      <td><input type="checkbox" aria-label={`Select ${inv.invoiceRef}`} checked={isSelected} onChange={(e) => toggle(inv.id, e.target.checked)} /></td>
-                    )}
-                    <td style={{ paddingTop: 10, paddingBottom: 10 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span className="i-code" style={{ fontWeight: 500, whiteSpace: 'nowrap', color: voided ? 'var(--text-3)' : 'var(--text-2)' }}>{inv.invoiceRef}</span>
-                        {inv.isRecurring && <Tag tone="cool">Repeats</Tag>}
-                      </div>
-                      <div className="i-small" style={{ overflowWrap: 'anywhere' }}>
-                        {inv.customer?.username || 'A customer'}{place ? ` · ${place}` : ''}
-                      </div>
-                    </td>
-                    <td><Tag tone={status.tone}>{status.label}</Tag></td>
-                    <td data-numeric style={{ whiteSpace: 'nowrap', ...(voided ? { color: 'var(--text-3)', textDecoration: 'line-through' } : null) }}>
-                      {showMoney(invoiceMoney(inv, 'billTotal'), rate)}
-                    </td>
-                    <td className="i-small" style={{ color: when.color, whiteSpace: 'nowrap' }} title={`Created ${formatDateTime(inv.createdAt)}`}>{when.words}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                        <Button size="sm" variant="ghost" icon={Eye} aria-label={`View ${inv.invoiceRef}`} onClick={() => open(inv)}>View</Button>
-                        <Button size="sm" variant="ghost" iconOnly icon={Download} aria-label={`Download the PDF of ${inv.invoiceRef}`} title="Download PDF" onClick={() => printInvoice(inv)} />
-                        {can.manage && canEmail(inv) && (
-                          <Button size="sm" variant="ghost" iconOnly icon={Mail} aria-label={`Email ${inv.invoiceRef}`} title="Email" onClick={() => setEmailing(inv)} />
-                        )}
-                        {can.void && canVoid(inv) && (
-                          <Button size="sm" variant="ghost" iconOnly icon={Ban} aria-label={`Void ${inv.invoiceRef}`} title="Void" style={{ color: 'var(--stop)' }} onClick={() => setVoiding([inv])} />
-                        )}
-                        {can.manage && canSend(inv) && (
-                          <Button size="sm" icon={Send} aria-label={`Send ${inv.invoiceRef}`} busy={sendMut.isPending && sendMut.variables?.length === 1 && sendMut.variables[0].id === inv.id} onClick={() => act.send([inv])}>Send</Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+      <div className="i-stack" style={{ gap: 10 }}>
+        <Rows name="Invoices" testId="invoice-table" head={[
+          selectable ? <label key="all" className="rw-all"><input type="checkbox" aria-label="Select every invoice shown" checked={allVisibleSelected} onChange={(e) => toggleAll(e.target.checked)} />Customer</label> : 'Customer',
+          'Bill total', 'How it stands', '',
+        ]}>
+          {visible.map((inv) => {
+            const status = statusOf(inv.status);
+            const [stands, day] = standsOf(inv);
+            const place = [inv.location?.label, inv.table?.label].filter(Boolean).join(', ');
+            const picked = selectedIds.includes(inv.id);
+            return (
+              <Row key={inv.id} testId="invoice-row" picked={picked} quiet={inv.status === 'VOIDED'} onOpen={() => open(inv)}>
+                <Who
+                  name={inv.customer?.username || 'A customer'} onOpen={() => open(inv)} openLabel={`View ${inv.invoiceRef}, ${inv.customer?.username || 'a customer'}`} detail={[inv.invoiceRef, place].filter(Boolean).join(' · ')}
+                  after={inv.isRecurring ? <Tag tone="cool">Repeats</Tag> : null}
+                  pick={selectable ? <label className="rw-pick"><input type="checkbox" aria-label={`Select ${inv.invoiceRef}`} checked={picked} onChange={(e) => toggle(inv.id, e.target.checked)} /></label> : null}
+                />
+                <Pair figure main={showMoney(invoiceMoney(inv, 'billTotal'), rate)} />
+                <Pair main={<Stands tone={stands ? 'stop' : inv.status === 'VOIDED' ? undefined : status.tone}>{stands || status.label}</Stands>} sub={day} title={`Created ${formatDateTime(inv.createdAt)}`} />
+                <Says>
+                  {can.manage && canSend(inv) && (
+                    <Do icon={Send} label={`Send ${inv.invoiceRef}`} disabled={sendMut.isPending} onClick={() => act.send([inv])}>Send</Do>
+                  )}
+                </Says>
+                <Dots of={inv.invoiceRef} items={[
+                  { label: 'Download the PDF', icon: Download, onClick: () => printInvoice(inv) },
+                  can.manage && canEmail(inv) && { label: 'Email it', icon: Mail, onClick: () => setEmailing(inv) },
+                  can.void && canVoid(inv) && { label: 'Void it', icon: Ban, danger: true, onClick: () => setVoiding([inv]) },
+                ]} />
+              </Row>
+            );
+          })}
+        </Rows>
         {listQuery.data && !listQuery.data.complete && (
-          <div className="i-small" style={{ padding: '12px 20px', borderTop: '1px solid var(--line)' }}>
+          <div className="i-small" style={{ padding: '0 6px' }}>
             Showing the newest {rows.length} invoices. Older ones are not loaded here, and the search does not reach them.
           </div>
         )}
@@ -362,7 +332,7 @@ export default function Invoices() {
             </>
           )}
         />
-      </Card>
+      </div>
     );
   }
 
@@ -388,16 +358,10 @@ export default function Invoices() {
       {presetsOpen && can.presets && <TaxPresetsPanel canWrite={can.presets} />}
 
       {!can.isAdminView && can.ready && can.read && (
-        <div className="i-toolbar" style={{ alignItems: 'center', marginTop: 8 }}>
-          <Tabs label="Which invoices" value={tab} onValueChange={(v) => { setTab(v); setSelectedIds([]); }} options={TABS} />
-          {tab !== 'RECURRING' && (
-            <div className="i-toolbar__end" style={{ flex: '0 1 320px', minWidth: 200 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Input icon={Search} aria-label="Search invoices" placeholder="Search by reference or customer" value={search} onChange={(e) => setSearch(e.target.value)} />
-              </div>
-            </div>
-          )}
-        </div>
+        <Over>
+          <Which name="Which invoices" value={tab} onChange={(v) => { setTab(v); setSelectedIds([]); }} options={TABS.map((t) => ({ ...t, count: countOf[t.value], tone: t.value === 'SENT' ? 'wait' : undefined }))} />
+          {tab !== 'RECURRING' && <Find name="Search invoices" placeholder="Reference or customer" value={search} onChange={setSearch} />}
+        </Over>
       )}
 
       {body}

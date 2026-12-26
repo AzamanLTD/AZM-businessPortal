@@ -92,22 +92,25 @@ describe('the money card', () => {
     expect(screen.getByRole('link', { name: /Money/ })).toHaveAttribute('href', '/finance');
   });
 
-  it('is a plain card, not an ink slab, with the change drawn as a status tag', () => {
+  it('is a box in the colour of money, not an ink slab, with the change beside the figure and which way it went', () => {
     show();
     const card = screen.getByTestId('money-hero');
-    expect(card).toHaveClass('i-card');
+    expect(card).toHaveClass('bd-box');
+    expect(card).toHaveAttribute('data-tone', 'money');
     expect(card.className).not.toMatch(/i-ink/);
     expect(card.style.background).toBe('');
-    const tag = screen.getByTestId('money-hero-change').querySelector('.i-tag');
-    expect(tag).toHaveClass('i-tag--go');
+    const tag = screen.getByTestId('money-hero-change');
+    expect(tag).toHaveAttribute('data-way', 'up');
+    expect(tag.querySelector('svg')).not.toBeNull();
     expect(tag.textContent).toContain('+25% on the 30 days before');
-    expect(screen.getByRole('link', { name: /Take a payment/ })).toHaveClass('i-btn--primary');
-    expect(screen.getByRole('link', { name: /Money/ })).toHaveClass('i-btn--outline');
+    expect(screen.getByRole('link', { name: /Take a payment/ })).toHaveClass('td-act--first');
+    expect(screen.getByRole('link', { name: /Money/ })).not.toHaveClass('td-act--first');
   });
 
-  it('draws a fall as the stop tone and no change as nothing', () => {
+  it('says a fall is a fall, and no change as nothing', () => {
     show({ money: { earned: 8000, earnedBefore: 10000, held: 0, heldOrders: 0 } });
-    expect(screen.getByTestId('money-hero-change').querySelector('.i-tag')).toHaveClass('i-tag--stop');
+    expect(screen.getByTestId('money-hero-change')).toHaveAttribute('data-way', 'down');
+    expect(screen.getByTestId('money-hero-change').textContent).toContain('−20%');
   });
 
   it('says plainly that nothing is unpaid, and does not speak of held money when none is held', () => {

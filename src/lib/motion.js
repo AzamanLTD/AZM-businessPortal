@@ -46,6 +46,12 @@ export const V = {
     exit: { opacity: 0, scale: 0.98 },
     transition: SPRING.detent,
   },
+  /** The same dialog on a phone: it comes from the foot of the screen and rests there. */
+  foot: {
+    initial: { y: '100%' },
+    animate: { y: 0, transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] } },
+    exit: { y: '100%', transition: { duration: 0.2, ease: [0.4, 0, 1, 1] } },
+  },
   palette: {
     initial: { opacity: 0, y: -8, scale: 0.98 },
     animate: { opacity: 1, y: 0, scale: 1 },
@@ -65,6 +71,9 @@ export const V = {
     transition: { duration: 0.15, ease: [0.4, 0, 0.2, 1] },
   },
 };
+
+/** Is this a phone's width? Asked when something opens, not while it is open. */
+export const onPhone = () => { try { return Boolean(window.matchMedia?.('(max-width: 767px)')?.matches); } catch { return false; } };
 
 // ── INSTRUMENT Easing / Duration tokens ─────────────────────────────────────
 export const EASE = {
