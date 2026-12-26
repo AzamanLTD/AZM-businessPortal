@@ -806,6 +806,15 @@ export function hotelStandIn(q, who) {
       Object.assign(t, { employeeId: e.id, userId: e.userId, status: 'IN_PROGRESS', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       return ok({ success: true, task: t });
     })),
+    // routes/businessOSHotelStaffRoutes.js POST /api/business-os/hotel/housekeeping/:id/take — requirePermission('hotel.housekeeping.manage'); hotelStaffService.takeTask: a task nobody has goes to the caller (the owner has no employee row) and starts; else 409 TASK_TAKEN; { success, data }
+    route('POST', new RegExp(`^${OPS}/housekeeping/([^/]+)/take$`), 'hk-take', gate(['hotel.housekeeping.manage'], (m) => {
+      if (who.isAdmin) return taskRefused(403, 'NOT_ON_THE_TEAM', "Only a member of this hotel's team has rooms to look after.");
+      const t = taskById(m[1]);
+      if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
+      if (t.employeeId || t.userId != null || t.status !== 'PENDING') return taskRefused(409, 'TASK_TAKEN', 'Someone else has this one, or it is done already.');
+      Object.assign(t, { employeeId: who.employee?.id ?? null, userId: who.user.id, status: 'IN_PROGRESS', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      return ok({ success: true, data: t });
+    })),
     // routes/businessOSRoutes.js PATCH /api/business-os/hotel/housekeeping/:id/checklist — requirePermission('hotel.housekeeping.manage'); hotelOpsService.updateChecklist reads ONLY { itemIndex, done }, answers 409 NOT_YOUR_TASK unless the task's userId is the caller's and it is IN_PROGRESS, 400 INVALID_CHECKLIST_ITEM for a bad item or state, and flips the task to COMPLETED when every item is done; { success, task }
     route('PATCH', new RegExp(`^${OPS}/housekeeping/([^/]+)/checklist$`), 'hk-checklist', gate(['hotel.housekeeping.manage'], (m, body) => {
       const t = taskById(m[1]);

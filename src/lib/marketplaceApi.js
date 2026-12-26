@@ -422,6 +422,8 @@ function buildHotelOpsApi(request) {
     },
     housekeeping: (params = {}) => hotelOpsApi.getHousekeepingTasks(params),  // alias
     assignTask: (id, employeeId) => request(`/api/business-os/hotel/housekeeping/${id}/assign`, { method: 'POST', body: JSON.stringify({ employeeId }) }),
+    // The person asking takes a task nobody has and starts it; the owner needs no place on the staff list.
+    takeTask: (id) => request(`/api/business-os/hotel/housekeeping/${id}/take`, { method: 'POST' }),
     updateChecklist: (id, checklist) => request(`/api/business-os/hotel/housekeeping/${id}/checklist`, { method: 'PATCH', body: JSON.stringify({ checklist }) }),
     // The route reads { itemIndex, done } and nothing else (businessOSRoutes.js PATCH /hotel/housekeeping/:id/checklist);
     // ticking the last item completes the task on the server.

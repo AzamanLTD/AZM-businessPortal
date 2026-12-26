@@ -56,7 +56,9 @@ function HotelHousekeepingBoard({ businessId }) {
   const { allowed, resolving } = useRights();
   const inUse = usePaneActive();
   const hotelOpsApi = hotelOpsApiFor(businessId);
-  const myUserId = useAuth()?.user?.id ?? null;
+  const auth = useAuth();
+  const myUserId = auth?.user?.id ?? null;
+  const theOwner = Boolean(auth?.isOwner && !auth?.isAdminView);
 
   const [floorFilter, setFloorFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -142,8 +144,8 @@ function HotelHousekeepingBoard({ businessId }) {
   // A refusal often means the task moved on (taken over, finished), so the board is read again.
   const assignMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: ({ taskId, employeeId }) => hotelOpsApi.assignTask(taskId, employeeId),
-    onSuccess: () => { toast.go('Assigned, and started'); refresh(); },
+    mutationFn: ({ taskId, employeeId, myself }) => (myself ? hotelOpsApi.takeTask(taskId) : hotelOpsApi.assignTask(taskId, employeeId)),
+    onSuccess: (_answer, { myself }) => { toast.go(myself ? 'It is yours, and started' : 'Assigned, and started'); refresh(); },
     onError: (error) => { toast.stop(error.message || 'The task was not assigned.'); refresh(); },
   });
   const tickMutation = useMutation({
@@ -263,18 +265,18 @@ function HotelHousekeepingBoard({ businessId }) {
           <Card><Empty icon={Sparkles} title="No housekeeping tasks" body="Tasks appear here when a room needs cleaning or inspecting." /></Card>
         ) : (
           <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(230px, 1fr))', gap: 12, alignItems: 'start', minWidth: 1180 }}>
+            <div className="hk-board" data-parts="off" data-none={shown.length === 0 || undefined}>
               {TASK_COLUMNS.map((column) => {
                 const inColumn = shown.filter((t) => columnOf(t) === column.key);
                 return (
-                  <Card key={column.key} data-testid={`column-${column.key}`} style={{ background: 'var(--surface-sunk)' }}>
+                  <Card key={column.key} data-testid={`column-${column.key}`} data-empty={inColumn.length === 0 || undefined} style={{ background: 'var(--surface-sunk)' }}>
                     <CardHead>
                       <span>{column.label}</span>
                       <span className="i-count" style={{ background: 'var(--surface)' }}>{inColumn.length}</span>
                     </CardHead>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, minHeight: 120 }}>
                       {inColumn.length === 0 && <p className="i-small" style={{ textAlign: 'center', margin: '18px 0' }}>{filtering ? 'None match the filters.' : 'Nothing here.'}</p>}
-                      {inColumn.map((task) => <TaskCard key={task.id} task={task} now={now} employees={employeesQuery.data} onOpen={() => setSelectedId(task.id)} />)}
+                      {inColumn.map((task) => <TaskCard myUserId={myUserId} key={task.id} task={task} now={now} employees={employeesQuery.data} onOpen={() => setSelectedId(task.id)} />)}
                     </div>
                   </Card>
                 );
@@ -287,7 +289,7 @@ function HotelHousekeepingBoard({ businessId }) {
       <TaskDialog
         task={selected} now={now} onClose={() => setSelectedId(null)}
         roomHasOpenTask={Boolean(selected && tasks.some((t) => t.id !== selected.id && t.roomId === selected.roomId && (t.status === 'PENDING' || t.status === 'IN_PROGRESS')))}
-        can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} myUserId={myUserId} employees={employeesQuery.data}
+        can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} theOwner={theOwner} myUserId={myUserId} employees={employeesQuery.data}
         mutations={{ assign: assignMutation, tick: tickMutation, complete: completeMutation, inspect: inspectMutation }}
       />
       <CreateDialog
@@ -302,21 +304,22 @@ function HotelHousekeepingBoard({ businessId }) {
 
 const isUser = (id, myUserId) => id != null && myUserId != null && String(id) === String(myUserId);
 
-function assigneeName(task, employees) {
+function assigneeName(task, employees, myUserId) {
   if (task.employee) return employeeName(task.employee);
   const known = employees?.find((e) => e.id === task.employeeId);
   if (known) return employeeName(known);
-  // The owner has no employee row: a task they took carries only their user id.
+  // The owner is not on the staff list: a task they took carries only their user id.
+  if (!task.employeeId && isUser(task.userId, myUserId)) return 'You';
   return task.employeeId || task.userId != null ? 'Assigned' : null;
 }
 
-function TaskCard({ task, now, employees, onOpen }) {
+function TaskCard({ task, now, employees, myUserId, onOpen }) {
   const items = checklistOf(task);
   const done = items.filter((i) => i.done).length;
   const priority = priorityOf(task.priority);
   const overdue = isOverdue(task, now);
   const open = minutesOpen(task, now);
-  const who = assigneeName(task, employees);
+  const who = assigneeName(task, employees, myUserId);
   const sentBack = isSentBack(task);
   return (
     <button
@@ -359,7 +362,7 @@ function TaskCard({ task, now, employees, onOpen }) {
 
 // ── One task ─────────────────────────────────────────────────────────────────
 
-function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me, myUserId, employees, mutations, roomHasOpenTask }) {
+function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me, theOwner, myUserId, employees, mutations, roomHasOpenTask }) {
   const [assignee, setAssignee] = useState('');
   const [note, setNote] = useState('');
   const [selfInspect, setSelfInspect] = useState(false);
@@ -374,10 +377,14 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   const type = TASK_TYPES[task.taskType];
   const priority = priorityOf(task.priority);
   const room = task.room ? roomStatus(task.room.status) : null;
-  const who = assigneeName(task, employees);
+  const who = assigneeName(task, employees, myUserId);
   const sentBack = isSentBack(task);
   const holder = task.employee || employees?.some((e) => e.id === task.employeeId) ? who : null;
-  const takeButton = me && !working && (
+  // The owner of a small hotel cleans too, with nobody on the staff list.
+  const free = task.status === 'PENDING' && !task.employeeId && task.userId == null;
+  const takeButton = !me && theOwner && free ? (
+    <Button icon={UserCheck} busy={mutations.assign.isPending} onClick={() => mutations.assign.mutate({ taskId: task.id, myself: true })}>I will do it</Button>
+  ) : me && !working && (
     <Button variant={can.employees ? undefined : 'primary'} icon={UserCheck} busy={mutations.assign.isPending} onClick={() => mutations.assign.mutate({ taskId: task.id, employeeId: me.id })}>
       {inProgress ? 'Take it over' : 'Take it and start'}
     </Button>
@@ -443,7 +450,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
               })}
             </ul>
           )}
-          {!inProgress && items.length > 0 && task.status === 'PENDING' && <p className="i-small" style={{ marginTop: 8 }}>Assign the task to start it; then the list can be ticked off.</p>}
+          {!inProgress && items.length > 0 && task.status === 'PENDING' && <p className="i-small" style={{ marginTop: 8 }}>The list can be ticked off once somebody has started.</p>}
         </section>
 
         {(task.beforePhotoUrl || task.afterPhotoUrl) && (
@@ -475,6 +482,11 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
             {can.employees ? (
               employeesQuery.isError ? (
                 <Failed inline title="The team could not be loaded just now." onRetry={() => employeesQuery.refetch()} />
+              ) : employeesQuery.isSuccess && housekeepers.length === 0 ? (
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {takeButton}
+                  <span className="i-small">Nobody on your team can be given a task yet. Add a housekeeper under Employees.</span>
+                </div>
               ) : (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                   <div style={{ flex: 1 }}>

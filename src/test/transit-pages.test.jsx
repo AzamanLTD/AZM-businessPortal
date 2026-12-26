@@ -1213,8 +1213,8 @@ describe('Manifests', () => {
     await chooseFirstKumasiTrip();
     expect(await screen.findByText('Ama Owusu')).toBeTruthy();
     // 9 booked: 3 boarded, 6 waiting
-    await waitFor(() => expect(within(figure('Passengers')).getByText('3/9')).toBeTruthy());
-    expect(within(figure('Passengers')).getByText(/6 not yet boarded/)).toBeTruthy();
+    await waitFor(() => expect(within(figure('Tickets boarded')).getByText('3/9')).toBeTruthy());
+    expect(within(figure('Tickets boarded')).getByText(/6 not yet boarded, \d+ seats in all/)).toBeTruthy();
     expect(within(figure('Fares held')).getByText(/^GH₵ \d/)).toBeTruthy();
     expect(figure('Fares held').textContent).not.toMatch(/≈/);
     expect(figure('Fares held').textContent).not.toMatch(/\$|USDC/);
