@@ -12,18 +12,24 @@
  *     (null for the caller's own messages);
  *   - sending is { businessId, userId, text, localId } to POST /send, and starts the thread if there is
  *     none. The same localId a second time answers with the first message.
+ * New messages show by themselves. The server says so at once to the people of the shop
+ * (src/lib/realtimeQueryBridge.js), but not to an administrator who has the shop open, and a line can
+ * drop unnoticed. So while the page is looked at it also asks for the list every few seconds, and for
+ * the open chat only when the list says it moved.
  * Reading customer chats needs the right "customers.messages" for staff.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from '@/components/icons';
+import { ArrowDown, ArrowLeft, Ban, MessageSquare, Send, Settings as SettingsIcon, Trash2, Zap } from '@/components/icons';
 import { request } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { Avatar, Button, Card, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
-import { getSocket } from '@/lib/socket';
 import { toast } from '@/lib/toast';
 import { failureText, useRight } from '@/lib/restaurantModel';
+
+const EVERY = 5_000;
+const AFTER_A_FAILURE = 20_000;
 
 const DEFAULT_QUICK_REPLIES = [
   'Your order is ready for pickup',
@@ -76,6 +82,8 @@ function ShopMessages({ businessId }) {
     queryKey: ['business-inbox', businessId],
     queryFn: () => request(`/api/direct-messages/business-inbox?businessId=${encodeURIComponent(businessId)}`),
     enabled: right.ask && Boolean(businessId),
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.error ? AFTER_A_FAILURE : EVERY),
   });
   const conversations = useMemo(() => inbox.data?.conversations || [], [inbox.data]);
   const current = conversations.find((c) => c.user?.id === selected?.id) || null;
@@ -85,6 +93,7 @@ function ShopMessages({ businessId }) {
     placeholderData: () => undefined,
     queryFn: () => request(`/api/direct-messages/thread?userId=${encodeURIComponent(selected.id)}&businessId=${encodeURIComponent(businessId)}`),
     enabled: right.ask && Boolean(businessId) && Boolean(selected?.id),
+    staleTime: 0,
   });
   const ready = thread.isSuccess && !thread.isPlaceholderData && Array.isArray(thread.data?.messages)
     && (thread.data.messages.length > 0 || !current?.lastMessagePreview);
@@ -113,20 +122,35 @@ function ShopMessages({ businessId }) {
     if (found) setSelected(found.user);
   }, [wanted, conversations, selected]);
 
-  useEffect(() => { end.current?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth' }); }, [messages.length]);
-
+  // The list says the open chat moved: read it again.
+  const moved = current?.lastMessageTime;
+  const known = useRef({});
   useEffect(() => {
-    const socket = getSocket();
-    if (!socket) return undefined;
-    const onMessage = () => {
-      qc.invalidateQueries({ queryKey: ['business-inbox', businessId] });
-      if (selected?.id) qc.invalidateQueries({ queryKey: ['chat-thread', selected.id, businessId] });
-    };
-    socket.on('biz_new_message', onMessage);
-    socket.on('new_message', onMessage);
-    socket.on('customer_chat_changed', onMessage);   // a customer wrote, or a colleague answered
-    return () => { socket.off('biz_new_message', onMessage); socket.off('new_message', onMessage); socket.off('customer_chat_changed', onMessage); };
-  }, [qc, businessId, selected?.id]);
+    if (!selected?.id || !moved) return;
+    const before = known.current;
+    known.current = { id: selected.id, moved };
+    if (before.id === selected.id && before.moved !== moved) qc.invalidateQueries({ queryKey: ['chat-thread', selected.id, businessId] });
+  }, [qc, businessId, selected?.id, moved]);
+
+  // To the newest message, unless somebody is reading further up: then a button says there is one.
+  const atEnd = useRef(true);
+  const [below, setBelow] = useState(false);
+  const toEnd = () => {
+    setBelow(false);
+    end.current?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth' });
+  };
+  useEffect(() => { atEnd.current = true; setBelow(false); }, [selected?.id]);
+  const last = messages[messages.length - 1];
+  const lastIsMine = last?.senderType === 'business' && !last.by;
+  useEffect(() => {
+    if (!last?.id) return;
+    if (atEnd.current || lastIsMine) toEnd(); else setBelow(true);
+  }, [last?.id, lastIsMine]);
+  const onRead = (e) => {
+    const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+    atEnd.current = scrollHeight - scrollTop - clientHeight < 80;
+    if (atEnd.current) setBelow(false);
+  };
 
   useEffect(() => {
     try { window.localStorage.setItem('az-quick-replies', JSON.stringify(replies)); } catch { /* storage is optional */ }
@@ -216,7 +240,7 @@ function ShopMessages({ businessId }) {
                 <Button size="sm" variant="ghost" icon={SettingsIcon} onClick={() => setEditing(true)}>Edit quick replies</Button>
               </CardHead>
 
-              <div key={selected.id} role="log" tabIndex={0} aria-label={`Messages with ${selected.name || 'customer'}`} aria-busy={thread.isLoading}
+              <div key={selected.id} role="log" tabIndex={0} aria-label={`Messages with ${selected.name || 'customer'}`} aria-busy={thread.isLoading} onScroll={onRead}
                 style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {thread.isLoading ? (
                   <Skel h={150} />
@@ -247,6 +271,7 @@ function ShopMessages({ businessId }) {
                 })}
                 <div ref={end} />
               </div>
+              {below && <Button size="sm" icon={ArrowDown} onClick={toEnd} style={{ alignSelf: 'center', margin: '0 0 10px' }}>New message</Button>}
 
               <div style={{ padding: 16, borderTop: '1px solid var(--line)', display: 'grid', gap: 10 }}>
                 <div>
