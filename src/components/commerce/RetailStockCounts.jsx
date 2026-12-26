@@ -58,7 +58,7 @@ function CountRow({ countId, item, index, name, open, editable }) {
     mutationFn: (figures) => retailApi.updateStockCountItem(countId, item.id, figures),
     onSuccess: async () => { await refresh(); setAgain(false); },
     onError: (error) => {
-      setProblem(`Not saved. ${plainMessage(error, 'The server did not accept it.')}`);
+      setProblem(`Not saved. ${plainMessage(error, 'Azaman did not accept it.')}`);
       // Stock moved: the typed figure is of an older shelf, so it goes, and the row reads the new one.
       if (error?.statusCode === 409) { setDraft(''); setAgain(false); refresh(); }
     },
@@ -251,7 +251,7 @@ export default function RetailStockCounts({ query, names, canManage }) {
       toast.go(made?.countNumber ? `Stock count ${made.countNumber} started` : 'Stock count started');
       if (made?.id) setOpenId(made.id);
     },
-    onError: (error) => setStartError(`A new count was not started. ${plainMessage(error, 'The server did not accept it.')}`),
+    onError: (error) => setStartError(`A new count was not started. ${plainMessage(error, 'Azaman did not accept it.')}`),
   });
 
   if (opened) return <CountSheet count={opened} names={names} canManage={canManage} onBack={() => setOpenId(null)} />;

@@ -26,7 +26,7 @@ export function Problem({ error, what, right, onRetry, inline = true, testId }) 
       <Failed
         inline={inline}
         testId={testId}
-        title={`The server refused ${what} for this account.${inline ? needs : ''}`}
+        title={`Azaman refused ${what} for this account.${inline ? needs : ''}`}
         body={inline ? undefined : needs.trim() || undefined}
       />
     );

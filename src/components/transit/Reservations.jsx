@@ -67,7 +67,7 @@ function ActionForm({ act: { kind, row, kept = false }, onClose }) {
         ? await reservationsApi.release(row.id)
         : await reservationsApi.confirm(row.id, kind === 'paid' ? { paid: true, method } : { paid: false });
       const said = kind === 'release' ? confirmsRelease(answer, row) : confirmsReservation(answer, { id: row.id, paid: kind === 'paid' });
-      if (!said) throw new Error('The server\'s answer did not confirm it.');
+      if (!said) throw new Error('Azaman\'s answer did not confirm it.');
       return answer;
     },
     onSuccess: (answer) => {
@@ -171,7 +171,7 @@ export default function Reservations({ tripId = null, tripName = '', onAllTrips,
     queryKey: ['transit', 'reservations', tripId || 'all'],
     queryFn: async () => {
       const answer = await reservationsApi.list(tripId);
-      if (!answer || !Array.isArray(answer.reservations)) throw new Error('The server answered the reservations in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.reservations)) throw new Error('The answer about the reservations could not be read.');
       return answer.reservations;
     },
     enabled: maySee,
@@ -243,7 +243,7 @@ export default function Reservations({ tripId = null, tripName = '', onAllTrips,
               );
             })}
           </div>
-          {many && <p className="i-small" role="status" style={{ margin: 0 }}>The server sent its first {RESERVATION_CAP} reservations; there may be more.</p>}
+          {many && <p className="i-small" role="status" style={{ margin: 0 }}>Azaman sent its first {RESERVATION_CAP} reservations; there may be more.</p>}
         </CardBody>
       </Card>
     );

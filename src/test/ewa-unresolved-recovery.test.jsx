@@ -332,7 +332,7 @@ describe('post-success refresh failures never misreport the confirmed withdrawal
 
     await waitFor(() => expect(toast.neutral).toHaveBeenCalled());
     const neutralTitle = toast.neutral.mock.calls[0][0];
-    expect(neutralTitle).toMatch(/confirmed by the server/i);
+    expect(neutralTitle).toMatch(/confirmed by Azaman/i);
     // The payout was NEVER re-reported as unknown or refused
     const allStop = toast.stop.mock.calls.map(c => String(c[0])).join(' ');
     expect(allStop).not.toMatch(/may have gone through/i);

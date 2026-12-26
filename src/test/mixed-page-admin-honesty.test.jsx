@@ -270,8 +270,8 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     // Let every query the page started run: a wrongly wired one would have fired by then.
     await settled();
     for (const testid of page.refusals) {
-      expect(screen.getByTestId(testid).textContent).toMatch(/owner-only/i);
-      expect(screen.getByTestId(testid).textContent).toMatch(/server refusal/i);
+      expect(screen.getByTestId(testid).textContent).toMatch(/only the owner sees this/i);
+      expect(screen.getByTestId(testid).textContent).toMatch(/does not mean it is empty/i);
     }
     // (2) The refused owner-only fn was NEVER issued.
     for (const [mod, pick] of page.notCalled) {
@@ -291,7 +291,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     const { orders } = await import('@/lib/api');
     renderWith(ADMIN_AUTH, <OrderDetail orderId="ord-1" />, { route: '/orders/ord-1' });
     await waitFor(() => expect(screen.getByTestId('order-detail-owner-only')).toBeTruthy(), { timeout: 3000 });
-    expect(screen.getByTestId('order-detail-owner-only').textContent).toMatch(/owner-only/i);
+    expect(screen.getByTestId('order-detail-owner-only').textContent).toMatch(/only the owner sees this/i);
     expect(screen.queryByText(/Order Not Found/i)).toBeNull();
     expect(orders.get).not.toHaveBeenCalled();
   });
@@ -301,7 +301,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     const { storefrontApi } = await import('@/services/storefrontApi');
     renderWith(ADMIN_AUTH, <ExperienceStudio />, { route: '/storefront/experience' });
     await waitFor(() => expect(screen.getByTestId('experience-owner-only')).toBeTruthy(), { timeout: 3000 });
-    expect(screen.getByTestId('experience-owner-only').textContent).toMatch(/owner-only/i);
+    expect(screen.getByTestId('experience-owner-only').textContent).toMatch(/only the owner sees this/i);
     // The category resolves RESTAURANT → the live preview would fire for an
     // owner; for an admin it must NEVER be issued.
     const { products } = await import('@/lib/api');
@@ -317,8 +317,8 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     // The refusal is REQUIRED — waitFor failure FAILS the test, it is never
     // swallowed.
     await waitFor(() => expect(screen.getByTestId('payouts-owner-only')).toBeTruthy(), { timeout: 3000 });
-    expect(screen.getByTestId('payouts-owner-only').textContent).toMatch(/owner-only/i);
-    expect(screen.getByTestId('payouts-owner-only').textContent).toMatch(/server refusal/i);
+    expect(screen.getByTestId('payouts-owner-only').textContent).toMatch(/only the owner sees this/i);
+    expect(screen.getByTestId('payouts-owner-only').textContent).toMatch(/does not mean it is empty/i);
 
     // The owner-only payout-destinations request is NEVER issued (loading
     // settles immediately instead of firing the guarded fetch).

@@ -206,9 +206,9 @@ function Floor({ who }) {
     const row = answer?.isSuccess ? answer.data.alerts.find((alert) => alert.tabId === table.tabId) : null;
     const told = failure?.statusCode >= 400 && failure.statusCode < 500 && failure.statusCode !== 408;
     if (!failure || row?.mine) setNote({ text: `You have taken ${name}.` });
-    else if (told) setNote({ tone: 'stop', text: refusalMessage(failure, `The server did not give you ${name}.`) });
-    else if (row) setNote({ tone: 'stop', text: `The server has no record of you taking ${name}. Try again.` });
-    else setNote({ tone: 'stop', text: `We do not know if you took ${name}, because the server did not answer. Check with your team.` });
+    else if (told) setNote({ tone: 'stop', text: refusalMessage(failure, `Azaman did not give you ${name}.`) });
+    else if (row) setNote({ tone: 'stop', text: `Azaman has no record of you taking ${name}. Try again.` });
+    else setNote({ tone: 'stop', text: `We do not know if you took ${name}, because Azaman did not answer. Check with your team.` });
   }, [businessId, client, refetch]);
 
   if (!watching || refused || (!shown && !isError)) return null;

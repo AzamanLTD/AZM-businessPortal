@@ -94,7 +94,7 @@ export default function ProductEditor({
       onSaved();
       const done = created ? 'Product added' : 'Product saved';
       if (created && !saved?.id) {
-        toast.stop(`${done}, but the server did not say which product it made`, { description: syncing ? 'Its ingredients were not linked. Open it from the list to link them.' : undefined });
+        toast.stop(`${done}, but Azaman did not say which product it made`, { description: syncing ? 'Its ingredients were not linked. Open it from the list to link them.' : undefined });
         onClose();
         return;
       }

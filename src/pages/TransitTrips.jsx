@@ -97,7 +97,7 @@ const SORTS = {
 };
 
 const asList = (answer, key, what) => {
-  if (!answer || !Array.isArray(answer[key])) throw new Error(`The server answered ${what} in a shape this page does not know.`);
+  if (!answer || !Array.isArray(answer[key])) throw new Error(`Azaman's answer about ${what} could not be read.`);
   return answer[key];
 };
 
@@ -441,7 +441,7 @@ export default function TransitTrips() {
       <Card>
         {listCapped && (
           <p data-testid="trips-list-capped" role="status" className="i-small" style={{ margin: 0, padding: '12px 20px', borderBottom: '1px solid var(--line)' }}>
-            The server sent its first 100 trips; there are more it did not send.
+            Azaman sent its first 100 trips; there are more it did not send.
           </p>
         )}
         <div className="i-table-wrap">
@@ -598,7 +598,7 @@ export default function TransitTrips() {
         <div className="i-section__head">
           <div>
             <h2 className="i-h2">Departures</h2>
-            <p className="i-section__lede">{listNotAvailable ? 'The server cannot send the list yet.' : 'Open a trip\'s seats, mark it late, change it, or cancel it.'}</p>
+            <p className="i-section__lede">{listNotAvailable ? 'Azaman cannot send the list yet.' : 'Open a trip\'s seats, mark it late, change it, or cancel it.'}</p>
           </div>
         </div>
         {table()}

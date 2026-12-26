@@ -9,7 +9,7 @@ import { KITCHEN_STATUSES } from './kitchenBoard';
 // the request, so the page shows a failure rather than zeros.
 const counted = (path, read) => async () => {
   const stats = read(await request(path));
-  if (stats === null) throw new Error('The server answered these figures in a shape this page does not recognise.');
+  if (stats === null) throw new Error('The answer about these figures could not be read.');
   return { stats };
 };
 

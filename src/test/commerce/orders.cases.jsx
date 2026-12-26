@@ -460,14 +460,14 @@ export function registerOrdersTests() {
     describe('admin view', () => {
       it('shows the refusals and never asks for the order feed', async () => {
         const list = mountPage(Orders, { route: '/orders', as: 'admin' });
-        expect((await screen.findByTestId('orders-owner-only-kpis')).textContent).toMatch(/owner-only/);
+        expect((await screen.findByTestId('orders-owner-only-kpis')).textContent).toMatch(/only the owner sees this/);
         await new Promise((r) => setTimeout(r, 50));
         expect(asked('/api/business/orders')).toBe(false);
         expect(screen.queryByText(/No orders/)).toBeNull();
         list.unmount();
 
         mountPage(OrderDetail, { ...DETAIL('o3'), as: 'admin' });
-        expect((await screen.findByTestId('order-detail-owner-only')).textContent).toMatch(/owner-only/);
+        expect((await screen.findByTestId('order-detail-owner-only')).textContent).toMatch(/only the owner sees this/);
         await new Promise((r) => setTimeout(r, 50));
         expect(asked('/api/business/orders')).toBe(false);
       });

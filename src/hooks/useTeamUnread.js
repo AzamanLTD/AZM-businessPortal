@@ -21,7 +21,7 @@ export function useTeamUnread({ businessId, userId, enabled = true }) {
     queryKey: qk.teamChat.unread(userId),
     queryFn: async () => {
       const answer = await teamChat.unread();
-      if (answer?.success !== true || !Array.isArray(answer.businesses)) throw new Error('The server answered in a shape the menu does not know.');
+      if (answer?.success !== true || !Array.isArray(answer.businesses)) throw new Error('The answer could not be read.');
       return answer.businesses;
     },
     enabled: on,

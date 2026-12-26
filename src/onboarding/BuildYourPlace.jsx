@@ -129,8 +129,8 @@ export default function BuildYourPlace() {
         await businessApi.register({ businessName: name, category: draft.vertical, country: 'GH', ...(logoUrl ? { logoUrl } : {}) });
       }
       const fresh = await readMe();
-      if (!fresh || fresh.businessName !== name) throw new Error('The server did not confirm the name. Try again.');
-      if (logoUrl && fresh.logoUrl !== logoUrl) throw new Error('The name was saved, but the server did not confirm the logo. Try the logo again.');
+      if (!fresh || fresh.businessName !== name) throw new Error('Azaman did not confirm the name. Try again.');
+      if (logoUrl && fresh.logoUrl !== logoUrl) throw new Error('The name was saved, but Azaman did not confirm the logo. Try the logo again.');
       return fresh;
     },
     onSuccess: () => { setLogoDraft(''); setError(''); go('colours'); },
@@ -142,7 +142,7 @@ export default function BuildYourPlace() {
       const colour = normalizeHex(draft.colour);
       await businessApi.update({ adAccentColor: colour });
       const fresh = await readMe();
-      if (!colourConfirmed(fresh, colour)) throw new Error('The server did not save the colour, so your place keeps its old one.');
+      if (!colourConfirmed(fresh, colour)) throw new Error('Azaman did not save the colour, so your place keeps its old one.');
       return fresh;
     },
     onSuccess: () => { setError(''); go('hours'); },
@@ -157,7 +157,7 @@ export default function BuildYourPlace() {
       const made = answer?.location;
       const rows = Array.isArray(list?.locations) ? list.locations : [];
       const found = rows.find((l) => (made?.id ? l.id === made.id : l.label === draft.outlet.label.trim()));
-      if (!found) throw new Error('The server did not show the outlet after saving it. Check Locations before trying again.');
+      if (!found) throw new Error('Azaman did not show the outlet after saving it. Check Locations before trying again.');
       return found;
     },
     onSuccess: () => { setError(''); toast.go('Outlet saved'); go('items'); },
@@ -461,7 +461,7 @@ export default function BuildYourPlace() {
                       <>
                         <div>
                           <h2 style={TITLE}>Before you go live</h2>
-                          <p className="i-muted" style={{ margin: '4px 0 0' }}>What is done and what is left, as the server sees it.</p>
+                          <p className="i-muted" style={{ margin: '4px 0 0' }}>What is done and what is left, as Azaman sees it.</p>
                         </div>
                         <GoLiveChecklist
                           profile={profile} locations={locations} products={products}

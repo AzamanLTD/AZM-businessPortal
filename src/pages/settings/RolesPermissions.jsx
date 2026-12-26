@@ -44,7 +44,7 @@ export default function RolesPermissions() {
   const save = useMutation({
     mutationFn: (data) => businessOS.savePermissionTemplate(data),
     onSuccess: () => {
-      toast.go('Template saved. It is kept, but the server does not list custom templates yet.');
+      toast.go('Template saved. It is kept, but Azaman does not list custom templates yet.');
       qc.invalidateQueries({ queryKey: ['permission-templates'] });
       setName(''); setDescription(''); setChosen(new Set());
     },
@@ -147,7 +147,7 @@ export default function RolesPermissions() {
             </div>
           ))}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <span className="i-small">{chosen.size} right{chosen.size === 1 ? '' : 's'} chosen. The server keeps the template but does not list it yet.</span>
+            <span className="i-small">{chosen.size} right{chosen.size === 1 ? '' : 's'} chosen. Azaman keeps the template but does not list it yet.</span>
             <Button
               variant="primary" icon={Save} busy={save.isPending} disabled={!name.trim() || save.isPending}
               onClick={() => save.mutate({ name: name.trim(), description: description.trim(), permissions: [...chosen] })}

@@ -177,7 +177,7 @@ export default function TodayHome() {
   const serviceFirst = !isAdminView && Boolean(vertical) && type !== 'FUEL';
   const needsPanel = (
         <NeedsYou items={needs} tier={tier}
-          note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so the server does not answer them in admin view.</p> : null} />
+          note={isAdminView ? <p className="td-plain" data-testid="td-admin-note">Order, tab and trip figures are found from the business's own people, so Azaman does not answer them in admin view.</p> : null} />
   );
   return (
     <div className="td bd" data-tier={tier} data-testid="today-home" data-vertical={typeConfig.type} style={verticalStyle}>

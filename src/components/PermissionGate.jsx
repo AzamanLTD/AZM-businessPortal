@@ -32,13 +32,11 @@ export function AccessRefused({ area, required }) {
         No access to {area}
       </h2>
       <p className="i-muted" style={{ margin: 0, maxWidth: 448 }}>
-        Your account does not have the <strong className="i-strong">{Array.isArray(required) ? required.join(' or ') : required}</strong> permission the
-        server requires for this area. Ask the business owner to grant it, or
-        use the surfaces assigned to your role.
+        Your account does not have the <strong className="i-strong">{Array.isArray(required) ? required.join(' or ') : required}</strong> right, which
+        this page needs. Ask the business owner to give it to you.
       </p>
       <p className="i-small" style={{ margin: '8px 0 0', maxWidth: 448 }}>
-        This mirrors the server's own access rules — access can only be granted
-        by the business owner from Team Access settings.
+        The owner does this under Settings, Team access.
       </p>
     </div>
   );

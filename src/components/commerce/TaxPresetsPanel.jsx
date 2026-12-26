@@ -111,7 +111,7 @@ export default function TaxPresetsPanel({ canWrite }) {
           {query.isLoading ? (
             <Skel h={56} />
           ) : ownerOnlyList ? (
-            <Failed inline testId="tax-presets-owner-only" title="Saved taxes are only listed to the owner's account for now. The server does not show them to staff." />
+            <Failed inline testId="tax-presets-owner-only" title="Saved taxes are only listed to the owner's account for now. Azaman does not show them to staff." />
           ) : query.isError ? (
             <QueryFailed inline query={query} what="the saved taxes" right="settings.manage" />
           ) : presets.length === 0 ? (

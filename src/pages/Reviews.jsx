@@ -65,7 +65,7 @@ async function everyReview({ rating, source }) {
 
 /** What the server said when it refused a change, as one line for the person. */
 function refusalText(error, fallback) {
-  if (isRefused(error)) return `You do not have the right to do this. The server needs ${rightWords(ANSWER)}.`;
+  if (isRefused(error)) return `You do not have the right to do this. This needs ${rightWords(ANSWER)}.`;
   const said = String(error?.message || '').trim();
   return said && !/\n|invocation:/i.test(said) ? `${fallback} ${said}` : fallback;
 }

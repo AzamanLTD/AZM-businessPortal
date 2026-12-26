@@ -106,7 +106,7 @@ export function waitingDays(answer, now = Date.now()) {
 export async function askTodaysTableBookings() {
   const answer = await tableBookings.day({ date: ghanaDay() });
   const f = bookingFigures(answer);
-  if (!f) throw new Error('The server answered the bookings in a shape this page does not recognise.');
+  if (!f) throw new Error('The answer about the bookings could not be read.');
   return {
     total: answer.bookings.length,
     pending: waitingDays(answer).reduce((n, d) => n + d.count, 0),

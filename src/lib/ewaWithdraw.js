@@ -124,7 +124,7 @@ function money(value, rate) {
 export function describeWithdrawResult(res, rate = null) {
   const result = res && typeof res === 'object' ? res.result : null;
   if (!result || typeof result !== 'object') {
-    return 'Server acknowledged the withdrawal but returned no outcome — check the EWA history before acting on it.';
+    return 'Azaman acknowledged the withdrawal but returned no outcome — check the EWA history before acting on it.';
   }
   const gross = money(result.grossAmount, rate);
   const fee = money(result.fee, rate);
@@ -132,7 +132,7 @@ export function describeWithdrawResult(res, rate = null) {
   if (result.replayed) {
     return `Retry confirmed — the original withdrawal was replayed, no new funds moved. Gross ${gross}, fee ${fee}, net to employee ${net}.`;
   }
-  return `Withdrawal processed per the server. Gross ${gross}, fee ${fee}, net to employee ${net}.`;
+  return `Withdrawal processed. Gross ${gross}, fee ${fee}, net to employee ${net}.`;
 }
 
 /* ── Authoritative-resolution contract for EWA withdrawals ─────────────────

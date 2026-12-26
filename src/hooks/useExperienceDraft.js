@@ -24,11 +24,11 @@ const ATTEMPTS = 3;
 
 // The layout is the one part a server may not know: one made before layouts
 // drops it from a save and answers without it.
-const LAYOUT_REFUSED = 'Your other settings were saved, but the server did not keep the storefront layout. It is still on this page and is not saved.';
+const LAYOUT_REFUSED = 'Your other settings were saved, but Azaman did not keep the storefront layout. It is still on this page and is not saved.';
 const layoutKept = (sent, saved) => !sent.presentation || same({ presentation: sent.presentation }, { presentation: saved.presentation });
 
-const STYLING_REFUSED = 'Your other settings were saved, but the server did not keep your detail styling. It is still on this page and is not saved.';
-const COMPONENTS_REFUSED = 'Your other settings were saved, but the server did not keep your storefront components. They are still on this page and are not saved.';
+const STYLING_REFUSED = 'Your other settings were saved, but Azaman did not keep your detail styling. It is still on this page and is not saved.';
+const COMPONENTS_REFUSED = 'Your other settings were saved, but Azaman did not keep your storefront components. They are still on this page and are not saved.';
 
 /** `answer` is what GET /me/experience last returned, cached under `queryKey`. */
 export function useExperienceDraft({ api, queryKey, answer }) {
@@ -109,17 +109,17 @@ export function useExperienceDraft({ api, queryKey, answer }) {
       setConflict(null);
       if (!layoutKept(sent, saved.blueprint)) {
         setRefused(LAYOUT_REFUSED);
-        if (left.current) notSavedNotice('The server did not keep the storefront layout.');
+        if (left.current) notSavedNotice('Azaman did not keep the storefront layout.');
         return;
       }
       if (!stylingKept(sent, saved.blueprint)) {
         setRefused(STYLING_REFUSED);
-        if (left.current) notSavedNotice('The server did not keep your detail styling.');
+        if (left.current) notSavedNotice('Azaman did not keep your detail styling.');
         return;
       }
       if (!componentsKept(sent, saved.blueprint)) {
         setRefused(COMPONENTS_REFUSED);
-        if (left.current) notSavedNotice('The server did not keep your storefront components.');
+        if (left.current) notSavedNotice('Azaman did not keep your storefront components.');
         return;
       }
       const latest = revision === edits.current;
@@ -128,7 +128,7 @@ export function useExperienceDraft({ api, queryKey, answer }) {
     },
     onError: (err, { blueprint }) => {
       unanswered.current = blueprint;
-      if (left.current) notSavedNotice(err?.message || 'The server did not accept them.');
+      if (left.current) notSavedNotice(err?.message || 'Azaman did not accept them.');
     },
     onSettled: () => { saving.current = false; },
   });

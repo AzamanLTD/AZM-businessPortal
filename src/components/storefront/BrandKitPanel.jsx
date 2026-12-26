@@ -162,7 +162,7 @@ export default function BrandKitPanel({ onClose }) {
       try { fresh = (await refreshProfile?.())?.business; } catch { fresh = null; }
       const confirmed = String(fresh?.rideLiveryName ?? fresh?.businessMeta?.rideLivery?.name ?? '');
       if (fresh && (!bizProfile?.id || fresh.id === bizProfile.id) && confirmed === value) { setLiverySaved(true); toast.go(value ? 'Livery name saved' : 'Livery name cleared'); }
-      else setLiveryError('The server answered, but the livery name could not be confirmed. Reload before trusting it.');
+      else setLiveryError('Azaman answered, but the livery name could not be confirmed. Reload before trusting it.');
     } catch (err) {
       setLiveryError(plainError(err, 'Could not confirm the livery name. Reload to check before saving again.'));
     } finally {
@@ -246,7 +246,7 @@ export default function BrandKitPanel({ onClose }) {
       try { fresh = (await refreshProfile?.())?.business; } catch { fresh = null; }
       const confirmed = fresh && (!bizProfile?.id || fresh.id === bizProfile.id) && Object.entries(patch).every(([field, hex]) => cleanHex(fresh?.[field]) === hex);
       if (confirmed) { setSavedAs(Object.values(patch).join(' / ')); toast.go(whole ? 'Palette saved' : 'Brand colour saved'); }
-      else setSaveError('The server answered, but the saved colour could not be confirmed. Reload before trusting it.');
+      else setSaveError('Azaman answered, but the saved colour could not be confirmed. Reload before trusting it.');
     } catch (err) {
       setSaveError(plainError(err, 'Could not confirm the colour. Reload to check before saving again.'));
     } finally {
@@ -383,7 +383,7 @@ export default function BrandKitPanel({ onClose }) {
           </label>
 
           {liveryError && <div className="i-banner i-banner--stop" role="alert" data-testid="livery-error"><div className="i-banner__body">{liveryError}</div></div>}
-          {liverySaved && <div className="i-banner i-banner--go" role="status" data-testid="livery-saved"><div className="i-banner__body">Saved. The server confirmed the livery name.</div></div>}
+          {liverySaved && <div className="i-banner i-banner--go" role="status" data-testid="livery-saved"><div className="i-banner__body">Saved. Azaman confirmed the livery name.</div></div>}
 
           <div className="flex justify-end">
             <Button onClick={saveLivery} disabled={!maySave || liverySaving || liveryName.trim() === savedLivery.trim()} data-testid="livery-save">
@@ -393,7 +393,7 @@ export default function BrandKitPanel({ onClose }) {
         </div>}
 
         {saveError && <div className="i-banner i-banner--stop" role="alert" data-testid="brand-save-error"><div className="i-banner__body">{saveError}</div></div>}
-        {savedAs && <div className="i-banner i-banner--go" role="status" data-testid="brand-saved"><div className="i-banner__body">Saved. The server confirmed {savedAs}.</div></div>}
+        {savedAs && <div className="i-banner i-banner--go" role="status" data-testid="brand-saved"><div className="i-banner__body">Saved. Azaman confirmed {savedAs}.</div></div>}
         {!maySave && ready && <p className="i-small" style={{ margin: 0 }} data-testid="brand-locked">Your brand colour is set by the owner, or by someone who may manage settings.</p>}
 
         <div className="flex flex-wrap justify-end gap-2">

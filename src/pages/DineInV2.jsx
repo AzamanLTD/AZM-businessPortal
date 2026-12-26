@@ -259,7 +259,7 @@ export default function DineInV2() {
         toast.stop(unknown ? `We did not hear back about ${refusal.line.name}` : `${refusal.line.name} was not added`, {
           description: unknown
             ? 'It may or may not be on the tab. Check the tab before adding it again.'
-            : `${refusalMessage(refusal.error, 'The server refused it.')} ${added.length} item${added.length === 1 ? ' was' : 's were'} added before it.`,
+            : `${refusalMessage(refusal.error, 'Azaman refused it.')} ${added.length} item${added.length === 1 ? ' was' : 's were'} added before it.`,
         });
       }
       if (added.length > 0 && !refusal) toast.go(`On the tab, and with the kitchen: ${added.length} ${added.length === 1 ? 'item' : 'items'}`);
@@ -280,7 +280,7 @@ export default function DineInV2() {
   const sendBillMutation = useMutation({
     mutationFn: () => marketplaceApi.finalizeDineInTab(selectedTabId),
     onSuccess: () => { refresh(); toast.go("Bill sent to the guest's app"); },
-    onError: (error) => toast.stop(`The bill was not sent: ${refusalMessage(error, 'the server did not take it.')}`),
+    onError: (error) => toast.stop(`The bill was not sent: ${refusalMessage(error, 'Azaman did not take it.')}`),
   });
 
   if (!can.manage) {
@@ -324,7 +324,7 @@ export default function DineInV2() {
           // GET /api/business/products finds the business by who is asking
           // (the owner or their staff): an admin looking in is refused it.
           refusedWhy={isAdminView ? (
-            <><strong className="i-strong">The menu is not shown in admin view.</strong> Azaman's server answers the product catalog only to the business's owner and staff, so items cannot be added to a tab from here.</>
+            <><strong className="i-strong">The menu is not shown to an administrator.</strong> Only the owner and their team can add dishes to a table.</>
           ) : null}
           currency={currency} quantities={quantities} onQuantity={setQuantity} locked={locked} />
         <TabPanel

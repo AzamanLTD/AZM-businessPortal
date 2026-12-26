@@ -42,7 +42,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
     queryKey: ['seat-map', trip.id],
     queryFn: async () => {
       const answer = await transitApi.getSeatMap(trip.id);
-      if (!answer || typeof answer !== 'object' || !('seatMap' in answer)) throw new Error('The server answered the seat map in a shape this page does not know.');
+      if (!answer || typeof answer !== 'object' || !('seatMap' in answer)) throw new Error('The answer about the seat map could not be read.');
       return answer;
     },
     staleTime: 0,
@@ -100,7 +100,7 @@ export default function TripSeatMap({ trip, canEdit, onClose }) {
       onClose();
     } catch (e) {
       setProblem(layoutSaved
-        ? `The seat map was saved, but the tier fares were not: ${serverSaid(e, 'the server refused them.')}`
+        ? `The seat map was saved, but the tier fares were not: ${serverSaid(e, 'Azaman refused them.')}`
         : serverSaid(e, 'The seat map could not be saved.'));
       if (layoutSaved) qc.invalidateQueries({ queryKey: ['seat-map', trip.id] });
     }

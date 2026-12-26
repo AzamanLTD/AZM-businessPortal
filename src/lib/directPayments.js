@@ -14,7 +14,7 @@ const post = (body) => ({ method: 'POST', body: JSON.stringify(body) });
 
 /** An answer this page can read, or an error: never an empty list for something else. */
 const must = (answer, holds) => {
-  if (!holds(answer)) throw new Error('The server answered in a shape this page does not know.');
+  if (!holds(answer)) throw new Error('The answer could not be read.');
   return answer;
 };
 const onePayment = async (asked) => must(await asked, (a) => Boolean(a?.payment?.kind && a.payment.state));

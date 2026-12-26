@@ -42,8 +42,8 @@ export default function QueryFailed({ query, error, what = 'this', right, inline
         testId={testId}
         title={`You do not have the right to see ${what}.`}
         body={words
-          ? `The server needs ${words}. Ask the owner to add it in Settings, under Team Access.`
-          : (failure?.message || 'The server did not allow it.')}
+          ? `This needs ${words}. Ask the owner to add it in Settings, under Team Access.`
+          : (failure?.message || 'Azaman did not allow it.')}
       />
     );
   }

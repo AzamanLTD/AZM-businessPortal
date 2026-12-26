@@ -55,7 +55,7 @@ export default function PairedPhones() {
     queryKey: PAIRINGS_KEY,
     queryFn: async () => {
       const a = await request('/api/devices/pairings');
-      if (!Array.isArray(a?.pairings)) throw Object.assign(new Error('The server did not send the paired phones.'), { statusCode: 502 });
+      if (!Array.isArray(a?.pairings)) throw Object.assign(new Error('Azaman did not send the paired phones.'), { statusCode: 502 });
       return a.pairings;
     },
     enabled: right.ask,

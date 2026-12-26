@@ -64,7 +64,7 @@ const chosenLook = {
 const actionsRow = { display: 'flex', justifyContent: 'flex-end', gap: 8 };
 
 function listOf(answer, key) {
-  if (!answer || !Array.isArray(answer[key])) throw new Error(`The server's answer had no "${key}" list.`);
+  if (!answer || !Array.isArray(answer[key])) throw new Error(`Azaman's answer was not complete. Try again.`);
   return answer[key];
 }
 
@@ -105,7 +105,7 @@ export default function TimeOff() {
     queryKey: [...KEY, 'summary'],
     queryFn: async () => {
       const answer = await feedbackApi.list();
-      if (!answer?.summary || !Array.isArray(answer.summary.employees)) throw new Error('The server\'s answer had no feedback summary.');
+      if (!answer?.summary || !Array.isArray(answer.summary.employees)) throw new Error('Azaman\'s answer had no feedback summary.');
       return answer.summary;
     },
     enabled: !unresolved && onFeedback,
@@ -120,7 +120,7 @@ export default function TimeOff() {
     queryKey: [...KEY, 'me'],
     queryFn: async () => {
       const answer = await employeeApi.me();
-      if (!answer || !('employee' in answer)) throw new Error('The server\'s answer did not say who you are.');
+      if (!answer || !('employee' in answer)) throw new Error('Azaman\'s answer did not say who you are.');
       return answer.employee || null;
     },
     enabled: !unresolved && onFeedback && canGive,
@@ -525,7 +525,7 @@ function GiveDialog({ receiverId, receiverName, onClose, onGiven }) {
       // "Anonymous" is said only when the server confirms it kept that choice.
       if (!isAnonymous) toast.go('Feedback sent');
       else if (answer?.feedback?.isAnonymous === true) toast.go('Feedback sent anonymously');
-      else toast.stop('Feedback sent, but the server did not confirm that your name is hidden.');
+      else toast.stop('Feedback sent, but Azaman did not confirm that your name is hidden.');
       onGiven();
     },
     onError: (e) => setError(said(e, 'The feedback was not sent.')),

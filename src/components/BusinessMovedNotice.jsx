@@ -24,7 +24,7 @@ export default function BusinessMovedNotice() {
       <div className="i-banner__body" style={{ minWidth: 220 }}>
         <div className="i-banner__title">You are now working in {businessMoved.toName}, not {businessMoved.fromName}</div>
         <p style={{ margin: 0 }}>
-          Azaman's server chose it: when you own more than one business it opens one of them, and
+          Azaman chose it: when you own more than one business it opens one of them, and
           choosing which is not possible yet. Everything on screen now belongs to {businessMoved.toName}.
         </p>
       </div>

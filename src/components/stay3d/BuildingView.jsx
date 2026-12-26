@@ -75,7 +75,7 @@ export default function BuildingView({ rooms, canManage, onOpenRoom, onChanged }
     ...SEND_NOW,
     mutationFn: ({ id, next }) => hotelOpsApi.updateRoomStatus(id, next),
     onSuccess: (_answer, { id, next, number }) => {
-      toast.go(`Room ${number} is now ${roomStatus(next).label.toLowerCase()}`);
+      toast.go(`Room ${number} is now marked "${roomStatus(next).label}"`);
       setAwaiting({ id, requested: next });
       timers.current.push(setTimeout(() => setAwaiting((a) => (a && a.id === id && a.requested === next ? null : a)), CONFIRM_WAIT_MS));
       onChanged?.();
@@ -196,7 +196,7 @@ function RoomPanel({ room, canManage, busy, onSet, onOpen, onFrontDesk }) {
           </div>
           {room.status === 'OCCUPIED'
             ? <p className="i-small" style={{ margin: 0 }}>A guest is in this room: check them out or move them from the front desk.</p>
-            : <p className="i-small" style={{ margin: 0 }}>Occupied is set by check-in, a walk-in or a room move. The room changes here only when the server says it has.</p>}
+            : <p className="i-small" style={{ margin: 0 }}>Occupied is set by check-in, a walk-in or a room move. The room changes here only when Azaman says it has.</p>}
         </div>
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

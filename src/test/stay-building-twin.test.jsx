@@ -87,7 +87,7 @@ describe('the Building tab', { timeout: 30_000 }, () => {
     expect(screen.getByRole('button', { name: 'Room 102, occupied' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Room 103, dirty' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Room 105, out of service' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Room 204, cleaning' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Room 204, to be cleaned' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Room 206, reserved' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Room G01, vacant' })).toBeTruthy();
     expect(within(plan).getAllByRole('button')).toHaveLength(18);
@@ -122,9 +122,9 @@ describe('the Building tab', { timeout: 30_000 }, () => {
     await waitFor(() => expect(asked('PATCH', /\/rooms\/[^/]+\/status$/)).toHaveLength(1));
     expect(asked('PATCH', /\/status$/)[0].body).toEqual({ status: 'CLEANING' });
     // Then the server's own list says so, and only then is it confirmed.
-    expect(await screen.findByRole('button', { name: 'Room 103, cleaning' })).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Room 103, cleaning' }).closest('.az-twin').getAttribute('data-twin-state')).toBe('confirmed'));
-    expect(toast.go).toHaveBeenCalledWith('Room 103 is now being cleaned');
+    expect(await screen.findByRole('button', { name: 'Room 103, to be cleaned' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Room 103, to be cleaned' }).closest('.az-twin').getAttribute('data-twin-state')).toBe('confirmed'));
+    expect(toast.go).toHaveBeenCalledWith('Room 103 is now marked "To be cleaned"');
   });
 
   it('keeps the old status and says "not saved" when the server refuses', async () => {

@@ -108,7 +108,7 @@ function Departures({ query }) {
       ) : (<>
         {capped && (
           <div data-testid="today-departures-capped" role="status" className="i-small">
-            From the first 100 trips the server sent; there are more it did not send.
+            From the first 100 trips Azaman sent; there are more it did not send.
           </div>
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16 }}>

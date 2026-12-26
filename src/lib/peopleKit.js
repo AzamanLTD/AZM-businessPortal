@@ -104,7 +104,7 @@ export function failure(error, { what, right }) {
       title: `You do not have the right to see ${what}.`,
       body: keys.length
         ? `It needs “${keys.join('” or “')}”. Ask the owner to add it in Settings, under Team Access.`
-        : (error.message || 'The server refused it.'),
+        : (error.message || 'Azaman refused it.'),
     };
   }
   return {
@@ -130,6 +130,6 @@ export function said(error, fallback) {
 export function read(answer, key, kind = 'any') {
   const value = answer ? answer[key] : undefined;
   const right = kind === 'array' ? Array.isArray(value) : kind === 'object' ? value && typeof value === 'object' && !Array.isArray(value) : value !== undefined && value !== null;
-  if (!right) throw new Error(`The server's answer did not have “${key}”.`);
+  if (!right) throw new Error(`Azaman's answer was not complete. Try again.`);
   return value;
 }

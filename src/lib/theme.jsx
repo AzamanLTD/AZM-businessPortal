@@ -60,8 +60,8 @@ const heldFor = (business) => ({
 
 // apiCore's errors carry the status as statusCode and the server's words as the message.
 const reasonOf = (err) => (err?.statusCode === 404
-  ? 'The server does not keep looks yet.'
-  : err?.message || 'The server did not answer.');
+  ? 'Azaman does not keep looks yet.'
+  : err?.message || 'Azaman did not answer.');
 
 /**
  * The portal's look and the person's comfort, applied to the document.

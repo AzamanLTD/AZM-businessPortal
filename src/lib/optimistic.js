@@ -25,7 +25,7 @@ export function useOptimistic({
     onError: (err, _v, ctx) => {
       if (ctx?.previous !== undefined) qc.setQueryData(queryKey, ctx.previous);
       notify('error', errorMessage, {
-        description: err?.message ?? 'Reverted. Nothing was changed on the server.',
+        description: err?.message ?? 'Reverted. Nothing was changed at Azaman.',
       });
     },
     onSuccess: () => {

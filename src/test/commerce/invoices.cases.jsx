@@ -478,7 +478,7 @@ export function registerInvoicesTests() {
       it('shows the owner-only refusal and never asks for the list', async () => {
         mountPage(Invoices, { as: 'admin', route: '/invoices' });
         const refusal = await screen.findByTestId('invoices-owner-only');
-        expect(refusal.textContent).toMatch(/owner-only/i);
+        expect(refusal.textContent).toMatch(/only the owner sees this/i);
         await new Promise((r) => setTimeout(r, 60));
         expect(asked(LIST)).toBe(false);
         expect(screen.queryByRole('button', { name: /Create an invoice/i })).toBeNull();

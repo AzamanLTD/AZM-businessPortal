@@ -409,7 +409,7 @@ function BusinessEditor({ bizProfile, editorId }) {
           // is looked at before it is published.
           onConfirm={async () => {
             try { await publish(); } catch (err) {
-              if (!err?.draftReplaced) return err?.message || 'The server did not accept it.';
+              if (!err?.draftReplaced) return err?.message || 'Azaman did not accept it.';
             }
             setShowPublishModal(false);
             return null;

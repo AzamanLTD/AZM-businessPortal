@@ -189,7 +189,7 @@ function Limits({ limits }) {
           <dl className="rw-limits" data-testid="limits">
             {lines.map((l) => <div key={l.key}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}
           </dl>
-        ) : <Failed inline title="The server did not send its limits, so none are shown." testId="limits-missing" />}
+        ) : <Failed inline title="Azaman did not send its limits, so none are shown." testId="limits-missing" />}
       </CardBody>
     </Card>
   );
@@ -290,7 +290,7 @@ export default function Rewards() {
   else if (notInstalled) body = <NotYet />;
   else if (q.isLoading) body = <Skel h={220} />;
   else if (q.isError) body = <Problem error={q.error} what="the rewards program" right={RIGHTS.view} onRetry={() => q.refetch()} inline={false} testId="program-problem" />;
-  else if (needsProgram && !data) body = <Failed inline title="The server's answer had no program details, so none are shown." testId="program-malformed" onRetry={() => q.refetch()} />;
+  else if (needsProgram && !data) body = <Failed inline title="Azaman's answer had no program details, so none are shown." testId="program-malformed" onRetry={() => q.refetch()} />;
   else if (current === 'rewards') body = <Catalogue bizId={bizId} data={data} mayManage={mayManage} />;
   else {
     body = (

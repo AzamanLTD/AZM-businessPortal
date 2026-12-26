@@ -359,7 +359,7 @@ function WeekendDialog({ blocked, open, onClose, calendar, rooms, onChanged }) {
     },
     onSuccess: ({ done, refused }) => {
       onChanged();
-      if (refused) toast.stop(`${done} weekend rate${done === 1 ? '' : 's'} set, then it stopped`, { description: refused.message || 'The server refused the next one.' });
+      if (refused) toast.stop(`${done} weekend rate${done === 1 ? '' : 's'} set, then it stopped`, { description: refused.message || 'Azaman refused the next one.' });
       else toast.go(`${done} weekend rate${done === 1 ? '' : 's'} set`);
       onClose();
     },
@@ -420,7 +420,7 @@ function AddRoomDialog({ open, onClose, types, sellsDay, onDone }) {
       basePriceGhs: cediAmount(form.basePrice), ...(form.dayPrice === '' ? {} : { dayPriceGhs: cediAmount(form.dayPrice) }), capacity: parseInt(form.capacity, 10) || 2, amenities: form.amenities,
     }),
     onSuccess: () => { toast.go(`Room ${form.roomNumber.trim()} added`); setForm(blankRoom); onDone(); },
-    onError: (error) => toast.stop(`The room was not added: ${error.message || 'the server refused it'}`),
+    onError: (error) => toast.stop(`The room was not added: ${error.message || 'Azaman refused it'}`),
   });
   const valid = form.roomNumber.trim() && form.floor !== '' && cediAmount(form.basePrice) !== null && (form.dayPrice === '' || cediAmount(form.dayPrice) !== null);
   return (
@@ -460,12 +460,12 @@ function BulkDialog({ open, onClose, types, onDone }) {
     onSuccess: (answer) => {
       // The server skips numbers that already exist and says how many it made.
       const made = Number(answer?.data?.count);
-      if (!Number.isFinite(made)) toast.stop('The server did not say how many rooms it added', { description: 'Check the room list.' });
+      if (!Number.isFinite(made)) toast.stop('Azaman did not say how many rooms it added', { description: 'Check the room list.' });
       else if (made === 0) toast.stop('No rooms were added', { description: 'Every number in that range already exists.' });
       else toast.go(`${made} room${made === 1 ? '' : 's'} added${made < total ? `, ${total - made} already existed` : ''}`);
       setForm(blank); onDone();
     },
-    onError: (error) => toast.stop(`The rooms were not added: ${error.message || 'the server refused them'}`),
+    onError: (error) => toast.stop(`The rooms were not added: ${error.message || 'Azaman refused them'}`),
   });
   const valid = form.startNumber !== '' && form.endNumber !== '' && total >= 1 && total <= 500 && form.floor !== '' && cediAmount(form.basePrice) !== null;
   return (
@@ -497,7 +497,7 @@ function RoomDialog({ room, canManage, types, sells, onClose, onChanged, onBlock
   const status = useMutation({
     ...SEND_NOW,
     mutationFn: (next) => hotelOpsApi.updateRoomStatus(room.id, next),
-    onSuccess: (_a, next) => { toast.go(`Room ${room.roomNumber} is now ${roomStatus(next).label.toLowerCase()}`); onChanged(); },
+    onSuccess: (_a, next) => { toast.go(`Room ${room.roomNumber} is now marked "${roomStatus(next).label}"`); onChanged(); },
     onError: (error) => toast.stop(error.message || 'The status was not changed.'),
   });
   const save = useMutation({
@@ -511,7 +511,7 @@ function RoomDialog({ room, canManage, types, sells, onClose, onChanged, onBlock
       ...(sells.day ? { dayPriceGhs: form.dayPrice === '' ? null : cediAmount(form.dayPrice) } : {}), amenities: form.amenities, notes: form.notes.trim() || null,
     }),
     onSuccess: () => { toast.go(`Room ${form.roomNumber.trim()} saved`); onChanged(); onClose(); },
-    onError: (error) => toast.stop(`The room was not saved: ${error.message || 'the server refused it'}`),
+    onError: (error) => toast.stop(`The room was not saved: ${error.message || 'Azaman refused it'}`),
   });
   const valid = form.roomNumber.trim() && (form.basePrice === '' || cediAmount(form.basePrice) !== null) && (form.weekendPrice === '' || cediAmount(form.weekendPrice) !== null) && (form.dayPrice === '' || cediAmount(form.dayPrice) !== null);
   const current = room ? roomStatus(room.status) : null;
@@ -569,7 +569,7 @@ function BlockDialog({ room, onClose }) {
     ...SEND_NOW,
     mutationFn: () => hotelOpsApi.blockRoom(room.id, { startDate: form.startDate, endDate: form.endDate, reason: form.reason.trim() }),
     onSuccess: () => { toast.go(`Room ${room.roomNumber} is blocked for those dates`); close(); },
-    onError: (error) => toast.stop(`The block was not saved: ${error.message || 'the server refused it'}`),
+    onError: (error) => toast.stop(`The block was not saved: ${error.message || 'Azaman refused it'}`),
   });
   const valid = form.startDate && form.endDate && form.endDate >= form.startDate && form.reason.trim();
   return (

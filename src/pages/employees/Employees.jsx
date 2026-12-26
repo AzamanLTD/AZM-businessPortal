@@ -219,7 +219,7 @@ export default function Employees() {
       setEditing(null); refresh();
     },
     onError: (e) => {
-      toast.stop(e.roleChanged ? 'The role was changed, but the rest was not saved' : 'Not saved', { description: said(e, 'The server refused the change.') });
+      toast.stop(e.roleChanged ? 'The role was changed, but the rest was not saved' : 'Not saved', { description: said(e, 'Azaman refused the change.') });
       refresh();
     },
   });
@@ -239,7 +239,7 @@ export default function Employees() {
   const grant = useMutation({
     mutationFn: ({ person, keys }) => employeeApi.updatePermissions(person.id, keys),
     onSuccess: () => { toast.go('Rights saved'); setGranting(null); refresh(); },
-    onError: (e) => toast.stop('Rights not saved', { description: said(e, 'The server refused the change.') }),
+    onError: (e) => toast.stop('Rights not saved', { description: said(e, 'Azaman refused the change.') }),
   });
 
   // ── Opening the dialogs ─────────────────────────────────────────────────

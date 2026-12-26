@@ -19,9 +19,9 @@ import { Jump } from './Jump';
 export function adminRefusal(to) {
   const { level, reason } = adminContractFor(to);
   if (reason) return reason;
-  if (level === 'unverified') return 'Not yet certified for cross-business viewing (admin view fails closed for unverified routes).';
-  if (level === 'mock-only') return 'Preview only — this surface has no live backend yet.';
-  return 'Not available in admin view — the server only authorizes the business owner for this surface.';
+  if (level === 'unverified') return 'Not open to administrators yet.';
+  if (level === 'mock-only') return 'This page is not ready yet.';
+  return 'Only the owner sees this page.';
 }
 
 /**

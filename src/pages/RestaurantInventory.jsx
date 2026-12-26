@@ -392,7 +392,7 @@ export default function RestaurantInventory() {
             <CardHead style={{ alignItems: 'flex-start' }}>
               <div style={{ display: 'grid', gap: 2 }}>
                 <span>Dishes</span>
-                <span className="i-small">The price is the dish's cedi price as the server sends it, a dash when it sends none. It sits beside the ingredient cost and is not worked into a margin.</span>
+                <span className="i-small">The price is the dish's cedi price as Azaman sends it, a dash when it sends none. It sits beside the ingredient cost and is not worked into a margin.</span>
               </div>
             </CardHead>
             {view.pending || recipes.isLoading ? (
@@ -515,7 +515,7 @@ export default function RestaurantInventory() {
         {adjusting && (
           <form onSubmit={submitAdjust} style={{ display: 'grid', gap: 14 }}>
             <p className="i-small" style={NOTE}>
-              In stock: {shown(adjusting.currentStock)} {adjusting.unit}. The change is applied to the stock as it is when it reaches the server, so a sale or restock in the meantime is kept.
+              In stock: {shown(adjusting.currentStock)} {adjusting.unit}. The change is applied to the stock as it is when it is saved, so a sale or restock in the meantime is kept.
             </p>
             <Input label={`Change by (${adjusting.unit})`} hint="-2.5 takes 2.5 off (waste, a miscount); 3 adds 3. Stock never goes below 0." inputMode="decimal"
               value={change} onChange={(e) => { setChange(e.target.value); setChangeError(''); }} />

@@ -85,7 +85,7 @@ async function shelf({ id, bizId, category }) {
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const qs = new URLSearchParams({ limit: '50', ...(cursor ? { cursor } : {}) });
     const answer = await request(`/api/business/${encodeURIComponent(bizId)}/products?${qs}`);
-    if (!Array.isArray(answer?.products)) throw new Error('The server answered the shelf in a shape this page does not recognise.');
+    if (!Array.isArray(answer?.products)) throw new Error('The answer about the shelf could not be read.');
     items.push(...answer.products.map(productItem));
     cursor = answer.hasMore ? answer.nextCursor : null;
     if (!cursor) break;
@@ -112,7 +112,7 @@ export const storiesApi = {
   shelf,
   running: async (businessId) => {
     const { stories } = await request(`/api/marketplace/business/${encodeURIComponent(businessId)}/stories`);
-    if (!Array.isArray(stories)) throw new Error('The server answered the stories in a shape this page does not recognise.');
+    if (!Array.isArray(stories)) throw new Error('The answer about the stories could not be read.');
     return stories;
   },
   post: ({ businessId, items, picture, file, caption }) => {

@@ -81,7 +81,7 @@ export function needsYouItems(type, feeds) {
   if (type === 'RETAIL') {
     add('low-stock', 'Running low', 'At or under the reorder level', '/retail-inventory', feeds.lowStock, (d) => d.count, { act: 'See what to order', right: 'retail.view' });
   } else if (feeds.alerts && feeds.alerts.state !== 'off') {
-    add('low-stock', 'Running low', 'Stock alerts the server listed', '/restaurant-inventory', feeds.alerts,
+    add('low-stock', 'Running low', 'Stock alerts Azaman listed', '/restaurant-inventory', feeds.alerts,
       (list) => list.filter((i) => i.type === 'LOW_STOCK').length, { act: 'See what to order', right: 'analytics.view', widget: 'low-stock-alerts' });
   }
   return items;

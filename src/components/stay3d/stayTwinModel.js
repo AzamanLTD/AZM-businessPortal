@@ -25,7 +25,7 @@ const STATES = {
   OCCUPIED: { key: 'occupied', label: 'Occupied', tone: 'cool', props: ['bed-made', 'suitcase'] },
   RESERVED: { key: 'reserved', label: 'Reserved', tone: 'neutral', props: ['bed-made', 'welcome-card'] },
   DIRTY: { key: 'dirty', label: 'Dirty', tone: 'hold', props: ['bed-unmade'] },
-  CLEANING: { key: 'cleaning', label: 'Cleaning', tone: 'hold', props: ['bed-unmade', 'cart'] },
+  CLEANING: { key: 'cleaning', label: 'To be cleaned', tone: 'hold', props: ['bed-unmade', 'cart'] },
   MAINTENANCE: { key: 'maintenance', label: 'Out of service', tone: 'stop', props: ['bed-made', 'toolbox'] },
 };
 

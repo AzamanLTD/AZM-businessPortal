@@ -21,7 +21,7 @@ const ENDED_TRIPS = ['CANCELLED', 'ARRIVED', 'COMPLETED'];
 // Who can be put on a trip (transitOpsService.js assignDriver).
 const DRIVING_ROLES = ['DRIVER', 'MANAGER'];
 
-const unreadable = () => Object.assign(new Error('The server answered in a shape this page does not know.'), { unreadable: true });
+const unreadable = () => Object.assign(new Error('The answer could not be read.'), { unreadable: true });
 const same = (a, b) => a !== null && a !== undefined && a !== '' && String(a) === String(b);
 const isText = (v) => typeof v === 'string';
 const isId = (v) => isText(v) && v !== '';

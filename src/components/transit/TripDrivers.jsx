@@ -30,7 +30,7 @@ const ROSTER = {
   queryKey: ['transit-roster', 'all'],
   queryFn: async () => {
     const answer = await transitOpsApi.drivers();
-    if (!Array.isArray(answer?.roster)) throw new Error('The server answered the roster in a shape this page does not know.');
+    if (!Array.isArray(answer?.roster)) throw new Error('The answer about the roster could not be read.');
     return answer.roster;
   },
 };
@@ -39,7 +39,7 @@ const TEAM = {
   queryKey: ['transit-active-team'],
   queryFn: async () => {
     const answer = await employeeApi.list({ status: 'ACTIVE' });
-    if (!Array.isArray(answer?.employees)) throw new Error('The server answered the team in a shape this page does not know.');
+    if (!Array.isArray(answer?.employees)) throw new Error('The answer about the team could not be read.');
     return answer.employees;
   },
 };
@@ -82,7 +82,7 @@ export default function TripDrivers({ trip, maySeeTeam, onClose, onTripChanged }
         setListed(asked.name);
         setEmployeeId('');
       } else {
-        setProblem(`${said ? `${said} ` : ''}The server did not confirm the assignment, and the roster does not show it. You can try again: the roster is read again before anything is sent.`);
+        setProblem(`${said ? `${said} ` : ''}Azaman did not confirm the assignment, and the roster does not show it. You can try again: the roster is read again before anything is sent.`);
       }
     } catch {
       setUnknown(asked);
@@ -182,7 +182,7 @@ export default function TripDrivers({ trip, maySeeTeam, onClose, onTripChanged }
         )}
         {chosen && clashUnchecked(trip, others) && (
           <Notice tone="hold" icon={AlertTriangle}>
-            {trip.arrivalAt ? 'One of their other trips has no arrival time' : 'This trip has no arrival time'}, so the server cannot check for a clash. Check that they are free.
+            {trip.arrivalAt ? 'One of their other trips has no arrival time' : 'This trip has no arrival time'}, so Azaman cannot check for a clash. Check that they are free.
           </Notice>
         )}
         <p className="i-small" style={{ margin: 0 }}>An assignment cannot be taken off a trip in the portal, so check the name first.</p>

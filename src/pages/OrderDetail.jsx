@@ -108,7 +108,7 @@ function Freshness({ fresh, checking, onRetry }) {
       <div className="i-banner i-banner--hold" role="alert" data-testid="order-stale" style={{ marginBottom: 16 }}>
         <AlertTriangle size={16} strokeWidth={1.75} aria-hidden />
         <div className="i-banner__body">
-          {`This order could not be refreshed, so it may be out of date. What is shown is the server's answer from ${at || 'an earlier check'}.`}
+          {`This order could not be refreshed, so it may be out of date. What is shown is Azaman's answer from ${at || 'an earlier check'}.`}
         </div>
         <Button variant="ghost" size="sm" icon={RefreshCw} disabled={checking} onClick={onRetry}>
           {checking ? 'Checking…' : 'Try again'}
@@ -155,7 +155,7 @@ export default function OrderDetail() {
     queryFn: async () => {
       const answer = await ordersApi.get(id);
       if (!answer || !answer.order || typeof answer.order !== 'object') {
-        throw new Error('The server answered with something this page does not know as an order.');
+        throw new Error('Azaman answered with something this page does not know as an order.');
       }
       return answer.order;
     },
@@ -235,7 +235,7 @@ export default function OrderDetail() {
           <Failed
             testId="order-refused"
             title="You are not allowed to see this order."
-            body={`The server said: "${orderQ.error.message}" It belongs to another business, or your account no longer holds orders.view or orders.manage.`}
+            body={`Azaman said: "${orderQ.error.message}" It belongs to another business, or your account no longer holds orders.view or orders.manage.`}
           />
         </Card>,
       );

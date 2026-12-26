@@ -55,7 +55,7 @@ export const PRESENT_NOW_REFRESH_MS = 30_000;
 // An answer in another shape is a failure, never "nothing here".
 
 function shapeError(what) {
-  const err = new Error(`The server's answer for ${what} could not be read.`);
+  const err = new Error(`Azaman's answer for ${what} could not be read.`);
   err.unreadable = true;
   return err;
 }

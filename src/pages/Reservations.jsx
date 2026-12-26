@@ -642,7 +642,7 @@ function SlotsSection({ query, onHide }) {
           <Empty
             icon={CalendarClock}
             title="No opening hours to show yet"
-            body="The server reports no day as open and no booking windows for the next 7 days. If you have set opening hours, they are not available here yet."
+            body="Azaman reports no day as open and no booking windows for the next 7 days. If you have set opening hours, they are not available here yet."
           />
         ) : (
           <div className="i-rows" style={{ padding: '0 20px' }}>

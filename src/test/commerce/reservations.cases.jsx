@@ -405,8 +405,8 @@ export function registerReservationsTests() {
       it('shows the owner-only refusal and asks for nothing', async () => {
         mountPage(Reservations, { as: 'admin', route: '/reservations' });
         const refusal = await screen.findByTestId('reservations-owner-only');
-        expect(refusal.textContent).toMatch(/owner-only/i);
-        expect(refusal.textContent).toMatch(/server refusal/i);
+        expect(refusal.textContent).toMatch(/only the owner sees this/i);
+        expect(refusal.textContent).toMatch(/does not mean it is empty/i);
         await new Promise((r) => setTimeout(r, 30));
         expect(asked('/api/reservations/business/')).toBe(false);
         expect(asked('/api/business/reservations/stats')).toBe(false);

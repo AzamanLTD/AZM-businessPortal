@@ -119,7 +119,7 @@ export function previewTotals(lines, taxes) {
 export const taxLineFromPreset = (preset) => ({ name: preset.name, type: preset.type === 'FLAT' ? 'FLAT' : 'PERCENTAGE', value: String(toNumber(preset.value) ?? '') });
 
 /** The words for a failed request that has a message worth showing, with a plain fallback. */
-export const whyFailed = (error, fallback = 'The server did not say why.') => {
+export const whyFailed = (error, fallback = 'Azaman did not say why.') => {
   const text = String(error?.message || '').trim();
   // Prisma's own text (a server fault) is long and carries code; it is not for a person to read.
   if (!text || text.includes('Invalid `prisma') || text.length > 220) return fallback;

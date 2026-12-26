@@ -95,7 +95,7 @@ export const TAB_FEEDS = {
       return {
         figure: countText(d.count, d.capped),
         tone: first?.late ? 'hold' : null,
-        line: !first ? (d.capped ? 'None to leave among the first 100 trips the server sent.' : 'No trips are scheduled.')
+        line: !first ? (d.capped ? 'None to leave among the first 100 trips Azaman sent.' : 'No trips are scheduled.')
           : first.boarding ? `${first.title} is boarding now.`
             : first.late ? `${first.title} was due at ${clock(first.departsAt)}.`
               : `Next: ${first.title} at ${clock(first.departsAt)}.`,

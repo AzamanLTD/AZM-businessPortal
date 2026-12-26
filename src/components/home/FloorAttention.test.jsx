@@ -257,7 +257,7 @@ describe('taking a table nobody has', () => {
     claimed = () => json(200, { success: true, table: { tabId: 't9', mine: true } });
     await open();
     await tap('Take T4');
-    expect(screen.getByRole('alert')).toHaveTextContent('The server has no record of you taking T4.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Azaman has no record of you taking T4.');
   });
 });
 

@@ -40,7 +40,7 @@ export function fuelBoardApiFor(businessId) {
 /** The server's answer, or an error: an answer that cannot be read is not "no stations". */
 export function readFuelBoard(raw) {
   if (!Array.isArray(raw?.stations) || !Array.isArray(raw?.grades)) {
-    throw Object.assign(new Error('The server did not send the fuel board in the expected shape.'), { statusCode: 502 });
+    throw Object.assign(new Error('The answer about the fuel board could not be read.'), { statusCode: 502 });
   }
   return {
     freshHours: Number(raw.freshHours) > 0 ? Number(raw.freshHours) : DEFAULT_FRESH_HOURS,
