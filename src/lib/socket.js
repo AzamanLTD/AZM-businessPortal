@@ -68,7 +68,9 @@ export function joinUserRoom(userId) {
  */
 export function joinBusinessOrders(ack) {
   if (!socket) return false;
-  socket.emit('join_business_orders', {}, typeof ack === 'function' ? ack : () => {});
+  // An administrator names the business they have open; the server decides.
+  const opened = localStorage.getItem('admin_selected_biz');
+  socket.emit('join_business_orders', opened ? { businessProfileId: opened } : {}, typeof ack === 'function' ? ack : () => {});
   return true;
 }
 
