@@ -18,10 +18,9 @@ export default function OwnerOnlyRefusal({ label = 'This feed', testId }) {
     <div data-testid={testId || 'owner-only-refusal'} className="i-banner">
       <ShieldAlert size={18} strokeWidth={1.75} color="var(--hold)" aria-hidden />
       <div className="i-banner__body">
-        <div className="i-banner__title">{label} is owner-only</div>
+        <div className="i-banner__title">{label}: only the owner sees this</div>
         <div>
-          The server resolves it from the business owner's identity and refused it in admin view — this
-          is a server refusal, not an empty business.
+          Azaman does not show it to an administrator. That does not mean it is empty.
         </div>
       </div>
     </div>

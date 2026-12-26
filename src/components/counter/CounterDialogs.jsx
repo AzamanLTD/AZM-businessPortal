@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Banknote, CheckCircle2, Smartphone, UserRound } from '@/components/icons';
 
 import { Button, Dialog, Select } from '@/components/instrument';
+import { cashSuggestions } from '@/lib/cashAmounts';
 import { changeDue, money, minorToString, toMinor } from '@/lib/counterModel';
 
 const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, font: '400 14px/1.45 var(--font)' };
@@ -232,6 +233,15 @@ export function CashCloseDialog({ open, onClose, tab, onTab, tax, close, onDone 
             <label htmlFor="cash-received" className="i-label">Cash received (GH₵)</label>
             <input id="cash-received" className="i-input i-num" inputMode="decimal" autoFocus value={cash}
               onChange={(e) => setCash(e.target.value)} placeholder="0.00" style={{ height: 'var(--h-xl)', fontSize: 20, fontWeight: 600 }} />
+            {tax != null && cashSuggestions(due).length > 0 && (
+              <div role="group" aria-label="Quick cash amounts" className="pos-pay__quick">
+                {cashSuggestions(due).map((p, i) => (
+                  <button key={p} type="button" className="pos-pay__amount i-num" aria-pressed={exact && toMinor(cash, 'GHS') === p} onClick={() => setCash(minorToString(p, 'GHS'))}>
+                    {i === 0 ? `Exact ${money(p, 'GHS')}` : money(p, 'GHS')}
+                  </button>
+                ))}
+              </div>
+            )}
             {cash.trim() !== '' && !exact && <div className="i-small" style={{ color: 'var(--stop)' }}>Enter an amount in cedis, like 120 or 120.50.</div>}
             {exact && given.ok && <div data-testid="cash-change" className="i-small">Change{tax == null ? ' before tax' : ''}: <strong className="i-num" style={{ fontWeight: 600, color: 'var(--text)' }}>{money(given.change, 'GHS')}</strong></div>}
             {exact && !given.ok && <div data-testid="cash-short" className="i-small" style={{ color: 'var(--stop)' }}>That is less than what is due.</div>}

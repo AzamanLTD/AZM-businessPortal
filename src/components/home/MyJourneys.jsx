@@ -77,7 +77,7 @@ function Journeys({ who, active }) {
       <Frame>
         {q.isFetching ? <Loading /> : (
           <Failed inline testId="my-journeys-failed" onRetry={() => q.refetch()}
-            title={isRefusal(q.error) ? 'The server did not open your journeys at this workplace.' : 'Your journeys could not be loaded just now.'} />
+            title={isRefusal(q.error) ? 'Azaman did not open your journeys at this workplace.' : 'Your journeys could not be loaded just now.'} />
         )}
       </Frame>
     );

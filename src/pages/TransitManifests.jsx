@@ -84,7 +84,7 @@ const seatsOf = (p) => (p.seats || []).map((s) => s.seatId).join(', ') || '—';
 
 async function readManifest(tripId) {
   const answer = await transitOpsApi.liveManifest(tripId);
-  if (!answer || typeof answer.manifest !== 'object' || answer.manifest === null) throw new Error('The server answered the manifest in a shape this page does not know.');
+  if (!answer || typeof answer.manifest !== 'object' || answer.manifest === null) throw new Error('The answer about the manifest could not be read.');
   return answer.manifest;
 }
 
@@ -165,7 +165,7 @@ export default function TransitManifests() {
     queryFn: async () => {
       const answer = await transitOpsApi.trips();
       const list = Array.isArray(answer) ? answer : answer?.trips;
-      if (!Array.isArray(list)) throw new Error('The server answered the trip list in a shape this page does not know.');
+      if (!Array.isArray(list)) throw new Error('The answer about the trip list could not be read.');
       return list;
     },
     enabled: ready && mayTrips,
@@ -190,7 +190,7 @@ export default function TransitManifests() {
     queryKey: ['transit-manifest-cargo', selectedTrip],
     queryFn: async () => {
       const answer = await cargoApi.list({ tripId: selectedTrip });
-      if (!answer || !Array.isArray(answer.parcels)) throw new Error('The server answered the parcels in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.parcels)) throw new Error('The answer about the parcels could not be read.');
       return answer.parcels;
     },
     enabled: ready && Boolean(selectedTrip) && mayCargo,
@@ -216,7 +216,7 @@ export default function TransitManifests() {
     queryKey: ['transit-fleet-for-manifest'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
-      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The server answered the fleet in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The answer about the fleet could not be read.');
       return answer.fleet;
     },
     enabled: ready && mayFleet && reassignOpen,
@@ -261,7 +261,7 @@ export default function TransitManifests() {
       const row = (now.passengers || []).find((p) => p.id === t.row.id);
       if (isBoarded(row)) setTicket({ ...t, row, busy: false, error: '', state: 'listed' });
       else if (row?.status === 'CONFIRMED') {
-        setTicket({ ...t, row, busy: false, state: null, error: 'The server did not confirm the boarding, and the manifest still shows this passenger waiting. Try again; a ticket boards only once.' });
+        setTicket({ ...t, row, busy: false, state: null, error: 'Azaman did not confirm the boarding, and the manifest still shows this passenger waiting. Try again; a ticket boards only once.' });
       } else {
         setTicket({ ...t, busy: false, state: 'unknown', error: row ? `The manifest now shows this ticket as ${bookingStatusLabel(row.status)}.` : 'This ticket is no longer on this trip\'s manifest.' });
       }

@@ -121,7 +121,7 @@ describe('Payroll disburse-all — honest fan-out reporting', () => {
     await act(async () => { fireEvent.click(screen.getByText('Disburse all pending payments')); });
 
     await waitFor(() => expect(toast.go).toHaveBeenCalled());
-    expect(toast.go.mock.calls[0][0]).toBe('All 2 pending payroll payments disbursed per the server');
+    expect(toast.go.mock.calls[0][0]).toBe('All 2 pending payroll payments disbursed');
     expect(apiState.disburseCalls.map(c => c.payrollId).sort()).toEqual(['pr-1', 'pr-2']);
   });
 

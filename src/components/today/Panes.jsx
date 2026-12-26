@@ -51,7 +51,7 @@ export function todayTiles({ type, feeds, cedi }) {
   const { orders, today, reviews, kitchen, tabs, soldOut, frontDesk, housekeeping, trips, lowStock } = feeds;
 
   if (feeds.moneyToday) {
-    const f = orders.state === 'ready' && !today ? { value: '—', hint: "Today's takings were not in the server's answer" } : todayFigure(today, cedi.rate);
+    const f = orders.state === 'ready' && !today ? { value: '—', hint: "Today's takings were not in Azaman's answer" } : todayFigure(today, cedi.rate);
     tiles.push({ id: 'money-today', to: '/finance', label: 'Money in today', icon: Wallet, subject: 'money', state: stateOf(orders), value: f.value, hint: f.hint, error: orders.error, right: ORDER_READ });
   }
 
@@ -213,7 +213,7 @@ export function RecentOrders({ feed, adminView }) {
         <Link to="/orders" className="i-btn i-btn--ghost i-btn--xs">All orders <ChevronRight size={14} strokeWidth={1.75} aria-hidden /></Link>
       </CardHead>
       {adminView ? (
-        <CardBody><p className="td-plain" data-testid="td-orders-owner-only">Orders are found from the business's own people, so the server does not show them in admin view. This is a refusal, not an empty business.</p></CardBody>
+        <CardBody><p className="td-plain" data-testid="td-orders-owner-only">Orders are found from the business's own people, so Azaman does not show them in admin view. This is a refusal, not an empty business.</p></CardBody>
       ) : feed.state === 'loading' ? <CardBody><Skel h={120} /></CardBody>
         : feed.state === 'refused' ? <CardBody><p className="td-plain" data-testid="td-orders-refused"><Lock size={14} strokeWidth={1.75} aria-hidden /> {refusalWords(feed.error ?? REFUSED, { right: ORDER_READ }).line}</p></CardBody>
           : feed.state !== 'ready' ? <CardBody><Failed inline testId="td-orders-failed" title="Recent orders could not be loaded just now. Refresh to try again." /></CardBody>
@@ -233,13 +233,13 @@ export function Alerts({ feed }) {
   return (
     <Card data-testid="td-alerts">
       <CardHead>
-        <span>Alerts from the server</span>
+        <span>Alerts from Azaman</span>
         {urgent > 0 && <Tag tone="stop">{urgent} urgent</Tag>}
       </CardHead>
       {feed.state === 'loading' ? <CardBody><Skel h={64} /></CardBody>
         : feed.state === 'refused' ? <CardBody><p className="td-plain" data-testid="td-alerts-refused"><Lock size={14} strokeWidth={1.75} aria-hidden /> {refusalWords(feed.error ?? REFUSED, { right: 'analytics.view' }).line}</p></CardBody>
           : feed.state !== 'ready' ? <CardBody><Failed inline testId="td-alerts-failed" title="Alerts could not be checked just now. Refresh to try again." /></CardBody>
-            : list.length === 0 ? <Empty icon={CheckCircle2} title="All clear" body="The server has no alerts for this business." />
+            : list.length === 0 ? <Empty icon={CheckCircle2} title="All clear" body="Azaman has no alerts for this business." />
               : (
                 <div className="td-alerts">
                   {list.slice(0, ALERTS_SHOWN).map((item, i) => {

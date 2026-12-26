@@ -16,7 +16,7 @@ export const auth = {
       headers: { 'x-auth-client': 'business-portal' },
       body: JSON.stringify({ email, password, totpToken }),
     });
-    if (!session.accessToken) throw new Error('Login failed — server did not return an access session.');
+    if (!session.accessToken) throw new Error('Login failed — Azaman did not sign you in.');
     setAccessToken(session.accessToken);
     return session;
   },
@@ -29,7 +29,7 @@ export const auth = {
       headers: { 'x-auth-client': 'business-portal' },
       body: JSON.stringify({ provider, idToken, password, totpToken }),
     });
-    if (!session.accessToken) throw new Error('Login failed — server did not return an access session.');
+    if (!session.accessToken) throw new Error('Login failed — Azaman did not sign you in.');
     setAccessToken(session.accessToken);
     return session;
   },

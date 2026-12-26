@@ -12,7 +12,7 @@
 // alert is never mistaken for a quiet floor.
 import { request } from './apiCore';
 
-export const ATTENTION_UNREADABLE = 'The server answered in a shape this page does not know.';
+export const ATTENTION_UNREADABLE = 'The answer could not be read.';
 export const ALERT_KINDS = ['ARRIVAL', 'BILL', 'READY', 'ORDER'];
 /** Any one of these lets a person wait tables (dineInRoutes.js floorServe). */
 export const FLOOR_RIGHTS = ['restaurant.floor.serve', 'restaurant.dinein.manage'];

@@ -109,14 +109,14 @@ function ConfigField({ fieldKey, schemaProp, value, onChange, businessId }) {
       const formData = new FormData();
       formData.append('file', file);
       const result = await storefrontAt(businessId).uploadMedia(formData);
-      if (!result?.url) throw new Error('The server did not return the file.');
+      if (!result?.url) throw new Error('Azaman did not return the file.');
       if (onChange({ [fieldKey]: result.url }) === false) {
         toast.stop('Upload not used', { description: 'The section it was for is no longer open in the editor.' });
       } else {
         toast.go('Upload complete', { description: 'It is in your draft. Publish when you want customers to see it.' });
       }
     } catch (err) {
-      toast.stop('Upload failed', { description: err?.message || 'The file did not reach the server.' });
+      toast.stop('Upload failed', { description: err?.message || 'The file did not reach Azaman.' });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';

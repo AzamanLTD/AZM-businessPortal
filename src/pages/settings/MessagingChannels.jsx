@@ -183,7 +183,7 @@ export default function MessagingChannels() {
       {!owner && ready && (
         <div className="i-banner i-banner--cool" role="status" data-testid="messaging-owner-note">
           <Info size={16} strokeWidth={1.75} />
-          <div className="i-banner__body">The server reads the connection and the cost from the owner's own account. When you are not the owner they can show as not connected and zero even if they are not.</div>
+          <div className="i-banner__body">Azaman reads the connection and the cost from the owner's own account. When you are not the owner they can show as not connected and zero even if they are not.</div>
         </div>
       )}
       {!canManage && ready && <p className="i-small" style={{ margin: 0 }}>Connecting, testing and routing need the settings.manage right.</p>}

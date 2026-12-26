@@ -76,7 +76,7 @@ export default function TransitCargo() {
       if (filterTrip) params.tripId = filterTrip;
       if (filterStatus) params.status = filterStatus;
       const answer = await cargoApi.list(params);
-      if (!answer || !Array.isArray(answer.parcels)) throw new Error('The server answered the parcels in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.parcels)) throw new Error('The answer about the parcels could not be read.');
       return answer.parcels;
     },
     enabled: ready && mayView,
@@ -88,7 +88,7 @@ export default function TransitCargo() {
     queryKey: ['transit-trips'],
     queryFn: async () => {
       const answer = await transitApi.list();
-      if (!answer || !Array.isArray(answer.trips)) throw new Error('The server answered the trip list in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.trips)) throw new Error('The answer about the trip list could not be read.');
       return answer.trips;
     },
     enabled: ready && !isAdminView && mayTrips,

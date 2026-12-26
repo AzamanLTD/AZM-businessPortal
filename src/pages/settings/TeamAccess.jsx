@@ -62,7 +62,7 @@ function Row({
   const save = async () => {
     setError(null);
     try { await onSave(emp.id, draft); setEditing(false); }
-    catch (e) { setError(plainError(e, 'The server refused this change.')); }
+    catch (e) { setError(plainError(e, 'Azaman refused this change.')); }
   };
 
   return (

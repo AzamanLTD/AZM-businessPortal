@@ -105,7 +105,7 @@ export const ROOM_STATUS = {
   OCCUPIED: { label: 'Occupied', tone: 'cool' },
   RESERVED: { label: 'Reserved', tone: 'neutral' },
   DIRTY: { label: 'Dirty', tone: 'hold' },
-  CLEANING: { label: 'Being cleaned', tone: 'hold', mark: 'live' },
+  CLEANING: { label: 'To be cleaned', tone: 'hold', mark: 'waiting' },
   MAINTENANCE: { label: 'Out of service', tone: 'stop', mark: 'paused' },
 };
 export const roomStatus = (status) => ROOM_STATUS[status] || { label: status ? String(status) : 'Unknown', tone: 'neutral' };
@@ -144,7 +144,7 @@ export const isFreeToday = (room) => room.status === 'AVAILABLE' && !room.isOccu
 
 // ── Readers: an answer in another shape is a failure ─────────────────────────
 
-const shapeError = (what) => Object.assign(new Error(`The server's answer for ${what} was not in the expected shape.`), { statusCode: 502 });
+const shapeError = (what) => Object.assign(new Error(`Azaman's answer about ${what} could not be read.`), { statusCode: 502 });
 
 export function readOverview(answer) {
   const o = answer && answer.overview;
@@ -283,7 +283,7 @@ export const RACK_KINDS = {
   occupied: { label: 'In house', tone: 'cool' },
   reserved: { label: 'Booked', tone: 'neutral' },
   dirty: { label: 'Dirty', tone: 'hold' },
-  cleaning: { label: 'Cleaning', tone: 'hold', mark: 'live' },
+  cleaning: { label: 'To be cleaned', tone: 'hold', mark: 'waiting' },
   out: { label: 'Out of service', tone: 'stop' },
 };
 

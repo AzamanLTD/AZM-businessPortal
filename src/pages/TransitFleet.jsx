@@ -92,7 +92,7 @@ export default function TransitFleet() {
     queryKey: ['transit-fleet'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
-      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The server answered the fleet in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The answer about the fleet could not be read.');
       return answer.fleet;
     },
     enabled: ready && mayView,
@@ -103,7 +103,7 @@ export default function TransitFleet() {
     queryKey: ['transit-maintenance-closed'],
     queryFn: async () => {
       const answer = await transitOpsApi.maintenance({ status: 'COMPLETED' });
-      if (!answer || !Array.isArray(answer.records)) throw new Error('The server answered the closed services in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.records)) throw new Error('The answer about the closed services could not be read.');
       return answer.records;
     },
     enabled: ready && mayMaintain && showClosed,

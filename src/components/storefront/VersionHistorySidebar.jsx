@@ -56,7 +56,7 @@ export default function VersionHistorySidebar({ businessId, onRevert, onClose, b
       setOutcome({ ok: true, text: `Version ${v.version ?? '—'} is now your draft. It is not live yet. Look it over, then press Publish when you want customers to see it.` });
     } catch (err) {
       setAsking(null);
-      setOutcome({ ok: false, text: `Not restored. ${err?.message || 'The server did not accept it.'} Your draft was not changed.` });
+      setOutcome({ ok: false, text: `Not restored. ${err?.message || 'Azaman did not accept it.'} Your draft was not changed.` });
     } finally { setBusy(null); }
   };
 
@@ -66,7 +66,7 @@ export default function VersionHistorySidebar({ businessId, onRevert, onClose, b
       await onPutBack();
       setOutcome({ ok: true, text: 'Your previous draft is back. It is saved as your draft; the live storefront was not touched.' });
     } catch (err) {
-      setOutcome({ ok: false, text: `Your previous draft was not put back. ${err?.message || 'The server did not accept it.'}` });
+      setOutcome({ ok: false, text: `Your previous draft was not put back. ${err?.message || 'Azaman did not accept it.'}` });
     } finally { setBusy(null); }
   };
 

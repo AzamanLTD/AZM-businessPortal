@@ -56,7 +56,7 @@ export default function StayTerms() {
     queryKey: ['stayPenaltyTerms'],
     queryFn: async () => {
       const a = await request('/api/reservations/policy/penalties');
-      if (!a?.terms || !a?.limits) throw bad(new Error('The server did not send the stay terms in the expected shape.'));
+      if (!a?.terms || !a?.limits) throw bad(new Error('The answer about the stay terms could not be read.'));
       return a;
     },
     enabled: asks,
@@ -66,7 +66,7 @@ export default function StayTerms() {
     queryKey: ['stayCheckInPolicy'],
     queryFn: async () => {
       const a = await request('/api/reservations/policy/checkin');
-      if (typeof a?.policy?.allowIdCheck !== 'boolean') throw bad(new Error('The server did not send the check-in setting in the expected shape.'));
+      if (typeof a?.policy?.allowIdCheck !== 'boolean') throw bad(new Error('The answer about the check-in setting could not be read.'));
       return a;
     },
     enabled: asks,
@@ -123,7 +123,7 @@ export default function StayTerms() {
 
       <div className="i-stack">
         {isAdminView && (
-          <Card><CardBody><Failed title="These terms are not available in admin view." body="The server gives a hotel's stay terms to its owner and staff only. Open the portal as the hotel to read or change them." /></CardBody></Card>
+          <Card><CardBody><Failed title="These terms are not available in admin view." body="Azaman gives a hotel's stay terms to its owner and staff only. Open the portal as the hotel to read or change them." /></CardBody></Card>
         )}
 
         {!isAdminView && (

@@ -256,7 +256,7 @@ export function useStorefront(givenBusinessId, editorId) {
           keepAside();
           savedSeq.current = editSeq.current;
           toast.stop('Your last storefront change was not saved', {
-            description: `${err?.message || 'The server did not accept it.'}${recoveryKey ? ' It is kept until this window is closed: open the storefront editor to use it.' : ''}`,
+            description: `${err?.message || 'Azaman did not accept it.'}${recoveryKey ? ' It is kept until this window is closed: open the storefront editor to use it.' : ''}`,
           });
         })
         .finally(() => { if (leaving.get(businessId) === last) leaving.delete(businessId); });

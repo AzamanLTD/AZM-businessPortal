@@ -186,7 +186,7 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
                   {tablesQuery.isLoading ? <Skel h={40} /> : tablesQuery.isError ? (
                     tablesQuery.error?.requiredPermission
                       ? <p className="i-small" role="alert">Seeing the restaurant&apos;s tables needs the dine-in right (restaurant.dinein.manage).</p>
-                      : <Failed inline title={`The restaurant's tables could not be loaded just now.${tablesQuery.error?.message ? ` The server said: ${tablesQuery.error.message}` : ''}`} onRetry={() => tablesQuery.refetch()} />
+                      : <Failed inline title={`The restaurant's tables could not be loaded just now.${tablesQuery.error?.message ? ` Azaman said: ${tablesQuery.error.message}` : ''}`} onRetry={() => tablesQuery.refetch()} />
                   ) : (tablesQuery.data || []).length === 0 ? (
                     <p className="i-small">No open table in cedis to charge to this room.</p>
                   ) : (
@@ -204,7 +204,7 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
               {mode === 'cash' && (
                 <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body && !billQuery.isError) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
                   <Input label="Cash received (GH₵)" inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value)}
-                    hint={cashCheck?.error || 'The change is worked out by the server.'} aria-invalid={Boolean(cashCheck?.error)} />
+                    hint={cashCheck?.error || 'The change is worked out by Azaman.'} aria-invalid={Boolean(cashCheck?.error)} />
                   <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
                     <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
                     <Button type="submit" variant="primary" icon={Banknote} busy={cashMut.isPending} disabled={!cashCheck?.body || billQuery.isError}>Take the cash</Button>

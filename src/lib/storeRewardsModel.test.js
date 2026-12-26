@@ -120,7 +120,7 @@ describe('what the server said', () => {
   });
   it('a refusal names the rights it needs', () => {
     expect(problemText(err(403, 'You are not authorised to manage loyalty for this business.'), { right: ['marketing.promotions.manage'], fallback: 'f' }))
-      .toBe('The server refused this for this account. It needs marketing.promotions.manage.');
+      .toBe('Azaman refused this for this account. It needs marketing.promotions.manage.');
   });
   it('a refusal with a reason of its own says it in the server\'s words', () => {
     expect(problemText(err(403, 'Store rewards are switched off by Azaman for now.', 'REWARDS_DISABLED'), { fallback: 'f' })).toBe('Store rewards are switched off by Azaman for now.');

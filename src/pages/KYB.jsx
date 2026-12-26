@@ -94,7 +94,7 @@ export default function KYB() {
       {testing ? (
         <Card data-testid="kyb-testing"><Empty icon={FileCheck} title="A testing business is not verified." body="It shows in the app with a Testing tag instead, and takes orders and bookings without any payment." /></Card>
       ) : !owner ? (
-        <Card><Failed testId="kyb-owner-only" title="Verification belongs to the business owner." body="The server shows it only to the owner, so it is not shown to staff or to an admin looking in." /></Card>
+        <Card><Failed testId="kyb-owner-only" title="Verification belongs to the business owner." body="Azaman shows it only to the owner, so it is not shown to staff or to an admin looking in." /></Card>
       ) : q.isLoading ? <Skel h={120} />
         : q.isError ? <Card><Problem error={q.error} what="your verification status" inline={false} onRetry={() => q.refetch()} testId="kyb-failed" /></Card>
           : (

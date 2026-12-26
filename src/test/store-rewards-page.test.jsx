@@ -268,7 +268,7 @@ describe('the till', () => {
     type('Customer\'s code', 'k7m2 qx9p');
     fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
     expect(screen.queryByTestId('till-result')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Waiting for the server' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'One moment' })).toBeDisabled();
     await waitFor(() => expect(screen.getByTestId('till-result')).toBeTruthy());
     const post = bodies.find((b) => b.method === 'POST' && b.url.endsWith('/redeem'));
     expect(post.body).toEqual({ code: 'K7M2QX9P' });

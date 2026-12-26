@@ -229,6 +229,10 @@ describe('A "New seat booked" notice', () => {
 });
 
 describe('On the manifest', () => {
+  // The trip leaves three hours from now, and the page opens on today: in the evening that is tomorrow's list.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-26T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   const choose = async (name) => fireEvent.click((await screen.findAllByRole('button', { name }))[0]);
 
   it('a seat kept unpaid is "To collect", its payment is recorded there, and then it is "Paid to you"', async () => {

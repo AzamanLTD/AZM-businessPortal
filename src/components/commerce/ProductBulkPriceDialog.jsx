@@ -48,14 +48,14 @@ export default function ProductBulkPriceDialog({ sections, products: given, comp
         try {
           const answer = await productsApi.bulkPriceGhs(items.slice(at, at + BULK_MAX));
           changed += Number.isFinite(answer?.changed) ? answer.changed : 0;
-        } catch (err) { lastMessage = err?.message || 'The server refused the change.'; break; }
+        } catch (err) { lastMessage = err?.message || 'Azaman refused the change.'; break; }
       }
       return { changed, refused: rows.length - changed, lastMessage };
     },
     onError: (err) => toast.stop('The prices were not changed', { description: err?.message }),
     onSuccess: ({ changed, refused, lastMessage }) => {
       const outcome = describeBulkPriceOutcome(changed, refused);
-      toast[outcome.tone](outcome.message, { description: [outcome.description, lastMessage && `The server said: ${lastMessage}`].filter(Boolean).join(' ') || undefined });
+      toast[outcome.tone](outcome.message, { description: [outcome.description, lastMessage && `Azaman said: ${lastMessage}`].filter(Boolean).join(' ') || undefined });
       onDone();
     },
   });

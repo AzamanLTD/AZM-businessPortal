@@ -224,7 +224,7 @@ function ShopMessages({ businessId }) {
                   <Failed testId="thread-failed" inline title={threadFailure.title} onRetry={() => thread.refetch()} />
                 ) : messages.length === 0 ? (
                   current?.lastMessagePreview ? (
-                    <Empty icon={MessageSquare} title="This chat could not be opened" body={`The server lists it (“${current.lastMessagePreview}”) but sends no messages for it. This is not available yet.`} />
+                    <Empty icon={MessageSquare} title="This chat could not be opened" body={`Azaman lists it (“${current.lastMessagePreview}”) but sends no messages for it. This is not available yet.`} />
                   ) : (
                     <Empty icon={MessageSquare} title="No messages yet" body="Write the first message below." />
                   )

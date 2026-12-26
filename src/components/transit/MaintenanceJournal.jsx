@@ -60,7 +60,7 @@ function readJournal(answer, recordId) {
   const j = answer?.journal;
   const known = j && j.recordId === recordId && Number.isInteger(j.version) && typeof j.owner === 'boolean'
     && Object.hasOwn(STATUS, j.status) && Array.isArray(j.events);
-  if (!known) throw new Error('The server answered the journal in a shape this page does not know.');
+  if (!known) throw new Error('The answer about the journal could not be read.');
   return j;
 }
 

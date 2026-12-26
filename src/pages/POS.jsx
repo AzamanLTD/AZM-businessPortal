@@ -38,6 +38,8 @@ import { bookingOpsApi } from '@/lib/marketplaceApi';
 import {
   checkoutIntentFingerprint, resolveIntentKey, taxRowLabel, receiptAmounts, isUnknownOutcome,
 } from '@/lib/posCheckout';
+import { cashSuggestions } from '@/lib/cashAmounts';
+export { cashSuggestions };
 import { fmtCedi, toNumber } from '@/lib/commerceMoney';
 import {
   findByCode, loadCatalog, nameMatches, refreshDue, searchProducts, takeSold,
@@ -173,21 +175,6 @@ export function cashCheck(text, total) {
   return { due, given, invalid, enough, change: enough ? given - due : null, short: enough ? null : due - given };
 }
 
-/**
- * Quick amounts for the cash field: the exact sum, then the next round sums
- * a customer usually hands over (the next 5, 10, 50 and 100 cedis above it),
- * each sum once, at most four in all, in pesewas.
- */
-export function cashSuggestions(due) {
-  if (!Number.isInteger(due) || due <= 0) return [];
-  const out = [due];
-  for (const step of [500, 1000, 5000, 10000]) {
-    const next = Math.ceil(due / step) * step;
-    const above = next === due ? next + step : next;
-    if (!out.includes(above)) out.push(above);
-  }
-  return out.slice(0, 4);
-}
 
 /**
  * The cart checked against the catalogue as the server last sent it: a line
@@ -308,8 +295,8 @@ export function ReceiptModal({ order, bizName, onClose, onTakeBack }) {
           {currency !== 'GHS' && order.amounts?.authoritative && (
             <div data-testid="receipt-currency-note" className="i-small">
               {currency === 'USDC'
-                ? 'The server recorded this sale in a currency other than cedis and sent no cedi figure, so its amounts show a dash. The lines above are the till’s cedi prices.'
-                : 'The server did not say which currency it recorded this sale in.'}
+                ? 'Azaman recorded this sale in a currency other than cedis and sent no cedi figure, so its amounts show a dash. The lines above are the till’s cedi prices.'
+                : 'Azaman did not say which currency it recorded this sale in.'}
             </div>
           )}
         </div>
@@ -375,8 +362,8 @@ export function PaymentModal({ total, taxUnknown = false, onClose, onConfirm, is
           <div className="i-num" style={{ fontSize: 30, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--text)', marginTop: 2 }}>{fmt(total)}</div>
           <div className="i-small" style={{ marginTop: 2 }}>
             {taxUnknown
-              ? 'Tax could not be estimated here: the server adds it when it records the sale, and refuses the sale if the cash does not cover the total with tax.'
-              : 'The server works out the final total, with tax, when it records the sale.'}
+              ? 'Tax could not be estimated here: Azaman adds it when it records the sale, and refuses the sale if the cash does not cover the total with tax.'
+              : 'Azaman works out the final total, with tax, when it records the sale.'}
           </div>
         </div>
         <div role="group" aria-label="Way to pay" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -819,7 +806,7 @@ export default function POS() {
       if (synced > 0) { toast.go(`${synced} offline order(s) synced!`); qc.invalidateQueries({ queryKey: ['orders'] }); refreshAfterSale(null); }
       if (voided.length > 0) {
         toast.stop(`${voided.length} queued sale${voided.length === 1 ? ' was' : 's were'} not recorded`, {
-          description: 'The server refused it three times. Its receipt is void: take the money back or ring it up again.',
+          description: 'Azaman refused it three times. Its receipt is void: take the money back or ring it up again.',
         });
       }
       if (kept > 0) toast.stop(`${kept} order(s) are not sent yet — will retry.`);
@@ -942,7 +929,7 @@ export default function POS() {
           <Lock size={18} strokeWidth={1.75} />
           <div className="i-banner__body">
             <span className="i-banner__title">This till cannot record a sale yet.</span>{' '}
-            Azaman's server is not taking till sales at the moment, so nothing is charged here. Do not take money for a sale rung up on this screen until it says otherwise.
+            Azaman is not taking till sales at the moment, so nothing is charged here. Do not take money for a sale rung up on this screen until it says otherwise.
           </div>
         </div>
       )}
@@ -966,7 +953,7 @@ export default function POS() {
                   {' · '}{when(sale.ts)}
                   {sale.receipt?.items?.length ? ` · ${sale.receipt.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}` : ''}
                   {sale.receipt?.total != null ? ` · ${moneyText(sale.receipt.total, sale.receipt.currency || 'GHS')} (the till's estimate)` : ''}
-                  {sale.lastReason && <div className="i-small">The server said: {sale.lastReason}</div>}
+                  {sale.lastReason && <div className="i-small">Azaman said: {sale.lastReason}</div>}
                 </div>
                 <Button size="sm" style={{ flex: 'none' }} onClick={() => { outbox.acknowledge(sale.id); refreshOutbox(); }}>Seen</Button>
               </div>

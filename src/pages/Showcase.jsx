@@ -180,7 +180,7 @@ export default function Showcase() {
       {unverified && canChange && (
         <div className="i-banner i-banner--hold" role="status" data-testid="showcase-unverified">
           <AlertCircle size={16} strokeWidth={1.75} aria-hidden />
-          <div className="i-banner__body">Your business is not verified yet, so the server will not let you change the showcase. Complete verification first.</div>
+          <div className="i-banner__body">Your business is not verified yet, so Azaman will not let you change the showcase. Complete verification first.</div>
         </div>
       )}
 

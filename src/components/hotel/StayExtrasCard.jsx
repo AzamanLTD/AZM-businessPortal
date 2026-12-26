@@ -46,7 +46,7 @@ export default function StayExtrasCard({ canRead, canEdit }) {
     queryKey: ['stayExtras'],
     queryFn: async () => {
       const x = readExtras(await request(PATH));
-      if (!x) throw Object.assign(new Error('The server did not send late checkout and early check-in in the expected shape.'), { statusCode: 502 });
+      if (!x) throw Object.assign(new Error('The answer about late checkout and early check-in could not be read.'), { statusCode: 502 });
       return x;
     },
     enabled: canRead,

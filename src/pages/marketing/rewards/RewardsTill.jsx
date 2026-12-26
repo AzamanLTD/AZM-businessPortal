@@ -30,7 +30,7 @@ export default function RewardsTill({ bizId }) {
     try {
       const data = await storeRewardsApi.redeem(bizId, { code: clean, orderId: orderId.trim() }, key.current);
       setResult(data?.redemption || null);
-      if (!data?.redemption) setProblem('The server answered without a result. Check the voucher list before trying again.');
+      if (!data?.redemption) setProblem('Azaman answered without a result. Check the voucher list before trying again.');
       key.current = null;
     } catch (err) {
       // The server answered no: this attempt is over. A dropped connection (no
@@ -52,18 +52,18 @@ export default function RewardsTill({ bizId }) {
       <CardBody>
         <form className="rw-till" onSubmit={submit} data-testid="till-form">
           <Input label="Customer's code" className="rw-code" value={code} onChange={edit(setCode)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} placeholder="K7M2QX9P" />
-          <Input label="Order (optional)" hint="Give the order's id and the server works out the discount on it" value={orderId} onChange={edit(setOrderId)} autoComplete="off" />
-          <div><Button type="submit" variant="primary" icon={QrCode} busy={pending}>{pending ? 'Waiting for the server' : 'Redeem'}</Button></div>
+          <Input label="Order (optional)" hint="Give the order's id and Azaman works out the discount on it" value={orderId} onChange={edit(setOrderId)} autoComplete="off" />
+          <div><Button type="submit" variant="primary" icon={QrCode} busy={pending}>{pending ? 'One moment' : 'Redeem'}</Button></div>
           {problem && <Failed inline title={problem} testId="till-problem" />}
           {r && (
             <div className="rw-result" role="status" data-testid="till-result">
-              <div><Tag tone={r.status === 'REDEEMED' ? 'go' : 'hold'}>{r.status === 'REDEEMED' ? 'Used' : `Server says: ${String(r.status || '—').toLowerCase()}`}</Tag></div>
+              <div><Tag tone={r.status === 'REDEEMED' ? 'go' : 'hold'}>{r.status === 'REDEEMED' ? 'Used' : `Now: ${String(r.status || '—').toLowerCase()}`}</Tag></div>
               <div className="rw-result__title">{r.reward?.title || '—'}{r.reward ? ` (${rewardPhrase(r.reward)})` : ''}</div>
               <div className="i-small">For {r.customer?.username || '—'}{r.redeemedAt ? `, ${formatDateOnly(r.redeemedAt)}` : ''}</div>
               <div className="rw-result__figure" data-testid="till-discount">{r.discountCedi === null || r.discountCedi === undefined ? '—' : ghs(r.discountCedi)}</div>
               <div className="i-small">
                 {r.discountCedi === null || r.discountCedi === undefined
-                  ? 'No order was given, so the server did not work out a discount. Apply the reward by hand.'
+                  ? 'No order was given, so Azaman did not work out a discount. Apply the reward by hand.'
                   : 'Discount to take off this order.'}
                 {r.redeemedOrderId ? ` Attached to order ${r.redeemedOrderId}.` : ''}
               </div>

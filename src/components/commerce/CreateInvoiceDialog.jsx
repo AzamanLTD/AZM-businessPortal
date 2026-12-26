@@ -303,7 +303,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
     let invoice;
     try {
       invoice = (await invoicesApi.create(built.payload))?.invoice;
-      if (!invoice?.id) throw new Error('The server did not return the invoice.');
+      if (!invoice?.id) throw new Error('Azaman did not return the invoice.');
     } catch (e) {
       setError(`The invoice was not saved. ${whyFailed(e)}`);
       setBusy(null);
@@ -319,8 +319,8 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
       try { await invoicesApi.void(invoice.id); voided = true; } catch { voided = false; }
       toast.stop(`${invoice.invoiceRef} was not sent`, {
         description: voided
-          ? 'The server did not save it in cedis, so it was voided at once. Nothing reached the customer. Try again later.'
-          : 'The server did not save it in cedis. Do not send this draft: void it, or ask someone who may void invoices to.',
+          ? 'Azaman did not save it in cedis, so it was voided at once. Nothing reached the customer. Try again later.'
+          : 'Azaman did not save it in cedis. Do not send this draft: void it, or ask someone who may void invoices to.',
       });
       setBusy(null);
       onSaved(invoice);
@@ -471,7 +471,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
 
       <section className="inv-write__paper" aria-label="The invoice so far" style={{ display: 'grid', gap: 8 }}>
         <InvoicePaper {...paper} />
-        <div className="i-small">The server works out the final amounts when the invoice is saved.</div>
+        <div className="i-small">Azaman works out the final amounts when the invoice is saved.</div>
         <div className="i-small" data-testid="invoice-cedi-pay-note">
           Your customer sees this bill in their Azaman app and pays you directly. Azaman does not take this payment.
         </div>

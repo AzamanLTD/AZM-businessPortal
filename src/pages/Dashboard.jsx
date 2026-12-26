@@ -198,10 +198,9 @@ function OwnerOnlyNotice({ label }) {
     <div data-testid={`admin-owner-only-${slug(label)}`} className="i-banner">
       <ShieldAlert size={18} strokeWidth={1.75} color="var(--hold)" aria-hidden />
       <div className="i-banner__body">
-        <div className="i-banner__title">{label}: owner-only data feed</div>
+        <div className="i-banner__title">{label}: only the owner sees this</div>
         <div>
-          The server finds it from the business's own people and refuses it in admin view — this is a
-          refusal, not an empty business.
+          Azaman does not show it to an administrator. That does not mean it is empty.
         </div>
       </div>
     </div>
@@ -531,7 +530,7 @@ export default function Dashboard() {
             <Card data-testid="home-totals" style={{ order: 5 }}>
               <CardHead>
                 <span>Totals</span>
-                <span className="i-small" style={{ fontSize: 12 }}>As the server counts them</span>
+                <span className="i-small" style={{ fontSize: 12 }}>As Azaman counts them</span>
               </CardHead>
               <CardBody>
                 <div className="h-groups">
@@ -566,7 +565,7 @@ export default function Dashboard() {
                             figure is then "at least" and says so, never shown as exact. */}
                         <KpiCard label="Active trips" testId="home-active-trips"
                           value={countText(tripList.length, tripsCapped)}
-                          hint={tripsCapped ? 'Scheduled + boarding · at least: the server sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
+                          hint={tripsCapped ? 'Scheduled + boarding · at least: Azaman sent 100' : 'Scheduled + boarding'} icon={Bus} state={trips.state} />
                         <KpiCard label="Seats taken" testId="home-seats-taken"
                           value={totalText(sumKnown(tripList, (t) => t._count?.seats), tripsCapped)}
                           hint="On scheduled and boarding trips" icon={Users} state={trips.state} />

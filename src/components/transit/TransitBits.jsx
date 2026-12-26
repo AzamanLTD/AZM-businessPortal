@@ -34,7 +34,7 @@ export function LoadFailed({ query, subject, inline = false, unavailable = false
         inline={inline}
         testId={testId}
         title={`${capital(subject)} is not available yet.`}
-        body={err.message ? `The server said: ${err.message}` : undefined}
+        body={err.message ? `Azaman said: ${err.message}` : undefined}
         onRetry={() => query.refetch()}
       />
     );

@@ -173,8 +173,8 @@ function Shift({ who, place }) {
     return {
       status: row?.status,
       text: refused
-        ? refusalMessage(failure, `The server did not ${kind} your shift.`)
-        : `The server has no record of this, so your shift has not ${kind === 'start' ? 'started' : 'ended'}. Try again.`,
+        ? refusalMessage(failure, `Azaman did not ${kind} your shift.`)
+        : `Azaman has no record of this, so your shift has not ${kind === 'start' ? 'started' : 'ended'}. Try again.`,
     };
   };
 
@@ -275,7 +275,7 @@ function Shift({ who, place }) {
         {unsure ? (
           <div ref={alarm} tabIndex={-1} role="alert" data-testid="my-shift-unsure">
             <div className="i-strong">We do not know if that was recorded</div>
-            <p className="i-text" style={{ margin: 0 }}>{silent ? 'There is still no answer.' : 'The server did not answer.'} Check your connection, then check your shift before trying again.</p>
+            <p className="i-text" style={{ margin: 0 }}>{silent ? 'There is still no answer.' : 'Azaman did not answer.'} Check your connection, then check your shift before trying again.</p>
           </div>
         ) : (
           <div>

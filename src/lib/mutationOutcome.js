@@ -44,7 +44,7 @@ export function describeBulkStatusOutcome(response, requestedCount) {
     return {
       confirmed: true,
       message: `Updated ${updated} of ${requestedCount} orders; ${skipped} skipped`,
-      description: 'Skipped orders were not in a state that allows this transition — they are unchanged on the server.',
+      description: 'Skipped orders were not in a state that allows this transition — they are unchanged at Azaman.',
     };
   }
   return { confirmed: true, message: `Updated ${updated} orders`, description: null };

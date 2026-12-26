@@ -75,7 +75,7 @@ function RailTicket({ ticket, step, canMove, moving, onMove, now, isNew, act }) 
           </div>
           {ticket.serverName && <div className="i-small" style={{ marginTop: 2 }}>{ticket.serverName}</div>}
         </div>
-        <span className="i-num" title="Counted from a time the server gave" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: 'none', font: '600 14px/1 var(--font)', color: age.tone === 'amber' ? 'var(--hold)' : 'var(--text-2)' }}>
+        <span className="i-num" title="Counted from a time Azaman gave" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: 'none', font: '600 14px/1 var(--font)', color: age.tone === 'amber' ? 'var(--hold)' : 'var(--text-2)' }}>
           <Clock size={14} strokeWidth={1.75} aria-hidden />
           {age.minutes == null ? '—' : `${age.minutes} min`}
           {cooking && <span data-testid={`rail-target-${ticket.id}`} style={{ color: 'var(--text-3)', fontWeight: 500 }}>/ {age.target ?? '—'}</span>}

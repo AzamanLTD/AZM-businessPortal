@@ -54,14 +54,14 @@ const uuid = () => (typeof crypto !== 'undefined' && crypto.randomUUID
 
 /** The list under `key` in an answer, or a thrown error: a wrong shape must show as a failure, never as nothing. */
 function listOf(answer, key) {
-  if (!answer || !Array.isArray(answer[key])) throw new Error(`The server's answer had no "${key}" list.`);
+  if (!answer || !Array.isArray(answer[key])) throw new Error(`Azaman's answer was not complete. Try again.`);
   return answer[key];
 }
 
 /** The engine's own text is not for people; say what is true instead. */
 const looksLikeEngine = (message) => /^Invalid `|invocation/i.test(String(message || ''));
 const swapRefusal = (error, fallback) => (looksLikeEngine(error?.message)
-  ? 'This is not available yet. The server could not settle this swap.'
+  ? 'This is not available yet. Azaman could not settle this swap.'
   : said(error, fallback));
 
 /** A toggle (a weekday, a mark): the business colour behind it when it is on. */

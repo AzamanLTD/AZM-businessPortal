@@ -50,7 +50,7 @@ const FORM = { display: 'grid', gap: 14 };
 const BLANK_BUYER = { name: '', phone: '', sms: false };
 
 const shape = (answer, key, what) => {
-  if (!answer || !Array.isArray(answer[key])) throw new Error(`The server answered ${what} in a shape this page does not know.`);
+  if (!answer || !Array.isArray(answer[key])) throw new Error(`Azaman's answer about ${what} could not be read.`);
   return answer;
 };
 
@@ -155,7 +155,7 @@ export default function TransitCounter() {
 
   const showTicket = (rawTicket, sms, justSold = false) => {
     const t = readTicket(rawTicket);
-    if (!t) { toast.stop('The server sent the ticket in a shape this page does not know.'); return; }
+    if (!t) { toast.stop('Azaman sent the ticket in a shape this page does not know.'); return; }
     setShown({ ticket: t, smsLine: smsText(sms), justSold });
   };
   const remember = (t) => setSold((list) => [{ bookingId: t.bookingId, bookingRef: t.bookingRef, buyerName: t.buyerName, seats: t.seats.map((s) => s.seatId), origin: t.origin, destination: t.destination }, ...list.filter((x) => x.bookingId !== t.bookingId)]);
@@ -252,7 +252,7 @@ export default function TransitCounter() {
   const resend = useMutation({
     ...SEND_NOW,
     mutationFn: (bookingId) => counterApi.resendSms(bookingId),
-    onSuccess: (answer) => setShown((s) => (s ? { ...s, smsLine: smsText(answer?.sms) || 'The server did not say what happened to the SMS.' } : s)),
+    onSuccess: (answer) => setShown((s) => (s ? { ...s, smsLine: smsText(answer?.sms) || 'Azaman did not say what happened to the SMS.' } : s)),
     onError: (e) => toast.stop(serverSaid(e, 'The SMS could not be sent.')),
   });
 
@@ -438,7 +438,7 @@ export default function TransitCounter() {
   const unknownPanel = () => unknown && (
     <Notice tone="stop" icon={AlertTriangle} role="alert" title="Not known whether the sale went through">
       <p style={{ margin: '4px 0 8px' }}>
-        The server did not answer the sale of seat{unknown.seats.length > 1 ? 's' : ''} {unknown.seats.join(', ')} to {unknown.buyerName}.
+        Azaman did not answer the sale of seat{unknown.seats.length > 1 ? 's' : ''} {unknown.seats.join(', ')} to {unknown.buyerName}.
         It may have been sold. Do not take cash again or sell these seats until this is checked.
       </p>
       {unknown.note && <p style={{ margin: '0 0 8px' }} data-testid="counter-unknown-note">{unknown.note}</p>}
@@ -468,7 +468,7 @@ export default function TransitCounter() {
           <div className="i-caption" style={{ marginBottom: 6 }}>Counter tickets on the chosen departure</div>
           {listTrip && mayManifest && <OutOfDate query={manifestQ} subject="The passenger list" />}
           {!listTrip ? <p className="i-small" style={{ margin: 0 }}>Choose a departure to see its counter tickets.</p>
-            : !mayManifest ? <p className="i-small" style={{ margin: 0 }}>Seeing every ticket on a trip needs "transit.manifests.view".</p>
+            : !mayManifest ? <p className="i-small" style={{ margin: 0 }}>Your role does not show every ticket on a trip.</p>
               : isLost(manifestQ) ? <LoadFailed query={manifestQ} subject="the passenger list" inline />
                 : manifestQ.isLoading ? <Skel style={{ height: 60 }} />
                   : fromTrip.length === 0 ? <p className="i-small" style={{ margin: 0 }}>{tripSales.length ? 'None match.' : 'No counter tickets on this departure yet.'}</p>

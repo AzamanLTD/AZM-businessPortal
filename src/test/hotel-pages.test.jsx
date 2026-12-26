@@ -654,7 +654,7 @@ describe('housekeeping', () => {
     const card = (await screen.findAllByTestId('task-card')).find((c) => within(c).queryByText('Room 204'));
     fireEvent.click(card);
     const dialog = await screen.findByTestId('task-dialog');
-    expect(within(dialog).getByText('Being cleaned')).toBeTruthy();
+    expect(within(dialog).getByText('To be cleaned')).toBeTruthy();
     for (const [n, name] of [[1, /Empty bins and replace liners/], [2, /Check minibar and restock/], [3, /Replace towels/]]) {
       await waitFor(() => expect(within(dialog).getByRole('button', { name }).disabled).toBe(false));
       fireEvent.click(within(dialog).getByRole('button', { name }));
@@ -664,7 +664,7 @@ describe('housekeeping', () => {
     await waitFor(() => expect(asked('POST', /housekeeping\/[^/]+\/complete$/)).toHaveLength(1));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Checklist done: marked done, waiting for an inspector'));
     // The room's real state, read back from the server.
-    await waitFor(() => expect(within(screen.getByTestId('task-dialog')).queryByText('Being cleaned')).toBeNull());
+    await waitFor(() => expect(within(screen.getByTestId('task-dialog')).queryByText('To be cleaned')).toBeNull());
     expect(screen.queryByTestId('room-still-cleaning')).toBeNull();
   });
 
@@ -681,7 +681,7 @@ describe('housekeeping', () => {
     await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('The checklist is done, but the room was not made ready', expect.anything()));
     const still = await screen.findByTestId('room-still-cleaning');
     expect(within(still).getByRole('button', { name: 'Mark done' })).toBeTruthy();
-    expect(within(screen.getByTestId('task-dialog')).getByText('Being cleaned')).toBeTruthy();
+    expect(within(screen.getByTestId('task-dialog')).getByText('To be cleaned')).toBeTruthy();
   });
 
   const openTask = async (room, search) => {
@@ -758,7 +758,7 @@ describe('housekeeping', () => {
     fireEvent.click(within(still).getByRole('button', { name: 'Mark done' }));
     await waitFor(() => expect(screen.queryByTestId('room-still-cleaning')).toBeNull());
     expect(toast.stop).not.toHaveBeenCalled();
-    expect(within(screen.getByTestId('task-dialog')).queryByText('Being cleaned')).toBeNull();
+    expect(within(screen.getByTestId('task-dialog')).queryByText('To be cleaned')).toBeNull();
   });
 
   it('does not ask a housekeeper for the team list, and says what they cannot do', async () => {

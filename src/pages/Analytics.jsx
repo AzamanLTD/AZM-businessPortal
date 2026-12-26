@@ -262,7 +262,7 @@ export default function Analytics() {
         )}
         {!mayOrders && ready && (
           <Note testId="analytics-limited-notice">
-            {unavailableWhy} The figures below are the server's own totals for the last 30 days.
+            {unavailableWhy} The figures below are Azaman's own totals for the last 30 days.
           </Note>
         )}
         {insightsRefused && (
@@ -287,7 +287,7 @@ export default function Analytics() {
               ? `Completed orders${revenue30?.unavailable ? ` · ${RATE_UNAVAILABLE}` : ''}`
               : paidTotals
                 ? 'Paid, delivered or completed orders'
-                : 'Needs the orders.view right: the server’s totals count cancelled and refunded orders too'}
+                : 'Needs the orders.view right: Azaman’s totals count cancelled and refunded orders too'}
             delta={mayOrders ? revenueDelta : null} deltaLabel=" vs the 15 days before"
           />
           <StatCard

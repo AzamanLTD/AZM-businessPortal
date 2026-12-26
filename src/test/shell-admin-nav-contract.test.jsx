@@ -175,7 +175,7 @@ describe('Admin-view contract, in every bar', () => {
     expect(notifications).toHaveAttribute('aria-disabled', 'true');
     expect(notifications).toHaveTextContent('Notifications');
     expect(notifications.className).toMatch(/is-disabled/);
-    expect(notifications.getAttribute('title')).toMatch(/only authorizes the business owner/);
+    expect(notifications.getAttribute('title')).toMatch(/^Only the owner sees this page\.$/);
   });
 
   it('top bar: a switched-off section never navigates, and lays no sheet on the desk', () => {
@@ -190,7 +190,7 @@ describe('Admin-view contract, in every bar', () => {
     const nav = side();
     const profile = within(nav).getByText('Profile and brand').closest('a');
     expect(profile).toHaveAttribute('aria-disabled', 'true');
-    expect(profile.getAttribute('title')).toMatch(/only authorizes the business owner/);
+    expect(profile.getAttribute('title')).toMatch(/^Only the owner sees this page\.$/);
     press(profile);
     expect(where()).toBe('/settings/appearance');
     expect(linkIn(nav, '/settings/appearance')).toHaveAttribute('aria-current', 'page');

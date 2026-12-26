@@ -287,7 +287,7 @@ export function registerRetailTests() {
       it('says the product list is owner-only and never asks for it', async () => {
         mountPage(RetailInventory, { ...RETAIL, as: 'admin' });
         const refusal = await screen.findByTestId('retail-owner-only-products');
-        expect(refusal.textContent).toMatch(/owner-only/i);
+        expect(refusal.textContent).toMatch(/only the owner sees this/i);
         await screen.findByTestId('retail-low-stock'); // the retail routes answer a scoped admin
         await settle();
         expect(asked('/api/business/products')).toBe(false);

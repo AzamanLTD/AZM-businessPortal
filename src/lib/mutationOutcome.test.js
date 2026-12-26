@@ -17,7 +17,7 @@ describe('describeBulkStatusOutcome — the backend counts what actually happene
     const out = describeBulkStatusOutcome({ success: true, updated: 2, skipped: 3 }, 5);
     expect(out.confirmed).toBe(true);
     expect(out.message).toBe('Updated 2 of 5 orders; 3 skipped');
-    expect(out.description).toContain('unchanged on the server');
+    expect(out.description).toContain('unchanged at Azaman');
   });
 
   it('is honest when nothing transitioned', () => {

@@ -172,7 +172,7 @@ export default function StorefrontAnalytics() {
       {q.isError ? (
         <Card>
           {notYet
-            ? <Failed testId="traffic-failed" title="Traffic is not available yet." body="The server could not find your business for this request." onRetry={() => q.refetch()} />
+            ? <Failed testId="traffic-failed" title="Traffic is not available yet." body="Azaman could not find your business for this request." onRetry={() => q.refetch()} />
             : <Problem error={q.error} what="your traffic" right="storefront.manage" inline={false} onRetry={() => q.refetch()} testId="traffic-failed" />}
         </Card>
       ) : (

@@ -60,7 +60,7 @@ export default function TransitDrivers() {
     queryKey: ['transit-roster', from, to],
     queryFn: async () => {
       const answer = await transitOpsApi.drivers({ startDate: from, endDate: to });
-      if (!answer || !Array.isArray(answer.roster)) throw new Error('The server answered the roster in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.roster)) throw new Error('The answer about the roster could not be read.');
       return answer.roster;
     },
     enabled: ready && mayView,
@@ -73,7 +73,7 @@ export default function TransitDrivers() {
     queryKey: ['transit-fleet-for-reassign'],
     queryFn: async () => {
       const answer = await transitOpsApi.fleet();
-      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The server answered the fleet in a shape this page does not know.');
+      if (!answer || !Array.isArray(answer.fleet)) throw new Error('The answer about the fleet could not be read.');
       return answer.fleet;
     },
     enabled: ready && mayFleet && reassignOpen,

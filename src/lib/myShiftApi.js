@@ -15,7 +15,7 @@
 // last week must still be found, or this would say there is nothing to end.
 import { request } from './apiCore';
 
-export const SHIFT_UNREADABLE = 'The server answered in a shape this page does not know.';
+export const SHIFT_UNREADABLE = 'The answer could not be read.';
 
 const STATUSES = ['SCHEDULED', 'CLOCKED_IN', 'LATE', 'CLOCKED_OUT', 'NO_SHOW'];
 const same = (a, b) => a !== null && a !== undefined && a !== '' && String(a) === String(b);

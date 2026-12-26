@@ -64,7 +64,7 @@ export default function Developer({ embedded = false }) {
         <TriangleAlert size={16} strokeWidth={1.75} />
         <div className="i-banner__body">
           <div className="i-banner__title">This page is a preview. Nothing here is live.</div>
-          <div style={{ marginTop: 2 }}>{PREVIEW_NOTE} A server security fix is needed before the developer API can be connected; until then this page performs no operations and stores no credentials.</div>
+          <div style={{ marginTop: 2 }}>{PREVIEW_NOTE} A security fix is needed before the developer API can be connected; until then this page performs no operations and stores no credentials.</div>
         </div>
       </div>
 
@@ -76,7 +76,7 @@ export default function Developer({ embedded = false }) {
       <Section
         icon={Webhook} title="Webhooks"
         blurb="Once connected, Azaman will send signed event notifications to your HTTPS addresses. The first events will look like this:"
-        items={WEBHOOK_EVENTS} control={<Unavailable label="Add webhook" />} noteIcon={Shield} note="Signing secrets will be issued by the server, never on this page"
+        items={WEBHOOK_EVENTS} control={<Unavailable label="Add webhook" />} noteIcon={Shield} note="Signing secrets will be issued by Azaman, never on this page"
       />
 
       <p className="i-small" style={{ margin: 0 }}>No real API keys, secrets, or webhooks have been created, changed or revoked by this page.</p>

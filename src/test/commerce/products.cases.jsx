@@ -733,7 +733,7 @@ export function registerProductsTests() {
       it('shows the owner-only refusal and never asks for products or branches', async () => {
         mountPage(Products, { as: 'admin', route: '/products' });
         const refusal = await screen.findByTestId('products-owner-only');
-        expect(refusal.textContent).toMatch(/owner-only/i);
+        expect(refusal.textContent).toMatch(/only the owner sees this/i);
         await settle();
         expect(asked('/api/business/products')).toBe(false);
         expect(asked('/api/business/locations')).toBe(false);

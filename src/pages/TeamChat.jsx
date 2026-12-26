@@ -72,7 +72,7 @@ const isShutOut = (error) => error?.statusCode === 403 && !isOffDuty(error);
 const isGone = (error) => error?.statusCode === 404;
 
 const listFrom = (answer, key) => {
-  if (answer?.success !== true || !Array.isArray(answer[key])) throw new Error('The server answered in a shape this page does not know.');
+  if (answer?.success !== true || !Array.isArray(answer[key])) throw new Error('The answer could not be read.');
   return answer[key];
 };
 
@@ -191,7 +191,7 @@ function TeamConversations({ businessId, userId }) {
       const answer = await teamChat.send(businessId, memberId, { text, requestId });
       const message = answer?.message;
       if (answer?.success !== true || !message?.id || message.mine !== true || message.text !== text) {
-        throw new Error('The server did not confirm this message.');
+        throw new Error('Azaman did not confirm this message.');
       }
       return message;
     },
@@ -231,7 +231,7 @@ function TeamConversations({ businessId, userId }) {
     gcTime: 0,
     mutationFn: async ({ memberId, messageId }) => {
       const answer = await teamChat.read(businessId, memberId, messageId);
-      if (answer?.success !== true || !Number.isInteger(answer.unreadCount)) throw new Error('The server did not confirm this.');
+      if (answer?.success !== true || !Number.isInteger(answer.unreadCount)) throw new Error('Azaman did not confirm this.');
       return answer.unreadCount;
     },
     onSuccess: (unreadCount, { memberId }) => {

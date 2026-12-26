@@ -303,7 +303,7 @@ export function problemText(err, { right, fallback }) {
   if (isRefusal(err)) {
     if (err?.code === 'KYB_REQUIRED') return `${err.message || 'The business must be verified first.'} The owner finishes it under Verification.`;
     if (OWN_REASON.has(err?.code)) return businessRefusal(err) ? `${businessRefusal(err).title} ${businessRefusal(err).body}` : (err.message || fallback);
-    return `The server refused this for this account.${right ? ` It needs ${listRights(right)}.` : ''}`;
+    return `Azaman refused this for this account.${right ? ` It needs ${listRights(right)}.` : ''}`;
   }
   return plainError(err, fallback);
 }

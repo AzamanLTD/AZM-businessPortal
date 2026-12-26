@@ -81,7 +81,7 @@ function ProductForm({ product, reservedQty = null, onClose }) {
         queryClient.invalidateQueries({ queryKey: ['retail'] });
         queryClient.invalidateQueries({ queryKey: ['products'] });
       }
-      setProblem(plainMessage(error, 'The server did not accept these details. A SKU can belong to one product only, and it may already be in use.'));
+      setProblem(plainMessage(error, 'Azaman did not accept these details. A SKU can belong to one product only, and it may already be in use.'));
     },
   });
 

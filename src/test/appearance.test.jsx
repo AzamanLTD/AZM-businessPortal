@@ -120,7 +120,7 @@ describe('the business’s look', () => {
     api.savePortalLook.mockRejectedValue(Object.assign(new Error('Not found'), { statusCode: 404 }));
     mount();
     fireEvent.click(screen.getByTestId('look-hibiscus'));
-    await waitFor(() => expect(status()).toHaveTextContent(/The server does not keep looks yet/), { timeout: 2000 });
+    await waitFor(() => expect(status()).toHaveTextContent(/Azaman does not keep looks yet/), { timeout: 2000 });
     fireEvent.click(screen.getByTestId('look-revert'));
     expect(token('--accent')).toBe('#1f5fd0');
     expect(status()).not.toHaveAttribute('data-state', 'failed');

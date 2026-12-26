@@ -410,7 +410,7 @@ export default function RestaurantKitchen() {
       <>
       <div className="i-toolbar" style={{ alignItems: 'center', marginBottom: 16 }}>
         <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
-          <Input icon={Search} placeholder="Ticket, table, server or dish" aria-label="Search tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input icon={Search} placeholder="Ticket, table, waiter or dish" aria-label="Search tickets" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {stations.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Station">

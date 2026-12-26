@@ -573,7 +573,7 @@ function CreateDialog({ open, onClose, canRooms, roomsQuery, templatesQuery, onC
     onSuccess: () => { toast.go('Task created'); setForm(blank); setProblem(null); onCreated(); },
     // The server's route for this throws before it writes anything ("businessProfileId is not defined").
     onError: (error) => setProblem(/is not defined/.test(error.message || '')
-      ? 'Creating a task by hand is not available yet. It is a fault on the server, not something you did.'
+      ? 'Creating a task by hand is not available yet. It is a fault on our side, not something you did.'
       : (error.message || 'The task was not created.')),
   });
 

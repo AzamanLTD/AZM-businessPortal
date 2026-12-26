@@ -396,7 +396,7 @@ describe('admin view contracts', () => {
 
     expect(screen.queryByTestId('kyb-page')).toBeNull();
     const refusal = await screen.findByTestId('admin-refusal-kyb');
-    expect(refusal).toHaveTextContent(/Not available in admin view/i);
+    expect(refusal).toHaveTextContent(/Only the owner sees this page/i);
   });
 
   it('AdminContractGate names the owner-only surfaces on mixed routes and still renders the admin-capable page', async () => {
@@ -414,7 +414,7 @@ describe('admin view contracts', () => {
 
     expect(screen.getByTestId('orders-page')).toBeTruthy();
     const banner = screen.getByTestId('admin-limitation-orders');
-    expect(banner).toHaveTextContent(/Admin view limitation/i);
+    expect(banner).toHaveTextContent(/You see part of this page/i);
     expect(banner).toHaveTextContent(/legacy order feed/i); // names the actual surface
   });
 
@@ -446,7 +446,7 @@ describe('admin view contracts', () => {
     );
     expect(screen.queryByTestId('developer-page')).toBeNull();
     const refusal = await screen.findByTestId('admin-refusal-settings-developer');
-    expect(refusal).toHaveTextContent(/preview/i);
+    expect(refusal).toHaveTextContent(/not ready yet/i);
   });
 });
 

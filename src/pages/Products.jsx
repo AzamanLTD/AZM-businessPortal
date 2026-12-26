@@ -428,7 +428,7 @@ export default function Products() {
                 <div role="status" className="i-banner i-banner--hold">
                   <AlertTriangle size={16} strokeWidth={1.75} />
                   <div className="i-banner__body">
-                    Showing the first {fmtCount(products.length)} products. The server holds more than this page loads at once.
+                    Showing the first {fmtCount(products.length)} products. Azaman holds more than this page loads at once.
                   </div>
                 </div>
               )}
@@ -492,7 +492,7 @@ export default function Products() {
           onConfirm={() => deactivate.mutate(confirm.row)} onClose={() => setConfirm(null)}
         >
           Guests can no longer order it. It stays in your records and in past orders, and you can put it back from Edit.
-          The server will not do this while the item has open orders.
+          Azaman will not do this while the item has open orders.
         </ProductConfirm>
       )}
       {confirm?.kind === 'picked' && (

@@ -29,7 +29,7 @@ export default function TestingPlaces({ onOpen, onMade, busy }) {
     setProblem('');
     try {
       const data = await request('/api/admin/testing-businesses');
-      if (!Array.isArray(data?.verticals)) throw new Error('The server did not send the list.');
+      if (!Array.isArray(data?.verticals)) throw new Error('Azaman did not send the list.');
       setKinds(data.verticals);
     } catch (e) {
       if (e?.status === 403 || e?.status === 404) setRefused(true);
@@ -51,7 +51,7 @@ export default function TestingPlaces({ onOpen, onMade, busy }) {
           method: 'POST',
           body: JSON.stringify({ vertical: k.vertical, businessName: k.suggestedName }),
         });
-        if (!data?.business?.bizId) throw new Error('The server answered without confirming it.');
+        if (!data?.business?.bizId) throw new Error('Azaman answered without confirming it.');
         put(k.vertical, { state: 'made', missing: data.starter?.missing || [] });
       } catch (e) {
         put(k.vertical, { state: 'failed', message: e?.message || 'It was not made.' });
@@ -104,7 +104,7 @@ export default function TestingPlaces({ onOpen, onMade, busy }) {
                 <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
                   <div className="i-h3">{label}</div>
                   <div className="i-small">{k.business?.businessName || k.takenDown?.businessName || k.suggestedName}</div>
-                  {!k.available && <div className="i-small">The server cannot hold this kind yet.</div>}
+                  {!k.available && <div className="i-small">Azaman cannot hold this kind yet.</div>}
                   {step?.state === 'waiting' && <div className="i-small">Waiting</div>}
                   {step?.state === 'failed' && <div className="i-small" role="alert">Not made. {step.message}</div>}
                   {step?.missing?.length > 0 && <div className="i-small" role="status">Still to add: {pieces(step.missing)}.</div>}

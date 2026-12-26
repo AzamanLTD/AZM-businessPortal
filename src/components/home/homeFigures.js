@@ -201,7 +201,7 @@ export function takenToday(stats, now = new Date()) {
  * and says so; a day the server did not send is no figure at all.
  */
 export function todayFigure(today, rate) {
-  if (!today) return { value: '—', hint: "Today's takings were not in the server's answer" };
+  if (!today) return { value: '—', hint: "Today's takings were not in Azaman's answer" };
   if (!(today.GHS > 0) && !(today.USDC > 0)) return { value: 'None yet', hint: 'No order completed today' };
   const f = cediFigure({ ghs: today.GHS, usdc: today.USDC }, rate);
   return {

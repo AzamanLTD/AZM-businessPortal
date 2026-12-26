@@ -154,7 +154,7 @@ export default function HotelFrontDesk() {
   // admin looking in, so the guard answers before the request is made.
   const legacyMutationRefused = () => {
     if (!isAdminView) return false;
-    toast.stop('Legacy reservation mutations are owner-only; the server refused this action in admin view.');
+    toast.stop('Only the owner and their team can change a booking here.');
     return true;
   };
 
@@ -581,7 +581,7 @@ function NightsNote({ clash, roomNumber, onFit }) {
     );
   }
   if (clash.state === 'unknown') return <p className="i-small">Checking the nights ahead on the rack…</p>;
-  if (clash.state === 'beyond') return <p className="i-small">The rack shows this week only: the server checks the nights after it when you book.</p>;
+  if (clash.state === 'beyond') return <p className="i-small">The rack shows this week only: Azaman checks the nights after it when you book.</p>;
   return null;
 }
 
@@ -619,7 +619,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms: nightRooms, dayRooms
     mutationFn: () => checkInApi.searchByAzamanId(azamanId.trim()),
     onSuccess: (answer) => {
       const customer = answer && answer.customer;
-      if (!customer || customer.id == null) { setGuest(null); setLookupError('The server did not say who this guest is.'); return; }
+      if (!customer || customer.id == null) { setGuest(null); setLookupError('Azaman did not say who this guest is.'); return; }
       setGuest(customer); setLookupError(null);
     },
     onError: (error) => {

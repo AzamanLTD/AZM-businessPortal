@@ -65,7 +65,7 @@ export function refusalWords(error, { right } = {}) {
     line: words ? `Not open to you: it needs ${words}.` : 'Not open to you.',
     body: words
       ? `It needs ${words}. The owner can add it in Settings, under Team Access.`
-      : (error?.message || 'The server did not allow it.'),
+      : (error?.message || 'Azaman did not allow it.'),
     to: null,
   };
 }

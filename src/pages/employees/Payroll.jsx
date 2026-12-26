@@ -192,7 +192,7 @@ export default function Payroll() {
       await payrollApi.disburse({ payrollId });
       // Success is only claimed on the server's 2xx: the backend settles the
       // payroll and its transaction result is the authoritative answer.
-      toast.go('Payroll disbursed per the server');
+      toast.go('Payroll disbursed');
       refreshPayroll();
     } catch (err) {
       if (isUnknownOutcome(err)) {
@@ -201,13 +201,13 @@ export default function Payroll() {
         // disbursed or not pending") makes a retry safe, but the operator
         // should still verify status first.
         toast.stop('Connection lost — this payroll may have been disbursed', {
-          description: 'Check the payroll status before retrying. The server refuses to settle an already-disbursed payroll twice.',
+          description: 'Check the payroll status before retrying. Azaman refuses to settle an already-disbursed payroll twice.',
         });
       } else {
         // Definitive server refusal: surface the server's own message
         // (already disbursed, external-preference unsupported, snapshot
         // stale, 403 …) instead of a blanket "Disbursement failed".
-        toast.stop(said(err, 'Disbursement refused by the server'));
+        toast.stop(said(err, 'Disbursement refused by Azaman'));
       }
     } finally {
       setDisbursingId(null);
@@ -232,15 +232,15 @@ export default function Payroll() {
       const unknown = rejected.length - definitive.length;
 
       if (rejected.length === 0) {
-        toast.go(`All ${ok} pending payroll payments disbursed per the server`);
+        toast.go(`All ${ok} pending payroll payments disbursed`);
       } else if (unknown === 0) {
-        const first = definitive[0]?.reason?.message || 'refused by the server';
+        const first = definitive[0]?.reason?.message || 'refused by Azaman';
         toast.stop(`${ok} of ${pendingRecords.length} payroll payments disbursed — ${definitive.length} refused`, {
-          description: `Server: ${first}`,
+          description: `Azaman said: ${first}`,
         });
       } else {
         toast.stop(`${ok} of ${pendingRecords.length} payroll payments confirmed — ${unknown} with unknown outcome`, {
-          description: 'Some requests got no server answer and may have gone through. Check payroll statuses before retrying; the server refuses to settle an already-disbursed payroll twice.',
+          description: 'Some requests got no answer and may have gone through. Check payroll statuses before retrying; Azaman refuses to settle an already-disbursed payroll twice.',
         });
       }
       refreshPayroll();
@@ -376,7 +376,7 @@ export default function Payroll() {
         // transaction). The durable record goes; the in-session key is kept
         // so an identical retry still reuses it.
         clearUnresolvedWithdrawIntent(selectedEmployee.id);
-        toast.stop(said(err, 'Withdrawal refused by the server'));
+        toast.stop(said(err, 'Withdrawal refused by Azaman'));
       } else {
         // UNRESOLVED — everything else keeps the identity: missing answers,
         // 408/409, the idempotency conflict (reconciliation state), ANY
@@ -389,7 +389,7 @@ export default function Payroll() {
           ? { ...prev, unresolved: true, amount, cedis }
           : { key, fingerprint, amount, cedis, unresolved: true });
         toast.stop('Connection lost — this withdrawal may have gone through', {
-          description: 'The original request ID is preserved. Reopen this employee to retry the same request — the backend replays the committed withdrawal and cannot pay twice. If the retry cannot reach the server, check the EWA history and contact support for reconciliation.',
+          description: 'The original request ID is preserved. Reopen this employee to retry the same request — the backend replays the committed withdrawal and cannot pay twice. If the retry cannot reach Azaman, check the EWA history and contact support for reconciliation.',
         });
       }
       setProcessingWithdrawal(false);
@@ -404,8 +404,8 @@ export default function Payroll() {
       setWithdrawIntent((prev) => (prev && prev.key === key)
         ? { ...prev, unresolved: true, amount, cedis }
         : { key, fingerprint, amount, cedis, unresolved: true });
-      toast.stop('Withdrawal outcome could not be confirmed — the server response was malformed', {
-        description: 'The original request ID is preserved. Reopen this employee to retry the same request — the backend replays the committed withdrawal and cannot pay twice. If the retry cannot reach the server, check the EWA history and contact support for reconciliation.',
+      toast.stop('Withdrawal outcome could not be confirmed — the answer was malformed', {
+        description: 'The original request ID is preserved. Reopen this employee to retry the same request — the backend replays the committed withdrawal and cannot pay twice. If the retry cannot reach Azaman, check the EWA history and contact support for reconciliation.',
       });
       setProcessingWithdrawal(false);
       return;
@@ -431,7 +431,7 @@ export default function Payroll() {
       queryClient.invalidateQueries({ queryKey: ['payroll-ewa', 'summary'] });
     } catch (refreshErr) {
       console.error(refreshErr);
-      toast.neutral('Withdrawal confirmed by the server — the figures could not be read again', {
+      toast.neutral('Withdrawal confirmed by Azaman — the figures could not be read again', {
         description: 'The payout succeeded; only the on-screen balance/history failed to reload. Open this person again to see the updated figures.',
       });
     }
@@ -708,10 +708,10 @@ export default function Payroll() {
                     Unresolved withdrawal — {intentText(withdrawIntent)} may have gone through
                   </p>
                   <p>
-                    An earlier request for this employee received no server answer. Its original request ID is preserved: retrying the same amount reuses it, so the backend replays the committed withdrawal and cannot pay twice. The request cannot be discarded — it stays preserved until the server gives an authoritative answer.
+                    An earlier request for this employee received no answer. Its original request ID is preserved: retrying the same amount reuses it, so the backend replays the committed withdrawal and cannot pay twice. The request cannot be discarded — it stays preserved until Azaman gives an authoritative answer.
                   </p>
                   <p>
-                    If the retry cannot reach the server, check this person&rsquo;s early wage history for the committed withdrawal and contact support for manual reconciliation.
+                    If the retry cannot reach Azaman, check this person&rsquo;s early wage history for the committed withdrawal and contact support for manual reconciliation.
                   </p>
                   <div style={{ marginTop: 4 }}>
                     {canPayEarly && <Button type="button" size="sm" onClick={handleWithdrawEwaSubmit}>Retry same request</Button>}
