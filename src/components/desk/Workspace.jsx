@@ -24,6 +24,7 @@ import { pageByKey, pageFor } from './pages';
 import {
   MOST_PANES, hrefOf, initStack, neighbourOf, remember, slim, stackReducer,
 } from './paneStack';
+import { PartsBar, PartsFront, usePageParts } from './PartsBar';
 import { PaneScope } from './PaneScope';
 import { TabStrip } from './TabStrip';
 import { useTabFigures } from './tabFigures';
@@ -59,7 +60,7 @@ const pathOf = (to) => {
 
 /** One open page. @param {any} props */
 function PaneView({
-  pane, active, place, renderPage, onAttend, onNavigate, onAlone,
+  pane, active, place, compact, renderPage, onAttend, onNavigate, onAlone,
 }) {
   const page = usePageNames()(pane.key);
   const shown = active || !!place;
@@ -67,6 +68,7 @@ function PaneView({
   // The page that comes forward takes the focus, unless what was pressed is
   // still there to hold it (a link in a bar, a tab).
   const body = useRef(null);
+  const paper = useRef(null);
   const wasActive = useRef(active);
   useEffect(() => {
     if (active && !wasActive.current && body.current && !body.current.contains(document.activeElement)
@@ -80,6 +82,7 @@ function PaneView({
     () => (pane.asleep ? null : renderPage(pane.location)),
     [pane.asleep, pane.location, renderPage],
   );
+  const parts = usePageParts({ pageRef: paper, on: compact && shown && !pane.asleep, location: pane.location });
   if (!page) return null;
   const attend = shown && !active ? () => onAttend(pane.key) : undefined;
 
@@ -106,12 +109,14 @@ function PaneView({
       {/* `inert`: a page out of sight cannot be reached, by a pointer, the
           Tab key or a screen reader. */}
       <div ref={body} tabIndex={-1} className="az-pane__body" {.../** @type {any} */ (shown ? {} : { inert: '' })}>
-        <div className="az-pane__scroll">
+        <PartsBar {...parts} />
+        <div className="az-pane__scroll" ref={paper} data-in-part={(parts.show && parts.at >= 0) || undefined}>
           {content && (
             <PaneScope paneKey={pane.key} location={pane.location} active={active} live={shown} onNavigate={onNavigate}>
               {content}
             </PaneScope>
           )}
+          <PartsFront {...parts} />
         </div>
       </div>
     </section>
@@ -342,6 +347,7 @@ export function Workspace({
             pane={pane}
             active={pane.key === stack.activeKey}
             place={placeOf(pane.key)}
+            compact={compact}
             renderPage={renderPage}
             onAttend={attend}
             onNavigate={onPaneNavigate}

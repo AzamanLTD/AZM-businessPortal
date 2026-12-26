@@ -1,5 +1,6 @@
 import { Joyride, STATUS } from 'react-joyride';
 import { useEffect, useState, useCallback } from 'react';
+import { reveal } from '@/components/desk/pageParts';
 
 const TOUR_STORAGE_KEY = 'azm-bp-tour-completed';
 
@@ -70,7 +71,7 @@ export function visibleTourSteps(tourName) {
  */
 async function bringIntoSight({ step }) {
   const target = typeof step?.target === 'string' ? document.querySelector(step.target) : null;
-  target?.scrollIntoView?.({ block: target.offsetHeight > window.innerHeight / 2 ? 'start' : 'center', behavior: 'auto' });
+  reveal(target)?.scrollIntoView?.({ block: target.offsetHeight > window.innerHeight / 2 ? 'start' : 'center', behavior: 'auto' });
 }
 
 export function ProductTour({ tourName, run, onClose, scope }) {

@@ -640,6 +640,19 @@
 /* On a phone: one short head, the tabs, the page, the bottom bar. The name of
    the category opens the whole map; the sections and the side have no row. */
 .az-phone-pages { display: none; }
+/* A subject's colour, the same on every page and in both modes: flat, with
+   dark words on it (components/desk/partLooks.js says which is whose). */
+[data-tone='money'] { --tone: #8fd8a4; }
+[data-tone='people'] { --tone: #c8adfa; }
+[data-tone='trade'] { --tone: #ffd766; }
+[data-tone='wait'] { --tone: #ff9d73; }
+[data-tone='system'] { --tone: #96d3f5; }
+[data-tone='growth'] { --tone: #c3ea75; }
+[data-tone='ink'] { --tone: #17181a; }
+.az-front__box, .bd-box { --tone-ink: #16171a; --tone-soft: rgb(22 23 26 / 0.72); --tone-well: rgb(255 255 255 / 0.42); --tone-line: rgb(22 23 26 / 0.16); }
+.az-front__box[data-tone='ink'], .bd-box[data-tone='ink'] { --tone-ink: #fff; --tone-soft: rgb(255 255 255 / 0.66); --tone-well: rgb(255 255 255 / 0.14); --tone-line: rgb(255 255 255 / 0.18); }
+[data-theme='dark'] [data-tone='ink'], .dark [data-tone='ink'] { --tone: #2a2c30; }
+[data-part-out] { display: none !important; }
 .az-phone-menu {
   position: fixed; inset: 0 auto 0 0; width: min(100%, 390px); z-index: 81;
   overflow: auto; overscroll-behavior: contain; padding: 0 16px calc(20px + env(safe-area-inset-bottom));
@@ -677,6 +690,71 @@
   }
   .az-phone-pages span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .az-phone-pages svg { flex: none; }
+  /* A page's own head, short: its name already stands on the tab. */
+  .az-pane__scroll .i-page-head { position: relative; margin: 0 0 14px; gap: 10px; align-items: center; }
+  .az-pane__scroll .i-page-head__title { font-size: 24px; min-height: 28px; padding-right: 48px; }
+  .az-pane__scroll .i-page-head__actions:has(> [data-quiet]:only-child) { display: contents; }
+  .az-pane__scroll .i-page-head__actions [data-quiet] { position: absolute; top: -8px; right: -6px; width: 44px; height: 44px; min-height: 0; padding: 0; gap: 0; justify-content: center; border-color: transparent; background: transparent; font-size: 0; }
+  .az-pane__scroll .i-page-head__lede { margin-top: 4px; font-size: 14px; line-height: 1.4; }
+  .az-pane__scroll .i-section + .i-section { margin-top: var(--s-6); }
+  /* One part's own page: the way back and the names of all of them
+     (components/desk/PartsBar.jsx). The page's own head gives up its words. */
+  .az-parts { flex: none; display: flex; align-items: center; min-width: 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .az-parts__back { flex: none; display: grid; place-items: center; width: 48px; height: 46px; padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer; }
+  .az-parts__names { position: relative; flex: 1; min-width: 0; display: flex; gap: 20px; padding-right: 14px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .az-parts__names::-webkit-scrollbar { display: none; }
+  .az-parts__one {
+    position: relative; flex: none; height: 46px; padding: 0; border: 0; background: transparent; color: var(--text-3);
+    font: 500 14px/1 var(--font); white-space: nowrap; cursor: pointer;
+  }
+  .az-parts__one[aria-pressed='true'] { color: var(--text); font-weight: 600; }
+  .az-parts__one[aria-pressed='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px; border-radius: 2px 2px 0 0; background: var(--text); }
+  .az-pane__scroll[data-in-part] .i-page-head__text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .az-pane__scroll[data-in-part] .i-page-head:not(:has(.i-page-head__actions, .i-page-head__below)),
+  .az-pane__scroll[data-in-part] .i-page-head:has(> .i-page-head__actions > [data-quiet]:only-child):not(:has(.i-page-head__below)) { margin: 0; }
+  .az-pane__scroll[data-in-part] .i-page-head [data-quiet] { display: none; }
+  /* The boxes a long page opens on. */
+  .az-front { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .az-front__box {
+    display: flex; flex-direction: column; align-items: stretch; min-width: 0; min-height: 132px; padding: 14px; text-align: left; cursor: pointer;
+    border: 0; border-radius: 22px; background: var(--tone); color: var(--tone-ink);
+  }
+  .az-front__box:active { transform: scale(0.98); }
+  .az-front__box:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 0; }
+  .az-front__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: auto; padding-bottom: 14px; }
+  .az-front__picture { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--tone-well); }
+  .az-front__count { font: 600 26px/1 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+  .az-front__name { font: 600 16px/1.2 var(--font); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .az-front__note { display: -webkit-box; margin-top: 4px; overflow: hidden; font: 400 13px/1.35 var(--font); color: var(--tone-soft); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  /* Figures: small boxes in one frame, each with its words beside it. */
+  .az-pane__scroll .i-stat-row, .az-pane__scroll .ov-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: 18px; }
+  .az-pane__scroll .i-stat-row > *, .az-pane__scroll .ov-figs > * { border: 0; border-radius: 0; background: var(--surface); }
+  .az-pane__scroll .i-stat-row > :last-child:nth-child(odd), .az-pane__scroll .ov-figs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .az-pane__scroll .i-stat-row .i-stat { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: baseline; gap: 3px 7px; padding: 11px 14px; }
+  .az-pane__scroll .i-stat__top { flex: 1 0 100%; }
+  .az-pane__scroll .i-stat__label { font: 400 13px/1.35 var(--font); color: var(--text-2); }
+  .az-pane__scroll .i-stat__value { font-size: 19px; line-height: 1.2; }
+  .az-pane__scroll .i-stat__hint { flex: 0 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.35; }
+  [data-part-said] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* A table's row, in two or three lines: what it is, and how it stands at the
+     right; the rest under it. A column's name is said only where the figure
+     alone would not be understood (data-say, from pageParts.js). */
+  .az-pane__scroll table[data-cards], .az-pane__scroll table[data-cards] > tbody { display: block; width: 100%; min-width: 0; }
+  .az-pane__scroll table[data-cards] > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .az-pane__scroll table[data-cards] > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 14px; height: auto; border-bottom: 1px solid var(--line); }
+  .az-pane__scroll table[data-cards] > tbody > tr:last-child { border-bottom: 0; }
+  .az-pane__scroll table[data-cards] > tbody > tr > td {
+    order: 3; display: flex; align-items: baseline; gap: 5px; width: auto; min-width: 0; max-width: 100%; height: auto; padding: 0 !important; border: 0;
+    text-align: left; overflow-wrap: anywhere; white-space: normal; font-size: 13px; color: var(--text-2);
+  }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[data-as='title'] { order: 1; display: block; flex: 1 1 60%; font-size: 14px; color: var(--text); }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[data-as='state'] { order: 2; flex: none; margin-left: auto; }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[data-as='pick'] { order: 0; flex: none; }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[data-as='acts'] { order: 9; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[colspan] { display: block; flex: 1 0 100%; }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[data-say]::before { content: attr(data-th); flex: none; font: 400 13px/1.4 var(--font); color: var(--text-3); }
+  .az-pane__scroll table[data-cards] > tbody > tr > td[data-empty] { display: none; }
+  /* end of the phone page */
   .az-header .az-search, .az-header__end > .az-icon-btn { width: 48px; height: 48px; background: transparent; border: 0; }
   .az-body { padding: 0; }
   .az-app[data-counter] .az-bar { display: none; }
