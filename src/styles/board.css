@@ -39,6 +39,9 @@
   background: var(--tone-well); color: inherit; cursor: pointer;
 }
 .bd-box:has(.bd-box__open) .bd-box__top { padding-right: 42px; }
+/* In a narrow box the name needs the room more than its picture does. */
+.bd-box { container: bd-box / inline-size; }
+@container bd-box (max-width: 165px) { .bd-box__icon { display: none; } }
 
 .bd-big { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; font: 600 40px/1 var(--font); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
 .bd-big[data-size='m'] { font-size: 30px; }

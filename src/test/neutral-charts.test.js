@@ -39,12 +39,13 @@ describe('charts use neutral ink with one accent focus', () => {
     expect(src).toContain("i === leader ? 'var(--accent)'");
   });
 
-  it('Today: the same neutral line, the accent only on the latest point, no wash, no stars', () => {
-    const src = readFileSync(resolve(__dirname, '..', 'components', 'today', 'Panes.jsx'), 'utf8');
-    expect(src).not.toContain('fillOpacity');
-    expect(src).not.toMatch(/<Area [^>]*fill="var\(--accent\)"/);
-    expect(src).toMatch(/<Area [^>]*stroke="var\(--text-2\)"/);
-    expect(src).toContain('index === series.days.length - 1');
-    expect(src).not.toMatch(/<Star key=/);
+  it('Today: the days are drawn in ink on the colour of their box, with one tag on one day, no accent and no stars', () => {
+    const src = readFileSync(resolve(__dirname, '..', 'components', 'today', 'MoneyDays.jsx'), 'utf8');
+    const drawing = readFileSync(resolve(__dirname, '..', 'components', 'board', 'Board.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '..', 'styles', 'board.css'), 'utf8');
+    expect(src).toContain('<UsualDay');
+    for (const text of [src, drawing, css]) expect(text).not.toMatch(/var\(--accent\)|linearGradient|<Star /);
+    expect(css).toMatch(/\.bd-usual__line \{ fill: none; stroke: var\(--tone-ink\)/);
+    expect(drawing.match(/className="bd-usual__tag"/g)).toHaveLength(1);
   });
 });

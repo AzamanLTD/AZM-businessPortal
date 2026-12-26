@@ -42,7 +42,8 @@ export function Big({ value, small, size = 'l' }) {
 
 /** Which way, and by how much. @param {{ change: ReturnType<typeof import('./days').compare> }} props */
 export function Change({ change }) {
-  if (!change) return null;
+  // No change is said in words under the figure; a sign for it says nothing.
+  if (!change || change.way === 'same') return null;
   const Arrow = change.way === 'up' ? ArrowUpRight : change.way === 'down' ? ArrowDownRight : null;
   return (
     <span className="bd-change" data-way={change.way} title={change.words}>
