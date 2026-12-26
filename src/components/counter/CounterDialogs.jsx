@@ -30,6 +30,12 @@ export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, 
     if (open) { setWho('APP'); setAzamanId(''); setGuestLabel(''); setLocationId(''); setTableId(''); }
   }, [open]);
 
+  // One branch is no choice: it is taken, and only its table is asked for.
+  const only = locations.length === 1 ? locations[0].id : null;
+  useEffect(() => {
+    if (open && only && !locationId) { setLocationId(only); onLocation(only); }
+  }, [open, only, locationId, onLocation]);
+
   const id = azamanId.trim();
   const label = guestLabel.trim();
   const walkIn = who === 'WALK_IN';
@@ -108,12 +114,12 @@ export function OpenTabDialog({ open, onClose, onOpen, busy, error, pastGuests, 
 
         {!locationsRefused && locations.length > 0 && (
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <div className="i-field" style={{ flex: '1 1 180px' }}>
+            {!only && <div className="i-field" style={{ flex: '1 1 180px' }}>
               <label className="i-label" htmlFor="tab-location">Branch</label>
               <Select id="tab-location" value={locationId} style={{ height: 'var(--h-lg)' }}
                 onChange={(e) => { setLocationId(e.target.value); setTableId(''); onLocation(e.target.value); }}
                 options={[{ value: '', label: 'No branch' }, ...locations.map((l) => ({ value: l.id, label: l.name || l.label || l.address || 'Branch' }))]} />
-            </div>
+            </div>}
             <div className="i-field" style={{ flex: '1 1 180px' }}>
               <label className="i-label" htmlFor="tab-table">Table</label>
               <Select id="tab-table" value={tableId} disabled={!locationId || tablesLoading} style={{ height: 'var(--h-lg)' }}
