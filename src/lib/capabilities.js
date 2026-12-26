@@ -89,6 +89,9 @@ export const PAGES = {
   '/pos': [...EAT, ...SHOP, ...FUEL],
   '/products': ['RESTAURANT', 'RETAIL', 'SERVICES', 'GENERAL'],
 
+  // Fuel: what each station has now and what it costs.
+  '/fuel-board': FUEL,
+
   // Shop: stock, barcodes, suppliers and purchase orders.
   '/retail-inventory': ['RETAIL', 'GENERAL'],
 

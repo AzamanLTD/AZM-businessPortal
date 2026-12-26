@@ -27,14 +27,18 @@ import { registerErrorMessage } from '@/lib/onboardingCategories';
 import { uploadPicture, validateImageFile } from '@/lib/uploads';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { useAzTier } from '@/stage/useAzTier';
+import WeekHoursFields from '@/components/WeekHoursFields';
+import { pastedPair } from '@/lib/locationCoordinates';
+import { weekProblem, weekSummary } from '@/lib/weekHours';
+import './BuildYourPlace.css';
 import AzamanMark from './AzamanMark';
 import GoLiveChecklist from './GoLiveChecklist';
 import PlaceScene2D from './PlaceScene2D';
 import { PLACE_KEYS, usePlaceData } from './usePlaceData';
 import { clearDraft, readDraft, writeDraft } from './placeDraft';
 import {
-  COLOUR_CHOICES, DAYS, DAY_LABELS, INK, STEPS, VERTICALS, colourConfirmed, confirmedSteps, firstOpenStep, hoursProblem,
-  hoursSummary, normalizeHex, outletBody, outletProblem, profileOf, readability, setupTool, verticalFor,
+  COLOUR_CHOICES, INK, STEPS, VERTICALS, colourConfirmed, confirmedSteps, firstOpenStep,
+  normalizeHex, outletBody, outletProblem, profileOf, readability, setupTool, verticalFor,
 } from './placeModel';
 
 // The 3D stage loads only when this page is open and 3D will be shown.
@@ -51,7 +55,7 @@ const TITLE = { margin: 0, font: '600 20px/1.3 var(--font)', letterSpacing: '-0.
 const MAX_ITEMS = 8;
 
 function Saved({ yes }) {
-  return yes === true ? <Tag tone="go">Saved</Tag> : yes === false ? <Tag tone="neutral">Not saved yet</Tag> : <Tag tone="neutral">—</Tag>;
+  return <div>{yes === true ? <Tag tone="go">Saved</Tag> : <Tag tone="neutral">{yes === false ? 'Not saved yet' : '—'}</Tag>}</div>;
 }
 
 export default function BuildYourPlace() {
@@ -68,6 +72,7 @@ export default function BuildYourPlace() {
   const [uploading, setUploading] = useState(false);
   const [itemInput, setItemInput] = useState('');
   const seeded = useRef(false);
+  const stepsRow = useRef(null);
 
   const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
   useEffect(() => { writeDraft({ ...draft, step }); }, [draft, step]);
@@ -97,6 +102,12 @@ export default function BuildYourPlace() {
   const stepId = step || 'kind';
   const stepIndex = Math.max(0, STEPS.findIndex((s) => s.id === stepId));
   const go = (id) => { setError(''); setStep(id); };
+  // On a phone the steps are one row to swipe: keep the present one in sight.
+  useEffect(() => {
+    const row = stepsRow.current;
+    const now = row?.querySelector('[aria-current="step"]');
+    if (now && row.scrollWidth > row.clientWidth) row.scrollLeft = now.offsetLeft - row.offsetLeft - (row.clientWidth - now.offsetWidth) / 2;
+  }, [stepId]);
   const next = () => go(STEPS[Math.min(STEPS.length - 1, stepIndex + 1)].id);
   const back = () => go(STEPS[Math.max(0, stepIndex - 1)].id);
 
@@ -191,7 +202,6 @@ export default function BuildYourPlace() {
 
   const leave = () => { clearDraft(); navigate('/', { replace: true }); };
 
-  const setHours = (d, patch) => update({ hours: { ...draft.hours, [d]: { ...draft.hours[d], ...patch } } });
   const setOutlet = (patch) => update({ outlet: { ...draft.outlet, ...patch } });
 
   const useMyLocation = () => {
@@ -224,7 +234,7 @@ export default function BuildYourPlace() {
   const primary = Array.isArray(locations) ? locations.find((l) => l.isActive !== false) : null;
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--bg)', padding: 24 }} data-testid="build-your-place">
+    <div className="min-h-screen place" style={{ background: 'var(--bg)' }} data-testid="build-your-place">
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 20 }}>
         <header style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <span style={{ width: 40, height: 40, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 'var(--r2)', background: '#111', color: '#fff' }}>
@@ -232,23 +242,14 @@ export default function BuildYourPlace() {
           </span>
           <div style={{ flex: 1, minWidth: 160 }}>
             <p style={{ margin: 0, font: '600 15px/1.3 var(--font)', color: 'var(--text)' }}>Build your place</p>
-            <p className="i-small" style={{ margin: 0 }}>Your place takes shape as you answer.</p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="i-small">View</span>
-            <Tabs
-              label="Picture quality"
-              value={tier}
-              onValueChange={(v) => setTierOverride(v)}
-              options={[{ value: 'full', label: 'Full' }, { value: 'lite', label: 'Lite' }, { value: 'still', label: 'Still' }]}
-            />
+            <p className="i-small" style={{ margin: 0 }}>Step {stepIndex + 1} of {STEPS.length}. Your place takes shape as you answer.</p>
           </div>
         </header>
 
         <div style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', alignItems: 'start' }}>
           {/* Questions */}
           <div style={{ display: 'grid', gap: 14 }}>
-            <ol aria-label="Steps" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
+            <ol aria-label="Steps" className="place-steps" ref={stepsRow}>
               {STEPS.map((s, i) => (
                 <li key={s.id}>
                   <button
@@ -259,7 +260,7 @@ export default function BuildYourPlace() {
                     data-saved={stepSaved[s.id] === true || undefined}
                     className="i-small"
                     style={{
-                      minHeight: 32, padding: '0 10px', borderRadius: 'var(--rp)', cursor: reachable(s.id) ? 'pointer' : 'default',
+                      borderRadius: 'var(--rp)', cursor: reachable(s.id) ? 'pointer' : 'default',
                       border: `1px solid ${s.id === stepId ? 'var(--accent-ink)' : 'var(--line)'}`,
                       background: stepSaved[s.id] === true ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-2)',
                     }}
@@ -280,7 +281,7 @@ export default function BuildYourPlace() {
                       <>
                         <div>
                           <h2 style={TITLE}>What kind of place?</h2>
-                          <p className="i-muted" style={{ margin: '4px 0 0' }}>Pick the one that fits best. Your place appears on the right.</p>
+                          <p className="i-muted" style={{ margin: '4px 0 0' }}>Pick the one that fits best. Your place takes its shape.</p>
                         </div>
                         <div style={{ display: 'grid', gap: 8 }} role="radiogroup" aria-label="Kind of place">
                           {VERTICALS.map((v) => (
@@ -315,8 +316,9 @@ export default function BuildYourPlace() {
                           onChange={(e) => update({ name: e.target.value })} />
                         <div style={{ display: 'grid', gap: 8 }}>
                           <span className="i-label">Logo (optional)</span>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: uploading ? 'wait' : 'pointer' }} className="i-small">
-                            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={uploading} aria-label="Upload your logo" />
+                          <label className="i-btn" style={{ width: 'fit-content', cursor: uploading ? 'wait' : 'pointer' }}>
+                            {uploading ? 'Adding the picture' : logoDraft || profile?.logoUrl ? 'Choose another picture' : 'Choose a picture'}
+                            <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={uploading} aria-label="Upload your logo" />
                           </label>
                           {logoDraft && <span className="i-small" role="status">Logo ready. It is saved with the name.</span>}
                           {profile?.logoUrl && !logoDraft && <span className="i-small">A logo is saved.</span>}
@@ -364,29 +366,16 @@ export default function BuildYourPlace() {
                         <div>
                           <h2 style={TITLE}>Opening hours</h2>
                           <p className="i-muted" style={{ margin: '4px 0 0' }}>
-                            {outletSaved ? 'These are the hours the server holds for your outlet. Change them in Locations.' : 'The hours are saved together with your first outlet on the next step.'}
+                            {outletSaved ? 'These are the hours customers see for your outlet. Change them in Locations.' : 'The hours are saved together with your first outlet on the next step.'}
                           </p>
                         </div>
                         {outletSaved ? (
-                          <p data-testid="saved-hours" style={{ margin: 0 }}>{hoursSummary(primary?.operatingHours)}</p>
-                        ) : (
-                          <div style={{ display: 'grid', gap: 6 }}>
-                            {DAYS.map((d) => (
-                              <div key={d} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minHeight: 40 }}>
-                                <span style={{ width: 92, color: 'var(--text-2)' }}>{DAY_LABELS[d]}</span>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                                  <input type="checkbox" checked={draft.hours[d].closed} onChange={(e) => setHours(d, { closed: e.target.checked })} /> Closed
-                                </label>
-                                {!draft.hours[d].closed && (
-                                  <>
-                                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} opens`} value={draft.hours[d].open} onChange={(e) => setHours(d, { open: e.target.value })} />
-                                    <span className="i-small">to</span>
-                                    <input type="time" className="i-input i-num" style={{ width: 116 }} aria-label={`${DAY_LABELS[d]} closes`} value={draft.hours[d].close} onChange={(e) => setHours(d, { close: e.target.value })} />
-                                  </>
-                                )}
-                              </div>
-                            ))}
+                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                            <p data-testid="saved-hours" style={{ margin: 0 }}>{weekSummary(primary?.operatingHours)}</p>
+                            <Button size="sm" onClick={() => navigate('/locations')}>Open Locations</Button>
                           </div>
+                        ) : (
+                          <WeekHoursFields value={draft.hours} onChange={(hours) => update({ hours })} />
                         )}
                         <Saved yes={confirmed.hours} />
                       </>
@@ -402,7 +391,7 @@ export default function BuildYourPlace() {
                           <div data-testid="saved-outlet" style={{ display: 'grid', gap: 4 }}>
                             <strong>{primary?.label || '—'}</strong>
                             <span className="i-small">{primary?.address || '—'}</span>
-                            <span className="i-small">{hoursSummary(primary?.operatingHours)}</span>
+                            <span className="i-small">{weekSummary(primary?.operatingHours)}</span>
                             <span className="i-small">Change it or add more in Locations.</span>
                           </div>
                         ) : (
@@ -417,11 +406,11 @@ export default function BuildYourPlace() {
                             <div style={{ display: 'grid', gap: 8 }}>
                               <span className="i-label">GPS (optional)</span>
                               <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-                                <Input aria-label="Latitude" placeholder="Latitude, such as 5.6037" value={draft.outlet.latitude} onChange={(e) => setOutlet({ latitude: e.target.value })} />
-                                <Input aria-label="Longitude" placeholder="Longitude, such as -0.1870" value={draft.outlet.longitude} onChange={(e) => setOutlet({ longitude: e.target.value })} />
+                                <Input aria-label="Latitude" placeholder="Latitude" value={draft.outlet.latitude} onChange={(e) => setOutlet(pastedPair(e.target.value) || { latitude: e.target.value })} />
+                                <Input aria-label="Longitude" placeholder="Longitude" value={draft.outlet.longitude} onChange={(e) => setOutlet(pastedPair(e.target.value) || { longitude: e.target.value })} />
                               </div>
                               <div><Button size="sm" onClick={useMyLocation}>Use my location</Button></div>
-                              <p className="i-small" style={{ margin: 0 }}>Leave these empty to add the outlet by name and address. If the server still asks for coordinates, it will say so and you can fill them in.</p>
+                              <p className="i-small" style={{ margin: 0 }}>In Google Maps, press and hold the spot, copy the two numbers and paste them into either box. Leave both empty to add the outlet by name and address.</p>
                             </div>
                           </div>
                         )}
@@ -487,14 +476,14 @@ export default function BuildYourPlace() {
                       </div>
                     )}
 
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      {stepIndex > 0 && <Button onClick={back} style={{ flex: 1 }}>Back</Button>}
+                    <div className="place-buttons">
+                      {stepIndex > 0 && <Button onClick={back}>Back</Button>}
                       {stepId === 'kind' && (
-                        <Button variant="primary" style={{ flex: 1 }} onClick={() => (draft.vertical ? next() : setError('Pick the kind of place first.'))}>Continue</Button>
+                        <Button variant="primary" onClick={() => (draft.vertical ? next() : setError('Pick the kind of place first.'))}>Continue</Button>
                       )}
                       {stepId === 'name' && (
                         <Button
-                          variant="primary" style={{ flex: 1 }} busy={saveName.isPending}
+                          variant="primary" busy={saveName.isPending}
                           onClick={() => {
                             if (!draft.vertical) return setError('Pick the kind of place first.');
                             const n = draft.name.trim();
@@ -505,22 +494,22 @@ export default function BuildYourPlace() {
                         >Save name and continue</Button>
                       )}
                       {stepId === 'colours' && (
-                        <Button variant="primary" style={{ flex: 1 }} busy={saveColour.isPending}
+                        <Button variant="primary" busy={saveColour.isPending}
                           onClick={() => { if (!normalizeHex(draft.colour)) return setError('Pick a colour.'); setError(''); saveColour.mutate(); }}>Save colour and continue</Button>
                       )}
                       {stepId === 'hours' && (
-                        <Button variant="primary" style={{ flex: 1 }}
-                          onClick={() => { const p = outletSaved ? null : hoursProblem(draft.hours); if (p) return setError(p); next(); }}>Continue</Button>
+                        <Button variant="primary"
+                          onClick={() => { const p = outletSaved ? null : weekProblem(draft.hours); if (p) return setError(p); next(); }}>Continue</Button>
                       )}
                       {stepId === 'outlet' && (outletSaved ? (
-                        <Button variant="primary" style={{ flex: 1 }} onClick={next}>Continue</Button>
+                        <Button variant="primary" onClick={next}>Continue</Button>
                       ) : (
-                        <Button variant="primary" style={{ flex: 1 }} busy={saveOutlet.isPending}
+                        <Button variant="primary" busy={saveOutlet.isPending}
                           onClick={() => { const p = outletProblem({ ...draft.outlet, hours: draft.hours }); if (p) return setError(p); setError(''); saveOutlet.mutate(); }}>Save outlet and continue</Button>
                       ))}
-                      {stepId === 'items' && <Button variant="primary" style={{ flex: 1 }} onClick={next}>Continue</Button>}
+                      {stepId === 'items' && <Button variant="primary" onClick={next}>Continue</Button>}
                       {stepId === 'golive' && (
-                        <Button variant="primary" style={{ flex: 1 }} onClick={leave} disabled={!profile}>Open my portal</Button>
+                        <Button variant="primary" onClick={leave} disabled={!profile}>Open my portal</Button>
                       )}
                     </div>
                   </div>
@@ -531,7 +520,7 @@ export default function BuildYourPlace() {
 
           {/* The place */}
           <div style={{ position: 'sticky', top: 16, display: 'grid', gap: 10 }}>
-            <div style={{ height: 360, borderRadius: 'var(--r5, 16px)', overflow: 'hidden', border: '1px solid var(--line)' }} data-testid="place-frame" data-tier={tier}>
+            <div className="place-frame" style={{ borderRadius: 'var(--r5, 16px)', overflow: 'hidden', border: '1px solid var(--line)' }} data-testid="place-frame" data-tier={tier}>
               <StageBoundary fallback={flatScene}>
                 <Suspense fallback={flatScene}>
                   <PlaceStage scene={scene} label={sceneName ? `${sceneName}, as it looks so far` : 'Your place, as it looks so far'} />
@@ -545,6 +534,15 @@ export default function BuildYourPlace() {
               {scene.saved.name ? 'name saved' : 'not saved yet'}
               {tier === 'still' ? ' · Still view' : ''}
             </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="i-small">View</span>
+              <Tabs
+                label="Picture quality"
+                value={tier}
+                onValueChange={(v) => setTierOverride(v)}
+                options={[{ value: 'full', label: 'Full' }, { value: 'lite', label: 'Lite' }, { value: 'still', label: 'Still' }]}
+              />
+            </div>
           </div>
         </div>
       </div>

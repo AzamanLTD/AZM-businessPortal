@@ -28,7 +28,7 @@
 
 import {
   BarChart3, Banknote, BedDouble, Bell, Boxes, Building2, Bus, CalendarCheck, CalendarClock, CheckCheck,
-  ChefHat, ClipboardList, ConciergeBell, House, LayoutDashboard, LineChart,
+  ChefHat, ClipboardList, ConciergeBell, Fuel, House, LayoutDashboard, LineChart,
   Megaphone, MessageCircle, MessageSquare, Package, Palette, Plane, QrCode, Radar, Receipt, Route, Scale,
   Settings, ShieldCheck, Smartphone, Sparkles, Star, Store, Ticket, TrendingUp, Truck, UserCog,
   Users, UtensilsCrossed, Wallet, WandSparkles, Webhook,
@@ -63,9 +63,9 @@ export const DOMAINS = [
       { id: 'team-chat', label: 'Team chat', icon: MessageCircle, waitingNoun: 'unread', items: [
         { to: '/team-chat', label: 'Team chat', icon: MessageCircle, count: 'teamChat' },
       ] },
-      // Owner-only on main (bizNotificationController.js:21).
+      // Staff get the notices of the work they hold a right for (services/businessNoticeReaders on the backend).
       { id: 'notifications', label: 'Notifications', icon: Bell, items: [
-        { to: '/notifications', label: 'Notifications', icon: Bell, count: 'notifications', ownerOnly: true },
+        { to: '/notifications', label: 'Notifications', icon: Bell, count: 'notifications', perm: 'notifications.view' },
       ] },
     ],
   },
@@ -87,6 +87,7 @@ export const DOMAINS = [
       ] },
 
       { id: 'till', label: 'Till', icon: Store, vertical: ['RESTAURANT', 'RETAIL', 'FUEL'], items: [
+        { to: '/fuel-board', label: 'Fuel and prices', icon: Fuel, perm: 'fuel.board.manage', vertical: ['FUEL'] },
         { to: '/pos', label: 'Point of sale', icon: Store, perm: 'orders.manage' },
       ] },
 

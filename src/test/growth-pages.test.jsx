@@ -304,15 +304,32 @@ describe('Campaigns', () => {
     expect(screen.getByLabelText('Title').value).toBe('');
   });
 
-  it('the ads come from /api/ad-posts, and past broadcasts say they are not available', async () => {
+  it('the ads come from /api/ad-posts, and the news that went out is listed', async () => {
     mount(Marketing);
     await waitFor(() => expect(screen.getByTestId('promotions-table')).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: 'Ads' }));
     await waitFor(() => expect(screen.getByText('Jollof and chicken, GH₵ 60 until 3pm')).toBeTruthy());
     expect(asked('/api/business/ads')).toBe(false);
-    fireEvent.click(screen.getByRole('tab', { name: 'Broadcasts' }));
-    await waitFor(() => expect(screen.getByTestId('broadcasts-failed').textContent).toMatch(/not available yet/));
+    fireEvent.click(screen.getByRole('tab', { name: 'News' }));
+    expect(await screen.findByText('Weekend feast')).toBeTruthy();
+    expect(screen.getByText(/2 of 3 left this week/)).toBeTruthy();
     expect(screen.queryByText(/Weekend Special Announcement/)).toBeNull();
+  });
+  it('news is seen first, then sent once to those who want it', async () => {
+    mount(Marketing);
+    fireEvent.click(await screen.findByRole('tab', { name: 'News' }));
+    await screen.findByText('Weekend feast');
+    const posts = () => sent.filter((s) => s.method === 'POST' && s.url.includes('/marketing/broadcast'));
+    const before = posts().length;
+    fireEvent.change(screen.getByLabelText('What is new?'), { target: { value: ' Open until ten ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'See it and send' }));
+    expect((await screen.findByTestId('news-preview')).textContent).toBe('News from Chef Abby KitchenOpen until ten');
+    expect(screen.getByText(/It goes to 201 people now/)).toBeTruthy();
+    expect(posts().length).toBe(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Send it now' }));
+    await waitFor(() => expect(posts().length).toBe(before + 1));
+    expect(posts().at(-1).body).toEqual({ message: 'Open until ten' });
+    expect(await screen.findByText(/1 of 3 left this week/)).toBeTruthy();
   });
   it('only the owner is offered "Remove" on an ad (the server removes ads for the owner only)', async () => {
     mount(Marketing);
@@ -331,15 +348,15 @@ describe('Campaigns', () => {
     expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Brand colour' })).toBeNull();
     expect(screen.queryByTestId('followers-stat')).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Broadcasts' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'News' })).toBeNull();
     expect(screen.queryByTestId('new-promotion')).toBeNull();
     expect(asked('/api/business-os/marketing/promotions')).toBe(false);
     expect(asked('/api/business-os/marketing/followers')).toBe(false);
     expect(asked('/api/business-os/marketing/broadcast/history')).toBe(false);
   });
-  it('lands a broadcast-only worker on the message composer', async () => {
+  it('lands somebody who may only send news on it', async () => {
     mount(Marketing, { as: 'staff', rights: 'followers.broadcast' });
-    expect(await screen.findByText('Message your followers')).toBeTruthy();
+    expect(await screen.findByText('News to your followers')).toBeTruthy();
     expect(screen.queryByRole('tab', { name: 'Promotions' })).toBeNull();
     expect(screen.queryByTestId('new-promotion')).toBeNull();
   });
@@ -568,7 +585,7 @@ describe('Locations', () => {
     return dialog;
   };
   const posted = () => sent.filter((s) => s.method === 'POST' && s.url.endsWith('/api/business/locations'));
-  it('adds an online-only location with no coordinates, sending none (not 0), and marks it Online only', async () => {
+  it('adds an online-only location with no coordinates, sending none (not 0), and says it is not on the map', async () => {
     mount(Locations);
     const dialog = await fillBasics();
     expect(within(dialog).getByLabelText('Latitude (optional)')).toBeTruthy();
@@ -576,19 +593,70 @@ describe('Locations', () => {
     await waitFor(() => expect(posted().length).toBe(1));
     expect('latitude' in posted()[0].body).toBe(false);
     expect('longitude' in posted()[0].body).toBe(false);
-    await waitFor(() => expect(screen.getByText('Online only')).toBeTruthy());
-    expect(screen.getAllByText('Online only').length).toBe(1); // the branches with a point carry no tag
-    // Opening it to edit shows empty, disabled coordinate fields marked with a dash, never 0.
+    expect(posted()[0].body.operatingHours).toBeNull(); // nobody said any hours
+    await waitFor(() => expect(screen.getByText('Not on the map')).toBeTruthy());
+    expect(screen.getAllByText('Not on the map').length).toBe(1); // the branches with a point carry no tag
+    // Opening it to edit shows empty coordinate fields, never 0, ready to be filled.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     let card = screen.getByText('Online Store');
     while (card.parentElement && within(card).queryAllByRole('button', { name: /Edit/ }).length === 0) card = card.parentElement;
     fireEvent.click(within(card).getByRole('button', { name: /Edit/ }));
     const edit = await screen.findByRole('dialog');
-    const lat = within(edit).getByLabelText('Latitude');
+    const lat = within(edit).getByLabelText('Latitude (optional)');
     expect(lat.value).toBe('');
-    expect(lat.getAttribute('placeholder')).toBe('—');
-    expect(lat.disabled).toBe(true);
-    expect(within(edit).getByLabelText('Longitude').value).toBe('');
+    expect(lat.disabled).toBe(false);
+    expect(within(edit).getByLabelText('Longitude (optional)').value).toBe('');
+  });
+  const openToEdit = async (name) => {
+    await waitFor(() => expect(screen.getByText(name)).toBeTruthy());
+    let card = screen.getByText(name);
+    while (card.parentElement && within(card).queryAllByRole('button', { name: /Edit/ }).length === 0) card = card.parentElement;
+    fireEvent.click(within(card).getByRole('button', { name: /Edit/ }));
+    return screen.findByRole('dialog');
+  };
+  const patched = () => sent.filter((s) => s.method === 'PATCH' && s.url.includes('/api/business/locations/'));
+  const save = (dialog) => fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  it('correcting a phone number sends neither hours nor a point nobody touched', async () => {
+    mount(Locations);
+    const dialog = await openToEdit('Airport City kiosk'); // it has no hours yet
+    expect(within(dialog).getByLabelText('Monday hours').value).toBe('unsaid');
+    fireEvent.change(within(dialog).getByLabelText('Phone (optional)'), { target: { value: '+233302555011' } });
+    save(dialog);
+    await waitFor(() => expect(patched().length).toBe(1));
+    expect(patched()[0].body.phoneNumber).toBe('+233302555011');
+    for (const key of ['operatingHours', 'latitude', 'longitude']) expect(key in patched()[0].body).toBe(false);
+  });
+  it('moves the pin of a branch with one paste, and takes it away when both are empty', async () => {
+    mount(Locations);
+    let dialog = await openToEdit('Osu Branch');
+    fireEvent.change(within(dialog).getByLabelText('Latitude (optional)'), { target: { value: '5.5571, -0.1802' } });
+    expect(within(dialog).getByLabelText('Longitude (optional)').value).toBe('-0.1802');
+    save(dialog);
+    await waitFor(() => expect(patched().length).toBe(1));
+    expect(patched()[0].body).toMatchObject({ latitude: 5.5571, longitude: -0.1802 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    dialog = await openToEdit('Kumasi, Adum');
+    for (const box of ['Latitude (optional)', 'Longitude (optional)']) fireEvent.change(within(dialog).getByLabelText(box), { target: { value: '' } });
+    save(dialog);
+    await waitFor(() => expect(patched().length).toBe(2));
+    expect(patched()[1].body).toMatchObject({ latitude: null, longitude: null });
+  });
+  it('takes the whole day, the same for every day', async () => {
+    mount(Locations);
+    const dialog = await openToEdit('Airport City kiosk');
+    fireEvent.change(within(dialog).getByLabelText('Monday hours'), { target: { value: 'all' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Same as Monday, every day' }));
+    save(dialog);
+    await waitFor(() => expect(patched().length).toBe(1));
+    expect(patched()[0].body.operatingHours).toEqual(Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, '00:00-24:00'])));
+    await waitFor(() => expect(screen.getByText('Open 24 hours, every day')).toBeTruthy());
+  });
+  it('opens a deactivated branch again', async () => {
+    mount(Locations);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open it again' }));
+    await waitFor(() => expect(patched().length).toBe(1));
+    expect(patched()[0].body).toEqual({ isActive: true });
+    await waitFor(() => expect(screen.queryByText('Deactivated')).toBeNull());
   });
   it('refuses one coordinate without the other and sends nothing', async () => {
     const { toast } = await import('@/lib/toast');

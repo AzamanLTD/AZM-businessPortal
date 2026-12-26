@@ -351,6 +351,13 @@ describe('a product card', () => {
     card({ onSell, product: product('mug', { isActive: false }) });
     expect(screen.queryByRole('button', { name: /from a story/ })).toBeNull();
   });
+  it('says when Azaman hid it, and offers no way to put it back or sell it', () => {
+    card({ onSell: vi.fn(), canMark: true, product: product('mug', { isActive: false, hiddenAt: '2026-12-26T09:00:00.000Z' }) });
+    expect(screen.getByText('Hidden by Azaman')).toBeTruthy();
+    expect(screen.queryByText('Off the menu')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Edit Item mug']);
+  });
 });
 
 it('leads with the picture the shop chose, then the others in order', () => {

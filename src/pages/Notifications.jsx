@@ -4,9 +4,11 @@
  *
  * Read as the server sends it (controllers/bizNotificationController.js,
  * services/bizNotificationService.js): { notifications, hasMore, nextCursor,
- * unreadCount }, twenty to a page, for the OWNER only (staff and an admin
- * looking in are refused). The server filters by unread only; the groups here
- * narrow what has been loaded.
+ * unreadCount }, twenty to a page. The owner gets all of them; staff get those
+ * of the work they hold a right for (services/businessNoticeReaders.js), and
+ * what one person has read stays unread for the others. An admin looking in
+ * gets none. The server filters by unread only; the groups here narrow what has
+ * been loaded.
  */
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +26,7 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { paymentPath } from '@/lib/directPayments';
 import { failureText } from '@/lib/restaurantModel';
+import { isRefusal, useMay } from '@/lib/growthShared';
 
 // Every type the server can create (enum BizNotifType), with how it reads and where it leads.
 const T = (icon, label, group, tone = 'neutral', go = null) => ({ icon, label, group, tone, go });
@@ -93,18 +96,19 @@ export default function Notifications() {
   // A filter for a kind of notice this business never gets is not offered (src/lib/capabilities.js).
   const offered = (f) => !kind || (f.value === 'tables' ? pageAvailable(kind, '/dine-in')
     : f.value === 'bookings' ? pageAvailable(kind, '/reservations') || pageAvailable(kind, '/transit') : true);
-  // The server answers the business's owner only; nobody else is asked.
-  const owner = Boolean(isOwner) && !isAdminView;
+  const { may } = useMay();
+  // Staff without the right, and an admin looking in, are not asked for.
+  const reads = !isAdminView && (Boolean(isOwner) || may('notifications.view'));
   const [filter, setFilter] = useState('all');
 
-  useBizNotifications({ count: owner });
+  useBizNotifications({ count: reads });
 
   const list = useInfiniteQuery({
     queryKey: ['biz-notifications', filter === 'unread' ? 'unread' : 'all'],
     queryFn: ({ pageParam }) => notifApi.list({ ...(pageParam ? { cursor: pageParam } : {}), ...(filter === 'unread' ? { unreadOnly: 'true' } : {}) }),
     initialPageParam: undefined,
     getNextPageParam: (last) => (last?.hasMore && last.nextCursor ? last.nextCursor : undefined),
-    enabled: owner,
+    enabled: reads,
   });
 
   const loaded = useMemo(() => (list.data?.pages || []).flatMap((p) => p.notifications || []), [list.data]);
@@ -149,12 +153,14 @@ export default function Notifications() {
     else if (meta.go && (!kind || pageAvailable(kind, meta.go))) navigate(meta.go);
   };
 
-  if (!owner) {
+  // Refused: nothing in this person's work sends notices (or the job ended).
+  if (!reads || isRefusal(list.error)) {
     return (
       <div data-testid="notifications">
         <PageHead title="Notifications" lede="What has happened to the business." />
-        <Empty icon={Ban} title="Notifications go to the owner"
-          body="The business's notifications are kept for its owner only. Staff and admins looking in are not sent them." />
+        <Empty icon={Ban} title="No notifications for you here"
+          body={isAdminView ? 'The notifications of a business are for its own people. An admin looking in is not sent them.'
+            : 'You get the notifications of the work you do here: orders, tables, bookings, messages. The owner decides who does what under Team.'} />
       </div>
     );
   }
@@ -165,7 +171,7 @@ export default function Notifications() {
     <div data-testid="notifications">
       <PageHead
         title="Notifications"
-        lede="What has happened to the business, newest first."
+        lede={isOwner ? 'What has happened to the business, newest first.' : 'What has happened in your work here, newest first.'}
         actions={(
           <>
             <Button size="sm" onClick={() => list.refetch()} busy={list.isFetching && !list.isFetchingNextPage}>Refresh</Button>

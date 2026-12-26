@@ -485,8 +485,20 @@ export function restaurantStandIn(q, who) {
     } catch (e) { /* not an encoded cursor: the id itself */ }
     return cursor;
   };
-  // controllers/bizNotificationController.js _ownedProfile: the owner only. Staff and an admin looking in own nothing.
-  const ownerOnly = (run) => (m, body, url) => (isOwner ? run(m, body, url) : refused('You do not own a business profile.'));
+  // services/businessNoticeReaders.js: the owner all of them, staff those of their work, each with their own marks.
+  const NOTICES_OF = {
+    'orders.view': ['NEW_ORDER', 'ORDER_SATISFIED', 'ORDER_CANCELLED'],
+    'orders.manage': ['NEW_ORDER', 'ORDER_SATISFIED', 'ORDER_CANCELLED', 'ORDER_DISPUTED'],
+    'restaurant.dinein.manage': ['DINE_IN_TAB_OPENED', 'DINE_IN_TAB_FINALIZED', 'DINE_IN_TAB_PAID', 'DINE_IN_BILL_REQUESTED'],
+    'restaurant.floor.serve': ['DINE_IN_TAB_OPENED', 'DINE_IN_TAB_FINALIZED', 'DINE_IN_TAB_PAID', 'DINE_IN_BILL_REQUESTED'],
+  };
+  const myNotices = () => {
+    if (isOwner) return notes;
+    if (isAdmin || !holds('notifications.view')) return null;
+    const types = Object.keys(NOTICES_OF).filter((right) => holds(right)).flatMap((right) => NOTICES_OF[right]);
+    return types.length ? notes.filter((n) => types.includes(n.type)) : null;
+  };
+  const withNotices = (run) => (m, body, url) => { const mine = myNotices(); return mine ? run(mine, m, body, url) : refused('There are no business notices for you here.'); };
 
   // ═══════════════════════════════════════════════════════════════════════════
   // ROUTES. First match wins; home.js and counter.js are asked before these.
@@ -982,31 +994,31 @@ export function restaurantStandIn(q, who) {
     // the OWNER only (anyone else 403 'You do not own a business profile.'); 20 a page (max 50), newest first;
     // { success, notifications, hasMore, nextCursor, unreadCount }. A `type` query is NOT read by the server: every filter chip gets the same list.
     { verb: 'GET', pattern: /^\/api\/business\/notifications$/, feed: 'notifications',
-      answer: ownerOnly((m, body, url) => {
+      answer: withNotices((mine, m, body, url) => {
         const p = params(url);
         const take = Math.min(Math.max(parseInt(p.get('limit'), 10) || 20, 1), 50);
         const unreadOnly = p.get('unreadOnly') === 'true';
-        let list = [...notes].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).filter((n) => !unreadOnly || !n.isRead);
+        let list = [...mine].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).filter((n) => !unreadOnly || !n.isRead);
         if (p.get('cursor')) {
           const at = list.findIndex((n) => n.id === decodeCursor(p.get('cursor')));
-          if (at === -1 && !notes.some((n) => n.id === decodeCursor(p.get('cursor')))) return fail(400, 'Notification cursor must reference an existing notification.');
+          if (at === -1 && !mine.some((n) => n.id === decodeCursor(p.get('cursor')))) return fail(400, 'Notification cursor must reference an existing notification.');
           list = list.slice(at + 1);
         }
         const page = list.slice(0, take);
         const hasMore = list.length > take;
-        return ok({ success: true, notifications: page, hasMore, nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null, unreadCount: notes.filter((n) => !n.isRead).length });
+        return ok({ success: true, notifications: page, hasMore, nextCursor: hasMore && page.length ? encodeCursor(page[page.length - 1]) : null, unreadCount: mine.filter((n) => !n.isRead).length });
       }) },
     // routes/businessRoutes.js POST /api/business/notifications/read-all — owner only; { success, updated }
     { verb: 'POST', pattern: /^\/api\/business\/notifications\/read-all$/, feed: 'readall',
-      answer: ownerOnly(() => {
-        const unread = notes.filter((n) => !n.isRead);
+      answer: withNotices((mine) => {
+        const unread = mine.filter((n) => !n.isRead);
         unread.forEach((n) => { n.isRead = true; });
         return ok({ success: true, updated: unread.length });
       }) },
     // routes/businessRoutes.js POST /api/business/notifications/read/:id — owner only; { success, notification }; 404 'Notification not found.'
     { verb: 'POST', pattern: /^\/api\/business\/notifications\/read\/([^/]+)$/, feed: 'readone',
-      answer: ownerOnly((m) => {
-        const n = notes.find((x) => x.id === m[1]);
+      answer: withNotices((mine, m) => {
+        const n = mine.find((x) => x.id === m[1]);
         if (!n) return notFound('Notification not found.');
         n.isRead = true;
         return ok({ success: true, notification: n });

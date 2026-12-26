@@ -192,6 +192,8 @@ export const isOutOfStock = (product) => product.stockQty !== null && product.st
  * or the sold-out list names it.
  */
 export const isSoldOut = (product, ids) => product.isAvailable === false || isOutOfStock(product) || Boolean(ids && ids.has(product.id));
+/** Azaman took it off the shelf. The shop cannot put it back; the server refuses it too. */
+export const hiddenByAzaman = (product) => Boolean(product?.hiddenAt);
 /** 'inactive' (taken off the menu), 'soldout', or 'onsale'. */
 export const statusOf = (product, ids) => (product.isActive === false ? 'inactive' : isSoldOut(product, ids) ? 'soldout' : 'onsale');
 

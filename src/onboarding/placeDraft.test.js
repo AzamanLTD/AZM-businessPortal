@@ -20,6 +20,13 @@ describe('the draft', () => {
     s.setItem(DRAFT_KEY, JSON.stringify({ itemNames: [1, 'ok'] }));
     expect(readDraft(s).itemNames).toEqual(['ok']);
   });
+  it('starts the days again when the copy is from before a day could be left unsaid', () => {
+    const s = memory();
+    s.setItem(DRAFT_KEY, JSON.stringify({ hours: { mon: { open: '08:00', close: '22:00', closed: false }, tue: { mode: 'closed' } } }));
+    const { hours } = readDraft(s);
+    expect(hours.mon.mode).toBe('unsaid');
+    expect(hours.tue.mode).toBe('closed');
+  });
   it('clears', () => {
     const s = memory();
     writeDraft({ ...blankDraft(), name: 'Ama' }, s);

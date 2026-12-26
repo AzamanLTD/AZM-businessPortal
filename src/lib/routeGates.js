@@ -24,7 +24,7 @@ export const ROUTE_GATES = [
   { path: '/locations',          permission: 'locations.manage' },
   // Azaman Presence: the beacons of each location (routes/businessOS presence, requirePermission).
   { path: '/presence/beacons',   permission: 'presence.beacons.manage' },
-  { path: '/notifications',      ownerOnly: true },
+  { path: '/notifications',      permission: 'notifications.view' },
   { path: '/checkin',            permission: 'reservations.manage' },
   { path: '/onboarding',         ownerOnly: true },
   { path: '/kyb',                ownerOnly: true },
@@ -46,6 +46,7 @@ export const ROUTE_GATES = [
   { path: '/retail-inventory',    permission: 'retail.view' },
   { path: '/hotel-rooms',         permission: 'hotel.rooms.view' },
   { path: '/hotel-housekeeping',  permission: 'hotel.housekeeping.manage' },
+  { path: '/fuel-board',          permission: 'fuel.board.manage' },
   { path: '/hotel-front-desk', permission: ['hotel.front_desk.manage', 'hotel.guests.view'] },
   // The trips list answers either trip right (marketplaceController listMyTransitTrips).
   { path: '/transit',             permission: ['transit.trips.view', 'transit.trips.manage'] },

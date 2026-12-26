@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  INK, VERTICALS, confirmedSteps, contrastRatio, colourConfirmed, defaultHours, firstOpenStep, goLiveChecklist, hoursProblem,
-  hoursSummary, normalizeHex, outletBody, outletProblem, profileOf, readability, serializeHours,
+  INK, VERTICALS, confirmedSteps, contrastRatio, colourConfirmed, defaultHours, firstOpenStep, goLiveChecklist,
+  normalizeHex, outletBody, outletProblem, profileOf, readability,
 } from './placeModel';
+import { weekSummary } from '@/lib/weekHours';
 
 describe('verticals', () => {
   it('are the five, with the server categories and no Real Estate', () => {
@@ -36,21 +37,25 @@ describe('colour', () => {
 });
 
 describe('hours', () => {
-  it('serialises the way the Locations page does', () => {
-    const out = serializeHours(defaultHours());
-    expect(out.mon).toBe('08:00-22:00');
-    expect(out.sun).toBe('closed');
+  it('starts with nothing said, so no hours are sent that nobody chose', () => {
+    expect('operatingHours' in outletBody({ label: 'Osu', hours: defaultHours() })).toBe(false);
   });
-  it('says "—" for hours the server has not sent, never "closed"', () => {
-    expect(hoursSummary(null)).toBe('—');
-    expect(hoursSummary(undefined)).toBe('—');
-    expect(hoursSummary(serializeHours(defaultHours()))).toBe('Open 6 days a week');
+  it('sends the days that were said, the whole day included', () => {
+    const hours = { ...defaultHours(), mon: { mode: 'times', open: '08:00', close: '22:00' }, sat: { mode: 'all' }, sun: { mode: 'closed' } };
+    expect(outletBody({ label: 'Osu', hours }).operatingHours).toEqual({ mon: '08:00-22:00', sat: '00:00-24:00', sun: 'closed' });
   });
-  it('refuses an open day that closes before it opens', () => {
-    const h = defaultHours();
-    h.tue = { open: '20:00', close: '08:00', closed: false };
-    expect(hoursProblem(h)).toMatch(/Tuesday/);
-    expect(hoursProblem(defaultHours())).toBeNull();
+  it('says the hours are not set when the server has none, never "closed"', () => {
+    expect(weekSummary(null)).toBe('Hours not set');
+    expect(weekSummary(undefined)).toBe('Hours not set');
+    expect(weekSummary({ mon: '08:00-22:00', tue: '08:00-22:00', wed: '08:00-22:00', thu: '08:00-22:00', fri: '08:00-22:00', sat: '08:00-22:00', sun: 'closed' })).toBe('Open 6 days a week');
+  });
+  it('refuses a day that opens and closes at the same time, and lets a bar close after midnight', () => {
+    const base = { label: 'Osu', address: '1 Oxford St' };
+    const tue = (open, close) => ({ ...base, hours: { ...defaultHours(), tue: { mode: 'times', open, close } } });
+    expect(outletProblem(tue('20:00', '20:00'))).toMatch(/Tuesday/);
+    expect(outletProblem(tue('', '20:00'))).toMatch(/Tuesday/);
+    expect(outletProblem(tue('20:00', '02:00'))).toBeNull();
+    expect(outletProblem({ ...base, hours: defaultHours() })).toBeNull();
   });
 });
 

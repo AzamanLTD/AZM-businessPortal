@@ -21,7 +21,7 @@ import { Button, Dialog, Input, Select, Switch, Textarea } from '@/components/in
 import { products as productsApi } from '@/lib/api';
 import { inventoryApi } from '@/lib/marketplaceApi';
 import {
-  CATEGORIES, TAGS, categoryLabel, formFrom, ingredientProblem, productBody, readRecipes, recipeChanges, rowsFrom,
+  CATEGORIES, TAGS, categoryLabel, formFrom, hiddenByAzaman, ingredientProblem, productBody, readRecipes, recipeChanges, rowsFrom,
   sortedSections, tagLabel,
 } from '@/lib/productsModel';
 import { choicesFor } from '@/lib/subcategories';
@@ -181,7 +181,16 @@ export default function ProductEditor({
             <ProductIngredients rows={rows} onRows={setRows} stock={stock} canLink={can.stockWork} forProduct={Boolean(product)} />
           )}
           <ProductImages urls={form.imageUrls} onChange={(imageUrls) => setForm((f) => ({ ...f, imageUrls }))} />
-          {target && (
+          {hiddenByAzaman(target) && (
+            <div data-testid="hidden-by-azaman" className="i-banner i-banner--stop">
+              <AlertCircle size={16} strokeWidth={1.75} />
+              <div className="i-banner__body">
+                Azaman hid this product, so customers cannot see it. You can still change its words and pictures here.
+                Then write to Azaman to have it looked at again.
+              </div>
+            </div>
+          )}
+          {target && !hiddenByAzaman(target) && (
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, cursor: 'pointer' }}>
               <span style={{ display: 'grid', gap: 2 }}>
                 <span className="i-label">On the menu</span>

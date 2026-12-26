@@ -52,6 +52,7 @@ const Payroll = lazy(() => import('@/pages/employees/Payroll'));
 const TimeOff = lazy(() => import('@/pages/employees/TimeOff'));
 const HotelRooms = lazy(() => import('@/pages/HotelRooms'));
 const HotelHousekeeping = lazy(() => import('@/pages/HotelHousekeeping'));
+const FuelBoard = lazy(() => import('@/pages/FuelBoard'));
 const HotelFrontDesk = lazy(() => import('@/pages/HotelFrontDesk'));
 const RestaurantKitchen = lazy(() => import('@/pages/RestaurantKitchen'));
 const TableBookings = lazy(() => import('@/pages/TableBookings'));
@@ -172,6 +173,7 @@ const BusinessPages = memo(function BusinessPages({ location }) {
         <Route path="/payroll" element={<GatedRoute route="/payroll" gate={gateFor("/payroll")}>{<Payroll />}</GatedRoute>} />
         <Route path="/time-off" element={<GatedRoute route="/time-off" gate={gateFor("/time-off")}>{<TimeOff />}</GatedRoute>} />
         <Route path="/hotel-rooms" element={<GatedRoute route="/hotel-rooms" gate={gateFor("/hotel-rooms")}>{<HotelRooms />}</GatedRoute>} />
+        <Route path="/fuel-board" element={<GatedRoute route="/fuel-board" gate={gateFor("/fuel-board")}>{<FuelBoard />}</GatedRoute>} />
         <Route path="/hotel-housekeeping" element={<GatedRoute route="/hotel-housekeeping" gate={gateFor("/hotel-housekeeping")}>{<HotelHousekeeping />}</GatedRoute>} />
         <Route path="/hotel-front-desk" element={<GatedRoute route="/hotel-front-desk" gate={gateFor("/hotel-front-desk")}>{<HotelFrontDesk />}</GatedRoute>} />
         <Route path="/restaurant-kitchen" element={<GatedRoute route="/restaurant-kitchen" gate={gateFor("/restaurant-kitchen")}>{<RestaurantKitchen />}</GatedRoute>} />

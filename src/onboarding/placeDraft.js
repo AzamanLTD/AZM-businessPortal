@@ -25,7 +25,8 @@ export function readDraft(storage = typeof window === 'undefined' ? null : windo
     return {
       ...base,
       ...raw,
-      hours: { ...base.hours, ...(raw.hours || {}) },
+      // A copy from before the days could be left unsaid has no mode: start those days again.
+      hours: Object.fromEntries(Object.entries(base.hours).map(([d, blank]) => [d, raw.hours?.[d]?.mode ? { ...blank, ...raw.hours[d] } : blank])),
       outlet: { ...base.outlet, ...(raw.outlet || {}) },
       itemNames: Array.isArray(raw.itemNames) ? raw.itemNames.filter((s) => typeof s === 'string').slice(0, 8) : [],
     };

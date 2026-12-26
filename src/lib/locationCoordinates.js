@@ -31,6 +31,15 @@ export function coordinatesLabel(loc) {
 }
 
 /**
+ * Google Maps copies a point as one line, "5.6037, -0.1870". Pasted into either
+ * box it is the whole pair. Null for anything that is not a pair.
+ */
+export function pastedPair(text) {
+  const m = /^\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*\)?\s*$/.exec(String(text ?? ''));
+  return m ? { latitude: m[1], longitude: m[2] } : null;
+}
+
+/**
  * Reads the two form fields. Both blank is fine (online only). One without the
  * other, text that is not a number, or a value out of range is an error with a
  * message to show. Never returns 0 for a field that was left empty.

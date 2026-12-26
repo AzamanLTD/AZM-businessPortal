@@ -77,6 +77,10 @@ describe('the map, for each kind of business', () => {
     const all = pages(owner('FUEL'));
     expect(all).toEqual(expect.arrayContaining(['/', '/finance', '/employees', '/storefront', '/settings']));
     expect(all).toContain('/pos');
+    expect(all).toContain('/fuel-board');
+    expect(pages(staff('FUEL', ['fuel.board.manage']))).toContain('/fuel-board');
+    expect(pages(staff('FUEL', ['orders.manage']))).not.toContain('/fuel-board');
+    expect(pages(owner('RETAIL'))).not.toContain('/fuel-board');
     for (const gone of ['/hotel-rooms', '/restaurant-kitchen', '/transit', '/guests', '/products', '/retail-inventory']) expect(all).not.toContain(gone);
   });
 
@@ -100,7 +104,8 @@ describe('who sees what', () => {
     expect(barCategories(nav).map((c) => c.id)).toEqual(['home', 'operations', 'money']);
     expect(sectionIds(nav, 'operations')).toEqual(['orders', 'kitchen']);
     expect(sectionIds(nav, 'money')).toEqual(['disputes']);
-    expect(pages(nav)).not.toContain('/notifications'); // the owner's alone
+    expect(pages(nav)).not.toContain('/notifications'); // needs notifications.view
+    expect(pages(staff('RESTAURANT', ['orders.view', 'notifications.view']))).toContain('/notifications');
     expect(pages(nav)).not.toContain('/kyb');
     expect(pages(nav)).not.toContain('/onboarding');
   });

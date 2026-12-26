@@ -1,5 +1,5 @@
 /**
- * Campaigns: discount promotions, ads in the marketplace feed, broadcasts to
+ * Campaigns: discount promotions, ads in the marketplace feed, news to
  * followers, and the business's brand colour.
  *
  * What the server sends and asks (routes/businessOSRoutes.js unless named):
@@ -8,8 +8,8 @@
  *               has discountType PERCENT | FLAT | BUY_X_GET_Y, scope ORDER | PRODUCT | FIRST_TIME |
  *               MIN_SPEND, a start and an end date (both required, full ISO), usageCount. DELETE
  *               only stops it: it is switched off and ends now.
- *   followers   GET { data: { total, newThisMonth } } (marketing.view | followers.broadcast)
- *   broadcasts  GET history, POST send (marketing.publish | followers.broadcast), three a week
+ *   followers   GET { data: { total, wantNews, newThisMonth } } (marketing.view | followers.broadcast)
+ *   broadcasts  GET history, POST send (marketing.publish | followers.broadcast), three a week; the same words go out once
  *   ads         /api/ad-posts: GET active/:businessProfileId, POST, DELETE (the owner). An ad
  *               runs for 24 hours.
  *   stories     lib/storiesApi.js: what the business sells from a story (marketing.publish)
@@ -157,7 +157,7 @@ function Campaigns() {
     canSeePromos && { value: 'promotions', label: 'Promotions' },
     (canPostAds || canSeePromos) && { value: 'ads', label: 'Ads' },
     canSell && { value: 'stories', label: 'Stories' },
-    canSeeFollowers && { value: 'broadcasts', label: 'Broadcasts' },
+    canSeeFollowers && { value: 'broadcasts', label: 'News' },
     (canBrand || may('marketing.view')) && { value: 'brand', label: 'Brand colour' },
   ].filter(Boolean);
   const tab = tabs.find((item) => item.value === chosenTab)?.value ?? tabs[0]?.value;
@@ -302,16 +302,28 @@ function Campaigns() {
   const send = useMutation({
     mutationFn: () => marketingApi.broadcast(message.title.trim() || undefined, message.message.trim()),
     onSuccess: (res) => {
-      toast.go(`Sent to ${count(res?.sentTo)} follower${res?.sentTo === 1 ? '' : 's'}`);
+      toast.go(`Sent to ${count(res?.sentTo)} ${res?.sentTo === 1 ? 'person' : 'people'}`);
       setMessage({ title: '', message: '' });
+      setAskNews(false);
       qc.invalidateQueries({ queryKey: ['marketing-broadcasts'] });
     },
-    onError: (e) => toast.stop(plainError(e, 'The broadcast could not be sent. Nothing was sent.')),
+    onError: (e) => {
+      // An answer can be lost on the way. The list says whether it went out, and the server sends the same words once.
+      toast.stop(plainError(e, 'We could not tell whether it went out. Try again: the same words are sent only once.'));
+      qc.invalidateQueries({ queryKey: ['marketing-broadcasts'] });
+    },
   });
+  const [askNews, setAskNews] = useState(false);
+  const readers = followers?.wantNews ?? followers?.total;
+  const newsLeft = historyQ.data?.leftThisWeek;
+  const newsWords = newsLeft === 0
+    ? `All the news of this week is out.${historyQ.data?.nextAt ? ` The next can go on ${formatDateOnly(historyQ.data.nextAt)}.` : ''}`
+    : newsLeft != null ? `${newsLeft} of ${historyQ.data.perWeek} left this week. People can stop the news of one shop and still follow it.`
+      : 'A few times a week at most, so it stays worth reading.';
   const submitBroadcast = (e) => {
     e.preventDefault();
-    if (!message.message.trim()) return toast.stop('Write the message to send.');
-    send.mutate();
+    if (!message.message.trim()) return toast.stop('Write the news first.');
+    setAskNews(true);
   };
 
   // ── Brand colour ──
@@ -325,7 +337,7 @@ function Campaigns() {
   if (ready && !canOpen) {
     return (
       <div style={PAGE_STYLE}>
-        <PageHead title="Campaigns" lede={tabs.length > 1 ? 'Promotions, ads and broadcasts that bring customers in.' : tab === 'ads' ? 'Post an ad for your followers and check what is running.' : 'Send a message to your followers.'} />
+        <PageHead title="Campaigns" lede={tabs.length > 1 ? 'Promotions, ads and news that bring customers in.' : tab === 'ads' ? 'Post an ad for your followers and check what is running.' : 'Send a message to your followers.'} />
         <NoRight what="campaigns" right={['marketing.view', 'marketing.promotions.manage', 'followers.broadcast', 'marketing.publish']} inline={false} testId="campaigns-no-right" />
       </div>
     );
@@ -337,7 +349,7 @@ function Campaigns() {
     <div style={PAGE_STYLE}>
       <PageHead
         title="Campaigns"
-        lede="Promotions, ads and broadcasts that bring customers in."
+        lede="Promotions, ads and news that bring customers in."
         actions={tab === 'promotions' && canSeePromos && canManagePromos
           ? <Button variant="primary" size="sm" icon={Plus} onClick={openCreate} data-testid="new-promotion">Add a promotion</Button>
           : null}
@@ -487,40 +499,40 @@ function Campaigns() {
       {tab === 'broadcasts' && (
         <div className="i-grid-2">
           <Card>
-            <CardHead><CardTitle title="Message your followers" lede="Up to three broadcasts a week, so it stays worth reading" /></CardHead>
+            <CardHead><CardTitle title="News to your followers" lede={newsWords} /></CardHead>
             <CardBody>
               <form onSubmit={submitBroadcast} style={{ display: 'grid', gap: 14 }}>
-                <Input label="Title" value={message.title} onChange={(e) => setMessage((m) => ({ ...m, title: e.target.value }))} placeholder="Update from your business" />
-                <Textarea label="Message" rows={4} value={message.message} onChange={(e) => setMessage((m) => ({ ...m, message: e.target.value }))} />
+                <Textarea label="What is new?" rows={4} maxLength={1000} value={message.message} onChange={(e) => setMessage((m) => ({ ...m, message: e.target.value }))} />
+                <Input label="A headline, if you want one" maxLength={120} value={message.title} onChange={(e) => setMessage((m) => ({ ...m, title: e.target.value }))} />
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-                  <Button type="submit" variant="primary" icon={Radio} disabled={!canBroadcast || send.isPending} busy={send.isPending}>
-                    {followers ? `Send to ${count(followers.total)} follower${followers.total === 1 ? '' : 's'}` : 'Send to followers'}
+                  <Button type="submit" variant="primary" icon={Radio} disabled={!canBroadcast || newsLeft === 0 || readers === 0}>
+                    See it and send
                   </Button>
-                  {!canBroadcast && <span className="i-small">Sending needs the marketing.publish or followers.broadcast right.</span>}
+                  {!canBroadcast && <span className="i-small">You may not send news here. Ask the owner.</span>}
                 </div>
               </form>
             </CardBody>
           </Card>
           <Card>
-            <CardHead><CardTitle title="Sent" lede="Your past broadcasts" /></CardHead>
-            {!canSeeFollowers ? <CardBody><NoRight what="past broadcasts" right={FOLLOWER_READ} /></CardBody>
+            <CardHead><CardTitle title="Sent" lede="The news that went out" /></CardHead>
+            {!canSeeFollowers ? <CardBody><NoRight what="past news" right={FOLLOWER_READ} /></CardBody>
               : historyQ.isLoading || !ready ? <CardBody><Skel h={110} /></CardBody>
                 : historyQ.isError ? (
                   <CardBody>
                     {isRefusal(historyQ.error)
-                      ? <Problem error={historyQ.error} what="the past broadcasts" right={FOLLOWER_READ} testId="broadcasts-failed" />
-                      : <Failed inline testId="broadcasts-failed" title="Past broadcasts are not available yet." onRetry={() => historyQ.refetch()} />}
+                      ? <Problem error={historyQ.error} what="the past news" right={FOLLOWER_READ} testId="broadcasts-failed" />
+                      : <Failed inline testId="broadcasts-failed" title="The past news could not be loaded." onRetry={() => historyQ.refetch()} />}
                   </CardBody>
-                ) : (historyQ.data?.broadcasts || []).length === 0 ? <Empty icon={Radio} title="No broadcasts sent yet" body="A broadcast you send appears here." />
+                ) : (historyQ.data?.broadcasts || []).length === 0 ? <Empty icon={Radio} title="Nothing sent yet" body="News you send appears here." />
                   : (
                     <CardBody>
                       <div className="i-rows">
                         {historyQ.data.broadcasts.map((b) => (
                           <div key={b.id} className="i-row" style={{ alignItems: 'flex-start' }}>
                             <div className="i-row__main">
-                              <div className="i-row__title">{b.title}</div>
+                              {b.title && <div className="i-row__title">{b.title}</div>}
                               <div className="i-text">{b.message}</div>
-                              <div className="i-row__meta">Sent to {count(b.recipientCount)}</div>
+                              <div className="i-row__meta">Sent to {count(b.recipientCount)} {b.recipientCount === 1 ? 'person' : 'people'}</div>
                             </div>
                             <div className="i-row__end"><span className="i-small">{formatDateOnly(b.sentAt)}</span></div>
                           </div>
@@ -531,6 +543,20 @@ function Campaigns() {
           </Card>
         </div>
       )}
+
+      <Dialog open={askNews} onClose={send.isPending ? undefined : () => setAskNews(false)} title="Send it?">
+        <div className="i-stack">
+          <p>{readers != null ? `It goes to ${count(readers)} ${readers === 1 ? 'person' : 'people'} now. ` : ''}You cannot take it back.</p>
+          <div className="i-well" data-testid="news-preview" style={{ padding: 14, overflowWrap: 'anywhere' }}>
+            <strong>{message.title.trim() ? `${bizProfile?.businessName || 'Your shop'}: ${message.title.trim()}` : `News from ${bizProfile?.businessName || 'your shop'}`}</strong>
+            <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{message.message.trim()}</div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
+            <Button variant="ghost" disabled={send.isPending} onClick={() => setAskNews(false)}>Change it</Button>
+            <Button variant="primary" busy={send.isPending} onClick={() => send.mutate()}>Send it now</Button>
+          </div>
+        </div>
+      </Dialog>
 
       {tab === 'brand' && (
         <Card>

@@ -1,0 +1,17 @@
+/* The steps: a wrapped row on a wide screen, one row to swipe on a phone, so the
+   question is the first thing under the thumb. */
+.place { padding: 24px; }
+.place-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.place-steps > li { flex: none; }
+.place-steps button { min-height: 36px; padding: 0 12px; white-space: nowrap; }
+.place-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.place-buttons > * { flex: 1 1 120px; }
+.place-frame { height: 360px; }
+
+@media (max-width: 720px) {
+  .place { padding: 16px; }
+  .place-steps { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+  .place-steps::-webkit-scrollbar { display: none; }
+  .place-steps button { min-height: 44px; }
+  .place-frame { height: 260px; }
+}

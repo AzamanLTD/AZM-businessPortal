@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coordinatesLabel, hasCoordinates, readCoordinates } from './locationCoordinates';
+import { coordinatesLabel, hasCoordinates, pastedPair, readCoordinates } from './locationCoordinates';
 
 describe('readCoordinates', () => {
   it('accepts both empty as an online-only location, never as 0', () => {
@@ -25,6 +25,14 @@ describe('readCoordinates', () => {
     expect(readCoordinates('abc', '1').ok).toBe(false);
     expect(readCoordinates('5.6abc', '1').ok).toBe(false);
     expect(readCoordinates('1', 'x').error).toMatch(/longitude must be a number/);
+  });
+});
+
+describe('pastedPair', () => {
+  it('reads the line Google Maps copies, and nothing that is only one number', () => {
+    expect(pastedPair('5.6037, -0.1870')).toEqual({ latitude: '5.6037', longitude: '-0.1870' });
+    expect(pastedPair(' (5.6037,-0.1870) ')).toEqual({ latitude: '5.6037', longitude: '-0.1870' });
+    for (const text of ['5.6037', '', null, '5,', 'Osu, Accra', '5.6, 1, 2']) expect(pastedPair(text)).toBeNull();
   });
 });
 

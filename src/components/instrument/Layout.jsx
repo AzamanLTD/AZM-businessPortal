@@ -29,9 +29,9 @@ export function Layout({ renderPage, home = '/', only }) {
     bizProfile, isOwner, user, logout, isAdmin, isAdminView, actsAsOwner, selectedBusinessId,
   } = useAuth();
   const { hasPermission } = usePermission();
-  // The unread count is the owner's: staff and an admin looking in are refused
-  // it, so it is not asked for them.
-  const { data: notifData } = useBizNotifications({ count: !!isOwner && !isAdminView });
+  // The unread count is each person's own. An admin looking in has none, so it
+  // is not asked for them.
+  const { data: notifData } = useBizNotifications({ count: !isAdminView && !only && (!!isOwner || (!isAdmin && hasPermission('notifications.view'))) });
   // Team messages waiting here, for the owner and for staff who are clocked in.
   const teamUnread = useTeamUnread({
     businessId: bizProfile?.id, userId: actsAsOwner ? bizProfile?.userId : user?.id, enabled: (!isAdmin || actsAsOwner) && !isAdminView && !only,

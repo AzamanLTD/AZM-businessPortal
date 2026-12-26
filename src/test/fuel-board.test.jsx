@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import FuelBoard from '@/pages/FuelBoard';
+import { fuelAge, fuelState, fuelWords, readFuelBoard, readPrice } from '@/lib/fuelBoard';
+
+// Fuel and prices: what a station has and what it costs, said by its people.
+// The two rules that matter: an old word never reads as "Available", and a new
+// price never says there is fuel.
+
+const state = vi.hoisted(() => ({ request: vi.fn(), rights: ['fuel.board.manage'], biz: 'b1' }));
+vi.mock('@/lib/api', () => ({ request: state.request }));
+vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ bizProfile: { id: state.biz }, user: { id: 7 } }) }));
+vi.mock('@/hooks/usePermission', () => ({
+  usePermission: () => ({ status: 'ready', isOwner: false, hasPermission: (k) => [k].flat().some((x) => state.rights.includes(x)) }),
+}));
+
+const ago = (mins) => new Date(Date.now() - mins * 60000).toISOString();
+const line = (grade, label, more) => ({ grade, label, unit: 'litre', state: 'AVAILABLE', isAvailable: true, saidAt: ago(20), saidBy: 'Kofi', priceGhs: '15.50', pricedAt: ago(20), ...more });
+const answer = (more) => ({
+  success: true, freshHours: 12, everyStation: true,
+  grades: [{ id: 'PETROL', label: 'Petrol', unit: 'litre' }, { id: 'DIESEL', label: 'Diesel', unit: 'litre' }],
+  stations: [
+    { id: 's1', label: 'Spintex', address: 'Road 1', city: 'Accra', board: [line('PETROL', 'Petrol')] },
+    { id: 's2', label: 'Tema', address: null, city: 'Tema', board: [line('PETROL', 'Petrol', { saidAt: ago(15 * 60) }), line('DIESEL', 'Diesel', { state: 'FINISHED', isAvailable: false, priceGhs: null, pricedAt: null })] },
+  ],
+  ...more,
+});
+
+let board;
+const writes = () => state.request.mock.calls.filter(([, o]) => o?.method);
+beforeEach(() => {
+  board = answer();
+  state.request.mockImplementation(async (path, options) => (options?.method ? { success: true } : board));
+});
+afterEach(() => { cleanup(); state.request.mockReset(); state.rights = ['fuel.board.manage']; state.biz = 'b1'; });
+
+function open() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter><FuelBoard /></MemoryRouter></QueryClientProvider>);
+}
+const at = (id) => within(screen.getByTestId(id));
+
+describe('the page', () => {
+  it('says what each station has, with its age, and an old word is a question', async () => {
+    open();
+    await screen.findByText('Spintex');
+    expect(at('fuel-line-s1-PETROL').getByText('Available')).toBeTruthy();
+    expect(at('fuel-line-s1-PETROL').getByText('Said 20 min ago, by Kofi')).toBeTruthy();
+    expect(at('fuel-line-s1-PETROL').getByText('GH₵ 15.50')).toBeTruthy();
+    // The server still wrote AVAILABLE on this one: the page has been open too long.
+    expect(at('fuel-line-s2-PETROL').getByText('Not confirmed')).toBeTruthy();
+    expect(at('fuel-line-s2-PETROL').getByText('You had it, 15 hours ago. Is that still so?')).toBeTruthy();
+    expect(at('fuel-line-s2-DIESEL').getByText('Add a price')).toBeTruthy();
+    expect(screen.getByTestId('fuel-waiting').textContent).toContain('1 station needs a word from you');
+    expect(state.request.mock.calls[0]).toEqual(['/api/business-os/fuel/stations', { headers: { 'x-azaman-business': 'b1' } }]);
+  });
+
+  it('one tap says it is finished, and the page shows what the server then holds', async () => {
+    open();
+    await screen.findByText('Spintex');
+    board = answer();
+    board.stations[0].board[0] = line('PETROL', 'Petrol', { state: 'FINISHED', isAvailable: false, saidAt: ago(0) });
+    fireEvent.click(screen.getAllByLabelText('Petrol: Finished')[0]);
+    await waitFor(() => expect(at('fuel-line-s1-PETROL').getByText('Said just now, by Kofi')).toBeTruthy());
+    expect(writes()[0][0]).toBe('/api/business-os/fuel/stations/s1/grades/PETROL');
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ isAvailable: false });
+  });
+
+  it('a new price sends the price alone', async () => {
+    open();
+    await screen.findByText('Spintex');
+    fireEvent.click(screen.getByLabelText('Price of Petrol at Tema'));
+    const box = await screen.findByLabelText('Price of one litre, in cedis');
+    fireEvent.change(box, { target: { value: '1620' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect((await screen.findByRole('alert')).textContent).toContain('more than GH₵ 200');
+    expect(writes()).toHaveLength(0);
+    fireEvent.change(box, { target: { value: '16.2' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ priceGhs: '16.20' });
+  });
+
+  it('adds a fuel, with or without its price', async () => {
+    open();
+    await screen.findByText('Spintex');
+    fireEvent.click(at('fuel-station-s1').getByText('Diesel'));
+    fireEvent.click(await screen.findByText('We have it'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0]).toBe('/api/business-os/fuel/stations/s1/grades/DIESEL');
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ isAvailable: true });
+  });
+
+  it('taking a fuel off is asked first', async () => {
+    open();
+    await screen.findByText('Spintex');
+    fireEvent.click(at('fuel-station-s2').getByLabelText('Take Diesel off the board'));
+    expect(await screen.findByText('Take Diesel off?')).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByText('Take it off'));
+    await waitFor(() => expect(writes()[0]).toEqual(['/api/business-os/fuel/stations/s2/grades/DIESEL', expect.objectContaining({ method: 'DELETE' })]));
+  });
+
+  it('one price for every station, only for whoever has them all', async () => {
+    open();
+    fireEvent.click(await screen.findByText('One price everywhere'));
+    fireEvent.change(await screen.findByLabelText('Price of one litre, in cedis'), { target: { value: '15,80' } });
+    expect(screen.getByText(/Changes 2 stations that sell it/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(writes()[0][0]).toBe('/api/business-os/fuel/grades/PETROL/price'));
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ priceGhs: '15.80' });
+    cleanup();
+    board = answer({ everyStation: false });
+    open();
+    await screen.findByText('Spintex');
+    expect(screen.queryByText('One price everywhere')).toBeNull();
+  });
+
+  it('a refused change says why, and nothing on the page says it was done', async () => {
+    state.request.mockImplementation(async (path, options) => {
+      if (options?.method) throw Object.assign(new Error('You may not change this station.'), { statusCode: 403 });
+      return board;
+    });
+    open();
+    await screen.findByText('Spintex');
+    fireEvent.click(screen.getAllByLabelText('Petrol: Finished')[0]);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByLabelText('Petrol: Finished')[0]).not.toBeDisabled());
+    expect(at('fuel-line-s1-PETROL').getByText('Available')).toBeTruthy();
+  });
+
+  it('a failed read is said, never "no station"', async () => {
+    state.request.mockRejectedValue(Object.assign(new Error('x'), { statusCode: 500 }));
+    open();
+    expect(await screen.findByText('The fuel board could not be loaded just now.')).toBeTruthy();
+    expect(screen.queryByText('No station yet')).toBeNull();
+  });
+
+  it('without the right nothing is asked', () => {
+    state.rights = [];
+    open();
+    expect(state.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('the words', () => {
+  const now = Date.parse('2026-12-26T10:00:00Z');
+  const said = (iso, more) => ({ saidAt: iso, state: 'AVAILABLE', isAvailable: true, ...more });
+  it('an old word is not confirmed, whatever it was', () => {
+    expect(fuelState(said('2026-12-25T22:00:00Z'), 12, now)).toBe('AVAILABLE');
+    expect(fuelState(said('2026-12-25T21:59:00Z'), 12, now)).toBe('NOT_CONFIRMED');
+    expect(fuelState(said('nonsense'), 12, now)).toBe('NOT_CONFIRMED');
+    expect(fuelWords(said('2026-12-25T10:00:00Z', { isAvailable: false }), 12, now)).toBe('It was finished, yesterday. Is that still so?');
+  });
+  it('the age is never in the future', () => {
+    expect(fuelAge('2026-12-26T10:05:00Z', now)).toBe('just now');
+    expect(fuelAge('2026-12-26T09:00:00Z', now)).toBe('1 hour ago');
+    expect(fuelAge('2026-12-01T09:00:00Z', now)).toBe('1 Dec');
+  });
+  it('a price is cedis with two decimals', () => {
+    expect(readPrice('15.5')).toEqual({ value: '15.50' });
+    for (const bad of ['', '0', '-3', '1.234', 'abc']) expect(readPrice(bad).error).toBeTruthy();
+  });
+  it('an answer that cannot be read is an error', () => {
+    expect(() => readFuelBoard({ success: true })).toThrow();
+  });
+});
