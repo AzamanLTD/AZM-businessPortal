@@ -172,7 +172,7 @@ export default function TripDrivers({ trip, maySeeTeam, onClose, onTripChanged }
           onChange={(e) => { setEmployeeId(e.target.value); setProblem(''); setListed(''); setMoved(''); }}
           options={[{ value: '', label: 'Select a driver...' }, ...choices.map((e) => ({
             value: e.id,
-            label: `${driverLabel(e)} (${[e.user?.username && e.title, humanize(e.role)].filter(Boolean).join(', ')})`,
+            label: `${driverLabel(e)} (${[e.user && e.title, humanize(e.role)].filter(Boolean).join(', ')})`,
           }))]}
         />
         {others.length > 0 && (

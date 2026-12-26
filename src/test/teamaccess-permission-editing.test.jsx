@@ -74,7 +74,7 @@ const TEMPLATES = {
 // The rows as GET /api/business-os/employees sends them: no name or email of their own, a `user`.
 const EMPLOYEES = {
   employees: [
-    { id: 'emp-1', userId: 1, status: 'ACTIVE', role: 'STAFF', permissions: ['orders.view'], user: { id: 1, username: 'ama.mensah', email: 'ama@biz.gh' } },
+    { id: 'emp-1', userId: 1, status: 'ACTIVE', role: 'STAFF', permissions: ['orders.view'], user: { id: 1, username: 'ama.mensah', azamanId: 'AZM-000000021' } },
     { id: 'emp-2', userId: 2, status: 'ACTIVE', role: 'MANAGER', permissions: ['orders.manage', 'orders.view'], user: { id: 2, username: 'kofi.boateng', email: 'kofi@biz.gh' } },
   ],
 };
@@ -214,7 +214,7 @@ describe('TeamAccess — adding people and changing roles (the backend contract)
   it("adds a member by Azaman username or email, with an employee role and its default rights", async () => {
     await renderTeamAccess({ perms: ['employees.view', 'employees.create', 'restaurant.kitchen.view'] });
     fireEvent.click(screen.getByText('Add member'));
-    fireEvent.change(screen.getByPlaceholderText(/ama.owusu or ama@example.com/i), { target: { value: 'kwesi' } });
+    fireEvent.change(screen.getByPlaceholderText(/ama.owusu or AZM-000012345/i), { target: { value: 'kwesi' } });
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'CHEF' } });
     fireEvent.click(screen.getByText('Add to the team'));
     await waitFor(() => {
@@ -270,7 +270,7 @@ describe('TeamAccess — adding people and changing roles (the backend contract)
     });
     fireEvent.click(screen.getByText('Add member'));
     expect(await screen.findByTestId('team-roles-failed')).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText(/ama.owusu or ama@example.com/i), { target: { value: 'kwesi' } });
+    fireEvent.change(screen.getByPlaceholderText(/ama.owusu or AZM-000012345/i), { target: { value: 'kwesi' } });
     const addBtn = screen.getByText('Add to the team').closest('button');
     expect(addBtn.disabled).toBe(true);
     fireEvent.click(addBtn);
@@ -288,10 +288,10 @@ describe('TeamAccess — adding people and changing roles (the backend contract)
       impl: async (url) => {
         if (String(url).includes('/employees/me')) return { employee: { role: 'MANAGER', effectivePermissions: ['employees.view'] } };
         if (String(url).includes('/permission-templates')) return TEMPLATES;
-        return { employees: [...EMPLOYEES.employees, { id: 'emp-3', userId: 3, status: 'TERMINATED', role: 'WAITER', permissions: [], user: { id: 3, username: 'yaw.darko', email: 'yaw@biz.gh' } }] };
+        return { employees: [...EMPLOYEES.employees, { id: 'emp-3', userId: 3, status: 'TERMINATED', role: 'WAITER', permissions: [], user: { id: 3, username: 'yaw.darko', azamanId: 'AZM-000000022' } }] };
       },
     });
-    expect(screen.getByText('ama@biz.gh')).toBeTruthy();
+    expect(screen.getByText('AZM-000000021', { exact: false })).toBeTruthy();
     expect(screen.getByText('Waiter')).toBeTruthy();
     expect(screen.getAllByText('No longer on the team').length).toBe(2);
   });

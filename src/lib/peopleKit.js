@@ -37,9 +37,15 @@ export function money(value, currency, rate) {
   return inCurrency(value, currency, rate);
 }
 
-/** What a person is called. The server holds a username and an email, not a full name. */
+/** What a person is called: the name they gave, or else their username. */
 export function personName(user) {
-  return user?.fullName || user?.username || user?.email || 'Unnamed';
+  return user?.displayName || user?.fullName || user?.username || 'Unnamed';
+}
+
+/** What tells them from somebody of the same name: their username and Azaman number. A business is never sent an email. */
+export function personDetail(user) {
+  const name = personName(user);
+  return [user?.username && user.username !== name ? `@${user.username}` : null, user?.azamanId].filter(Boolean).join(' · ') || null;
 }
 
 const parse = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };

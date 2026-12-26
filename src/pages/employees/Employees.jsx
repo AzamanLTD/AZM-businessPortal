@@ -5,8 +5,8 @@
  * True to the server (routes/businessOSRoutes.js:400-498, services/businessOS/
  * employeeService.js):
  *   - GET /employees answers `{ employees }`, each with `user { id, username,
- *     email }`; there is no full name or picture, so a person is named by
- *     their username.
+ *     displayName, azamanId }`: a person is named by the name they gave, or
+ *     else their username. Their email is theirs and is never sent.
  *   - each change has its own right: profile fields `employees.update`; pay
  *     fields (payroll type, salary, hourly rate) also `payroll.process` and
  *     never on your own record; role `employees.permissions` (its own route);
@@ -30,7 +30,7 @@ import {
 } from '@/components/instrument';
 import { Dots, Find, Over, Pair, Row, Rows, Sift, Which, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
-import { dateOnly, failure, ghs, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
+import { dateOnly, failure, ghs, num, personDetail, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
 import { cediInput, isCediInput } from '@/lib/cedi';
 import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
@@ -161,7 +161,7 @@ export default function Employees() {
   const employees = list.data || [];
   const shown = employees.filter((e) => {
     const q = search.trim().toLowerCase();
-    const hay = `${e.user?.username || ''} ${e.user?.email || ''} ${e.title || ''} ${e.department || ''}`.toLowerCase();
+    const hay = `${e.user?.displayName || ''} ${e.user?.username || ''} ${e.user?.azamanId || ''} ${e.title || ''} ${e.department || ''}`.toLowerCase();
     return (!q || hay.includes(q)) && (roleFilter === 'ALL' || e.role === roleFilter) && (statusFilter === 'ALL' || e.status === statusFilter);
   });
 
@@ -284,7 +284,7 @@ export default function Employees() {
 
   const submitAdd = (ev) => {
     ev.preventDefault();
-    if (!addForm.azmId.trim()) { toast.stop('Type their Azaman username or email.'); return; }
+    if (!addForm.azmId.trim()) { toast.stop('Type their Azaman username, number or email.'); return; }
     if (addForm.pay.trim() && !isCediInput(addForm.pay)) { toast.stop(PAY_FORMAT); return; }
     add.mutate(addForm);
   };
@@ -348,14 +348,14 @@ export default function Employees() {
               { value: 'ALL', label: 'Everyone', count: list.data ? employees.length : null },
               ...STATUSES.map((st) => ({ value: st.value, label: st.label, count: list.data ? employees.filter((e) => e.status === st.value).length : null, tone: st.value === 'ACTIVE' ? 'money' : undefined })),
             ]} />
-            <Find name="Search employees" placeholder="Name, email or title" value={search} onChange={setSearch} />
+            <Find name="Search employees" placeholder="Name, username or title" value={search} onChange={setSearch} />
             <Sift groups={[{ key: 'role', name: 'Role', value: roleFilter === 'ALL' ? '' : roleFilter, onChange: (v) => setRoleFilter(v || 'ALL'), options: [{ value: '', label: 'Every role' }, ...ROLES] }]} />
           </Over>
 
           {list.isLoading ? <Skel style={{ height: 260 }} />
             : list.isError ? <Card><Failed {...failure(list.error, { what: 'the employee list', right: 'employees.view' })} onRetry={() => list.refetch()} /></Card>
               : employees.length === 0 ? (
-                <Card><Empty icon={Users} title="No one works here yet" body="Add the people who work with you by their Azaman username or email."
+                <Card><Empty icon={Users} title="No one works here yet" body="Add the people who work with you by their Azaman username, number or email."
                   action={may.create ? <Button icon={UserPlus} onClick={() => setAdding(true)}>Add employee</Button> : null} /></Card>
               ) : shown.length === 0 ? (
                 <Card><Empty icon={Search} title="No one matches" body="Try another search, role or status." /></Card>
@@ -367,7 +367,7 @@ export default function Employees() {
                     const stars = num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} of 5 from ${e.ratingCount}` : null;
                     return (
                       <Row key={e.id} testId="employee-row" quiet={e.status === 'TERMINATED'} onOpen={() => setViewing(e)}>
-                        <Who name={personName(e.user)} detail={e.user?.email} onOpen={() => setViewing(e)} after={e.status === 'ACTIVE' ? null : <Tag tone={st.tone}>{st.label}</Tag>} />
+                        <Who name={personName(e.user)} detail={personDetail(e.user)} onOpen={() => setViewing(e)} after={e.status === 'ACTIVE' ? null : <Tag tone={st.tone}>{st.label}</Tag>} />
                         <Pair main={roleLabel(e.role)} sub={[e.title, e.department].filter(Boolean).join(', ') || null} />
                         <Pair figure main={amount} sub={every} />
                         <Pair wide figure main={num(e.totalHours) == null ? null : `${num(e.totalHours).toLocaleString('en-GB')} h`}
@@ -395,7 +395,7 @@ export default function Employees() {
             </div>
             <dl className="i-kv">
               <dt>Title</dt><dd>{viewing.title || '—'}</dd>
-              <dt>Email</dt><dd>{viewing.user?.email || '—'}</dd>
+              <dt>On Azaman</dt><dd>{[viewing.user?.username && `@${viewing.user.username}`, viewing.user?.azamanId].filter(Boolean).join(' · ') || '—'}</dd>
               <dt>Pay</dt><dd className="i-num">{payOf(viewing, rate)}</dd>
               <dt>Paid into</dt>
               <dd>
@@ -426,7 +426,7 @@ export default function Employees() {
       {/* ── Add ── */}
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add an employee" width={520}>
         <form onSubmit={submitAdd} className="i-stack" style={{ gap: 14 }}>
-          <Input label="Azaman username or email" placeholder="e.g. ama.owusu" value={addForm.azmId} onChange={(e) => setAddForm({ ...addForm, azmId: e.target.value })} />
+          <Input label="Azaman username, number or email" placeholder="ama.owusu or AZM-000012345" value={addForm.azmId} onChange={(e) => setAddForm({ ...addForm, azmId: e.target.value })} />
           <div style={pair}>
             <Select label="Role" value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} options={assignableRoles} hint={addForm.role === 'CASHIER' ? 'Restaurant till rights include menu, kitchen and room charges. Check Rights before assigning shop stock duties.' : 'Sets their starting rights'} />
             <Input label="Job title" placeholder="e.g. Head chef" value={addForm.title} onChange={(e) => setAddForm({ ...addForm, title: e.target.value })} />

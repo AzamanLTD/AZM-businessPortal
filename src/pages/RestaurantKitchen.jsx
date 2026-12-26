@@ -178,7 +178,7 @@ export default function RestaurantKitchen() {
   );
   const chefName = (id) => {
     const found = (staff.data?.employees || []).find((e) => e.id === id);
-    return found ? (found.user?.username || found.title || 'Chef') : null;
+    return found ? (found.user?.displayName || found.user?.username || found.title || 'Chef') : null;
   };
 
   const board = tab === 'active' ? cooking : history;
@@ -506,7 +506,7 @@ export default function RestaurantKitchen() {
                         onChange={(e) => { if (e.target.value) assign.mutate({ at: businessId, orderId: order.id, employeeId: e.target.value }); }}
                       >
                         <option value="">Assign a chef</option>
-                        {chefs.map((chef) => <option key={chef.id} value={chef.id}>{chef.user?.username || chef.title || chef.id}</option>)}
+                        {chefs.map((chef) => <option key={chef.id} value={chef.id}>{chef.user?.displayName || chef.user?.username || chef.title || chef.id}</option>)}
                       </Select>
                     ) : order.employeeId ? (
                       <Tag>Chef: {waitingOn || 'assigned'}</Tag>
