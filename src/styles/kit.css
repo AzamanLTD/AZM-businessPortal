@@ -65,7 +65,7 @@ a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration:
   border-radius: 11px; background: var(--surface-sunk); color: var(--text-2);
 }
 .i-stat__value {
-  margin-top: auto; padding-top: 6px; font: 600 34px/1.05 var(--font); letter-spacing: -0.04em; color: var(--text);
+  padding-top: 6px; font: 600 34px/1.05 var(--font); letter-spacing: -0.04em; color: var(--text);
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .i-stat { container-type: inline-size; }

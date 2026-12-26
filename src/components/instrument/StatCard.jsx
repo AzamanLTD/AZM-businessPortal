@@ -9,6 +9,9 @@ import { ArrowDownRight, ArrowUpRight, Minus } from '@/components/icons';
 
 const TONES = new Set(['go', 'hold', 'stop']);
 
+/** Nothing waits: a 0, in any way it is written. The colour of waiting is for what does wait. */
+const nothing = (value) => ['string', 'number'].includes(typeof value) && /0/.test(value) && !/[1-9]/.test(value);
+
 /**
  * @param {object} props
  * @param {import('react').ReactNode} props.label
@@ -32,8 +35,9 @@ export function StatCard({
   const Arrow = way === 'up' ? ArrowUpRight : way === 'down' ? ArrowDownRight : Minus;
   // A long amount is set as large as its box allows, on one line.
   const long = typeof value === 'string' && value.length > 9;
+  const about = subject || (tone === 'hold' && !failed && !loading ? 'wait' : undefined);
   return (
-    <div className={size === 'sm' ? 'i-stat i-stat--sm' : 'i-stat'} data-subject={subject || (tone === 'hold' && !failed && !loading ? 'wait' : undefined)} data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
+    <div className={size === 'sm' ? 'i-stat i-stat--sm' : 'i-stat'} data-subject={about === 'wait' && nothing(value) ? undefined : about} data-testid={testId} data-state={failed ? 'failed' : loading ? 'loading' : 'ready'}>
       <div className="i-stat__top">
         <span className="i-stat__label">{label}</span>
         {Icon && <span className="i-stat__icon"><Icon size={16} strokeWidth={1.75} /></span>}
