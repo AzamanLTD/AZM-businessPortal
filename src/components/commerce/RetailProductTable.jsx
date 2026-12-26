@@ -241,7 +241,7 @@ export default function RetailProductTable({ query, reserved, adminView, canEdit
                   <Pair figure main={<CostCell product={p} />} />
                   <Pair
                     figure main={counted ? fmtCount(p.stockQty) : 'Not tracked'}
-                    sub={[counted && alertAt !== null && `Alert at ${fmtCount(alertAt)}`, aside > 0 && `${fmtCount(aside)} set aside`].filter(Boolean).join(' · ') || null}
+                    sub={[counted && alertAt !== null && `Alert at ${fmtCount(alertAt)}`, aside > 0 && `${fmtCount(aside)} set aside`, counted && aside === null && reserved && !reserved.isLoading && '— set aside'].filter(Boolean).join(' · ') || null}
                   />
                   <Says>
                     {/* The figure beside it says there is stock; a word is for what is out of the ordinary. */}

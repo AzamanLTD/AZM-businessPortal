@@ -473,7 +473,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user, bizProfile, loading, authed, login, logout, refreshProfile,
       isAdmin, isAdminView, actsAsOwner, isOwner,
-      adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness,
+      adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness, reloadAdminBusinesses: loadAdminBusinesses,
       switching, switchError, pendingEntry,
       businessMoved, clearBusinessMoved, clearPendingEntry, clearSwitchError,
     }}>

@@ -18,6 +18,7 @@ import { isTestingBusiness } from '@/lib/testingBusiness';
 import { Card, Button, Tag, Input, PageHead, StatCard, Empty } from '@/components/instrument';
 import { Search, MapPin, ShieldAlert, RefreshCw } from '@/components/icons';
 import { PAGE_STYLE } from '@/lib/growthShared';
+import TestingPlaces from '@/components/desk/TestingPlaces';
 
 const CATEGORY_ORDER = [
   'FOOD_BEVERAGE', 'REAL_ESTATE', 'LOGISTICS', 'RETAIL',
@@ -34,7 +35,7 @@ const CODE = { color: 'var(--text-2)', fontSize: 13 };
 const typeLabel = (category) => sentence(getTypeConfig(category).label);
 
 export default function AdminMarketplace() {
-  const { adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness, switching, switchError, clearSwitchError } = useAuth();
+  const { adminBusinesses, adminContactsHidden, selectedBusinessId, selectBusiness, switching, switchError, clearSwitchError, reloadAdminBusinesses } = useAuth();
   // An admin role without users.view gets the list without owner contact
   // details (the server says contactsHidden): nothing here needs them, and
   // the page does not offer to search by them.
@@ -141,6 +142,8 @@ export default function AdminMarketplace() {
           </div>
         </div>
       )}
+
+      <TestingPlaces onOpen={handleSelect} onMade={reloadAdminBusinesses} busy={!!switching} />
 
       {/* Search */}
       <div style={{ maxWidth: 420, display: 'grid', gap: 6 }}>
