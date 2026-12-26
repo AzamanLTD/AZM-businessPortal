@@ -104,7 +104,8 @@ describe('who sees what', () => {
     expect(barCategories(nav).map((c) => c.id)).toEqual(['home', 'operations', 'money']);
     expect(sectionIds(nav, 'operations')).toEqual(['orders', 'kitchen']);
     expect(sectionIds(nav, 'money')).toEqual(['disputes']);
-    expect(pages(nav)).not.toContain('/notifications'); // the owner's alone
+    expect(pages(nav)).not.toContain('/notifications'); // needs notifications.view
+    expect(pages(staff('RESTAURANT', ['orders.view', 'notifications.view']))).toContain('/notifications');
     expect(pages(nav)).not.toContain('/kyb');
     expect(pages(nav)).not.toContain('/onboarding');
   });

@@ -134,8 +134,9 @@ describe('route gates mirror the backend permission catalog', () => {
     // Ungated surfaces stay ungated — we mirror the backend, nothing else.
     expect(gateFor('/')).toBeNull();
     expect(gateFor('/settings')).toBeNull();
-    // The business's notifications answer its owner only (bizNotificationController.js:21 on main).
-    expect(gateFor('/notifications').ownerOnly).toBe(true);
+    // Staff read the notices of their own work (services/businessNoticeReaders on the backend).
+    expect(gateFor('/notifications').permission).toBe('notifications.view');
+    expect(gateFor('/notifications').ownerOnly).toBeUndefined();
     // Staff who may manage locations are answered (businessLocationController).
     expect(gateFor('/locations').permission).toBe('locations.manage');
     // Customer chats are private (backend customers.messages).

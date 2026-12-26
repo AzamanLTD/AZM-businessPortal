@@ -21,7 +21,7 @@ describe('the owner of each kind of business', () => {
     ['RETAIL', ['Open point of sale', 'Customer orders', 'Products and stock', 'Low stock and suppliers', 'Business setup']],
     ['HOTEL', ['Open front desk', 'Check in a guest', 'Room bookings', 'Housekeeping', 'Business setup']],
     ['TRANSIT', ['Ticket counter', 'Board passengers', 'Open trips', 'Parcels', 'Business setup']],
-    ['FUEL', ['Station details and hours', 'Attendant shifts', 'Customer orders', 'Business setup']],
+    ['FUEL', ['Fuel and prices', 'Station details and hours', 'Attendant shifts', 'Customer orders', 'Business setup']],
     ['GENERAL', ['Business setup']],
   ])('%s: the daily work first, setup last', (type, expected) => {
     expect(labels(type, all, { till: true, owner: true })).toEqual(expected);

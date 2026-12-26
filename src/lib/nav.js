@@ -63,9 +63,9 @@ export const DOMAINS = [
       { id: 'team-chat', label: 'Team chat', icon: MessageCircle, waitingNoun: 'unread', items: [
         { to: '/team-chat', label: 'Team chat', icon: MessageCircle, count: 'teamChat' },
       ] },
-      // Owner-only on main (bizNotificationController.js:21).
+      // Staff get the notices of the work they hold a right for (services/businessNoticeReaders on the backend).
       { id: 'notifications', label: 'Notifications', icon: Bell, items: [
-        { to: '/notifications', label: 'Notifications', icon: Bell, count: 'notifications', ownerOnly: true },
+        { to: '/notifications', label: 'Notifications', icon: Bell, count: 'notifications', perm: 'notifications.view' },
       ] },
     ],
   },

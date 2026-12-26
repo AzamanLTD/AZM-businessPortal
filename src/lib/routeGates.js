@@ -24,7 +24,7 @@ export const ROUTE_GATES = [
   { path: '/locations',          permission: 'locations.manage' },
   // Azaman Presence: the beacons of each location (routes/businessOS presence, requirePermission).
   { path: '/presence/beacons',   permission: 'presence.beacons.manage' },
-  { path: '/notifications',      ownerOnly: true },
+  { path: '/notifications',      permission: 'notifications.view' },
   { path: '/checkin',            permission: 'reservations.manage' },
   { path: '/onboarding',         ownerOnly: true },
   { path: '/kyb',                ownerOnly: true },

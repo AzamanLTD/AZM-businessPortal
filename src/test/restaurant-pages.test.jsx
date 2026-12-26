@@ -1055,13 +1055,23 @@ describe('Notifications', () => {
     expect(screen.queryByTestId('notifications-failed')).toBeNull();
   });
 
-  it('does not ask for the owner\'s notifications on behalf of staff or an admin looking in', async () => {
+  it('gives staff the notifications of their own work, and says so when there are none', async () => {
+    mount(Notifications, { as: 'staff', rights: 'notifications.view,restaurant.floor.serve' });
+    expect(await screen.findByTestId('notification-ntf-2')).toBeTruthy(); // a table asks for the bill
+    expect(screen.queryByTestId('notification-ntf-1')).toBeNull(); // an order is not theirs
+    cleanup();
     mount(Notifications, { as: 'staff', rights: 'notifications.view' });
-    expect(await screen.findByText(/Notifications go to the owner/)).toBeTruthy();
+    expect(await screen.findByText(/No notifications for you here/)).toBeTruthy();
+    expect(screen.queryByTestId('notifications-failed')).toBeNull();
+  });
+
+  it('does not ask on behalf of staff without the right or an admin looking in', async () => {
+    mount(Notifications, { as: 'staff', rights: 'restaurant.floor.serve' });
+    expect(await screen.findByText(/No notifications for you here/)).toBeTruthy();
     expect(touched('/api/business/notifications')).toBe(false);
     cleanup();
     mount(Notifications, { as: 'admin' });
-    expect(await screen.findByText(/Notifications go to the owner/)).toBeTruthy();
+    expect(await screen.findByText(/No notifications for you here/)).toBeTruthy();
     expect(touched('/api/business/notifications')).toBe(false);
   });
 });
