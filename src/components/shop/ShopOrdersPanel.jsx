@@ -25,7 +25,7 @@ import { shopOrders as api } from '@/lib/api';
 import { getSocket, joinBusinessOrders, leaveBusinessOrders } from '@/lib/socket';
 import {
   LANES, SHOP_RIGHTS_GIVE_BACK, SHOP_RIGHTS_WORK, SHOP_SETTINGS_WORK, actionWord, addressLine, handoverRefusal, laneOf, mayCancel, moneyWord, nextStep,
-  paymentWord, readCode, stageWord,
+  paymentWord, readCode, stageWord, waitingWords,
 } from '@/lib/shopOrdersModel';
 import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
 import { relativeTime } from '@/lib/utils';
@@ -307,12 +307,12 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
 
   return (
     <>
-    <Card style={{ marginTop: 32 }} data-testid="shop-orders-panel">
+    <Card style={{ marginTop: 32 }} data-testid="shop-orders-panel" data-part-count={orders.length || undefined} data-part-note={waitingWords(orders) || undefined}>
       <CardHead>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', width: '100%' }}>
           <div>
             <h2 className="i-h2" style={{ margin: 0 }}>Pickup and delivery</h2>
-            <p className="i-section__lede" style={{ margin: '4px 0 0' }}>Store orders from accepted to handed over. Customers see each step.</p>
+            <p className="i-section__lede" style={{ margin: '4px 0 0' }}>{waitingWords(orders) || 'Store orders from accepted to handed over. Customers see each step.'}</p>
           </div>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             {maySet && options && (
@@ -359,11 +359,11 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
       ) : orders.length === 0 ? (
         <Empty title="No store orders waiting" body="New pickup and delivery orders appear here the moment they are placed." icon={PackageCheck} />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 16, padding: 16 }}>
+        <div className="so-lanes">
           {LANES.map((lane) => {
             const inLane = orders.filter((o) => laneOf(o) === lane.key);
             return (
-              <section key={lane.key} aria-label={lane.title}>
+              <section key={lane.key} aria-label={lane.title} data-empty={inLane.length ? undefined : ''}>
                 <h3 className="i-h3" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center' }}>
                   {lane.title} <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>{inLane.length}</span>
                 </h3>

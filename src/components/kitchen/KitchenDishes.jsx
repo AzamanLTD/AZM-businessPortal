@@ -75,7 +75,7 @@ export default function KitchenDishes({ businessId, soldOut }) {
                     </span>
                     <span className="pos-item__name">{dish.name}</span>
                     <Button variant={gone ? 'primary' : 'default'} busy={soldOut.isChanging(dish.id)} disabled={!soldOut.known}
-                      aria-label={gone ? `Back on: put ${dish.name} back on the menu` : `86: sell ${dish.name} out`}
+                      aria-label={gone ? `Back on: put ${dish.name} back on the menu` : `Mark sold out: ${dish.name}`}
                       onClick={() => soldOut.change(dish.id, dish.name || 'The dish', !gone)}
                       style={{ marginTop: 'auto', alignSelf: 'flex-start' }}>
                       {gone ? 'Back on' : 'Mark sold out'}

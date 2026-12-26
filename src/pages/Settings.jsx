@@ -23,25 +23,14 @@ import TeamAccess from '@/pages/settings/TeamAccess';
 import SignIn from '@/pages/settings/SignIn';
 import ReceivingAccount from '@/components/payments/ReceivingAccount';
 import BusinessMeta from '@/pages/settings/BusinessMeta';
+import { ONBOARDING_CATEGORIES } from '@/lib/onboardingCategories';
 import Developer from '@/pages/settings/Developer';
 import { useMay, plainError, PAGE_STYLE } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { isTestingBusiness } from '@/lib/testingBusiness';
 
-// The categories the server accepts (services/businessService.js VALID_CATEGORIES).
-const CATEGORIES = [
-  { value: 'LOGISTICS', label: 'Transit and transport' },
-  { value: 'FOOD_BEVERAGE', label: 'Restaurants' },
-  { value: 'HOSPITALITY', label: 'Hotels and stays' },
-  { value: 'RETAIL', label: 'Retail' },
-  { value: 'HEALTH_WELLNESS', label: 'Health and wellness' },
-  { value: 'EDUCATION', label: 'Education' },
-  { value: 'ENTERTAINMENT', label: 'Entertainment' },
-  { value: 'FREELANCE_SERVICES', label: 'Services' },
-  { value: 'TECHNOLOGY', label: 'Technology' },
-  { value: 'FINANCIAL_SERVICES', label: 'Financial services' },
-  { value: 'OTHER', label: 'Other' },
-];
+// The five kinds of business there are. One stored before that keeps its own (categoryOptions).
+const CATEGORIES = ONBOARDING_CATEGORIES;
 
 /**
  * The category choices, with the business's stored category among them even

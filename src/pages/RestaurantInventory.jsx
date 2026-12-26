@@ -363,7 +363,7 @@ export default function RestaurantInventory() {
                                   <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
                                     {isOut(item) && sellOut && dishIds.length > 0 && (
                                       <Button size="sm" title="Sell out every dish that uses this ingredient" busy={sellOutDishes.isPending} onClick={() => sellOutDishes.mutate(dishIds)}>
-                                        86 {dishIds.length === 1 ? 'the dish' : `${dishIds.length} dishes`}
+                                        Mark {dishIds.length === 1 ? 'the dish' : `${dishIds.length} dishes`} sold out
                                       </Button>
                                     )}
                                     <Button size="sm" icon={RefreshCw} onClick={() => { setRestocking(item); setQty(''); setQtyError(''); }}>Restock</Button>

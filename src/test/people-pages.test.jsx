@@ -289,6 +289,16 @@ describe('Employees', () => {
     expect(within(role).queryByRole('option', { name: 'Owner' })).toBeNull();
   });
 
+  it.each([['RESTAURANT', ['Waiter', 'Chef'], ['Housekeeper', 'Concierge']], ['HOTEL', ['Waiter', 'Housekeeper', 'Concierge'], []], ['RETAIL', ['Driver', 'Cashier'], ['Waiter', 'Chef', 'Housekeeper', 'Receptionist']]])(
+    'a %s is offered the work that exists there', async (type, there, not) => {
+      mount(<Employees />, startServer(`type=${type}`));
+      await screen.findByTestId('employees-table');
+      fireEvent.click(screen.getByRole('button', { name: 'Add employee' }));
+      const role = within(await screen.findByRole('dialog')).getByLabelText('Role');
+      for (const name of [...there, 'Manager', 'Staff', 'Security']) expect(await within(role).findByRole('option', { name })).toBeTruthy();
+      for (const name of not) expect(within(role).queryByRole('option', { name })).toBeNull();
+    });
+
   it('explains the missing trip right without silently granting it', async () => {
     mount(<Employees />, startServer('type=TRANSIT'));
     await screen.findByTestId('employees-table');
@@ -508,6 +518,16 @@ describe('Scheduling', () => {
     expect(toast.go).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Show the schedule' }));
     await waitFor(() => expect(screen.getAllByTestId('shift-tile').length).toBeGreaterThan(5));
+  });
+
+  it('a usual shift fills both times in one tap', async () => {
+    mount(<Scheduling />, startServer(), '/scheduling');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a shift' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Night' }));
+    expect(screen.getByLabelText('Starts').value).toBe('22:00');
+    expect(screen.getByLabelText('Ends').value).toBe('06:00');
+    expect(screen.getByText(/ends the next day/)).toBeTruthy();
+    expect(asked('POST', /shifts/)).toHaveLength(0);
   });
 
   it('staff with shifts.view only are not asked for the employee list', async () => {

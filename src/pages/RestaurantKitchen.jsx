@@ -508,9 +508,9 @@ export default function RestaurantKitchen() {
                           {sellOut && item.productId && (
                             <Button size="sm" variant="ghost" busy={soldOut.isChanging(item.productId)}
                               title={isOut ? 'Put this dish back on the menu' : 'Sell this dish out'}
-                              aria-label={isOut ? `Back on: put ${item.name} back on the menu` : `86: sell ${item.name} out`}
+                              aria-label={isOut ? `Back on: put ${item.name} back on the menu` : `Mark sold out: ${item.name}`}
                               onClick={() => soldOut.change(item.productId, item.name || 'The dish', !isOut)}>
-                              {isOut ? 'Back on' : '86'}
+                              {isOut ? 'Back on' : 'Mark sold out'}
                             </Button>
                           )}
                         </div>

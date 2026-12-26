@@ -201,7 +201,7 @@ describe('Kitchen', () => {
   it('sells a dish out by its product id, as the server reads it', async () => {
     await mountTickets();
     await screen.findByText('#7');
-    fireEvent.click(screen.getAllByText('86')[0]);
+    fireEvent.click(screen.getAllByText('Mark sold out')[0]);
     await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/toggle-86')).toBe(true));
     expect(bodyOf('POST', '/toggle-86')).toEqual({ productId: 'p1', is86ed: true });
   });
@@ -236,7 +236,7 @@ describe('Kitchen', () => {
     await mountTickets({ as: 'staff', rights: 'restaurant.kitchen.view' });
     await screen.findByText('#7');
     expect(screen.queryByText('Start cooking')).toBeNull();
-    expect(screen.queryByText('86')).toBeNull();
+    expect(screen.queryByText('Mark sold out')).toBeNull();
     expect(hit('GET', '/api/business-os/employees')).toBe(false);
     expect(touched('86ed-items')).toBe(false);
   });

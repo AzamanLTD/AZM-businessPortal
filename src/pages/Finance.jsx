@@ -776,7 +776,7 @@ function ExpensesTab() {
               )}
       </section>
 
-      <Dialog open={entryOpen} onClose={() => setEntryOpen(false)} title="Add a ledger entry">
+      <Dialog open={entryOpen} onClose={() => setEntryOpen(false)} title="Add an entry">
         <form onSubmit={submitEntry} style={{ display: 'grid', gap: 12 }}>
           <Select label="Type" value={entry.type} onChange={(e) => setEntry({ ...entry, type: e.target.value })} options={ENTRY_TYPES} />
           <Input label="Category" placeholder="e.g. Rent, Packaging" value={entry.category} onChange={(e) => setEntry({ ...entry, category: e.target.value })} />

@@ -3,8 +3,8 @@
 // (a hotel's check-in times, a restaurant's cuisine...). They live in
 // businessMeta. The server's profile update does not take businessMeta (it
 // keeps only the fields in services/businessService.js UPDATABLE_FIELDS, and
-// says success), so the page shows what is stored and says editing is not
-// available yet, instead of offering fields that would not be saved.
+// says success), so the page shows what is stored, and nothing at all when
+// nothing is: a box that only says it cannot be used helps nobody.
 import { Fragment } from 'react';
 import { Building, Utensils, Bus, ShoppingBag } from '@/components/icons';
 import { Card, CardHead, CardBody } from '@/components/instrument';
@@ -50,25 +50,21 @@ export default function BusinessMeta({ meta, category }) {
   if (!config) return null;
   const Icon = config.icon;
   const stored = config.fields.filter(([key]) => meta?.[key] !== undefined && meta?.[key] !== null && meta?.[key] !== '');
+  if (stored.length === 0) return null;
   return (
     <Card data-testid="business-meta">
       <CardHead>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} strokeWidth={1.75} color="var(--text-3)" /><h2 className="i-h3">{config.label}</h2></div>
       </CardHead>
       <CardBody>
-        {stored.length > 0 && (
-          <dl className="i-kv" style={{ marginBottom: 16 }}>
-            {stored.map(([key, label]) => (
-              <Fragment key={key}>
-                <dt>{label}</dt>
-                <dd>{show(meta[key])}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        )}
-        <p className="i-small" style={{ margin: 0 }}>
-          {stored.length === 0 ? 'No details are stored for this business. ' : ''}Editing these details is not available yet.
-        </p>
+        <dl className="i-kv" style={{ margin: 0 }}>
+          {stored.map(([key, label]) => (
+            <Fragment key={key}>
+              <dt>{label}</dt>
+              <dd>{show(meta[key])}</dd>
+            </Fragment>
+          ))}
+        </dl>
       </CardBody>
     </Card>
   );
