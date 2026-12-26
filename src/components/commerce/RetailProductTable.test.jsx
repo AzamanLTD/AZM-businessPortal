@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 vi.mock('@/lib/CediRate', () => ({ useCediRate: () => ({ rate: 10 }) }));
@@ -25,10 +25,11 @@ describe('the stock chip in the products table', () => {
     ]);
     expect(screen.getByTestId('stock-chip-o').textContent).toBe('Sold out');
     expect(screen.getByTestId('stock-chip-l').textContent).toBe('Low stock');
-    expect(screen.getByTestId('stock-chip-k').textContent).toBe('In stock');
+    // Its figure says there is stock; a word is only for what needs somebody.
+    expect(screen.queryByTestId('stock-chip-k')).toBeNull();
     expect(screen.queryByTestId('stock-chip-u')).toBeNull();
     const lowRow = screen.getByText('P l').closest('tr');
-    expect(within(lowRow).getAllByRole('cell')[5].textContent).toBe('8');
+    expect(within(lowRow).getByText('Alert at 8')).toBeTruthy();
   });
 
   it('says when Azaman hid a product, not that the shop switched it off', () => {
@@ -41,7 +42,21 @@ describe('the stock chip in the products table', () => {
   it('does not decide "low" from the numbers itself: a server without the fields gets a dash', () => {
     mount([row('a', { stockQty: 1, lowStockThreshold: 5 })]);
     expect(screen.getByTestId('stock-chip-a').textContent).toBe('—');
-    expect(within(screen.getByText('P a').closest('tr')).getAllByRole('cell')[5].textContent).toBe('—');
+    expect(screen.queryByText(/Alert at/)).toBeNull();
     expect(screen.queryByText('Low stock')).toBeNull();
+  });
+
+  it('shows only those that run low, are sold out or have no cost, with how many there are', () => {
+    mount([
+      row('o', { stockLevel: 'OUT', stockQty: 0, costPriceGhs: '3.00' }), row('l', { stockLevel: 'LOW', stockQty: 2 }), row('k', { stockLevel: 'OK' }),
+    ]);
+    const tab = (name) => screen.getByRole('tab', { name });
+    expect(tab('No cost yet').textContent).toBe('No cost yet2');
+    fireEvent.click(tab('Running low'));
+    expect(screen.getAllByTestId('retail-product-row').map((el) => within(el).getByText(/^P /).textContent)).toEqual(['P l']);
+    fireEvent.click(tab('Sold out'));
+    expect(screen.getAllByTestId('retail-product-row')).toHaveLength(1);
+    fireEvent.click(tab('All'));
+    expect(screen.getAllByTestId('retail-product-row')).toHaveLength(3);
   });
 });

@@ -17,6 +17,7 @@ import { AlertCircle, AlertTriangle, Barcode, Pencil, Search } from '@/component
 
 import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag } from '@/components/instrument';
+import { Dots, Find, Over, Pair, Row, Rows, Says, Which, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
@@ -29,6 +30,13 @@ import { serverAlert, stockChip } from '@/components/shelves/shelfModel';
 
 const PAGE = 50;
 
+/** Which of the products: all, or those that need somebody. */
+const KINDS = [
+  { value: '', label: 'All', holds: () => true },
+  { value: 'low', label: 'Running low', tone: 'wait', holds: (p) => stockChip(p)?.key === 'low' },
+  { value: 'out', label: 'Sold out', tone: 'wait', holds: (p) => stockChip(p)?.key === 'out' },
+  { value: 'cost', label: 'No cost yet', holds: (p) => !hasFigure(p.costPriceGhs) },
+];
 
 const text = (value) => (value === null || value === undefined ? '' : String(value));
 
@@ -175,15 +183,16 @@ export function StockDetailsDialog({ product, reservedQty, onClose }) {
 
 export default function RetailProductTable({ query, reserved, adminView, canEdit }) {
   const [search, setSearch] = useState('');
+  const [which, setWhich] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [editing, setEditing] = useState(null);
 
   const products = useMemo(() => asList(query.data?.products), [query.data]);
   const matches = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return products;
-    return products.filter((p) => [p.name, p.sku, p.barcode].some((v) => String(v || '').toLowerCase().includes(needle)));
-  }, [products, search]);
+    const { holds } = KINDS.find((k) => k.value === which) || KINDS[0];
+    return products.filter((p) => holds(p) && (!needle || [p.name, p.sku, p.barcode].some((v) => String(v || '').toLowerCase().includes(needle))));
+  }, [products, search, which]);
   const visible = matches.slice(0, shown);
 
   let body;
@@ -198,7 +207,13 @@ export default function RetailProductTable({ query, reserved, adminView, canEdit
   } else {
     body = (
       <>
-        <Input icon={Search} value={search} onChange={(e) => { setSearch(e.target.value); setShown(PAGE); }} placeholder="Search by name, SKU or barcode" aria-label="Search products" />
+        <Over>
+          <Find name="Search products" placeholder="Name, SKU or barcode" value={search} onChange={(v) => { setSearch(v); setShown(PAGE); }} />
+          <Which
+            name="Which products" value={which} onChange={(v) => { setWhich(v); setShown(PAGE); }}
+            options={KINDS.map(({ value, label, tone, holds }) => ({ value, label, tone, count: products.filter(holds).length }))}
+          />
+        </Over>
         {query.data?.truncated && (
           <div className="i-banner i-banner--hold" role="status">
             <AlertTriangle size={16} strokeWidth={1.75} />
@@ -206,49 +221,39 @@ export default function RetailProductTable({ query, reserved, adminView, canEdit
           </div>
         )}
         {matches.length === 0 ? (
-          <Card><Empty icon={Search} title="No product matches" body="Try a different name, SKU or barcode." /></Card>
+          <Card><Empty icon={Search} title={search.trim() ? 'No product matches' : 'None of them'} body={search.trim() ? 'Try a different name, SKU or barcode.' : 'No product is like that now.'} /></Card>
         ) : (
-          <Card style={{ minWidth: 0 }}>
-            <div className="i-table-wrap">
-              <table className="i-table" data-testid="retail-product-table">
-                <thead>
-                  <tr>
-                    <th>Product</th><th>SKU</th><th>Barcode</th>
-                    <th data-numeric>Cost</th><th data-numeric>On hand</th><th data-numeric>Alert at</th><th data-numeric>Set aside</th>
-                    {canEdit && <th data-numeric><span className="sr-only">Actions</span></th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((p) => (
-                    <tr key={p.id}>
-                      <td style={{ color: 'var(--text)', fontWeight: 500, paddingTop: 10, paddingBottom: 10 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 8px' }}>
-                          {p.name}
-                          {(() => { const chipFor = stockChip(p); if (!chipFor) return null;
-                            const hidden = chipFor.key === 'out' && outOfStockDisplayOf(p) === 'HIDE';
-                            return <span data-testid={`stock-chip-${p.id}`}><Tag tone={hidden ? 'neutral' : chipFor.tone}>{hidden ? 'Sold out, hidden' : chipFor.label}</Tag></span>; })()}
-                          {hiddenByAzaman(p) ? <Tag tone="stop">Hidden by Azaman</Tag> : p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
-                        </span>
-                      </td>
-                      <td>{p.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.sku}</span> : '—'}</td>
-                      <td>{p.barcode ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{p.barcode}</span> : '—'}</td>
-                      <td data-numeric><CostCell product={p} /></td>
-                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>
-                        {p.stockQty === null || p.stockQty === undefined ? 'Not tracked' : fmtCount(p.stockQty)}
-                      </td>
-                      <td data-numeric>{serverAlert(p) === null ? '—' : fmtCount(serverAlert(p))}</td>
-                      <td data-numeric>{fmtCount(reservedUnits(p, reserved?.data))}</td>
-                      {canEdit && (
-                        <td data-numeric>
-                          <Button size="sm" icon={Pencil} onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}>Edit</Button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <Rows name="Products and their stock" testId="retail-product-table" dots={canEdit} head={['Product', 'Cost', 'On hand', <span key="says" className="sr-only">What to do</span>]}>
+            {visible.map((p) => {
+              const open = canEdit ? () => setEditing(p) : undefined;
+              const chip = stockChip(p);
+              const hidden = chip?.key === 'out' && outOfStockDisplayOf(p) === 'HIDE';
+              const alertAt = serverAlert(p);
+              const aside = reservedUnits(p, reserved?.data);
+              const counted = p.stockQty !== null && p.stockQty !== undefined;
+              return (
+                <Row key={p.id} testId="retail-product-row" onOpen={open} quiet={p.isActive === false}>
+                  <Who
+                    name={p.name} src={Array.isArray(p.imageUrls) ? p.imageUrls[0] : null} onOpen={open} openLabel={`Edit ${p.name}`}
+                    detail={p.sku || p.barcode ? <span className="i-code">{[p.sku, p.barcode].filter(Boolean).join(' · ')}</span> : 'No SKU or barcode'}
+                    after={hiddenByAzaman(p) ? <Tag tone="stop">Hidden by Azaman</Tag> : p.isActive === false && <Tag tone="neutral">Inactive</Tag>}
+                  />
+                  <Pair figure main={<CostCell product={p} />} />
+                  <Pair
+                    figure main={counted ? fmtCount(p.stockQty) : 'Not tracked'}
+                    sub={[counted && alertAt !== null && `Alert at ${fmtCount(alertAt)}`, aside > 0 && `${fmtCount(aside)} set aside`, counted && aside === null && reserved && !reserved.isLoading && '— set aside'].filter(Boolean).join(' · ') || null}
+                  />
+                  <Says>
+                    {/* The figure beside it says there is stock; a word is for what is out of the ordinary. */}
+                    {chip && chip.key !== 'ok' && (
+                      <span data-testid={`stock-chip-${p.id}`}><Tag tone={hidden ? 'neutral' : chip.tone}>{hidden ? 'Sold out, hidden' : chip.label}</Tag></span>
+                    )}
+                  </Says>
+                  {canEdit && <Dots of={p.name} items={[{ label: 'Edit stock, cost and codes', icon: Pencil, onClick: open }]} />}
+                </Row>
+              );
+            })}
+          </Rows>
         )}
         {matches.length > visible.length && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -265,7 +270,7 @@ export default function RetailProductTable({ query, reserved, adminView, canEdit
       <div className="i-section__head">
         <div>
           <h2 className="i-h2">Barcodes and SKUs</h2>
-          <p className="i-section__lede">Each product's SKU, barcode, cost and stock. A SKU can belong to one product only. Set aside is held for orders not yet handed over, and is already taken off the figure on hand.</p>
+          <p className="i-section__lede">What each product costs you and how much of it is left. Set aside is held for orders not yet handed over, and is already taken off the figure on hand.</p>
         </div>
       </div>
       {body}

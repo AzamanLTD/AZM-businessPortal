@@ -26,13 +26,13 @@ describe('Units set aside for orders', () => {
     mountPage(RetailInventory, PAGE);
     expect((await cells('retail-low-stock', 'Shea butter 250g')).slice(2)).toEqual(['2', '5', '3']);
     expect((await cells('retail-low-stock', 'Black soap')).slice(2)).toEqual(['0', '5', '0']);
-    await waitFor(async () => expect((await cells('retail-product-table', 'Shea butter 250g')).slice(4, 7)).toEqual(['2', '5', '3']));
-    expect((await cells('retail-product-table', 'Kelewele'))[6]).toBe('—');
+    await waitFor(async () => expect((await cells('retail-product-table', 'Shea butter 250g'))[2]).toBe('2Alert at 5 · 3 set aside'));
+    expect((await cells('retail-product-table', 'Kelewele'))[2]).toMatch(/^Not tracked|— set aside$/);
   });
 
   it('an open count shows them on each line, and the edit dialog says to leave them out', async () => {
     mountPage(RetailInventory, PAGE);
-    await waitFor(async () => expect((await cells('retail-product-table', 'Shea butter 250g'))[6]).toBe('3'));
+    await waitFor(async () => expect((await cells('retail-product-table', 'Shea butter 250g'))[2]).toMatch(/· 3 set aside$/));
     fireEvent.click(screen.getByRole('button', { name: 'Edit Shea butter 250g' }));
     expect(within(await screen.findByRole('dialog')).getByText(/Leave out the 3 units set aside for orders/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -44,7 +44,7 @@ describe('Units set aside for orders', () => {
   it('a feed that failed is a dash in the table, and the stock figure stands', async () => {
     mountPage(RetailInventory, { ...PAGE, fail: 'reserved-stock' });
     const row = await cells('retail-product-table', 'Shea butter 250g');
-    expect([row[4], row[6]]).toEqual(['2', '—']);
+    expect(row[2]).toBe('2Alert at 5 · — set aside');
   });
 
   it('claims nothing when the two reads do not belong together, or an older server says nothing', () => {
