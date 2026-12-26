@@ -166,7 +166,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.removeIt
 describe('repeat edits', () => {
   it('keeps typing done while a save is on its way, and saves it next', async () => {
     open(); await ready();
-    await screen.findByLabelText('Title', {}, { timeout: 5000 }); // the first test also waits for the panel to load
+    chooseHero(); await screen.findByLabelText('Title', {}, { timeout: 5000 }); // the first test also waits for the panel to load
     type('First');
     const gate = holdNext('/me/draft');
     await save();
