@@ -19,15 +19,16 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban, CheckCircle2, Edit2, KeyRound, MoreVertical, Search, Shield, Star, Trash2, UserPlus, Users,
+  Ban, CheckCircle2, Edit2, KeyRound, Search, Shield, Trash2, UserPlus, Users,
 } from '@/components/icons';
 
 import { employeeApi } from '@/lib/marketplaceApi';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
 import {
-  Avatar, Button, Card, CardBody, CardHead, Dialog, DropdownMenu, DropdownMenuItem, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Switch, Tag,
+  Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, Switch, Tag,
 } from '@/components/instrument';
+import { Dots, Find, Over, Pair, Row, Rows, Sift, Which, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { dateOnly, failure, ghs, num, personName, read, said, usdc, useRights } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
@@ -60,8 +61,6 @@ const PAY_PREFERENCES = { AZAMAN_BALANCE: 'Azaman balance', MOMO: 'Mobile money'
 const LEGACY = LEGACY_RIGHTS;
 const expand = expandRights;
 
-// One line that stops at the cell's edge.
-const clip = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const actions = { display: 'flex', justifyContent: 'flex-end', gap: 8 };
 const pair = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 12 };
 
@@ -79,6 +78,12 @@ const payOf = (e, rate) => {
   const [agreed, older] = salary ? [e.salaryAmountGhs, e.salaryAmount] : [e.hourlyRateGhs, e.hourlyRate];
   if (num(agreed) == null && num(older) == null) return salary ? 'No salary set' : 'No rate set';
   return `${num(agreed) != null ? ghs(agreed) : usdc(older, rate)} ${salary ? 'a month' : 'an hour'}`;
+};
+/** The same, in two pieces for the list: the amount, and for how long a time. */
+const payWords = (e, rate) => {
+  const said = payOf(e, rate);
+  const at = said.search(/ (a month|an hour)$/);
+  return at > 0 ? [said.slice(0, at), said.slice(at + 1)] : [null, said];
 };
 /** The same pay as the field of the form: exact when it was agreed in cedis. */
 const payInField = (e, rate) => {
@@ -159,8 +164,6 @@ export default function Employees() {
     const hay = `${e.user?.username || ''} ${e.user?.email || ''} ${e.title || ''} ${e.department || ''}`.toLowerCase();
     return (!q || hay.includes(q)) && (roleFilter === 'ALL' || e.role === roleFilter) && (statusFilter === 'ALL' || e.status === statusFilter);
   });
-  const rated = employees.filter((e) => num(e.ratingCount) > 0);
-  const avgRating = rated.length ? rated.reduce((s, e) => s + num(e.rating), 0) / rated.length : null;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['people', 'employees'] });
 
@@ -301,16 +304,16 @@ export default function Employees() {
     const manageable = mayManage(person, actor);
     if (!manageable && !own) return [];
     const items = [];
-    if (may.update) items.push(<DropdownMenuItem key="edit" onClick={() => openEdit(person)}><Edit2 size={16} strokeWidth={1.75} /> Edit</DropdownMenuItem>);
-    if (manageable && may.rights && templates.data) items.push(<DropdownMenuItem key="rights" onClick={() => openRights(person)}><KeyRound size={16} strokeWidth={1.75} /> Rights</DropdownMenuItem>);
+    if (may.update) items.push({ label: 'Edit', icon: Edit2, onClick: () => openEdit(person) });
+    if (manageable && may.rights && templates.data) items.push({ label: 'Rights', icon: KeyRound, onClick: () => openRights(person) });
     if (manageable && may.terminate && (person.status === 'ACTIVE' || person.status === 'ON_LEAVE')) {
-      items.push(<DropdownMenuItem key="suspend" onClick={() => setStatus.mutate({ person, to: 'SUSPENDED' })}><Ban size={16} strokeWidth={1.75} /> Suspend</DropdownMenuItem>);
+      items.push({ label: 'Suspend', icon: Ban, onClick: () => setStatus.mutate({ person, to: 'SUSPENDED' }) });
     }
     if (manageable && may.terminate && person.status === 'SUSPENDED') {
-      items.push(<DropdownMenuItem key="reactivate" onClick={() => setStatus.mutate({ person, to: 'ACTIVE' })}><CheckCircle2 size={16} strokeWidth={1.75} /> Reactivate</DropdownMenuItem>);
+      items.push({ label: 'Reactivate', icon: CheckCircle2, onClick: () => setStatus.mutate({ person, to: 'ACTIVE' }) });
     }
     if (manageable && may.terminate && person.status !== 'TERMINATED') {
-      items.push(<DropdownMenuItem key="end" danger onClick={() => setEnding(person)}><Trash2 size={16} strokeWidth={1.75} /> End employment</DropdownMenuItem>);
+      items.push({ label: 'End employment', icon: Trash2, onClick: () => setEnding(person), danger: true });
     }
     return items;
   };
@@ -338,28 +341,16 @@ export default function Employees() {
       {head}
 
       <div className="i-stack i-stack--lg">
-        <div className="i-stat-row">
-          <StatCard label="People" icon={Users} loading={list.isLoading} failed={list.isError} value={employees.length} hint="Everyone on the list, past and present" />
-          <StatCard label="Active" icon={CheckCircle2} loading={list.isLoading} failed={list.isError} value={employees.filter((e) => e.status === 'ACTIVE').length} tone="go" />
-          <StatCard label="On leave or suspended" icon={Ban} loading={list.isLoading} failed={list.isError}
-            value={employees.filter((e) => e.status === 'ON_LEAVE' || e.status === 'SUSPENDED').length} />
-          <StatCard label="Average rating" icon={Star} loading={list.isLoading} failed={list.isError}
-            value={avgRating == null ? 'No reviews yet' : `${avgRating.toFixed(1)} / 5`} hint={rated.length ? `From ${rated.length} reviewed ${rated.length === 1 ? 'person' : 'people'}` : null} />
-        </div>
-
-        {/* One column no wider than the page: a wide table scrolls inside its card. */}
+        {/* One column no wider than the page. */}
         <section className="i-section" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
-          <div className="i-toolbar">
-            <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-              <Input label="Search" icon={Search} placeholder="Search by username, email or title" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search employees" />
-            </div>
-            <div style={{ flex: '0 1 200px', minWidth: 150 }}>
-              <Select label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every role' }, ...ROLES]} aria-label="Role" />
-            </div>
-            <div style={{ flex: '0 1 200px', minWidth: 150 }}>
-              <Select label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={[{ value: 'ALL', label: 'Every status' }, ...STATUSES]} aria-label="Status" />
-            </div>
-          </div>
+          <Over>
+            <Which name="Which people" value={statusFilter} onChange={setStatusFilter} options={[
+              { value: 'ALL', label: 'Everyone', count: list.data ? employees.length : null },
+              ...STATUSES.map((st) => ({ value: st.value, label: st.label, count: list.data ? employees.filter((e) => e.status === st.value).length : null, tone: st.value === 'ACTIVE' ? 'money' : undefined })),
+            ]} />
+            <Find name="Search employees" placeholder="Name, email or title" value={search} onChange={setSearch} />
+            <Sift groups={[{ key: 'role', name: 'Role', value: roleFilter === 'ALL' ? '' : roleFilter, onChange: (v) => setRoleFilter(v || 'ALL'), options: [{ value: '', label: 'Every role' }, ...ROLES] }]} />
+          </Over>
 
           {list.isLoading ? <Skel style={{ height: 260 }} />
             : list.isError ? <Card><Failed {...failure(list.error, { what: 'the employee list', right: 'employees.view' })} onRetry={() => list.refetch()} /></Card>
@@ -369,49 +360,23 @@ export default function Employees() {
               ) : shown.length === 0 ? (
                 <Card><Empty icon={Search} title="No one matches" body="Try another search, role or status." /></Card>
               ) : (
-                <Card>
-                  <div className="i-table-wrap">
-                    <table className="i-table" data-testid="employees-table">
-                      <thead>
-                        <tr><th>Person</th><th>Role</th><th>Status</th><th data-numeric>Pay</th><th data-numeric>Rating</th><th data-numeric>Worked</th><th style={{ right: 0, zIndex: 3 }}>Actions</th></tr>
-                      </thead>
-                      <tbody>
-                        {shown.map((e) => {
-                          const st = statusOf(e.status);
-                          const items = menuFor(e);
-                          return (
-                            <tr key={e.id} data-testid="employee-row" onClick={() => setViewing(e)} style={{ cursor: 'pointer' }}>
-                              <td style={{ paddingBlock: 10 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                                  <Avatar name={personName(e.user)} size={32} />
-                                  <div style={{ minWidth: 0 }}>
-                                    <button type="button" className="i-row-button" style={{ maxWidth: 240, ...clip }} onClick={(ev) => { ev.stopPropagation(); setViewing(e); }}>{personName(e.user)}</button>
-                                    <div className="i-small" style={{ maxWidth: 240, ...clip }}>{e.user?.email || ''}</div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td style={{ paddingBlock: 10 }}>
-                                <div style={{ color: 'var(--text)' }}>{roleLabel(e.role)}</div>
-                                <div className="i-small" style={{ maxWidth: 220, ...clip }}>{[e.title, e.department].filter(Boolean).join(' · ') || 'No title'}</div>
-                              </td>
-                              <td><Tag tone={st.tone}>{st.label}</Tag></td>
-                              <td data-numeric>{payOf(e, rate)}</td>
-                              <td data-numeric>{num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} (${e.ratingCount})` : '—'}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{`${num(e.totalShifts) ?? '—'} shifts · ${num(e.totalHours) ?? '—'} h`}</td>
-                              <td style={{ textAlign: 'right', width: 1, position: 'sticky', right: 0, background: 'var(--surface)' }} onClick={(ev) => ev.stopPropagation()}>
-                                {items.length > 0 && (
-                                  <DropdownMenu trigger={<Button size="sm" variant="ghost" iconOnly style={{ width: 48, height: 48 }} icon={MoreVertical} aria-label={`Actions for ${personName(e.user)}`} />}>
-                                    {items}
-                                  </DropdownMenu>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
+                <Rows name="Employees" testId="employees-table" head={['Person', 'Role', 'Pay', 'Worked']}>
+                  {shown.map((e) => {
+                    const st = statusOf(e.status);
+                    const [amount, every] = payWords(e, rate);
+                    const stars = num(e.ratingCount) > 0 ? `${num(e.rating).toFixed(1)} of 5 from ${e.ratingCount}` : null;
+                    return (
+                      <Row key={e.id} testId="employee-row" quiet={e.status === 'TERMINATED'} onOpen={() => setViewing(e)}>
+                        <Who name={personName(e.user)} detail={e.user?.email} onOpen={() => setViewing(e)} after={e.status === 'ACTIVE' ? null : <Tag tone={st.tone}>{st.label}</Tag>} />
+                        <Pair main={roleLabel(e.role)} sub={[e.title, e.department].filter(Boolean).join(', ') || null} />
+                        <Pair figure main={amount} sub={every} />
+                        <Pair wide figure main={num(e.totalHours) == null ? null : `${num(e.totalHours).toLocaleString('en-GB')} h`}
+                          sub={[num(e.totalShifts) == null ? null : `${num(e.totalShifts).toLocaleString('en-GB')} shifts`, stars].filter(Boolean).join(', ') || null} />
+                        <Dots of={personName(e.user)} label={`Actions for ${personName(e.user)}`} items={menuFor(e)} />
+                      </Row>
+                    );
+                  })}
+                </Rows>
               )}
           {templates.isError && may.rights && (
             <Failed inline title="The list of rights could not be loaded just now, so rights cannot be changed here." onRetry={() => templates.refetch()} />

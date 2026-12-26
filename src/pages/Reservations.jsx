@@ -31,7 +31,6 @@
  * opening-hours preview reports every day closed.
  */
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Clock, Info, RefreshCw, Search, UserX, Users, CheckCircle2,
@@ -42,13 +41,14 @@ import { describeNoShowOutcome } from '@/lib/mutationOutcome';
 import { locations } from '@/lib/api';
 import { reservations, bookingOpsApi } from '@/lib/marketplaceApi';
 import { fmtCount, fmtUsdcAsCedi, toNumber } from '@/lib/commerceMoney';
-import { formatDateTime } from '@/lib/utils';
+import { Do, Dots, Find, Narrow, Over, Pair, Row, Rows, Says, Stands, Which, Who } from '@/components/rows/Rows';
+import { formatDateTime, shortDay } from '@/lib/utils';
 import { fmtGhs } from '@/lib/cedi';
 import { addDays, dayLabel as dateLabel, guestOf, hoursLine, isDayStay, nightsOf, stayLine } from '@/lib/hotelModel';
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
 import {
-  Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea, Well,
+  Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea, Well,
 } from '@/components/instrument';
 import { PaymentChip, usePaymentsOf } from '@/components/payments/PaymentLink';
 import QueryFailed from '@/components/commerce/QueryFailed';
@@ -78,7 +78,7 @@ const STATUS = {
 };
 const statusOf = (status) => STATUS[status] || { label: status ? String(status) : 'Unknown status', tone: 'neutral' };
 const STATUS_OPTIONS = [
-  { value: 'all', label: 'Every status' },
+  { value: 'all', label: 'All' },
   ...Object.entries(STATUS).map(([value, meta]) => ({ value, label: meta.label })),
 ];
 
@@ -424,7 +424,7 @@ export default function Reservations() {
 
               <Toolbar
                 search={search} onSearch={setSearch}
-                statusFilter={statusFilter} onStatus={setStatusFilter}
+                statusFilter={statusFilter} onStatus={setStatusFilter} stats={stats}
                 branches={branches} branchId={branchId} onBranch={setBranchId}
                 from={from} onFrom={setFrom} to={to} onTo={setTo}
                 narrowing={narrowing} onClear={clearNarrowing}
@@ -587,12 +587,10 @@ function StatRow({ stats, loading, failed }) {
   );
   return (
     <div className="i-stat-row" data-testid="reservations-stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))' }}>
-      {tile('total', 'All bookings', stats?.total, { icon: CalendarDays, hint: stats ? `${fmtCount(stats.cancelled)} cancelled` : undefined })}
-      {tile('pending', 'Pending', stats?.pending, { icon: Clock, tone: stats?.pending > 0 ? 'hold' : 'neutral', hint: 'Waiting for your answer' })}
-      {tile('confirmed', 'Confirmed', stats?.confirmed, { icon: CheckCircle2 })}
-      {tile('checked-in', 'Checked in', stats?.checkedIn, { icon: Users, tone: stats?.checkedIn > 0 ? 'go' : 'neutral', hint: 'Arrived, not yet out' })}
-      {tile('completed', 'Completed', stats?.completed, { icon: CheckCircle2, hint: 'Checked out or completed' })}
-      {tile('no-show', 'No-shows', stats?.noShows, { icon: UserX, tone: stats?.noShows > 0 ? 'stop' : 'neutral' })}
+      {tile('pending', 'To answer', stats?.pending, { icon: Clock, subject: 'wait', hint: 'They wait for your yes or no' })}
+      {tile('checked-in', 'Here now', stats?.checkedIn, { icon: Users, subject: 'people', hint: 'Arrived, not yet out' })}
+      {tile('total', 'All bookings', stats?.total, { icon: CalendarDays, hint: stats ? `${fmtCount(stats.confirmed)} confirmed, ${fmtCount(stats.completed)} completed, ${fmtCount(stats.cancelled)} cancelled` : undefined })}
+      {tile('no-show', 'Did not come', stats?.noShows, { icon: UserX, tone: stats?.noShows > 0 ? 'stop' : 'neutral' })}
     </div>
   );
 }
@@ -681,25 +679,35 @@ function dayLabel(slot) {
 }
 
 function Toolbar({
-  search, onSearch, statusFilter, onStatus, branches, branchId, onBranch, from, onFrom, to, onTo, narrowing, onClear,
+  search, onSearch, statusFilter, onStatus, stats, branches, branchId, onBranch, from, onFrom, to, onTo, narrowing, onClear,
 }) {
+  const count = { PENDING: stats?.pending, CONFIRMED: stats?.confirmed, CHECKED_IN: stats?.checkedIn, NO_SHOW: stats?.noShows };
+  const branch = branches.find((b) => b.id === branchId);
+  const used = [
+    branch && { key: 'branch', name: 'Branch', words: branch.label || 'Unnamed branch', clear: () => onBranch('all') },
+    from && { key: 'from', name: 'From', words: `From ${shortDay(from)}`, clear: () => onFrom('') },
+    to && { key: 'to', name: 'To', words: `To ${shortDay(to)}`, clear: () => onTo('') },
+  ].filter(Boolean);
   return (
-    <div className="i-toolbar" data-testid="reservations-filters">
-      <div style={{ flex: '1 1 220px', minWidth: 180 }}>
-        <Input label="Search" icon={Search} placeholder="Reference, username or phone" value={search} onChange={(e) => onSearch(e.target.value)} data-testid="reservations-search" />
-      </div>
-      <div style={{ flex: '0 1 190px' }}>
-        <Select label="Status" value={statusFilter} onChange={(e) => onStatus(e.target.value)} options={STATUS_OPTIONS} data-testid="reservations-status" />
-      </div>
-      {branches.length > 0 && (
-        <div style={{ flex: '0 1 190px' }}>
-          <Select label="Branch" value={branchId} onChange={(e) => onBranch(e.target.value)} data-testid="reservations-branch"
-            options={[{ value: 'all', label: 'Every branch' }, ...branches.map((b) => ({ value: b.id, label: b.label || 'Unnamed branch' }))]} />
-        </div>
-      )}
-      <div style={{ flex: '0 1 150px' }}><Input type="date" label="From" value={from} onChange={(e) => onFrom(e.target.value)} /></div>
-      <div style={{ flex: '0 1 150px' }}><Input type="date" label="To" value={to} onChange={(e) => onTo(e.target.value)} /></div>
-      {narrowing && <div className="i-toolbar__end"><Button variant="ghost" onClick={onClear}>Clear the filters</Button></div>}
+    <div data-testid="reservations-filters">
+      <Over>
+        <Which name="Which bookings" value={statusFilter} onChange={onStatus}
+          options={STATUS_OPTIONS.map((o) => ({ ...o, count: count[o.value], tone: o.value === 'PENDING' ? 'wait' : undefined }))} />
+        <Find name="Search the bookings" placeholder="Reference, username or phone" value={search} onChange={onSearch} testId="reservations-search" />
+        <Narrow name="Branch and dates" used={used}>
+          {() => (
+            <div style={{ display: 'grid', gap: 12 }}>
+              {branches.length > 0 && (
+                <Select label="Branch" value={branchId} onChange={(e) => onBranch(e.target.value)} data-testid="reservations-branch"
+                  options={[{ value: 'all', label: 'Every branch' }, ...branches.map((b) => ({ value: b.id, label: b.label || 'Unnamed branch' }))]} />
+              )}
+              <Input type="date" label="From" value={from} onChange={(e) => onFrom(e.target.value)} />
+              <Input type="date" label="To" value={to} onChange={(e) => onTo(e.target.value)} />
+            </div>
+          )}
+        </Narrow>
+        {narrowing && <Button variant="ghost" onClick={onClear}>Clear the filters</Button>}
+      </Over>
     </div>
   );
 }
@@ -743,108 +751,78 @@ function ReservationTable({
   const paymentOf = usePaymentsOf('STAY', rows.map((r) => r.id));
   const now = Date.now();
   return (
-    <Card style={{ minWidth: 0 }}>
-      <div className="i-table-wrap">
-        <table className="i-table" style={{ minWidth: 900 }} data-testid="reservations-table">
-          <thead>
-            <tr>
-              <th>Guest</th>
-              <th>When</th>
-              <th data-numeric>Party</th>
-              <th>Branch</th>
-              <th data-numeric>Price</th>
-              <th>Status</th>
-              <th><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const meta = statusOf(r.status);
-              const live = r.status === 'PENDING' || r.status === 'CONFIRMED';
-              const ended = (stamp(r.endDatetime) ?? Infinity) < now;
-              const busy = busyId === r.id;
-              const proposal = hasProposal(r);
-              const paid = isPaidIn(r);
-              const name = nameOf(r);
-              const stay = isStay(r);
-              return (
-                <tr key={r.id} data-testid="reservation-row" data-ref={r.reservationRef} style={{ verticalAlign: 'top' }}>
-                  <td style={{ paddingTop: 12, paddingBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                      <span style={{ flex: 'none', display: 'inline-flex' }}><Avatar name={name} size={28} src={r.customer?.profilePictureUrl || undefined} /></span>
-                      <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
-                        <div className="i-strong" style={{ overflowWrap: 'anywhere' }}>{name}</div>
-                        <div className="i-small">
-                          <Code>{r.reservationRef}</Code>{phoneOf(r) ? ` · ${phoneOf(r)}` : ''}
-                        </div>
-                        {r.customerNotes && <div className="i-small">{`“${r.customerNotes}”`}</div>}
-                        {r.businessNotes && <div className="i-small">{`Your note: ${r.businessNotes}`}</div>}
-                      </div>
-                    </div>
-                  </td>
-                  <td style={{ paddingTop: 12, paddingBottom: 12 }}>
-                    <div style={{ color: 'var(--text)', whiteSpace: 'nowrap' }}>{!stay ? formatDateTime(r.startDatetime) : isDayStay(r) ? dateLabel(r.startDatetime) : `${dateLabel(r.startDatetime)} to ${dateLabel(r.endDatetime)}`}</div>
-                    {stay && <div className="i-small">{isDayStay(r) ? `For the day, ${hoursLine(r)}` : `${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`}</div>}
-                    {!stay && untilText(r.startDatetime, r.endDatetime) && <div className="i-small">{untilText(r.startDatetime, r.endDatetime)}</div>}
-                    {proposal && (
-                      <div style={{ marginTop: 8, padding: '10px 12px', borderRadius: 'var(--r2)', background: 'var(--hold-bg)', border: '1px solid var(--hold-edge)', display: 'grid', gap: 6 }} data-testid="reservation-proposal">
-                        <div style={{ font: '600 13px/1.3 var(--font)', color: 'var(--hold)' }}>{stay ? 'Other dates offered' : 'New time proposed'}</div>
-                        <div style={{ font: '500 14px/1.4 var(--font)', color: 'var(--text)' }}>{offeredText(r)}</div>
-                        {r.counterProposeMessage && <div className="i-small" style={{ color: 'var(--text-2)' }}>{`“${r.counterProposeMessage}”`}</div>}
-                        <div className="i-small">Waiting for the guest's answer.</div>
-                        {can.negotiate && (
-                          <div><Button size="sm" variant="ghost" disabled={busy} aria-label={`Take back the time offered for ${r.reservationRef}`} onClick={() => onTakeBack(r)}>Take it back</Button></div>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                  <td data-numeric style={{ paddingTop: 12 }}>{r.partySize ?? '—'}</td>
-                  <td style={{ paddingTop: 12, color: 'var(--text-2)' }}>
-                    {!r.locationId ? 'No branch recorded' : branchesReady ? (branchName(r.locationId) || 'Branch no longer listed') : '—'}
-                  </td>
-                  <td data-numeric style={{ paddingTop: 12 }}>
-                    <div>{priceOf(r, rate)}</div>
-                    {paid && live && <div className="i-small">Paid in Azaman</div>}
-                    <PaymentChip payment={paymentOf(r.id)} whose={r.reservationRef} />
-                  </td>
-                  <td style={{ paddingTop: 12 }}><Tag tone={meta.tone}>{meta.label}</Tag></td>
-                  <td style={{ paddingTop: 8, paddingBottom: 8 }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
-                      {can.work && r.status === 'PENDING' && (
-                        <Button size="sm" disabled={busy} aria-label={`Confirm booking ${r.reservationRef}`} onClick={() => onConfirm(r)}>Confirm</Button>
-                      )}
-                      {can.work && r.status === 'CONFIRMED' && !paid && (
-                        <Button size="sm" disabled={busy} aria-label={`Check in ${r.reservationRef}`} onClick={() => onCheckIn(r)}>Check in</Button>
-                      )}
-                      {r.status === 'CONFIRMED' && paid && (
-                        can.byQr
-                          ? <Link to="/checkin" className="i-btn i-btn--sm" aria-label={`Check in ${r.reservationRef} by QR or ID check`}>Check in by QR or ID</Link>
-                          : <span className="i-small">Checks in by QR or ID check</span>
-                      )}
-                      {can.work && r.status === 'CHECKED_IN' && (
-                        <Button size="sm" disabled={busy} aria-label={`Check out ${r.reservationRef}`} onClick={() => onCheckOut(r)}>Check out</Button>
-                      )}
-                      {can.work && r.status === 'CONFIRMED' && ended && (
-                        <Button size="sm" disabled={busy} aria-label={`Mark ${r.reservationRef} as a no-show`} onClick={() => onNoShow(r)}>No-show</Button>
-                      )}
-                      {can.negotiate && live && !proposal && !paid && r.customerId !== null && (
-                        <Button size="sm" variant="ghost" disabled={busy} aria-label={`Propose another time for ${r.reservationRef}`} onClick={() => onMove(r)}>{stay ? 'Other dates' : 'Another time'}</Button>
-                      )}
-                      {can.work && live && (
-                        <Button size="sm" variant="danger" disabled={busy}
-                          aria-label={`${r.status === 'PENDING' ? 'Decline' : 'Cancel'} booking ${r.reservationRef}`} onClick={() => onCancel(r)}>
-                          {r.status === 'PENDING' ? 'Decline' : 'Cancel'}
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <Rows name="Bookings" testId="reservations-table" head={['Guest', 'When', 'Price', 'How it stands', '']}>
+      {rows.map((r) => {
+        const meta = statusOf(r.status);
+        const live = r.status === 'PENDING' || r.status === 'CONFIRMED';
+        const ended = (stamp(r.endDatetime) ?? Infinity) < now;
+        const busy = busyId === r.id;
+        const proposal = hasProposal(r);
+        const paid = isPaidIn(r);
+        const stay = isStay(r);
+        const ref = r.reservationRef;
+        const where = !r.locationId ? null : branchesReady ? (branchName(r.locationId) || 'Branch no longer listed') : null;
+        const people = r.partySize ? `${r.partySize} ${r.partySize === 1 ? 'person' : 'people'}` : null;
+        const when = !stay ? formatDateTime(r.startDatetime) : isDayStay(r) ? dateLabel(r.startDatetime) : `${dateLabel(r.startDatetime)} to ${dateLabel(r.endDatetime)}`;
+        const long = !stay ? untilText(r.startDatetime, r.endDatetime) : isDayStay(r) ? `For the day, ${hoursLine(r)}` : `${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`;
+        return (
+          <Row key={r.id} testId="reservation-row" code={ref} quiet={!live && r.status !== 'CHECKED_IN'}>
+            <Who
+              name={nameOf(r)} src={r.customer?.profilePictureUrl}
+              detail={(
+                <>
+                  {[ref, phoneOf(r)].filter(Boolean).join(' · ')}
+                  {r.customerNotes && <q className="rw-said">{r.customerNotes}</q>}
+                  {r.businessNotes && <span className="rw-said">{`Your note: ${r.businessNotes}`}</span>}
+                </>
+              )}
+            />
+            <td className="rw-pair">
+              <span className="rw-pair__main">{when}</span>
+              <span className="rw-pair__sub">{[long, people, where].filter(Boolean).join(' · ')}</span>
+              {proposal && (
+                <div className="rw-offer" data-testid="reservation-proposal">
+                  <strong>{stay ? 'Other dates offered' : 'New time proposed'}</strong>
+                  <span>{offeredText(r)}</span>
+                  {r.counterProposeMessage && <q>{r.counterProposeMessage}</q>}
+                  <small>Waiting for the guest's answer.</small>
+                </div>
+              )}
+            </td>
+            <td className="rw-pair" data-figure="">
+              <span className="rw-pair__main">{priceOf(r, rate)}</span>
+              {paid && live ? <span className="rw-pair__sub">Paid in Azaman</span> : null}
+              <PaymentChip payment={paymentOf(r.id)} whose={ref} />
+            </td>
+            <Pair main={<Stands tone={meta.tone}>{meta.label}</Stands>} />
+            <Says>
+              {can.work && r.status === 'PENDING' && (
+                <Do icon={CheckCircle2} tone="go" disabled={busy} label={`Confirm booking ${ref}`} onClick={() => onConfirm(r)}>Confirm</Do>
+              )}
+              {can.work && r.status === 'CONFIRMED' && !paid && (
+                <Do icon={Users} disabled={busy} label={`Check in ${ref}`} onClick={() => onCheckIn(r)}>Check in</Do>
+              )}
+              {r.status === 'CONFIRMED' && paid && (can.byQr
+                ? <Do icon={Users} to="/checkin" label={`Check in ${ref} by QR or ID check`}>Check in by QR or ID</Do>
+                : <span className="i-small">Checks in by QR or ID check</span>)}
+              {can.work && r.status === 'CHECKED_IN' && (
+                <Do disabled={busy} label={`Check out ${ref}`} onClick={() => onCheckOut(r)}>Check out</Do>
+              )}
+              {can.work && r.status === 'CONFIRMED' && ended && (
+                <Do icon={UserX} tone="stop" disabled={busy} label={`Mark ${ref} as a no-show`} onClick={() => onNoShow(r)}>Did not come</Do>
+              )}
+              {proposal && can.negotiate && (
+                <Do disabled={busy} label={`Take back the time offered for ${ref}`} onClick={() => onTakeBack(r)}>Take it back</Do>
+              )}
+            </Says>
+            <Dots of={ref} items={[
+              can.negotiate && live && !proposal && !paid && r.customerId !== null && { label: stay ? 'Offer other dates' : 'Offer another time', icon: CalendarClock, disabled: busy, onClick: () => onMove(r) },
+              can.work && live && { label: r.status === 'PENDING' ? 'Decline it' : 'Cancel the booking', icon: UserX, danger: true, disabled: busy, onClick: () => onCancel(r) },
+            ]} />
+          </Row>
+        );
+      })}
+    </Rows>
   );
 }
 

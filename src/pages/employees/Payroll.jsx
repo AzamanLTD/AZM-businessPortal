@@ -18,6 +18,7 @@ import { payrollApi, ewaApi } from '@/lib/marketplaceApi';
 import {
   Avatar, Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
+import { Do, Pair, Row as Line, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, num, personName, said, useRights, usdc as usdcAt } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
@@ -430,8 +431,8 @@ export default function Payroll() {
       queryClient.invalidateQueries({ queryKey: ['payroll-ewa', 'summary'] });
     } catch (refreshErr) {
       console.error(refreshErr);
-      toast.neutral('Withdrawal confirmed by the server — EWA details failed to refresh', {
-        description: 'The payout succeeded; only the on-screen balance/history failed to reload. Reopen the EWA portal to see the updated figures.',
+      toast.neutral('Withdrawal confirmed by the server — the figures could not be read again', {
+        description: 'The payout succeeded; only the on-screen balance/history failed to reload. Open this person again to see the updated figures.',
       });
     }
   };
@@ -465,7 +466,7 @@ export default function Payroll() {
 
   const tabOptions = [
     { value: 'payroll', label: 'Payroll' },
-    ...(canEwa ? [{ value: 'ewa', label: 'EWA Management' }] : []),
+    ...(canEwa ? [{ value: 'ewa', label: 'Early wages' }] : []),
   ];
 
   return (
@@ -497,21 +498,20 @@ export default function Payroll() {
       {tab === 'payroll' ? (
         <>
           <div className="i-stat-row">
+            <StatCard label="Net wages" icon={Wallet} subject="money" value={payFigure(summary?.pay, 'net', summary?.totalNet, rate)}
+              hint={summary?.pay?.withoutFigure > 0 ? `${summary.pay.withoutFigure} without a figure` : 'What people take home'}
+              loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-net" />
+            <StatCard label="Waiting to be paid" icon={Clock} subject="wait" value={summary?.pending}
+              hint={summary ? `${summary.processed} paid · ${summary.failed} failed` : undefined}
+              loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-pending" />
             <StatCard label="Gross wages" icon={Banknote} value={payFigure(summary?.pay, 'gross', summary?.totalGross, rate)}
               hint={summary ? `${summary.totalEmployees} on the register` : undefined}
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-gross" />
-            <StatCard label="Net wages" icon={Wallet} value={payFigure(summary?.pay, 'net', summary?.totalNet, rate)}
-              hint={summary?.pay?.withoutFigure > 0 ? `${summary.pay.withoutFigure} without a figure` : 'After EWA taken back'}
-              loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-net" />
-            <StatCard label="EWA taken back" icon={ArrowUpCircle} value={payFigure(summary?.pay, 'takenEarly', summary?.totalEwa, rate)}
-              hint="Early withdrawals deducted"
+            <StatCard label="Taken early" icon={ArrowUpCircle} value={payFigure(summary?.pay, 'takenEarly', summary?.totalEwa, rate)}
+              hint="Wages paid before the day, now taken off"
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-ewa-taken" />
             <StatCard label="Overtime" icon={TrendingUp} value={payFigure(summary?.pay, 'overtime', summary?.totalOvertime, rate)}
               loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-overtime" />
-            <StatCard label="Waiting to be paid" icon={Clock} value={summary?.pending}
-              tone={summary?.pending > 0 ? 'hold' : 'neutral'}
-              hint={summary ? `${summary.processed} paid · ${summary.failed} failed` : undefined}
-              loading={summaryQuery.isLoading} failed={summaryFailed} testId="payroll-pending" />
           </div>
           {summaryFailed && (
             <div style={{ marginTop: 12 }}>
@@ -568,78 +568,42 @@ export default function Payroll() {
                 )}
               /></Card>
             ) : (
-              <Card>
-                <div className="i-table-wrap">
-                  <table className="i-table" data-testid="payroll-register">
-                    <thead>
-                      <tr>
-                        <th>Employee</th>
-                        <th>Pay type</th>
-                        <th data-numeric>Gross</th>
-                        <th data-numeric>Deductions</th>
-                        <th data-numeric>Net</th>
-                        <th>Status</th>
-                        <th data-numeric>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {records.map((record) => {
-                        const name = personName(record.employee?.user);
-                        const ewaTaken = num(record.ewaDeduction) || 0;
-                        return (
-                          <tr key={record.id}>
-                            <td style={{ paddingBlock: 10 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                <Avatar name={name} size={32} />
-                                <div style={{ minWidth: 0 }}>
-                                  <div style={{ fontWeight: 500, color: 'var(--text)' }}>{name}</div>
-                                  <div className="i-small">{record.employee?.title || roleWords(record.employee?.role)}</div>
-                                </div>
-                              </div>
-                            </td>
-                            <td>{PAY_TYPE_WORDS[record.payrollType] || record.payrollType || 'Salary'}</td>
-                            <td data-numeric>{payFigure(record.pay, 'gross', record.grossAmount, rate)}</td>
-                            <td data-numeric style={{ paddingBlock: 10 }}>
-                              {inCedis(record) ? fmtGhs(record.pay.takenEarly) : usdc(deductionsOf(record))}
-                              {ewaTaken > 0 && !inCedis(record) && <div className="i-small i-num" style={{ whiteSpace: 'nowrap' }}>incl. {usdc(ewaTaken)} EWA</div>}
-                            </td>
-                            <td data-numeric style={{ fontWeight: 600, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{payFigure(record.pay, 'net', record.netAmount, rate)}</td>
-                            <td style={{ paddingBlock: 10 }}>
-                              <StatusTag status={record.status} />
-                              {record.failureReason && (
-                                <div className="i-small" style={{ color: 'var(--stop)', marginTop: 4, maxWidth: 220 }}>{record.failureReason}</div>
-                              )}
-                            </td>
-                            <td data-numeric>
-                              <div style={{ display: 'inline-flex', gap: 6 }}>
-                                <Button size="sm" variant="ghost" onClick={() => setSelectedRecord(record)}>View breakdown</Button>
-                                {canDisburse && record.status === 'PENDING' && !inCedis(record) && (
-                                  <Button size="sm" busy={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>
-                                    Disburse
-                                  </Button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
+              <Rows name="Payroll register" testId="payroll-register" dots={false} head={['Employee', 'To pay', 'Wages before', 'How it stands', '']}>
+                {records.map((record) => {
+                  const name = personName(record.employee?.user);
+                  const ewaTaken = num(record.ewaDeduction) || 0;
+                  const taken = Math.abs(num(inCedis(record) ? record.pay.takenEarly : deductionsOf(record)) || 0);
+                  const short = (num(record.netAmount) || 0) < 0;
+                  const mayPay = canDisburse && record.status === 'PENDING' && !inCedis(record);
+                  const stands = STATUS[record.status] || { tone: 'neutral', label: record.status || 'Unknown' };
+                  return (
+                    <Line key={record.id} onOpen={() => setSelectedRecord(record)}>
+                      <Who name={name} detail={[record.employee?.title || roleWords(record.employee?.role), PAY_TYPE_WORDS[record.payrollType] || record.payrollType || 'Salary'].filter(Boolean).join(' · ')}
+                        onOpen={() => setSelectedRecord(record)} openLabel={`View breakdown for ${name}`} />
+                      <Pair figure main={<span style={short ? { color: 'var(--stop)' } : undefined}>{payFigure(record.pay, 'net', record.netAmount, rate)}</span>} />
+                      <Pair figure wide main={payFigure(record.pay, 'gross', record.grossAmount, rate)}
+                        sub={taken ? `less ${inCedis(record) ? fmtGhs(taken) : usdc(taken)}${ewaTaken > 0 || inCedis(record) ? ' taken early' : ''}` : 'nothing taken off'} />
+                      <Pair main={<Stands tone={stands.tone}>{stands.label}</Stands>} sub={record.failureReason || null} />
+                      <Says>
+                        {mayPay && <Do icon={Banknote} label={`Disburse to ${name}`} disabled={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>Disburse</Do>}
+                      </Says>
+                    </Line>
+                  );
+                })}
+              </Rows>
             )}
           </section>
         </>
       ) : (
         <>
           <div className="i-stat-row">
-            <StatCard label="Accrued across people" icon={TrendingUp} value={usdc(ewaSummary?.totalAccrued)}
+            <StatCard label="Earned so far" icon={TrendingUp} value={usdc(ewaSummary?.totalAccrued)}
               hint={ewaSummary ? `${ewaSummary.totalEmployees} active ${ewaSummary.totalEmployees === 1 ? 'person' : 'people'}` : undefined}
               loading={ewaSummaryQuery.isLoading} failed={ewaSummaryQuery.isError} testId="ewa-accrued" />
             <StatCard label="Taken early" icon={ArrowUpCircle} value={usdc(ewaSummary?.totalWithdrawn)}
               loading={ewaSummaryQuery.isLoading} failed={ewaSummaryQuery.isError} testId="ewa-withdrawn" />
             <StatCard label="Still to be earned out" icon={Wallet} value={usdc(ewaSummary?.totalOutstanding)}
-              hint="Accrued minus taken early"
+              hint="Earned, less what was taken early"
               loading={ewaSummaryQuery.isLoading} failed={ewaSummaryQuery.isError} testId="ewa-outstanding" />
           </div>
 
@@ -662,43 +626,20 @@ export default function Payroll() {
                 body="People appear here once they are added as employees and have clocked shifts."
               /></Card>
             ) : (
-              <Card>
-                <div className="i-table-wrap">
-                  <table className="i-table" data-testid="ewa-registry">
-                    <thead>
-                      <tr>
-                        <th>Employee</th>
-                        <th data-numeric>Accrued wages</th>
-                        <th data-numeric>Taken early</th>
-                        <th data-numeric>Can take now</th>
-                        <th>Status</th>
-                        <th data-numeric>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {registry.map((emp) => {
-                        const name = personName(emp);
-                        const eligible = (num(emp.available) || 0) >= 1;
-                        return (
-                          <tr key={emp.id}>
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                <Avatar name={name} size={32} />
-                                <span style={{ fontWeight: 500, color: 'var(--text)' }}>{name}</span>
-                              </div>
-                            </td>
-                            <td data-numeric>{num(emp.accruedGhs) !== null ? fmtGhs(emp.accruedGhs) : usdc(emp.accrued)}</td>
-                            <td data-numeric>{usdc(emp.withdrawn)}</td>
-                            <td data-numeric style={{ fontWeight: 600 }}>{usdc(emp.available)}</td>
-                            <td>{eligible ? <Tag tone="go">Eligible</Tag> : <Tag tone="neutral">Nothing to take</Tag>}</td>
-                            <td data-numeric><Button size="sm" onClick={() => handleSelectEmployeeEwa(emp)}>Manage EWA</Button></td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
+              <Rows name="Early wage access" testId="ewa-registry" dots={false} head={['Employee', 'Can take now', 'Earned', '']}>
+                {registry.map((emp) => {
+                  const name = personName(emp);
+                  const eligible = (num(emp.available) || 0) >= 1;
+                  return (
+                    <Line key={emp.id} quiet={!eligible} onOpen={() => handleSelectEmployeeEwa(emp)}>
+                      <Who name={name} detail={eligible ? null : 'Nothing to take'} />
+                      <Pair figure main={usdc(emp.available)} />
+                      <Pair figure main={num(emp.accruedGhs) !== null ? fmtGhs(emp.accruedGhs) : usdc(emp.accrued)} sub={num(emp.withdrawn) ? `${usdc(emp.withdrawn)} taken early` : 'nothing taken early'} />
+                      <Says><Do label={`Early wages for ${name}`} onClick={() => handleSelectEmployeeEwa(emp)}>Manage</Do></Says>
+                    </Line>
+                  );
+                })}
+              </Rows>
             )}
           </section>
         </>
@@ -770,7 +711,7 @@ export default function Payroll() {
                     An earlier request for this employee received no server answer. Its original request ID is preserved: retrying the same amount reuses it, so the backend replays the committed withdrawal and cannot pay twice. The request cannot be discarded — it stays preserved until the server gives an authoritative answer.
                   </p>
                   <p>
-                    If the retry cannot reach the server, check this employee&rsquo;s EWA history for the committed withdrawal and contact support for manual reconciliation.
+                    If the retry cannot reach the server, check this person&rsquo;s early wage history for the committed withdrawal and contact support for manual reconciliation.
                   </p>
                   <div style={{ marginTop: 4 }}>
                     {canPayEarly && <Button type="button" size="sm" onClick={handleWithdrawEwaSubmit}>Retry same request</Button>}

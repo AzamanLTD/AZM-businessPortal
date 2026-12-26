@@ -188,7 +188,7 @@ function roleOf(cell, i, cells, head) {
   const first = cells.findIndex((c) => wordsOf(c) || c.querySelector('img'));
   if (i === first) return 'title';
   if (/^(actions?|)$/i.test(head) && cell.querySelector('button, a')) return 'acts';
-  if (cell.querySelectorAll('button, a').length > 1) return 'acts';
+  if (cell.querySelectorAll('button, a').length > 1 || (!words && cell.querySelector('button, a'))) return 'acts';
   if (cell.querySelector(STATE) && words.length <= 28 && !cells.slice(0, i).some((c) => c.getAttribute('data-as') === 'state')) return 'state';
   return '';
 }
@@ -215,6 +215,7 @@ export function nameCells(root) {
         const words = wordsOf(cell);
         put(cell, 'data-th', heads[i]);
         put(cell, 'data-as', role || null);
+        put(cell, 'data-lone', role === 'acts' && !words && cell.querySelectorAll('button, a').length === 1 ? '' : null);
         put(cell, 'data-say', !role && heads[i] && BARE.test(words) ? '' : null);
         put(cell, 'data-empty', !words && !cell.querySelector('img, svg, input, button') ? '' : null);
       });

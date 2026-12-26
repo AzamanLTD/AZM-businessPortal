@@ -18,13 +18,14 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Ban, CheckCircle2, Clock, Coins, LayoutGrid, List, RefreshCw, Search, ShoppingBag, Truck, TriangleAlert, X,
+  Clock, Coins, LayoutGrid, List, RefreshCw, Search, ShoppingBag, Truck, TriangleAlert, X,
 } from '@/components/icons';
 
 import { orders as ordersApi } from '@/lib/api';
 import { bookingOpsApi } from '@/lib/marketplaceApi';
 import { describeBulkStatusOutcome } from '@/lib/mutationOutcome';
-import { relativeTime, formatDateTime } from '@/lib/utils';
+import { Find, Narrow, Over, Pair, Row, Rows, Stands, Which, Who } from '@/components/rows/Rows';
+import { relativeTime, formatDateTime, shortDay } from '@/lib/utils';
 import { fmtCount, orderMoney, showMoney } from '@/lib/commerceMoney';
 import { useCediRate } from '@/lib/CediRate';
 import {
@@ -33,7 +34,7 @@ import {
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/lib/AuthContext';
 import {
-  BulkBar, Button, Card, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
+  BulkBar, Button, Card, CardHead, Dialog, Empty, Input, PageHead, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -46,7 +47,7 @@ import { usePaneActive } from '@/lib/paneActive';
 import { OPEN_SHOP_ORDERS } from '@/lib/shopOrdersQuery';
 
 const VIEWS = [{ value: 'kanban', label: 'Columns', icon: LayoutGrid }, { value: 'table', label: 'List', icon: List }];
-const STATUS_OPTIONS = [{ value: '', label: 'All statuses' }, ...ORDER_STATUSES.map((s) => ({ value: s.value, label: s.label }))];
+const STATUS_OPTIONS = [{ value: '', label: 'All' }, ...ORDER_STATUSES.map((s) => ({ value: s.value, label: s.label }))];
 const refOf = (order) => order.orderRef || `#${String(order.id).slice(0, 8)}`;
 const buyerName = (order) => order.customer?.username || '—';
 const whatOf = (order) => order.product?.name || order.title || '—';
@@ -207,17 +208,18 @@ export default function Orders() {
 
   const figures = () => (
     <div className="i-stat-row" data-testid="orders-stats">
-      <StatCard label="All orders" value={figure('totalOrders')} icon={ShoppingBag} loading={statsLoading} failed={statsFailed} />
-      <StatCard label="Open" value={figure('pendingOrders')} hint="Awaiting payment, paid or delivered" icon={Clock} loading={statsLoading} failed={statsFailed} />
-      <StatCard label="Completed" value={figure('completedOrders')} icon={CheckCircle2} loading={statsLoading} failed={statsFailed} />
+      {statsLoading || revenueFailed || !tiles
+        ? <StatCard label="Revenue" icon={Coins} subject="money" loading={statsLoading} failed={revenueFailed} />
+        : tiles.map((t) => <StatCard key={t.key} label={t.label} value={t.value} hint={t.hint} icon={Coins} subject="money" testId={`orders-revenue-${t.key}`} />)}
+      <StatCard label="Open" value={figure('pendingOrders')} hint="Awaiting payment, paid or delivered" icon={Clock} subject="wait" loading={statsLoading} failed={statsFailed} />
       <StatCard
-        label="Disputed" value={figure('disputedOrders')} icon={TriangleAlert}
+        label="All orders" value={figure('totalOrders')} icon={ShoppingBag} loading={statsLoading} failed={statsFailed}
+        hint={stats ? `${figure('completedOrders')} completed, ${figure('cancelledOrders')} cancelled or refunded` : undefined}
+      />
+      <StatCard
+        label="Disputed" value={figure('disputedOrders')} icon={TriangleAlert} hint={stats && Number(stats.disputedOrders) > 0 ? 'A customer waits for an answer' : 'Nobody disputes an order'}
         tone={stats && Number(stats.disputedOrders) > 0 ? 'stop' : 'neutral'} loading={statsLoading} failed={statsFailed}
       />
-      <StatCard label="Cancelled or refunded" value={figure('cancelledOrders')} icon={Ban} loading={statsLoading} failed={statsFailed} />
-      {statsLoading || revenueFailed || !tiles
-        ? <StatCard label="Revenue" icon={Coins} loading={statsLoading} failed={revenueFailed} />
-        : tiles.map((t) => <StatCard key={t.key} label={t.label} value={t.value} hint={t.hint} icon={Coins} testId={`orders-revenue-${t.key}`} />)}
     </div>
   );
 
@@ -293,56 +295,32 @@ export default function Orders() {
   );
 
   const table = () => (
-    <Card data-testid="orders-table" style={{ minWidth: 0 }}>
-      <div className="i-table-wrap">
-        <table className="i-table">
-          <thead>
-            <tr>
-              {mayManage && (
-                <th style={{ width: 36 }}>
-                  <input type="checkbox" checked={allChosen} onChange={toggleAll} aria-label="Select every order shown" style={TICK} />
-                </th>
-              )}
-              <th>Order</th>
-              <th>Customer</th>
-              <th>Product</th>
-              <th data-numeric>Amount</th>
-              <th>Status</th>
-              <th>Placed</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((order) => {
-              const status = statusOf(order.status);
-              return (
-                <tr key={order.id} data-testid={`orders-row-${order.id}`} data-selected={selected.has(order.id) || undefined} onClick={() => open(order)} style={{ cursor: 'pointer' }}>
-                  {mayManage && (
-                    <td onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" checked={selected.has(order.id)} onChange={() => toggle(order.id)} aria-label={`Select ${refOf(order)}`} style={TICK} />
-                    </td>
-                  )}
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <Link to={`/orders/${order.id}`} onClick={(e) => e.stopPropagation()} className="i-code" style={REF}>
-                      {refOf(order)}
-                    </Link>
-                  </td>
-                  <td>
-                    <div style={NAME}>{buyerName(order)}</div>
-                    {order.customer?.azamanId && <div className="i-small"><span className="i-code" style={{ color: 'var(--text-2)' }}>{order.customer.azamanId}</span></div>}
-                  </td>
-                  <td>{whatOf(order)}</td>
-                  <td data-numeric style={{ whiteSpace: 'nowrap' }}>{showMoney(orderMoney(order), rate)}</td>
-                  <td><Tag tone={status.tone}>{status.label}</Tag></td>
-                  <td style={{ whiteSpace: 'nowrap' }}><span className="i-small" title={formatDateTime(order.createdAt)}>{placed(order)}</span></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <Rows name="Orders" testId="orders-table" head={[
+      mayManage ? <label key="all" className="rw-all"><input type="checkbox" checked={allChosen} onChange={toggleAll} aria-label="Select every order shown" />Customer</label> : 'Customer',
+      'What', 'Amount', 'How it stands',
+    ]}>
+      {visible.map((order) => {
+        const status = statusOf(order.status);
+        const buyer = buyerName(order);
+        return (
+          <Row key={order.id} testId={`orders-row-${order.id}`} picked={selected.has(order.id)} onOpen={() => open(order)}>
+            <Who
+              name={buyer} to={`/orders/${order.id}`} detail={[refOf(order), order.customer?.azamanId].filter(Boolean).join(' · ')}
+              pick={mayManage ? <label className="rw-pick"><input type="checkbox" checked={selected.has(order.id)} onChange={() => toggle(order.id)} aria-label={`Select ${refOf(order)}`} /></label> : null}
+            />
+            <Pair main={whatOf(order)} />
+            <Pair figure main={showMoney(orderMoney(order), rate)} />
+            <Pair main={<Stands tone={status.tone}>{status.label}</Stands>} sub={placed(order)} title={formatDateTime(order.createdAt)} />
+          </Row>
+        );
+      })}
+    </Rows>
   );
 
+  const dates = [
+    dateFrom && { key: 'from', name: 'From', words: `From ${shortDay(dateFrom)}`, clear: () => setDateFrom('') },
+    dateTo && { key: 'to', name: 'To', words: `To ${shortDay(dateTo)}`, clear: () => setDateTo('') },
+  ].filter(Boolean);
   const countLine = (() => {
     if (!asks || ordersQ.isLoading || ordersQ.isError || !ordersQ.data) return 'The newest first.';
     const searching = term.trim() ? `, ${visible.length} match your search` : '';
@@ -385,27 +363,18 @@ export default function Orders() {
             </div>
 
             {asks && (
-              <div className="i-toolbar">
-                <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-                  <Input
-                    icon={Search} label="Search the orders loaded here" value={term} onChange={(e) => setTerm(e.target.value)}
-                    placeholder="Reference, customer or product"
-                  />
-                </div>
-                <div style={{ flex: '0 1 190px', minWidth: 150 }}>
-                  <Select
-                    label="Status" value={statusFilter} options={STATUS_OPTIONS}
-                    onChange={(e) => setSearchParams(e.target.value ? { status: e.target.value } : {})}
-                  />
-                </div>
-                <div style={{ flex: '0 1 160px', minWidth: 140 }}>
-                  <Input type="date" label="From" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-                </div>
-                <div style={{ flex: '0 1 160px', minWidth: 140 }}>
-                  <Input type="date" label="To" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-                </div>
-                {filtered && <Button variant="ghost" icon={X} onClick={clearFilters}>Clear filters</Button>}
-              </div>
+              <Over>
+                <Which name="Which orders" value={statusFilter} onChange={(v) => setSearchParams(v ? { status: v } : {})} options={STATUS_OPTIONS} />
+                <Find name="Search the orders loaded here" placeholder="Reference, customer or product" value={term} onChange={setTerm} />
+                <Narrow name="Dates" used={dates}>
+                  {() => (
+                    <div style={{ display: 'grid', gap: 12 }}>
+                      <Input type="date" label="From" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+                      <Input type="date" label="To" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+                    </div>
+                  )}
+                </Narrow>
+              </Over>
             )}
 
             {feed()}

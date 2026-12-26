@@ -308,7 +308,8 @@ describe('Employees', () => {
     mount(<Employees />, startServer());
     const table = await screen.findByTestId('employees-table');
     expect(within(table).getByText('ama.owusu')).toBeTruthy();
-    expect(within(table).getByText('≈ GH₵ 10,625.00 a month')).toBeTruthy();
+    const row = within(table).getAllByTestId('employee-row').find((r) => r.textContent.includes('ama.owusu'));
+    expect(within(row).getByText('≈ GH₵ 10,625.00').nextSibling.textContent).toBe('a month');
     expect(within(table).getAllByTestId('employee-row')).toHaveLength(14);
   });
 
@@ -337,7 +338,7 @@ describe('Employees', () => {
     await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(2));
     expect(asked('PATCH', /employees/)[1].body).toEqual({ salaryGhs: '12500' });
     // Kept in cedis as typed: an exact figure, not one worked back from USDC.
-    expect(await screen.findByText('GH₵ 12,500.00 a month')).toBeTruthy();
+    expect((await screen.findByText('GH₵ 12,500.00')).nextSibling.textContent).toBe('a month');
   });
 
   it('with no rate, pay from before cedis is not shown as a figure, and new pay can still be set', async () => {
@@ -361,11 +362,11 @@ describe('Employees', () => {
     expect(toast.go).not.toHaveBeenCalled();
   });
 
-  it('a failed list is a failure: no "No one works here yet", no zero tiles', async () => {
+  it('a failed list is a failure: no "No one works here yet", and no count of 0', async () => {
     mount(<Employees />, startServer('fail=employees'));
     expect(await screen.findByText(/the employee list could not be loaded just now/i)).toBeTruthy();
     expect(screen.queryByText('No one works here yet')).toBeNull();
-    expect(screen.getAllByText('Could not be loaded just now.').length).toBe(4);
+    expect(within(screen.getByRole('tablist', { name: 'Which people' })).getAllByRole('tab').map((b) => b.textContent)).toEqual(['Everyone', 'Active', 'On leave', 'Suspended', 'Left']);
   });
 
   it('staff without employees.view are not asked for the list', async () => {
@@ -456,7 +457,7 @@ describe('Employees', () => {
     fireEvent.change(await screen.findByLabelText('Azaman username or email'), { target: { value: 'kobby.tetteh' } });
     fireEvent.change(screen.getByLabelText('Rate an hour (GH₵)'), { target: { value: '45.50' } });
     fireEvent.click(screen.getAllByText('Add employee').at(-1));
-    expect(await screen.findByText('GH₵ 45.50 an hour')).toBeTruthy();
+    expect((await screen.findByText('GH₵ 45.50')).nextSibling.textContent).toBe('an hour');
     expect(document.body.textContent).not.toMatch(/≈ GH₵ 45\.50/);
   });
 
@@ -540,8 +541,8 @@ describe('Payroll', () => {
     await screen.findByTestId('payroll-register');
     expect(await screen.findByText(/paying them from here is not open yet/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Disburse/ })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: /EWA/ }));
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Manage EWA' }))[0]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Early wages' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Early wages for / }))[0]);
     expect(await screen.findByText('Early wage status')).toBeTruthy();
     expect(screen.queryByTestId('withdraw-amount-input')).toBeNull();
   });
@@ -559,7 +560,7 @@ describe('Payroll', () => {
     await screen.findByTestId('payroll-register');
     await settle();
     expect(asked('GET', /\/ewa\//)).toHaveLength(0);
-    expect(screen.queryByRole('tab', { name: /EWA/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Early wages' })).toBeNull();
   });
 });
 

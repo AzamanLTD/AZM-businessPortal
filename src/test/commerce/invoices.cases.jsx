@@ -30,6 +30,16 @@ async function rowOf(username) {
   if (!row) throw new Error(`No invoice row for ${username}`);
   return row;
 }
+/** The words in a row's "..." menu, which is closed again. */
+async function menuOf(row) {
+  const dots = within(row).queryByRole('button', { name: /^More for / });
+  if (!dots) return [];
+  fireEvent.click(dots);
+  const words = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+  fireEvent.click(dots);
+  await waitFor(() => expect(screen.queryAllByRole('menuitem')).toHaveLength(0));
+  return words;
+}
 const refIn = (row) => (row.textContent.match(/INV-\d{6}-[0-9A-F]{4}/) || [])[0];
 
 /** Wraps the stand-in's fetch to keep what was sent (the stand-in logs only the path). */
@@ -120,7 +130,7 @@ export function registerInvoicesTests() {
       it('shows the figures as failed, not as 0 and $0.00', async () => {
         mountPage(Invoices, { route: '/invoices', fail: 'invoices' });
         await waitFor(() => expect(screen.getByTestId('invoice-stat-draft').getAttribute('data-state')).toBe('failed'));
-        for (const id of ['draft', 'sent', 'paid', 'voided', 'revenue']) {
+        for (const id of ['draft', 'sent', 'revenue']) {
           const tile = screen.getByTestId(`invoice-stat-${id}`);
           expect(tile.getAttribute('data-state')).toBe('failed');
           expect(tile.textContent).toMatch(/Could not be loaded just now/);
@@ -128,6 +138,10 @@ export function registerInvoicesTests() {
         }
         // The list is a different request and still loads.
         expect((await rows()).length).toBe(16);
+        // How many are paid or voided stands beside their names, and nothing stands there when it is not known.
+        for (const name of ['Draft', 'Sent', 'Paid', 'Voided']) {
+          expect(screen.getByRole('tab', { name }).textContent).toBe(name);
+        }
       });
 
       it('shows paid invoices in cedis: the cedi total as it is plus the USDC total converted', async () => {
@@ -194,8 +208,8 @@ export function registerInvoicesTests() {
 
       it('says how much waits and what is late', async () => {
         const row = await openCedi('cedi=sent&due=late');
-        expect(row.textContent).toContain('Late, was due');
-        expect(screen.getByText('Late')).toBeTruthy();
+        expect(row.textContent).toMatch(/Late\s*Was due \d/);
+        expect(within(row).getByText('Late')).toBeTruthy();
         await waitFor(() => expect(screen.getByTestId('invoice-stat-sent').textContent).toMatch(/to be paid, 1 late/));
       });
 
@@ -242,11 +256,12 @@ export function registerInvoicesTests() {
       it('shows a viewer the invoices but no Send, Void, Email or Create an invoice', async () => {
         mountPage(Invoices, { as: 'staff', rights: 'invoices.view', route: '/invoices' });
         expect((await rows()).length).toBe(16);
-        await waitFor(() => expect(screen.getByTestId('invoice-stat-paid').getAttribute('data-state')).toBe('ready'));
+        await waitFor(() => expect(screen.getByTestId('invoice-stat-revenue').getAttribute('data-state')).toBe('ready'));
         expect(screen.queryByRole('button', { name: /Create an invoice/i })).toBeNull();
         expect(screen.queryAllByRole('button', { name: /^Send/ })).toHaveLength(0);
         expect(screen.queryAllByRole('button', { name: /^Void/ })).toHaveLength(0);
         expect(screen.queryAllByRole('button', { name: /^Email/ })).toHaveLength(0);
+        for (const row of await rows()) expect(await menuOf(row)).toEqual(['Download the PDF']);
         expect(screen.queryByRole('button', { name: /Tax presets/i })).toBeNull();
         expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
       });
@@ -259,6 +274,7 @@ export function registerInvoicesTests() {
         expect(screen.getByRole('button', { name: /Create an invoice/i })).toBeTruthy();
         // Voiding is its own right.
         expect(screen.queryAllByRole('button', { name: /^Void/ })).toHaveLength(0);
+        for (const row of await rows()) expect((await menuOf(row)).some((word) => /void/i.test(word))).toBe(false);
       });
     });
 
@@ -348,7 +364,8 @@ export function registerInvoicesTests() {
         const draft = await rowOf('adwoa.sarpong');
         const ref = refIn(draft);
         const sent = recordBodies();
-        fireEvent.click(within(draft).getByRole('button', { name: `Void ${ref}` }));
+        fireEvent.click(within(draft).getByRole('button', { name: `More for ${ref}` }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Void it' }));
         const confirm = await screen.findByTestId('void-confirm');
         expect(within(confirm).queryByRole('textbox')).toBeNull();
         expect(screen.queryByPlaceholderText(/reason/i)).toBeNull();
@@ -466,7 +483,7 @@ export function registerInvoicesTests() {
         expect(asked(LIST)).toBe(false);
         expect(screen.queryByRole('button', { name: /Create an invoice/i })).toBeNull();
         // The figures are open to an admin.
-        await waitFor(() => expect(screen.getByTestId('invoice-stat-paid').getAttribute('data-state')).toBe('ready'));
+        await waitFor(() => expect(screen.getByTestId('invoice-stat-revenue').getAttribute('data-state')).toBe('ready'));
       });
     });
   });

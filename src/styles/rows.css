@@ -36,12 +36,24 @@
 .rw-who__also { font: 400 13.5px/1.35 var(--font); color: var(--text-3); overflow-wrap: anywhere; }
 
 .rw-pick { display: grid; place-items: center; flex: none; width: 34px; height: 44px; margin: 0 -6px 0 -8px; cursor: pointer; }
+.rw-all { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }
+.rw-all > input { width: 19px; height: 19px; margin: 0; accent-color: var(--text); }
 .rw-pick > input { width: 19px; height: 19px; margin: 0; accent-color: var(--text); cursor: inherit; }
 
 .rw-pair { font: 400 13.5px/1.35 var(--font); color: var(--text-3); }
 .rw-pair > span { display: block; }
 .rw-pair__main { font: 600 14.5px/1.35 var(--font); letter-spacing: -0.005em; color: var(--text); }
 .rw-pair[data-figure] { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rw-said { display: block; margin-top: 3px; max-width: 46ch; color: var(--text-2); }
+.rw-offer { display: grid; gap: 3px; max-width: 32ch; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: var(--surface-sunk); font: 400 13px/1.4 var(--font); color: var(--text-2); }
+.rw-offer > strong { font-weight: 600; color: var(--hold); }
+.rw-offer > small { font-size: 12.5px; color: var(--text-3); }
+.rw-stands { display: inline-flex; align-items: center; gap: 8px; }
+.rw-stands i { width: 8px; height: 8px; flex: none; border-radius: 3px; background: var(--text-3); }
+.rw-stands[data-on='go'] i { background: var(--go); }
+.rw-stands[data-on='hold'] i { background: var(--hold); }
+.rw-stands[data-on='stop'] i { background: var(--stop); }
+.rw-stands[data-on='cool'] i { background: var(--cool); }
 .rw-says__in { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 /* A thing to do: pale, with its picture in the colour of what it is about. */
@@ -70,7 +82,7 @@
   .rw-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 14px 14px 72px; border-bottom: 1px solid var(--line); }
   .rw-table > tbody > .rw-row:last-child { border-bottom: 0; }
   .rw-table .rw-row > td { padding: 0; border: 0; }
-  .rw-table .rw-row > td[data-none] { display: none; }
+  .rw-table .rw-row > td:is([data-none], [data-wide]) { display: none; }
   .rw-who { flex: 1 0 100%; min-width: 0; padding-right: 40px !important; }
   .rw-who .rw-face { position: absolute; left: 14px; top: 14px; }
   .rw-who__in { min-height: 44px; }
@@ -83,7 +95,7 @@
   .rw-pair > span + span::before { content: '·'; margin: 0 6px; color: var(--text-3); }
   .rw-pair__main { font-size: 14px; }
   .rw-pair[data-figure] { white-space: normal; }
-  .rw-says { flex: 1 0 100%; }
+  .rw-says { flex: 0 1 auto; max-width: 100%; }
   .rw-dots { position: absolute; top: 14px; right: 8px; width: auto; }
   .rw-dots__button { width: 44px; height: 44px; }
   .rw-do { min-height: 38px; }
@@ -102,7 +114,15 @@
 .rw-sift__button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--text); cursor: pointer; }
 .rw-sift__button:is([data-used], [aria-expanded='true']) { background: var(--text); border-color: var(--text); color: var(--surface); }
 .rw-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--surface-sunk); color: var(--text-2); font: 500 14px/1 var(--font); white-space: nowrap; cursor: pointer; }
-.rw-chip:is([aria-pressed='true'], [data-in-use]) { background: var(--text); color: var(--surface); font-weight: 600; }
+.rw-chip:is([aria-pressed='true'], [aria-selected='true'], [data-in-use]) { background: var(--text); color: var(--surface); font-weight: 600; }
+/* Which of them: chips in one line, moved sideways where there is no room. */
+.rw-which { display: flex; gap: 6px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.rw-which::-webkit-scrollbar { display: none; }
+.rw-which > .rw-chip { flex: none; background: var(--surface); min-height: 44px; padding: 0 16px; }
+.rw-which > .rw-chip[aria-selected='true'] { background: var(--text); }
+.rw-which b { min-width: 20px; padding: 3px 6px; border-radius: 9px; background: var(--surface-sunk); color: var(--text-2); font: 600 12.5px/1.1 var(--font); font-variant-numeric: tabular-nums; text-align: center; }
+.rw-which [aria-selected='true'] b { background: color-mix(in oklab, var(--surface) 20%, transparent); color: inherit; }
+.rw-which b[data-tone] { background: var(--tone); color: #16171a; }
 .rw-sift__group p { margin: 0 0 8px; font: 500 13px/1.3 var(--font); color: var(--text-3); }
 .rw-sift__group > div { display: flex; flex-wrap: wrap; gap: 6px; }
 
@@ -133,6 +153,8 @@
 
 @media screen and (max-width: 767px) {
   .rw-over > .f-seg { flex: 1 0 100%; }
+  /* It runs to both edges of the screen. */
+  .rw-over > .rw-which { flex: 1 0 calc(100% + 28px); max-width: none; margin: 0 -14px; padding: 0 14px; }
   .rw-find { flex: 1 1 200px; max-width: none; height: 48px; background: var(--surface-sunk); border-color: transparent; }
   .rw-find > input { font-size: 16px; }
   .rw-over { gap: 10px 8px; }

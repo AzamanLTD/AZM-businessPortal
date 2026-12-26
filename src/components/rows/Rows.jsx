@@ -57,7 +57,7 @@ export function Face({ name, src, mark: Mark, tone, markName }) {
 
 /**
  * @param {object} props
- * @param {import('react').ReactNode[]} props.head   the names of the columns; the last, for the dots, is left out
+ * @param {import('react').ReactNode[]} [props.head]   the names of the columns; the last, for the dots, is left out. None where a row explains itself
  * @param {boolean} [props.dots]                     every row ends in dots
  * @param {string} props.name                        what the list is, for one who cannot see it
  * @param {boolean} [props.busy]
@@ -68,12 +68,14 @@ export function Rows({ head, dots = true, name, busy, testId, children }) {
   return (
     <div className="rw" data-busy={busy || undefined}>
       <table className="rw-table" data-rows data-testid={testId} aria-label={name}>
-        <thead>
-          <tr>
-            {head.map((h, i) => <th key={i} scope="col">{h}</th>)}
-            {dots ? <th scope="col" aria-label="More" /> : null}
-          </tr>
-        </thead>
+        {head ? (
+          <thead>
+            <tr>
+              {head.map((h, i) => <th key={i} scope="col">{h}</th>)}
+              {dots ? <th scope="col" aria-label="More" /> : null}
+            </tr>
+          </thead>
+        ) : null}
         <tbody>{children}</tbody>
       </table>
     </div>
@@ -82,11 +84,11 @@ export function Rows({ head, dots = true, name, busy, testId, children }) {
 
 const PRESSED = 'a, button, input, select, textarea, label, [role="menu"], [role="dialog"]';
 
-/** @param {{ onOpen?: () => void, picked?: boolean, quiet?: boolean, children: import('react').ReactNode }} props   `quiet`: over or turned off */
-export function Row({ onOpen, picked, quiet, children }) {
+/** @param {{ onOpen?: () => void, picked?: boolean, quiet?: boolean, testId?: string, code?: string, children: import('react').ReactNode }} props   `quiet`: over or turned off; `code`: its reference */
+export function Row({ onOpen, picked, quiet, testId, code, children }) {
   return (
     <tr
-      className="rw-row" data-open={onOpen ? '' : undefined} data-picked={picked || undefined} data-quiet={quiet || undefined}
+      className="rw-row" data-testid={testId} data-ref={code} data-open={onOpen ? '' : undefined} data-picked={picked || undefined} data-quiet={quiet || undefined}
       onClick={onOpen ? (e) => {
         // A button inside the row does its own work, and words being marked are not a press.
         if (/** @type {HTMLElement} */ (e.target).closest(PRESSED) || String(window.getSelection?.() || '')) return;
@@ -105,12 +107,13 @@ export function Row({ onOpen, picked, quiet, children }) {
  * @param {import('react').ReactNode} [props.after]    beside the name, out of the ordinary only
  * @param {string} [props.to]                          the name is a link
  * @param {() => void} [props.onOpen]                  the name is a button
+ * @param {string} [props.openLabel]                   what that button is called, when the name alone does not say which one
  * @param {import('react').ReactNode} [props.pick]     a box to tick, before the face
  * @param {boolean} [props.noFace]
  * @param {string|null} [props.src] @param {any} [props.mark] @param {string} [props.tone] @param {string} [props.markName]
  * @param {string} [props.letters]                     the name the letters are taken from, if another
  */
-export function Who({ name, detail, after, to, onOpen, pick, noFace, src, mark, tone, markName, letters }) {
+export function Who({ name, detail, after, to, onOpen, openLabel, pick, noFace, src, mark, tone, markName, letters }) {
   return (
     <td className="rw-who">
       <div className="rw-who__in">
@@ -119,7 +122,7 @@ export function Who({ name, detail, after, to, onOpen, pick, noFace, src, mark, 
         <span className="rw-who__words">
           <span className="rw-who__line">
             {to ? <Link to={to} className="rw-who__name">{name}</Link>
-              : onOpen ? <button type="button" className="rw-who__name" onClick={onOpen}>{name}</button>
+              : onOpen ? <button type="button" className="rw-who__name" aria-label={openLabel} onClick={onOpen}>{name}</button>
                 : <span className="rw-who__name">{name}</span>}
             {after}
           </span>
@@ -130,15 +133,18 @@ export function Who({ name, detail, after, to, onOpen, pick, noFace, src, mark, 
   );
 }
 
-/** @param {{ main?: import('react').ReactNode, sub?: import('react').ReactNode, figure?: boolean, title?: string }} props */
-export function Pair({ main, sub, figure, title }) {
+/** @param {{ main?: import('react').ReactNode, sub?: import('react').ReactNode, figure?: boolean, title?: string, wide?: boolean }} props   `wide`: only where there is room for columns; the row's own page says it anyway */
+export function Pair({ main, sub, figure, title, wide }) {
   return (
-    <td className="rw-pair" data-figure={figure || undefined} title={title} data-none={main == null && sub == null ? '' : undefined}>
+    <td className="rw-pair" data-wide={wide || undefined} data-figure={figure || undefined} title={title} data-none={main == null && sub == null ? '' : undefined}>
       {main != null ? <span className="rw-pair__main">{main}</span> : null}
       {sub != null ? <span className="rw-pair__sub">{sub}</span> : null}
     </td>
   );
 }
+
+/** How it stands, in one word with its colour; what is over is pale. @param {{ tone?: string, children: import('react').ReactNode }} props */
+export const Stands = ({ tone, children }) => <span className="rw-stands" data-on={tone}><i aria-hidden />{children}</span>;
 
 /** @param {{ children?: import('react').ReactNode }} props */
 export function Says({ children }) {
@@ -164,16 +170,16 @@ export function Do({ icon: Icon, tone = 'cool', onClick, to, disabled, label, ch
 
 /**
  * @typedef {{ label: string, icon?: any, onClick?: () => void, to?: string, danger?: boolean, disabled?: boolean, why?: string }} Item
- * @param {{ of: string, items: Array<Item | false | null | undefined> }} props  `of`: whose row it is
+ * @param {{ of: string, items: Array<Item | false | null | undefined>, label?: string }} props  `of`: whose row it is
  */
-export function Dots({ of, items }) {
+export function Dots({ of, items, label = `More for ${of}` }) {
   const shown = /** @type {Item[]} */ (items.filter(Boolean));
   if (!shown.length) return <td className="rw-dots" data-none="" />;
   return (
     <td className="rw-dots">
       <Pop
-        kind="menu" name={`More for ${of}`} title={of} align="end"
-        button={(props) => <button type="button" className="rw-dots__button" aria-label={`More for ${of}`} {...props}><MoreHorizontal size={20} strokeWidth={2} aria-hidden /></button>}
+        kind="menu" name={label} title={of} align="end"
+        button={(props) => <button type="button" className="rw-dots__button" aria-label={label} {...props}><MoreHorizontal size={20} strokeWidth={2} aria-hidden /></button>}
       >
         {(close) => shown.map((item) => {
           const inside = (
@@ -195,13 +201,29 @@ export function Dots({ of, items }) {
 
 // ── Over a list ──────────────────────────────────────────────────────────────
 
-/** @param {{ value: string, onChange: (v: string) => void, placeholder: string, name: string }} props */
-export function Find({ value, onChange, placeholder, name }) {
+/** @param {{ value: string, onChange: (v: string) => void, placeholder: string, name: string, testId?: string }} props */
+export function Find({ value, onChange, placeholder, name, testId }) {
   return (
     <div className="rw-find">
       <Search size={18} strokeWidth={1.75} aria-hidden />
-      <input type="search" value={value} placeholder={placeholder} aria-label={name} autoComplete="off" spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+      <input data-testid={testId} type="search" value={value} placeholder={placeholder} aria-label={name} autoComplete="off" spellCheck={false} onChange={(e) => onChange(e.target.value)} />
       {value ? <button type="button" aria-label="Clear the search" onClick={() => onChange('')}><X size={16} strokeWidth={2} aria-hidden /></button> : null}
+    </div>
+  );
+}
+
+/**
+ * Which of them: all, or one kind, each with how many there are.
+ * @param {{ name: string, value: string, onChange: (v: string) => void, options: Array<{ value: string, label: string, count?: number|null, tone?: string }> }} props
+ */
+export function Which({ name, value, onChange, options }) {
+  return (
+    <div className="rw-which" role="tablist" aria-label={name}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="tab" className="rw-chip" aria-selected={value === o.value} aria-label={o.label} aria-description={o.count != null ? String(o.count) : undefined} onClick={() => onChange(o.value)}>
+          {o.label}{o.count != null ? <b data-tone={o.count ? o.tone : undefined}>{o.count.toLocaleString('en-GB')}</b> : null}
+        </button>
+      ))}
     </div>
   );
 }

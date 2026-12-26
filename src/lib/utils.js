@@ -49,3 +49,11 @@ export const KYB_STATUS_META = {
   VERIFIED:   { label: 'Verified',      color: 'var(--go)',     bg: 'var(--go-bg)' },
   REJECTED:   { label: 'Rejected',      color: 'var(--stop)',   bg: 'var(--stop-bg)' },
 };
+
+/** The day for a list: "26 Dec", with the year only when it is another one. */
+export function shortDay(value, now = new Date()) {
+  const day = value ? new Date(value) : null;
+  if (!day || Number.isNaN(day.getTime())) return '';
+  const thisYear = day.getFullYear() === now.getFullYear();
+  return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(thisYear ? {} : { year: 'numeric' }) });
+}

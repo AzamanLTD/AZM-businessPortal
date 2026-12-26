@@ -44,7 +44,9 @@ function Booking({ booking, now, branch, may, busy, onStep, canServe }) {
     <div className="i-row" data-testid={`booking-${booking.id}`} style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
       <div className="i-num" style={{ flex: 'none', width: 58, font: '600 17px/1.35 var(--font)' }}>{clock(booking.startsAt)}</div>
       <div className="i-row__main" style={{ flex: '1 1 220px' }}>
-        <div className="i-row__title">{guestOf(booking)} · {people(booking.partySize)}</div>
+        <div className="i-row__title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '4px 12px' }}>
+          <span>{guestOf(booking)} · {people(booking.partySize)}</span><Tag tone={state.tone}>{state.label}</Tag>
+        </div>
         <div className="i-row__meta">
           {[booking.table?.label || 'No table yet', branch, booking.ref].filter(Boolean).join(' · ')}
           {booking.phone && <> · <a href={`tel:${booking.phone.replace(/[^\d+]/g, '')}`} style={{ color: 'inherit' }}>{booking.phone}</a></>}
@@ -52,7 +54,6 @@ function Booking({ booking, now, branch, may, busy, onStep, canServe }) {
         {booking.note && <div className="i-row__meta" style={{ color: 'var(--text-2)' }}>“{booking.note}”</div>}
       </div>
       <div className="i-row__end" style={{ flexWrap: 'wrap' }}>
-        <Tag tone={state.tone}>{state.label}</Tag>
         {steps.includes('confirm') && <Button size="sm" icon={Check} {...step('confirm')}>Confirm</Button>}
         {steps.includes('arrive') && <Button size="sm" variant="primary" icon={UserCheck} {...step('arrive')}>They are here</Button>}
         {steps.includes('noShow') && <Button size="sm" variant="ghost" {...step('noShow')}>Did not come</Button>}

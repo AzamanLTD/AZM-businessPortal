@@ -808,7 +808,7 @@ describe('Guest book', () => {
     mount(Guests);
     expect(await screen.findByText('ama.serwaa')).toBeTruthy();
     expect(screen.getByText('AZM-AMA-301')).toBeTruthy();
-    await waitFor(() => expect(tile('Guests on record').textContent).toMatch(/3/));
+    await waitFor(() => expect(screen.getByText('3 guests on record')).toBeTruthy());
   });
 
   it('says plainly what it does not have, and invents none of it', async () => {
@@ -823,7 +823,7 @@ describe('Guest book', () => {
     mount(Guests, { fail: 'guests' });
     expect(await screen.findByTestId('guests-failed')).toBeTruthy();
     expect(screen.queryByText(/No guests yet/i)).toBeNull();
-    expect(tile('Guests on record').textContent).toMatch(/Could not be loaded just now/);
+    expect(screen.queryByText(/on record/)).toBeNull();
   });
 
   it('is empty, not failed, for a business with no guests', async () => {
