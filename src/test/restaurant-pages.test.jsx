@@ -931,6 +931,44 @@ describe('Messages', () => {
     expect((await screen.findAllByText('Yes, from 11am')).length).toBeGreaterThan(0);
   });
 
+  it('shows a new message by itself, in the list and in the open chat', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = window.fetch;
+    try {
+      mount(Messages);
+      const served = window.fetch;
+      let wrote = false;
+      const reads = { inbox: 0, thread: 0 };
+      window.fetch = async (input, init) => {
+        const url = String(input?.url ?? input);
+        const response = await served(input, init);
+        const which = url.includes('/business-inbox') ? 'inbox' : url.includes('/direct-messages/thread') ? 'thread' : null;
+        if (!which) return response;
+        reads[which] += 1;
+        if (!wrote) return response;
+        const body = await response.json();
+        const at = new Date(Date.now() + 1000).toISOString();
+        if (which === 'inbox') body.conversations = body.conversations.map((c) => (c.user.id === 301 ? { ...c, lastMessagePreview: 'Are you there?', lastMessageTime: at.slice(0, 17) + '59.000Z' } : c));
+        else body.messages = [...body.messages, { id: 'new-one', text: 'Are you there?', createdAt: at, senderId: 301, senderType: 'user' }];
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      };
+      fireEvent.click(await screen.findByTestId('chat-301'));
+      await screen.findByText('Hello, is the restaurant open on Sunday?');
+      const before = reads.thread;
+      await vi.advanceTimersByTimeAsync(11_000);
+      // Nothing new: the list was asked again, the open chat was not.
+      expect(reads.inbox).toBeGreaterThanOrEqual(2);
+      expect(reads.thread).toBe(before);
+      wrote = true;
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(await within(screen.getByRole('log')).findByText('Are you there?')).toBeTruthy();
+      expect(screen.getByTestId('chat-301').textContent).toContain('Are you there?');
+    } finally {
+      window.fetch = base;
+      vi.useRealTimers();
+    }
+  });
+
   it('says so when the server lists a chat but sends nothing for it', async () => {
     mount(Messages);
     fireEvent.click((await screen.findAllByTestId('chat-310'))[0]);

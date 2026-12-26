@@ -103,6 +103,12 @@ function invalidateEvent(queryClient, event, payload) {
     refreshBills(queryClient);
   }
 
+  // A customer wrote, or a colleague answered: the list of chats and the open one.
+  if (event === 'biz_new_message' || event === 'new_message' || event === 'customer_chat_changed') {
+    queryClient.invalidateQueries({ queryKey: ['business-inbox'] });
+    queryClient.invalidateQueries({ queryKey: ['chat-thread'] });
+  }
+
   if (event === 'biz_notification' || event === 'biz_notifications_updated' || event === 'new_notification' || event === 'notifications_updated') {
     invalidateNotifications(queryClient);
 
@@ -147,6 +153,9 @@ export function installRealtimeQueryBridge(queryClient) {
     'invoice_payment_undone',
     'invoice_voided',
     'outside_payment_updated',
+    'biz_new_message',
+    'new_message',
+    'customer_chat_changed',
     'biz_notification',
     'biz_notifications_updated',
     'new_notification',
