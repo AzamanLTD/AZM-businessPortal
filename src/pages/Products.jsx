@@ -39,7 +39,7 @@ import {
 } from '@/lib/productsModel';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import ProductCard from '@/components/commerce/ProductCard';
+import ProductCard, { SelectedBar } from '@/components/commerce/ProductCard';
 import ProductSectionsPanel from '@/components/commerce/ProductSectionsPanel';
 import ProductEditor from '@/components/commerce/ProductEditor';
 import ProductSectionDialog from '@/components/commerce/ProductSectionDialog';
@@ -87,6 +87,8 @@ export default function Products() {
   const [pane, setPane] = useState('items');          // items | guest | sort: the working list, the menu as a guest sees it, or the products with no subcategory
   const [editor, setEditor] = useState(null);           // { product | null, n }
   const [sectionDialog, setSectionDialog] = useState(null); // { section | null, n }
+  const [picked, setPicked] = useState(() => new Set()); // the products selected on their cards
+  const [arranging, setArranging] = useState(false);    // a phone: the sections with their tools
   const [bulkOpen, setBulkOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);         // { kind: 'product' | 'section', row, error? }
 
@@ -168,6 +170,24 @@ export default function Products() {
       toast.stop(`Check availability for ${product.name}`, { description: err.message });
     },
   });
+  // Several at once, one after another. Those the server refused stay selected.
+  const markPicked = useMutation({
+    mutationFn: async (is86ed) => {
+      const chosen = visible.filter((p) => picked.has(p.id) && p.isActive !== false);
+      const refused = [];
+      for (const p of chosen) {
+        try { await restaurantOpsApi.toggle86({ productId: p.id, is86ed }); } catch { refused.push(p); }
+      }
+      return { done: chosen.length - refused.length, refused };
+    },
+    onSuccess: ({ done, refused }, is86ed) => {
+      setPicked(new Set(refused.map((p) => p.id)));
+      if (done) toast.go(`${fmtCount(done)} ${is86ed ? 'sold out' : 'on sale again'}`);
+      if (refused.length) toast.stop('Some were not changed', { description: refused.map((p) => p.name).join(', ') });
+    },
+    onSettled: () => refresh(),
+  });
+  const pick = (p) => setPicked((s) => { const next = new Set(s); if (!next.delete(p.id)) next.add(p.id); return next; });
   const duplicate = useMutation({
     mutationFn: (product) => {
       const copy = duplicateBody(product);
@@ -243,8 +263,10 @@ export default function Products() {
   const openSection = (section = null) => setSectionDialog((d) => ({ section, n: (d?.n || 0) + 1 }));
   const clearFilters = () => { setSectionId(''); setStatus('all'); setSearch(''); };
 
+  // On a phone the dishes are the page: it is not divided into boxes, the
+  // sections are a row to choose from, and arranging them opens on request.
   return (
-    <div data-testid="products-page">
+    <div data-testid="products-page" data-parts="off" className="dish-page">
       <PageHead
         title={TITLE}
         lede={words.lede}
@@ -289,8 +311,16 @@ export default function Products() {
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 24 }}>
-        <aside style={{ flex: '1 1 240px', minWidth: 0 }}>
+      {sections.length > 0 && (
+        <div className="dish-chips" role="group" aria-label="Sections">
+          {[{ id: '', name: 'All' }, ...sections].map((s) => (
+            <button key={s.id || 'all'} type="button" aria-pressed={sectionId === s.id} onClick={() => setSectionId(s.id)}>{s.name}</button>
+          ))}
+          {can.work && <button type="button" aria-expanded={arranging} onClick={() => setArranging((v) => !v)}>{arranging ? 'Done' : 'Arrange'}</button>}
+        </div>
+      )}
+      <div className="dish-body">
+        <aside className="dish-aside" data-open={arranging || undefined}>
           <ProductSectionsPanel
             state={sectionsLoading ? 'loading' : sectionsQuery.isError ? 'failed' : 'ready'}
             failure={<QueryFailed query={sectionsQuery} error={asRefusal(sectionsQuery.error)} inline what="the menu sections" right={MENU_READ} testId="sections-failed" />}
@@ -306,7 +336,7 @@ export default function Products() {
           />
         </aside>
 
-        <section aria-label="Items" style={{ flex: '3 1 520px', minWidth: 0, display: 'grid', gap: 16 }}>
+        <section aria-label="Items" className="dish-items">
           <Tabs
             label={words.view} value={pane} onValueChange={setPane}
             options={[
@@ -355,8 +385,8 @@ export default function Products() {
           )}
 
           {loading ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(290px, 100%), 1fr))', gap: 12 }}>
-              {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={190} style={{ borderRadius: 'var(--r5)' }} />)}
+            <div className="dish-grid">
+              {Array.from({ length: 6 }).map((_, i) => <Skel key={i} h={300} style={{ borderRadius: 'var(--r5)' }} />)}
             </div>
           ) : catalog.isError ? (
             <Card><QueryFailed query={catalog} error={asRefusal(catalog.error)} what="the products" right={MENU_READ} testId="products-failed" /></Card>
@@ -382,12 +412,13 @@ export default function Products() {
                   </div>
                 </div>
               )}
-              <div data-testid="products-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(290px, 100%), 1fr))', gap: 12 }}>
+              <div data-testid="products-grid" className="dish-grid">
                 {visible.map((product) => (
                   <ProductCard
                     key={product.id} product={product} sectionName={sectionNames[product.catalogSectionId]}
                     soldOut={isSoldOut(product, ids)} canEdit={can.work} canMark={can.soldOutWork}
                     marking={mark.isPending && mark.variables?.product.id === product.id}
+                    selected={picked.has(product.id)} onSelect={can.soldOutWork ? pick : undefined}
                     onEdit={openEditor} onDuplicate={(p) => duplicate.mutate(p)}
                     onDeactivate={(p) => setConfirm({ kind: 'product', row: p })}
                     onMark={(p, is86ed) => mark.mutate({ product: p, is86ed })}
@@ -395,6 +426,10 @@ export default function Products() {
                   />
                 ))}
               </div>
+              <SelectedBar
+                count={visible.filter((p) => picked.has(p.id)).length} busy={markPicked.isPending}
+                onSoldOut={() => markPicked.mutate(true)} onSale={() => markPicked.mutate(false)} onClear={() => setPicked(new Set())}
+              />
             </>
           )}
           </>)}
