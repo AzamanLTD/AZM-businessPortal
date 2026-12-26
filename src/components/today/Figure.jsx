@@ -36,23 +36,25 @@ const REFUSED = { statusCode: 403 };
  * @param {any} [props.error]
  * @param {'full'|'lite'|'still'} [props.tier]
  * @param {number} [props.index]       position in the row, for the staggered entrance
- * @param {'chip'|'tile'} [props.kind]
+ * @param {'line'|'tile'} [props.kind]   a box, or one line with the figure at its end
+ * @param {string} [props.subject]     a box's colour, by what it is about (styles/desk.css)
+ * @param {import('react').ReactNode} [props.drawing]  the figure as a picture, only when it is known
  */
-export default function Figure({ id, to, label, icon: Icon, state, value, hint, tone = null, right, error, tier = 'full', index = 0, kind = 'tile' }) {
+export default function Figure({ id, to, label, icon: Icon, state, value, hint, tone = null, right, error, tier = 'full', index = 0, kind = 'tile', subject, drawing }) {
   const refusal = state === 'refused' ? refusalWords(error ?? REFUSED, { right }) : null;
   const Wrap = to ? Link : 'div';
   const known = state === 'ready';
   const card = (
-    <Wrap {...(to ? { to: refusal?.to || to } : {})} className="td-fig" data-kind={kind} data-state={state} data-tone={known && tone ? tone : undefined}
+    <Wrap {...(to ? { to: refusal?.to || to } : {})} className="td-fig" data-kind={kind} data-subject={subject} data-state={state} data-tone={known && tone ? tone : undefined}
       data-testid={`td-${id}`} style={{ '--i': index }}>
       <span className="td-fig__top">
-        <span className="td-fig__label">{Icon ? <Icon size={14} strokeWidth={1.75} /> : null}{label}</span>
+        <span className="td-fig__label">{Icon ? <i className="td-fig__icon" aria-hidden><Icon size={17} strokeWidth={1.75} /></i> : null}{label}</span>
         {to ? <ChevronRight size={14} strokeWidth={1.75} aria-hidden /> : null}
       </span>
       {state === 'loading' ? (
         <span className="td-fig__skel" aria-hidden />
       ) : state === 'ready' ? (
-        <span className="td-fig__value" data-testid={`td-${id}-value`}><Count value={value} tier={tier} /></span>
+        <span className="td-fig__value" data-long={typeof value === 'string' && value.length > 6 ? '' : undefined} data-testid={`td-${id}-value`}><Count value={value} tier={tier} /></span>
       ) : (
         <span className="td-fig__value td-fig__value--none" data-testid={`td-${id}-value`}>—</span>
       )}
@@ -62,6 +64,7 @@ export default function Figure({ id, to, label, icon: Icon, state, value, hint, 
           {state === 'refused' ? refusal.line : state === 'failed' ? 'Could not be loaded just now.' : state === 'ready' ? hint : null}
         </span>
       </span>
+      {known && drawing ? <span className="td-fig__drawing">{drawing}</span> : null}
     </Wrap>
   );
   if (state === 'loading' || state === 'ready') {

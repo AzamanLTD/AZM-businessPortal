@@ -8,8 +8,8 @@
  * No page has to know. A part is what every page already marks as one: a
  * <section> with its own <h2>, or a card with a head that names it, the
  * outermost ones only. A page may name one itself (`data-part="Name"`), say
- * how it stands (`data-part-note`) or ask to be left whole
- * (`data-parts="off"`).
+ * how it stands (`data-part-note`, `data-part-count`), keep something for the front alone
+ * (`data-part-front`) or ask to be left whole (`data-parts="off"`).
  * Sections inside one form are never divided: they are sent together.
  *
  * Only an attribute is set on the page's own elements; nothing is moved or
@@ -28,6 +28,8 @@ const REVEAL = 'az-reveal';
 const NOT_A_PART = '[data-parts="off"], form, [role="dialog"], details, article';
 /** What stays whichever part is shown: notices, and what chooses for the whole page. */
 const STAYS = '.i-page-head, .az-front, [role="alert"], [role="status"], [data-part-stays]';
+/** What belongs to the front of the page and to no part of it: a board of figures. */
+const ON_FRONT = '[data-part-front]';
 const CONTROLS = 'input, select, textarea, [role="tablist"], [role="radiogroup"], .f-seg, .i-seg';
 /** Something this low is no reason to scroll. */
 const LOW = 96;
@@ -40,7 +42,8 @@ const isCard = (el) => el.matches('.i-card, .f-card');
 const headOf = (card) => Array.from(card.children).find((c) => c.matches(CARD_HEAD));
 
 function headingOf(part) {
-  if (isCard(part)) return headOf(part)?.querySelector('h2, h3, .f-card__title') || null;
+  // A card is named by its heading, or by the words its head begins with.
+  if (isCard(part)) return headOf(part)?.querySelector('h2, h3, .f-card__title, :scope > span:first-child') || null;
   return Array.from(part.querySelectorAll('h2')).find((h) => h.closest('section') === part) || null;
 }
 
@@ -54,7 +57,7 @@ const wordsOf = (node) => (node?.textContent || '').replace(/\s+/g, ' ').trim();
 function standingOf(part) {
   const heading = headingOf(part);
   const beside = Array.from(heading?.children || []).map(wordsOf).filter(Boolean);
-  const count = beside.find((w) => /^\d[\d,.]*\+?$/.test(w)) || '';
+  const count = part.dataset.partCount || beside.find((w) => /^\d[\d,.]*\+?$/.test(w)) || '';
   const said = part.dataset.partNote || beside.find((w) => w !== count);
   if (said) return { count, note: said };
   const head = heading?.closest('.i-section__head, .ov-panel__head, .i-card__head, .f-card__head, header') || heading?.parentElement;
@@ -80,7 +83,8 @@ export function partsOf(root) {
   const found = [];
   const cards = Array.from(root.querySelectorAll('.i-card, .f-card')).filter((c) => headOf(c));
   /** @type {any[]} */ (Array.from(root.querySelectorAll('section, [data-part], .i-card, .f-card'))).forEach((el) => {
-    if (found.some((p) => p.el.contains(el))) return;
+    // What is on the page's front is seen there, and has no box of its own.
+    if (el.closest(ON_FRONT) || found.some((p) => p.el.contains(el))) return;
     if (isCard(el) && !el.dataset.part && (cards.length > MOST_CARDS || !cards.includes(el))) return;
     const held = el.parentElement?.closest(NOT_A_PART) || (el.matches('[data-parts="off"]') ? el : null);
     if (held && root.contains(held)) return;
@@ -97,7 +101,7 @@ export function partsOf(root) {
 function before(root, parts) {
   let tall = 0;
   const walk = (el) => Array.from(el.children).forEach((child) => {
-    if (parts.some((p) => p.el === child) || child.matches(STAYS)) return;
+    if (parts.some((p) => p.el === child) || child.matches(STAYS) || child.matches(ON_FRONT)) return;
     if (parts.some((p) => child.contains(p.el))) walk(child);
     else {
       // Out of sight now, it is as tall as it was when it was last seen.
@@ -125,8 +129,8 @@ export function showPart(root, parts, at) {
   const heading = shown && headingOf(shown);
   // A count beside the words is not in the bar, so such a heading is kept.
   if (heading && !heading.children.length) heading.setAttribute(SAID, '');
-  const stays = (el) => loose || el.matches(STAYS) || !!el.querySelector(STAYS) || el.matches(CONTROLS) || !!el.querySelector(CONTROLS)
-    || el.offsetHeight < LOW || /^(fixed|sticky)$/.test(getComputedStyle(el).position);
+  const stays = (el) => (el.matches(ON_FRONT) ? at === FRONT : loose || el.matches(STAYS) || !!el.querySelector(STAYS) || el.matches(CONTROLS) || !!el.querySelector(CONTROLS)
+    || el.offsetHeight < LOW || /^(fixed|sticky)$/.test(getComputedStyle(el).position));
   const walk = (el) => {
     Array.from(el.children).forEach((child) => {
       if (child === shown) return;
@@ -134,7 +138,9 @@ export function showPart(root, parts, at) {
       const holds = parts.some((p) => p.el && (p.el === child || child.contains(p.el)));
       if (holds) {
         // Beside other parts there may be a notice or a filter for the whole page.
-        if (parts.some((p) => p.el === child) || !child.querySelector(STAYS)) child.setAttribute(OUT, '');
+        // So may the page's own front, and what it says outside its parts.
+        const only = parts.some((p) => p.el === child) || !(loose || child.querySelector(`${STAYS}, ${ON_FRONT}`));
+        if (only) child.setAttribute(OUT, '');
         else walk(child);
       } else if (!stays(child)) child.setAttribute(OUT, '');
     });
@@ -197,7 +203,7 @@ const put = (el, name, value) => {
  * @param {HTMLElement} root
  */
 export function nameCells(root) {
-  root.querySelectorAll('table').forEach((table) => {
+  root.querySelectorAll('table:not([data-rows])').forEach((table) => {
     const heads = Array.from(table.querySelectorAll('thead tr:last-child > *')).map(wordsOf);
     if (!heads.length) return;
     put(table, 'data-cards', '');

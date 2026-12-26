@@ -95,6 +95,9 @@ export function Desk({
   const onStack = useCallback((next) => setStack(next), []);
   const openKeys = useMemo(() => new Set((stack?.panes || []).map((p) => p.key)), [stack?.panes]);
 
+  // On a phone: the page's name, while its own heading is scrolled away.
+  const [passed, setPassed] = useState(/** @type {string|null} */ (null));
+
   const [cardOpen, setCardOpen] = useState(false);
   const brandRef = useDismiss(cardOpen, () => setCardOpen(false));
   useEffect(() => { setCardOpen(false); }, [location.pathname]);
@@ -142,7 +145,7 @@ export function Desk({
           </AnimatePresence>
         </div>
 
-        <PhonePages nav={nav} category={category} currentTo={currentTo} openKeys={openKeys} refusal={refusal} />
+        <PhonePages passed={passed} nav={nav} category={category} currentTo={currentTo} openKeys={openKeys} refusal={refusal} />
         {left ? null : <TopNav category={category} sectionId={section?.id || null} pathname={location.pathname} refusal={refusal} />}
 
         <div className="az-header__end">
@@ -177,6 +180,7 @@ export function Desk({
             renderPage={renderPage}
             may={may}
             onStack={onStack}
+            onPassed={setPassed}
             left={left}
             tree={left ? <NavTree nav={nav} categoryId={category?.id} currentTo={currentTo} refusal={refusal} openKeys={openKeys} /> : null}
             tools={(

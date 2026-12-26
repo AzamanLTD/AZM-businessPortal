@@ -22,7 +22,7 @@
  */
 import { Link } from 'react-router-dom';
 
-import { Tag } from '@/components/instrument';
+import { ArrowDownRight, ArrowUpRight, Wallet } from '@/components/icons';
 import { toNumber } from '@/lib/commerceMoney';
 import { RATE_UNAVAILABLE } from '@/lib/cedi';
 import { useCedi } from '@/lib/CediRate';
@@ -64,34 +64,30 @@ export function readMoney(dashboard, escrow) {
   };
 }
 
-const shell = {
-  position: 'relative',
-  overflow: 'hidden',
-  borderRadius: 'var(--r5)',
-  padding: '16px 20px',
-  display: 'flex',
-  flexDirection: 'column',
-  justifyContent: 'space-between',
-  gap: 16,
-};
-
-// A plain card (the shared `i-card`: surface, 1px line, no shadow), the same
-// calm look as every other card on the page. Text uses the page's own ramp.
-const dim = 'var(--text-3)';
+// A box of the board (styles/board.css): money's own colour where the figures
+// are shown, paper for somebody who is shown none.
+const dim = 'var(--tone-soft)';
 
 function Stat({ label, value, hint, testId }) {
   return (
     <div data-testid={testId} style={{ minWidth: 0 }}>
       <div style={{ fontSize: 12, fontWeight: 500, color: dim }}>{label}</div>
-      <div className="i-num" style={{ fontSize: 18, fontWeight: 600, marginTop: 2, color: 'var(--text)' }}>{value}</div>
+      <div className="i-num" style={{ fontSize: 18, fontWeight: 600, marginTop: 2 }}>{value}</div>
       {hint && <div style={{ fontSize: 12, lineHeight: 1.4, color: dim, marginTop: 2 }}>{hint}</div>}
     </div>
   );
 }
 
+/** "GH₵ 1,234.50" with its pesewas pale. */
+function Pale({ text }) {
+  const at = String(text).lastIndexOf('.');
+  if (at < 0) return text;
+  return <>{text.slice(0, at)}<span className="bd-big__pale">{text.slice(at)}</span></>;
+}
+
 function Action({ to, label, primary }) {
   return (
-    <Link to={to} className={primary ? 'i-btn i-btn--sm i-btn--primary' : 'i-btn i-btn--sm i-btn--outline'}>
+    <Link to={to} className={primary ? 'td-act td-act--first' : 'td-act'}>
       {label}
     </Link>
   );
@@ -106,40 +102,39 @@ function Action({ to, label, primary }) {
  * @param {number|null} props.unpaidInvoices  null when not known (not asked, or not answered)
  * @param {Array<{to:string,label:string}>} props.actions  first is the main one
  * @param {string} props.businessName
+ * @param {import('react').ReactNode} [props.children]  the days, drawn under the figure
  * @param {boolean} [props.nothingOpen]  staff whose rights are known and open nothing on this page
  */
-export default function MoneyHero({ view, loading, failed, money, unpaidInvoices = null, actions = [], businessName, nothingOpen = false }) {
+export default function MoneyHero({ view, loading, failed, money, unpaidInvoices = null, actions = [], businessName, nothingOpen = false, children = null }) {
   const c = useCedi();
   const earned = c.figure({ ghs: money.earnedGhs ?? null, usdc: money.earned });
   const earnedBefore = c.figure({ ghs: money.earnedGhsBefore ?? null, usdc: money.earnedBefore });
   const change = view === 'figures' && !loading && !failed && earned.amount !== null && earnedBefore.amount !== null
     ? earnedChange(earned.amount, earnedBefore.amount) : null;
-  const changeTone = change?.direction === 'down' ? 'stop' : change?.direction === 'up' ? 'go' : 'neutral';
+  const Way = change?.direction === 'down' ? ArrowDownRight : change?.direction === 'up' ? ArrowUpRight : null;
 
   return (
-    <section data-testid="money-hero" aria-label="Money" className="i-card" style={shell}>
+    <section data-testid="money-hero" aria-label="Money" className="bd-box td-money" data-tone={view === 'figures' ? 'money' : undefined}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px 32px' }}>
       <div style={{ minWidth: 0, flex: '1 1 260px' }}>
         {view === 'figures' && (
           <>
-            <div style={{ fontSize: 13, fontWeight: 500, color: dim }}>Earned in the last 30 days</div>
+            <div className="bd-box__top">
+              <span className="bd-box__icon"><Wallet size={17} strokeWidth={1.75} aria-hidden /></span>
+              <span className="bd-box__name">Earned in the last 30 days</span>
+            </div>
             {loading ? (
-              <div aria-busy="true" style={{ height: 34, width: 200, marginTop: 6, borderRadius: 'var(--r2)', background: 'var(--surface-sunk)' }} />
+              <div aria-busy="true" style={{ height: 34, width: 200, marginTop: 6, borderRadius: 'var(--r2)', background: 'var(--tone-well)' }} />
             ) : failed ? (
-              <div data-testid="money-hero-failed" style={{ color: 'var(--text-2)', marginTop: 6, fontSize: 13, lineHeight: 1.45, maxWidth: 420 }}>
+              <div data-testid="money-hero-failed" style={{ color: dim, marginTop: 6, fontSize: 13, lineHeight: 1.45, maxWidth: 420 }}>
                 The money figures could not be loaded just now. Your money is not affected. Open Money to try again.
               </div>
             ) : (
               <>
-                <div className="i-num" data-testid="money-hero-earned"
-                  style={{ fontSize: 'clamp(28px, 3vw, 34px)', fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1.1, marginTop: 4, color: 'var(--text)' }}>
-                  {c.show(earned)}
+                <div className="bd-box__figure td-money__figure">
+                  <span className="bd-big" data-testid="money-hero-earned"><Pale text={c.show(earned)} /></span>
+                  {change && <span className="bd-change" data-way={change.direction} data-testid="money-hero-change">{Way ? <Way size={13} strokeWidth={2.2} aria-hidden /> : null}{change.label}</span>}
                 </div>
-                {change && (
-                  <div data-testid="money-hero-change" style={{ marginTop: 8 }}>
-                    <Tag tone={changeTone}>{change.label}</Tag>
-                  </div>
-                )}
                 {(earned.approx || earned.unavailable) && (
                   <div data-testid="money-hero-cedis" style={{ fontSize: 12, color: dim, marginTop: 4 }}>
                     {earned.unavailable ? `${RATE_UNAVAILABLE}: the figure is shown once the rate is back.` : '≈ Part of it is converted to cedis at the current rate.'}
@@ -198,8 +193,10 @@ export default function MoneyHero({ view, loading, failed, money, unpaidInvoices
       )}
       </div>
 
+      {children ? <div className="td-money__days">{children}</div> : null}
+
       {actions.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div className="td-money__acts">
           {actions.map((a, i) => <Action key={a.to} to={a.to} label={a.label} primary={i === 0} />)}
         </div>
       )}

@@ -10,8 +10,26 @@
  *
  * Outside the desk (a test, a harness, the sign-in page) the answer is yes.
  */
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 
 export const PaneActiveContext = createContext(true);
 
 export const usePaneActive = () => useContext(PaneActiveContext);
+
+/** Takes the words for a page's tab; null outside the desk. */
+export const TabWordsContext = createContext(/** @type {null | ((words: string|null) => void)} */ (null));
+
+/**
+ * What the page's tab says while something of its own is open in it: the
+ * person, the business, the conversation. Nothing, and the tab has the page's
+ * own name.
+ * @param {string|null|undefined} words
+ */
+export function useTabWords(words) {
+  const say = useContext(TabWordsContext);
+  useEffect(() => {
+    if (!say || !words) return undefined;
+    say(words);
+    return () => say(null);
+  }, [say, words]);
+}

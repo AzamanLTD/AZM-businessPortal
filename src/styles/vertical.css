@@ -18,8 +18,8 @@
 .vh__art { grid-area: art; width: clamp(150px, 22vw, 240px); }
 .vh:not(:has(.vh__art)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'text'; }
 @media (max-width: 699px) {
-  .vh { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'art' 'text'; }
-  .vh__art { width: min(180px, 52%); }
+  .vh { gap: 12px; }
+  .vh__art { width: 108px; }
 }
 
 .vh__kicker {

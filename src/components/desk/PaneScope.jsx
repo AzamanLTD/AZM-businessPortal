@@ -9,7 +9,7 @@
  *
  * 1. Where its links go. A link is the sheet's own business first: the stack
  *    decides whether it moves this sheet, brings another forward, or (for a
- *    folded sheet) changes nothing on screen. The router's own navigator is
+ *    page out of sight) changes nothing on screen. The router's own navigator is
  *    replaced, for this sheet only, by one that asks the stack.
  *
  * 3. Whether it hears the keyboard. A page out of sight cannot be clicked or
@@ -28,7 +28,7 @@ import {
   UNSAFE_NavigationContext as NavigationContext,
 } from 'react-router-dom';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { PaneActiveContext } from '@/lib/paneActive';
+import { PaneActiveContext, TabWordsContext } from '@/lib/paneActive';
 
 const AT_REST = {
   enabled: false,
@@ -68,9 +68,10 @@ export function restingClient(client) {
  * @param {boolean} props.active   the page in use: it hears the keyboard
  * @param {boolean} [props.live]   the page is on screen (in use, or beside the one in use): it asks the server
  * @param {(paneKey: string, to: object|string, state: unknown, replace: boolean) => void} props.onNavigate
+ * @param {(paneKey: string, words: string|null) => void} [props.onWords]  what its tab is to say instead of its name
  * @param {import('react').ReactNode} props.children
  */
-export function PaneScope({ paneKey, location, active, live = active, onNavigate, children }) {
+export function PaneScope({ paneKey, location, active, live = active, onNavigate, onWords, children }) {
   const outer = useContext(NavigationContext);
   const client = useQueryClient();
   const resting = useMemo(() => restingClient(client), [client]);
@@ -92,6 +93,7 @@ export function PaneScope({ paneKey, location, active, live = active, onNavigate
     },
   }), [outer, paneKey]);
 
+  const words = useMemo(() => (onWords ? (/** @type {string|null} */ said) => onWords(paneKey, said) : null), [onWords, paneKey]);
   const place = useMemo(() => /** @type {any} */ ({ location, navigationType: 'POP' }), [location]);
 
   return (
@@ -99,7 +101,7 @@ export function PaneScope({ paneKey, location, active, live = active, onNavigate
       <LocationContext.Provider value={place}>
         <PaneActiveContext.Provider value={active}>
           <QueryClientProvider client={live ? client : resting}>
-            {children}
+            <TabWordsContext.Provider value={words}>{children}</TabWordsContext.Provider>
           </QueryClientProvider>
         </PaneActiveContext.Provider>
       </LocationContext.Provider>

@@ -17,8 +17,11 @@
 import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState,
 } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { X } from '@/components/icons';
+import {
+  Navigate, useLocation, useNavigate, useNavigationType,
+} from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, Check, RefreshCw, X } from '@/components/icons';
 
 import { pageByKey, pageFor } from './pages';
 import {
@@ -26,6 +29,9 @@ import {
 } from './paneStack';
 import { PartsBar, PartsFront, usePageParts } from './PartsBar';
 import { PaneScope } from './PaneScope';
+import {
+  mayMove, useKeyboardRoom, usePageSlide, usePassedTitle, usePullToRefresh, useSheetPull,
+} from './phoneFeel';
 import { TabStrip } from './TabStrip';
 import { useTabFigures } from './tabFigures';
 import { usePageNames } from './usePageNames';
@@ -60,7 +66,7 @@ const pathOf = (to) => {
 
 /** One open page. @param {any} props */
 function PaneView({
-  pane, active, place, compact, renderPage, onAttend, onNavigate, onAlone,
+  pane, active, place, compact, renderPage, onAttend, onNavigate, onAlone, onWords,
 }) {
   const page = usePageNames()(pane.key);
   const shown = active || !!place;
@@ -112,7 +118,7 @@ function PaneView({
         <PartsBar {...parts} />
         <div className="az-pane__scroll" ref={paper} data-in-part={(parts.show && parts.at >= 0) || undefined}>
           {content && (
-            <PaneScope paneKey={pane.key} location={pane.location} active={active} live={shown} onNavigate={onNavigate}>
+            <PaneScope paneKey={pane.key} location={pane.location} active={active} live={shown} onNavigate={onNavigate} onWords={onWords}>
               {content}
             </PaneScope>
           )}
@@ -170,12 +176,15 @@ function Divider({ share, setShare, deskRef }) {
  * @param {boolean} [props.left]                           the tabs stand in a column at the left
  * @param {import('react').ReactNode} [props.tree]         what stands under them there
  * @param {(api: {panes: object[], activeKey: string, open: Function, close: Function}) => void} [props.onStack]
+ * @param {(title: string|null) => void} [props.onPassed]   on a phone: the page's name, once its heading is scrolled away
  */
 export function Workspace({
-  home = '/', only, scope = 'none', renderPage, may, tools, left = false, tree, onStack,
+  home = '/', only, scope = 'none', renderPage, may, tools, left = false, tree, onStack, onPassed,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const how = useNavigationType();
+  const client = useQueryClient();
   const found = pageFor(location.pathname);
   const page = found && (!only || only.includes(found.key)) ? found : null;
   const homePage = pageFor(home);
@@ -213,10 +222,30 @@ export function Workspace({
   const [share, setShare] = useState(0.5);
   const [aim, setAim] = useState(null);
 
+  // Under a finger: pages slide, pulling down asks again, sheets pull away.
+  const part = /** @type {any} */ (location.state)?.part;
+  const path = `${location.pathname}${part ? `//${part}` : ''}`;
+  usePageSlide({ desk: deskEl, on: compact, activeKey: stack.activeKey, path, how, panes: stack.panes });
+  const ring = useRef(null);
+  const ask = useCallback(async () => {
+    await client.refetchQueries({ type: 'active' });
+    return !client.getQueryCache().getAll().some((q) => q.isActive() && q.state.status === 'error' && !(/** @type {any} */ (q.state.error)?.statusCode < 500));
+  }, [client]);
+  const asked = usePullToRefresh({ desk: deskEl, ring, on: compact, ask });
+  const passed = usePassedTitle({ desk: deskEl, on: compact, activeKey: stack.activeKey, path });
+  useEffect(() => { onPassed?.(passed); }, [onPassed, passed]);
+  useSheetPull();
+  useKeyboardRoom();
+
   const open = useCallback((key) => {
     const now = stackRef.current;
     const pane = now.panes.find((p) => p.key === key);
-    if (pane && key !== now.activeKey) navigate(hrefOf(pane.location), { state: pane.location.state });
+    if (!pane) return;
+    if (key !== now.activeKey) { navigate(hrefOf(pane.location), { state: pane.location.state }); return; }
+    // The tab in use, pressed again: up to the top; from the top, out to the page's own first view.
+    const paper = deskEl.current?.querySelector('.az-pane[data-active="true"] .az-pane__scroll');
+    if (paper && paper.scrollTop > 4) paper.scrollTo?.({ top: 0, behavior: mayMove() ? 'smooth' : 'auto' });
+    else if (pane.location.pathname !== key) navigate(key);
   }, [navigate]);
 
   // Attention moves to the page beside: the address follows, without a step
@@ -249,6 +278,8 @@ export function Workspace({
     if (key === now.activeKey) attend(now.split?.key);
     dispatch({ type: 'alone' });
   }, [attend]);
+  const [words, setWords] = useState(/** @type {Record<string, string|null>} */ ({}));
+  const onWords = useCallback((key, said) => setWords((was) => ((was[key] || null) === said ? was : { ...was, [key]: said })), []);
   const move = useCallback((key, to) => dispatch({ type: 'move', key, to }), []);
 
   // A page asked to go somewhere (a link, a redirect).
@@ -310,6 +341,7 @@ export function Workspace({
       split={stack.split}
       roomForTwo={roomForTwo}
       figures={figures}
+      words={words}
       deskRef={deskEl}
       upright={left}
       onOpen={open}
@@ -352,8 +384,17 @@ export function Workspace({
             onAttend={attend}
             onNavigate={onPaneNavigate}
             onAlone={aside}
+            onWords={onWords}
           />
         ))}
+        {compact ? (
+          <div className="az-pull" ref={ring} data-state={asked} data-testid="pull">
+            <span className="az-pull__ring" aria-hidden>
+              {asked === 'done' ? <Check size={19} strokeWidth={2.2} /> : asked === 'failed' ? <AlertCircle size={19} strokeWidth={2} /> : <RefreshCw size={19} strokeWidth={2} />}
+            </span>
+            <span className="az-pull__said" role="status">{asked === 'busy' ? 'Asking again' : asked === 'done' ? 'Up to date' : asked === 'failed' ? 'Some of it could not be reached' : ''}</span>
+          </div>
+        ) : null}
         {split ? <Divider share={share} setShare={setShare} deskRef={deskEl} /> : null}
         {aim ? <div className="az-drop" data-side={aim} aria-hidden><span>Open here</span></div> : null}
       </div>

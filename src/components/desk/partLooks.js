@@ -32,7 +32,7 @@ const SUBJECTS = [
   [/business|shop|store|front|branch|merchant|vertical/i, Store, 'trade'],
   [/stock|product|item|catalog|ingredient|section|category/i, Package, 'trade'],
   [/hour|time|schedule|shift|day|when|window|expir|deadline/i, Clock, 'wait'],
-  [/map|place|address|zone|route|deliver|station|table/i, MapPin, 'growth'],
+  [/map|place|address|zone|route|deliver|station|table|floor|forecourt/i, MapPin, 'growth'],
   [/qr|code|link|scan/i, QrCode, 'system'],
   [/colou?r|look|appearance|theme|design|layout|comfort|picture/i, Palette, 'people'],
   [/phone|device|app\b|version/i, Smartphone, 'system'],
@@ -40,6 +40,12 @@ const SUBJECTS = [
   [/setting|config|switch|preference|option|provider|system|server/i, Settings, 'system'],
   [/page|text|term|paper|document|note|detail/i, FileText, 'people'],
 ];
+
+/** The look of one thing by its own words alone. @param {string} name @returns {{ Picture: any, tone: string }} */
+export function lookOf(name) {
+  const [, Picture, tone] = SUBJECTS.find(([says]) => says.test(name)) || [null, Layers, 'system'];
+  return { Picture, tone };
+}
 
 /**
  * The looks of the parts of one page, in order. The first part of a subject

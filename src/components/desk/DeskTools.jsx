@@ -230,14 +230,18 @@ export function StripTools({ section, currentTo, refusal, openKeys }) {
  * @param {string|null} props.currentTo
  * @param {Set<string>} [props.openKeys]
  * @param {(to: string) => (string|null)} [props.refusal]
+ * @param {string|null} [props.passed]   the page's own name, once its heading is scrolled away
  */
-export function PhonePages({ nav, category, currentTo, openKeys, refusal }) {
+export function PhonePages({ nav, category, currentTo, openKeys, refusal, passed = null }) {
   const [open, setOpen] = useState(false);
   const title = category?.label || 'Pages';
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger className="az-phone-pages" aria-label={`Pages, ${title}`}>
-        <span>{title}</span><ChevronDown size={16} strokeWidth={2} aria-hidden />
+        <span className="az-phone-title" data-passed={passed ? '' : undefined}>
+          <span>{title}<ChevronDown size={16} strokeWidth={2} aria-hidden /></span>
+          <span aria-hidden>{passed}</span>
+        </span>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="az-scrim" />

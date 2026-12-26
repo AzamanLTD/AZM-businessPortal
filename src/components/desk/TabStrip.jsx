@@ -66,6 +66,7 @@ function placeAt(strip, point, upright) {
  * @param {{ key: string, side: 'left'|'right' }|null} props.split  the page lying beside it
  * @param {boolean} props.roomForTwo     whether two pages fit
  * @param {Record<string, any>} props.figures
+ * @param {Record<string, string|null>} [props.words]   what is open inside a page, for its tab to say
  * @param {{ current: HTMLElement|null }} props.deskRef  where a tab may be dropped
  * @param {boolean} [props.upright]
  * @param {(key: string) => void} props.onOpen
@@ -77,7 +78,7 @@ function placeAt(strip, point, upright) {
  * @param {import('react').ReactNode} [props.children]        what stands at the end of the strip
  */
 export function TabStrip({
-  panes, activeKey, homeKey, split, roomForTwo, figures, deskRef, upright = false,
+  panes, activeKey, homeKey, split, roomForTwo, figures, words = {}, deskRef, upright = false,
   onOpen, onClose, onMove, onBeside, onAlone, onAim, children,
 }) {
   const pageOf = usePageNames();
@@ -161,7 +162,8 @@ export function TabStrip({
           const on = pane.key === activeKey;
           const beside = roomForTwo && split?.key === pane.key;
           const figure = on ? null : figures[pane.key];
-          const said = `${page.label}${figure ? `. ${figure.line}` : ''}${beside ? '. Beside this page' : ''}`;
+          const label = words[pane.key] || page.label;
+          const said = `${label === page.label ? label : `${label}, ${page.label}`}${figure ? `. ${figure.line}` : ''}${beside ? '. Beside this page' : ''}`;
           return (
             <div
               key={pane.key}
@@ -187,11 +189,11 @@ export function TabStrip({
                 onClick={() => { if (!justDragged.current) onOpen(pane.key); }}
               >
                 <page.icon className="az-tab__icon" size={16} strokeWidth={1.75} aria-hidden />
-                <span className="az-tab__title">{page.label}</span>
+                <span className="az-tab__title">{label}</span>
                 <Figure tab={pane.key} figure={figure} />
               </button>
               {pane.key !== homeKey ? (
-                <button type="button" className="az-tab__close" aria-label={`Close ${page.label}`} onClick={() => onClose(pane.key)}>
+                <button type="button" className="az-tab__close" aria-label={`Close ${label}`} onClick={() => onClose(pane.key)}>
                   <X size={14} strokeWidth={2} aria-hidden />
                 </button>
               ) : null}
