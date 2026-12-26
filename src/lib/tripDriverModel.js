@@ -24,7 +24,7 @@ export const isLive = (a) => LIVE.includes(a?.status);
 export const takesDrivers = (trip) => Boolean(trip?.status) && !CLOSED_TRIPS.includes(String(trip.status).toUpperCase());
 
 /** What the server calls a person: their username, else their title. */
-export const driverLabel = (e) => e?.user?.username || e?.title || 'Unnamed staff member';
+export const driverLabel = (e) => e?.user?.displayName || e?.user?.username || e?.title || 'Unnamed staff member';
 
 export const onTrip = (roster, tripId) => (roster || []).filter((a) => a.tripId === tripId);
 

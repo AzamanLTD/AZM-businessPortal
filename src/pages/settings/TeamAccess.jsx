@@ -3,7 +3,7 @@
 // and (with the right) adding people, changing roles and removing access.
 //
 // GET /api/business-os/employees (employees.view) answers each row with the
-// employee's own columns and `user: { id, username, email }`; the row has no
+// employee's own columns and `user: { id, username, displayName, azamanId }`; the row has no
 // name or email of its own. Roles are the EmployeeRole enum (MANAGER, SUPERVISOR,
 // STAFF, WAITER...); statuses ACTIVE, SUSPENDED, ON_LEAVE, TERMINATED. Removing
 // someone marks them TERMINATED; they stay on the list. A role change needs
@@ -33,6 +33,7 @@ import { useMay, plainError } from '@/lib/growthShared';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
 import { mayManage } from '@/lib/teamAuthority';
+import { personDetail, personName } from '@/lib/peopleKit';
 
 // Employee roles as the server names them (MANAGER, WAITER...): shown in words.
 export const roleLabel = (role) => String(role || '')
@@ -42,7 +43,7 @@ const STATUS_TONE = { SUSPENDED: 'hold', ON_LEAVE: 'neutral', TERMINATED: 'stop'
 const STATUS_WORDS = { SUSPENDED: 'Suspended', ON_LEAVE: 'On leave', TERMINATED: 'No longer on the team' };
 const MANAGEMENT = new Set(['OWNER', 'MANAGER', 'SUPERVISOR']);
 
-const nameOf = (emp) => emp.user?.username || emp.user?.email || 'this person';
+const nameOf = (emp) => (emp.user?.username ? personName(emp.user) : 'this person');
 // A group of rights as the server keys it ("hotel_rooms"), said in words ("Hotel rooms").
 const groupWords = (group) => { const s = String(group || '').replace(/[_.]/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
@@ -74,7 +75,7 @@ function Row({
             <Tag>{roleLabel(emp.role)}</Tag>
             {STATUS_WORDS[emp.status] && <Tag tone={STATUS_TONE[emp.status]}>{STATUS_WORDS[emp.status]}</Tag>}
           </div>
-          <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>{[emp.user?.email, emp.title].filter(Boolean).join(' · ')}</div>
+          <div className="i-row__meta" style={{ overflowWrap: 'anywhere' }}>{[personDetail(emp.user), emp.title].filter(Boolean).join(' · ')}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {rights.length > 0 && <Button size="sm" variant="ghost" onClick={() => onExpand(emp.id)}>{expanded ? 'Hide rights' : `${rights.length} rights`}</Button>}
@@ -258,8 +259,8 @@ export default function TeamAccess() {
 
       <Dialog open={adding} onClose={() => setAdding(false)} title="Add a team member" width={440}>
         <div className="i-stack">
-          <p className="i-text">They need an Azaman account. Enter their username or the email on it.</p>
-          <Input label="Azaman username or email" placeholder="ama.owusu or ama@example.com" value={form.handle} onChange={(e) => setForm((f) => ({ ...f, handle: e.target.value }))} />
+          <p className="i-text">They need an Azaman account. Enter their username, their Azaman number or the email on it.</p>
+          <Input label="Azaman username, number or email" placeholder="ama.owusu or AZM-000012345" value={form.handle} onChange={(e) => setForm((f) => ({ ...f, handle: e.target.value }))} />
           {!ready ? (
             // Which roles this person may give depends on their own rights:
             // until those are known, nothing is said about what they cannot do.
@@ -289,7 +290,7 @@ export default function TeamAccess() {
             variant="primary" icon={Mail} busy={add.isPending} disabled={!ready || !rolesKnown || !addRole}
             onClick={() => {
               if (!ready || !rolesKnown || !addRole) return toast.stop('The roles are not known yet, so no one can be added.');
-              if (!form.handle.trim()) return toast.stop('Enter their Azaman username or email.');
+              if (!form.handle.trim()) return toast.stop('Enter their Azaman username, number or email.');
               add.mutate({ azmId: form.handle.trim(), role: addRole, permissions: roleTemplates[addRole] });
             }}
           >

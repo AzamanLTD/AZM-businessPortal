@@ -274,7 +274,7 @@ export const openFor = (minutes) => (minutes == null ? '' : minutes < 60 ? `${mi
 /** Housekeepers to offer: staff who can do the work (the server accepts HOUSEKEEPER, SUPERVISOR and MANAGER) and are on the books. */
 export const ASSIGNABLE_ROLES = ['HOUSEKEEPER', 'SUPERVISOR', 'MANAGER'];
 export const assignable = (employees = []) => employees.filter((e) => ASSIGNABLE_ROLES.includes(e.role) && e.status === 'ACTIVE');
-export const employeeName = (e) => e?.user?.username || e?.title || 'Staff member';
+export const employeeName = (e) => e?.user?.displayName || e?.user?.username || e?.title || 'Staff member';
 
 // ── The room rack ────────────────────────────────────────────────────────────
 

@@ -292,7 +292,7 @@ describe('Employees', () => {
   it('explains the missing trip right without silently granting it', async () => {
     mount(<Employees />, startServer('type=TRANSIT'));
     await screen.findByTestId('employees-table');
-    fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
+    fireEvent.click(screen.getByLabelText('Actions for Akosua Asante'));
     fireEvent.click(await screen.findByText('Rights'));
     const trips = await screen.findByRole('switch', { name: 'View trips' });
     const manifests = screen.getByRole('switch', { name: 'View manifests' });
@@ -304,11 +304,13 @@ describe('Employees', () => {
     expect(screen.queryByText(/To choose a trip/)).toBeNull();
     expect(asked('PATCH', /employees/)).toHaveLength(0);
   });
-  it('lists the people by username, with their pay in cedis', async () => {
+  it('lists the people by name, with their username and Azaman number under it and never an email, and their pay in cedis', async () => {
     mount(<Employees />, startServer());
     const table = await screen.findByTestId('employees-table');
-    expect(within(table).getByText('ama.owusu')).toBeTruthy();
-    const row = within(table).getAllByTestId('employee-row').find((r) => r.textContent.includes('ama.owusu'));
+    expect(within(table).getByText('Ama Owusu')).toBeTruthy();
+    expect(within(table).getByText(/^@ama\.owusu · AZM-\d{9}$/)).toBeTruthy();
+    expect(table.textContent).not.toContain('@chefabby.example');
+    const row = within(table).getAllByTestId('employee-row').find((r) => r.textContent.includes('Ama Owusu'));
     expect(within(row).getByText('≈ GH₵ 10,625.00').nextSibling.textContent).toBe('a month');
     expect(within(table).getAllByTestId('employee-row')).toHaveLength(14);
   });
@@ -322,7 +324,7 @@ describe('Employees', () => {
 
   it('pay is typed in cedis, sent in cedis, and only when it was changed', async () => {
     mount(<Employees />, startServer());
-    const form = await editPay('ama.owusu'); // 850 kept in USDC, at 12.5
+    const form = await editPay('Ama Owusu'); // 850 kept in USDC, at 12.5
     const pay = form.getByLabelText('Salary a month (GH₵)');
     expect(pay.value).toBe('10625.00');
     expect(screen.getByRole('dialog').textContent).not.toMatch(/USDC|\$/);
@@ -332,7 +334,7 @@ describe('Employees', () => {
     expect(asked('PATCH', /employees/)[0].body).toEqual({ title: 'Owner’s deputy' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    const again = await editPay('ama.owusu');
+    const again = await editPay('Ama Owusu');
     fireEvent.change(again.getByLabelText('Salary a month (GH₵)'), { target: { value: '12500' } });
     fireEvent.click(again.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(asked('PATCH', /employees/)).toHaveLength(2));
@@ -343,7 +345,7 @@ describe('Employees', () => {
 
   it('with no rate, pay from before cedis is not shown as a figure, and new pay can still be set', async () => {
     mount(<Employees />, startServer(), '/', { rate: null });
-    const form = await editPay('ama.owusu');
+    const form = await editPay('Ama Owusu');
     const pay = form.getByLabelText('Salary a month (GH₵)');
     expect([pay.value, pay.disabled]).toEqual(['', false]);
     expect(document.body.textContent).not.toMatch(/GH₵ \d/);
@@ -355,7 +357,7 @@ describe('Employees', () => {
 
   it('a server that did not take the cedis is never reported as having saved the pay', async () => {
     mount(<Employees />, startServer('cedis=ignored'));
-    const form = await editPay('ama.owusu');
+    const form = await editPay('Ama Owusu');
     fireEvent.change(form.getByLabelText('Salary a month (GH₵)'), { target: { value: '12500' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('The pay was not saved', expect.anything()));
@@ -382,7 +384,7 @@ describe('Employees', () => {
     const rights = 'employees.view,employees.update,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view,presence.view';
     mount(<Employees />, startServer(`as=staff&rights=${rights}`));
     await screen.findByTestId('employees-table');
-    fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
+    fireEvent.click(screen.getByLabelText('Actions for Akosua Asante'));
     fireEvent.click(await screen.findByText('Edit'));
     const title = await screen.findByLabelText('Job title');
     fireEvent.change(title, { target: { value: 'Floor lead' } });
@@ -397,8 +399,8 @@ describe('Employees', () => {
     const rights = 'employees.view,employees.update,employees.terminate,employees.permissions,shifts.view,restaurant.menu.view,orders.view,orders.manage,restaurant.dinein.manage,restaurant.tables.manage,feedback.give,feedback.view,presence.view';
     mount(<Employees />, startServer(`as=staff&rights=${rights}`));
     await screen.findByTestId('employees-table');
-    expect(screen.queryByLabelText('Actions for ama.owusu')).toBeNull();
-    expect(screen.getByLabelText('Actions for akosua.asante')).toBeTruthy();
+    expect(screen.queryByLabelText('Actions for Ama Owusu')).toBeNull();
+    expect(screen.getByLabelText('Actions for Akosua Asante')).toBeTruthy();
   });
 
   it('a row sent without pay (no payroll right) is edited without sending pay, and pay is not shown as unset', async () => {
@@ -410,7 +412,7 @@ describe('Employees', () => {
     const table = await screen.findByTestId('employees-table');
     expect(within(table).queryByText(/No rate set|No salary set/)).toBeNull();
     expect(within(table).getAllByText('Shown to payroll staff only').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByLabelText('Actions for akosua.asante'));
+    fireEvent.click(screen.getByLabelText('Actions for Akosua Asante'));
     fireEvent.click(await screen.findByText('Edit'));
     expect(screen.queryByLabelText('Paid into')).toBeNull();
     expect(screen.getByText('Pay is shown to payroll staff only.')).toBeTruthy();
@@ -428,7 +430,7 @@ describe('Employees', () => {
     expect(await screen.findByTestId('add-pay-no-right')).toBeTruthy();
     expect(screen.queryByLabelText('Pay')).toBeNull();
     expect(screen.queryByLabelText(/Salary a month|Rate an hour/)).toBeNull();
-    fireEvent.change(screen.getByLabelText('Azaman username or email'), { target: { value: 'maame.serwaa' } });
+    fireEvent.change(screen.getByLabelText('Azaman username, number or email'), { target: { value: 'maame.serwaa' } });
     fireEvent.click(screen.getAllByText('Add employee').at(-1));
     await waitFor(() => expect(asked('POST', /\/business-os\/employees$/)).toHaveLength(1));
     const body = asked('POST', /\/business-os\/employees$/)[0].body;
@@ -443,7 +445,7 @@ describe('Employees', () => {
     mount(<Employees />, startServer());
     await screen.findByTestId('employees-table');
     fireEvent.click(screen.getAllByText('Add employee')[0]);
-    fireEvent.change(await screen.findByLabelText('Azaman username or email'), { target: { value: 'maame.serwaa' } });
+    fireEvent.change(await screen.findByLabelText('Azaman username, number or email'), { target: { value: 'maame.serwaa' } });
     fireEvent.change(screen.getByLabelText('Rate an hour (GH₵)'), { target: { value: '45.50' } });
     fireEvent.click(screen.getAllByText('Add employee').at(-1));
     await waitFor(() => expect(asked('POST', /\/business-os\/employees$/)).toHaveLength(1));
@@ -454,7 +456,7 @@ describe('Employees', () => {
     mount(<Employees />, startServer('rate=none'), '/', { rate: null });
     await screen.findByTestId('employees-table');
     fireEvent.click(screen.getAllByText('Add employee')[0]);
-    fireEvent.change(await screen.findByLabelText('Azaman username or email'), { target: { value: 'kobby.tetteh' } });
+    fireEvent.change(await screen.findByLabelText('Azaman username, number or email'), { target: { value: 'kobby.tetteh' } });
     fireEvent.change(screen.getByLabelText('Rate an hour (GH₵)'), { target: { value: '45.50' } });
     fireEvent.click(screen.getAllByText('Add employee').at(-1));
     expect((await screen.findByText('GH₵ 45.50')).nextSibling.textContent).toBe('an hour');
@@ -477,7 +479,7 @@ describe('Scheduling', () => {
     fireEvent.click(screen.getByRole('tab', { name: /On duty now/ }));
     const rows = await screen.findAllByTestId('duty-row');
     expect(rows).toHaveLength(4);
-    expect(rows.some((r) => within(r).queryByText('kofi'))).toBe(true);
+    expect(rows.some((r) => within(r).queryByText('Kofi Boateng'))).toBe(true);
   });
 
   it('a failed schedule is a failure, not an empty week', async () => {
@@ -521,7 +523,7 @@ describe('Payroll', () => {
   it('shows this month’s records by name, in cedis', async () => {
     mount(<Payroll />, startServer(), '/payroll');
     const register = await screen.findByTestId('payroll-register');
-    expect(within(register).getByText('ama.owusu')).toBeTruthy();
+    expect(within(register).getByText('Ama Owusu')).toBeTruthy();
     expect(within(register).getAllByText(/^≈ -?GH₵ [\d,]+\.\d\d$/).length).toBeGreaterThan(5);
     expect(register.textContent).not.toMatch(/\$|USDC/);
   });
@@ -570,7 +572,7 @@ describe('Time off', () => {
     mount(<TimeOff />, startServer(), '/time-off');
     const cards = await screen.findAllByTestId('request-card');
     expect(cards.length).toBe(5);
-    expect(cards.some((c) => within(c).queryByText('akosua.asante'))).toBe(true);
+    expect(cards.some((c) => within(c).queryByText('Akosua Asante'))).toBe(true);
   });
 
   it('a failed list is a failure, not "Nothing waiting"', async () => {
@@ -612,7 +614,7 @@ describe('Time off', () => {
     await fileLeave('New request');
     const who = screen.getByLabelText('For');
     await waitFor(() => expect(who.querySelectorAll('option').length).toBeGreaterThan(2));
-    const ama = [...who.querySelectorAll('option')].find((o) => o.textContent === 'ama.owusu');
+    const ama = [...who.querySelectorAll('option')].find((o) => o.textContent === 'Ama Owusu');
     fireEvent.change(who, { target: { value: ama.value } });
     fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Request added'));
@@ -622,7 +624,7 @@ describe('Time off', () => {
   it('feedback is given without naming the giver: the server takes it from who is asking', async () => {
     mount(<TimeOff />, startServer('as=staff&rights=shifts.view,employees.view,feedback.view,feedback.give'), '/time-off');
     fireEvent.click(await screen.findByRole('tab', { name: /Feedback/ }));
-    const row = await waitFor(() => screen.getAllByTestId('rating-row').find((r) => r.textContent.includes('ama.owusu')));
+    const row = await waitFor(() => screen.getAllByTestId('rating-row').find((r) => r.textContent.includes('Ama Owusu')));
     fireEvent.click(row);
     fireEvent.click(await screen.findByRole('button', { name: 'Give feedback' }));
     fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Calm on a busy night.' } });
@@ -643,7 +645,7 @@ describe('Time off', () => {
 
   it('anonymous feedback asks the server to hide the name, says so once it is kept, and shows no name', async () => {
     await openReviews();
-    choose('ama.owusu');
+    choose('Ama Owusu');
     fireEvent.click(await screen.findByRole('button', { name: 'Give feedback' }));
     fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Shares tips fairly.' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Give this anonymously' }));
@@ -660,7 +662,7 @@ describe('Time off', () => {
       ? new Response(JSON.stringify({ success: true, feedback: { id: 'x' } }), { status: 201, headers: { 'content-type': 'application/json' } })
       : inner(input, init));
     vi.stubGlobal('fetch', window.fetch);
-    choose('ama.owusu');
+    choose('Ama Owusu');
     fireEvent.click(await screen.findByRole('button', { name: 'Give feedback' }));
     fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Shares tips fairly.' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Give this anonymously' }));

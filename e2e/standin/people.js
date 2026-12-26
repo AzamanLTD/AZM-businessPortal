@@ -224,7 +224,7 @@ export function peopleStandIn(q, who) {
 
   // ── The people (BusinessEmployee + the user each one is) ───────────────────
   // User has no fullName or avatarUrl (prisma/schema.prisma User): the services
-  // select { username, email } and nothing else.
+  // select { username, displayName, azamanId } and nothing else.
   const directory = PEOPLE.map((name, i) => ({
     id: 101 + i, name,
     username: name.toLowerCase().replace(/ /g, '.'),
@@ -278,11 +278,11 @@ export function peopleStandIn(q, who) {
   const employees = empty ? [] : SLOTS.map((_, slot) => buildEmployee(slot));
   const empBySlot = (slot) => employees.find((e) => e.id === uid(1, slot + 1));
   const empById = (id) => employees.find((e) => e.id === id) || null;
-  // include: { user: { select: { id, username, email } } }  (employeeService.js listEmployees)
-  const full = (e) => { const u = userById(e.userId); return { ...e, user: { id: u.id, username: u.username, email: u.email } }; };
+  // include: { user: { select: { id, username, displayName, azamanId } } }  (employeeService.js listEmployees)
+  const full = (e) => { const u = userById(e.userId); return { ...e, user: { id: u.id, username: u.username, displayName: u.name, azamanId: `AZM-${String(u.id).padStart(9, '0')}` } }; };
   // include: { user: { select: { username } } }  (timeOffService.js, shiftService.js swaps, payrollService names)
-  const nameOnly = (e) => { const u = userById(e.userId); return { ...e, user: { username: u.username } }; };
-  const nameEmail = (e) => { const u = userById(e.userId); return { ...e, user: { username: u.username, email: u.email } }; };
+  const nameOnly = (e) => { const u = userById(e.userId); return { ...e, user: { username: u.username, displayName: u.name } }; };
+  const nameEmail = (e) => { const u = userById(e.userId); return { ...e, user: { username: u.username, displayName: u.name } }; };
 
   // ── Team chat (services/businessOS/teamChatService.js) ────────────────────
   const teamPrivate = () => ({ status: 403, body: { success: false, code: 'TEAM_CHAT_PRIVATE', message: 'Team messages are private to the people in them.' } });
@@ -1263,7 +1263,7 @@ export function peopleStandIn(q, who) {
       const avg = employees.length ? rated.reduce((s, e) => s + Number(e.rating), 0) / (rated.length || 1) : 0;
       return ok({ success: true, summary: {
         totalEmployees: employees.length, totalFeedback: feedback.length, avgRating: Math.round(avg * 100) / 100,
-        employees: employees.filter((e) => e.ratingCount > 0).sort((a, c) => Number(c.rating) - Number(a.rating)).map((e) => ({ id: e.id, role: e.role, rating: e.rating, ratingCount: e.ratingCount, user: { username: userById(e.userId).username } })),
+        employees: employees.filter((e) => e.ratingCount > 0).sort((a, c) => Number(c.rating) - Number(a.rating)).map((e) => ({ id: e.id, role: e.role, rating: e.rating, ratingCount: e.ratingCount, user: { username: userById(e.userId).username, displayName: userById(e.userId).name } })),
       } });
     })),
     // routes/businessOSRoutes.js GET /feedback/for/:employeeId — feedback.view; { success, feedback } about that person, each with giverEmployee { user { username } } when isAnonymous is false, else giverEmployee null and no giver ids
