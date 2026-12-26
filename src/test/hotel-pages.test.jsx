@@ -63,7 +63,7 @@ const asked = (method, pattern) => sent.filter((r) => r.method === method && pat
 function mount(ui, home) {
   const auth = {
     user: { id: home.user.id, role: home.user.role }, bizProfile: home.bizProfile,
-    isAdmin: home.isAdmin, isAdminView: home.isAdmin,
+    isAdmin: home.isAdmin, isAdminView: home.isAdmin, isOwner: home.bizProfile?.userId === home.user.id,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
   return render(
@@ -703,6 +703,16 @@ describe('housekeeping', () => {
     expect(within(dialog).getByTestId('not-your-task').textContent).toMatch(/^gifty\.acquah has this task\..*reassign it below\.$/);
     expect(within(dialog).getByRole('button', { name: 'Reassign' })).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Take it over' })).toBeNull();     // the owner has no employee row
+  });
+
+  it('the owner starts and finishes a clean themselves, without being on the staff list', async () => {
+    const dialog = await openTask('Room 106');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I will do it' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Marked done, waiting for an inspector'));
+    expect(asked('POST', /housekeeping\/[^/]+\/take$/)).toHaveLength(1);
+    expect(asked('POST', /housekeeping\/[^/]+\/assign$/)).toHaveLength(0);
+    expect(toast.stop).not.toHaveBeenCalled();
   });
 
   it('staff who cannot be given tasks are told who to ask, and offered nothing the server refuses', async () => {

@@ -357,7 +357,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
         <section style={{ display: 'grid', gap: 10 }} aria-label="Items">
           <h3 className="i-h3">Items</h3>
           {lines.map((line, i) => (
-            <div key={i} style={rowStyle}>
+            <div key={i} className="inv-row" style={rowStyle}>
               <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                 <Input aria-label={`Item ${i + 1} description`} maxLength={200} placeholder="Description" value={line.description} onChange={(e) => setLine(i, 'description', e.target.value)} />
               </div>
@@ -403,7 +403,7 @@ export default function CreateInvoiceDialog({ onClose, onSaved }) {
             </div>
           )}
           {taxes.map((tax, i) => (
-            <div key={i} style={rowStyle}>
+            <div key={i} className="inv-row" style={rowStyle}>
               <div style={{ flex: '1 1 160px', minWidth: 0 }}>
                 <Input aria-label={`Tax ${i + 1} name`} maxLength={100} placeholder="For example VAT" value={tax.name} onChange={(e) => setTax(i, 'name', e.target.value)} />
               </div>

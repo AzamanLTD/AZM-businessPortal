@@ -230,6 +230,8 @@ export default function TransitManifests() {
 
   const countdown = useDepartureCountdown(manifest?.trip?.departureAt || trip?.departureAt);
   const summary = manifestSummary(manifest);
+  // One ticket can hold several seats.
+  const seatsBooked = (manifest?.passengers || []).reduce((n, p) => n + Math.max(1, (p.seats || []).length), 0);
   const { weightKg: totalWeight, valueGhs, unpriced } = cargoTotals(parcels);
 
   // ── actions ─────────────────────────────────────────────────────────────
@@ -385,9 +387,9 @@ export default function TransitManifests() {
     return (
       <div style={{ display: 'grid', gap: 16 }}>
         <div className="i-stat-row">
-          <StatCard label="Passengers" icon={Users} value={`${summary.boarded}/${summary.booked}`} hint={`${summary.waiting} not yet boarded${summary.noShow > 0 ? `, ${summary.noShow} no-show` : ''}`} loading={loading} />
+          <StatCard label="Tickets boarded" icon={Users} value={`${summary.boarded}/${summary.booked}`} hint={`${summary.waiting} not yet boarded, ${seatsBooked} ${seatsBooked === 1 ? 'seat' : 'seats'} in all${summary.noShow > 0 ? `, ${summary.noShow} no-show` : ''}`} loading={loading} />
           {summary.heldGhs === 0
-            ? <StatCard label="Paid to you" icon={DollarSign} value={`${passengers.filter((p) => ['PAID_DIRECT', 'CASH'].includes(p.payment)).length}/${summary.booked}`} hint="Passengers who paid you directly" loading={loading} />
+            ? <StatCard label="Paid to you" icon={DollarSign} value={`${passengers.filter((p) => ['PAID_DIRECT', 'CASH'].includes(p.payment)).length}/${summary.booked}`} hint="Tickets paid to you directly" loading={loading} />
             : <StatCard label="Fares held" icon={DollarSign} value={ghs(summary.heldGhs)} hint="Held by Azaman, released after the trip" loading={loading} />}
           <StatCard
             label="Boarding" icon={QrCode} value={`${summary.progressPct}%`} loading={loading}
