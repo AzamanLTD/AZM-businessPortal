@@ -84,7 +84,9 @@ export default function WebOrdering() {
   const list = LISTS[type] || null;
   const mayList = list ? may(list.right) : false;
   const canBrand = may('settings.manage') && !isAdminView;
-  const publicUrl = bizId ? `${STORE_LINK_BASE}/${bizId}` : '';
+  // Customers know a store by its public number (BIZ-…). The record's own id
+  // opens nothing.
+  const publicUrl = bizProfile?.bizId ? `${STORE_LINK_BASE}/${encodeURIComponent(bizProfile.bizId)}` : '';
 
   // The published storefront's colour: used until the business picks its own.
   const themeQ = useQuery({
