@@ -387,13 +387,13 @@ describe('Kitchen tickets that are not in the kitchen yet', () => {
   const first = [{ verb: 'GET', pattern: /\/restaurant\/kds$/, feed: 'kitchen',
     answer: () => ({ status: 200, body: { success: true, board: { allOrders: live, byStation: {}, totalActive: 3, rushCount: 1 } } }) }];
 
-  it('hangs them on a Waiting rail, rush first, with the reason and no button', async () => {
+  it('hangs them on a Waiting rail, rush first, with the reason and only a yes, a no or a way in', async () => {
     mount(RestaurantKitchen, { first });
     const rail = await screen.findByTestId('rail-WAITING');
     expect(within(rail).getAllByTestId(/^rail-ticket-/).map((el) => el.dataset.testid)).toEqual(['rail-ticket-h', 'rail-ticket-p']);
     expect(within(rail).getByTestId('rail-ticket-h').textContent).toMatch(/On hold.*Queued by a kitchen hold until it is released/);
     expect(within(rail).getByTestId('rail-ticket-p').textContent).toMatch(/To confirm.*Waiting for a waiter to confirm it/);
-    expect(within(rail).queryAllByRole('button')).toHaveLength(0);
+    expect(within(rail).getAllByRole('button').map((b) => b.textContent)).toEqual(['Let it in', 'Send to kitchen', 'No']);
     expect(screen.getByRole('button', { name: 'Start cooking, ticket 22' })).toBeTruthy();
   });
 
@@ -403,7 +403,7 @@ describe('Kitchen tickets that are not in the kitchen yet', () => {
     expect(screen.queryByTestId('rail-WAITING')).toBeNull();
   });
 
-  it('shows them among the tickets with the reason, no step, no chef and no overtime', async () => {
+  it('shows them among the tickets with the reason, no cooking step, no chef and no overtime', async () => {
     mount(RestaurantKitchen, { first });
     fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
     const held = await screen.findByTestId('ticket-23');
@@ -412,10 +412,10 @@ describe('Kitchen tickets that are not in the kitchen yet', () => {
     expect(within(held).getByTestId('ticket-reason-23').textContent).toMatch(/until it is released/);
     expect(within(pending).getByText('To confirm')).toBeTruthy();
     expect(within(pending).getByTestId('ticket-reason-21').textContent).toMatch(/waiter to confirm/);
-    // Once the chef list is in, the ticket being cooked has a chef to pick and a step; these have neither.
+    // Once the chef list is in, the ticket being cooked has a chef to pick and a cooking step; these have neither.
     expect(await screen.findByLabelText('Chef for ticket 22')).toBeTruthy();
-    for (const card of [held, pending]) {
-      expect(within(card).queryAllByRole('button')).toHaveLength(0);
+    for (const [card, steps] of [[held, ['Let it in']], [pending, ['Send to kitchen', 'No']]]) {
+      expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(steps);
       expect(within(card).queryByRole('combobox')).toBeNull();
       expect(card.textContent).not.toMatch(/\/ 10m/);
     }

@@ -1,0 +1,14 @@
+/* How something stands (component: StateMark). A plain word and at most one
+   small drawing. Only the bars move, slowly, by transform, and only while the
+   server says it is going on. */
+.st-mark { flex: none; }
+.st-bars { display: inline-flex; align-items: center; gap: 2px; width: 13px; height: 12px; flex: none; }
+.st-bars > b { width: 3px; height: 12px; border-radius: 1.5px; background: var(--accent-ink); transform: scaleY(0.6); animation: st-rise 1800ms ease-in-out infinite; }
+.st-bars > b:nth-child(1) { animation-delay: -1200ms; }
+.st-bars > b:nth-child(2) { transform: scaleY(1); animation-delay: -600ms; }
+@keyframes st-rise { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1); } }
+
+/* Lite: a look when it appears, then at rest. Less movement: the same drawing at rest. */
+:root[data-motion='lite'] .st-bars > b { animation-iteration-count: 2; }
+:root[data-motion='calm'] .st-bars > b { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .st-bars > b { animation: none !important; } }

@@ -89,14 +89,12 @@ export function ToastHost() {
             >
               <span
                 style={{
-                  flex: 'none', width: 20, height: 20, borderRadius: '50%',
+                  flex: 'none', width: 20, height: 20,
                   display: 'grid', placeItems: 'center', marginTop: 1,
-                  background:
-                    t.tone === 'go' ? 'var(--go-bg)' : t.tone === 'stop' ? 'var(--stop-bg)' : 'var(--cool-bg)',
-                  color: t.tone === 'go' ? 'var(--go)' : t.tone === 'stop' ? 'var(--stop)' : 'var(--cool)',
+                  color: t.tone === 'stop' ? 'var(--stop)' : 'var(--text)',
                 }}
               >
-                <Icon size={12} strokeWidth={2.4} />
+                <Icon size={17} strokeWidth={2} />
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ color: 'var(--text)' }}>{t.title}</div>

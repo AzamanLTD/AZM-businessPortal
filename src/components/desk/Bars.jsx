@@ -24,6 +24,12 @@ const cx = (...names) => names.filter(Boolean).join(' ');
  */
 const currentness = (isHere, isExact) => (isHere ? (isExact ? 'page' : 'true') : undefined);
 
+/** How many things wait behind these entries: 3, or "99+". 0 when nothing does. */
+export function howMany(items) {
+  const sum = items.reduce((all, i) => all + (Number.parseInt(String(i.badge), 10) || 0), 0);
+  return sum > 99 || items.some((i) => String(i.badge).endsWith('+')) ? `${Math.min(sum, 99)}+` : sum;
+}
+
 /** A link that may be switched off: it stays in place, says why, and goes nowhere. */
 export function BarLink({
   to, refusedBecause, current, className, title, onClick, children, ...rest
@@ -222,7 +228,7 @@ export function BottomBar({ categories, currentId, lastIn, refusal }) {
           const Icon = category.icon;
           const on = category.id === currentId;
           const first = category.groups.map((s) => sectionHref(s, refusal)).find(Boolean) || null;
-          const waiting = category.groups.some((s) => s.items.some((i) => i.badge > 0));
+          const waiting = howMany(category.groups.flatMap((s) => s.items).filter((i) => i.badge > 0));
           return (
             <li key={category.id} data-area={category.id}>
               {/* Another category opens where it was left; the one in use
@@ -236,7 +242,7 @@ export function BottomBar({ categories, currentId, lastIn, refusal }) {
               >
                 <span className="az-bar__icon">
                   <Icon size={20} strokeWidth={1.75} />
-                  {waiting ? <span className="az-bar__dot" aria-hidden /> : null}
+                  {waiting ? <span className="az-bar__count i-num" aria-hidden>{waiting}</span> : null}
                 </span>
                 <span className="az-bar__label">{category.label}</span>
                 {waiting ? <span className="sr-only">, new items waiting</span> : null}

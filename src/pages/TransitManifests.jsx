@@ -433,7 +433,7 @@ export default function TransitManifests() {
                       </div>
                       <div className="i-row__end" style={END}>
                         <span className="i-num" style={{ color: 'var(--text)', fontWeight: 500 }}>{ghs(p.amountGhs)}</span>
-                        <Tag tone={pay.tone}>{pay.label}</Tag>
+                        <Tag tone={pay.tone} mark={pay.mark}>{pay.label}</Tag>
                         <PaymentChip payment={paymentOf(p.id)} whose={`${passengerName(p)}, ${p.bookingRef}`} />
                         {hold && <Tag tone={hold.over ? 'stop' : 'hold'}>{hold.text}</Tag>}
                         <Tag tone={BOOKING_TONE[p.status] || 'neutral'}>{bookingStatusLabel(p.status)}</Tag>
@@ -498,7 +498,7 @@ export default function TransitManifests() {
                       </div>
                       <div className="i-row__end">
                         <ParcelPrice parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
-                        <Tag tone={meta.tone}>{meta.label}</Tag>
+                        <Tag tone={meta.tone} mark={meta.mark}>{meta.label}</Tag>
                         {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={refreshManifest} />}
                       </div>
                     </div>

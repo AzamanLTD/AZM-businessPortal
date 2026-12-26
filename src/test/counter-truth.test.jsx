@@ -17,6 +17,7 @@ import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
+import { OpenTabDialog } from '@/components/counter/CounterDialogs';
 import Counter from '@/pages/DineInV2';
 import { CediRateProvider } from '@/lib/CediRate';
 
@@ -271,7 +272,7 @@ describe('the menu', () => {
 
     const before = asked.filter((a) => a.path === '/api/business/products').length;
     fireEvent.click(screen.getByTestId('open-tab'));
-    fireEvent.change(await screen.findByLabelText('Branch'), { target: { value: 'loc-1' } });
+    // The business has one branch, so it is taken without a question.
     await waitFor(() => expect(asked.filter((a) => a.path === '/api/business/locations/loc-1/tables').length).toBeGreaterThan(0));
     expect(asked.filter((a) => a.path === '/api/business/products').length).toBe(before);
   });
@@ -498,12 +499,23 @@ describe('a walk-in guest', () => {
     await waitFor(() => expect(screen.getAllByRole('listitem').map((c) => c.textContent).some((t) => t.includes('Esi at the bar') && t.includes('Walk-in · 0 items'))).toBe(true));
   });
 
+  it('with two branches, asks which one before it offers a table', async () => {
+    const onLocation = vi.fn();
+    render(<OpenTabDialog open onClose={() => {}} onOpen={vi.fn()} busy={false} error={null} pastGuests={[]} locationsRefused={false} tables={[]} tablesLoading={false}
+      locations={[{ id: 'loc-1', name: 'Osu branch' }, { id: 'loc-2', name: 'Tema branch' }]} onLocation={onLocation} />);
+    fireEvent.click(await screen.findByTestId('who-WALK_IN'));
+    const branch = await screen.findByLabelText('Branch');
+    expect(within(branch).getAllByRole('option').map((o) => o.textContent)).toEqual(['No branch', 'Osu branch', 'Tema branch']);
+    fireEvent.change(branch, { target: { value: 'loc-2' } });
+    expect(onLocation).toHaveBeenLastCalledWith('loc-2');
+  });
+
   it('with no name, is named by the table picked, and sends no label', async () => {
     serve();
     open();
     fireEvent.click(await screen.findByTestId('open-tab'));
     fireEvent.click(await screen.findByTestId('who-WALK_IN'));
-    fireEvent.change(await screen.findByLabelText('Branch'), { target: { value: 'loc-1' } });
+    expect(screen.queryByLabelText('Branch')).toBeNull();
     await waitFor(() => expect(screen.getByLabelText('Table')).toBeEnabled());
     await waitFor(() => expect(within(screen.getByLabelText('Table')).getAllByRole('option').length).toBeGreaterThan(1));
     fireEvent.change(screen.getByLabelText('Table'), { target: { value: 't4' } });

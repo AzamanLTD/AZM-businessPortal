@@ -54,7 +54,7 @@ function Item({ payment, chosen }) {
         </span>
         <span className="pay-item__end">
           <span className="pay-item__sum">{cedis(payment.refund && payment.state === 'REFUND' ? payment.refund.amount : latest?.amount ?? payment.amount)}</span>
-          {state && <Tag tone={state.tone}>{state.label}</Tag>}
+          {state && <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>}
         </span>
       </Link>
     </li>

@@ -22,6 +22,9 @@
 .pos > * { flex: none; }
 .pos > .pos-body { flex: 1 1 auto; }
 .pos[data-size='mid'], .pos[data-size='wide'] { height: 100%; min-height: 520px; }
+/* Under a notice (a testing business, an admin looking in) the till takes the height that is left. */
+.az-pane__scroll:has(> .i-banner):has(> .pos) { display: flex; flex-direction: column; }
+.az-pane__scroll:has(> .i-banner) > .pos[data-size='mid'], .az-pane__scroll:has(> .i-banner) > .pos[data-size='wide'] { flex: 1 1 0; height: auto; }
 
 /* ── The row: opening a tab, then the line of open tabs ────────────────── */
 .pos-row { display: flex; gap: 10px; min-width: 0; align-items: stretch; }
@@ -63,7 +66,7 @@
 .pos-tab__time { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .pos-tab__tags { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .pos-tab__pay { font: 500 12px/1 var(--font); color: var(--text-3); white-space: nowrap; }
-.pos-tab .i-tag { height: 22px; padding: 0 8px 0 7px; font-size: 12px; gap: 5px; }
+.pos-tab .i-tag { height: 22px; padding: 0 8px; font-size: 12px; gap: 5px; }
 
 /* ── The body: the menu beside the ticket ───────────────────────────────── */
 .pos-body { display: grid; gap: 16px; min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
@@ -288,3 +291,16 @@ button.pos-notch__button:disabled { cursor: default; color: var(--text-3); }
 .pos-choose__one:focus-visible { outline: none; box-shadow: var(--focus); }
 .pos-choose__name { font: 500 15px/1.3 var(--font); overflow-wrap: anywhere; }
 .pos-choose__under { font: 400 12px/1.3 var(--font); opacity: 0.8; }
+
+/* Dishes a guest ordered that wait for a yes. */
+.pos-ticket__ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; padding: 10px 12px; border-radius: 14px; background: var(--hold-bg); color: var(--hold); font: 500 14px/1.35 var(--font); }
+.pos-ticket__ask > span { flex: 1 1 150px; }
+
+/* What rules the kitchen: the hold, and where a guest's own order goes. */
+.kc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; padding: 12px 16px; border-radius: var(--r4); background: var(--surface-sunk); }
+.kc[data-hold] { background: var(--hold-bg); }
+.kc__state { display: flex; align-items: center; gap: 12px; color: var(--text); font: 500 14px/1.35 var(--font); }
+.kc[data-hold] .kc__state > :is(svg, span) { color: var(--hold); }
+.kc__state strong { display: block; font-weight: 600; }
+.kc__state small { font: 400 13px/1.35 var(--font); }
+.kc__route { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--text-2); font: 500 14px/1.35 var(--font); }

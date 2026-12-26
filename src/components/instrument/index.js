@@ -19,6 +19,7 @@ export { ConfirmRail } from './ConfirmRail';
 export { Tabs } from './Tabs';
 export { Segmented } from './Segmented';
 export { Avatar } from './Avatar';
+export { StateMark } from './StateMark';
 export { Progress } from './Progress';
 export { Spinner } from './Spinner';
 export { Textarea } from './Textarea';

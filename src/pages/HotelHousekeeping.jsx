@@ -328,7 +328,7 @@ function TaskCard({ task, now, employees, onOpen }) {
           <div className="i-h3">Room {task.room?.roomNumber ?? '—'}</div>
           <div className="i-small">{floorLabel(task.room?.floor)}</div>
         </div>
-        <Tag tone={priority.tone}>{priority.label}</Tag>
+        <Tag tone={priority.tone} mark={priority.mark}>{priority.label}</Tag>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
         <Tag tone="neutral">{taskTypeLabel(task.taskType)}</Tag>
@@ -387,8 +387,8 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
     <Dialog open onClose={onClose} title={`Room ${task.room?.roomNumber ?? ''} · ${taskTypeLabel(task.taskType)}`} width={600}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="task-dialog">
         <dl className="i-kv">
-          <dt>Priority</dt><dd><Tag tone={priority.tone}>{priority.label}</Tag></dd>
-          <dt>Room now</dt><dd>{room ? <Tag tone={room.tone}>{room.label}</Tag> : '—'}</dd>
+          <dt>Priority</dt><dd><Tag tone={priority.tone} mark={priority.mark}>{priority.label}</Tag></dd>
+          <dt>Room now</dt><dd>{room ? <Tag tone={room.tone} mark={room.mark}>{room.label}</Tag> : '—'}</dd>
           <dt>Target</dt><dd className="i-num">{type ? `${type.minutes} min` : '—'}</dd>
           <dt>Housekeeper</dt><dd>{who || 'Not assigned'}</dd>
         </dl>

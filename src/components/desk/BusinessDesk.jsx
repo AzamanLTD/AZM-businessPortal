@@ -72,7 +72,6 @@ export function BusinessDesk({
         card={<BusinessCard navProps={navProps} brandName={brandName} brandShort={brandShort} />}
         chip={kyb ? (
           <NavLink to="/kyb" className="az-chip">
-            <span className="az-chip__dot" style={{ background: kyb.color }} aria-hidden />
             {kyb.label}
           </NavLink>
         ) : null}

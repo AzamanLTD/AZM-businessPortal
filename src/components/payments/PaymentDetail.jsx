@@ -192,7 +192,7 @@ export default function PaymentDetail({ businessId, payment, whole = true, notic
             <h2 className="pay-one__name" tabIndex={-1} data-pay-name>{name}</h2>
             <div className="i-text">{titleOf(payment)}{payment.reference && <> · <span className="i-num">{payment.reference}</span></>}</div>
           </div>
-          <Tag tone={state.tone}>{state.label}</Tag>
+          <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
         </div>
         {notice && <div role="alert" className="i-banner i-banner--hold" style={{ margin: 'var(--s-4) var(--s-5) 0' }}><div className="i-banner__body">{notice}</div></div>}
         <div className="pay-one__body">

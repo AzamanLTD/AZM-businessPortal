@@ -759,7 +759,7 @@ function ExpensesTab() {
                             <h3 className="i-h3" style={{ overflowWrap: 'anywhere' }}>{r.name}</h3>
                             <div className="i-small"><span className="i-num" style={{ color: 'var(--text-2)' }}>{c.usdc(r.amount)}</span> · {codeWords(r.frequency)} · {categoryWords(r.category)}</div>
                           </div>
-                          <Tag tone={r.isActive ? 'go' : 'neutral'}>{r.isActive ? 'Active' : 'Paused'}</Tag>
+                          <Tag tone={r.isActive ? 'go' : 'neutral'} mark={r.isActive ? undefined : 'paused'}>{r.isActive ? 'Active' : 'Paused'}</Tag>
                         </div>
                         {r.description && <p className="i-small" style={{ margin: 0 }}>{r.description}</p>}
                         {r.nextDueAt && <p className="i-small" style={{ margin: 0 }}>Next due {dateOnly(r.nextDueAt)}</p>}

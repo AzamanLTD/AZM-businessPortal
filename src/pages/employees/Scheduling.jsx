@@ -579,7 +579,7 @@ function OnDuty({ query }) {
           <Card key={s.id} data-testid="duty-row">
             <CardBody>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                <Avatar name={who} size={40} />
+                <Avatar name={who} size={40} squircle />
                 <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
                   <div className="i-h3">{who}</div>
                   <div className="i-small i-num">

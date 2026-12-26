@@ -26,7 +26,7 @@ import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleNa
 const STATUS = {
   ASSIGNED: { label: 'Assigned', tone: 'neutral' },
   CHECKED_IN: { label: 'Checked in', tone: 'cool' },
-  ON_DUTY: { label: 'On duty', tone: 'go' },
+  ON_DUTY: { label: 'On duty', tone: 'go', mark: 'live' },
   COMPLETED: { label: 'Completed', tone: 'neutral' },
   CANCELLED: { label: 'Cancelled', tone: 'stop' },
 };
@@ -154,7 +154,7 @@ export default function TransitDrivers() {
                     <div key={a.id} className="i-well" style={{ flex: '0 0 auto', width: 260, maxWidth: '100%', padding: 14, display: 'grid', gap: 8, alignContent: 'start' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                         <span className="i-strong" style={{ fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{a.trip?.routeName || 'No trip yet'}</span>
-                        <Tag tone={st.tone}>{st.label}</Tag>
+                        <Tag tone={st.tone} mark={st.mark}>{st.label}</Tag>
                       </div>
                       {a.trip && <div className="i-small">{a.trip.origin} to {a.trip.destination}</div>}
                       <div className="i-small" style={{ ...FACT, color: 'var(--text-2)' }}>

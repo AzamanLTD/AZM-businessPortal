@@ -97,8 +97,8 @@ export function Code({ children }) {
 
 /**
  * How one seat is drawn, by what it is: flat, with a hairline. A tier or a
- * seat's place (window, aisle) is drawn in neutrals; status colour is kept
- * for what is not free (booked, blocked). Tokens only.
+ * seat's place (window, aisle) is drawn in neutrals; what is not free is
+ * hatched (booked) or has a broken edge (blocked). Tokens only.
  */
 export function seatPaint(kind) {
   switch (kind) {
@@ -106,8 +106,8 @@ export function seatPaint(kind) {
     case 'VIP': return { background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--text-2)', fontWeight: 600 };
     case 'WINDOW': return { background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--line-firm)' };
     case 'AISLE': return { background: 'var(--surface-sunk)', color: 'var(--text)', borderColor: 'var(--line-firm)' };
-    case 'BOOKED': return { background: 'var(--cool-bg)', color: 'var(--cool)', borderColor: 'var(--cool)' };
-    case 'BLOCKED': return { background: 'var(--hold-bg)', color: 'var(--hold)', borderColor: 'var(--hold)', borderStyle: 'dashed' };
+    case 'BOOKED': return { background: 'repeating-linear-gradient(135deg, var(--surface-sunk) 0 4px, var(--line-firm) 4px 6px)', color: 'var(--text-2)', borderColor: 'var(--text-3)' };
+    case 'BLOCKED': return { background: 'transparent', color: 'var(--text-3)', borderColor: 'var(--text-3)', borderStyle: 'dashed' };
     case 'CHOSEN': return { background: 'var(--text)', color: 'var(--surface)', borderColor: 'var(--text)', fontWeight: 600 };
     case 'EMPTY': return { background: 'transparent', color: 'var(--text-3)', borderColor: 'var(--line)', borderStyle: 'dashed' };
     default: return { background: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--line-firm)' };

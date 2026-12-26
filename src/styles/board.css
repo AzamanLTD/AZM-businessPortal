@@ -197,9 +197,6 @@
 .bd-now__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .bd-now .bd-box__figure { margin-top: 8px; }
 .bd-now__state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 12px 0 0; font: 500 13px/1.3 var(--font); color: var(--tone-ink); }
-.bd-now__state i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--tone-soft); }
-.bd-now__state[data-state='answering'] i { background: #8fd8a4; }
-.bd-now__state[data-state='unreachable'] i { background: #ff9d73; }
-.bd-now__state small { flex-basis: 100%; padding-left: 16px; font: 400 12.5px/1.3 var(--font); color: var(--tone-soft); }
+.bd-now__state small { flex-basis: 100%; font: 400 12.5px/1.3 var(--font); color: var(--tone-soft); }
 .bd-ring__in b { font: 600 20px/1 var(--font); letter-spacing: -0.03em; }
 .bd-now .bd-box__open { top: 14px; }

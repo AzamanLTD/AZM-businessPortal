@@ -77,7 +77,7 @@ const bigFigure = { fontSize: 30, fontWeight: 600, lineHeight: 1.15, letterSpaci
 
 function StatusTag({ status }) {
   const s = STATUS[status] || { tone: 'neutral', label: status || 'Unknown' };
-  return <Tag tone={s.tone}>{s.label}</Tag>;
+  return <Tag tone={s.tone} mark={s.mark}>{s.label}</Tag>;
 }
 
 export default function Payroll() {
@@ -583,7 +583,7 @@ export default function Payroll() {
                       <Pair figure main={<span style={short ? { color: 'var(--stop)' } : undefined}>{payFigure(record.pay, 'net', record.netAmount, rate)}</span>} />
                       <Pair figure wide main={payFigure(record.pay, 'gross', record.grossAmount, rate)}
                         sub={taken ? `less ${inCedis(record) ? fmtGhs(taken) : usdc(taken)}${ewaTaken > 0 || inCedis(record) ? ' taken early' : ''}` : 'nothing taken off'} />
-                      <Pair main={<Stands tone={stands.tone}>{stands.label}</Stands>} sub={record.failureReason || null} />
+                      <Pair main={<Stands tone={stands.tone} mark={stands.mark}>{stands.label}</Stands>} sub={record.failureReason || null} />
                       <Says>
                         {mayPay && <Do icon={Banknote} label={`Disburse to ${name}`} disabled={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>Disburse</Do>}
                       </Says>

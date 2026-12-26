@@ -243,7 +243,7 @@ export default function Settings() {
       <PageHead
         title="Settings"
         lede="Your profile and brand, who can do what, and how you hear about things."
-        actions={bizProfile?.isPausedByOwner ? <Tag tone="hold">Paused</Tag> : null}
+        actions={bizProfile?.isPausedByOwner ? <Tag tone="hold" mark="paused">Paused</Tag> : null}
       />
       <Tabs tabs={tabs} value={section} onValueChange={setSection} label="Settings sections" />
     </div>

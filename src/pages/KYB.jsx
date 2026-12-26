@@ -124,7 +124,7 @@ export default function KYB() {
                       return (
                         <div key={value} style={{ borderTop: i ? '1px solid var(--line)' : 0 }}>
                           <button type="button" onClick={() => setExpanded(open ? null : value)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, minHeight: 64, padding: '12px 20px', border: 0, background: 'none', textAlign: 'left', cursor: 'pointer', color: 'inherit', font: 'inherit' }}>
-                            {existing ? <DocIcon status={existing.status} /> : <span style={{ width: 18, height: 18, flex: 'none', borderRadius: '50%', border: '1.5px solid var(--line-firm)' }} />}
+                            {existing ? <DocIcon status={existing.status} /> : <Upload size={18} strokeWidth={1.75} color="var(--text-3)" style={{ flex: 'none' }} aria-hidden />}
                             <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
                               <span className="i-row__title">{label}</span>
                               <span className="i-row__meta">{desc}</span>

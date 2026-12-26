@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown } from '@/components/icons';
 
-import { BarLink } from './Bars';
+import { BarLink, howMany } from './Bars';
 
 /** A badge is something waiting: a count above 0, or "50+". */
 const waits = (/** @type {unknown} */ badge) => (typeof badge === 'number' ? badge > 0 : typeof badge === 'string' && badge !== '');
@@ -52,7 +52,7 @@ export function NavTree({ nav, categoryId, currentTo, refusal, openKeys, onChose
           <Icon size={16} strokeWidth={1.75} aria-hidden />
           <span className="az-tree__label">{item.label}</span>
           {!refused && waits(item.badge) ? <span className="az-tree__count i-num">{item.badge}</span> : null}
-          {openKeys?.has(item.to) && !on ? <span className="az-tree__open" title="Open" aria-label="Open" /> : null}
+          {openKeys?.has(item.to) && !on ? <span className="az-tree__open">Open</span> : null}
         </BarLink>
       </li>
     );
@@ -64,7 +64,7 @@ export function NavTree({ nav, categoryId, currentTo, refusal, openKeys, onChose
         {nav.map((category) => {
           const Icon = category.icon;
           const open = unfolded.has(category.id);
-          const waiting = category.groups.some((s) => s.items.some((i) => waits(i.badge) && !refusal?.(i.to)));
+          const waiting = howMany(category.groups.flatMap((s) => s.items).filter((i) => waits(i.badge) && !refusal?.(i.to)));
           return (
             <li key={category.id}>
               <button
@@ -76,7 +76,7 @@ export function NavTree({ nav, categoryId, currentTo, refusal, openKeys, onChose
               >
                 <Icon size={18} strokeWidth={1.75} aria-hidden />
                 <span className="az-tree__label">{category.label}</span>
-                {waiting && !open ? <><span className="az-tree__dot" aria-hidden /><span className="sr-only">, items waiting</span></> : null}
+                {waiting && !open ? <><span className="az-tree__count i-num" aria-hidden>{waiting}</span><span className="sr-only">, items waiting</span></> : null}
                 <ChevronDown className="az-tree__chev" size={15} strokeWidth={1.75} aria-hidden />
               </button>
               {open ? (

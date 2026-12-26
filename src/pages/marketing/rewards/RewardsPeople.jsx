@@ -90,7 +90,7 @@ export function Vouchers({ bizId, mayManage }) {
                     <p className="rw-row__meta">{when(g)}{g.status === 'REDEEMED' ? ` · discount ${g.discountCedi === null || g.discountCedi === undefined ? '—' : ghs(g.discountCedi)}` : ''}</p>
                   </div>
                   <div className="rw-row__actions">
-                    <Tag tone={tone.tone}>{tone.label}</Tag>
+                    <Tag tone={tone.tone} mark={tone.mark}>{tone.label}</Tag>
                     {mayManage && canRevoke(g) && <Button size="sm" variant="ghost" icon={Ban} onClick={() => setRevoking(g)}>Cancel voucher</Button>}
                   </div>
                 </li>

@@ -323,7 +323,7 @@ export default function MaintenanceJournal({ record, onClose, onChanged }) {
       <>
         <dl className="i-kv" style={{ gridTemplateColumns: 'minmax(96px, max-content) 1fr', gap: '8px 16px' }}>
           <dt>State</dt>
-          <dd><Tag tone={status.tone}>{status.label}</Tag></dd>
+          <dd><Tag tone={status.tone} mark={status.mark}>{status.label}</Tag></dd>
           <dt>Latest quote</dt>
           <dd>{lastQuote ? `${ghs(lastQuote.amountGhs)}${lastQuote.workshop ? `, ${lastQuote.workshop}` : ''}` : '—'}</dd>
           <dt>Actual cost</dt>

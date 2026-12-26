@@ -171,7 +171,7 @@ function Station({ station, data, now, busy, locked, api, act, ask }) {
             <div key={line.grade} data-testid={`fuel-line-${station.id}-${line.grade}`}
               style={{ ...wrap, justifyContent: 'space-between', gap: 12, paddingBlock: 12, borderTop: i ? '1px solid var(--line)' : undefined }}>
               <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                <div style={wrap}><strong>{line.label}</strong><Tag tone={tag.tone}>{tag.label}</Tag></div>
+                <div style={wrap}><strong>{line.label}</strong><Tag tone={tag.tone} mark={tag.mark}>{tag.label}</Tag></div>
                 <div className="i-small">{fuelWords(line, data.freshHours, now)}</div>
               </div>
               <button type="button" className="i-btn i-btn--ghost" disabled={locked} aria-label={`Price of ${line.label} at ${station.label || 'this station'}`}

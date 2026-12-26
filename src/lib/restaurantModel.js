@@ -70,7 +70,7 @@ const STATES = {
   FINALIZED: { label: 'Bill ready', tone: 'stop', group: 'bill' },
   PAID: { label: 'Paid', tone: 'go', group: 'clear' },
   CANCELLED: { label: 'Tab cancelled', tone: 'neutral', group: 'clear' },
-  CLEANING: { label: 'Cleaning', tone: 'neutral', group: 'clear' },
+  CLEANING: { label: 'Cleaning', tone: 'neutral', mark: 'live', group: 'clear' },
 };
 
 /** Whether the server's table status is one this portal knows the meaning of. */

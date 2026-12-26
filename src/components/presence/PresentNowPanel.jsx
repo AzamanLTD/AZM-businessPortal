@@ -70,8 +70,8 @@ function StaffRow({ person, showPlace }) {
       </div>
       <div className="i-row__end">
         {person.onShift
-          ? <Tag tone="go" dot={false}>On shift</Tag>
-          : <Tag tone="neutral" dot={false}>{person.viaPresence ? 'Here, off shift' : 'Off shift'}</Tag>}
+          ? <Tag tone="go" live>On shift</Tag>
+          : <Tag tone="neutral">{person.viaPresence ? 'Here, off shift' : 'Off shift'}</Tag>}
       </div>
     </div>
   );

@@ -57,7 +57,7 @@ function Detail({ product, reservedQty, canEdit, onEdit }) {
         <div style={{ display: 'grid', gap: 4 }}>
           <div>{product.name}</div>
           <span>
-            {chipFor && <span data-testid="stock-chip"><Tag tone={chipFor.tone}>{chipFor.label}</Tag></span>}
+            {chipFor && <span data-testid="stock-chip"><Tag tone={chipFor.tone} mark={chipFor.mark}>{chipFor.label}</Tag></span>}
           </span>
         </div>
       </CardHead>

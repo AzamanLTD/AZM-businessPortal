@@ -23,8 +23,8 @@ const ACTIVE = new Set(['NEW', 'PREPARING']);
  * their reason and no step.
  */
 export const WAITING = {
-  PENDING: { word: 'To confirm', tone: 'neutral', reason: 'Waiting for a waiter to confirm it.' },
-  HELD: { word: 'On hold', tone: 'hold', reason: 'Queued by a kitchen hold until it is released.' },
+  PENDING: { word: 'To confirm', tone: 'neutral', mark: 'waiting', reason: 'Waiting for a waiter to confirm it.' },
+  HELD: { word: 'On hold', tone: 'hold', mark: 'paused', reason: 'Queued by a kitchen hold until it is released.' },
 };
 export const isWaiting = (ticket) => Object.hasOwn(WAITING, ticket?.status ?? '');
 

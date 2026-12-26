@@ -83,7 +83,7 @@ export default function DangerZone() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {isPaused ? <Play size={16} strokeWidth={1.75} color="var(--text-2)" /> : <Pause size={16} strokeWidth={1.75} color="var(--text-2)" />}
                 <span className="i-h3">{isPaused ? 'Resume the business' : 'Pause the business'}</span>
-                {isPaused && <Tag tone="hold">Paused</Tag>}
+                {isPaused && <Tag tone="hold" mark="paused">Paused</Tag>}
               </div>
               <p className="i-muted" style={{ margin: 0 }}>
                 {isPaused

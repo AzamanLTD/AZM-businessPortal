@@ -82,7 +82,7 @@ export default function OrderLine({ tabs, selectedId, onSelect, loading, failed,
               {mins != null && <span className="pos-tab__time i-num"><Clock size={12} strokeWidth={1.75} />{mins} min</span>}
             </span>
             <span className="pos-tab__tags">
-              <Tag tone={state.tone}>{state.label}</Tag>
+              <Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
               <span className="pos-tab__pay">{tabCurrency(tab) === 'GHS' ? 'Cash' : 'Pays in app'}</span>
             </span>
           </button>

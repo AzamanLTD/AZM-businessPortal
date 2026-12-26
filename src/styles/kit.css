@@ -14,6 +14,7 @@
 /* Names pages use for tokens that have others. */
 :root {
   --info: var(--cool);   --info-bg: var(--cool-bg);   --info-edge: var(--cool-edge);
+  --danger-fill: #b42318;
   --danger: var(--stop); --danger-bg: var(--stop-bg);
   --success: var(--go);  --warning: var(--hold);
   --card: var(--surface); --f-card: var(--surface);
@@ -64,7 +65,7 @@ a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration:
   border-radius: 11px; background: var(--surface-sunk); color: var(--text-2);
 }
 .i-stat__value {
-  margin-top: auto; padding-top: 6px; font: 600 34px/1.05 var(--font); letter-spacing: -0.04em; color: var(--text);
+  padding-top: 6px; font: 600 34px/1.05 var(--font); letter-spacing: -0.04em; color: var(--text);
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .i-stat { container-type: inline-size; }
@@ -80,12 +81,12 @@ a.i-card, button.i-card, .i-card[data-press] { cursor: pointer; text-decoration:
 .i-stat[data-subject] :is(.i-stat__icon, .i-skel, .i-stat__delta) { background: var(--tone-well); color: var(--tone-ink); }
 .i-stat__delta {
   align-self: flex-start; display: inline-flex; align-items: center; gap: var(--s-1);
-  height: 24px; padding: 0 9px; border-radius: var(--rp);
+  min-height: 20px;
   font: 500 var(--t-sm)/1 var(--font); font-variant-numeric: tabular-nums;
 }
-.i-stat__delta[data-way='up'] { background: var(--go-bg); color: var(--go); }
-.i-stat__delta[data-way='down'] { background: var(--stop-bg); color: var(--stop); }
-.i-stat__delta[data-way='flat'] { background: var(--surface-sunk); color: var(--text-3); }
+.i-stat__delta[data-way='up'] { color: var(--text); }
+.i-stat__delta[data-way='down'] { color: var(--text); font-weight: 650; }
+.i-stat__delta[data-way='flat'] { color: var(--text-3); }
 /* A figure that did not load says so, quietly, and is never a 0. */
 .i-stat__failed { font: 400 var(--t-md)/1.45 var(--font); color: var(--text-3); padding: 6px 0 2px; }
 .i-stat-row { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
@@ -324,7 +325,6 @@ a.i-link, .i-link { color: var(--accent-ink); font-weight: 500; text-decoration:
 /* A stack or section never grows past its column to fit a wide child. */
 .i-section, .i-stack { grid-template-columns: minmax(0, 1fr); }
 /* A plain label (a role, a right): a tag without the status dot. */
-.i-tag--plain { padding: 0 10px; }
 /* A row that is itself a link or a button answers the mouse. */
 .i-row--link { cursor: pointer; text-decoration: none; color: inherit; margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: var(--r2); transition: background-color var(--t-hover) var(--ease); }
 @media (hover: hover) and (pointer: fine) { .i-row--link:hover { background: var(--surface-sunk); } }

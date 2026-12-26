@@ -35,7 +35,7 @@ const stateOf = (feed) => (feed.state === 'ready' ? 'ready' : feed.state === 'of
 
 // ── Today, by vertical ──────────────────────────────────────────────────────
 /** What a list names, as small marks: more is said at a glance than by a sentence. */
-const Named = ({ d }) => <span className="td-named">{d.names.map((n) => <i key={n}>{n}</i>)}{d.count > d.names.length ? <i>+{d.count - d.names.length}</i> : null}</span>;
+const Named = ({ d }) => <span className="td-named">{d.names.map((n) => <i key={n}>{n}</i>)}{d.count > d.names.length ? <i>and {d.count - d.names.length} more</i> : null}</span>;
 const percent = (part, whole) => `${Math.round((part / whole) * 100)}%`;
 /** A wait this long is urgent (minutes); the kitchen's bar is full there. */
 const LONG_WAIT = 20;
@@ -199,7 +199,7 @@ function OrderRow({ order }) {
       </span>
       <span className="td-order__end">
         <span className="td-order__amount" data-testid={`td-order-${order.id}-money`}>{showMoney(orderMoney(order), rate)}</span>
-        <Tag tone={status.tone}>{status.label}</Tag>
+        <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag>
       </span>
     </Link>
   );

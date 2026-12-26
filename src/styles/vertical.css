@@ -22,12 +22,7 @@
   .vh__art { width: 108px; }
 }
 
-.vh__kicker {
-  display: inline-flex; align-items: center; gap: calc(var(--u) * 2); height: calc(var(--u) * 6); padding: 0 calc(var(--u) * 3) 0 calc(var(--u) * 2.5);
-  margin-bottom: calc(var(--u) * 2); border-radius: var(--rp); background: var(--v-soft); color: var(--v-ink);
-  font: 600 var(--t-xs)/1 var(--font);
-}
-.vh__kicker > i { width: calc(var(--u) * 2); height: calc(var(--u) * 2); border-radius: 50%; background: var(--v); }
+.vh__kicker { justify-self: start; margin-bottom: 4px; color: var(--text-2); font: 600 var(--t-sm)/1.2 var(--font); }
 
 /* ── The picture ───────────────────────────────────────────────────────── */
 .vs { display: block; width: 100%; height: auto; overflow: visible; }

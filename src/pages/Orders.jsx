@@ -271,7 +271,7 @@ export default function Orders() {
         return (
           <Card key={s.value} data-testid={`orders-col-${s.value}`} style={{ minWidth: 0 }}>
             <CardHead data-tour={at === 0 ? 'orders-columns' : undefined} style={{ minHeight: 52, padding: '12px 14px' }}>
-              <span title={s.hint} style={{ display: 'inline-flex', minWidth: 0 }}><Tag tone={s.tone}>{s.label}</Tag></span>
+              <span title={s.hint} style={{ display: 'inline-flex', minWidth: 0 }}><Tag tone={s.tone} mark={s.mark}>{s.label}</Tag></span>
               <span className="i-count">{inColumn.length}</span>
             </CardHead>
             <div style={{ display: 'grid', gap: 8, padding: 10, maxHeight: 560, overflowY: 'auto' }}>
@@ -310,7 +310,7 @@ export default function Orders() {
             />
             <Pair main={whatOf(order)} />
             <Pair figure main={showMoney(orderMoney(order), rate)} />
-            <Pair main={<Stands tone={status.tone}>{status.label}</Stands>} sub={placed(order)} title={formatDateTime(order.createdAt)} />
+            <Pair main={<Stands tone={status.tone} mark={status.mark}>{status.label}</Stands>} sub={placed(order)} title={formatDateTime(order.createdAt)} />
           </Row>
         );
       })}

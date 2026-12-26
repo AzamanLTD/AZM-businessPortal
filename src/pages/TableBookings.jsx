@@ -45,7 +45,7 @@ function Booking({ booking, now, branch, may, busy, onStep, canServe }) {
       <div className="i-num" style={{ flex: 'none', width: 58, font: '600 17px/1.35 var(--font)' }}>{clock(booking.startsAt)}</div>
       <div className="i-row__main" style={{ flex: '1 1 220px' }}>
         <div className="i-row__title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '4px 12px' }}>
-          <span>{guestOf(booking)} · {people(booking.partySize)}</span><Tag tone={state.tone}>{state.label}</Tag>
+          <span>{guestOf(booking)} · {people(booking.partySize)}</span><Tag tone={state.tone} mark={state.mark}>{state.label}</Tag>
         </div>
         <div className="i-row__meta">
           {[booking.table?.label || 'No table yet', branch, booking.ref].filter(Boolean).join(' · ')}

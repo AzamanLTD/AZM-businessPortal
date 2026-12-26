@@ -184,7 +184,7 @@ function RoomPanel({ room, canManage, busy, onSet, onOpen, onFrontDesk }) {
     <div style={{ display: 'grid', gap: 14 }} data-testid="room-panel">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span className="i-caption">Status</span>
-        {visual.known ? <Tag tone={current.tone}>{current.label}</Tag> : <span data-testid="room-panel-unknown" style={{ color: 'var(--text-3)' }}>—</span>}
+        {visual.known ? <Tag tone={current.tone} mark={current.mark}>{current.label}</Tag> : <span data-testid="room-panel-unknown" style={{ color: 'var(--text-3)' }}>—</span>}
         <span className="i-small">{roomTypeLabel(room.roomType)}{room.floor == null ? '' : ` · floor ${room.floor}`}</span>
       </div>
       {canManage && (

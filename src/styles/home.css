@@ -14,8 +14,7 @@
 .h-home .i-page-head { margin: 0; gap: 12px 24px; }
 .h-home .i-page-head__title { font-size: 24px; }
 .h-home .i-page-head__lede { margin-top: 4px; font-size: 14px; }
-.h-home .i-tag { height: 22px; padding: 0 8px 0 7px; font-size: 12px; gap: 5px; }
-.h-home .i-tag > i { width: 5px; height: 5px; }
+.h-home .i-tag { height: 22px; padding: 0 8px; font-size: 12px; gap: 5px; }
 
 /* The two columns. */
 .h-cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 344px; align-items: start; }

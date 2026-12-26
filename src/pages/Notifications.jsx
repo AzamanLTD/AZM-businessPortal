@@ -220,12 +220,12 @@ export default function Notifications() {
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <Tag tone={meta.tone}>{meta.label}</Tag>
+                          <Tag tone={meta.tone} mark={meta.mark}>{meta.label}</Tag>
                           <span className="i-small">{relativeTime(n.createdAt)}</span>
+                          {!n.isRead && <span style={{ font: '600 13px/1 var(--font)', color: 'var(--accent-ink)' }}>New</span>}
                         </div>
                         <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                          {/* Unread: a still mark in the business's colour, and the title in full weight. */}
-                          {!n.isRead && <span aria-hidden style={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-ink)' }} />}
+                          {/* Unread: the title in full weight, and the word "New" beside the time. */}
                           <span style={{ font: `${n.isRead ? 500 : 600} 14px/1.4 var(--font)`, color: 'var(--text)', overflowWrap: 'anywhere', minWidth: 0 }}>{n.title}</span>
                         </div>
                         <div className="i-text" style={{ marginTop: 2, overflowWrap: 'anywhere' }}>{n.body}</div>

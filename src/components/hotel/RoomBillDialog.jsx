@@ -131,7 +131,7 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
                   <strong className="i-strong">{guestName || 'The guest'}</strong>
                   {people.length > 1 && <span className="i-small"> · shared by {people.join(', ')}</span>}
                 </span>
-                <Tag tone={status.tone}>{status.label}</Tag>
+                <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag>
               </div>
               {!bill.enabled && bill.status === 'NONE' && (
                 <p className="i-small">Room bills are switched off for now: nothing can be charged to a room.</p>

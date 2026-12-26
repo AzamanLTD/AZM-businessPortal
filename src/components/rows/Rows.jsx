@@ -25,6 +25,8 @@ import { Link } from 'react-router-dom';
 import {
   Check, ChevronLeft, ChevronRight, MoreHorizontal, Search, SlidersHorizontal, X,
 } from '@/components/icons';
+import { StateMark } from '@/components/instrument/StateMark';
+
 import { Pop } from './Pop';
 
 /** The first letters of a name; "@ama.owusu" is AO. @param {string|null|undefined} name */
@@ -144,7 +146,7 @@ export function Pair({ main, sub, figure, title, wide }) {
 }
 
 /** How it stands, in one word with its colour; what is over is pale. @param {{ tone?: string, children: import('react').ReactNode }} props */
-export const Stands = ({ tone, children }) => <span className="rw-stands" data-on={tone}><i aria-hidden />{children}</span>;
+export const Stands = ({ tone, mark, children }) => <span className="rw-stands" data-on={tone}>{mark ? <StateMark of={mark} /> : null}{children}</span>;
 
 /** @param {{ children?: import('react').ReactNode }} props */
 export function Says({ children }) {

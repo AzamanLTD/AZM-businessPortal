@@ -360,7 +360,7 @@ export default function TransitCounter() {
                   </span>
                   <span style={{ display: 'grid', justifyItems: 'end', gap: 4 }}>
                     <span className="i-num">{t.sellable ? ghs(t.fareGhs) : '—'}</span>
-                    {t.sellable ? <Tag tone={status.tone}>{status.label}</Tag> : <Tag tone="hold">No cedi fare</Tag>}
+                    {t.sellable ? <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag> : <Tag tone="hold">No cedi fare</Tag>}
                   </span>
                 </button>
               </div>
@@ -526,7 +526,7 @@ export default function TransitCounter() {
                     </span>
                     <span className="pc-trip__fare">
                       {t.sellable ? ghs(t.fareGhs) : '—'}
-                      {t.sellable ? <Tag tone={status.tone}>{status.label}</Tag> : <Tag tone="hold">No cedi fare</Tag>}
+                      {t.sellable ? <Tag tone={status.tone} mark={status.mark}>{status.label}</Tag> : <Tag tone="hold">No cedi fare</Tag>}
                     </span>
                   </button>
                 </div>

@@ -23,6 +23,5 @@
 .shelf-map[data-tier='full'] .shelf-slot { transition: border-color 140ms ease, background-color 140ms ease; }
 @media (prefers-reduced-motion: reduce) { .shelf-map .shelf-bars i, .shelf-map .shelf-slot { transition: none; } }
 .shelf-slot__stock { display: flex; align-items: center; justify-content: space-between; gap: 6px; font: 500 12px/1 var(--font); color: var(--text-2); }
-.shelf-slot__clip { position: absolute; top: -1px; right: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 3px; border-radius: 0 0 var(--r2) var(--r2); background: var(--hold-bg); border: 1px solid var(--hold-edge); border-top: 0; color: var(--hold); font: 600 11px/1 var(--font); }
-.shelf-slot__clip[data-level='empty'] { background: var(--stop-bg); border-color: var(--stop-edge); color: var(--stop); }
+.shelf-slot__clip { position: absolute; top: 8px; right: 10px; display: inline-flex; align-items: center; gap: 4px; color: var(--text); font: 600 12px/1 var(--font); }
 .shelf-slot__off { font: 500 11px/1 var(--font); color: var(--text-3); }

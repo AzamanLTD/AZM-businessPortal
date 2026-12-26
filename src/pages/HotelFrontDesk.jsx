@@ -36,6 +36,7 @@ import {
   RACK_KINDS, RESERVATION_WORK, addDays, cediAmount, dayWalkInOpen, floorLabel, freeForTheDay, guestOf, hoursLine, isDayStay, isFreeToday, isPaidInApp, loadFailure,
   rackCell, readOverview, readRack, roomLine, roomStatus, roomTypeLabel, stayLine, todayUtc, useRights, walkInClash, walkInEnd, weekdayLabel, whenLabel,
 } from '@/lib/hotelModel';
+import { groundOf, groundStyle } from '@/lib/ground';
 import { fmtGhs } from '@/lib/cedi';
 import RoomBillDialog from '@/components/hotel/RoomBillDialog';
 import { useHotelSettings } from '@/components/hotel/SellingRooms';
@@ -46,15 +47,9 @@ const ROW = { flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: 
 const TAGS = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' };
 const ACTIONS = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 
-// The rack's cells take the colour of their state, flat, and always say it in words.
-const TONE_COLOUR = {
-  go: ['var(--go-bg)', 'var(--go)', 'var(--go-edge)'],
-  cool: ['var(--cool-bg)', 'var(--cool)', 'var(--cool-edge)'],
-  hold: ['var(--hold-bg)', 'var(--hold)', 'var(--hold-edge)'],
-  stop: ['var(--stop-bg)', 'var(--stop)', 'var(--stop-edge)'],
-  neutral: ['var(--surface-sunk)', 'var(--text-2)', 'var(--line)'],
-};
-const cellColour = (kind) => TONE_COLOUR[RACK_KINDS[kind]?.tone] || TONE_COLOUR.neutral;
+// The rack's cells say their state by their ground (lib/ground.js), and always in words too.
+const CELL_GROUND = { free: 'free', occupied: 'taken', reserved: 'booked', dirty: 'work', cleaning: 'work', out: 'out' };
+const cellGround = (kind) => groundOf(CELL_GROUND[kind]);
 
 /** A code or an ID (AZM-ID, reference): the one place for the monospace face. */
 const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
@@ -279,7 +274,13 @@ export default function HotelFrontDesk() {
                 <h2 className="i-h2">Room rack</h2>
                 <p className="i-section__lede">Seven days from the day chosen. A room shows what is booked or happening on each day; today also shows the room's own status.</p>
               </div>
-              <div style={TAGS}>{Object.entries(RACK_KINDS).map(([k, v]) => <Tag key={k} tone={v.tone}>{v.label}</Tag>)}</div>
+              <div style={{ ...TAGS, gap: '6px 14px' }} aria-label="What the grounds mean">
+                {Object.entries(RACK_KINDS).filter(([k]) => k !== 'cleaning').map(([k, v]) => (
+                  <span key={k} className="i-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <span aria-hidden style={{ width: 22, height: 16, flex: 'none', borderRadius: 5, ...groundStyle(CELL_GROUND[k]) }} />{k === 'dirty' ? 'Dirty or cleaning' : v.label}
+                  </span>
+                ))}
+              </div>
             </div>
             {!can.rooms ? (
               <Card><CardBody><Failed title="You do not have access to the room rack." body="It needs the rooms right (View rooms). Ask the owner to add it in Settings, under Team Access." /></CardBody></Card>
@@ -486,7 +487,7 @@ function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) 
             const there = racks[i].data?.find((r) => r.id === room.id);
             if (isLost(racks[i]) || !there) return <td key={d} style={{ textAlign: 'center', color: 'var(--text-3)' }} title="Could not be loaded">?</td>;
             const cell = rackCell(there, Date.parse(`${d}T00:00:00Z`), { today: i === 0 && isToday });
-            const [bg, ink, edge] = cellColour(cell.kind);
+            const ground = cellGround(cell.kind);
             const nameOf = (stay) => (stay ? guestNames[stay.id] || guestOf(stay) : null);
             const named = nameOf(cell.stay);
             const who = cell.stay ? (named || cell.stay.reservationRef) : null;
@@ -501,16 +502,16 @@ function FloorRows({ floor, rooms, racks, dates, guestNames, isToday, onBook }) 
                   type="button" title={bookable ? `${title} · click to book a walk-in` : title} disabled={!bookable}
                   onClick={() => onBook(room)}
                   style={{
-                    width: '100%', minHeight: 40, borderRadius: 'var(--r2)', border: `1px solid ${edge}`, background: bg, color: ink,
+                    width: '100%', minHeight: 40, borderRadius: 'var(--r2)', border: `1px ${ground.line} ${ground.edge}`, background: ground.background, color: ground.color,
                     font: '500 13px/1.3 var(--font)', cursor: bookable ? 'pointer' : 'default', padding: '4px 8px', textAlign: 'left',
                   }}
                 >
                   <span style={CELL_LINE}>{label}{cell.stay && isDayStay(cell.stay) ? ` · ${hoursLine(cell.stay)}` : ''}</span>
                   {who && cell.kind !== 'free' && (
-                    <span style={{ ...CELL_LINE, fontWeight: 400, color: 'var(--text-2)' }}>{named ? who : <span className="i-code">{who}</span>}</span>
+                    <span style={{ ...CELL_LINE, fontWeight: 400, color: ground.soft }}>{named ? who : <span className="i-code">{who}</span>}</span>
                   )}
                   {others.map((o) => (
-                    <span key={o.stay.id} data-testid="rack-also" style={{ ...CELL_LINE, fontWeight: 400, color: 'var(--text-2)', borderTop: `1px solid ${edge}`, marginTop: 4, paddingTop: 4 }}>
+                    <span key={o.stay.id} data-testid="rack-also" style={{ ...CELL_LINE, fontWeight: 400, color: ground.soft, borderTop: `1px solid ${ground.edge}`, marginTop: 4, paddingTop: 4 }}>
                       {isDayStay(o.stay) ? hoursLine(o.stay) : isDayStay(cell.stay) ? 'Tonight' : 'Then'}: {nameOf(o.stay) || <span className="i-code">{o.stay.reservationRef}</span>}
                     </span>
                   ))}

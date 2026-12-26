@@ -9,7 +9,7 @@ import { toLocalInput } from '@/lib/transitView';
 export const ASSIGNMENT_STATUS = {
   ASSIGNED: { label: 'Assigned', tone: 'neutral' },
   CHECKED_IN: { label: 'Checked in', tone: 'cool' },
-  ON_DUTY: { label: 'On duty', tone: 'go' },
+  ON_DUTY: { label: 'On duty', tone: 'go', mark: 'live' },
   COMPLETED: { label: 'Completed', tone: 'neutral' },
   CANCELLED: { label: 'Cancelled', tone: 'stop' },
 };

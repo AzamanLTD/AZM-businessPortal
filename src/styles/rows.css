@@ -48,12 +48,10 @@
 .rw-offer { display: grid; gap: 3px; max-width: 32ch; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: var(--surface-sunk); font: 400 13px/1.4 var(--font); color: var(--text-2); }
 .rw-offer > strong { font-weight: 600; color: var(--hold); }
 .rw-offer > small { font-size: 12.5px; color: var(--text-3); }
-.rw-stands { display: inline-flex; align-items: center; gap: 8px; }
-.rw-stands i { width: 8px; height: 8px; flex: none; border-radius: 3px; background: var(--text-3); }
-.rw-stands[data-on='go'] i { background: var(--go); }
-.rw-stands[data-on='hold'] i { background: var(--hold); }
-.rw-stands[data-on='stop'] i { background: var(--stop); }
-.rw-stands[data-on='cool'] i { background: var(--cool); }
+/* How something stands: plain words in ink. What needs somebody is bold. */
+.rw-stands { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font: 500 14px/1.3 var(--font); }
+.rw-stands:is([data-on='go'], [data-on='cool']) { color: var(--text); }
+.rw-stands:is([data-on='hold'], [data-on='stop']) { color: var(--text); font-weight: 650; }
 .rw-says__in { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 /* A thing to do: pale, with its picture in the colour of what it is about. */
@@ -122,7 +120,8 @@
 .rw-which > .rw-chip[aria-selected='true'] { background: var(--text); }
 .rw-which b { min-width: 20px; padding: 3px 6px; border-radius: 9px; background: var(--surface-sunk); color: var(--text-2); font: 600 12.5px/1.1 var(--font); font-variant-numeric: tabular-nums; text-align: center; }
 .rw-which [aria-selected='true'] b { background: color-mix(in oklab, var(--surface) 20%, transparent); color: inherit; }
-.rw-which b[data-tone] { background: var(--tone); color: #16171a; }
+.rw-which b[data-tone] { background: var(--text); color: var(--surface); }
+.rw-which [aria-selected='true'] b[data-tone] { background: var(--surface); color: var(--text); }
 .rw-sift__group p { margin: 0 0 8px; font: 500 13px/1.3 var(--font); color: var(--text-3); }
 .rw-sift__group > div { display: flex; flex-wrap: wrap; gap: 6px; }
 
