@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 /**
  * Pictures for a product or a section: uploaded through our server, or a
  * link pasted in. The server keeps only the address.
@@ -14,13 +15,17 @@ import { safeImageUrl } from '@/lib/safeUrl';
 /** One upload at a time; resolves to the picture's address, or null after saying why not. */
 export function useImageUpload() {
   const [busy, setBusy] = useState(false);
+  const framePhoto = usePhotoFrame();
   const upload = async (file) => {
     if (!file) return null;
     const invalid = validateImageFile(file);
     if (invalid) { toast.stop(invalid); return null; }
     setBusy(true);
     try {
-      const url = await uploadPicture(file, 'products');
+      const cropped = await framePhoto(file, 'photo');
+      if (!cropped) return null;
+
+      const url = await uploadPicture(cropped, 'products');
       toast.go('Image uploaded');
       return url;
     } catch (err) {

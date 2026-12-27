@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 // src/components/storefront/TileConfigPanel.jsx
 // Schema-driven tile configuration panel — reads the widget's configSchema
 // from the backend catalog and renders the appropriate input for each property.
@@ -101,13 +102,16 @@ function ConfigField({ fieldKey, schemaProp, value, onChange, businessId }) {
   const type = schemaProp?.type || 'string';
   const isUploadable = UPLOADABLE_FIELDS.has(fieldKey);
 
+  const framePhoto=usePhotoFrame();
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      const media = file.type.startsWith('image/') ? await framePhoto(file, 'banner', 10485760) : file;
+      if (!media) return;
+      formData.append('file', media);
       const result = await storefrontAt(businessId).uploadMedia(formData);
       if (!result?.url) throw new Error('Azaman did not return the file.');
       if (onChange({ [fieldKey]: result.url }) === false) {

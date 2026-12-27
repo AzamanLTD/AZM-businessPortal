@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 /**
  * Choosing one picture (a logo, a cover): the button that takes the file, what
  * is happening to it, and a way to do without it. `onChange` is given the
@@ -13,6 +14,7 @@ export default function PictureChoice({ value, onChange, disabled, what, kind = 
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const framePhoto = usePhotoFrame();
   const choose = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -20,7 +22,10 @@ export default function PictureChoice({ value, onChange, disabled, what, kind = 
     const bad = validateImageFile(file);
     if (bad) { setProblem(bad); return; }
     setBusy(true); setProblem('');
-    try { onChange(await uploadPicture(file, kind)); }
+    try {
+      const cropped = await framePhoto(file, what === 'logo' ? 'logo' : 'banner');
+      if (!cropped) return null;
+       onChange(await uploadPicture(cropped, kind)); }
     catch (err) { setProblem(err?.message || `The ${what} could not be added.`); }
     finally { setBusy(false); }
   };

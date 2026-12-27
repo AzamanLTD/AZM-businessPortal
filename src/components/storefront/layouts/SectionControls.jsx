@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 import { historyRows, stableJson } from '@/lib/storefrontVersions';
 import { storefrontAt } from '@/lib/storefrontWorkplace';
 import { createContext, useContext, useRef, useState } from 'react';
@@ -142,6 +143,7 @@ const StudioImages = createContext([]);
 function StudioUpload({ businessId, add }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const framePhoto=usePhotoFrame();
   async function upload(file) {
     if (!file || busy) return;
     if (file.size > 10485760 || !['image/png','image/jpeg','image/webp'].includes(file.type)) {
@@ -153,7 +155,9 @@ function StudioUpload({ businessId, add }) {
     try {
       const body = new FormData();
       body.append('purpose','studio');
-      body.append('file',file);
+      const cropped = await framePhoto(file,'artwork',10485760);
+      if (!cropped) { setMessage(''); return; }
+      body.append('file',cropped);
       const result = await storefrontAt(businessId).uploadMedia(body);
       if (!result?.url?.startsWith('https://res.cloudinary.com/')) throw new Error();
       add(result.url);

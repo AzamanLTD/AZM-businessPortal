@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 /**
  * Showcase: the photo slideshow at the top of the business page in the app,
  * and its saved versions.
@@ -102,13 +103,17 @@ export default function Showcase() {
   const refreshSlides = () => qc.invalidateQueries({ queryKey: ['showcase', bizId] });
   const refreshVersions = () => qc.invalidateQueries({ queryKey: ['showcase-versions', bizId] });
 
+  const framePhoto = usePhotoFrame();
   const upload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setUploading(true);
     try {
-      const url = await uploadPicture(file, 'showcase');
+      const cropped = await framePhoto(file, 'photo');
+      if (!cropped) return null;
+
+      const url = await uploadPicture(cropped, 'showcase');
       await request('/api/showcases', { method: 'POST', body: JSON.stringify({ businessProfileId: bizId, mediaUrl: url }) });
       toast.go('Photo added to the showcase');
       refreshSlides();

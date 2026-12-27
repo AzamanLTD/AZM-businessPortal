@@ -60,8 +60,31 @@ describe('saving the business profile', () => {
     expect(await screen.findByText('Only JPEG, PNG, and WebP images are supported.')).toBeTruthy();
     expect(upload).not.toHaveBeenCalled();
     upload.mockResolvedValue({ url: 'https://pictures.example/logo.webp' });
+    const prototype = HTMLImageElement.prototype;
+    const originals = [];
+    function standIn(object, key, value) {
+      const old = Object.getOwnPropertyDescriptor(object,key);
+      originals.push(()=>old ? Object.defineProperty(object,key,old) : delete object[key]);
+      Object.defineProperty(object,key,{configurable:true,value});
+    }
+    standIn(URL,'createObjectURL',()=> 'blob:photo');
+    standIn(URL,'revokeObjectURL',vi.fn());
+    standIn(prototype,'decode',async()=>{});
+    standIn(prototype,'naturalWidth',600);
+    standIn(prototype,'naturalHeight',400);
+    standIn(HTMLDialogElement.prototype,'showModal',function(){ this.open=true; });
+    standIn(HTMLCanvasElement.prototype,'getContext',()=>({translate(){},rotate(){},scale(){},drawImage(){}}));
+    standIn(HTMLCanvasElement.prototype,'toBlob',(callback,type)=>callback(new Blob(['cropped'],{type})));
+    try {
     fireEvent.change(input, { target: { files: [new File(['x'], 'logo.webp', { type: 'image/webp' })] } });
+    fireEvent.click(await screen.findByText('Cancel'));
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { files: [new File(['x'], 'logo.webp', { type: 'image/webp' })] } });
+    fireEvent.click(await screen.findByText('Rotate 90 degrees'));
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Use this crop'));
     expect(await screen.findByRole('button', { name: 'Change the logo' })).toBeTruthy();
+    } finally { originals.forEach(restore=>restore()); }
     expect(upload.mock.calls[0][0]).toBe('/api/business/upload/image?folder=logos');
     fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));

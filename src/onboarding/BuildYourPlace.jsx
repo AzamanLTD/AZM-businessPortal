@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 /**
  * Build your place (plan V.7): the guided set-up for a new business.
  * Questions on the left; on the right the place assembles as they are answered.
@@ -164,6 +165,7 @@ export default function BuildYourPlace() {
     onError: (e) => setError(plainError(e, 'The outlet could not be saved.')),
   });
 
+  const framePhoto = usePhotoFrame();
   const upload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -171,7 +173,10 @@ export default function BuildYourPlace() {
     const bad = validateImageFile(file);
     if (bad) return setError(bad);
     setUploading(true);
-    try { setLogoDraft(await uploadPicture(file, 'logos')); setError(''); }
+    try {
+      const cropped = await framePhoto(file, 'logo');
+      if (!cropped) return null;
+       setLogoDraft(await uploadPicture(cropped, 'logos')); setError(''); }
     catch (err) { setError(plainError(err, 'The logo could not be added.')); }
     finally { setUploading(false); }
   };

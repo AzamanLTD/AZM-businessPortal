@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 /**
  * Locations: the business's branches (address, hours, photos), their tables,
  * and holiday hours.
@@ -257,6 +258,7 @@ export default function Locations() {
   // One paste from Google Maps fills both boxes.
   const setPoint = (k) => (e) => { const pair = pastedPair(e.target.value); setForm((f) => ({ ...f, ...(pair || { [k]: e.target.value }) })); };
 
+  const framePhoto = usePhotoFrame();
   const upload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -265,7 +267,10 @@ export default function Locations() {
     if (bad) return toast.stop(bad);
     if (form.galleryUrls.length >= 10) return toast.stop('A location holds at most 10 photos.');
     setUploading(true);
-    try { const url = await uploadPicture(file, 'branches'); setForm((f) => ({ ...f, galleryUrls: [...f.galleryUrls, url] })); toast.go('Photo added'); }
+    try {
+      const cropped = await framePhoto(file, 'photo');
+      if (!cropped) return null;
+       const url = await uploadPicture(cropped, 'branches'); setForm((f) => ({ ...f, galleryUrls: [...f.galleryUrls, url] })); toast.go('Photo added'); }
     catch (err) { toast.stop(plainError(err, 'The photo could not be added.')); }
     finally { setUploading(false); }
   };
