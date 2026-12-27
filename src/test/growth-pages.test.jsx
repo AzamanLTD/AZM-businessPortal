@@ -36,6 +36,7 @@ import BusinessGroups from '@/pages/BusinessGroups';
 import MessagingChannels from '@/pages/settings/MessagingChannels';
 import KYB from '@/pages/KYB';
 import DangerZone from '@/pages/settings/DangerZone';
+import { pressInMenu } from './rowMenu';
 
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() } }));
 
@@ -195,8 +196,7 @@ describe('Campaigns', () => {
   });
   it('editing an older fixed offer keeps the offer and sends only the rest', async () => {
     mount(Marketing);
-    const row = (await screen.findByText('FIRSTBITE')).closest('tr');
-    fireEvent.click(within(row).getByRole('button', { name: /Edit/ }));
+    await pressInMenu('FIRSTBITE', 'Edit');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('promo-left-off').textContent).toMatch(/≈ GH₵ 62\.50 off.*no customer gets it/);
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Welcome' } });

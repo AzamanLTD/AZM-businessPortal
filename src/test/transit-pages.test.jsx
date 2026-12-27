@@ -29,6 +29,7 @@ import TransitManifests from '@/pages/TransitManifests';
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }, ToastHost: () => null }));
 import { toast } from '@/lib/toast';
 import { CediRateProvider } from '@/lib/CediRate';
+import { everyMenu, pressInMenu } from './rowMenu';
 
 const realFetch = globalThis.fetch;
 let asked;       // every request: { method, path, body }
@@ -186,7 +187,7 @@ describe('Trips', () => {
       answer: (m) => ({ status: 200, body: { success: true, report: { trip: { id: m[1], status: 'DEPARTED' }, seats: {}, money: {} } } }),
     }];
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [...bare(), tripList(t)] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    await pressInMenu('Accra - Tema Commuter', 'Trip report');
     const report = await screen.findByTestId('trip-report');
     await waitFor(() => expect(within(report).getByTestId('report-seats').getAttribute('data-state')).toBe('ready'));
     for (const id of ['report-seats', 'report-boarded', 'report-not-boarded']) {
@@ -206,7 +207,7 @@ describe('Trips', () => {
 
   it('edits a fare in cedis and sends it as fareGhs, never as a dollar fare', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Accra - Cape Coast Shuttle' }));
+    await pressInMenu('Accra - Cape Coast Shuttle', 'Edit');
     const fare = await screen.findByLabelText('Fare (GH₵)');
     expect(fare.value).toBe('90.00');
     fireEvent.change(fare, { target: { value: '95.50' } });
@@ -219,7 +220,7 @@ describe('Trips', () => {
 
   it('refuses a fare of nothing, and sends nothing', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Accra - Cape Coast Shuttle' }));
+    await pressInMenu('Accra - Cape Coast Shuttle', 'Edit');
     fireEvent.change(await screen.findByLabelText('Fare (GH₵)'), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(/amount in cedis, more than 0, with at most two decimals/)).toBeTruthy();
@@ -254,8 +255,9 @@ describe('Trips', () => {
 
   it('asks before cancelling a trip, and cancels only when told to', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    const [first] = await screen.findAllByRole('button', { name: /^Cancel / });
-    fireEvent.click(first);
+    const at = (await everyMenu()).findIndex(([, items]) => items.includes('Cancel the trip'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^More for / })[at]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel the trip' }));
     expect(await screen.findByText('Cancel this trip?')).toBeTruthy();
     // Asking is not cancelling: nothing was sent to the cancel route.
     expect(askedFor('/cancel', 'POST')).toBe(false);
@@ -266,8 +268,9 @@ describe('Trips', () => {
 
   it('keeping the trip sends nothing', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    const [first] = await screen.findAllByRole('button', { name: /^Cancel / });
-    fireEvent.click(first);
+    const at = (await everyMenu()).findIndex(([, items]) => items.includes('Cancel the trip'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^More for / })[at]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel the trip' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Keep the trip' }));
     await waitFor(() => expect(screen.queryByText('Cancel this trip?')).toBeNull());
     expect(askedFor('/cancel', 'POST')).toBe(false);
@@ -298,7 +301,7 @@ describe('Trips', () => {
 
   it('a delay is minutes late and a reason, both asked for before anything is sent', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark Accra - Cape Coast Shuttle delayed' }));
+    await pressInMenu('Accra - Cape Coast Shuttle', 'Say it is late');
     expect(await screen.findByText(/Every passenger with a booking is told at once/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Tell passengers' }));
     expect(await screen.findByText('Say how many minutes late, from 1 to 720.')).toBeTruthy();
@@ -320,16 +323,21 @@ describe('Trips', () => {
     expect(screen.queryByRole('button', { name: 'Start boarding: Accra - Tema Commuter' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Mark departed: Accra - Tema Commuter' })).toBeNull();
     // A coach on the road can still be late (its arrival).
-    expect(screen.getByRole('button', { name: 'Mark Accra - Tema Commuter delayed' })).toBeTruthy();
+    const menus = await everyMenu();
+    const onTheRoad = menus.find(([of]) => of === 'Accra - Tema Commuter')[1];
+    expect(onTheRoad).toContain('Say it is late');
+    expect(onTheRoad).not.toContain('Mark departed');
+    // One not yet boarding may leave at once: that step is behind the dots.
+    expect(menus.find(([of]) => of === 'Accra - Cape Coast Shuttle')[1]).toContain('Mark departed');
     // The edit form no longer sets a status by hand.
-    fireEvent.click(screen.getAllByRole('button', { name: /^Edit Accra - Cape Coast Shuttle/ })[0]);
+    await pressInMenu('Accra - Cape Coast Shuttle', 'Edit');
     expect(await screen.findByText(/are set from the trip list, and every passenger is told/)).toBeTruthy();
     expect(screen.queryByLabelText('Status')).toBeNull();
   }, T);
 
   it('a trip report: seats, app and counter, boarded, cedis; Settle again only once it has arrived', async () => {
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    await pressInMenu('Accra - Tema Commuter', 'Trip report');
     const report = await screen.findByTestId('trip-report');
     await waitFor(() => expect(askedFor('/report', 'GET')).toBe(true));
     await waitFor(() => expect(within(report).getByTestId('report-seats').getAttribute('data-state')).toBe('ready'));
@@ -345,7 +353,7 @@ describe('Trips', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived: Accra - Tema Commuter' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived' }));
     await waitFor(() => expect(askedFor('/status', 'POST')).toBe(true));
-    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    await pressInMenu('Accra - Tema Commuter', 'Trip report');
     const settle = await screen.findByRole('button', { name: 'Settle again' });
     fireEvent.click(settle);
     await waitFor(() => expect(askedFor('/settle', 'POST')).toBe(true));
@@ -358,8 +366,8 @@ describe('Trips', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived' }));
     await waitFor(() => expect(askedFor('/status', 'POST')).toBe(true));
     expect(askedFor('/api/config/money-actions')).toBe(true);
-    expect(screen.queryByTitle('Cancel trip')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    expect((await everyMenu()).flatMap(([, items]) => items)).not.toContain('Cancel the trip');
+    await pressInMenu('Accra - Tema Commuter', 'Trip report');
     const report = await screen.findByTestId('trip-report');
     expect(within(report).queryByRole('button', { name: /^Settle/ })).toBeNull();
   }, T);
@@ -369,7 +377,7 @@ describe('Trips', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived: Accra - Tema Commuter' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mark arrived' }));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/the trip settles/)));
-    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    await pressInMenu('Accra - Tema Commuter', 'Trip report');
     const report = await screen.findByTestId('trip-report');
     expect(await within(report).findByTestId('report-settle-after')).toBeTruthy();
     // Counter sales are not recorded yet: "—", never 0. Settling is for whoever manages trips.
@@ -384,7 +392,7 @@ describe('Trips', () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     open(TransitTrips, '', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Report for Accra - Tema Commuter' }));
+    await pressInMenu('Accra - Tema Commuter', 'Trip report');
     fireEvent.click(await screen.findByRole('button', { name: 'Passenger list (CSV)' }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(askedFor('/export', 'GET')).toBe(true);
@@ -396,8 +404,9 @@ describe('Trips', () => {
   it('the crew (Manage boarding) can tap, but cannot edit or cancel trips', async () => {
     open(TransitTrips, 'as=staff&rights=transit.trips.view,transit.manifests.manage', { route: '/transit', extraRoutes: (t) => [tripList(t)] });
     expect(await screen.findByRole('button', { name: 'Start boarding: Accra - Cape Coast Shuttle' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Cancel / })).toBeNull();
+    const offered = (await everyMenu()).flatMap(([, items]) => items);
+    expect(offered).toContain('Say it is late');
+    for (const no of ['Edit', 'Cancel the trip', 'Delete', 'Drivers']) expect(offered).not.toContain(no);
   }, T);
 
   it('reads route templates by the names the server uses: minutes, times, fare and vehicle', async () => {

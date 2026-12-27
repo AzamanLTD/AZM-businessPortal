@@ -36,6 +36,7 @@ import TransitDrivers from '@/pages/TransitDrivers';
 import TransitFleet from '@/pages/TransitFleet';
 import TransitManifests from '@/pages/TransitManifests';
 import TransitTrips from '@/pages/TransitTrips';
+import { pressInMenu } from './rowMenu';
 
 let client;
 let down;   // null, or { path: RegExp, status } for the GETs that fail
@@ -82,7 +83,7 @@ const T = 20_000;
 const tab = (name) => () => fireEvent.click(screen.getByRole('tab', { name }));
 
 const SCREENS = [
-  ['Trips', TransitTrips, 'TRANSIT', /business\/trips/, () => screen.findAllByRole('button', { name: /^Report for/ })],
+  ['Trips', TransitTrips, 'TRANSIT', /business\/trips/, () => screen.findAllByRole('button', { name: /^More for / })],
   ['Fleet', TransitFleet, 'TRANSIT', /transit\/fleet/, () => screen.findAllByRole('button', { name: 'Edit the seat grid' })],
   ['Drivers', TransitDrivers, 'TRANSIT', /transit\/drivers/, () => screen.findAllByText(/^\d+ assignments?$/)],
   ['Cargo', TransitCargo, 'TRANSIT', /cargo/, () => screen.findAllByRole('button', { name: /^Move to|Mark|Load/i })],
@@ -165,7 +166,7 @@ describe('a first read that fails', () => {
   it('a trip report can be asked for again', async () => {
     down = { path: /\/report/ };
     open(TransitTrips, 'TRANSIT');
-    fireEvent.click((await screen.findAllByRole('button', { name: /^Report for/ }))[0]);
+    await pressInMenu(/^More for /, 'Trip report');
     const dialog = await screen.findByRole('dialog');
     const again = await within(dialog).findByRole('button', { name: 'Try again' });
     down = null;

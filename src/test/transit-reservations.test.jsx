@@ -24,6 +24,7 @@ import Notifications from '@/pages/Notifications';
 
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }, ToastHost: () => null }));
 import { toast } from '@/lib/toast';
+import { pressInMenu } from './rowMenu';
 
 const realFetch = globalThis.fetch;
 const T = 20_000;
@@ -181,12 +182,12 @@ describe('Reserved, not paid: on Trips', () => {
       answer: (m) => ({ status: 200, body: { success: true, report: { trip: { id: m[1], status: 'SCHEDULED' }, seats: {}, money: {}, ...(direct ? { direct } : {}) } } }),
     }];
     open(TransitTrips, 'reservations=1', { extraRoutes: report({ currency: 'GHS', paid: '180.00', toCollect: null }) });
-    fireEvent.click((await screen.findAllByRole('button', { name: /^Report for/ }))[0]);
+    await pressInMenu(/^More for /, 'Trip report');
     await waitFor(() => expect(screen.getByTestId('report-direct-paid').textContent).toMatch(/GH₵ 180\.00/));
     expect(screen.getByTestId('report-direct-owed').textContent).toContain('—');
     cleanup();
     open(TransitTrips, '', { extraRoutes: report(null) });
-    fireEvent.click((await screen.findAllByRole('button', { name: /^Report for/ }))[0]);
+    await pressInMenu(/^More for /, 'Trip report');
     await waitFor(() => expect(screen.getByTestId('report-sold').getAttribute('data-state')).toBe('ready'));
     expect(screen.queryByTestId('report-direct-paid')).toBeNull();
   }, T);

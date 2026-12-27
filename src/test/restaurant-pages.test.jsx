@@ -31,6 +31,7 @@ import Messages from '@/pages/Messages';
 import Notifications from '@/pages/Notifications';
 import { CediRateProvider } from '@/lib/CediRate';
 import { toast } from '@/lib/toast';
+import { pressInMenu } from './rowMenu';
 
 let sent = [];
 /** "<status> <VERB> <path>" lines the stand-in recorded. */
@@ -731,8 +732,7 @@ describe('Stock', () => {
 
   it('editing an ingredient sends only what the person changed, and never the stock', async () => {
     mount(RestaurantInventory);
-    const row = await screen.findByTestId('stock-inv-1');
-    fireEvent.click(within(row).getByRole('button', { name: /Edit Chicken thighs/ }));
+    await pressInMenu('Chicken thighs', 'Edit');
     const supplier = await screen.findByLabelText('Supplier');
     // The stock is not offered here: writing back the figure read when the form opened would undo sales since.
     expect(screen.queryByLabelText(/Counted stock/)).toBeNull();
@@ -745,8 +745,7 @@ describe('Stock', () => {
 
   it('adjusts stock by a change the server applies to the stock as it is, not by a figure read earlier', async () => {
     mount(RestaurantInventory);
-    const row = await screen.findByTestId('stock-inv-1');
-    fireEvent.click(within(row).getByRole('button', { name: /Adjust Chicken thighs/ }));
+    await pressInMenu('Chicken thighs', 'Adjust the stock');
     const input = await screen.findByLabelText(/Change by/);
     fireEvent.change(input, { target: { value: '1e3' } });
     fireEvent.submit(input.closest('form'));
@@ -785,6 +784,7 @@ describe('Stock', () => {
     mount(RestaurantInventory, { as: 'staff', rights: 'restaurant.inventory.view' });
     await screen.findByTestId('stock-inv-1');
     expect(screen.queryByRole('button', { name: /Restock/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for / })).toBeNull();
     expect(screen.queryByRole('button', { name: /Add an ingredient/ })).toBeNull();
     expect(touched('restock-intents')).toBe(false);
   });

@@ -21,8 +21,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Ban, Check, Pencil, Plus, Package, RefreshCw, Scale, Trash2, X } from '@/components/icons';
 import { inventoryApi, restaurantOpsApi } from '@/lib/marketplaceApi';
 import {
-  Button, Card, CardHead, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Tabs, Tag,
+  Button, Card, CardHead, CardBody, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs,
 } from '@/components/instrument';
+import { Do, Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { useRestockIntents } from '@/hooks/useRestockIntents';
 import { asNumber, cedi, failureText, useRight } from '@/lib/restaurantModel';
@@ -56,13 +57,6 @@ const stockValueOf = (item) => {
   return stock == null || cost == null ? null : stock * cost;
 };
 const shown = (n) => (asNumber(n) == null ? '—' : String(asNumber(n)));
-
-function Level({ item }) {
-  const cur = stockOf(item);
-  const min = minOf(item);
-  const pct = min > 0 ? Math.min(100, (cur / (min * 3)) * 100) : cur > 0 ? 100 : 0;
-  return <Progress value={pct} tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'} />;
-}
 
 export default function RestaurantInventory() {
   const qc = useQueryClient();
@@ -335,50 +329,38 @@ export default function RestaurantInventory() {
                   <div className="i-section__head">
                     <h2 className="i-h2" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>{categoryWords(category)} <span className="i-count">{rows.length}</span></h2>
                   </div>
-                  <Card style={{ minWidth: 0 }}>
-                    <div className="i-table-wrap">
-                    <table className="i-table">
-                      <thead>
-                        <tr><th>Ingredient</th><th>In stock</th><th data-numeric>Minimum</th><th data-numeric>Cost per unit</th><th data-numeric>Value</th><th>Status</th>{manage && <th />}</tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((item) => {
-                          const dishIds = [...new Set((item.recipeIngredients || []).map((r) => r.productId))];
-                          return (
-                            <tr key={item.id} data-testid={`stock-${item.id}`}>
-                              <td style={{ paddingTop: 10, paddingBottom: 10, minWidth: 180 }}>
-                                <div style={{ fontWeight: 500, color: 'var(--text)', overflowWrap: 'anywhere' }}>{item.name}</div>
-                                {item.supplier && <div className="i-small">{item.supplier}</div>}
-                              </td>
-                              <td style={{ minWidth: 150 }}>
-                                <div className="i-num" style={{ marginBottom: 6, whiteSpace: 'nowrap' }}>{shown(item.currentStock)} {item.unit}</div>
-                                <Level item={item} />
-                              </td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{shown(item.minimumStock)} {item.unit}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(item.costPerUnit)}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{stockValueOf(item) === null ? '—' : cedi(stockValueOf(item))}</td>
-                              <td><Tag tone={isOut(item) ? 'stop' : isLow(item) ? 'hold' : 'go'}>{isOut(item) ? 'Out' : isLow(item) ? 'Low' : stockKnown(item) ? 'In stock' : '—'}</Tag></td>
-                              {manage && (
-                                <td>
-                                  <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                                    {isOut(item) && sellOut && dishIds.length > 0 && (
-                                      <Button size="sm" title="Sell out every dish that uses this ingredient" busy={sellOutDishes.isPending} onClick={() => sellOutDishes.mutate(dishIds)}>
-                                        Mark {dishIds.length === 1 ? 'the dish' : `${dishIds.length} dishes`} sold out
-                                      </Button>
-                                    )}
-                                    <Button size="sm" icon={RefreshCw} onClick={() => { setRestocking(item); setQty(''); setQtyError(''); }}>Restock</Button>
-                                    <Button size="sm" variant="ghost" icon={Scale} aria-label={`Adjust ${item.name}`} onClick={() => { setAdjusting(item); setChange(''); setChangeError(''); }}>Adjust</Button>
-                                    <Button size="sm" variant="ghost" icon={Pencil} aria-label={`Edit ${item.name}`} onClick={() => setEditing({ id: item.id, name: item.name, unit: item.unit, currentStock: item.currentStock, minimumStock: item.minimumStock ?? '', costPerUnit: item.costPerUnit ?? '', supplier: item.supplier || '', category: item.category || 'Other', was: item })}>Edit</Button>
-                                  </div>
-                                </td>
+                  <Rows name={categoryWords(category)} dots={manage} head={['Ingredient', 'In stock', 'Cost per unit', 'Value', 'How it stands', ...(manage ? [''] : [])]}>
+                    {rows.map((item) => {
+                      const dishIds = [...new Set((item.recipeIngredients || []).map((r) => r.productId))];
+                      const value = stockValueOf(item);
+                      const state = isOut(item) ? ['stop', 'Out'] : isLow(item) ? ['hold', 'Low'] : [undefined, stockKnown(item) ? 'In stock' : '—'];
+                      return (
+                        <Row key={item.id} testId={`stock-${item.id}`}>
+                          <Who noFace name={item.name} detail={item.supplier || null} />
+                          <Pair figure main={`${shown(item.currentStock)} ${item.unit}`} sub={`at least ${shown(item.minimumStock)}`} />
+                          <Pair figure main={cedi(item.costPerUnit)} sub={asNumber(item.costPerUnit) == null ? null : `per ${item.unit === 'pieces' ? 'piece' : item.unit === 'liters' ? 'liter' : item.unit === 'grams' ? 'gram' : item.unit}`} />
+                          <Pair figure main={value === null ? '—' : cedi(value)} sub="in all" />
+                          <Pair main={<Stands tone={state[0]}>{state[1]}</Stands>} />
+                          {manage && (
+                            <Says>
+                              <Do icon={RefreshCw} label={`Restock ${item.name}`} onClick={() => { setRestocking(item); setQty(''); setQtyError(''); }}>Restock</Do>
+                              {isOut(item) && sellOut && dishIds.length > 0 && (
+                                <Do icon={Ban} disabled={sellOutDishes.isPending} onClick={() => sellOutDishes.mutate(dishIds)}>
+                                  {`Mark ${dishIds.length === 1 ? 'the dish' : `${dishIds.length} dishes`} sold out`}
+                                </Do>
                               )}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    </div>
-                  </Card>
+                            </Says>
+                          )}
+                          {manage && (
+                            <Dots of={item.name} items={[
+                              { label: 'Adjust the stock', icon: Scale, onClick: () => { setAdjusting(item); setChange(''); setChangeError(''); } },
+                              { label: 'Edit', icon: Pencil, onClick: () => setEditing({ id: item.id, name: item.name, unit: item.unit, currentStock: item.currentStock, minimumStock: item.minimumStock ?? '', costPerUnit: item.costPerUnit ?? '', supplier: item.supplier || '', category: item.category || 'Other', was: item }) },
+                            ]} />
+                          )}
+                        </Row>
+                      );
+                    })}
+                  </Rows>
                 </section>
               ))}
             </>
