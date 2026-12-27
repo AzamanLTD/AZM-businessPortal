@@ -26,6 +26,7 @@ import { dateOnly, failure, personName, said, useRights } from '@/lib/peopleKit'
 import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
 } from '@/components/instrument';
+import { Pair, Row, Rows, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 
 const KEY = ['people', 'timeoff'];
@@ -237,26 +238,18 @@ export default function TimeOff() {
                 {settled.length === 0 ? (
                   <Card><Empty icon={CalendarCheck} title="None yet" body="Requests that have been decided appear here." /></Card>
                 ) : (
-                  <Card>
-                    <div className="i-table-wrap">
-                      <table className="i-table">
-                        <thead><tr><th>Person</th><th>Leave</th><th>Dates</th><th>Result</th></tr></thead>
-                        <tbody>
-                          {settled.map((r) => {
-                            const [tone, label] = STATUS[r.status] || ['neutral', r.status];
-                            return (
-                              <tr key={r.id} data-testid="request-row">
-                                <td style={{ color: 'var(--text)' }}>{personName(r.employee?.user)}</td>
-                                <td>{TYPE_LABEL[r.type] || r.type}</td>
-                                <td className="i-num" style={{ whiteSpace: 'nowrap' }}>{dateOnly(r.startDate, { utc: true })} – {dateOnly(r.endDate, { utc: true })}</td>
-                                <td><Tag tone={tone}>{label}</Tag>{r.managerNote ? <span className="i-small" style={{ marginLeft: 8 }}>“{r.managerNote}”</span> : null}</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </Card>
+                  <Rows name="Settled requests" dots={false} head={['Person', 'Dates', 'Result']}>
+                    {settled.map((r) => {
+                      const [tone, label] = STATUS[r.status] || ['neutral', r.status];
+                      return (
+                        <Row key={r.id} testId="request-row">
+                          <Who name={personName(r.employee?.user)} detail={TYPE_LABEL[r.type] || r.type} />
+                          <Pair figure main={`${dateOnly(r.startDate, { utc: true })} – ${dateOnly(r.endDate, { utc: true })}`} />
+                          <Pair main={<Stands tone={tone}>{label}</Stands>} sub={r.managerNote ? `“${r.managerNote}”` : null} />
+                        </Row>
+                      );
+                    })}
+                  </Rows>
                 )}
               </section>
             </>

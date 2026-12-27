@@ -26,7 +26,7 @@ export const SOURCES = {
 export const when = (value) => {
   if (!value) return '';
   const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString();
+  return Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 /** A rating as five stars: the given ones filled in ink, the rest outlined. */

@@ -21,7 +21,7 @@ import { failureText, useRight } from '@/lib/restaurantModel';
 import { PAIRINGS_KEY, useDeviceScans } from '@/hooks/useDeviceScans';
 import { Button, Card, CardBody, CardHead, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
 
-const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const time = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
 /** Whole seconds left until `iso`, never negative. */
 export function secondsLeft(iso, now = Date.now()) {

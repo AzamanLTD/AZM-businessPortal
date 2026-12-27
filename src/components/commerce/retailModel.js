@@ -80,12 +80,12 @@ export function reservedUnits(product, feed) {
 /** A status as words and a tone; a status this page does not know is shown as the server sent it. */
 export const statusOf = (table, status) => table[status] || { label: status || '—', tone: 'neutral' };
 
-/** A date as the person's own locale writes it; "—" when there is none (never "Invalid Date"). */
+/** A date as Ghana writes it, whatever the computer is set to: 27 Dec 2026; "—" when there is none (never "Invalid Date"). */
 export function dateText(value, { time = false } = {}) {
   if (!value) return '—';
   const when = new Date(value);
   if (Number.isNaN(when.getTime())) return '—';
-  return time ? when.toLocaleString() : when.toLocaleDateString();
+  return time ? when.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /**

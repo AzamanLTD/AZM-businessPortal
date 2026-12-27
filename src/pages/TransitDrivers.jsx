@@ -19,6 +19,7 @@ import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { transitOpsApi } from '@/lib/marketplaceApi';
 import { Button, Card, CardBody, Dialog, Empty, PageHead, Select, Skel, StatCard, Tag } from '@/components/instrument';
+import { Pair, Row, Rows, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { Code, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import { clock, humanize, isOpenTrip, localDay, serverSaid, useRights, vehicleName, when } from '@/lib/transitView';
@@ -205,24 +206,16 @@ export default function TransitDrivers() {
         {days.length === 0 ? (
           <Card><Empty icon={CalendarDays} title="Nothing is rostered for the days ahead" body={`No driver is assigned to a trip in the next ${DAYS_AHEAD} days.`} /></Card>
         ) : (
-          <Card>
-            <div className="i-table-wrap">
-              <table className="i-table" style={{ minWidth: 720 }}>
-                <thead><tr><th>Day</th><th>Driver</th><th>Trip</th><th>Vehicle</th><th>Status</th></tr></thead>
-                <tbody>
-                  {days.flatMap((day) => coming.filter((a) => dayOf(a) === day).map((a, i) => (
-                    <tr key={a.id}>
-                      <td style={{ color: 'var(--text)' }}>{i === 0 ? dayLabel(day) : ''}</td>
-                      <td><span style={{ color: 'var(--text)' }}>{driverName(a)}</span><span className="i-small"> ({humanize(a.role)})</span></td>
-                      <td>{a.trip ? `${a.trip.routeName}, ${clock(a.trip.departureAt)}` : 'No trip yet'}</td>
-                      <td>{a.vehicle ? (a.vehicle.licensePlate ? <Code>{a.vehicle.licensePlate}</Code> : vehicleName(a.vehicle)) : '—'}</td>
-                      <td><Tag tone={statusOf(a.status).tone}>{statusOf(a.status).label}</Tag></td>
-                    </tr>
-                  )))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <Rows name={`Assignments in the next ${DAYS_AHEAD} days`} dots={false} head={['Driver', 'Trip', 'Vehicle', 'How it stands']}>
+            {days.flatMap((day) => coming.filter((a) => dayOf(a) === day).map((a) => (
+              <Row key={a.id}>
+                <Who name={driverName(a)} detail={humanize(a.role)} />
+                <Pair main={a.trip ? a.trip.routeName : 'No trip yet'} sub={[dayLabel(day), a.trip && clock(a.trip.departureAt)].filter(Boolean).join(', ')} />
+                <Pair main={a.vehicle ? (a.vehicle.licensePlate ? <Code>{a.vehicle.licensePlate}</Code> : vehicleName(a.vehicle)) : '—'} />
+                <Pair main={<Stands tone={statusOf(a.status).tone}>{statusOf(a.status).label}</Stands>} />
+              </Row>
+            )))}
+          </Rows>
         )}
       </section>
     );

@@ -140,7 +140,7 @@ function Panel({business}) {
             {' · was GHS '+o.quote.original+' · now GHS '+o.quote.total}
             {o.quote.discount && ' · saves GHS '+o.quote.discount}
             {o.quote.outlet && ' · Outlet '+(data.outlets?.find(item=>item.id===o.quote.outlet)?.label || o.quote.outlet)}
-            {o.quote.status==='SENT' && o.quote.expiresAt && <time dateTime={o.quote.expiresAt}>Valid until {new Date(o.quote.expiresAt).toLocaleString()}</time>}
+            {o.quote.status==='SENT' && o.quote.expiresAt && <time dateTime={o.quote.expiresAt}>Valid until {new Date(o.quote.expiresAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>}
           </p>}
           {(!o.quote || ['SENT','DECLINED','EXPIRED'].includes(o.quote.status)) && <QuoteForm key={o.quote?.version??0} order={o} outlets={data.outlets}
             submit={body=>run(()=>request(orderPath(o.id)+'/quote',send('POST',body)),page)} />}

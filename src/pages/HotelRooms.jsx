@@ -32,6 +32,7 @@ import { toast } from '@/lib/toast';
 import {
   Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Select, Skel, StatCard, Tabs, Tag, Textarea,
 } from '@/components/instrument';
+import { Do, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import {
   AMENITIES, ROOM_STATUS, cediAmount, floorLabel, loadFailure, readRateCalendar, readRooms, roomStatus, roomTypeLabel, roomTypeOptions,
   settableStatuses, useRights, weekdayLabel, weekendJobsFor,
@@ -181,39 +182,29 @@ export default function HotelRooms() {
                       options={[{ value: '', label: 'All statuses' }, ...Object.entries(ROOM_STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
                   </div>
                 </div>
-                <Card style={{ minWidth: 0 }}>
-                  {shown.length === 0 ? (
-                    <Empty icon={BedDouble} title="No rooms match" body="Change the floor, type or status above." />
-                  ) : (
-                    <div className="i-table-wrap">
-                      <table className="i-table" style={{ minWidth: 720 }}>
-                        <thead>
-                          <tr><th>Room</th><th>Floor</th><th>Type</th><th>Beds</th><th data-numeric>Rate per night</th><th>Status</th><th /></tr>
-                        </thead>
-                        <tbody>
-                          {shown.map((room) => {
-                            const status = roomStatus(room.status);
-                            return (
-                              <tr key={room.id} data-testid="room-row">
-                                <td><span className="i-strong">Room {room.roomNumber}</span></td>
-                                <td>{floorLabel(room.floor)}</td>
-                                <td>{roomTypeLabel(room.roomType)}</td>
-                                <td>{bedWords(room.bedConfig) || '—'} · sleeps {room.capacity}</td>
-                                <td data-numeric>
-                                  {fmtGhs(room.basePriceGhs)}
-                                  {sells.weekend && room.weekendPriceGhs != null && <span className="i-small"> · weekend {fmtGhs(room.weekendPriceGhs)}</span>}
-                                  {sells.day && room.dayPriceGhs != null && <span className="i-small"> · day {fmtGhs(room.dayPriceGhs)}</span>}
-                                </td>
-                                <td><Tag tone={status.tone} mark={status.mark}>{status.label}</Tag></td>
-                                <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => setEditingId(room.id)}>{can.manage ? 'Manage' : 'View'}</Button></td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </Card>
+                {shown.length === 0 ? (
+                  <Card><Empty icon={BedDouble} title="No rooms match" body="Change the floor, type or status above." /></Card>
+                ) : (
+                  <Rows name="Rooms" dots={false} head={['Room', 'Rate per night', 'Beds', 'How it stands', '']}>
+                    {shown.map((room) => {
+                      const status = roomStatus(room.status);
+                      const open = () => setEditingId(room.id);
+                      const more = [
+                        sells.weekend && room.weekendPriceGhs != null && `weekend ${fmtGhs(room.weekendPriceGhs)}`,
+                        sells.day && room.dayPriceGhs != null && `day ${fmtGhs(room.dayPriceGhs)}`,
+                      ].filter(Boolean).join(' · ');
+                      return (
+                        <Row key={room.id} testId="room-row" onOpen={open}>
+                          <Who noFace name={`Room ${room.roomNumber}`} detail={<><span>{roomTypeLabel(room.roomType)}</span> · <span>{floorLabel(room.floor)}</span></>} />
+                          <Pair figure main={fmtGhs(room.basePriceGhs)} sub={more || null} />
+                          <Pair main={bedWords(room.bedConfig) || '—'} sub={`sleeps ${room.capacity}`} />
+                          <Pair main={<Stands tone={status.tone} mark={status.mark}>{status.label}</Stands>} />
+                          <Says><Do onClick={open}>{can.manage ? 'Manage' : 'View'}</Do></Says>
+                        </Row>
+                      );
+                    })}
+                  </Rows>
+                )}
               </section>
             )}
           </>

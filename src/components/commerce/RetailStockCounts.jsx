@@ -22,6 +22,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, ChevronLeft, ClipboardCheck, 
 
 import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';
+import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
@@ -272,29 +273,18 @@ export default function RetailStockCounts({ query, names, canManage }) {
     );
   } else {
     body = (
-      <Card style={{ minWidth: 0 }}>
-        <div className="i-table-wrap">
-          <table className="i-table" data-testid="retail-stock-counts">
-            <thead>
-              <tr><th>Count</th><th>Status</th><th data-numeric>Counted</th><th>Started</th><th>Notes</th></tr>
-            </thead>
-            <tbody>
-              {counts.map((c) => {
-                const items = asList(c.items);
-                return (
-                  <tr key={c.id}>
-                    <td style={{ paddingLeft: 8 }}><Button size="sm" variant="ghost" onClick={() => setOpenId(c.id)}><span className="i-code" style={CODE}>{c.countNumber}</span></Button></td>
-                    <td><StatusTag status={c.status} /></td>
-                    <td data-numeric>{fmtCount(countedOf(items))} of {fmtCount(items.length)}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{dateText(c.createdAt)}</td>
-                    <td className="i-small">{c.notes || ''}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Rows name="Stock counts" testId="retail-stock-counts" dots={false} head={['Count', 'Counted', 'How it stands']}>
+        {counts.map((c) => {
+          const items = asList(c.items);
+          return (
+            <Row key={c.id} onOpen={() => setOpenId(c.id)} code={c.countNumber}>
+              <Who noFace name={c.countNumber} onOpen={() => setOpenId(c.id)} detail={[dateText(c.createdAt), c.notes].filter(Boolean).join(' · ')} />
+              <Pair figure main={`${fmtCount(countedOf(items))} of ${fmtCount(items.length)}`} />
+              <Pair main={<StatusTag status={c.status} />} />
+            </Row>
+          );
+        })}
+      </Rows>
     );
   }
 

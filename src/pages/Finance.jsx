@@ -39,6 +39,7 @@ import { useMoneyActions } from '@/lib/moneyActions';
 import {
   Button, Card, CardBody, Dialog, Empty, Failed, Input, PageHead, Progress, Select, Skel, StatCard, Switch, Tabs, Tag, Textarea,
 } from '@/components/instrument';
+import { Do, Dots, Pair, Row, Rows, Says, Who } from '@/components/rows/Rows';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import ExpensePaper from '@/components/finance/ExpensePaper';
 import { toast } from '@/lib/toast';
@@ -706,35 +707,30 @@ function ExpensesTab() {
           : ledger.isError ? <Card><ReadFailed error={ledger.error} what="the ledger" right="finance.view" onRetry={() => ledger.refetch()} /></Card>
             : shown.length === 0 ? <Card><Empty icon={Wallet} title="No ledger entries" body={source === 'ALL' ? 'Sales, purchases and payroll appear here. You can also add an entry by hand.' : 'Nothing from this source yet.'} /></Card>
               : (
-                <Card>
-                  <div className="i-table-wrap">
-                    <table className="i-table" data-testid="ledger-table">
-                      <thead><tr><th>Date</th><th>Category</th><th>From</th><th>Description</th><th data-numeric>Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
-                      <tbody>
-                        {shown.map((e) => {
-                          const a = entryAmount(e, c);
-                          const isReversal = Boolean(e.reversalOfId) || e.metadata?.reversal === true;
-                          const canReverse = canManage && (e.sourceType || 'MANUAL') === 'MANUAL' && !isReversal && !reversed.has(e.id);
-                          const canAddPaper = canReverse && e.type !== 'INCOME';
-                          return (
-                            <tr key={e.id}>
-                              <td style={{ whiteSpace: 'nowrap' }}>{dateOnly(e.createdAt)}</td>
-                              <td style={{ color: 'var(--text)' }}>{e.category ? categoryWords(e.category) : '—'}</td>
-                              <td><Tag tone={isReversal ? 'hold' : 'neutral'}>{isReversal ? 'Reversal' : sourceLabel(e.sourceType)}</Tag>{e.by && <div className="i-small">{e.by}</div>}</td>
-                              <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={e.description}>{e.description || '—'}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap', ...(a.n < 0 ? { color: 'var(--stop)' } : null) }}>{a.text}</td>
-                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                {!isAdminView && (e.hasPhoto || canAddPaper) && <Button size="sm" variant="ghost" icon={Image} onClick={() => setPaperOf({ entry: e, canAdd: canAddPaper })}>{e.hasPhoto ? 'Paper' : 'Add its paper'}</Button>}
-                                {canReverse && <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setReversing(e)}>Reverse</Button>}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  {ledger.data.hasMore && <p className="i-small" style={{ margin: 0, padding: '12px 20px', borderTop: '1px solid var(--line)' }}>Showing the latest {entries.length} of {ledger.data.total}. Older entries are not listed here yet.</p>}
-                </Card>
+                <>
+                  <Rows name="Ledger" testId="ledger-table" head={['Entry', 'Amount', 'From', '']}>
+                    {shown.map((e) => {
+                      const a = entryAmount(e, c);
+                      const isReversal = Boolean(e.reversalOfId) || e.metadata?.reversal === true;
+                      const canReverse = canManage && (e.sourceType || 'MANUAL') === 'MANUAL' && !isReversal && !reversed.has(e.id);
+                      const canAddPaper = canReverse && e.type !== 'INCOME';
+                      const name = e.description || (e.category ? categoryWords(e.category) : 'Entry');
+                      const paper = !isAdminView && (e.hasPhoto || canAddPaper);
+                      return (
+                        <Row key={e.id}>
+                          <Who noFace name={name} detail={[dateOnly(e.createdAt), e.description && e.category ? categoryWords(e.category) : null].filter(Boolean).join(' · ')} />
+                          <Pair figure main={<span style={a.n < 0 ? { color: 'var(--stop)' } : undefined}>{a.text}</span>} />
+                          <Pair main={isReversal ? 'Reversal' : sourceLabel(e.sourceType)} sub={e.by || null} />
+                          <Says>{paper ? <Do icon={Image} onClick={() => setPaperOf({ entry: e, canAdd: canAddPaper })}>{e.hasPhoto ? 'See its paper' : 'Add its paper'}</Do> : null}</Says>
+                          <Dots of={name} items={[
+                            canReverse && { label: 'Reverse', icon: RotateCcw, onClick: () => setReversing(e) },
+                          ]} />
+                        </Row>
+                      );
+                    })}
+                  </Rows>
+                  {ledger.data.hasMore && <p className="i-small" style={{ margin: 0 }}>Showing the latest {entries.length} of {ledger.data.total}. Older entries are not listed here yet.</p>}
+                </>
               )}
       </section>
 
@@ -981,29 +977,19 @@ function DisputesTab() {
             : q.isError ? <Card><ReadFailed error={q.error} what="the disputed orders" right={['orders.view', 'orders.manage']} onRetry={() => q.refetch()} /></Card>
               : q.data.length === 0 ? <Card><Empty icon={Shield} title="No disputed orders" body="When a customer disputes an order it is listed here." /></Card>
                 : (
-                  <Card>
-                    <div className="i-table-wrap">
-                      <table className="i-table" data-testid="disputes-table">
-                        <thead><tr><th>Order</th><th>Customer</th><th>Raised</th><th data-numeric>Amount</th><th /></tr></thead>
-                        <tbody>
-                          {q.data.map((o) => (
-                            <tr key={o.id}>
-                              <td style={{ paddingTop: 8, paddingBottom: 8 }}>
-                                {o.orderRef
-                                  ? <span className="i-code" style={{ color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{o.orderRef}</span>
-                                  : <span style={{ color: 'var(--text)' }}>{o.title}</span>}
-                                <div className="i-small">{o.title}</div>
-                              </td>
-                              <td>{o.customer?.username || '—'}</td>
-                              <td style={{ whiteSpace: 'nowrap' }}>{dateTime(o.createdAt)}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{c.money(o.currency === 'GHS' ? o.amountGhs : o.amountUsdc, o.currency)}</td>
-                              <td style={{ textAlign: 'right' }}><Button size="sm" onClick={() => navigate(`/orders/${o.id}`)}>Open order</Button></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </Card>
+                  <Rows name="Disputed orders" testId="disputes-table" dots={false} head={['Order', 'Amount', 'Raised', '']}>
+                    {q.data.map((o) => {
+                      const open = () => navigate(`/orders/${o.id}`);
+                      return (
+                        <Row key={o.id} onOpen={open} code={o.orderRef || undefined}>
+                          <Who name={o.title} letters={o.customer?.username || o.title} detail={[o.customer?.username, o.orderRef].filter(Boolean).join(' · ') || null} />
+                          <Pair figure main={c.money(o.currency === 'GHS' ? o.amountGhs : o.amountUsdc, o.currency)} />
+                          <Pair main={dateTime(o.createdAt)} />
+                          <Says><Do label={`Open order ${o.orderRef || o.title}`} onClick={open}>Open order</Do></Says>
+                        </Row>
+                      );
+                    })}
+                  </Rows>
                 )}
     </section>
   );

@@ -20,7 +20,7 @@ import StudioModal from './StudioModal';
 
 const LIMIT = 40;
 
-const whenText = (d) => (d ? d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const whenText = (d) => (d ? d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const byText = (id) => (id === null ? '—' : `Staff member ${id}`);
 const tilesText = (n) => (n === null ? '—' : `${n} ${n === 1 ? 'tile' : 'tiles'}`);
 
