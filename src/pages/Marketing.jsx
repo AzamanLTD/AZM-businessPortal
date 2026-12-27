@@ -19,16 +19,17 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Megaphone, Radio, Plus, Upload, Tag as TagIcon, Image as ImageIcon, Users,
+  Megaphone, Pencil, Radio, Plus, Upload, XCircle, Tag as TagIcon, Image as ImageIcon, Users,
 } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
 import { business as businessApi } from '@/lib/api';
 import { marketingApi, marketplaceApi } from '@/lib/marketplaceApi';
 import { uploadPicture } from '@/lib/uploads';
 import {
-  Card, CardHead, CardBody, PageHead, StatCard, Button, Tag, Input, Select, Textarea, Dialog, Empty, Failed,
+  Card, CardHead, CardBody, PageHead, StatCard, Button, Input, Select, Textarea, Dialog, Empty, Failed,
   Skel, Switch, Tabs,
 } from '@/components/instrument';
+import { Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { Problem, NoRight } from '@/components/growth/Problem';
@@ -370,61 +371,45 @@ function Campaigns() {
         />}
       </div>}
 
-      {tab === 'promotions' && (
+      {tab === 'promotions' && (canSeePromos && ready && !promosQ.isLoading && !promosQ.isError && promos.length > 0
+        ? (
+          <Rows name="Promotions" testId="promotions-table" dots={canManagePromos} head={['Promotion', 'Offer', 'Runs', 'Taken up', 'How it stands', ...(canManagePromos ? ['On'] : [])]}>
+            {promos.map((p) => {
+              const [label, tone] = stateOf(p);
+              return (
+                <Row key={p.id} quiet={!p.isActive}>
+                  <Who noFace name={p.code || p.name} detail={p.code ? p.name : 'No code'} />
+                  <Pair main={offerOf(p, rate)} sub={scopeOf(p, rate)} />
+                  <Pair main={`${formatDateOnly(p.startDate)} to ${formatDateOnly(p.endDate)}`} />
+                  <Pair main={p.usageLimit == null ? `Used ${count(p.usageCount)} ${p.usageCount === 1 ? 'time' : 'times'}` : `Used ${count(p.usageCount)} of ${count(p.usageLimit)}`} />
+                  <Pair main={<Stands tone={tone}>{label}</Stands>} />
+                  {canManagePromos && <Says><Switch label={`${p.name}: running`} checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></Says>}
+                  {canManagePromos && (
+                    <Dots of={p.code || p.name} items={[
+                      { label: 'Edit', icon: Pencil, onClick: () => openEdit(p) },
+                      p.isActive && {
+                        label: 'Stop it now', icon: XCircle, danger: true,
+                        onClick: () => { if (window.confirm('Stop this promotion? It is switched off and ends now.')) stopPromo.mutate(p); },
+                      },
+                    ]} />
+                  )}
+                </Row>
+              );
+            })}
+          </Rows>
+        ) : (
         <Card>
           {!canSeePromos ? <CardBody><NoRight what="promotions" right={PROMO_READ} testId="promotions-no-right" /></CardBody>
             : promosQ.isLoading || !ready ? <CardBody><Skel h={140} /></CardBody>
               : promosQ.isError ? <CardBody><Problem error={promosQ.error} what="the promotions" right={PROMO_READ} onRetry={() => promosQ.refetch()} testId="promotions-failed" /></CardBody>
-                : promos.length === 0 ? (
+                : (
                   <Empty
                     icon={TagIcon} title="No promotions yet" body="A promotion gives customers a discount for a set time."
                     action={canManagePromos ? <Button size="sm" icon={Plus} onClick={openCreate}>Add a promotion</Button> : null}
                   />
-                ) : (
-                  <div className="i-table-wrap">
-                    <table className="i-table" data-testid="promotions-table" style={{ minWidth: 900 }}>
-                      <thead>
-                        <tr><th>Promotion</th><th>Offer</th><th>Applies to</th><th>Runs</th><th data-numeric>Used</th><th>State</th>{canManagePromos && <th>On</th>}<th /></tr>
-                      </thead>
-                      <tbody>
-                        {promos.map((p) => {
-                          const [label, tone] = stateOf(p);
-                          return (
-                            <tr key={p.id}>
-                              <td>
-                                <div className="i-strong">{p.code || 'No code'}</div>
-                                <div className="i-small" style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.name}>{p.name}</div>
-                              </td>
-                              <td style={{ whiteSpace: 'nowrap' }}>{offerOf(p, rate)}</td>
-                              <td style={{ minWidth: 120 }}>{scopeOf(p, rate)}</td>
-                              <td style={{ minWidth: 130 }}>{formatDateOnly(p.startDate)} to {formatDateOnly(p.endDate)}</td>
-                              <td data-numeric style={{ whiteSpace: 'nowrap' }}>{count(p.usageCount)} of {p.usageLimit == null ? 'no limit' : count(p.usageLimit)}</td>
-                              <td><Tag tone={tone}>{label}</Tag></td>
-                              {canManagePromos && <td><Switch label={`${p.name}: running`} checked={Boolean(p.isActive)} onChange={() => togglePromo.mutate(p)} disabled={togglePromo.isPending} /></td>}
-                              <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                                {canManagePromos && (
-                                  <>
-                                    <Button size="sm" variant="ghost" onClick={() => openEdit(p)}>Edit</Button>
-                                    {p.isActive && (
-                                      <Button
-                                        size="sm" variant="ghost"
-                                        onClick={() => { if (window.confirm('Stop this promotion? It is switched off and ends now.')) stopPromo.mutate(p); }}
-                                      >
-                                        Stop
-                                      </Button>
-                                    )}
-                                  </>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
                 )}
         </Card>
-      )}
+      ))}
 
       {tab === 'ads' && (
         <div className="i-grid-2">
