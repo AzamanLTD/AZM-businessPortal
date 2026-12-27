@@ -52,7 +52,7 @@ import { KYB_STATUS_META } from '@/lib/utils';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { hasWidget } from '@/lib/capabilities';
 import { fmtCount, orderMoney, showMoney, toNumber } from '@/lib/commerceMoney';
-import { RATE_UNAVAILABLE, fmtGhs, showCedi } from '@/lib/cedi';
+import { RATE_UNAVAILABLE, fmtGhs, payCedis, showCedi } from '@/lib/cedi';
 import { useCedi } from '@/lib/CediRate';
 import { ORDER_READ, buyerOf, readStats, revenueTiles, statusOf } from '@/lib/ordersModel';
 
@@ -704,8 +704,8 @@ export default function Dashboard() {
                   <KpiCard label="Time off requests" value={fmtCount(team.data?.timeOffWaiting)} state={team.state}
                     hint={team.data?.timeOffWaiting > 0 ? 'Waiting for an answer' : 'None waiting'}
                     deltaTone={team.data?.timeOffWaiting > 0 ? 'down' : undefined} icon={CalendarCheck} />
-                  <KpiCard label="Payroll paid this month" value={c.usdc(team.data?.paidThisMonth)} state={team.state}
-                    hint="Net pay of payroll runs paid out this month" icon={DollarSign} />
+                  <KpiCard label="Payroll paid this month" value={payCedis(team.data?.wagesPaid, 'net') ?? c.usdc(team.data?.paidThisMonth)} state={team.state}
+                    hint="What your people were paid this month" icon={DollarSign} />
                 </div>
               )}
             </section>

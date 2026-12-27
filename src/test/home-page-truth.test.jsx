@@ -7,6 +7,7 @@
 // the server refuses them. Nothing here mocks the portal's own API client:
 // the request goes all the way down to fetch.
 
+import { payCedis } from '@/lib/cedi';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
@@ -317,6 +318,11 @@ describe('the owner', () => {
     expect(teamFigures({ success: true, stats: { activeShifts: 4, pendingTimeOff: 1, monthlyPayroll: '0.00' } })).toBeNull();
     expect(teamFigures({ success: true, stats: { totalEmployees: 3, activeShifts: 0, pendingTimeOff: 0, monthlyPayroll: '0.00' } }))
       .toEqual({ employees: 3, onDuty: 0, timeOffWaiting: 0, paidThisMonth: 0 });
+    // wages in cedis, when the server sends them, are what the page shows
+    expect(payCedis({ net: '2000.50', approximate: false }, 'net')).toBe('GH₵ 2,000.50');
+    expect(payCedis({ net: '2000.50', approximate: true }, 'net')).toBe('≈ GH₵ 2,000.50');
+    expect(payCedis({ net: null, approximate: false }, 'net')).toBe('—');
+    expect(payCedis(undefined, 'net')).toBeNull();
   });
 
   it('is shown the money in today from the server’s own day, in cedis, and "None yet" only for a real nothing', async () => {

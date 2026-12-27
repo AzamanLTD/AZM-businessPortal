@@ -87,6 +87,7 @@ export function invoiceFigures(answer) {
  *                   who is on duty, not shifts nobody has clocked into
  *   pendingTimeOff  time-off requests waiting for an answer
  *   monthlyPayroll  this month's PROCESSED payroll, net, a USDC string (shown converted to cedis)
+ *   wagesPaid       the same in cedis, exact where pay is agreed in cedis (absent from an older server)
  * A figure missing from the answer makes the whole answer unreadable: a
  * failure, never a zero.
  */
@@ -99,7 +100,7 @@ export function teamFigures(answer) {
     timeOffWaiting: count(s.pendingTimeOff),
     paidThisMonth: toNumber(s.monthlyPayroll),
   };
-  return allKnown(out) ? out : null;
+  return allKnown(out) ? { ...out, ...(isObject(s.wagesPaid) ? { wagesPaid: s.wagesPaid } : {}) } : null;
 }
 
 /**

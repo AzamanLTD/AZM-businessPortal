@@ -99,6 +99,16 @@ export const fromUsdc = (usdc, rate) => cediText({ usdc }, rate);
 export const inCurrency = (value, currency, rate) => (currency === 'GHS' ? cediText({ ghs: value }, rate) : fromUsdc(value, rate));
 
 /**
+ * One figure of a wage, or of many together, as the server worked it out in
+ * cedis: with "≈" when some of it was agreed in USDC. Null: it sent no cedis.
+ */
+export function payCedis(pay, key) {
+  if (!pay) return null;
+  if (pay.approximate && pay[key] == null) return null;
+  return pay.approximate && Number(pay[key]) !== 0 ? `${APPROX} ${fmtGhs(pay[key])}` : fmtGhs(pay[key]);
+}
+
+/**
  * Add figures together (each from cediFigure). The sum is approximate when
  * any part is, and unavailable when any part is. Figures with no amount and
  * no conversion (nothing there) are skipped.
