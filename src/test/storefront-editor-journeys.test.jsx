@@ -2,6 +2,8 @@
 // and API client. Only `fetch` is replaced, by a small server that keeps a
 // draft per business, checks its version, and refuses what the real one does.
 import '@testing-library/jest-dom';
+// Hold the server upload open after crop confirmation.
+vi.mock('@/components/PhotoFrame',()=>({usePhotoFrame:()=>async file=>file}));
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LazyMotion, domAnimation } from 'motion/react';

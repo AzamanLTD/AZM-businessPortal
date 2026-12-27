@@ -1,3 +1,4 @@
+import { usePhotoFrame } from '@/components/PhotoFrame';
 /**
  * Campaigns: discount promotions, ads in the marketplace feed, news to
  * followers, and the business's brand colour.
@@ -247,13 +248,17 @@ function Campaigns() {
   const [fileFocus, setFileFocus] = useState(false);
   const [postProblem, setPostProblem] = useState('');
   const setA = (k) => (e) => setAd((a) => ({ ...a, [k]: e.target.value }));
+  const framePhoto = usePhotoFrame();
   const uploadAd = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !canPostAds || uploading || postAd.isPending) return;
     setUploading(true);
     try {
-      const url = await uploadPicture(file, 'adverts');
+      const cropped = await framePhoto(file, 'banner');
+      if (!cropped) return null;
+
+      const url = await uploadPicture(cropped, 'adverts');
       if (!storyImage(url)) throw new Error('Upload a different picture.');
       setAd((a) => ({ ...a, mediaUrl: url }));
       toast.go('Picture uploaded');
