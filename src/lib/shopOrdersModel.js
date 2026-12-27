@@ -63,6 +63,7 @@ export function nextStep(order) {
 }
 
 export function paymentWord(order) {
+  if (order.awaitingShop && order.status === 'AWAITING_PAYMENT') return 'Accept before payment';
   if (order.payment === 'PAID') return 'Paid';
   if (order.paymentState === 'CONFIRMED') return 'Paid to you';
   if (order.paymentState === 'PROOF_TO_CHECK') return 'Payment to check';
@@ -81,7 +82,7 @@ export function addressLine(address) {
 }
 
 /** Whether the store may cancel it here: not once handed over, nor when Azaman holds the money (a refund from the order). */
-export const mayCancel = (order) => order.canHandOver === true && order.payment !== 'PAID';
+export const mayCancel = (order) => (order.canHandOver === true || (order.awaitingShop === true && nextStep(order) === 'ACCEPTED')) && order.payment !== 'PAID';
 
 const WHAT_IS_WRONG = {
   DAMAGED: 'It came damaged',
