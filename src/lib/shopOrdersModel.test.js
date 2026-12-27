@@ -1,6 +1,13 @@
-import { addressLine, handoverRefusal, laneOf, moneyWord, nextStep, paymentWord, readCode, stageWord, waitingWords } from './shopOrdersModel';
+import { addressLine, handoverRefusal, laneOf, mayCancel, moneyWord, nextStep, paymentWord, readCode, stageWord, waitingWords } from './shopOrdersModel';
 
 describe('shop orders model', () => {
+  it('allows an answer before payment, without offering handover', () => {
+    const order = { status: 'AWAITING_PAYMENT', payment: 'AT_STORE', awaitingShop: true, canHandOver: false, nextStages: ['ACCEPTED'] };
+    expect(nextStep(order)).toBe('ACCEPTED');
+    expect(paymentWord(order)).toBe('Accept before payment');
+    expect(mayCancel(order)).toBe(true);
+    expect(mayCancel({ ...order, nextStages: [], status: 'CANCELLED' })).toBe(false);
+  });
   it('reads a typed code or a scanner\u2019s QR text, and nothing else', () => {
     expect(readCode(' 246 810 ')).toEqual({ kind: 'code', text: '246810' });
     expect(readCode('azaman-pickup:v1:ord-1:246810')).toEqual({ kind: 'qr', text: 'azaman-pickup:v1:ord-1:246810', orderId: 'ord-1' });
