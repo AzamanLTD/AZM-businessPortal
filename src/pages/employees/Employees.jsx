@@ -36,6 +36,7 @@ import { cediInput, isCediInput } from '@/lib/cedi';
 import { LEGACY_RIGHTS, expandRights } from '@/lib/teamAuthority';
 import { businessTypeOf } from '@/lib/capabilities';
 import { mayManage } from '@/lib/teamAuthority';
+import { useMoneyActions } from '@/lib/moneyActions';
 
 // The EmployeeRole enum minus OWNER, which is never assignable (employeeService.js:23-31).
 const ROLES = [
@@ -114,6 +115,7 @@ function PayInput({ type, ...rest }) {
 export default function Employees() {
   const queryClient = useQueryClient();
   const { rate } = useCediRate();
+  const { payrollDisburse } = useMoneyActions();
   const { user, bizProfile } = useAuth() || {};
   const kind = businessTypeOf(bizProfile);
   const { permissions } = usePermission();
@@ -405,11 +407,15 @@ export default function Employees() {
               <dt>Title</dt><dd>{viewing.title || '—'}</dd>
               <dt>On Azaman</dt><dd>{[viewing.user?.username && `@${viewing.user.username}`, viewing.user?.azamanId].filter(Boolean).join(' · ') || '—'}</dd>
               <dt>Pay</dt><dd className="i-num">{payOf(viewing, rate)}</dd>
-              <dt>Paid into</dt>
-              <dd>
-                {PAY_PREFERENCES[viewing.paymentPreference] || viewing.paymentPreference}
-                {viewing.paymentPreference && viewing.paymentPreference !== 'AZAMAN_BALANCE' && <div className="i-small">Payroll can only pay into an Azaman balance today.</div>}
-              </dd>
+              {payrollDisburse === true && (
+                <>
+                  <dt>Paid into</dt>
+                  <dd>
+                    {PAY_PREFERENCES[viewing.paymentPreference] || viewing.paymentPreference}
+                    {viewing.paymentPreference && viewing.paymentPreference !== 'AZAMAN_BALANCE' && <div className="i-small">Payroll can only pay into an Azaman balance today.</div>}
+                  </dd>
+                </>
+              )}
               <dt>Joined</dt><dd>{dateOnly(viewing.hireDate)}</dd>
               <dt>Rating</dt><dd className="i-num">{num(viewing.ratingCount) > 0 ? `${num(viewing.rating).toFixed(1)} from ${viewing.ratingCount} review${viewing.ratingCount === 1 ? '' : 's'}` : 'No reviews yet'}</dd>
               <dt>Worked</dt><dd className="i-num">{num(viewing.totalShifts) ?? '—'} shifts, {num(viewing.totalHours) ?? '—'} hours</dd>
@@ -467,7 +473,7 @@ export default function Employees() {
             </div>
             <div style={pair}>
               <Input label="Department" value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} />
-              {payKnown(editing) && (
+              {payrollDisburse === true && payKnown(editing) && (
                 <Select label="Paid into" value={editForm.paymentPreference} onChange={(e) => setEditForm({ ...editForm, paymentPreference: e.target.value })}
                   options={[...new Set(['AZAMAN_BALANCE', editing.paymentPreference || 'AZAMAN_BALANCE'])].map((v) => ({ value: v, label: PAY_PREFERENCES[v] || v }))}
                   hint="Payroll can only pay into an Azaman balance today" />

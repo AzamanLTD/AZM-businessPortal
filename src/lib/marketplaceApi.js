@@ -330,6 +330,9 @@ export const payrollApi = {
   process: (data) => request('/api/business-os/payroll/process', { method: 'POST', body: JSON.stringify(data) }),
   processPayroll: (data) => request('/api/business-os/payroll/process', { method: 'POST', body: JSON.stringify(data) }),
   disburse: (data) => request('/api/business-os/payroll/disburse', { method: 'POST', body: JSON.stringify(data) }),
+  /** Wages the business paid itself. `how`: CASH, MOMO or BANK. `records`: [{ id, net }], net as shown ("2000.00"). */
+  paidByHand: (data) => request('/api/business-os/payroll/paid-by-hand', { method: 'POST', body: JSON.stringify(data) }),
+  notPaid: (id) => request(`/api/business-os/payroll/${encodeURIComponent(id)}/not-paid`, { method: 'POST' }),
 };
 
 export const ewaApi = {

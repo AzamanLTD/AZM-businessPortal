@@ -43,7 +43,7 @@ import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import ExpensePaper from '@/components/finance/ExpensePaper';
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, num, read, said, useRights } from '@/lib/peopleKit';
-import { CEDI_ENTRY_CLOSED, CEDI_ENTRY_HINT, RATE_UNAVAILABLE, cediFigure, isCediInput, sumFigures } from '@/lib/cedi';
+import { CEDI_ENTRY_CLOSED, CEDI_ENTRY_HINT, RATE_UNAVAILABLE, cediFigure, isCediInput, payCedis, sumFigures } from '@/lib/cedi';
 import { RateNote, useCedi } from '@/lib/CediRate';
 
 // The parts of Money, each at its own address. The frame's top bar moves
@@ -359,7 +359,7 @@ function OverviewTab() {
             hint={owed.data && owed.data.ewaFloat != null
               ? `Prepared payroll not yet paid. Early wages drawn since the last payroll: ${c.usdc(owed.data.ewaFloat)}, already paid.`
               : 'Prepared payroll not yet paid'}
-            {...feed(owed, (o) => c.usdc(o.totalLiability))} />
+            {...feed(owed, (o) => payCedis(o.owed, 'net') ?? c.usdc(o.totalLiability))} />
         </div>
       </section>
 

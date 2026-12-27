@@ -6,7 +6,10 @@
  *     month. A record starts PENDING (nothing paid); disbursing it pays the
  *     person from the owner's balance and makes it PROCESSED. FAILED and
  *     PARTIAL are states the server can set; they cannot be disbursed here.
- *   - Everything on this page is USDC.
+ *   - Wages the business paid itself (cash, mobile money, bank) are marked as
+ *     paid here. Azaman moves nothing: the payslip reads paid and the wage goes
+ *     into the books. It can be taken back.
+ *   - Pay agreed in cedis comes exact in `pay`; older rows are kept in USDC.
  *   - Early wage access (EWA) lets a person take up to 30% of their accrued
  *     wages early; the server holds the cap, the 1% fee and the idempotency.
  */
@@ -22,7 +25,7 @@ import { Do, Pair, Row as Line, Rows, Says, Stands, Who } from '@/components/row
 import { toast } from '@/lib/toast';
 import { dateOnly, dateTime, failure, num, personName, said, useRights, usdc as usdcAt } from '@/lib/peopleKit';
 import { useCediRate } from '@/lib/CediRate';
-import { CEDI_ENTRY_CLOSED, cediInput, fmtGhs, isCediInput } from '@/lib/cedi';
+import { CEDI_ENTRY_CLOSED, cediInput, fmtGhs, isCediInput, payCedis } from '@/lib/cedi';
 import {
   withdrawAmountFromCedis,
   exceedsCapHint,
@@ -65,11 +68,29 @@ export const deductionsOf = (r) => {
 };
 /**
  * One figure of a payroll row ('gross', 'net', 'base', 'overtime', 'takenEarly').
- * Pay agreed in cedis comes exact in `pay`; a dash there is a figure nobody
- * knows. An older row has only `older`, in USDC, shown as about so many cedis.
+ * `pay` holds the server's cedis, exact where the pay was agreed in cedis; a
+ * dash there is a figure nobody knows. Without it only `older`, in USDC, is known.
  */
-export const payFigure = (pay, key, older, rate) => (pay && !pay.approximate ? fmtGhs(pay[key]) : usdcAt(older, rate));
+export const payFigure = (pay, key, older, rate) => (payCedis(pay, key) ?? usdcAt(older, rate));
 const inCedis = (record) => Boolean(record?.pay) && !record.pay.approximate;
+// How a business says it paid wages itself (services/businessOS/wagesByHand.js).
+const HOW_PAID = [
+  { how: 'CASH', label: 'Cash', words: 'in cash' },
+  { how: 'MOMO', label: 'Mobile money', words: 'by mobile money' },
+  { how: 'BANK', label: 'Bank', words: 'by bank' },
+];
+const paidByHand = (record) => (record?.status === 'PROCESSED' ? record.breakdown?.paidByHand ?? null : null);
+const howWords = (hand) => HOW_PAID.find((h) => h.how === hand?.how)?.words ?? '';
+/** Waiting, and what is left to pay is known to the pesewa: only then can it be marked. */
+const canBeMarked = (record) => record.status === 'PENDING' && inCedis(record) && /^\d+(\.\d{1,2})?$/.test(String(record.pay.net ?? ''));
+/** Exact sum of cedi texts ("2000.00"), counted in pesewas. */
+const cediSum = (texts) => {
+  const pesewas = texts.reduce((sum, text) => {
+    const [whole, part = ''] = String(text).split('.');
+    return sum + BigInt(whole) * 100n + BigInt(part.padEnd(2, '0'));
+  }, 0n);
+  return `${pesewas / 100n}.${String(pesewas % 100n).padStart(2, '0')}`;
+};
 const PAY_TYPE_WORDS = { HOURLY: 'Hourly', SALARY: 'Salary' };
 
 // The large figure in a dialog: the same face as the words, figures of equal width.
@@ -91,6 +112,8 @@ export default function Payroll() {
   // Paying out needs the right and a server that runs it now.
   const { payrollDisburse, earlyWageWithdraw } = useMoneyActions();
   const canDisburse = can('payroll.disburse') && payrollDisburse === true;
+  // Saying "I paid this myself" moves no money, so it does not wait for that server switch.
+  const canMark = can('payroll.disburse');
   const canEwa = can('ewa.manage');
   const canPayEarly = canEwa && earlyWageWithdraw === true;
 
@@ -104,6 +127,7 @@ export default function Payroll() {
   const [lastRun, setLastRun] = useState(null); // what the last "Process payroll" said, per reason
 
   const [selectedRecord, setSelectedRecord] = useState(null);
+  const [marking, setMarking] = useState([]); // the payslips someone says they paid; empty: the question is closed
 
   // EWA modal
   const [selectedEmployee, setSelectedEmployee] = useState(null);
@@ -172,7 +196,7 @@ export default function Payroll() {
         toast.neutral('There is no one to run payroll for', { description: 'Only active people and people on leave are included.' });
       } else if (errors.length === 0) {
         toast.go(`Payroll for ${periodLabel} is worked out for ${done.length} ${done.length === 1 ? 'person' : 'people'}`, {
-          description: 'Nothing has been paid yet. Disburse each record to pay it.',
+          description: 'Nothing has been paid yet.',
         });
       } else {
         toast.stop(`${done.length} of ${results.length} worked out — ${errors.length} not`, {
@@ -251,6 +275,37 @@ export default function Payroll() {
       setDisbursingAll(false);
     }
   };
+
+  // ── Paid by the business itself ───────────────────────────────────────────
+  const toMark = records.filter(canBeMarked);
+  /** Refused, or no answer at all: what to say. The list is read again either way. */
+  const notDone = (err, sorry) => {
+    if (isUnknownOutcome(err)) toast.stop('No answer from Azaman', { description: 'Look at the list before you try again: it may have been saved.' });
+    else toast.stop(said(err, sorry));
+  };
+  const markMutation = useMutation({
+    mutationFn: ({ how }) => payrollApi.paidByHand({ how, records: marking.map((r) => ({ id: r.id, net: r.pay.net })) }),
+    onSuccess: (res) => {
+      const results = Array.isArray(res?.results) ? res.results : [];
+      const paid = results.filter((r) => r.status === 'paid').length;
+      const refused = results.filter((r) => r.status !== 'paid');
+      if (results.length > 0 && refused.length === 0) {
+        toast.go(paid === 1 ? `${personName(marking[0].employee?.user)} is marked as paid` : `${paid} people are marked as paid`);
+      } else {
+        toast.stop(marking.length === 1 ? 'Not marked as paid' : `${paid} of ${marking.length} marked as paid`, {
+          description: [...new Set(refused.map((r) => r.message).filter(Boolean))].join(' ') || undefined,
+        });
+      }
+    },
+    onError: (err) => notDone(err, 'This could not be marked as paid'),
+    onSettled: () => { setMarking([]); refreshPayroll(); },
+  });
+  const notPaidMutation = useMutation({
+    mutationFn: (record) => payrollApi.notPaid(record.id),
+    onSuccess: (_, record) => toast.go(`${personName(record.employee?.user)} is waiting to be paid again`),
+    onError: (err) => notDone(err, 'This could not be taken back'),
+    onSettled: () => { setSelectedRecord(null); refreshPayroll(); },
+  });
 
   // ── EWA ──────────────────────────────────────────────────────────────────
   // The cedis of a kept request: as typed, or (one saved before cedis were kept) its value at the rate.
@@ -537,8 +592,11 @@ export default function Payroll() {
             <div className="i-section__head">
               <div>
                 <h2 className="i-h2">Payroll register</h2>
-                <p className="i-section__lede">Pay, deductions and what is left for {periodLabel}.{payrollDisburse === false && ' Pay your team yourself for now: paying them from here is not open yet.'}</p>
+                <p className="i-section__lede">Pay, deductions and what is left for {periodLabel}.{payrollDisburse === false && ` Pay your team yourself for now${canMark ? ' and mark it here' : ''}: paying them from here is not open yet.`}</p>
               </div>
+              {canMark && toMark.length > 1 && (
+                <Button icon={CheckCircle2} onClick={() => setMarking(toMark)}>Mark all as paid</Button>
+              )}
               {canDisburse && pendingRecords.length > 0 && (
                 <Button icon={CheckCircle2} busy={disbursingAll} onClick={handleDisburseAll}>
                   Disburse all pending payments
@@ -575,6 +633,7 @@ export default function Payroll() {
                   const taken = Math.abs(num(inCedis(record) ? record.pay.takenEarly : deductionsOf(record)) || 0);
                   const short = (num(record.netAmount) || 0) < 0;
                   const mayPay = canDisburse && record.status === 'PENDING' && !inCedis(record);
+                  const hand = paidByHand(record);
                   const stands = STATUS[record.status] || { tone: 'neutral', label: record.status || 'Unknown' };
                   return (
                     <Line key={record.id} onOpen={() => setSelectedRecord(record)}>
@@ -583,8 +642,9 @@ export default function Payroll() {
                       <Pair figure main={<span style={short ? { color: 'var(--stop)' } : undefined}>{payFigure(record.pay, 'net', record.netAmount, rate)}</span>} />
                       <Pair figure wide main={payFigure(record.pay, 'gross', record.grossAmount, rate)}
                         sub={taken ? `less ${inCedis(record) ? fmtGhs(taken) : usdc(taken)}${ewaTaken > 0 || inCedis(record) ? ' taken early' : ''}` : 'nothing taken off'} />
-                      <Pair main={<Stands tone={stands.tone} mark={stands.mark}>{stands.label}</Stands>} sub={record.failureReason || null} />
+                      <Pair main={<Stands tone={stands.tone} mark={stands.mark}>{stands.label}</Stands>} sub={record.failureReason || (hand ? `by you, ${howWords(hand)}` : null)} />
                       <Says>
+                        {canMark && canBeMarked(record) && <Do icon={CheckCircle2} label={`Mark ${name} as paid`} onClick={() => setMarking([record])}>Mark as paid</Do>}
                         {mayPay && <Do icon={Banknote} label={`Disburse to ${name}`} disabled={disbursingId === record.id} onClick={() => handleDisburseSingle(record.id)}>Disburse</Do>}
                       </Says>
                     </Line>
@@ -647,7 +707,23 @@ export default function Payroll() {
 
       {/* Breakdown */}
       <Dialog open={!!selectedRecord} onClose={() => setSelectedRecord(null)} title="Payroll breakdown" width={480}>
-        {selectedRecord && <Breakdown record={selectedRecord} onClose={() => setSelectedRecord(null)} />}
+        {selectedRecord && <Breakdown record={selectedRecord} onClose={() => setSelectedRecord(null)}
+          onNotPaid={canMark && paidByHand(selectedRecord) ? () => notPaidMutation.mutate(selectedRecord) : null} busy={notPaidMutation.isPending} />}
+      </Dialog>
+
+      {/* Paid by the business itself: one question */}
+      <Dialog open={marking.length > 0} onClose={() => { if (!markMutation.isPending) setMarking([]); }} title="How did you pay?" width={400}>
+        {marking.length > 0 && (
+          <div className="i-stack" style={{ gap: 16 }} data-testid="how-paid">
+            <p>{marking.length === 1 ? personName(marking[0].employee?.user) : `${marking.length} people`}, <strong className="i-num">{fmtGhs(cediSum(marking.map((r) => r.pay.net)))}</strong> for {periodLabel}.</p>
+            <div style={{ display: 'grid', gap: 8 }}>
+              {HOW_PAID.map(({ how, label }) => (
+                <Button key={how} disabled={markMutation.isPending} busy={markMutation.isPending && markMutation.variables?.how === how} onClick={() => markMutation.mutate({ how })}>{label}</Button>
+              ))}
+            </div>
+            <p className="i-small">They are told, and it goes into your books. Azaman does not send money.</p>
+          </div>
+        )}
       </Dialog>
 
       {/* Early wage access for one person */}
@@ -792,13 +868,14 @@ function Row({ label, value, strong }) {
   );
 }
 
-function Breakdown({ record, onClose }) {
+function Breakdown({ record, onClose, onNotPaid, busy }) {
   const { rate } = useCediRate();
   const usdc = (v) => usdcAt(v, rate);
   const name = personName(record.employee?.user);
   const bonus = num(record.bonusAmount) || 0;
   const tips = num(record.tipsAmount) || 0;
   const totalDeductions = deductionsOf(record);
+  const hand = paidByHand(record);
   // A deduction the server did not send is a dash, not a 0.00 line.
   const minus = (v) => (num(v) === null ? null : -num(v));
   return (
@@ -837,7 +914,7 @@ function Breakdown({ record, onClose }) {
         <div className="i-num" style={{ ...bigFigure, color: (num(record.netAmount) || 0) < 0 ? 'var(--stop)' : 'var(--text)' }}>{payFigure(record.pay, 'net', record.netAmount, rate)}</div>
       </div>
 
-      {record.paidAt && <p className="i-small" style={{ textAlign: 'right' }}>Paid on {dateOnly(record.paidAt)}</p>}
+      {record.paidAt && <p className="i-small" style={{ textAlign: 'right' }}>Paid on {dateOnly(record.paidAt)}{hand ? ` by you, ${howWords(hand)}` : ''}</p>}
       {record.failureReason && (
         <div className="i-banner i-banner--stop">
           <AlertTriangle size={18} strokeWidth={1.75} aria-hidden />
@@ -846,7 +923,8 @@ function Breakdown({ record, onClose }) {
           </div>
         </div>
       )}
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        {onNotPaid && <Button variant="ghost" busy={busy} onClick={onNotPaid}>Not paid after all</Button>}
         <Button onClick={onClose}>Close</Button>
       </div>
     </div>
