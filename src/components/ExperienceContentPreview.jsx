@@ -160,7 +160,7 @@ function TransitPreview({ trips }) {
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {[
-              ['Departure', trip.departureAt ? new Date(trip.departureAt).toLocaleString() : '—'],
+              ['Departure', trip.departureAt ? new Date(trip.departureAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'],
               ['Vehicle', trip.vehicleType || '—'],
               ['Seats', trip.availableSeats == null ? '—' : Number(trip.availableSeats).toString()],
             ].map(([label, value]) => (

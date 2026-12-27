@@ -132,7 +132,7 @@ export function todayTiles({ type, feeds, cedi }) {
   return tiles;
 }
 
-const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 function Departures({ feed, capped }) {
   if (feed.state !== 'ready') return null;

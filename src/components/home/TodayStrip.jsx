@@ -67,13 +67,13 @@ function Tile({ id, to, label: name, query, read, value, hint, tone, right }) {
 const FRONT_DESK = ['hotel.front_desk.manage', 'hotel.guests.view'];
 const TRIPS_READ = ['transit.trips.view', 'transit.trips.manage'];
 
-const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const day = (ms, now) => {
   const a = new Date(ms); const b = new Date(now);
   if (a.toDateString() === b.toDateString()) return 'Today';
   const t = new Date(b); t.setDate(t.getDate() + 1);
   if (a.toDateString() === t.toDateString()) return 'Tomorrow';
-  return a.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  return a.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 };
 
 function Departures({ query }) {

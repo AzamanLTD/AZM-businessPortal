@@ -19,7 +19,7 @@ import {
   askUpcomingTrips, countText, frontDeskToday, housekeepingToday, itemsToday, kitchenToday, localDate, tabsToday, upcomingSummary,
 } from '@/lib/todayFeeds';
 
-const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const s = (n) => (n === 1 ? '' : 's');
 
 export const TAB_FEEDS = {

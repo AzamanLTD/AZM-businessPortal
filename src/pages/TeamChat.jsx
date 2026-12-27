@@ -39,10 +39,10 @@ const TEAM_EVERY = 30_000;
 const whenOf = (iso) => {
   const at = iso ? new Date(iso) : null;
   if (!at || Number.isNaN(at.getTime())) return '';
-  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   return at.toDateString() === new Date().toDateString()
     ? time
-    : `${at.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
+    : `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
 };
 
 /** A version 4 UUID. randomUUID is missing on pages not served over https. */

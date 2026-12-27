@@ -46,7 +46,7 @@ const readReplies = () => {
   } catch { return DEFAULT_QUICK_REPLIES; }
 };
 
-const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 // The clock today, the day before that: an hour alone would read as today.
 const whenOf = (iso) => {
   if (!iso) return '';

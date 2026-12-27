@@ -25,6 +25,7 @@ import { AlertCircle, CheckCircle2, FileText, Plus, X } from '@/components/icons
 
 import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
+import { Do, Dots, Pair, Row, Rows, Says, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
@@ -378,40 +379,22 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
     body = <Card><Empty icon={FileText} title="No purchase orders yet" body="Make an order to buy stock from one of your suppliers." /></Card>;
   } else {
     body = (
-      <Card style={{ minWidth: 0 }}>
-        <div className="i-table-wrap">
-          <table className="i-table" data-testid="retail-purchase-orders">
-            <thead>
-              <tr>
-                <th>Order</th><th>Supplier</th><th data-numeric>Lines</th><th data-numeric>Total</th><th>Ordered</th><th>Status</th>
-                {canManage && <th data-numeric><span className="sr-only">Actions</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((po) => (
-                <tr key={po.id}>
-                  <td style={{ paddingLeft: 8 }}><Button size="sm" variant="ghost" onClick={() => setLook({ id: po.id, start: null })}><span className="i-code" style={CODE}>{po.poNumber}</span></Button></td>
-                  <td style={{ color: 'var(--text)' }}>{po.supplier?.name || '—'}</td>
-                  <td data-numeric>{fmtCount(asList(po.items).length)}</td>
-                  <td data-numeric><OrderTotal order={po} /></td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{dateText(po.createdAt)}</td>
-                  <td><StatusTag status={po.status} /></td>
-                  {canManage && (
-                    <td data-numeric>
-                      {PO_OPEN.includes(po.status) && (
-                        <div style={{ display: 'inline-flex', gap: 4 }}>
-                          <Button size="sm" icon={CheckCircle2} onClick={() => setLook({ id: po.id, start: 'receive' })} aria-label={`Receive ${po.poNumber}`}>Receive</Button>
-                          <Button size="sm" variant="ghost" onClick={() => setLook({ id: po.id, start: 'cancel' })} aria-label={`Cancel ${po.poNumber}`}>Cancel</Button>
-                        </div>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Rows name="Purchase orders" testId="retail-purchase-orders" dots={canManage} head={['Supplier', 'Total', 'How it stands', '']}>
+        {orders.map((po) => {
+          const open = canManage && PO_OPEN.includes(po.status);
+          const look = () => setLook({ id: po.id, start: null });
+          const lines = asList(po.items).length;
+          return (
+            <Row key={po.id} onOpen={look} code={po.poNumber}>
+              <Who name={po.supplier?.name || 'No supplier'} openLabel={po.poNumber} onOpen={look} detail={`${po.poNumber} · ${dateText(po.createdAt)}`} />
+              <Pair figure main={<OrderTotal order={po} />} sub={`${fmtCount(lines)} ${lines === 1 ? 'line' : 'lines'}`} />
+              <Pair main={<StatusTag status={po.status} />} />
+              <Says>{open ? <Do icon={CheckCircle2} label={`Receive ${po.poNumber}`} onClick={() => setLook({ id: po.id, start: 'receive' })}>Receive</Do> : null}</Says>
+              {canManage && <Dots of={po.poNumber} items={[open && { label: 'Cancel the order', icon: X, danger: true, onClick: () => setLook({ id: po.id, start: 'cancel' }) }]} />}
+            </Row>
+          );
+        })}
+      </Rows>
     );
   }
 

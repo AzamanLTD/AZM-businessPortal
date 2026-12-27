@@ -35,7 +35,7 @@ import { useTwinGate } from '@/stage/useTwinGate';
 
 // The 3D floor twin (AzStage, three.js) is a separate chunk: nobody downloads it unless they open it.
 const FloorTwin = lazy(() => import('@/components/floor3d/FloorTwin'));
-const when = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const when = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 /** A status's own colour, for its dot and its word on a table. */
 const TONE_INK = { go: 'var(--go)', hold: 'var(--hold)', stop: 'var(--stop)', cool: 'var(--cool)' };
 /** One of a set of choices: a pill, the chosen one on the business's soft tint. */

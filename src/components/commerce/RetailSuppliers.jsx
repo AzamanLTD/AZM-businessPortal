@@ -7,7 +7,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Building2, Pencil, Plus, Trash2 } from '@/components/icons';
 
 import { useRetailClient } from './retailQueries';
-import { Button, Card, Dialog, Empty, Input, Select, Skel, Tag, Textarea } from '@/components/instrument';
+import { Button, Card, Dialog, Empty, Input, Select, Skel, Textarea } from '@/components/instrument';
+import { Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import QueryFailed from './QueryFailed';
 import { asList, plainMessage } from './retailModel';
@@ -136,44 +137,21 @@ export default function RetailSuppliers({ query, canManage }) {
     );
   } else {
     body = (
-      <Card style={{ minWidth: 0 }}>
-        <div className="i-table-wrap">
-          <table className="i-table" data-testid="retail-suppliers">
-            <thead>
-              <tr>
-                <th>Supplier</th><th>Reach them</th><th>Status</th>
-                {canManage && <th data-numeric><span className="sr-only">Actions</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {suppliers.map((s) => (
-                <tr key={s.id}>
-                  <td style={{ whiteSpace: 'normal', minWidth: 200, paddingTop: 12, paddingBottom: 12 }}>
-                    <div style={{ color: 'var(--text)', fontWeight: 500 }}>{s.name}</div>
-                    {s.contactName && <div className="i-small">{s.contactName}</div>}
-                    {s.notes && <div className="i-small" style={{ marginTop: 2 }}>{s.notes}</div>}
-                  </td>
-                  <td style={{ whiteSpace: 'normal', minWidth: 200, paddingTop: 12, paddingBottom: 12, lineHeight: 1.5 }}>
-                    {s.email && <div>{s.email}</div>}
-                    {s.phone && <div>{s.phone}</div>}
-                    {s.address && <div style={{ color: 'var(--text-3)' }}>{s.address}</div>}
-                    {!s.email && !s.phone && !s.address && '—'}
-                  </td>
-                  <td><Tag tone={s.isActive === false ? 'neutral' : 'go'}>{s.isActive === false ? 'Inactive' : 'Active'}</Tag></td>
-                  {canManage && (
-                    <td data-numeric>
-                      <div style={{ display: 'inline-flex', gap: 4 }}>
-                        <Button size="sm" icon={Pencil} onClick={() => setForm({ open: true, supplier: s })} aria-label={`Edit ${s.name}`}>Edit</Button>
-                        <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setRemoving(s)} aria-label={`Delete ${s.name}`}>Delete</Button>
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Rows name="Suppliers" testId="retail-suppliers" dots={canManage} head={['Supplier', 'Reach them', '']}>
+        {suppliers.map((s) => (
+          <Row key={s.id} quiet={s.isActive === false} onOpen={canManage ? () => setForm({ open: true, supplier: s }) : undefined}>
+            <Who name={s.name} detail={s.contactName || s.notes ? <>{s.contactName && <span>{s.contactName}</span>}{s.contactName && s.notes ? ' · ' : null}{s.notes && <span>{s.notes}</span>}</> : null} openLabel={`Edit ${s.name}`} onOpen={canManage ? () => setForm({ open: true, supplier: s }) : undefined} />
+            <Pair main={s.phone || s.email || s.address || '—'} sub={[s.phone && s.email, (s.phone || s.email) && s.address].filter(Boolean).join(' · ') || null} />
+            <Says>{s.isActive === false ? <Stands>Inactive</Stands> : null}</Says>
+            {canManage && (
+              <Dots of={s.name} items={[
+                { label: 'Edit', icon: Pencil, onClick: () => setForm({ open: true, supplier: s }) },
+                { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemoving(s) },
+              ]} />
+            )}
+          </Row>
+        ))}
+      </Rows>
     );
   }
 
