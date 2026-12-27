@@ -384,21 +384,18 @@ export default function RestaurantInventory() {
             ) : dishes.length === 0 ? (
               <Empty icon={Scale} title="No dishes yet" body="Dishes come from your menu. Add products first, then link their ingredients here." />
             ) : (
-              <div className="i-table-wrap">
-              <table className="i-table">
-                <thead><tr><th>Dish</th><th data-numeric>Sells for</th><th data-numeric>Ingredient cost</th><th data-numeric>Ingredients</th></tr></thead>
-                <tbody>
-                  {dishes.map((d) => (
-                    <tr key={d.id} data-testid={`dish-${d.id}`} data-selected={d.id === productId} onClick={() => setProductId(d.id)} style={{ cursor: 'pointer' }}>
-                      <td style={{ overflowWrap: 'anywhere' }}><button type="button" className="i-row-button" aria-pressed={d.id === productId} onClick={(e) => { e.stopPropagation(); setProductId(d.id); }}>{d.name}</button></td>
-                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{cedi(d.priceGhs)}</td>
-                      <td data-numeric style={{ whiteSpace: 'nowrap' }}>{d.ingredients?.length ? cedi(d.totalCostGhs) : '—'}</td>
-                      <td data-numeric>{d.ingredients?.length || 0}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </div>
+              <Rows name="Dishes" dots={false} head={['Dish', 'Sells for', 'Ingredient cost']}>
+                {dishes.map((d) => (
+                  <Row key={d.id} testId={`dish-${d.id}`} picked={d.id === productId} onOpen={() => setProductId(d.id)}>
+                    <Who
+                      noFace name={d.name} onOpen={() => setProductId(d.id)}
+                      detail={d.ingredients?.length ? `${d.ingredients.length} ${d.ingredients.length === 1 ? 'ingredient' : 'ingredients'}` : 'No ingredients yet'}
+                    />
+                    <Pair figure main={cedi(d.priceGhs)} sub="sells for" />
+                    <Pair figure main={d.ingredients?.length ? cedi(d.totalCostGhs) : '—'} sub="to make" />
+                  </Row>
+                ))}
+              </Rows>
             )}
           </Card>
 

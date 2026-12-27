@@ -4,6 +4,8 @@
    right on a phone and in half a screen alike. */
 .rw { container: rw / inline-size; min-width: 0; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); transition: opacity 150ms var(--ease); }
 .rw[data-busy] { opacity: 0.6; }
+/* In a card the card is the frame. */
+.i-card > .rw { border: 0; border-radius: inherit; background: none; }
 .rw-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .rw-table th { height: 44px; padding: 0 14px; text-align: left; font: 500 13px/1 var(--font); color: var(--text-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rw-table td { padding: 13px 14px; vertical-align: middle; border-bottom: 1px solid var(--line); }

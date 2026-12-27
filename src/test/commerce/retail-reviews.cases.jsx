@@ -53,9 +53,9 @@ export function registerRetailTests() {
         const table = await screen.findByTestId('retail-low-stock');
         const shea = within(table).getByText('Shea butter 250g').closest('tr');
         expect(within(shea).getByText('SB-250')).toBeTruthy();
-        expect(within(shea).getAllByRole('cell')[2].textContent).toBe('2');
+        expect(within(shea).getAllByRole('cell')[1].textContent).toBe('2Alert at 5');
         const soap = within(table).getByText('Black soap').closest('tr');
-        expect(within(soap).getAllByRole('cell')[2].textContent).toBe('0');
+        expect(within(soap).getAllByRole('cell')[1].textContent).toBe('0Alert at 5');
         await waitFor(() => expect(screen.getByTestId('retail-stat-low')).toHaveAttribute('data-state', 'ready'));
         expect(within(screen.getByTestId('retail-stat-low')).getByText('3')).toBeTruthy();
         // A menu item nobody counts is never on the list.

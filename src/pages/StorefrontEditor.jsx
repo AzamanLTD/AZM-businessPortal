@@ -1,5 +1,5 @@
 // src/pages/StorefrontEditor.jsx
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig, getWidgetDefaults } from '@/lib/businessTypes';
 import { useStorefront } from '@/hooks/useStorefront';
@@ -79,8 +79,9 @@ function BusinessEditor({ bizProfile, editorId }) {
   const draftNow = useRef(draft);
   draftNow.current = draft;
   // Undo steps from before the server's draft took the screen would put an
-  // older page over it.
-  useEffect(() => {
+  // older page over it. Before the page is painted: a section chosen the
+  // moment the editor appears must not be let go of again.
+  useLayoutEffect(() => {
     typingRun.current = null;
     clearHistory?.();
     setSelectedTileId(null);
