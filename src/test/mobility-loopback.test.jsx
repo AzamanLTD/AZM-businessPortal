@@ -16,6 +16,7 @@ import StationDesk from '@/components/home/StationDesk';
 import Locations from '@/pages/Locations';
 import TransitDrivers from '@/pages/TransitDrivers';
 import TransitTrips from '@/pages/TransitTrips';
+import { pressInMenu } from './rowMenu';
 
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }, ToastHost: () => null }));
 
@@ -68,7 +69,8 @@ describe('journeys and station hours handed from the portal to Work', () => {
 
   it.runIf(step === 'publish')('the manager puts a driver on a trip from the Trips page', async () => {
     open(<TransitTrips />, MANAGER, RIDE);
-    fireEvent.click(await screen.findByRole('button', { name: 'Drivers of Accra - Kumasi' }, wait));
+    await screen.findByRole('button', { name: 'More for Accra - Kumasi' }, wait);
+    await pressInMenu('Accra - Kumasi', 'Drivers');
     const dialog = await screen.findByRole('dialog', { name: 'Drivers · Accra - Kumasi' });
     expect(await within(dialog).findByText('Nobody is assigned to this trip.', {}, wait)).toBeTruthy();
     const select = await within(dialog).findByLabelText('Driver', {}, wait);

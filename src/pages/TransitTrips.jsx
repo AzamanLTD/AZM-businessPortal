@@ -38,11 +38,13 @@ import {
 } from '@/components/icons';
 import { transit as transitApi, transitOpsApi } from '@/lib/marketplaceApi';
 import {
-  Button, Card, CardBody, Dialog, Empty, Input, PageHead, Progress, Select, Skel, StatCard, Tag,
+  Button, Card, CardBody, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
 } from '@/components/instrument';
+import { Do, Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
+import { dateTime as soon } from '@/lib/peopleKit';
 import { useAuth } from '@/lib/AuthContext';
 import { useMoneyActions } from '@/lib/moneyActions';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
@@ -53,7 +55,7 @@ import RideRouteBoard from '@/components/ride3d/RideRouteBoard';
 import { RIDE_3D_ENABLED } from '@/components/ride3d/rideSupport';
 import { Code, ConfirmDialog, FormProblem, LoadFailed, NoRight, Notice } from '@/components/transit/TransitBits';
 import {
-  fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumKnown, toLocalInput, toNum, totalText, tripStatus, ghs, cediFare, useRights, vehicleName, when,
+  clock, fromLocalInput, isOpenTrip, OPEN_TRIP_STATUSES, serverSaid, sumKnown, toLocalInput, toNum, totalText, tripStatus, ghs, cediFare, useRights, vehicleName, when,
 } from '@/lib/transitView';
 import { takesDrivers } from '@/lib/tripDriverModel';
 import { momentText } from '@/lib/transitReservations';
@@ -81,6 +83,7 @@ const TAP_ICONS = { BOARDING: DoorOpen, DEPARTED: Navigation, ARRIVED: Flag };
 const mayDelay = (status) => [...BEFORE_LEAVING, 'DEPARTED'].includes(String(status || '').toUpperCase());
 const DELAY_MINUTES = [10, 20, 30, 60];
 const DELAY_REASONS = ['Traffic', 'Loading luggage', 'Waiting for passengers', 'Tyre change', 'Breakdown', 'Weather'];
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 const newEventId = () => `portal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const toldText = (n) => (Number.isFinite(n) ? ` · ${n} passenger${n === 1 ? '' : 's'} told` : '');
 // Two fields side by side, one above the other on a phone.
@@ -438,73 +441,49 @@ export default function TransitTrips() {
       );
     }
     return (
-      <Card>
+      <>
         {listCapped && (
-          <p data-testid="trips-list-capped" role="status" className="i-small" style={{ margin: 0, padding: '12px 20px', borderBottom: '1px solid var(--line)' }}>
+          <p data-testid="trips-list-capped" role="status" className="i-small" style={{ margin: '0 0 10px' }}>
             Azaman sent its first 100 trips; there are more it did not send.
           </p>
         )}
-        <div className="i-table-wrap">
-          <table className="i-table" style={{ minWidth: 860 }}>
-            <thead>
-              <tr>
-                {sortHead('route', 'Route')}
-                {sortHead('departure', 'Departure')}
-                <th>Vehicle</th>
-                {sortHead('seats', 'Seats', true)}
-                {sortHead('fare', 'Fare', true)}
-                {sortHead('status', 'Status')}
-                <th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((t) => {
-                const takenKnown = toNum(t._count?.seats);
-                const taken = takenKnown || 0; // for the delete guard; the figure shown is takenKnown
-                const capacity = toNum(t.vehicle?.capacity);
-                const status = tripStatus(t.status);
-                const openTrip = isOpenTrip(t.status);
-                return (
-                  <tr key={t.id} aria-current={t.id === ledTo || undefined} style={t.id === ledTo ? { background: 'var(--accent-soft)' } : undefined}>
-                    <td style={{ paddingTop: 10, paddingBottom: 10 }}>
-                      <div className="i-strong">{t.routeName}</div>
-                      <div className="i-small">{t.origin} to {t.destination}</div>
-                    </td>
-                    <td>
-                      <div style={{ color: 'var(--text)' }}>{when(t.departureAt)}</div>
-                      {t.arrivalAt && <div className="i-small">Arrives {when(t.arrivalAt)}</div>}
-                    </td>
-                    <td>
-                      <div style={{ color: 'var(--text)' }}>{vehicleName(t.vehicle)}</div>
-                      <div className="i-small">{t.vehicle?.licensePlate ? <Code>{t.vehicle.licensePlate}</Code> : 'No plate'}</div>
-                    </td>
-                    <td data-numeric style={{ minWidth: 104 }}>
-                      <div className="i-num" style={{ marginBottom: capacity ? 6 : 0 }}>{takenKnown ?? '—'}{capacity ? ` / ${capacity}` : ''}</div>
-                      {capacity && takenKnown !== null ? <Progress value={taken} max={capacity} /> : null}
-                    </td>
-                    <td data-numeric className="i-num">{ghs(t.fareGhs)}</td>
-                    <td><Tag tone={status.tone} mark={status.mark}>{status.label}</Tag></td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
-                        <Button variant="ghost" size="sm" iconOnly icon={Armchair} aria-label={`Seats of ${t.routeName}`} title="Seats" onClick={() => setSeatsFor(t)} />
-                        {mayAssign && takesDrivers(t) && <Button variant="ghost" size="sm" iconOnly icon={UserPlus} aria-label={`Drivers of ${t.routeName}`} title="Drivers" onClick={() => setDriversFor(t)} />}
-                        {!isAdminView && <Button variant="ghost" size="sm" iconOnly icon={BarChart3} aria-label={`Report for ${t.routeName}`} title="Trip report" onClick={() => setReportFor(t)} />}
-                        {mayTap && tapsFor(t.status).map((s) => (
-                          <Button key={s} variant="ghost" size="sm" iconOnly icon={TAP_ICONS[s]} aria-label={`${TAPS[s].verb}: ${t.routeName}`} title={TAPS[s].verb} onClick={() => setTapFor({ trip: t, status: s, eventId: newEventId() })} />
-                        ))}
-                        {mayTap && mayDelay(t.status) && <Button variant="ghost" size="sm" iconOnly icon={Clock} aria-label={`Mark ${t.routeName} delayed`} title="Mark delayed" onClick={() => openDelay(t)} />}
-                        {mayEditTrips && t.status !== 'CANCELLED' && <Button variant="ghost" size="sm" iconOnly icon={Pencil} aria-label={`Edit ${t.routeName}`} title="Edit" onClick={() => openEdit(t)} />}
-                        {mayManage && tripCancel === true && openTrip && <Button variant="ghost" size="sm" iconOnly icon={XCircle} aria-label={`Cancel ${t.routeName}`} title="Cancel trip" onClick={() => setCancelFor(t)} />}
-                        {mayEditTrips && <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label={`Delete ${t.routeName}`} title={taken > 0 ? (tripCancel === true ? 'Has bookings: cancel it instead' : 'Has bookings, so it cannot be deleted') : 'Delete'} disabled={taken > 0} onClick={() => setDeleteFor(t)} />}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+        <Rows name="Trips" testId="trips-list" head={[sortHead('route', 'Route'), sortHead('departure', 'Departure'), sortHead('seats', 'Seats'), sortHead('fare', 'Fare'), sortHead('status', 'How it stands'), '']}>
+          {sorted.map((t) => {
+            const takenKnown = toNum(t._count?.seats);
+            const taken = takenKnown || 0; // for the delete guard; the figure shown is takenKnown
+            const capacity = toNum(t.vehicle?.capacity);
+            const status = tripStatus(t.status);
+            // The next step stands on the row; a step that may be skipped to is behind the dots.
+            const [next, ...later] = mayTap ? tapsFor(t.status) : [];
+            const tap = (s) => setTapFor({ trip: t, status: s, eventId: newEventId() });
+            return (
+              <Row key={t.id} testId="trip-row" picked={t.id === ledTo} quiet={['ARRIVED', 'COMPLETED', 'CANCELLED'].includes(String(t.status || '').toUpperCase())}>
+                <Who noFace name={t.routeName} detail={`${t.origin} to ${t.destination}`} />
+                <Pair main={<span style={{ whiteSpace: 'nowrap' }}>{soon(t.departureAt)}</span>} sub={t.arrivalAt ? `arrives ${sameDay(t.departureAt, t.arrivalAt) ? clock(t.arrivalAt) : soon(t.arrivalAt)}` : null} title={when(t.departureAt)} />
+                <Pair figure main={`${takenKnown ?? '—'}${capacity ? ` / ${capacity}` : ''}`} sub={<>{vehicleName(t.vehicle)}{t.vehicle?.licensePlate ? <> · <Code>{t.vehicle.licensePlate}</Code></> : ' · No plate'}</>} />
+                <Pair figure main={ghs(t.fareGhs)} />
+                <Pair main={<Stands tone={status.tone} mark={status.mark}>{status.label}</Stands>} />
+                <Says>
+                  {next && <Do icon={TAP_ICONS[next]} label={`${TAPS[next].verb}: ${t.routeName}`} onClick={() => tap(next)}>{TAPS[next].verb}</Do>}
+                  <Do icon={Armchair} label={`Seats of ${t.routeName}`} onClick={() => setSeatsFor(t)}>Seats</Do>
+                </Says>
+                <Dots of={t.routeName} items={[
+                  !isAdminView && { label: 'Trip report', icon: BarChart3, onClick: () => setReportFor(t) },
+                  mayAssign && takesDrivers(t) && { label: 'Drivers', icon: UserPlus, onClick: () => setDriversFor(t) },
+                  ...later.map((s) => ({ label: TAPS[s].verb, icon: TAP_ICONS[s], onClick: () => tap(s) })),
+                  mayTap && mayDelay(t.status) && { label: 'Say it is late', icon: Clock, onClick: () => openDelay(t) },
+                  mayEditTrips && t.status !== 'CANCELLED' && { label: 'Edit', icon: Pencil, onClick: () => openEdit(t) },
+                  mayManage && tripCancel === true && isOpenTrip(t.status) && { label: 'Cancel the trip', icon: XCircle, danger: true, onClick: () => setCancelFor(t) },
+                  mayEditTrips && {
+                    label: 'Delete', icon: Trash2, danger: true, disabled: taken > 0, onClick: () => setDeleteFor(t),
+                    why: taken > 0 ? (tripCancel === true ? 'Has bookings: cancel it instead' : 'Has bookings, so it cannot be deleted') : undefined,
+                  },
+                ]} />
+              </Row>
+            );
+          })}
+        </Rows>
+      </>
     );
   };
 

@@ -20,7 +20,7 @@
  * Colours and sizes are in styles/rows.css. `Rows` marks its table data-rows,
  * so the general rule for tables on a phone (desk/pageParts.js) leaves it be.
  */
-import { useId, useState } from 'react';
+import { cloneElement, isValidElement, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Check, ChevronLeft, ChevronRight, MoreHorizontal, Search, SlidersHorizontal, X,
@@ -59,7 +59,7 @@ export function Face({ name, src, mark: Mark, tone, markName }) {
 
 /**
  * @param {object} props
- * @param {import('react').ReactNode[]} [props.head]   the names of the columns; the last, for the dots, is left out. None where a row explains itself
+ * @param {import('react').ReactNode[]} [props.head]   the names of the columns; the last, for the dots, is left out. None where a row explains itself. One that sorts brings its own <th>
  * @param {boolean} [props.dots]                     every row ends in dots
  * @param {string} props.name                        what the list is, for one who cannot see it
  * @param {boolean} [props.busy]
@@ -73,7 +73,7 @@ export function Rows({ head, dots = true, name, busy, testId, children }) {
         {head ? (
           <thead>
             <tr>
-              {head.map((h, i) => <th key={i} scope="col">{h}</th>)}
+              {head.map((h, i) => (isValidElement(h) && h.type === 'th' ? cloneElement(h, { key: i }) : <th key={i} scope="col">{h}</th>))}
               {dots ? <th scope="col" aria-label="More" /> : null}
             </tr>
           </thead>

@@ -18,6 +18,7 @@ import TransitTrips from '@/pages/TransitTrips';
 
 vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn(), neutral: vi.fn() }, ToastHost: () => null }));
 import { toast } from '@/lib/toast';
+import { everyMenu, pressInMenu } from './rowMenu';
 
 const ASSIGN = '/api/business-os/transit/drivers/assign';
 const ROSTER = '/api/business-os/transit/drivers';
@@ -66,7 +67,7 @@ function open(search = '', answers = {}) {
 const sent = () => asked.filter((r) => r.path === ASSIGN).map((r) => r.body);
 const reads = (path) => asked.filter((r) => r.method === 'GET' && r.path === path).length;
 const openDrivers = async (name = SHUTTLE) => {
-  fireEvent.click(await screen.findByRole('button', { name: `Drivers of ${name}` }));
+  await pressInMenu(name, 'Drivers');
   return screen.findByRole('dialog', { name: `Drivers · ${name}` });
 };
 const choose = async (dialog, username) => {
@@ -259,7 +260,7 @@ describe('who may put a driver on a trip', () => {
   it('staff without the drivers right are offered nothing, and nothing is asked for', async () => {
     open(staff('transit.trips.manage,employees.view'));
     await screen.findByRole('button', { name: `Seats of ${SHUTTLE}` });
-    expect(screen.queryByRole('button', { name: /^Drivers of / })).toBeNull();
+    expect((await everyMenu()).flatMap(([, items]) => items)).not.toContain('Drivers');
     expect(reads(ROSTER)).toBe(0);
   }, T);
 
@@ -287,13 +288,14 @@ describe('who may put a driver on a trip', () => {
   it('an admin looking in is offered no drivers and nothing is written', async () => {
     open('as=admin');
     expect(await screen.findByTestId('transit-trips-owner-only')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Drivers of / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for / })).toBeNull();
     expect(asked.some((r) => r.method !== 'GET')).toBe(false);
   }, T);
 
   it('a closed trip offers no drivers', async () => {
     open();
-    await screen.findByRole('button', { name: `Drivers of ${SHUTTLE}` });
-    expect(screen.queryByRole('button', { name: 'Drivers of Takoradi - Accra Daily' })).toBeNull();
+    const menus = await everyMenu();
+    expect(menus.find(([of]) => of === SHUTTLE)[1]).toContain('Drivers');
+    expect(menus.find(([of]) => of === 'Takoradi - Accra Daily')[1]).not.toContain('Drivers');
   }, T);
 });
