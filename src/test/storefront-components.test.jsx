@@ -13,7 +13,13 @@ import { COMPONENTS, accentColour, componentsDifferences, componentsFit, compone
 import { contrast } from '@/lib/look/color';
 import { componentsProblem, normalizeExperience } from '../../e2e/standin/experience';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const nativeModal = HTMLDialogElement.prototype.showModal;
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  if (!nativeModal) delete HTMLDialogElement.prototype.showModal;
+});
 
 const PHOTO = 'https://photos.test/one.jpg';
 const PRODUCTS = [
@@ -331,7 +337,26 @@ it('saves reordered sections, item art and price layout on the existing componen
   fireEvent.click(screen.getByText('Redo section edit'));
   expect(screen.getAllByLabelText('Artwork')).toHaveLength(2);
   fireEvent.click(screen.getByText('Undo section edit'));
+  // jsdom does not decode images or export canvas pixels. Keep the editor,
+  // the confirmation and the upload on the real Studio path.
+  vi.stubGlobal('Image', class {
+    naturalWidth = 640;
+    naturalHeight = 480;
+    async decode() {}
+  });
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:artwork'; }
+    static revokeObjectURL() {}
+  });
+  if (!nativeModal) HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    translate:vi.fn(), rotate:vi.fn(), scale:vi.fn(), drawImage:vi.fn(),
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done,type)=>done(new Blob(['cropped'],{type})));
   fireEvent.change(screen.getByLabelText('Upload artwork'), {target:{files:[new File(['test'],'logo.png',{type:'image/png'})]}});
+  const editor = await screen.findByRole('dialog', {name:'Position your photo'});
+  expect(screen.queryByText('Upload 1')).not.toBeInTheDocument();
+  fireEvent.click(within(editor).getByRole('button', {name:'Use this crop'}));
   await screen.findByText('Upload 1');
   fireEvent.click(screen.getByText('Customise image'));
   const source = screen.getByLabelText('Layer image');
