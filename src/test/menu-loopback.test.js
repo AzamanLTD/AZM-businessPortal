@@ -75,7 +75,7 @@ describe('a dish marked sold out in the portal, on the public menu', () => {
     const mark = { productId: product.id, is86ed: true };
     await expect(as(GUEST, () => restaurantOpsApi.toggle86(mark))).rejects.toMatchObject({ statusCode: 401 });
     await expect(as(WAITER, () => restaurantOpsApi.toggle86(mark))).rejects.toMatchObject({ statusCode: 403 });
-    await expect(as(OTHER_OWNER, () => restaurantOpsApi.toggle86(mark))).rejects.toMatchObject({ statusCode: 400 });
+    await expect(as(OTHER_OWNER, () => restaurantOpsApi.toggle86(mark))).rejects.toMatchObject({ statusCode: 404, message: 'Product not found.' });
     await guestSees(ON_SALE, product.id);
 
     const answer = await restaurantOpsApi.toggle86(mark);
