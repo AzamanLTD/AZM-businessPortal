@@ -101,9 +101,9 @@ const sourceLabel = (s) => SOURCE_LABEL[s] || (s ? codeWords(s) : 'Entered by ha
  */
 const CATEGORY_WORDS = {
   ...Object.fromEntries(ENTRY_TYPES.map((t) => [t.value, t.label])),
-  SALES: 'Sales', SUPPLIES: 'Supplies', DINE_IN: 'Dine-in',
+  SALES: 'Sales', SUPPLIES: 'Supplies', DINE_IN: 'Dine-in', ROOM: 'Rooms', TRANSIT: 'Seats and parcels', INVOICE: 'Invoices',
 };
-const categoryWords = (c) => {
+export const categoryWords = (c) => {
   const s = String(c || '');
   if (CATEGORY_WORDS[s]) return CATEGORY_WORDS[s];
   return /^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(s) ? codeWords(s) : s;
