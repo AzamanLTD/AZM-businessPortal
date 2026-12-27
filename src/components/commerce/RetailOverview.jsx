@@ -10,6 +10,7 @@
 import { CheckCircle2 } from '@/components/icons';
 
 import { Card, Empty, Skel } from '@/components/instrument';
+import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import RetailProductTable from './RetailProductTable';
@@ -33,26 +34,15 @@ export default function RetailOverview({ lowStock, catalogue, reserved, adminVie
     );
   } else {
     body = (
-      <Card style={{ minWidth: 0 }}>
-        <div className="i-table-wrap">
-          <table className="i-table" data-testid="retail-low-stock">
-            <thead>
-              <tr><th>Product</th><th>SKU</th><th data-numeric>On hand</th><th data-numeric>Alert at</th><th data-numeric>Set aside</th></tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td style={{ color: 'var(--text)', fontWeight: 500 }}>{item.name}</td>
-                  <td>{item.sku ? <span className="i-code" style={{ color: 'var(--text-2)' }}>{item.sku}</span> : '—'}</td>
-                  <td data-numeric>{fmtCount(item.stockQty)}</td>
-                  <td data-numeric>{fmtCount(item.lowStockThreshold || 5)}</td>
-                  <td data-numeric>{fmtCount(item.reservedQty)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <Rows name="Low stock" testId="retail-low-stock" dots={false} head={['Product', 'On hand', 'Set aside']}>
+        {items.map((item) => (
+          <Row key={item.id}>
+            <Who name={item.name} detail={item.sku ? <span className="i-code">{item.sku}</span> : 'No SKU'} />
+            <Pair figure main={fmtCount(item.stockQty)} sub={`Alert at ${fmtCount(item.lowStockThreshold || 5)}`} />
+            <Pair figure main={fmtCount(item.reservedQty)} sub="set aside" />
+          </Row>
+        ))}
+      </Rows>
     );
   }
 

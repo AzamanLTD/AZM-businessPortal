@@ -24,8 +24,8 @@ describe('Units set aside for orders', () => {
 
   it('low stock and the products table show them beside a stock figure left as the server sent it', async () => {
     mountPage(RetailInventory, PAGE);
-    expect((await cells('retail-low-stock', 'Shea butter 250g')).slice(2)).toEqual(['2', '5', '3']);
-    expect((await cells('retail-low-stock', 'Black soap')).slice(2)).toEqual(['0', '5', '0']);
+    expect((await cells('retail-low-stock', 'Shea butter 250g')).slice(1)).toEqual(['2Alert at 5', '3set aside']);
+    expect((await cells('retail-low-stock', 'Black soap')).slice(1)).toEqual(['0Alert at 5', '0set aside']);
     await waitFor(async () => expect((await cells('retail-product-table', 'Shea butter 250g'))[2]).toBe('2Alert at 5 · 3 set aside'));
     expect((await cells('retail-product-table', 'Kelewele'))[2]).toMatch(/^Not tracked|— set aside$/);
   });

@@ -27,6 +27,7 @@ import { fmt, formatDateTime, relativeTime } from '@/lib/utils';
 import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel, StatCard, Tabs, Tag, Well,
 } from '@/components/instrument';
+import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { RESERVATION_READ, loadFailure, readRecentCheckIns, useRights } from '@/lib/hotelModel';
 import { fmtGhs } from '@/lib/cedi';
 import { fmtCount } from '@/lib/commerceMoney';
@@ -236,23 +237,15 @@ export default function CheckIn() {
             ) : recent.length === 0 ? (
               <Empty icon={Clock} title="Nobody is checked in now" body="Guests you check in are listed here until they leave, newest first." />
             ) : (
-              <div className="i-table-wrap">
-                <table className="i-table" data-testid="recent-checkins">
-                  <thead>
-                    <tr><th>Stay</th><th data-numeric>Guests</th><th>Arrived</th><th data-numeric>Stay price</th></tr>
-                  </thead>
-                  <tbody>
-                    {recent.map((ci) => (
-                      <tr key={ci.id}>
-                        <td><Code>{ci.reservationRef}</Code></td>
-                        <td data-numeric>{ci.partySize ?? '—'}</td>
-                        <td title={ci.checkedInAt ? formatDateTime(ci.checkedInAt) : undefined}>{ci.checkedInAt ? relativeTime(ci.checkedInAt) : 'Time not recorded'}</td>
-                        <td data-numeric>{fmtGhs(ci.amountGhs)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Rows name="Guests who are here" testId="recent-checkins" dots={false} head={['Stay', 'Arrived', 'Stay price']}>
+                {recent.map((ci) => (
+                  <Row key={ci.id}>
+                    <Who noFace name={ci.reservationRef} detail={ci.partySize == null ? null : `${ci.partySize} ${ci.partySize === 1 ? 'guest' : 'guests'}`} />
+                    <Pair main={ci.checkedInAt ? relativeTime(ci.checkedInAt) : 'Time not recorded'} title={ci.checkedInAt ? formatDateTime(ci.checkedInAt) : undefined} />
+                    <Pair figure main={fmtGhs(ci.amountGhs)} />
+                  </Row>
+                ))}
+              </Rows>
             )}
           </Card>
         </div>
