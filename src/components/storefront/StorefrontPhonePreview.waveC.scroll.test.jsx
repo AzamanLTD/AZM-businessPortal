@@ -30,6 +30,25 @@ function renderTallPreview() {
 }
 
 describe('StorefrontPhonePreview Wave C rendered device-frame contract', () => {
+  it.each(['hero_header', 'gradient_hero'])('lets the leading %s replace a repeated store name', (widgetType) => {
+    const draw = (tiles) => (
+      <StorefrontPhonePreview draft={{ layoutJson: { tiles } }} business={{ businessName: 'Test Business' }} editorMode />
+    );
+    const [first, second] = makeTiles(2);
+    const hero = { ...first, widgetType, props: { title: 'Test Business' } };
+    const { rerender } = render(draw([second, hero]));
+    const frame = within(screen.getByTestId('studio-device-frame'));
+    const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const follow = frame.getByText('Tap to follow');
+    expect(follows(frame.getByText('Test Business'), follow)).toBe(true);
+    expect(follows(follow, frame.getByText('Section 2'))).toBe(true);
+    expect(follow.closest('[role="button"]')).toBeNull();
+    rerender(draw([first]));
+    expect(follows(frame.getByText('Section 1'), frame.getByText('Test Business'))).toBe(true);
+    rerender(draw([]));
+    expect(follows(frame.getByText('Test Business'), frame.getByText('Add widgets from the left panel'))).toBe(true);
+  });
+
   it('exposes the device frame through a stable semantic hook', () => {
     renderTallPreview();
     const frame = screen.getByTestId('studio-device-frame');
