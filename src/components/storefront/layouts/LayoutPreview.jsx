@@ -346,6 +346,12 @@ export default function LayoutPreview({ previewPage='store', presentation, styli
   const header = parts && <ComponentHeader sections={sections} components={parts} name={name} branch={content?.stations?.length === 1 ? content.stations[0].label?.trim() : ''} eat={eat}
     finding={finding && !open} onSearch={find} onCart={() => setLeads('Customers open their cart from here.')} />;
 
+  // These templates put the business name in their own opening artwork.
+  // Keep a fallback for detail pages and when there is no artwork to render.
+  const namesStore = !parts && layout && !open && items.length > 0
+    && state !== 'loading' && state !== 'failed'
+    && ['lookbook', 'dishbook', 'retreat', 'tasting'].includes(template);
+
   const page = () => {
     if (state === 'loading') return <div className="sfl-pad sfl-wait" role="status" aria-label="Loading your content"><i /><i /><i /></div>;
     if (state === 'failed') return <p className="sfl-pad">Your content could not be loaded, so this layout cannot be shown.</p>;
@@ -390,8 +396,16 @@ export default function LayoutPreview({ previewPage='store', presentation, styli
   return (
     <div ref={screen} className="sfl-phone" data-testid="layout-preview" data-template={template} data-media={media} data-density={density} data-heading={style?.heading} data-photo={parts ? (styling?.photo === 'whole' ? 'whole' : undefined) : style?.photo} data-body={parts && sections?.paper ? (contrastingInk(sections.paper) === '#ffffff' ? 'midnight' : 'paper') : parts?.body} role="region" aria-label={`${(!parts && layout?.title) || 'Storefront'} preview`} tabIndex={0}
       style={{ '--tone': colours.tone, '--wash': colours.wash, '--ratio': RATIO[media], ...(parts ? { '--pick': sections?.accent ? lightAccent(sections.accent) : accentColour(presentation.palette, business, category), '--page': sections?.paper || undefined } : {}) }}>
-      {(previewPage==='store' && header) || <div className="sfl-top"><span>{logo ? <img src={logo} alt="" /> : <i>{name.trim()[0]?.toUpperCase()}</i>}<b>{name}</b></span><span className="sfl-tag">{vertical.word}</span></div>}
-      <div key={`${template}:${openId || ''}`} className="sfl-page" style={{ animationDuration: `${duration}ms` }}>{page()}</div>
+      {previewPage === 'store' && header}
+      <div key={`${template}:${openId || ''}`} className="sfl-page" style={{ animationDuration: `${duration}ms` }}>
+        {!(previewPage === 'store' && header) && !namesStore && (
+          <div className="sfl-top">
+            <span>{logo ? <img src={logo} alt="" /> : <i>{name.trim()[0]?.toUpperCase()}</i>}<b>{name}</b></span>
+            <span className="sfl-tag">{vertical.word}</span>
+          </div>
+        )}
+        {page()}
+      </div>
       {parts && <Leads words={leads} onClose={() => setLeads('')} />}
     </div>
   );

@@ -55,6 +55,40 @@ describe('the layouts', () => {
     for (const [category, key] of ALL) expect(presentationProblem(newPresentation(key), category)).toBeNull();
   });
 
+  it.each(ALL)('%s %s shows the business name once, inside the changing page', (category, key) => {
+    show(category, key);
+    const phone = screen.getByTestId('layout-preview');
+    const identity = within(phone).getByText('Test shop');
+    expect(identity.closest('.sfl-page')).not.toBeNull();
+    fireEvent.click(phone.querySelector('[data-item]'));
+    expect(within(phone).getByText('Test shop')).toBeVisible();
+    fireEvent.click(within(phone).getByRole('button', { name: /^Back to/ }));
+    expect(within(phone).getByText('Test shop')).toBeVisible();
+  });
+
+  it('switches the whole preview between a cover and a named strip, with a fallback before content arrives', () => {
+    const draw = (template, state = '', content = CONTENT.RETAIL) => (
+      <LayoutPreview presentation={newPresentation(template)} category="RETAIL" business={{ businessName: 'Test shop' }} content={content} state={state} detail={{}} />
+    );
+    const { rerender } = render(draw('drop'));
+    const phone = screen.getByTestId('layout-preview');
+    const strip = phone.querySelector('.sfl-top');
+    expect(strip).toHaveTextContent('Test shop');
+    phone.scrollTop = 180;
+    rerender(draw('lookbook'));
+    expect(phone.scrollTop).toBe(0);
+    expect(strip).not.toBeInTheDocument();
+    expect(phone.querySelector('.sfl-cover')).toHaveTextContent('Test shop');
+    expect(phone.querySelector('.sfl-top')).toBeNull();
+    for (const state of ['loading', 'failed', '']) {
+      rerender(draw('lookbook', state, { products: [] }));
+      expect(phone.querySelector('.sfl-top')).toHaveTextContent('Test shop');
+    }
+    rerender(draw('drop'));
+    expect(phone.querySelector('.sfl-top')).toHaveTextContent('Test shop');
+    expect(phone.querySelector('.sfl-cover')).toBeNull();
+  });
+
   it('each have their own structure', () => {
     const shapes = ALL.map(([category, key]) => {
       const { container } = show(category, key);

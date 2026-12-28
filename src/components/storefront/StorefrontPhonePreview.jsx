@@ -431,6 +431,28 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
 
   const navTabs = getNavTabs(businessType);
 
+  // A template's opening banner should be the first thing in the storefront.
+  // Follow and the logo stay outside its drag target even when the banner names the shop.
+  const first = sortedTiles[0];
+  const startsWithHero = ['hero_header', 'gradient_hero'].includes(first?.widgetType);
+  const heroNamesBusiness = startsWithHero && businessInfo.name
+    && String(first.props?.title || '').trim().toLowerCase() === businessInfo.name.trim().toLowerCase();
+  const identity = (
+    <div style={{ paddingTop: chromePx('identityVerticalPaddingTopDp'), paddingRight: chromePx('identityHorizontalPaddingDp'), paddingBottom: chromePx('identityVerticalPaddingBottomDp'), paddingLeft: chromePx('identityHorizontalPaddingDp'), textAlign: 'center', background: surface, borderBottom: `${chromePx('identityBorderWidthDp')}px solid ${tokens.border || '#eee'}` }}>
+      {safeImageUrl(businessInfo.logoUrl) ? (
+        <img src={safeImageUrl(businessInfo.logoUrl)} alt="" style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', objectFit: 'cover', margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px` }} />
+      ) : (
+        <div style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', background: accent, margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: labelInk(accent) }}>
+            {(businessInfo.name || 'B').charAt(0).toUpperCase()}
+          </span>
+        </div>
+      )}
+      {!heroNamesBusiness && <p style={{ fontSize: chromePx('identityNameFontSizeDp'), fontWeight: 700, color: textPrimary }}>{businessInfo.name || 'Your Business'}</p>}
+      <p style={{ fontSize: chromePx('identityFollowFontSizeDp'), color: tokens.textSecondary || '#888', marginTop: chromePx('identityFollowTopGapDp') }}>Tap to follow</p>
+    </div>
+  );
+
   const panelHeader = (
     <div className="flex items-center justify-between mb-2">
       <div className="flex items-center" style={{ gap: chromePx('panelGapDp') }}>
@@ -467,20 +489,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
       </div>
     </div>
 
-    {/* Business identity strip */}
-    <div style={{ paddingTop: chromePx('identityVerticalPaddingTopDp'), paddingRight: chromePx('identityHorizontalPaddingDp'), paddingBottom: chromePx('identityVerticalPaddingBottomDp'), paddingLeft: chromePx('identityHorizontalPaddingDp'), textAlign: 'center', background: surface, borderBottom: `${chromePx('identityBorderWidthDp')}px solid ${tokens.border || '#eee'}` }}>
-      {safeImageUrl(businessInfo.logoUrl) ? (
-        <img src={safeImageUrl(businessInfo.logoUrl)} alt="" style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', objectFit: 'cover', margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px` }} />
-      ) : (
-        <div style={{ width: chromePx('identityAvatarDp'), height: chromePx('identityAvatarDp'), borderRadius: '50%', background: accent, margin: `0 auto ${chromePx('identityAvatarBottomGapDp')}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <span style={{ fontSize: typePx('identity'), fontWeight: 900, color: labelInk(accent) }}>
-            {(businessInfo.name || 'B').charAt(0).toUpperCase()}
-          </span>
-        </div>
-      )}
-      <p style={{ fontSize: chromePx('identityNameFontSizeDp'), fontWeight: 700, color: textPrimary }}>{businessInfo.name || 'Your Business'}</p>
-      <p style={{ fontSize: chromePx('identityFollowFontSizeDp'), color: tokens.textSecondary || '#888', marginTop: chromePx('identityFollowTopGapDp') }}>Tap to follow</p>
-    </div>
+    {!startsWithHero && identity}
 
     {/* Widget tiles */}
     <div style={{ minHeight: chromePx('widgetViewportMinHeightDp'), background: bg }}>
@@ -491,7 +500,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
           </p>
         </div>
       ) : (
-        sortedTiles.map(tile => {
+        sortedTiles.map((tile, index) => {
           const Renderer = WIDGET_RENDERERS[tile.widgetType];
           if (!Renderer) return <FallbackTile key={tile.id} tile={tile} tokens={tokens} />;
           const selected = editorMode && selectedTileId === tile.id;
@@ -529,6 +538,7 @@ export default function StorefrontPhonePreview({ draft, theme, widgets, business
                 <Renderer props={tile.props || {}} business={businessInfo} tokens={tokens} catalogue={catalogue} />
               </div>
               {isAfter && <div style={{ height: selectionPx('dropMarkerHeightDp'), marginLeft: selectionPx('dropMarkerMarginHorizontalDp'), marginRight: selectionPx('dropMarkerMarginHorizontalDp'), borderRadius: selectionPx('dropMarkerRadiusDp'), background: accent }} aria-hidden="true" />}
+              {index === 0 && startsWithHero && identity}
             </div>
           );
         })
