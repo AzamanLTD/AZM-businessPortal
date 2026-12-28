@@ -1,3 +1,4 @@
+import { WorkGuide, supportsWorkGuide } from './WorkGuide';
 import { useLocation } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProductTour, shouldShowTour } from './ProductTour';
@@ -28,7 +29,7 @@ export function Layout({ renderPage, home = '/', only }) {
   const {
     bizProfile, isOwner, user, logout, isAdmin, isAdminView, actsAsOwner, selectedBusinessId,
   } = useAuth();
-  const { hasPermission } = usePermission();
+  const { hasPermission, status } = usePermission();
   // The unread count is each person's own. An admin looking in has none, so it
   // is not asked for them.
   const { data: notifData } = useBizNotifications({ count: !isAdminView && !only && (!!isOwner || (!isAdmin && hasPermission('notifications.view'))) });
@@ -44,7 +45,8 @@ export function Layout({ renderPage, home = '/', only }) {
   // One auto-run tour per surface, keyed off the current route. The
   // start is delayed so the page (and its data-tour anchors) render
   // first; ProductTour then keeps only the steps whose anchors exist.
-  const tourName = location.pathname === '/'
+  const guideEnabled = Boolean(!only && !isAdmin && !isAdminView && bizProfile?.id && user?.id && (isOwner || status === 'resolved'));
+  const tourName = location.pathname === '/' && (isAdmin || isAdminView || !supportsWorkGuide(businessTypeOf(bizProfile)))
     ? 'dashboard'
     : location.pathname.startsWith('/orders')
       ? 'orders'
@@ -95,18 +97,20 @@ export function Layout({ renderPage, home = '/', only }) {
   return (
     <CommandProvider>
       <TooltipProvider>
-        <BusinessDesk
-          key={scope}
-          scope={scope}
-          home={home}
-          only={only}
-          navProps={navProps}
-          brandName={bizProfile?.businessName || 'Azaman'}
-          brandShort={(bizProfile?.businessName || 'AZ').slice(0, 2).toUpperCase()}
-          user={user}
-          onLogout={logout}
-          renderPage={renderSheet}
-        />
+        <WorkGuide navProps={navProps} scope={scope} enabled={guideEnabled}>
+          <BusinessDesk
+            key={scope}
+            scope={scope}
+            home={home}
+            only={only}
+            navProps={navProps}
+            brandName={bizProfile?.businessName || 'Azaman'}
+            brandShort={(bizProfile?.businessName || 'AZ').slice(0, 2).toUpperCase()}
+            user={user}
+            onLogout={logout}
+            renderPage={renderSheet}
+          />
+        </WorkGuide>
         <ProductTour
           key={`tour:${scope}`}
           scope={scope}

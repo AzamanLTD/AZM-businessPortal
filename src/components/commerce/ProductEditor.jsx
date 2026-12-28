@@ -175,7 +175,14 @@ export default function ProductEditor({
             <Input label="Delivery terms" hint="Optional, for items that are delivered." value={form.deliveryTerms} onChange={set('deliveryTerms')} maxLength={1000} />
             <Input label="Estimated delivery" hint="Optional, for example 2 to 3 days." value={form.estimatedDelivery} onChange={set('estimatedDelivery')} maxLength={120} />
           </div>
-          <VariantRows retail={form.category === 'RETAIL'} rows={form.variants} onChange={(variants) => setForm((f) => ({ ...f, variants }))} />
+          {form.variants.some(row => Array.isArray(row.options)) ? form.variants.map((group, index) => (
+            <div key={index}>
+              <strong>{group.name} ? {group.required ? 'Required' : 'Optional'}</strong>
+              <VariantRows retail={(form.category || defaultCategory) === 'RETAIL'} rows={group.options ?? [group]}
+                onChange={options => setForm(f => ({ ...f, variants: f.variants.flatMap((row, i) =>
+                  i !== index ? [row] : row.options ? [{ ...row, options }] : options) }))} />
+            </div>
+          )) : <VariantRows retail={(form.category || defaultCategory) === 'RETAIL'} rows={form.variants} onChange={(variants) => setForm((f) => ({ ...f, variants }))} />}
           <ModifierGroupRows groups={form.modifierGroups} onChange={(modifierGroups) => setForm((f) => ({ ...f, modifierGroups }))} />
           {can.stockRead && (
             <ProductIngredients rows={rows} onRows={setRows} stock={stock} canLink={can.stockWork} forProduct={Boolean(product)} />

@@ -294,6 +294,14 @@ const optionBody = (name, row) => {
   return { ok: { name, priceDeltaGhs: ghs } };
 };
 
+const sizeRow = v => ({
+      ...optionRow(v, text(v?.name ?? v?.label)),
+      ...(v?.bodySize?.mm ? {
+        bodyKind: v.bodySize.kind,
+        measurements: Object.fromEntries(Object.entries(v.bodySize.mm).map(([k, pair]) => [k, pair.map(n => String(n / 10))])),
+      } : {}),
+    });
+
 /** The form for a product (or a blank one); a number reads back without the server's padding zeros. */
 export function formFrom(product, { locationId = '', category = BLANK_FORM.category } = {}) {
   if (!product) return { ...BLANK_FORM, locationId, category };
@@ -303,13 +311,9 @@ export function formFrom(product, { locationId = '', category = BLANK_FORM.categ
     preparationMins: text(product.preparationMins), calorieCount: text(product.calorieCount),
     tags: asList(product.tags).map(String), deliveryTerms: text(product.deliveryTerms), estimatedDelivery: text(product.estimatedDelivery),
     imageUrls: asList(product.imageUrls).filter((u) => typeof u === 'string'),
-    variants: asList(product.variants).map((v) => ({
-      ...optionRow(v, text(v?.name ?? v?.label)),
-      ...(v?.bodySize?.mm ? {
-        bodyKind: v.bodySize.kind,
-        measurements: Object.fromEntries(Object.entries(v.bodySize.mm).map(([k, pair]) => [k, pair.map(n => String(n / 10))])),
-      } : {}),
-    })),
+    variants: asList(product.variants).map(v => Array.isArray(v?.options)
+      ? { name: v.name, required: v.required !== false, options: v.options.map(sizeRow) }
+      : sizeRow(v)),
     modifierGroups: asList(product.modifierGroups).map((g) => ({
       name: text(g?.name), maxSelection: text(g?.maxSelection ?? g?.max ?? 1),
       options: asList(g?.options).map((o) => optionRow(o, text(o?.name))),
@@ -325,6 +329,21 @@ const wholeNumber = (value, label) => {
   if (!Number.isInteger(n) || n < 0 || n > 100000) return { error: `${label} must be a whole number from 0 to 100,000.` };
   return { value: n };
 };
+
+// The editor preview and submitted size guide must use the same millimetres.
+export function sizeRanges(row, label) {
+  const mm = {};
+  for (const [key, pair] of Object.entries(row.measurements || {})) {
+    if (pair.every(x => !String(x).trim())) continue;
+    const values = pair.map(x => String(x).trim().replace(',', '.'));
+    if (values.some(x => !/^\d{1,3}(\.\d)?$/.test(x)) || +values[0] <= 0 || +values[0] > +values[1]) {
+      return { error: 'Check the minimum and maximum in centimetres for ' + label + '.' };
+    }
+    mm[key] = values.map(x => Math.round(Number(x) * 10));
+  }
+  if (!Object.keys(mm).length) return { error: 'Add a measurement range for ' + label + ' or choose No guide.' };
+  return { mm };
+}
 
 /**
  * The body the server takes for this form, or { error } in the words the person
@@ -350,33 +369,8 @@ export function productBody(form, { product = null, sectionsKnown = true, locati
   const calories = wholeNumber(form.calorieCount, 'Calories');
   if (calories.error) return { error: calories.error };
 
-  const variants = [];
-  for (const [i, row] of form.variants.entries()) {
-    const label = String(row.name || '').trim();
-    if (!label) {
-      if (String(row.priceDelta ?? '').trim() !== '' && ghsChangeText(row.priceDelta) !== '0.00') return { error: `Name size or type ${i + 1}, or remove it.` };
-      continue;
-    }
-    if (label.length > 100) return { error: `Size or type ${i + 1} has a name over 100 characters.` };
-    const built = optionBody(label, row);
-    if (built.error) return { error: `Size or type ${i + 1}: ${built.error}.` };
-    if (row.bodyKind) {
-      const mm = {};
-      for (const [key, pair] of Object.entries(row.measurements || {})) {
-        if (pair.every(x => !String(x).trim())) continue;
-        const values = pair.map(x => String(x).trim().replace(',', '.'));
-        if (values.some(x => !/^\d{1,3}(\.\d)?$/.test(x)) || +values[0] <= 0 || +values[0] > +values[1]) {
-          return { error: 'Check the minimum and maximum in centimetres for ' + label + '.' };
-        }
-        mm[key] = values.map(x => Math.round(Number(x) * 10));
-      }
-      if (!Object.keys(mm).length) return { error: 'Add a measurement range for ' + label + ' or choose No guide.' };
-      if (variants.some(v => v.bodySize && v.bodySize.kind !== row.bodyKind)) return { error: 'Use one sizing category per product.' };
-      built.ok.bodySize = { kind: row.bodyKind, mm };
-    }
-    variants.push(built.ok);
-  }
-  if (variants.length > 30) return { error: 'An item can have 30 sizes or types at most.' };
+  const { variants, error: sizeError } = buildVariants(form.variants);
+  if (sizeError) return { error: sizeError };
 
   const modifierGroups = [];
   for (const [i, group] of form.modifierGroups.entries()) {
@@ -542,4 +536,39 @@ export function guestMenu(sections, products, ids) {
   const known = new Set(groups.map((g) => g.section.id));
   const loose = live.filter((p) => !p.catalogSectionId || !known.has(p.catalogSectionId)).map(row);
   return [...groups, ...(loose.length ? [{ section: null, items: loose }] : [])].filter((g) => g.items.length > 0);
+}
+
+// Mobile sends named groups. Preserve their boundaries and selection rules
+// even when only an unrelated product field was edited on the web.
+function buildVariants(rows) {
+  const variants = [];
+  for (const [i, row] of rows.entries()) {
+    if (Array.isArray(row.options)) {
+      const choices = buildVariants(row.options);
+      if (choices.error) return choices;
+      if (!choices.variants.length) return { error: 'Keep at least one choice in ' + row.name + '.' };
+      variants.push({ name: row.name, required: row.required, options: choices.variants });
+      continue;
+    }
+    const label = String(row.name || '').trim();
+    if (!label) {
+      if (row.bodyKind || (String(row.priceDelta ?? '').trim() !== '' && ghsChangeText(row.priceDelta) !== '0.00')) return { error: `Name size or type ${i + 1}, or remove it.` };
+      continue;
+    }
+    if (label.length > 100) return { error: `Size or type ${i + 1} has a name over 100 characters.` };
+    const built = optionBody(label, row);
+    if (built.error) return { error: `Size or type ${i + 1}: ${built.error}.` };
+    if (row.bodyKind) {
+      const { error, mm } = sizeRanges(row, label);
+      if (error) return { error };
+      if (variants.some(v => v.bodySize && v.bodySize.kind !== row.bodyKind)) return { error: 'Use one sizing category per product.' };
+      built.ok.bodySize = { kind: row.bodyKind, mm };
+    }
+    variants.push(built.ok);
+  }
+  if (variants.length > 30) return { error: 'An item can have 30 sizes or types at most.' };
+
+  const kinds = new Set(variants.flatMap(row => row.options ?? [row]).map(row => row.bodySize?.kind).filter(Boolean));
+  if (kinds.size > 1) return { error: 'Use one sizing category per product.' };
+  return { variants };
 }

@@ -23,3 +23,16 @@ test.each([
   expect(body.variants[0].bodySize).toEqual({ kind, mm });
   expect(productBody({ ...form, variants: formFrom(body).variants }).body.variants[0].bodySize).toEqual({ kind, mm });
 });
+
+test('mobile size groups keep their ranges, price changes and required flags on the web', () => {
+  const variants = [
+    {name: 'Size', required: true, options: [{name: 'M', priceDeltaGhs: '2.50', bodySize: { kind: 'shirts', mm: { chest: [960, 1010] } }}]},
+    {name: 'Colour', required: false, options: [{name:'Blue'}]},
+  ];
+  const form = formFrom({name:'Linen shirt', category:'RETAIL', priceGhs:'100.00', variants});
+  expect(productBody(form).body.variants).toEqual(variants);
+  form.variants[0].options[0].measurements.chest[0] = '95';
+  expect(productBody(form).body.variants[0].options[0].bodySize.mm.chest).toEqual([950,1010]);
+  form.variants[0].options = [];
+  expect(productBody(form).error).toMatch(/at least one choice/);
+});

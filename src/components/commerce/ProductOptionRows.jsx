@@ -2,6 +2,8 @@
  * Sizes and types, and add-on groups, for one product. A price change is in
  * cedis and may be negative ("-1.50"); it is sent as exact text with at most two decimals.
  */
+import { useState } from 'react';
+import { sizeRanges } from '@/lib/productsModel';
 import { Plus, Trash2, X } from '@/components/icons';
 
 import { Button, Input, Well } from '@/components/instrument';
@@ -36,19 +38,58 @@ const directions = {
   thigh: 'Around the fullest part of the thigh.',
 };
 
+// Illustrative measurements only. No customer profile is read or submitted.
+const sample = { chest: 990, waist: 840, shoulder: 430, arm: 610, upperArm: 310, hips: 1020, inseam: 780, thigh: 570, length: 255, width: 98 };
+
+function MatchPreview({ rows }) {
+  const [offset, setOffset] = useState(0);
+  const charts = rows.filter(row => row.bodyKind);
+  if (!charts.length) return null;
+  const kind = charts[0].bodyKind;
+  const points = new Set();
+  const matches = [];
+  for (const row of charts) {
+    const { mm } = sizeRanges(row, row.name);
+    if (!mm || !row.name.trim() || row.bodyKind !== kind ||
+        Object.keys(mm).some(key => !guides[kind]?.[key] || !Number.isFinite(sample[key]))) {
+      return <p className="i-small">Complete each size name and range in the same category to preview matches.</p>;
+    }
+    const keys = Object.keys(mm);
+    for (const key of keys) points.add(key);
+    if (keys.every(key => {
+      const value = sample[key] + offset;
+      return value >= mm[key][0] && value <= mm[key][1];
+    })) matches.push(row.name.trim());
+  }
+  return (
+    <section aria-label="Size match preview" style={{ background: 'var(--accent-soft)', borderRadius: 'var(--r2)', padding: 16, display: 'grid', gap: 8 }}>
+      <label className="i-label">Preview a size match
+        <select className="i-input" value={offset} onChange={e => setOffset(Number(e.target.value))} style={{ minHeight: 48 }}>
+          <option value={0}>Example measurements</option>
+          <option value={-10}>Each measurement 1 cm smaller</option>
+          <option value={10}>Each measurement 1 cm larger</option>
+        </select>
+      </label>
+      <div className="i-small">{Array.from(points, key => guides[kind]?.[key] + ' ' + (sample[key] + offset) / 10 + ' cm').join(' · ')}</div>
+      <strong role="status" style={{ overflowWrap: 'anywhere' }}>{matches.length ? 'Matching sizes · ' + matches.join(', ') : 'No size matches this example'}</strong>
+      <div className="i-small">Every listed range must fit. This example does not check stock. Private measurements stay on the shopper’s device.</div>
+    </section>
+  );
+}
+
 function BodyRanges({ row, onChange }) {
   const kind = row.bodyKind || '';
   const measurements = row.measurements || {};
   return (
-    <details style={{ flexBasis: '100%', paddingBottom: 8 }} open={Boolean(kind) || undefined}>
-      <summary className="i-small" style={{ cursor: 'pointer' }}>Body size guide for {row.name || 'this option'}</summary>
-      <p className="i-small">Use customer measurements in centimetres, not garment dimensions. Leave both ends blank to skip a measurement. Use the same category for all sizes.</p>
+    <div style={{ flexBasis: '100%', minWidth: 0, paddingBottom: 8 }}>
+      <div className="i-h3">Body size guide for {row.name || 'this option'}</div>
       <label className="i-label">Sizing category
-        <select className="i-input" value={kind} onChange={e => onChange({ bodyKind: e.target.value, measurements: {} })}>
+        <select className="i-input" style={{ minHeight: 48 }} value={kind} onChange={e => onChange({ bodyKind: e.target.value, measurements: {} })}>
           <option value="">No guide</option>
           {Object.keys(guides).map(k => <option value={k} key={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}
         </select>
       </label>
+      {kind && <p className="i-small">Enter body measurements in centimetres. Leave both ends blank to skip a measurement.</p>}
       {Object.entries(guides[kind] || {}).map(([point, title]) => (
         <div key={point} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 8 }}>
           {directions[point] && <p className="i-small" style={{ gridColumn: '1 / -1', margin: 0 }}>{title}: {directions[point]}</p>}
@@ -62,7 +103,7 @@ function BodyRanges({ row, onChange }) {
           ))}
         </div>
       ))}
-    </details>
+    </div>
   );
 }
 
@@ -71,7 +112,9 @@ export function VariantRows({ rows, onChange, retail }) {
   return (
     <Well style={{ display: 'grid', gap: 12, padding: 16 }} data-testid="variant-rows">
       <Head
-        title="Sizes and types" hint="For example Small, Regular, Large. The change is added to the base price, in cedis."
+        title="Sizes and types" hint={retail
+          ? 'Add a size and choose a body size guide to help shoppers find their fit. Use one category for all sizes. Price changes are in cedis.'
+          : 'For example Small, Regular, Large. The change is added to the base price, in cedis.'}
         action={<Button size="sm" icon={Plus} onClick={() => onChange([...rows, { name: '', priceDelta: '0' }])}>Add a size or type</Button>}
       />
       {rows.map((row, i) => (
@@ -86,6 +129,7 @@ export function VariantRows({ rows, onChange, retail }) {
           {(retail || row.bodyKind) && <BodyRanges row={row} onChange={patch => onChange(swap(rows, i, patch))} />}
         </div>
       ))}
+      <MatchPreview rows={rows} />
     </Well>
   );
 }
