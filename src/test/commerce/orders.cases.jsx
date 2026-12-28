@@ -343,6 +343,61 @@ export function registerOrdersTests() {
         }
       });
 
+      const swift = { kind: 'COURIER', name: 'Swift' };
+      const readyDelivery = (courier, courierOptions) => ({
+        id: 's2', fulfilment: 'DELIVERY', canHandOver: true, stage: 'PACKED',
+        nextStages: ['OUT_FOR_DELIVERY'], courier, courierOptions,
+      });
+      async function openDispatch() {
+        mountPage(Orders, { route: '/orders' });
+        const sent = recordBodies();
+        fireEvent.click(within(await tile('s2')).getByText('Mark packed'));
+        fireEvent.click(await screen.findByText('Send out'));
+        return sent;
+      }
+
+      it('explicitly confirms null on a legacy dispatch without changing earlier steps', async () => {
+        const load = vi.spyOn(shopOrders, 'one').mockResolvedValue({ success: true, order: readyDelivery(null, []) });
+        try {
+          const sent = await openDispatch();
+          const stages = () => sent.filter(row => row.url.includes('/s2/stage')).map(row => row.body);
+          const confirm = await screen.findByText('Confirm dispatch');
+          expect(stages()).toEqual([{ stage: 'PACKED' }]);
+          fireEvent.click(confirm);
+          await screen.findByText('Out for delivery');
+          expect(stages()).toEqual([{ stage: 'PACKED' }, { stage: 'OUT_FOR_DELIVERY', expectedCourier: null }]);
+          expect(within(await tile('s2')).queryByText('Choose delivery service')).toBeNull();
+        } finally { load.mockRestore(); }
+      });
+
+      it.each([null, { kind: 'IN_HOUSE' }])('requires an available assignment before dispatch (%j)', async courier => {
+        const load = vi.spyOn(shopOrders, 'one').mockResolvedValue({ success: true, order: readyDelivery(courier, [swift]) });
+        try {
+          const sent = await openDispatch();
+          await screen.findByText(/Choose an available delivery service/);
+          expect(screen.queryByText('Confirm dispatch')).toBeNull();
+          expect(sent.filter(row => row.url.includes('/s2/stage'))).toHaveLength(1);
+        } finally { load.mockRestore(); }
+      });
+
+      it('submits the reviewed courier and requires reload after a conflicting confirmation', async () => {
+        const load = vi.spyOn(shopOrders, 'one').mockResolvedValueOnce({ success: true, order: readyDelivery(swift, [swift]) })
+          .mockResolvedValueOnce({ success: true, order: readyDelivery(null, [swift]) });
+        try {
+          const sent = await openDispatch();
+          await screen.findByText(/with Swift/);
+          fireEvent.click(screen.getByText('Confirm dispatch'));
+          // The stand-in returned an order without the courier we confirmed.
+          const reload = await screen.findByText('Reload order');
+          expect(sent.filter(row => row.url.includes('/s2/stage')).at(-1).body)
+            .toEqual({ stage: 'OUT_FOR_DELIVERY', expectedCourier: swift });
+          expect(screen.queryByText('Confirm dispatch')).toBeNull();
+          fireEvent.click(reload);
+          await screen.findByText(/Choose an available delivery service/);
+          expect(load).toHaveBeenCalledTimes(2);
+        } finally { load.mockRestore(); }
+      });
+
       it('moves an order one step forward', async () => {
         mountPage(Orders, { route: '/orders' });
         const s1 = await tile('s1');
