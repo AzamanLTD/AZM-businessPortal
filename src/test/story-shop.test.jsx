@@ -25,7 +25,7 @@ const product = (id, over = {}) => ({ id, name: `Item ${id}`, imageUrls: [`https
 let world;
 let posted;
 
-function mount({ as = 'owner', rights, at = '/marketing', admin = false } = {}) {
+function mount({ category = 'RETAIL', as = 'owner', rights, at = '/marketing', admin = false } = {}) {
   invalidatePermissionCache();
   const q = new URLSearchParams();
   if (as !== 'owner') q.set('as', as);
@@ -49,7 +49,7 @@ function mount({ as = 'owner', rights, at = '/marketing', admin = false } = {}) 
     ...home.routes, ...growthStandIn(q, home.who).routes,
   ]);
   const auth = {
-    user: home.user, bizProfile: { ...home.bizProfile, bizId: 'BIZ-1', category: 'RETAIL' },
+    user: home.user, bizProfile: { ...home.bizProfile, bizId: 'BIZ-1', category },
     isAdmin: admin, isAdminView: admin, isOwner: home.isOwner, selectedBusinessId: null, adminBusinesses: [], selectBusiness: () => {},
     refreshProfile: vi.fn(), isAuthenticated: true, authed: true, loading: false, logout: () => {},
   };
@@ -145,6 +145,119 @@ describe('posting', () => {
   const preview = () => within(screen.getByTestId('story-preview'));
   const choose = async (id) => fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`Item ${id}`) }));
   const addFile = (name, type) => fireEvent.change(screen.getByLabelText('Photo or video for the story'), { target: { files: [new File(['x'], name, { type })] } });
+
+  it('posts a hotel event photo without a room and keeps caption and preview in sync', async () => {
+    const auth = mount({ category: 'HOSPITALITY' });
+    await openTab();
+    const mark = await screen.findByLabelText('Show in Stay Events');
+    const words = screen.getByLabelText('A few words');
+    expect(screen.getByText(/Keep #event/).textContent).toContain('24 hours');
+    fireEvent.change(words, { target: { value: 'Jazz #events' } });
+    expect(mark.checked).toBe(false);
+    fireEvent.click(mark);
+    expect(words.value).toBe('Jazz #events #event');
+    expect(postButton().disabled).toBe(true);
+    addFile('a.png', 'image/png');
+    expect(preview().getByText('Jazz #events #event')).toBeTruthy();
+    fireEvent.click(mark);
+    expect(words.value).toBe('Jazz #events');
+    expect(postButton().disabled).toBe(true);
+    fireEvent.change(words, { target: { value: 'Live jazz #EVENT Friday' } });
+    expect(mark.checked).toBe(true);
+    fireEvent.click(postButton());
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].get('linkedBizId')).toBe(auth.bizProfile.id);
+    expect(posted[0].has('offers')).toBe(false);
+    expect(posted[0].get('caption')).toBe('Live jazz #EVENT Friday');
+    expect(posted[0].has('eventStartsAt')).toBe(false);
+    await waitFor(() => expect(mark.checked).toBe(false));
+  });
+
+  const time = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 16);
+  const setTime = (field, value) => fireEvent.change(screen.getByLabelText(field + ' (Ghana time)'), { target: { value } });
+  const prepare = async () => {
+    mount({ category: 'HOSPITALITY' });
+    await openTab();
+    fireEvent.click(await screen.findByLabelText('Show in Stay Events'));
+    fireEvent.click(screen.getByLabelText('List until the event ends'));
+    addFile('night.jpg', 'image/jpeg');
+    return screen.getByRole('button', { name: 'List event' });
+  };
+
+  it('publishes Ghana times only with server confirmation and removes an event after confirmation', async () => {
+    const button = await prepare();
+    const start = time(3), end = time(4);
+    const dates = { eventStartsAt: start + ':00.000Z', eventEndsAt: end + ':00.000Z' };
+    world.answer = () => {
+      const event = { ...dates, expiresAt: dates.eventEndsAt, id: 14, caption: 'Show #event', offers: [] };
+      world.stories = [event];
+      return { status: 201, body: { success: true, story: event } };
+    };
+    setTime('Starts', start);
+    setTime('Ends', end);
+    fireEvent.change(screen.getByLabelText('A few words'), { target: { value: 'Show #event' } });
+    fireEvent.click(button);
+    const row = within(await screen.findByTestId('story-14'));
+    expect(posted[0].get('eventStartsAt')).toBe(dates.eventStartsAt);
+    expect(posted[0].get('eventEndsAt')).toBe(dates.eventEndsAt);
+    expect(posted[0].has('offers')).toBe(false);
+    expect(row.getByText(/Ghana time/)).toBeTruthy();
+    expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/Event listed until/));
+    const cancel = row.getByRole('button', { name: /Cancel event listing/ });
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(cancel);
+    expect(world.stories).toHaveLength(1);
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByTestId('story-14')).toBeNull());
+    expect(toast.go).toHaveBeenCalledWith('Event listing removed');
+  });
+
+  it('rejects past, inverted, distant and untagged dates without silently posting a short story', async () => {
+    const button = await prepare();
+    for (const [start, end] of [[-1, 1], [3, 2], [3, 366]]) {
+      setTime('Starts', time(start));
+      setTime('Ends', time(end));
+      expect(button.disabled).toBe(true);
+    }
+    setTime('Ends', time(4));
+    expect(button.disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('A few words'), { target: { value: 'Jazz' } });
+    expect(button.disabled).toBe(true);
+    expect(posted).toHaveLength(0);
+  });
+
+  it('keeps a draft when only an ordinary story comes back', async () => {
+    const button = await prepare();
+    const start = time(3);
+    setTime('Starts', start);
+    setTime('Ends', time(4));
+    fireEvent.click(button);
+    expect(await screen.findByText(/event times were not confirmed/)).toBeTruthy();
+    expect(screen.getByLabelText('Starts (Ghana time)').value).toBe(start);
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it('does not truncate the caption to add an event tag', async () => {
+    mount({ category: 'HOSPITALITY' });
+    await openTab();
+    const mark = await screen.findByLabelText('Show in Stay Events');
+    const words = screen.getByLabelText('A few words');
+    fireEvent.change(words, { target: { value: 'x'.repeat(494) } });
+    fireEvent.click(mark);
+    expect(screen.getByText(/Shorten the caption/)).toBeTruthy();
+    expect(mark.checked).toBe(false);
+    expect(words.value).toHaveLength(494);
+    fireEvent.change(words, { target: { value: 'x'.repeat(493) } });
+    fireEvent.click(mark);
+    expect(words.value).toHaveLength(500);
+  });
+
+  it('keeps Stay Events out of retail stories', async () => {
+    mount();
+    await openTab();
+    await screen.findByLabelText('A few words');
+    expect(screen.queryByLabelText('Show in Stay Events')).toBeNull();
+  });
 
   it('shows the product in one box with its name and price, the words under it, and no button', async () => {
     world.products = [product('mug', { description: '\nThrown   by hand\nHolds 300 ml', stockLeft: 3 })];
