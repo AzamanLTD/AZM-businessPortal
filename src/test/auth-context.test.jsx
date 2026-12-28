@@ -239,6 +239,49 @@ describe('AuthProvider runtime behavior', () => {
     expect(mockQueryClient.removeQueries).toHaveBeenCalled();
   });
 
+  it('closes the desk on sign-out from another tab without sending a second logout', async () => {
+    mockAuth.restore.mockResolvedValue({ accessToken: 'old', user: { id: 9, role: 'BUSINESS' } });
+    mockBusiness.me.mockResolvedValue({ business: { id: 'old', name: 'Old shop' } });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('business-name')).toHaveTextContent('Old shop'));
+    localStorage.setItem('admin_selected_biz', 'new');
+    act(() => window.dispatchEvent(new StorageEvent('storage', {
+      storageArea: localStorage, key: 'biz_signed_out', newValue: '1',
+    })));
+    expect(screen.getByTestId('authed')).toHaveTextContent('false');
+    expect(screen.getByTestId('business-name').textContent).toBe('');
+    expect(mockSetAccessToken).toHaveBeenCalledWith(null);
+    expect(mockDisconnectSocket).toHaveBeenCalled();
+    expect(mockAuth.logout).not.toHaveBeenCalled();
+    expect(localStorage.getItem('admin_selected_biz')).toBe('new');
+  });
+
+  it('clears the desk before a slow logout finishes', async () => {
+    mockAuth.restore.mockResolvedValue({ accessToken: 'old', user: { id: 9, role: 'BUSINESS' } });
+    mockBusiness.me.mockResolvedValue({ business: { id: 'old', name: 'Old shop' } });
+    let finish;
+    mockAuth.logout.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('business-name')).toHaveTextContent('Old shop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
+    expect(screen.getByTestId('authed')).toHaveTextContent('false');
+    expect(localStorage.getItem('biz_user')).toBeNull();
+    expect(mockQueryClient.removeQueries).toHaveBeenCalled();
+    await act(async () => finish());
+  });
+
+  it('does not restore a signed-out desk after a network failure', async () => {
+    mockAuth.restore.mockResolvedValue({ accessToken: 'old', user: { id: 9, role: 'BUSINESS' } });
+    mockBusiness.me.mockResolvedValue({ business: { id: 'old', name: 'Old shop' } });
+    mockAuth.logout.mockRejectedValueOnce(new Error('offline'));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('business-name')).toHaveTextContent('Old shop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
+    await waitFor(() => expect(screen.getByTestId('authed')).toHaveTextContent('false'));
+    expect(screen.getByTestId('business-name').textContent).toBe('');
+    expect(localStorage.getItem('biz_user')).toBeNull();
+  });
+
   it('logout disconnects realtime state and clears persisted session selections', async () => {
     mockAuth.restore.mockResolvedValue({
       accessToken: 'access-logout',

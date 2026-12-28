@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { clearAccessToken, getAccessToken, logoutBusinessSession, request, setAccessToken } from './apiCore';
+import { clearAccessToken, getAccessToken, logoutBusinessSession, restoreBusinessSession, request, setAccessToken } from './apiCore';
 
 vi.mock('./socket', () => ({ disconnectSocket: vi.fn(), updateSocketToken: vi.fn() }));
 
@@ -90,4 +90,75 @@ it('retires a session before logout returns and leaves a later login alone', asy
   logout.resolve(reply({}));
   await leaving;
   expect(getAccessToken()).toBe('second');
+});
+
+it.each(['business', 'account'])('discards a late successful response after a %s change', async kind => {
+  setAccessToken('first');
+  const late = deferred();
+  vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(late.promise));
+  const old = request('/api/business/me');
+  if (kind === 'business') localStorage.setItem('admin_selected_biz', 'other');
+  else setAccessToken('second');
+  late.resolve(reply({ business: { id: 'old' } }));
+  await expect(old).rejects.toMatchObject({ code: 'REQUEST_CONTEXT_CHANGED' });
+});
+
+it('does not restore an outgoing cookie after an offline logout until fresh sign-in', async () => {
+  setAccessToken('first');
+  const send = vi.fn().mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(reply({ accessToken: 'renewed' }));
+  vi.stubGlobal('fetch', send);
+  await expect(logoutBusinessSession()).rejects.toThrow('offline');
+  await expect(restoreBusinessSession()).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
+  setAccessToken('second');
+  await expect(restoreBusinessSession()).resolves.toMatchObject({ accessToken: 'renewed' });
+});
+
+it('reuses a completed renewal when a slower request returns 401', async () => {
+  const late = deferred();
+  setAccessToken('first');
+  const send = vi.fn().mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce(reply({}, 401))
+    .mockResolvedValueOnce(reply({ accessToken: 'fresh' }))
+    .mockResolvedValueOnce(reply({ saved: true }))
+    .mockResolvedValueOnce(reply({ saved: true }));
+  vi.stubGlobal('fetch', send);
+  const old = save();
+  await save();
+  late.resolve(reply({}, 401));
+  await expect(old).resolves.toEqual({ saved: true });
+  expect(send.mock.calls[4][1].headers.get('Authorization')).toBe('Bearer fresh');
+  expect(send.mock.calls.filter(([url]) => url.endsWith('/business-session'))).toHaveLength(1);
+});
+
+it.each([429, 503])('preserves the session on refresh status %i without replaying a write', async status => {
+  setAccessToken('first');
+  const send = vi.fn().mockResolvedValueOnce(reply({}, 401)).mockResolvedValueOnce(reply({}, status));
+  vi.stubGlobal('fetch', send);
+  await expect(save()).rejects.toMatchObject({ statusCode: status });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(getAccessToken()).toBe('first');
+});
+
+it.each(['login', 'sso'])('waits for logout before starting %s on the same browser', async method => {
+  setAccessToken('first');
+  const late = deferred();
+  const send = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValueOnce(reply({ accessToken: 'second' }));
+  vi.stubGlobal('fetch', send);
+  const leaving = logoutBusinessSession();
+  const login = request('/api/auth/business-session/' + method, { method: 'POST' });
+  expect(send).toHaveBeenCalledTimes(1);
+  late.resolve(reply({}));
+  await leaving;
+  await expect(login).resolves.toEqual({ accessToken: 'second' });
+});
+
+it('reports an unconfirmed logout and keeps the outgoing cookie blocked', async () => {
+  setAccessToken('first');
+  const send = vi.fn().mockResolvedValueOnce(reply({}, 503));
+  vi.stubGlobal('fetch', send);
+  await expect(logoutBusinessSession()).rejects.toThrow('not confirmed');
+  await expect(restoreBusinessSession()).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
 });
