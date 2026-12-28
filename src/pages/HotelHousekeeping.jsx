@@ -47,13 +47,21 @@ import {
 export default function HotelHousekeeping() {
   const auth = useAuth();
   const businessId = auth?.bizProfile?.id;
-  const scope = JSON.stringify([businessId, auth?.user?.id]);
-  return <HotelHousekeepingBoard key={scope} businessId={businessId} />;
+  const { allowed, resolving } = useRights();
+  const can = {
+    board: allowed('hotel.housekeeping.manage'),
+    inspect: allowed('hotel.housekeeping.inspect'),
+    employees: allowed('employees.view'),
+    rooms: allowed('hotel.rooms.view'),
+  };
+
+  // Discard task selections, assignment choices and drafts on a role change.
+  const scope = JSON.stringify([businessId, auth?.user?.id, resolving, can]);
+  return <HotelHousekeepingBoard key={scope} businessId={businessId} can={can} resolving={resolving} />;
 }
 
-function HotelHousekeepingBoard({ businessId }) {
+function HotelHousekeepingBoard({ businessId, can, resolving }) {
   const queryClient = useQueryClient();
-  const { allowed, resolving } = useRights();
   const inUse = usePaneActive();
   const hotelOpsApi = hotelOpsApiFor(businessId);
   const auth = useAuth();
@@ -74,12 +82,6 @@ function HotelHousekeepingBoard({ businessId }) {
     return () => window.clearInterval(timer);
   }, [inUse]);
 
-  const can = {
-    board: allowed('hotel.housekeeping.manage'),
-    inspect: allowed('hotel.housekeeping.inspect'),
-    employees: allowed('employees.view'),
-    rooms: allowed('hotel.rooms.view'),
-  };
 
   // ── What the server holds ────────────────────────────────────────────────
   const boardQuery = useQuery({
@@ -90,7 +92,14 @@ function HotelHousekeepingBoard({ businessId }) {
     enabled: can.board && !resolving,
     refetchInterval: inUse ? 30_000 : false,
   });
-  const tasks = boardQuery.data || [];
+  const hasBoard = can.board && !resolving && !isLost(boardQuery);
+  const tasks = hasBoard ? boardQuery.data || [] : [];
+  useEffect(() => {
+    if (!hasBoard) {
+      setCreating(false);
+      setSelectedId(null);
+    }
+  }, [hasBoard]);
 
   // Only people who may read the team are asked for it.
   const employeesQuery = useQuery({
@@ -101,7 +110,8 @@ function HotelHousekeepingBoard({ businessId }) {
     enabled: can.employees && can.board && !resolving,
     staleTime: 60_000,
   });
-  const housekeepers = assignable(employeesQuery.data || []);
+  const employees = hasBoard && can.employees && !isLost(employeesQuery) ? employeesQuery.data : undefined;
+  const housekeepers = assignable(employees || []);
 
   // Someone who can be given tasks can also take one. The team list says which
   // row is theirs; without the right to read it, their own employment does.
@@ -122,7 +132,7 @@ function HotelHousekeepingBoard({ businessId }) {
     queryKey: ['hotelRooms', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => readRooms(await hotelOpsApi.getRooms()),
-    enabled: creating && can.rooms,
+    enabled: creating && hasBoard && can.rooms,
     staleTime: 30_000,
   });
   const templatesQuery = useQuery({
@@ -130,7 +140,7 @@ function HotelHousekeepingBoard({ businessId }) {
     queryKey: ['hotelTemplates', businessId, myUserId],
     placeholderData: () => undefined,
     queryFn: async () => readTemplates(await hotelOpsApi.getHousekeepingTemplates()),
-    enabled: creating && can.board,
+    enabled: creating && hasBoard,
     staleTime: 60_000,
   });
 
@@ -204,7 +214,7 @@ function HotelHousekeepingBoard({ businessId }) {
 
   // ── Filters ──────────────────────────────────────────────────────────────
   const floors = [...new Set(tasks.map((t) => t.room?.floor ?? null))].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
-  const staff = employeesQuery.data
+  const staff = employees
     ? housekeepers.map((e) => ({ value: e.id, label: employeeName(e) }))
     : [...new Map(tasks.filter((t) => t.employee).map((t) => [t.employee.id, { value: t.employee.id, label: employeeName(t.employee) }])).values()];
   const shown = tasks.filter((t) => (
@@ -220,7 +230,7 @@ function HotelHousekeepingBoard({ businessId }) {
       <PageHead
         title="Housekeeping"
         lede="Rooms to clean and inspect, who has them, and how long they have been open."
-        actions={can.board && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="new-task">Add a task</Button>}
+        actions={hasBoard && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="new-task">Add a task</Button>}
       />
 
       <div className="i-stack">
@@ -276,7 +286,7 @@ function HotelHousekeepingBoard({ businessId }) {
                     </CardHead>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, minHeight: 120 }}>
                       {inColumn.length === 0 && <p className="i-small" style={{ textAlign: 'center', margin: '18px 0' }}>{filtering ? 'None match the filters.' : 'Nothing here.'}</p>}
-                      {inColumn.map((task) => <TaskCard myUserId={myUserId} key={task.id} task={task} now={now} employees={employeesQuery.data} onOpen={() => setSelectedId(task.id)} />)}
+                      {inColumn.map((task) => <TaskCard myUserId={myUserId} key={task.id} task={task} now={now} employees={employees} onOpen={() => setSelectedId(task.id)} />)}
                     </div>
                   </Card>
                 );
@@ -289,11 +299,11 @@ function HotelHousekeepingBoard({ businessId }) {
       <TaskDialog
         task={selected} now={now} onClose={() => setSelectedId(null)}
         roomHasOpenTask={Boolean(selected && tasks.some((t) => t.id !== selected.id && t.roomId === selected.roomId && (t.status === 'PENDING' || t.status === 'IN_PROGRESS')))}
-        can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} theOwner={theOwner} myUserId={myUserId} employees={employeesQuery.data}
+        can={can} housekeepers={housekeepers} employeesQuery={employeesQuery} me={me} theOwner={theOwner} myUserId={myUserId} employees={employees}
         mutations={{ assign: assignMutation, tick: tickMutation, complete: completeMutation, inspect: inspectMutation }}
       />
       <CreateDialog
-        open={creating} onClose={() => setCreating(false)} canRooms={can.rooms}
+        open={creating && hasBoard} onClose={() => setCreating(false)} canRooms={can.rooms}
         roomsQuery={roomsQuery} templatesQuery={templatesQuery} onCreated={() => { setCreating(false); refresh(); }}
       />
     </div>

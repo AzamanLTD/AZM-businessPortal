@@ -37,10 +37,10 @@ export const DAY = 86_400_000;
  *    fetched they are unknown, not refused: let the server answer.
  */
 export function useRights() {
-  const { hasPermission, status, isOwner } = usePermission();
+  const { hasPermission, status, isOwner, hasConfirmedRights } = usePermission();
   return {
     resolving: status === 'unresolved' && isOwner !== true,
-    allowed: (keys) => status === 'unavailable' || (status === 'unresolved' && isOwner === true) || hasPermission(keys),
+    allowed: (keys) => (status === 'unavailable' && !hasConfirmedRights) || (status === 'unresolved' && isOwner === true) || hasPermission(keys),
   };
 }
 

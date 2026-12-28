@@ -60,12 +60,13 @@ function startServer(search = '') {
 
 const asked = (method, pattern) => sent.filter((r) => r.method === method && pattern.test(r.path));
 
-function mount(ui, home) {
+function mount(ui, home, onClient) {
   const auth = {
     user: { id: home.user.id, role: home.user.role }, bizProfile: home.bizProfile,
     isAdmin: home.isAdmin, isAdminView: home.isAdmin, isOwner: home.bizProfile?.userId === home.user.id,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
+  onClient?.(client);
   return render(
     <QueryClientProvider client={client}>
       <AuthContext.Provider value={auth}>
@@ -118,6 +119,19 @@ describe('what the pages read from the server', () => {
 
 // ── Front desk ───────────────────────────────────────────────────────────────
 describe('front desk', () => {
+  it('closes the walk-in and discards guest data when management becomes read-only', async () => {
+    let client;
+    mount(<HotelFrontDesk />, startServer('as=staff&rights=hotel.front_desk.manage,reservations.manage,hotel.rooms.view'), (c) => { client = c; });
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(screen.getByTestId('walk-in-open'));
+    await screen.findByLabelText("Guest's AZM-ID");
+    client.setQueriesData({ queryKey: ['business-rights'] }, ['hotel.guests.view']);
+    await waitFor(() => expect(screen.queryByTestId('walk-in-open')).toBeNull());
+    expect(screen.queryByLabelText("Guest's AZM-ID")).toBeNull();
+    await screen.findByText('kojo.appiah');
+    expect(asked('GET', /hotel\/front-desk/).length).toBeGreaterThan(1);
+  });
+
   it('shows the day as the server holds it: names, rooms, amounts in cedis, counts', async () => {
     mount(<HotelFrontDesk />, startServer());
     expect(await screen.findByText('kojo.appiah')).toBeTruthy();                 // an arrival
@@ -556,6 +570,18 @@ describe('check-in', () => {
 
 // ── Housekeeping ─────────────────────────────────────────────────────────────
 describe('housekeeping', () => {
+  it('closes an open clean and its assignment controls when access is revoked', async () => {
+    let client;
+    mount(<HotelHousekeeping />, startServer('as=staff&emp=4&rights=hotel.housekeeping.manage,employees.view'), (c) => { client = c; });
+    fireEvent.click(await cardOf('Room 105'));
+    await screen.findByTestId('task-dialog');
+    client.setQueriesData({ queryKey: ['business-rights'] }, []);
+    await screen.findByText('You do not have access to housekeeping.');
+    expect(screen.queryByTestId('task-dialog')).toBeNull();
+    expect(screen.queryByText('Room 105')).toBeNull();
+    expect(screen.queryByTestId('new-task')).toBeNull();
+  });
+
   it('shows the board the server holds: rooms, who has them, checklist progress', async () => {
     mount(<HotelHousekeeping />, startServer());
     expect((await screen.findAllByTestId('task-card')).length).toBe(13);

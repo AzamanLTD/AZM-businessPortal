@@ -118,11 +118,15 @@ describe('a refresh that fails', () => {
   it('does not keep the last answer when the server refuses the person', async () => {
     open(HotelFrontDesk, 'HOTEL');
     await screen.findAllByTestId('arrival-row');
+    fireEvent.click(screen.getByTestId('walk-in-open'));
+    await screen.findByLabelText("Guest's AZM-ID");
     down = { path: /front-desk/, status: 403 };
     await refresh();
     expect(await screen.findByText("You do not have access to today's front desk.")).toBeTruthy();
     expect(screen.queryAllByTestId('arrival-row')).toHaveLength(0);
     expect(screen.queryByTestId('out-of-date')).toBeNull();
+    expect(screen.queryByLabelText("Guest's AZM-ID")).toBeNull();
+    expect(screen.queryByTestId('walk-in-open')).toBeNull();
     down = { path: /front-desk/, status: 500 };
     await refresh();
     expect(screen.queryAllByTestId('arrival-row')).toHaveLength(0);

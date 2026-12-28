@@ -70,15 +70,7 @@ vi.mock('@/lib/api', () => ({
   request: mockRequest,
 }));
 vi.mock('@/lib/apiCore', () => ({ request: mockCoreRequest, setAccessToken: vi.fn() }));
-vi.mock('@/lib/marketplaceApi', () => ({
-  transitApi: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
-  transit: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
-  cargoApi: {
-    // GET /api/business-os/transit/cargo answers { success, parcels } (routes/businessOSRoutes.js)
-    list: vi.fn().mockResolvedValue({ success: true, parcels: [] }),
-    create: vi.fn(), updateStatus: vi.fn(),
-  },
-  hotelOpsApi: {
+const mockHotelOps = vi.hoisted(() => ({
     getRooms: vi.fn().mockResolvedValue({ rooms: [] }),
     // Front desk reads are admin-viewable; the legacy mutations are not.
     // GET .../hotel/front-desk answers { overview }, .../room-rack { rack }.
@@ -87,7 +79,17 @@ vi.mock('@/lib/marketplaceApi', () => ({
       inHouseList: [{ id: 'res-2', status: 'CHECKED_IN', customer: { username: 'in.house' }, room: null, startDatetime: '2026-11-29T00:00:00.000Z', endDatetime: '2026-12-02T00:00:00.000Z', amountUsdc: 90, depositUsdc: 0 }],
       departureList: [] } }),
     getRoomRack: vi.fn().mockResolvedValue({ success: true, rack: [] }),
+  }));
+vi.mock('@/lib/marketplaceApi', () => ({
+  transitApi: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
+  transit: { list: vi.fn().mockRejectedValue(OWNER_ONLY_ERR) },
+  cargoApi: {
+    // GET /api/business-os/transit/cargo answers { success, parcels } (routes/businessOSRoutes.js)
+    list: vi.fn().mockResolvedValue({ success: true, parcels: [] }),
+    create: vi.fn(), updateStatus: vi.fn(),
   },
+  hotelOpsApi: mockHotelOps,
+  hotelOpsApiFor: () => mockHotelOps,
   bookingOpsApi: {
     bookingDashboard: vi.fn().mockResolvedValue({ data: {} }),
     invoiceStats: vi.fn().mockResolvedValue({ data: {} }),
