@@ -5,10 +5,6 @@ test('offline sign-out clears the real desk and a reload cannot reuse the old co
   const portal = 'http://localhost:5188';
   let restores = 0;
   let logouts = 0;
-  // This returning owner has completed the dashboard tour.
-  await context.addInitScript(() => {
-    localStorage.setItem('azm-bp-tour-completed', JSON.stringify({ [JSON.stringify(['shop:7', 'dashboard'])]: true }));
-  });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin === portal) return route.continue();
@@ -36,11 +32,18 @@ test('offline sign-out clears the real desk and a reload cannot reuse the old co
     return route.fulfill({ status: 404, headers, json: {} });
   });
   await page.goto(portal, { waitUntil: 'commit' });
+  // Dismiss the setup guide as the owner would. Its completion must survive
+  // opening another tab without either tab rewriting the stored tour state.
+  const guide = page.getByRole('dialog', { name: 'Business setup guide' });
+  await expect(guide).toBeVisible({ timeout: 45000 });
+  await guide.getByRole('button', { name: 'Skip' }).click();
+  await expect(guide).toBeHidden();
   const account = page.getByRole('button', { name: 'Your account' });
   await expect(account).toBeVisible({ timeout: 45000 });
   const sibling = await context.newPage();
   await sibling.goto(portal, { waitUntil: 'commit' });
   await expect(sibling.getByRole('button', { name: 'Your account' })).toBeVisible({ timeout: 30000 });
+  await expect(sibling.getByRole('dialog', { name: 'Business setup guide' })).toHaveCount(0);
   await page.bringToFront();
   await account.click();
   const before = restores;
