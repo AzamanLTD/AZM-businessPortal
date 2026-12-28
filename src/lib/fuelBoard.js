@@ -33,7 +33,7 @@ export function fuelBoardApiFor(businessId) {
     price: (station, grade, priceGhs) => put(at(station, grade), { priceGhs }),
     drop: (station, grade) => send(at(station, grade), { method: 'DELETE' }),
     stillRight: (station) => send(`/api/business-os/fuel/stations/${encodeURIComponent(station)}/still-right`, { method: 'POST' }),
-    priceEverywhere: (grade, priceGhs) => put(`/api/business-os/fuel/grades/${encodeURIComponent(grade)}/price`, { priceGhs }),
+    priceEverywhere: (grade, priceGhs, expectedStationIds) => put(`/api/business-os/fuel/grades/${encodeURIComponent(grade)}/price`, { priceGhs, expectedStationIds }),
   };
 }
 

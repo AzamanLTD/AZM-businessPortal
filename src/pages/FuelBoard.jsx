@@ -87,6 +87,12 @@ function Board({ businessId, userId }) {
       if (close) setAsking(null);
     },
     onError: (error) => {
+      if (error.statusCode === 409 && error.code === 'STATION_SET_CHANGED') {
+        toast.stop('The stations selling this fuel changed. Review the new list before saving again.');
+        setAsking(null);
+        // An offline refresh must not bring the old bulk editor back.
+        return client.resetQueries({ queryKey: key, exact: true });
+      }
       toast.stop(error.message || 'That was not saved. Try again.');
       if (isRefusal(error)) {
         // A permission or station can disappear between opening and saving.
@@ -231,6 +237,21 @@ function Ask({ asking, grades, stations, busy, api, act, onCancel }) {
   const [text, setText] = useState(kind === 'price' ? line.priceGhs || '' : '');
   const [wrong, setWrong] = useState('');
   const chosen = grades.find((g) => g.id === grade);
+  // Include temporarily finished grades. A price change never restocks fuel.
+  const selling = (id) => stations.filter(s => s.board.some(l => l.grade === id));
+  const [reviewed, setReviewed] = useState(() => selling(grade).map(s => s.id));
+  const targets = kind === 'everywhere' ? selling(grade) : [];
+  const targetIds = new Set(targets.map(s => s.id));
+  const changed = kind === 'everywhere' && (!chosen || !targets.length ||
+    targetIds.size !== targets.length || reviewed.length !== targets.length ||
+    new Set(reviewed).size !== reviewed.length ||
+    reviewed.some(id => typeof id !== 'string' || !id.trim() || !targetIds.has(id)));
+  useEffect(() => {
+    if (changed && !busy) {
+      toast.stop('The stations selling this fuel changed. Open the price editor again to review them.');
+      onCancel();
+    }
+  }, [changed, busy, onCancel]);
   const unit = chosen?.unit || line?.unit || 'litre';
 
   if (kind === 'drop') {
@@ -247,20 +268,27 @@ function Ask({ asking, grades, stations, busy, api, act, onCancel }) {
 
   const submit = (event) => {
     event.preventDefault();
+    if (busy || changed) return;
     const empty = !text.trim();
     const price = empty ? null : readPrice(text);
     if (price?.error) { setWrong(price.error); return; }
     if (kind === 'add') { act('ask', () => api.add(station.id, line.grade, price?.value), `${line.label}: available`, true); return; }
     if (empty && (kind === 'everywhere' || !line.priceGhs)) { setWrong('Give the price in cedis, like 15.50.'); return; }
-    if (kind === 'everywhere') { act('ask', () => api.priceEverywhere(grade, price.value), `${chosen.label}: ${fmtGhs(price.value)} everywhere`, true); return; }
+    if (kind === 'everywhere') { act('ask', () => api.priceEverywhere(grade, price.value, reviewed), `${chosen.label}: ${fmtGhs(price.value)} everywhere`, true); return; }
     act('ask', () => api.price(station.id, line.grade, price?.value ?? null), price ? `${line.label}: ${fmtGhs(price.value)}` : `${line.label} has no price now`, true);
   };
-  const others = kind === 'everywhere' ? stations.filter((s) => s.board.some((l) => l.grade === grade)).length : 0;
+  const others = targets.length;
 
   return (
     <form className="i-stack" onSubmit={submit} noValidate>
       {kind === 'everywhere' && (
-        <Select label="Which fuel?" value={grade} onChange={(e) => setGrade(e.target.value)} disabled={busy}
+        <Select label="Which fuel?" value={grade} onChange={(e) => {
+          const next = e.target.value;
+          setGrade(next);
+          setReviewed(selling(next).map(s => s.id));
+          setText('');
+          setWrong('');
+        }} disabled={busy}
           options={sold.map((g) => ({ value: g.id, label: g.label }))} />
       )}
       <Input label={`Price of one ${unit}, in cedis${kind === 'add' ? ' (you may add it later)' : ''}`} inputMode="decimal" autoComplete="off" placeholder="15.50"
@@ -272,9 +300,14 @@ function Ask({ asking, grades, stations, busy, api, act, onCancel }) {
           : kind === 'everywhere' ? `Changes ${others === 1 ? '1 station that sells' : `${others} stations that sell`} it. Whether there is any stays as each station said.`
             : 'Only the price changes. Whether there is any stays as you said.'}
       </p>
+      {kind === 'everywhere' && !changed && (
+        <ul aria-label="Stations receiving this price" className="i-small" style={{ maxHeight: 160, overflowY: 'auto' }}>
+          {targets.map(s => <li key={s.id}>{s.label || s.address || s.id}</li>)}
+        </ul>
+      )}
       <div style={{ ...wrap, justifyContent: 'flex-end' }}>
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" busy={busy}>{kind === 'add' ? 'We have it' : 'Save'}</Button>
+        <Button type="submit" variant="primary" busy={busy} disabled={changed}>{kind === 'add' ? 'We have it' : 'Save'}</Button>
       </div>
     </form>
   );
