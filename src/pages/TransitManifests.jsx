@@ -32,6 +32,7 @@ import { transitOpsApi, cargoApi } from '@/lib/marketplaceApi';
 import {
   Avatar, Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tabs, Tag,
 } from '@/components/instrument';
+import { ParcelSize } from '@/components/transit/ParcelLimits';
 import { toast } from '@/lib/toast';
 import { usePaneActive } from '@/lib/paneActive';
 import { PaymentChip, usePaymentsOf } from '@/components/payments/PaymentLink';
@@ -72,7 +73,7 @@ const PAYMENT = {
 };
 const TO_COLLECT = { label: 'To collect', tone: 'hold' };
 const BOOKING_TONE = { IN_PROGRESS: 'go', COMPLETED: 'neutral', NO_SHOW: 'stop' };
-const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', weightKg: '', priceGhs: '', fragile: false };
+const BLANK_PARCEL = { senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', description: '', size: '', weightKg: '', priceGhs: '', fragile: false };
 // Two fields side by side, one above the other on a phone.
 const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
 const FOOT = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 4 };
@@ -314,6 +315,7 @@ export default function TransitManifests() {
       transitTripId: f.tripId, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(), receiverPhone: f.receiverPhone.trim(),
       description: f.description.trim(), weightKg, priceGhs, fragile: f.fragile,
     };
+    if (f.size) body.size = f.size;
     if (f.senderPhone.trim()) body.senderPhone = f.senderPhone.trim();
     setBusy(true);
     setParcelError('');
@@ -649,6 +651,7 @@ export default function TransitManifests() {
               <Input label="Receiver" value={parcelForm.receiverName} onChange={(e) => setParcelForm({ ...parcelForm, receiverName: e.target.value })} />
               <Input label="Receiver phone" value={parcelForm.receiverPhone} onChange={(e) => setParcelForm({ ...parcelForm, receiverPhone: e.target.value })} />
             </div>
+            <ParcelSize label="Parcel size" value={parcelForm.size} onChange={(size) => setParcelForm({ ...parcelForm, size })} />
             <Input label="What it is" placeholder="Document envelope" value={parcelForm.description} onChange={(e) => setParcelForm({ ...parcelForm, description: e.target.value })} />
             <div style={PAIR}>
               <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" value={parcelForm.weightKg} onChange={(e) => setParcelForm({ ...parcelForm, weightKg: e.target.value })} />
