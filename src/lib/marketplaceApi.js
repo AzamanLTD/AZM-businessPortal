@@ -691,6 +691,8 @@ export const transitOpsApi = {
 
 // ── Transit: Cargo & IROPS ─────────────────────────────────────────────────────
 export const cargoApi = {
+  limits: () => request('/api/business-os/transit/parcel-limits'),
+  saveLimits: (data) => request('/api/business-os/transit/parcel-limits', { method: 'PUT', body: JSON.stringify(data) }),
   declineRequest: (id, reason) => request(`/api/business-os/transit/parcel-requests/${encodeURIComponent(id)}/decline`, {
     method: 'POST', body: JSON.stringify({ reason }),
   }),

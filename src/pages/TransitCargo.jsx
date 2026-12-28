@@ -23,6 +23,7 @@ import { cargoApi, transit as transitApi } from '@/lib/marketplaceApi';
 import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
 } from '@/components/instrument';
+import ParcelLimits, { ParcelSize } from '@/components/transit/ParcelLimits';
 import { toast } from '@/lib/toast';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
@@ -45,7 +46,7 @@ const COLUMNS = [
 ];
 const BLANK = {
   transitTripId: '', senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', receiverAddress: '',
-  description: '', weightKg: '', priceGhs: '', fragile: false, notes: '',
+  description: '', size: '', weightKg: '', priceGhs: '', fragile: false, notes: '',
 };
 // Two fields side by side, one above the other on a phone.
 const PAIR = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' };
@@ -120,6 +121,7 @@ export default function TransitCargo() {
       transitTripId: f.transitTripId, senderName: f.senderName.trim(), receiverName: f.receiverName.trim(),
       receiverPhone: f.receiverPhone.trim(), description: f.description.trim(), weightKg, priceGhs, fragile: f.fragile,
     };
+    if (f.size) body.size = f.size;
     for (const k of ['senderPhone', 'receiverAddress', 'notes']) if (f[k].trim()) body[k] = f[k].trim();
     setBusy(true);
     try {
@@ -236,7 +238,9 @@ export default function TransitCargo() {
       <PageHead
         title="Cargo"
         lede="Parcels carried on your trips, from loading to delivery."
-        actions={mayManage && !isAdminView ? <Button variant="primary" icon={Plus} onClick={() => { setForm(BLANK); setFormError(''); }}>Add a parcel</Button> : null}
+        actions={mayManage && !isAdminView ? <>
+          {rights.status === 'resolved' && <ParcelLimits key={JSON.stringify([user?.id, bizProfile?.id])} />}
+          <Button variant="primary" icon={Plus} onClick={() => { setForm(BLANK); setFormError(''); }}>Add a parcel</Button></> : null}
       >
         {ready && mayView && filters}
       </PageHead>
@@ -299,6 +303,7 @@ export default function TransitCargo() {
               <Input label="Receiver phone" placeholder="+233 55 123 4567" value={form.receiverPhone} onChange={(e) => setForm({ ...form, receiverPhone: e.target.value })} />
             </div>
             <Input label="Receiver address (optional)" placeholder="House 12, Adum, Kumasi" value={form.receiverAddress} onChange={(e) => setForm({ ...form, receiverAddress: e.target.value })} />
+            <ParcelSize label="Parcel size" value={form.size} onChange={(size) => setForm({ ...form, size })} />
             <Input label="What it is" placeholder="Documents, a laptop, sacks of garri" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             <div style={PAIR}>
               <Input label="Weight (kg)" type="number" min="0" step="0.1" inputMode="decimal" placeholder="5" value={form.weightKg} onChange={(e) => setForm({ ...form, weightKg: e.target.value })} />

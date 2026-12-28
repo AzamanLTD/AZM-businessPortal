@@ -1265,10 +1265,39 @@ describe('Cargo', () => {
     expect(askedFor('/proof', 'PATCH')).toBe(false);
   }, T);
 
+  it('checks operator limits against the saved answer before closing', async () => {
+    const pattern = /^\/api\/business-os\/transit\/parcel-limits$/;
+    const original = { maxWeightKg: null, maxSize: null, allowFragile: true };
+    const update = { maxWeightKg: 4.5, maxSize: 'SMALL', allowFragile: false };
+    let tries = 0;
+    const reply = (parcelLimits) => ({ status: 200, body: { success: true, parcelLimits } });
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [
+      { verb: 'GET', pattern, answer: () => reply(original) },
+      { verb: 'PUT', pattern, answer: () => reply(++tries === 1 ? original : update) },
+    ] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Parcel limits' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Parcel limits' }));
+    const kg = form.getByLabelText('Maximum kg per parcel');
+    const submit = form.getByRole('button', { name: 'Save parcel limits' });
+    fireEvent.change(kg, { target: { value: '-1' } });
+    fireEvent.click(submit);
+    expect(await screen.findByText(/Enter a weight above zero/)).toBeTruthy();
+    expect(tries).toBe(0);
+    fireEvent.change(kg, { target: { value: '4.5' } });
+    fireEvent.change(form.getByLabelText('Maximum size'), { target: { value: 'SMALL' } });
+    fireEvent.click(form.getByLabelText('Accept fragile parcels'));
+    fireEvent.click(submit);
+    expect(await screen.findByText(/Save not confirmed/)).toBeTruthy();
+    expect(asked.find(r => r.method === 'PUT' && pattern.test(r.path)).body).toEqual(update);
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Parcel limits' })).toBeNull());
+  }, T);
+
   it('shows the receiver\u2019s code once when a parcel is added, and never in the list', async () => {
     open(TransitCargo, '', { route: '/transit-cargo' });
     fireEvent.click(await screen.findByRole('button', { name: 'Add a parcel' }));
     const form = await screen.findByRole('dialog', { name: 'Add a parcel' });
+    fireEvent.change(within(form).getByLabelText('Parcel size'), { target: { value: 'MEDIUM' } });
     const trip = within(form).getByLabelText('Trip');
     await waitFor(() => expect(within(trip).getAllByRole('option').length).toBeGreaterThan(1));
     fireEvent.change(trip, { target: { value: within(trip).getAllByRole('option')[1].value } });
@@ -1278,6 +1307,7 @@ describe('Cargo', () => {
     expect(document.body.textContent).not.toMatch(/482 ?913/);
     fireEvent.click(within(form).getByRole('button', { name: 'Add parcel' }));
     const shown = await screen.findByRole('dialog', { name: 'Code for the receiver' });
+    expect(asked.find(r => r.method === 'POST' && r.path.endsWith('/transit/cargo')).body.size).toBe('MEDIUM');
     expect(within(shown).getByLabelText('Handover code').textContent).toBe('482 913');
     expect(within(shown).getByText('W-7K3M9P')).toBeTruthy();
     fireEvent.click(within(shown).getByRole('button', { name: 'I have given it' }));
