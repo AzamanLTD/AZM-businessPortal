@@ -691,6 +691,9 @@ export const transitOpsApi = {
 
 // ── Transit: Cargo & IROPS ─────────────────────────────────────────────────────
 export const cargoApi = {
+  declineRequest: (id, reason) => request(`/api/business-os/transit/parcel-requests/${encodeURIComponent(id)}/decline`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  }),
   requests: (tripId, cursor) => {
     const params = new URLSearchParams();
     if (tripId) params.set('tripId', tripId);

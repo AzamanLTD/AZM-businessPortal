@@ -1180,6 +1180,47 @@ describe('Cargo', () => {
     expect(await screen.findByText('Inspect parcel')).toBeTruthy();
   }, T);
 
+  it('requires a reason and matching confirmation before declining a parcel', async () => {
+    const details = {
+      senderName: 'Ama', senderPhone: '+233241234567', receiverName: 'Esi', receiverPhone: '+233551234567',
+      transitTripId: 't1', description: 'Box of glass', fragile: true,
+    };
+    const request = {
+      ...details, id: 'request-9', origin: 'Accra', destination: 'Kumasi', departureAt: '2030-01-01T08:00:00Z',
+      weightKg: 8, size: 'MEDIUM', status: 'REQUESTED',
+    };
+    let tries = 0;
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/parcel-requests$/, feed: 'requests',
+      answer: () => ({ status: 200, body: { success: true, requests: tries === 2 ? [] : [request] } }),
+    }, {
+      verb: 'POST', pattern: /^\/api\/business-os\/transit\/parcel-requests\/request-9\/decline$/,
+      answer: () => ({ status: 200, body: { success: true, request: {
+        ...request, id: ++tries === 2 ? request.id : 'other', status: 'DECLINED', declineReason: 'CAPACITY',
+      } } }),
+    }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Parcel requests' }));
+    await screen.findByText('Inspect parcel');
+    expect(screen.queryByText('Next requests')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect parcel' }));
+    fireEvent.click(screen.getByText('Decline request'));
+    expect(screen.getByText('Confirm decline').closest('button').disabled).toBe(true);
+    fireEvent.click(screen.getByText('Back to inspection'));
+    expect(tries).toBe(0);
+    fireEvent.click(screen.getByText('Decline request'));
+    fireEvent.change(screen.getByLabelText('Reason for declining'), { target: { value: 'CAPACITY' } });
+    fireEvent.click(screen.getByText('Confirm decline'));
+    expect(await screen.findByText(/Decline not confirmed/)).toBeTruthy();
+    expect(screen.getByLabelText('Reason for declining').value).toBe('CAPACITY');
+    await waitFor(() => expect(screen.getByText('Confirm decline').closest('button').disabled).toBe(false));
+    fireEvent.click(screen.getByText('Confirm decline'));
+    expect(await screen.findByText('No requests awaiting inspection.')).toBeTruthy();
+    expect(asked.filter(r => r.path.endsWith('/decline')).map(r => r.body)).toEqual([
+      { reason: 'CAPACITY' }, { reason: 'CAPACITY' },
+    ]);
+    expect(askedFor('/transit/cargo', 'POST')).toBe(false);
+  }, T);
+
   it('inspects a request without editing the contacts or using the declared weight as a measurement', async () => {
     const details = {
       senderName: 'Ama', senderPhone: '+233241234567', receiverName: 'Esi', receiverPhone: '+233551234567',
