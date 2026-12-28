@@ -483,7 +483,7 @@ function Campaigns() {
       )}
 
       {tab === 'stories' && bizProfile && (
-        <StoryShop business={bizProfile} userId={user?.id} isOwner={isOwner} startWith={startWith} />
+        <StoryShop key={JSON.stringify([bizProfile.id, user?.id])} business={bizProfile} userId={user?.id} isOwner={isOwner} startWith={startWith} />
       )}
 
       {tab === 'broadcasts' && (

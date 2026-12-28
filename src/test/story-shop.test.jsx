@@ -25,7 +25,7 @@ const product = (id, over = {}) => ({ id, name: `Item ${id}`, imageUrls: [`https
 let world;
 let posted;
 
-function mount({ as = 'owner', rights, at = '/marketing', admin = false } = {}) {
+function mount({ category = 'RETAIL', as = 'owner', rights, at = '/marketing', admin = false } = {}) {
   invalidatePermissionCache();
   const q = new URLSearchParams();
   if (as !== 'owner') q.set('as', as);
@@ -49,7 +49,7 @@ function mount({ as = 'owner', rights, at = '/marketing', admin = false } = {}) 
     ...home.routes, ...growthStandIn(q, home.who).routes,
   ]);
   const auth = {
-    user: home.user, bizProfile: { ...home.bizProfile, bizId: 'BIZ-1', category: 'RETAIL' },
+    user: home.user, bizProfile: { ...home.bizProfile, bizId: 'BIZ-1', category },
     isAdmin: admin, isAdminView: admin, isOwner: home.isOwner, selectedBusinessId: null, adminBusinesses: [], selectBusiness: () => {},
     refreshProfile: vi.fn(), isAuthenticated: true, authed: true, loading: false, logout: () => {},
   };
@@ -145,6 +145,54 @@ describe('posting', () => {
   const preview = () => within(screen.getByTestId('story-preview'));
   const choose = async (id) => fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`Item ${id}`) }));
   const addFile = (name, type) => fireEvent.change(screen.getByLabelText('Photo or video for the story'), { target: { files: [new File(['x'], name, { type })] } });
+
+  it('posts a hotel event photo without a room and keeps caption and preview in sync', async () => {
+    const auth = mount({ category: 'HOSPITALITY' });
+    await openTab();
+    const mark = await screen.findByLabelText('Show in Stay Events');
+    const words = screen.getByLabelText('A few words');
+    expect(screen.getByText(/Keep #event/).textContent).toContain('24 hours');
+    fireEvent.change(words, { target: { value: 'Jazz #events' } });
+    expect(mark.checked).toBe(false);
+    fireEvent.click(mark);
+    expect(words.value).toBe('Jazz #events #event');
+    expect(postButton().disabled).toBe(true);
+    addFile('a.png', 'image/png');
+    expect(preview().getByText('Jazz #events #event')).toBeTruthy();
+    fireEvent.click(mark);
+    expect(words.value).toBe('Jazz #events');
+    expect(postButton().disabled).toBe(true);
+    fireEvent.change(words, { target: { value: 'Live jazz #EVENT Friday' } });
+    expect(mark.checked).toBe(true);
+    fireEvent.click(postButton());
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].get('linkedBizId')).toBe(auth.bizProfile.id);
+    expect(posted[0].has('offers')).toBe(false);
+    expect(posted[0].get('caption')).toBe('Live jazz #EVENT Friday');
+    await waitFor(() => expect(mark.checked).toBe(false));
+  });
+
+  it('does not truncate the caption to add an event tag', async () => {
+    mount({ category: 'HOSPITALITY' });
+    await openTab();
+    const mark = await screen.findByLabelText('Show in Stay Events');
+    const words = screen.getByLabelText('A few words');
+    fireEvent.change(words, { target: { value: 'x'.repeat(494) } });
+    fireEvent.click(mark);
+    expect(screen.getByText(/Shorten the caption/)).toBeTruthy();
+    expect(mark.checked).toBe(false);
+    expect(words.value).toHaveLength(494);
+    fireEvent.change(words, { target: { value: 'x'.repeat(493) } });
+    fireEvent.click(mark);
+    expect(words.value).toHaveLength(500);
+  });
+
+  it('keeps Stay Events out of retail stories', async () => {
+    mount();
+    await openTab();
+    await screen.findByLabelText('A few words');
+    expect(screen.queryByLabelText('Show in Stay Events')).toBeNull();
+  });
 
   it('shows the product in one box with its name and price, the words under it, and no button', async () => {
     world.products = [product('mug', { description: '\nThrown   by hand\nHolds 300 ml', stockLeft: 3 })];

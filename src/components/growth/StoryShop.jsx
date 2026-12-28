@@ -45,6 +45,9 @@ function Picture({ url, size = 44 }) {
     : <span style={{ ...box, display: 'grid', placeItems: 'center', background: 'var(--surface-sunk)', color: 'var(--text-2)' }}><ImageIcon size={18} strokeWidth={1.75} /></span>;
 }
 
+// Stay recognises a standalone, case-insensitive tag in the published caption.
+const EVENT_TAG = /(^|\s)#event(?=\s|$)/i;
+
 export default function StoryShop({ business, userId, isOwner, startWith }) {
   const qc = useQueryClient();
   const upKey = ['stories-up', business.id];
@@ -64,6 +67,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
   const [picked, setPicked] = useState(null);
   const [file, setFile] = useState(null);
   const [caption, setCaption] = useState('');
+  const [tagProblem, setTagProblem] = useState('');
   const [problem, setProblem] = useState('');
   const [fileFocus, setFileFocus] = useState(false);
 
@@ -98,7 +102,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
         return;
       }
       toast.go('Story posted for the next 24 hours');
-      setChosen([]); setPicked(null); setFile(null); setCaption(''); setFind('');
+      setTagProblem(''); setChosen([]); setPicked(null); setFile(null); setCaption(''); setFind('');
     },
     onError: (e) => {
       qc.invalidateQueries({ queryKey: upKey });
@@ -116,7 +120,19 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     onSettled: () => qc.invalidateQueries({ queryKey: upKey }),
   });
 
-  const ready = usedUp ? Boolean(file) : selling.length > 0 && Boolean(file || picture);
+  const hotel = business.category === 'HOSPITALITY';
+  const event = hotel && EVENT_TAG.test(caption);
+  const toggleEvent = () => {
+    const next = event ? caption.replaceAll(new RegExp(EVENT_TAG, 'gi'), ' ').trim()
+      : [caption.trim(), '#event'].filter(Boolean).join(' ');
+    if (next.length > 500) {
+      setTagProblem('Shorten the caption to leave room for #event (493 characters or fewer).');
+      return;
+    }
+    setTagProblem('');
+    setCaption(next);
+  };
+  const ready = selling.length > 0 ? Boolean(file || picture) : Boolean(file && (usedUp || event));
   const own = file ? { url: preview, video: file.type.startsWith('video/') } : null;
   const submit = (e) => {
     e.preventDefault();
@@ -129,7 +145,8 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     <div className="i-grid-2">
       <Card>
         <CardHead>
-          <Title title="Post a product" lede="Your followers see it for 24 hours and buy from it" />
+          {hotel ? <Title title="Post a room or event" lede="Share a room or add your own event photo or video" />
+            : <Title title="Post a product" lede="Your followers see it for 24 hours and buy from it" />}
           {today && !usedUp && <span className="i-small" data-testid="stories-left" style={{ flex: 'none' }}>{today.left} of {today.limit} left today</span>}
         </CardHead>
         <CardBody>
@@ -142,7 +159,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                 </div>
               ) : shelfQ.isLoading ? <Skel h={160} />
                 : shelfQ.isError ? <Problem error={shelfQ.error} what="your shelf" onRetry={() => shelfQ.refetch()} testId="shelf-failed" />
-                  : shelf.length === 0 ? <p role="status">There is nothing on your public shelf yet. Add a product first.</p>
+                  : shelf.length === 0 ? <p role="status">{hotel ? 'No rooms to feature yet. You can still share an event with your own photo or video.' : 'There is nothing on your public shelf yet. Add a product first.'}</p>
                     : (
                       <>
                         <Input label={`Choose up to ${STORY_MAX_ITEMS}`} value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find by name" />
@@ -164,7 +181,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                         </div>
                       </>
                     )}
-              {!usedUp && shelfQ.data && <Link to="/products" className="i-small" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>It is not here yet: add a product</Link>}
+              {!hotel && !usedUp && shelfQ.data && <Link to="/products" className="i-small" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>It is not here yet: add a product</Link>}
 
               <section aria-label="Story preview" style={{ minWidth: 0, display: 'grid', gap: 10 }}>
                 {own || ready
@@ -192,11 +209,21 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                       style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', cursor: 'pointer' }}
                     />
                   </label>
-                  {file && <Button size="sm" variant="ghost" onClick={() => setFile(null)}>{usedUp ? 'Remove it' : "Use the product's picture"}</Button>}
+                  {file && <Button size="sm" variant="ghost" onClick={() => setFile(null)}>{usedUp || (hotel && !picture) ? 'Remove it' : "Use the product's picture"}</Button>}
                 </div>
               </section>
 
-              <Textarea label="A few words" rows={2} maxLength={500} value={caption} onChange={(e) => setCaption(e.target.value)} />
+              {hotel && (
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48 }}>
+                    <input type="checkbox" checked={event} onChange={toggleEvent} style={{ width: 20, height: 20 }} />
+                    Show in Stay Events
+                  </label>
+                  <p className="i-small" style={{ margin: 0 }}>Keep #event in the caption to appear for 24 hours. Include the event name, date and time. A room is optional.</p>
+                </div>
+              )}
+              <Textarea label="A few words" rows={2} maxLength={500} value={caption} onChange={(e) => { setTagProblem(''); setCaption(e.target.value); }} />
+              {tagProblem && <p role="alert">{tagProblem}</p>}
               {problem && <p role="alert">{problem}</p>}
               <div>
                 <Button type="submit" variant="primary" icon={Megaphone} disabled={!ready || post.isPending} busy={post.isPending}>Post the story</Button>
