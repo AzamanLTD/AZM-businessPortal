@@ -170,9 +170,9 @@ function HotelHousekeepingBoard({ businessId }) {
   const completeMutation = useMutation({
     ...SEND_NOW,
     mutationFn: async ({ taskId, notes, selfInspect }) => {
-      await hotelOpsApi.completeTask(taskId, notes ? { notes } : undefined);
+      const completed = await hotelOpsApi.completeTask(taskId, notes ? { notes } : undefined);
       if (!selfInspect) return { inspected: null };
-      try { await hotelOpsApi.inspectTask(taskId, { passed: true, notes: 'Self-inspected' }); return { inspected: true }; }
+      try { await hotelOpsApi.inspectTask(taskId, { passed: true, notes: 'Self-inspected', expectedCompletedAt: completed?.task?.completedAt ?? null }); return { inspected: true }; }
       catch (error) { return { inspected: false, error }; }
     },
     onSuccess: (outcome) => {
@@ -184,9 +184,9 @@ function HotelHousekeepingBoard({ businessId }) {
   });
   const inspectMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: ({ taskId, passed, notes }) => hotelOpsApi.inspectTask(taskId, { passed, notes }),
+    mutationFn: ({ taskId, passed, notes, expectedCompletedAt }) => hotelOpsApi.inspectTask(taskId, { passed, notes, expectedCompletedAt }),
     onSuccess: (_a, { passed }) => { toast.go(passed ? 'Passed inspection' : 'Failed, and sent back to housekeeping'); refresh(); },
-    onError: (error) => toast.stop(error.message || 'The inspection was not recorded.'),
+    onError: (error) => { toast.stop(error.message || 'The inspection was not recorded.'); refresh(); },
   });
 
   if (resolving) {
@@ -366,7 +366,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
   const [assignee, setAssignee] = useState('');
   const [note, setNote] = useState('');
   const [selfInspect, setSelfInspect] = useState(false);
-  useEffect(() => { setAssignee(''); setNote(''); setSelfInspect(false); }, [task?.id]);
+  useEffect(() => { setAssignee(''); setNote(''); setSelfInspect(false); }, [task?.id, task?.completedAt]);
 
   if (!task) return <Dialog open={false} onClose={onClose} />;
   const items = checklistOf(task);
@@ -547,9 +547,9 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
               <Input label="Inspection note (needed to fail)" placeholder="What you saw in the room" value={note} onChange={(e) => setNote(e.target.value)} />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button variant="danger" disabled={!note.trim() || mutations.inspect.isPending}
-                  onClick={() => mutations.inspect.mutate({ taskId: task.id, passed: false, notes: note.trim() })}>Fail inspection</Button>
+                  onClick={() => mutations.inspect.mutate({ taskId: task.id, expectedCompletedAt: task.completedAt ?? null, passed: false, notes: note.trim() })}>Fail inspection</Button>
                 <Button variant="primary" busy={mutations.inspect.isPending}
-                  onClick={() => mutations.inspect.mutate({ taskId: task.id, passed: true, notes: note.trim() || undefined })}>Pass inspection</Button>
+                  onClick={() => mutations.inspect.mutate({ taskId: task.id, expectedCompletedAt: task.completedAt ?? null, passed: true, notes: note.trim() || undefined })}>Pass inspection</Button>
               </div>
             </section>
           ) : (

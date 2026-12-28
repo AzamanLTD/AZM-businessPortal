@@ -607,6 +607,9 @@ describe('housekeeping', () => {
     fireEvent.change(within(dialog).getByLabelText('Inspection note (needed to fail)'), { target: { value: 'Bins not emptied' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fail inspection' }));
     expect(await within(screen.getByTestId('column-FAILED')).findByText('Bins not emptied')).toBeTruthy();
+    expect(asked('POST', /\/inspect$/)[0].body).toEqual({
+      passed: false, notes: 'Bins not emptied', expectedCompletedAt: expect.stringMatching(/^\d{4}-/),
+    });
   });
 
   it('someone without the inspect right sees the reason but gets no inspecting', async () => {

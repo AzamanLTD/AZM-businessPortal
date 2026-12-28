@@ -70,7 +70,7 @@ describe('a clean handed between the portal and the app', () => {
     });
     user = SUPERVISOR;
     expect((await clean()).status).toBe('COMPLETED');
-    await hotelOpsApi.inspectTask(task.id, { passed: false, notes: REASON });
+    await hotelOpsApi.inspectTask(task.id, { passed: false, notes: REASON, expectedCompletedAt: task.completedAt });
     const back = await clean();
     expect(isSentBack(back)).toBe(true);
     expect(sentBackReason(back)).toBe(REASON);
@@ -82,7 +82,7 @@ describe('a clean handed between the portal and the app', () => {
     const task = await clean();
     expect(task).toMatchObject({ status: 'COMPLETED', afterPhotoUrl: `${ORIGIN}/uploads/second.jpg` });
     expect(task.description).toContain('Drain cleared');
-    await hotelOpsApi.inspectTask(task.id, { passed: true, notes: 'Good' });
+    await hotelOpsApi.inspectTask(task.id, { passed: true, notes: 'Good', expectedCompletedAt: task.completedAt });
     const passed = await clean();
     expect(passed).toMatchObject({ status: 'INSPECTED', inspectionPassed: true, room: { status: 'AVAILABLE' } });
     expect(isSentBack(passed)).toBe(false);
