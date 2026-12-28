@@ -7,6 +7,7 @@
 import React from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
+import { shopOrders } from '@/lib/api';
 import Orders from '@/pages/Orders';
 import OrderDetail from '@/pages/OrderDetail';
 import { forgetSeen, seenKey } from '@/lib/newOrders';
@@ -433,6 +434,52 @@ export function registerOrdersTests() {
         expect(save.disabled).toBe(false);
         fireEvent.click(save);
         await waitFor(() => expect(askedWith('PATCH', '/api/business-os/shop/fulfilment-settings')).toBe(true));
+      });
+
+      it.each([
+        { inHouse: true, couriers: ['Second', 'First'] },
+        { inHouse: false, couriers: ['First', 'Second'] },
+        { inHouse: true },
+      ])('preserves the draft when the server returns a different plan %j', async (deliveryPlan) => {
+        mountPage(Orders, { route: '/orders' });
+        await panel();
+        fireEvent.click(await screen.findByText('Delivery services'));
+        fireEvent.change(screen.getByLabelText('Primary courier'), { target: { value: 'First' } });
+        fireEvent.change(screen.getByLabelText('Backup courier'), { target: { value: 'Second' } });
+        const save = vi.spyOn(shopOrders, 'saveSettings').mockResolvedValueOnce({
+          success: true, options: { pickup: true, delivery: true, deliveryPlan },
+        });
+        try {
+          fireEvent.click(screen.getByText('Save delivery services'));
+          await screen.findByText(/store did not confirm these settings/);
+          expect(screen.getByLabelText('Primary courier').value).toBe('First');
+          expect(screen.getByLabelText('Backup courier').value).toBe('Second');
+          fireEvent.click(screen.getByText('Save delivery services'));
+          await waitFor(() => expect(screen.queryByText(/store did not confirm these settings/)).toBeNull());
+          await waitFor(() => expect(screen.getByLabelText('Primary courier').disabled).toBe(false));
+          expect(save).toHaveBeenCalledTimes(2);
+          expect(screen.getByLabelText('Backup courier').value).toBe('Second');
+        } finally {
+          save.mockRestore();
+        }
+      });
+
+      it('keeps the confirmed switches when a delivery change comes back stale', async () => {
+        mountPage(Orders, { route: '/orders' });
+        await panel();
+        const delivery = await screen.findByRole('switch', { name: /Delivery/ });
+        const save = vi.spyOn(shopOrders, 'saveSettings').mockResolvedValueOnce({
+          success: true, options: { pickup: false, delivery: true },
+        });
+        try {
+          fireEvent.click(delivery);
+          await screen.findByText(/store did not confirm these settings/);
+          expect(save).toHaveBeenCalledWith({ delivery: false });
+          expect(screen.getByRole('switch', { name: /Pickup/ }).getAttribute('aria-checked')).toBe('true');
+          expect(delivery.getAttribute('aria-checked')).toBe('true');
+        } finally {
+          save.mockRestore();
+        }
       });
 
       it('the store switches pickup or delivery, never both off', async () => {

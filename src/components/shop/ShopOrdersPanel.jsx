@@ -198,10 +198,29 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
   );
 }
 
+async function saveFulfilment(change) {
+  const result = await api.saveSettings(change);
+  const options = result?.options;
+  if (result?.success !== true || typeof options?.pickup !== 'boolean' ||
+      typeof options?.delivery !== 'boolean' || (!options.pickup && !options.delivery)) {
+    throw new Error('The store did not confirm these settings. Check them before trying again.');
+  }
+  const requested = change.deliveryPlan;
+  const saved = options.deliveryPlan;
+  // The same couriers in the opposite order would send staff to the backup first.
+  const confirmed = requested
+    ? saved?.inHouse === requested.inHouse && Array.isArray(saved?.couriers) &&
+      saved.couriers.length === requested.couriers.length &&
+      requested.couriers.every((name, i) => name === saved.couriers[i])
+    : Object.entries(change).every(([key, value]) => options[key] === value);
+  if (!confirmed) throw new Error('The store did not confirm these settings. Check them before trying again.');
+  return result;
+}
+
 function DeliveryPlan({ plan, busy, save }) {
   const [inHouse, setInHouse] = useState(plan?.inHouse ?? true);
-  const [primary, setPrimary] = useState(plan?.couriers[0] ?? '');
-  const [backup, setBackup] = useState(plan?.couriers[1] ?? '');
+  const [primary, setPrimary] = useState(plan?.couriers?.[0] ?? '');
+  const [backup, setBackup] = useState(plan?.couriers?.[1] ?? '');
   const couriers = [primary.trim(), backup.trim()].filter(Boolean);
   const duplicate = couriers.length === 2 && couriers[0].toLowerCase() === couriers[1].toLowerCase();
   const invalid = duplicate || (!primary.trim() && (!!backup.trim() || !inHouse));
@@ -212,9 +231,9 @@ function DeliveryPlan({ plan, busy, save }) {
         event.preventDefault();
         if (!invalid && !busy) save({ inHouse, couriers });
       }} style={{ display: 'grid', gap: 12, maxWidth: 460, marginTop: 12 }}>
-        <label><input type="checkbox" checked={inHouse} onChange={event => setInHouse(event.target.checked)} /> Our own riders</label>
-        <Input label="Primary courier" value={primary} maxLength={60} onChange={event => setPrimary(event.target.value)} />
-        <Input label="Backup courier" value={backup} maxLength={60} onChange={event => setBackup(event.target.value)} />
+        <label><input type="checkbox" disabled={busy} checked={inHouse} onChange={event => setInHouse(event.target.checked)} /> Our own riders</label>
+        <Input label="Primary courier" value={primary} maxLength={60} disabled={busy} onChange={event => setPrimary(event.target.value)} />
+        <Input label="Backup courier" value={backup} maxLength={60} disabled={busy} onChange={event => setBackup(event.target.value)} />
         <p className="i-section__lede">
           Enter company names only. Arrange pickup manually and agree the fee with the customer first.
           Contact the backup only after the first courier declines or confirms cancellation.
@@ -285,9 +304,11 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   });
 
   const saveSettings = useMutation({
-    mutationFn: (options) => api.saveSettings(options),
-    onSuccess: (res) => qc.setQueryData(['shop-fulfilment-settings'], res),
-    onError: (err) => toast.error(err?.code === 'FULFILMENT_NEEDS_ONE' ? 'Keep pickup or delivery on.' : (err?.message || 'Not saved.')),
+    mutationFn: saveFulfilment,
+    onSuccess: (res, change) => {
+      qc.setQueryData(['shop-fulfilment-settings'], res);
+      if (change.deliveryPlan) toast.success('Delivery services saved.');
+    },
   });
 
   // A USB scanner types the QR and presses Enter: find the order it names.
@@ -331,15 +352,18 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
         </div>
       </CardHead>
 
+      {maySet && saveSettings.isError && (
+        <p role="alert" style={{ margin: '0 16px 16px' }}>
+          {saveSettings.error?.code === 'FULFILMENT_NEEDS_ONE'
+            ? 'Keep pickup or delivery on.'
+            : (saveSettings.error?.message || 'Settings could not be saved.')}
+        </p>
+      )}
+
       {maySet && options?.delivery && (
         <DeliveryPlan key={JSON.stringify(options.deliveryPlan)} plan={options.deliveryPlan}
           busy={saveSettings.isPending}
-          save={deliveryPlan => saveSettings.mutate({ deliveryPlan }, {
-            onSuccess: result => {
-              if (result?.options?.deliveryPlan) toast.success('Delivery services saved.');
-              else toast.error('The store did not confirm these delivery services. Refresh before trying again.');
-            },
-          })} />
+          save={deliveryPlan => saveSettings.mutate({ deliveryPlan })} />
       )}
 
       {mayWork && (

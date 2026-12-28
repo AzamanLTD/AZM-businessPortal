@@ -761,7 +761,8 @@ export function commerceStandIn(q, who) {
     if (!actsFor('retail.manage', 'storefront.manage')) return ORDERS_REFUSED;
     const next = { ...shopOptions, ...body };
     if (!next.pickup && !next.delivery) return reply(409, { success: false, code: 'FULFILMENT_NEEDS_ONE', message: 'Keep pickup or delivery on.' });
-    shopOptions = { pickup: next.pickup !== false, delivery: next.delivery !== false };
+    shopOptions = { pickup: next.pickup !== false, delivery: next.delivery !== false,
+      ...(next.deliveryPlan ? { deliveryPlan: next.deliveryPlan } : {}) };
     return ok({ success: true, options: shopOptions });
   });
 
