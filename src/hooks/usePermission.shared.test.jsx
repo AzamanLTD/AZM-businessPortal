@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider, keepPreviousData } from '@tanstack/re
 const requestMock = vi.fn();
 vi.mock('@/lib/api', () => ({ request: (...args) => requestMock(...args) }));
 
+import PermissionGate from '@/components/PermissionGate';
 import { AuthContext } from '@/lib/AuthContext';
 import { usePermission, rightsKey } from './usePermission';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
@@ -104,5 +105,52 @@ describe('usePermission shares one answer', () => {
     await act(async () => { invalidatePermissionCache(); invalidatePermissionCache(); invalidatePermissionCache(); });
     await waitFor(() => expect(screen.getByTestId('probe-3').textContent).toBe('resolved:false'));
     expect(asks()).toBe(2);
+  });
+
+  it('discards a grant read before a refusal, including the first pending read', async () => {
+    let answer;
+    requestMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    requestMock.mockResolvedValue({ employee: null });
+    renderMany(client);
+    await waitFor(() => expect(asks()).toBe(1));
+    await act(async () => { invalidatePermissionCache(); invalidatePermissionCache(); });
+    await waitFor(() => expect(asks()).toBe(2));
+    await act(async () => { answer({ employee: { effectivePermissions: ['orders.view'] } }); });
+    await waitFor(() => expect(screen.getByTestId('probe-0').textContent).toBe('resolved:false'));
+  });
+
+  it('rechecks stale rights when workers return to a mounted tab or reopen a page', async () => {
+    const first = renderMany(client);
+    await waitFor(() => expect(screen.getByTestId('probe-1').textContent).toBe('resolved:true'));
+    const age = () => client.getQueryCache().find({ queryKey: rightsKey('biz-1', 'user-emp') })
+      .setState({ dataUpdatedAt: Date.now() - 60_000 });
+    requestMock.mockResolvedValue({ employee: null });
+    age();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screen.getByTestId('probe-1').textContent).toBe('resolved:false'));
+    first.unmount();
+    age();
+    requestMock.mockResolvedValue({ employee: { effectivePermissions: ['orders.view'] } });
+    renderMany(client);
+    await waitFor(() => expect(screen.getByTestId('probe-1').textContent).toBe('resolved:true'));
+    expect(asks()).toBe(3);
+  });
+
+  it('a role label cannot restore revoked rights and a later network failure cannot reopen a refused page', async () => {
+    requestMock.mockResolvedValue({ employee: { role: 'OWNER', effectivePermissions: [] } });
+    render(
+      <QueryClientProvider client={client}>
+        <AuthContext.Provider value={{ user: { id: 'staff' }, bizProfile: { id: 'biz-1', userId: 'owner' } }}>
+          <Probe id="worker" />
+          <PermissionGate permission="orders.view" area="Orders"><span>Order data</span></PermissionGate>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('probe-worker').textContent).toBe('resolved:false'));
+    expect(screen.queryByText('Order data')).toBeNull();
+    requestMock.mockRejectedValue(new Error('offline'));
+    await act(async () => { invalidatePermissionCache(); });
+    await waitFor(() => expect(screen.getByTestId('probe-worker').textContent).toBe('unavailable:false'));
+    expect(screen.queryByText('Order data')).toBeNull();
   });
 });

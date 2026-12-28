@@ -9,7 +9,7 @@
 // refusal instead of a page that half-renders against 403-ing queries.
 //
 // Honesty rules (this is UX mirroring, never enforcement):
-//   • status !== 'resolved' (permissions unknown: fetch failed or still
+//   • No confirmed rights yet (first request failed or still
 //     loading) → render the page. The server refuses what it must; we never
 //     invent a lockout the server did not express.
 //   • ownerOnly → the backend surface resolves the business by ownership
@@ -43,11 +43,13 @@ export function AccessRefused({ area, required }) {
 }
 
 export function PermissionGate({ permission, ownerOnly = false, area, children }) {
-  const { hasPermission, status, isOwner } = usePermission();
+  const { hasPermission, status, isOwner, hasConfirmedRights } = usePermission();
 
   // Unknown permission state: render the page and let the server refuse.
   // A failed permissions fetch must never masquerade as a server refusal.
-  if (status !== 'resolved') return children;
+  // A transient refresh failure must not reopen a page that the last
+  // authoritative answer for this person and workplace already refused.
+  if (status !== 'resolved' && !hasConfirmedRights) return children;
 
   if (ownerOnly) {
     return isOwner ? children : <AccessRefused area={area || 'this area'} required="business ownership" />;

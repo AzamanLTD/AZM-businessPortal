@@ -14,12 +14,12 @@
 //   • status: 'resolved' (the set is known, possibly empty) or
 //     'unavailable' (permission info could not be fetched — network/5xx).
 //     Consumers must treat 'unavailable' as UNKNOWN, never as a refusal:
-//     render normally and let the server refuse what it must.
+//     retain the last confirmed answer, if any, for that exact key.
 //
 // One answer for the whole portal: the set is a single react-query entry
 // (one key per business and person), so however many components ask, the
 // server is asked once. It is asked again only
-//   • when the window regains focus and the answer is older than STALE_MS
+//   • on focus, tab return, remount or reconnect for a stale answer
 //     (one request per focus, not one per component), and
 //   • when the server refuses something with a 403 that names a right
 //     (apiCore signals it through permissionCache.js), so a mid-session role
@@ -64,7 +64,10 @@ async function fetchRights(bizId, userId) {
   // requirePermission() enforces. Prefer it; fall back to the stored set only
   // for older backend builds.
   const effective = emp.effectivePermissions || emp.permissions || [];
-  return effective.includes('*') || emp.role === 'OWNER' ? ALL : effective;
+  // A job title is not proof of ownership. Only the authenticated owner
+  // or a wildcard in the actual grant can open every permission-gated page.
+  if (!Array.isArray(effective)) return NONE;
+  return effective.includes('*') ? ALL : effective;
 }
 
 // Pages are always inside the app's QueryClientProvider; a component rendered
@@ -75,7 +78,7 @@ const fallback = () => {
   if (!fallbackClient) fallbackClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return fallbackClient;
 };
-onPermissionsInvalidated(() => { fallbackClient?.removeQueries({ queryKey: [RIGHTS_KEY] }); });
+onPermissionsInvalidated(() => { fallbackClient?.removeQueries({ queryKey: [RIGHTS_KEY], type: 'inactive' }); });
 
 // One focus listener and one invalidation listener per query client, however
 // many components use the hook (counted, and removed with the last one).
@@ -84,16 +87,27 @@ function useRefreshOncePerClient(client) {
   useEffect(() => {
     let entry = wired.get(client);
     if (!entry) {
-      // cancelRefetch: false joins a request already on its way instead of
-      // sending another, so a burst of refusals asks the server once.
-      const onRefused = () => { client.invalidateQueries({ queryKey: [RIGHTS_KEY] }, { cancelRefetch: false }); };
+      // A read begun before a refusal can still carry the revoked grant.
+      // Cancel even an initial read and coalesce refusals in this turn into
+      // one new request. React Query ignores a cancelled read's late result.
+      let pending = false;
+      const onRefused = async () => {
+        if (pending) return;
+        pending = true;
+        await client.cancelQueries({ queryKey: [RIGHTS_KEY] });
+        pending = false;
+        await client.invalidateQueries({ queryKey: [RIGHTS_KEY] }, { cancelRefetch: false });
+      };
       const onFocus = () => { client.refetchQueries({ queryKey: [RIGHTS_KEY], stale: true, type: 'active' }, { cancelRefetch: false }); };
+      const onVisible = () => { if (document.visibilityState === 'visible') onFocus(); };
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
       const offRefused = onPermissionsInvalidated(onRefused);
       if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
       entry = {
         count: 0,
         off: () => {
           offRefused();
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
           if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
         },
       };
@@ -116,7 +130,7 @@ export function usePermission() {
   const { bizProfile, user, isAdmin } = useAuth() || {};
   const client = useContext(QueryClientContext) || fallback();
   const bizId = bizProfile?.id;
-  const ownerLike = Boolean(isAdmin || (bizProfile && user && bizProfile.userId === user.id));
+  const ownerLike = Boolean(isAdmin || (user?.id && bizProfile?.userId === user.id));
 
   // Employees do NOT own a BusinessProfile — GET /api/business/me 404s for
   // them, so bizProfile (and bizId) may be null on the employee path.
@@ -134,8 +148,8 @@ export function usePermission() {
     staleTime: STALE_MS,
     retry: false,
     refetchOnWindowFocus: false, // the one focus listener above decides
-    refetchOnMount: false,       // another component's answer is this one's
-    refetchOnReconnect: false,
+    refetchOnMount: true,        // reuse fresh rights, recheck stale grants
+    refetchOnReconnect: true,
     // Never one person's or one business's rights while another's load (the
     // app's default keeps the previous answer on screen).
     placeholderData: () => undefined,
@@ -147,8 +161,8 @@ export function usePermission() {
   if (ownerLike) { permissions = ALL; status = 'resolved'; }
   else if (!user?.id) { permissions = NONE; status = 'unresolved'; }
   // UNKNOWN, not "no permissions": a failed fetch must never be presented
-  // as a server refusal. Consumers read status to avoid locking operators
-  // out of surfaces the server may still allow.
+  // as a server refusal. A later failure also cannot
+  // erase a previous refusal for the same worker and business.
   else if (query.isError) { permissions = query.data || NONE; status = 'unavailable'; }
   else if (query.data && !query.isPlaceholderData) { permissions = query.data; status = 'resolved'; }
   else { permissions = NONE; status = 'unresolved'; }
@@ -162,7 +176,8 @@ export function usePermission() {
     return keys.some((k) => permissions.includes(PERMISSION_ALIASES[k] || k));
   }, [permissions]);
 
-  return { hasPermission, permissions, status, isOwner: ownerLike };
+  const hasConfirmedRights = ownerLike || Boolean(user?.id && query.data && !query.isPlaceholderData);
+  return { hasPermission, permissions, status, isOwner: ownerLike, hasConfirmedRights };
 }
 
 export function useCan(key) {
