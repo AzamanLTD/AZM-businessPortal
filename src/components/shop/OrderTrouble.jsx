@@ -135,6 +135,70 @@ export function courierName(choice) {
 
 const matches = (a, b) => a?.kind === b?.kind && a?.name === b?.name;
 
+// The board has no delivery plan. Read one order for this confirmation,
+// then send the exact assignment the worker saw, including a legacy null.
+export function DispatchDialog({ order, onClose, onDone, onChoose }) {
+  const detail = useQuery({
+    queryKey: ['dispatch-order', order.id], queryFn: () => api.one(order.id),
+    gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+  const current = detail.data?.order;
+  const options = current?.courierOptions;
+  const available = !detail.isError && detail.data?.success === true &&
+    current?.id === order.id && current.fulfilment === 'DELIVERY' &&
+    current.canHandOver === true && current.nextStages?.[0] === 'OUT_FOR_DELIVERY' &&
+    Array.isArray(options);
+  const expected = current?.courier ?? null;
+  const legacy = available && options.length === 0 && expected === null;
+  const selected = available && courierName(expected) && options.some(option => matches(option, expected));
+  const dispatch = useMutation({
+    retry: false,
+    mutationFn: async (choice) => {
+      const result = await api.moveStage(order.id, 'OUT_FOR_DELIVERY', choice);
+      const saved = result?.order;
+      if (result?.success !== true || saved?.id !== order.id ||
+          saved.stage !== 'OUT_FOR_DELIVERY' || !matches(saved.courier, choice)) {
+        throw new Error('The delivery was not confirmed.');
+      }
+    },
+    onSuccess: () => { toast.success(`${refOf(order)} is out for delivery.`); onClose(); },
+    onSettled: onDone,
+  });
+  const reload = () => { dispatch.reset(); detail.refetch(); };
+  const review = () => {
+    if (detail.isFetching) return <p role="status">Checking delivery details...</p>;
+    if (!available || dispatch.isError) return (
+      <>
+        <Problem>Reload this order to check its delivery status and service before continuing.</Problem>
+        <Button onClick={reload}>Reload order</Button>
+      </>
+    );
+    if (!legacy && !selected) return (
+      <>
+        <Problem>Choose an available delivery service before sending this order out.</Problem>
+        {options.length > 0
+          ? <Button onClick={() => onChoose(current)}>Choose delivery service</Button>
+          : <Button onClick={reload}>Reload order</Button>}
+      </>
+    );
+    return (
+      <>
+        <p className="i-text">Mark this order out for delivery{selected ? <strong> with {courierName(expected)}</strong> : null}? This records dispatch only. Arrange pickup separately.</p>
+        <Button variant="primary" busy={dispatch.isPending} disabled={dispatch.isPending}
+          onClick={() => dispatch.mutate(expected)}>Confirm dispatch</Button>
+      </>
+    );
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Send out ${refOf(order)}`} width={420}>
+      <div style={{ display: 'grid', gap: 14 }}>
+        {review()}
+        <Button variant="ghost" disabled={dispatch.isPending} onClick={onClose}>Close</Button>
+      </div>
+    </Dialog>
+  );
+}
+
 export function CourierDialog({ order, onClose, onDone }) {
   const [picked, setPicked] = useState(null);
   // Keep the version the operator saw. A background refresh must not replace

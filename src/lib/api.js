@@ -120,7 +120,7 @@ export const orders = {
 // store's own pickup/delivery switches. The pickup code is never in a read.
 export const shopOrders = {
   list:        (view = 'open') => request(`/api/business-os/shop/orders?view=${view === 'done' ? 'done' : 'open'}`),
-  moveStage:   (id, stage) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify({ stage }) }),
+  moveStage:   (id, stage, expectedCourier = null) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify(stage === 'OUT_FOR_DELIVERY' ? { stage, expectedCourier } : { stage }) }),
   handOver:    (id, code, collected) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
   handOverByQr:(code, collected) => request('/api/business-os/shop/orders/handover', { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
   one:         (id) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}`),
