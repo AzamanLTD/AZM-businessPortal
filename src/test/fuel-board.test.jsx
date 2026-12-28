@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { forgetRefusedRead } from '@/lib/liveRead';
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import FuelBoard from '@/pages/FuelBoard';
 import { fuelAge, fuelState, fuelWords, readFuelBoard, readPrice } from '@/lib/fuelBoard';
@@ -37,8 +38,9 @@ beforeEach(() => {
 afterEach(() => { cleanup(); state.request.mockReset(); state.rights = ['fuel.board.manage']; state.biz = 'b1'; });
 
 function open() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ queryCache: new QueryCache({ onError: forgetRefusedRead }), defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><FuelBoard /></MemoryRouter></QueryClientProvider>);
+  return client;
 }
 const at = (id) => within(screen.getByTestId(id));
 
@@ -129,6 +131,49 @@ describe('the page', () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
     await waitFor(() => expect(screen.getAllByLabelText('Petrol: Finished')[0]).not.toBeDisabled());
     expect(at('fuel-line-s1-PETROL').getByText('Available')).toBeTruthy();
+  });
+
+  it.each(['single', 'all'])('drops the %s editor when the next read narrows the station grant', async (scope) => {
+    const client = open();
+    await screen.findByText('Spintex');
+    fireEvent.click(scope === 'single' ? screen.getByLabelText('Price of Petrol at Tema') : screen.getByText('One price everywhere'));
+    await screen.findByText('Save');
+    board = answer({ everyStation: false, stations: [board.stations[0]] });
+    await client.invalidateQueries({ queryKey: ['fuelBoard'] });
+    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    expect(screen.queryByTestId('fuel-station-s2')).toBeNull();
+    expect(screen.getByText('Spintex')).toBeTruthy();
+    board = answer();
+    await client.invalidateQueries({ queryKey: ['fuelBoard'] });
+    await screen.findByTestId('fuel-station-s2');
+    expect(screen.queryByText('Save')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each([401, 403, 404, 410])('withdraws a refused board and its dialog after %i, even if the next refresh fails', async (statusCode) => {
+    const client = open();
+    fireEvent.click(await screen.findByText('One price everywhere'));
+    await screen.findByText('Save');
+    state.request.mockRejectedValueOnce(Object.assign(new Error('refused'), { statusCode }));
+    await client.invalidateQueries({ queryKey: ['fuelBoard'] });
+    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    state.request.mockRejectedValueOnce(new Error('offline'));
+    await client.invalidateQueries({ queryKey: ['fuelBoard'] });
+    expect(screen.queryByText('Spintex')).toBeNull();
+    expect(screen.queryByText('One price everywhere')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('forgets the board after a refused save followed by a lost connection', async () => {
+    open();
+    fireEvent.click(await screen.findByLabelText('Price of Petrol at Tema'));
+    state.request.mockRejectedValueOnce(Object.assign(new Error('refused'), { statusCode: 403 }))
+      .mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(await screen.findByText('Save'));
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    expect(screen.queryByText('Spintex')).toBeNull();
+    expect(writes()).toHaveLength(1);
   });
 
   it('a failed read is said, never "no station"', async () => {
