@@ -1,3 +1,4 @@
+import { useWorkGuide } from '../instrument/WorkGuide';
 /**
  * The tools around the bars.
  *
@@ -83,6 +84,7 @@ function Shortcuts({ open, onOpenChange }) {
 }
 
 function Account({ user, role, onLogout, settingsTo, appearanceTo }) {
+  const replay = useWorkGuide();
   const [open, setOpen] = useState(false);
   const [keys, setKeys] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
@@ -107,6 +109,7 @@ function Account({ user, role, onLogout, settingsTo, appearanceTo }) {
               {role ? <span className="az-menu__role">{role}</span> : null}
             </div>
             <div className="az-menu__group">
+              {replay && <button type="button" style={{ minHeight: 48 }} className="az-menu__item" onClick={() => { close(); replay(); }}>Work guide</button>}
               {settingsTo ? (
                 <Link to={settingsTo} className="az-menu__item" onClick={close}><Settings size={17} strokeWidth={1.75} /> Business settings</Link>
               ) : null}
