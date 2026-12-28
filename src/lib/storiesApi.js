@@ -115,7 +115,7 @@ export const storiesApi = {
     if (!Array.isArray(stories)) throw new Error('The answer about the stories could not be read.');
     return stories;
   },
-  post: ({ businessId, items, picture, file, caption }) => {
+  post: ({ businessId, items, picture, file, caption, schedule }) => {
     const offers = items.map(({ kind, id }) => ({ kind, id }));
     const words = caption?.trim();
     if (!file) {
@@ -128,6 +128,10 @@ export const storiesApi = {
     body.append('linkedBizId', businessId);
     if (offers.length) body.append('offers', JSON.stringify(offers));
     if (words) body.append('caption', words);
+    if (schedule) {
+      body.append('eventStartsAt', schedule.eventStartsAt);
+      body.append('eventEndsAt', schedule.eventEndsAt);
+    }
     body.append('file', file, 'story'); // the name the file has on this device stays here
     return request('/api/stories', { method: 'POST', body, timeoutMs: 120_000 });
   },

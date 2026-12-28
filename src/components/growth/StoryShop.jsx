@@ -48,6 +48,19 @@ function Picture({ url, size = 44 }) {
 // Stay recognises a standalone, case-insensitive tag in the published caption.
 const EVENT_TAG = /(^|\s)#event(?=\s|$)/i;
 
+// Ghana observes UTC all year, even for organisers using a device abroad.
+const inGhana = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Accra', dateStyle: 'medium', timeStyle: 'short' });
+function eventIssue(start, end) {
+  const from = Date.parse(start + 'Z');
+  const to = Date.parse(end + 'Z');
+  const now = Date.now();
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 'Add the start and end times.';
+  if (from <= now) return 'Choose a future start time.';
+  if (to <= from) return 'Choose an end time after the start.';
+  if (to > now + 365 * 86400000) return 'Choose an end within the next 365 days.';
+  return '';
+}
+
 export default function StoryShop({ business, userId, isOwner, startWith }) {
   const qc = useQueryClient();
   const upKey = ['stories-up', business.id];
@@ -67,6 +80,9 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
   const [picked, setPicked] = useState(null);
   const [file, setFile] = useState(null);
   const [caption, setCaption] = useState('');
+  const [scheduled, setScheduled] = useState(false);
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
   const [tagProblem, setTagProblem] = useState('');
   const [problem, setProblem] = useState('');
   const [fileFocus, setFileFocus] = useState(false);
@@ -94,14 +110,19 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
 
   const post = useMutation({
     mutationFn: (story) => storiesApi.post(story),
-    onSuccess: (answer) => {
+    onSuccess: (answer, { schedule }) => {
       qc.invalidateQueries({ queryKey: upKey });
       qc.invalidateQueries({ queryKey: todayKey });
       if (!Number.isInteger(answer?.story?.id)) {
         setProblem('Posting could not be confirmed. Check Up now before trying again.');
         return;
       }
-      toast.go('Story posted for the next 24 hours');
+      if (schedule && ['eventStartsAt', 'eventEndsAt'].some((key) => Date.parse(answer.story[key]) !== Date.parse(schedule[key]))) {
+        setProblem('The story was posted, but its event times were not confirmed. Check Up now before trying again.');
+        return;
+      }
+      toast.go(schedule ? 'Event listed until ' + inGhana(schedule.eventEndsAt) + ' Ghana time' : 'Story posted for the next 24 hours');
+      setScheduled(false); setStart(''); setEnd('');
       setTagProblem(''); setChosen([]); setPicked(null); setFile(null); setCaption(''); setFind('');
     },
     onError: (e) => {
@@ -114,8 +135,11 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     },
   });
   const remove = useMutation({
-    mutationFn: (id) => storiesApi.remove(id),
-    onSuccess: () => toast.go('Story deleted'),
+    mutationFn: ({ id }) => storiesApi.remove(id),
+    onSuccess: (answer, story) => {
+      if (answer?.success !== true) return toast.stop('Removal was not confirmed. Check Up now.');
+      toast.go(story.eventStartsAt ? 'Event listing removed' : 'Story deleted');
+    },
     onError: (e) => toast.stop(plainError(e, 'The story was not deleted. Try again.')),
     onSettled: () => qc.invalidateQueries({ queryKey: upKey }),
   });
@@ -131,14 +155,24 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     }
     setTagProblem('');
     setCaption(next);
+    if (event) setScheduled(false);
   };
-  const ready = selling.length > 0 ? Boolean(file || picture) : Boolean(file && (usedUp || event));
+  const issue = scheduled && eventIssue(start, end);
+  const ready = scheduled ? Boolean(event && file && !selling.length && !issue) : selling.length > 0 ? Boolean(file || picture) : Boolean(file && (usedUp || event));
   const own = file ? { url: preview, video: file.type.startsWith('video/') } : null;
   const submit = (e) => {
     e.preventDefault();
     if (!ready || post.isPending) return;
     setProblem('');
-    post.mutate({ businessId: business.id, items: selling, picture, file, caption });
+    if (scheduled && eventIssue(start, end)) {
+      setProblem(eventIssue(start, end));
+      return;
+    }
+    const schedule = scheduled ? {
+      eventStartsAt: new Date(start + 'Z').toISOString(),
+      eventEndsAt: new Date(end + 'Z').toISOString(),
+    } : null;
+    post.mutate({ businessId: business.id, items: selling, picture, file, caption, schedule });
   };
 
   return (
@@ -169,7 +203,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                             const on = chosen.some((c) => same(c, item));
                             return (
                               <label key={`${item.kind}-${item.id}`} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, opacity: full && !on ? 0.5 : 1, cursor: 'pointer' }}>
-                                <input type="checkbox" checked={on} disabled={full && !on} onChange={() => toggle(item)} style={{ width: 20, height: 20, flex: 'none' }} />
+                                <input type="checkbox" checked={on} disabled={scheduled || (full && !on)} onChange={() => toggle(item)} style={{ width: 20, height: 20, flex: 'none' }} />
                                 <Picture url={item.pictures[0]} />
                                 <span style={{ minWidth: 0 }}>
                                   <span style={{ display: 'block', overflowWrap: 'anywhere' }}>{item.name}</span>
@@ -219,14 +253,30 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                     <input type="checkbox" checked={event} onChange={toggleEvent} style={{ width: 20, height: 20 }} />
                     Show in Stay Events
                   </label>
-                  <p className="i-small" style={{ margin: 0 }}>Keep #event in the caption to appear for 24 hours. Include the event name, date and time. A room is optional.</p>
+                  {!scheduled && <p className="i-small" style={{ margin: 0 }}>Keep #event in the caption to appear for 24 hours. Include the event name, date and time. A room is optional.</p>}
+                  {(event || scheduled) && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 48 }}>
+                      <input type="checkbox" checked={scheduled} disabled={selling.length > 0 && !scheduled}
+                        onChange={(e) => { setProblem(''); setScheduled(e.target.checked); }} style={{ width: 20, height: 20 }} />
+                      List until the event ends
+                    </label>
+                  )}
+                  {event && selling.length > 0 && <p className="i-small">Remove the shelf selection to list a dated event.</p>}
+                  {scheduled && (
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      <p className="i-small">The listing appears immediately. Use your own photo or video and keep #event in the caption.</p>
+                      <Input type="datetime-local" label="Starts (Ghana time)" required value={start} onChange={(e) => { setProblem(''); setStart(e.target.value); }} />
+                      <Input type="datetime-local" label="Ends (Ghana time)" required value={end} onChange={(e) => { setProblem(''); setEnd(e.target.value); }} />
+                      {(!event || issue || !file) && <p role="status">{!event ? 'Restore #event to list this event.' : issue || 'Add a photo or video.'}</p>}
+                    </div>
+                  )}
                 </div>
               )}
               <Textarea label="A few words" rows={2} maxLength={500} value={caption} onChange={(e) => { setTagProblem(''); setCaption(e.target.value); }} />
               {tagProblem && <p role="alert">{tagProblem}</p>}
               {problem && <p role="alert">{problem}</p>}
               <div>
-                <Button type="submit" variant="primary" icon={Megaphone} disabled={!ready || post.isPending} busy={post.isPending}>Post the story</Button>
+                <Button type="submit" variant="primary" icon={Megaphone} disabled={!ready || post.isPending} busy={post.isPending}>{scheduled ? 'List event' : 'Post the story'}</Button>
               </div>
             </fieldset>
           </form>
@@ -256,15 +306,17 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                               </div>
                             );
                           })}
-                          <div className="i-row__meta">Ends {endsAt(story.expiresAt)}</div>
+                          <div className="i-row__meta">{story.eventStartsAt && story.eventEndsAt
+                            ? inGhana(story.eventStartsAt) + ' to ' + inGhana(story.eventEndsAt) + ' Ghana time'
+                            : 'Ends ' + endsAt(story.expiresAt)}</div>
                         </div>
                         {(isOwner || story.userId === userId) && (
                           <div className="i-row__end">
                             <Button
-                              size="sm" variant="ghost" disabled={remove.isPending} aria-label={`Delete the story${story.caption ? ` "${story.caption}"` : ''}`}
-                              onClick={() => { if (window.confirm('Delete this story? It goes for everyone.')) remove.mutate(story.id); }}
+                              size="sm" variant="ghost" disabled={remove.isPending} aria-label={story.eventStartsAt ? `Cancel event listing ${story.caption || inGhana(story.eventStartsAt)}` : `Delete the story${story.caption ? ` "${story.caption}"` : ''}`}
+                              onClick={() => { if (window.confirm(story.eventStartsAt ? 'Remove this event listing for everyone?' : 'Delete this story? It goes for everyone.')) remove.mutate(story); }}
                             >
-                              Delete
+                              {story.eventStartsAt ? 'Cancel listing' : 'Delete'}
                             </Button>
                           </div>
                         )}
