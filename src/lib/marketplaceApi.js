@@ -755,7 +755,7 @@ function buildRetailApi(request) {
     listStockCounts: () => request('/api/business-os/retail/stock-counts'),
     createStockCount: (data) => request('/api/business-os/retail/stock-counts', { method: 'POST', body: JSON.stringify(data) }),
     updateStockCountItem: (countId, itemId, data) => request(`/api/business-os/retail/stock-counts/${countId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    reconcileStockCount: (id) => request(`/api/business-os/retail/stock-counts/${id}/reconcile`, { method: 'POST' }),
+    reconcileStockCount: (id, expectedLines) => request(`/api/business-os/retail/stock-counts/${id}/reconcile`, { method: 'POST', body: JSON.stringify({ expectedLines }) }),
 
     // Stock history: { type: SALE | RECEIPT | COUNT, productId, limit, cursor }
     stockMovements: (params = {}) => {
