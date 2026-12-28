@@ -22,9 +22,9 @@ export const ASK_NOW = { networkMode: 'always', refetchOnReconnect: true, meta: 
  */
 export const SEND_NOW = { networkMode: 'always' };
 
-const REFUSED = new Set([401, 403, 404]);
+const REFUSED = new Set([401, 403, 404, 410]);
 
-const isRefusal = (error) => REFUSED.has(error?.statusCode ?? error?.status);
+export const isRefusal = (error) => REFUSED.has(error?.statusCode ?? error?.status);
 
 // A later network failure must never reveal rows that the server has withdrawn.
 export function forgetRefusedRead(error, query) {

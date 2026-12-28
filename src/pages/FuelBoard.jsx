@@ -15,7 +15,7 @@ import { Check, Coins, Fuel, Plus, Trash2 } from '@/components/icons';
 
 import { useAuth } from '@/lib/AuthContext';
 import OutOfDate from '@/components/OutOfDate';
-import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
+import { ASK_NOW, SEND_NOW, isLost, isRefusal } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
 import { fmtGhs } from '@/lib/cedi';
 import { toast } from '@/lib/toast';
@@ -37,6 +37,19 @@ export default function FuelBoard() {
   return <Board key={JSON.stringify([businessId, auth?.user?.id])} businessId={businessId} userId={auth?.user?.id ?? null} />;
 }
 
+// Refreshes can narrow station access without a page-level refusal.
+function stillInScope(asking, data) {
+  if (!asking || !data) return false;
+  if (asking.kind === 'everywhere') {
+    return data.everyStation && data.stations.length > 1 && data.stations.some((s) => s.board.length);
+  }
+  const station = data.stations.find((s) => s.id === asking.station.id);
+  if (!station) return false;
+  const grade = asking.line.grade;
+  const listed = station.board.some((l) => l.grade === grade);
+  return asking.kind === 'add' ? !listed && data.grades.some((g) => g.id === grade) : listed;
+}
+
 function Board({ businessId, userId }) {
   const client = useQueryClient();
   const { allowed, resolving } = useRights();
@@ -53,12 +66,13 @@ function Board({ businessId, userId }) {
   }, [inUse]);
 
   const key = ['fuelBoard', businessId, userId];
+  const canRead = allowed(FUEL_RIGHT) && !resolving;
   const query = useQuery({
     ...ASK_NOW,
     queryKey: key,
     placeholderData: () => undefined,
     queryFn: api.read,
-    enabled: allowed(FUEL_RIGHT) && !resolving,
+    enabled: canRead,
     refetchInterval: inUse ? 60_000 : false,
   });
 
@@ -74,13 +88,23 @@ function Board({ businessId, userId }) {
     },
     onError: (error) => {
       toast.stop(error.message || 'That was not saved. Try again.');
+      if (isRefusal(error)) {
+        // A permission or station can disappear between opening and saving.
+        // Do not let a failed follow-up read restore the former scope.
+        setAsking(null);
+        return client.resetQueries({ queryKey: key, exact: true });
+      }
       client.invalidateQueries({ queryKey: key });
     },
   });
   const busy = change.isPending ? change.variables?.id : null;
   const act = (id, run, done, close = false) => { if (!change.isPending) change.mutate({ id, run, done, close }); };
 
-  const data = query.data;
+  const data = canRead && !isLost(query) ? query.data : undefined;
+  const editor = stillInScope(asking, data) ? asking : null;
+  useEffect(() => {
+    if (asking && !editor) setAsking(null);
+  }, [asking, editor]);
   const failure = isLost(query) ? loadFailure(query.error, { what: 'the fuel board', right: '"Fuel and prices"' }) : null;
   const waiting = data ? data.stations.filter((s) => waitsForWord(s, data.freshHours, now)).length : 0;
 
@@ -116,8 +140,8 @@ function Board({ businessId, userId }) {
         </div>
       )}
 
-      <Dialog open={Boolean(asking)} onClose={change.isPending ? undefined : () => setAsking(null)} title={titleOf(asking)}>
-        {asking && (
+      <Dialog open={Boolean(editor)} onClose={change.isPending ? undefined : () => setAsking(null)} title={titleOf(editor)}>
+        {editor && (
           <Ask key={JSON.stringify([asking.kind, asking.station?.id, asking.line?.grade])} asking={asking} grades={data?.grades || []}
             stations={data?.stations || []} busy={change.isPending} api={api} act={act} onCancel={() => setAsking(null)} />
         )}
