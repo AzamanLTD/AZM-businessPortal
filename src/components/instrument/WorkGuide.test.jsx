@@ -37,6 +37,7 @@ const click = name => fireEvent.click(screen.getByRole('button', { name }));
 
 test('skip is scoped, replay works and the selected task opens its page', () => {
   const { rerender } = render(app('a:1', 'hotel.housekeeping.manage'));
+  expect(screen.getByText('Shop A / Stay / Staff')).toBeTruthy();
   click('Skip');
   expect(screen.queryByRole('dialog')).toBeNull();
   click('Replay');

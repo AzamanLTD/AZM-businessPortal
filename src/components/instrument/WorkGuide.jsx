@@ -127,7 +127,7 @@ export function WorkGuide({ navProps, scope, enabled, children }) {
         key={key}
         scope={key}
         steps={steps}
-        name={[navProps.bizProfile.businessName, starts[navProps.businessType][0], navProps.isOwner ? 'Owner' : 'Staff'].filter(Boolean).join(' ? ')}
+        name={[navProps.bizProfile.businessName, starts[navProps.businessType][0], navProps.isOwner ? 'Owner' : 'Staff'].filter(Boolean).join(' / ')}
         isOwner={navProps.isOwner}
         close={() => { setReplay(null); setDismissed(key); }}
       />}
