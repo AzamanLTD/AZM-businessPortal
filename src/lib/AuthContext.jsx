@@ -141,6 +141,7 @@ export function AuthProvider({ children }) {
   // person's businesses than the one on screen (see loadProfile).
   const [businessMoved, setBusinessMoved] = useState(null);
 
+  const sessionSeq = useRef(0);
   const switchSeq = useRef(0);
   const isAdminRef = useRef(false);
   const mutationWatcher = useRef(null);
@@ -265,7 +266,9 @@ export function AuthProvider({ children }) {
   }, [runBusinessSwitch]);
 
   const loadAdminBusinesses = useCallback(async () => {
+    const session = sessionSeq.current;
     const adminData = await request('/api/admin/marketplace-businesses');
+    if (session !== sessionSeq.current) return [];
     setAdminBusinesses(adminData.businesses || []);
     // An admin role without users.view is sent no owner contact details: the
     // list says so (contactsHidden) and leaves them out.
@@ -335,10 +338,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let cancelled = false;
+    const attempt = sessionSeq.current;
+    const stale = () => cancelled || attempt !== sessionSeq.current;
     const restore = async () => {
       try {
         const session = await auth.restore();
-        if (cancelled) return;
+        if (stale()) return;
         setAccessToken(session.accessToken);
         const me = identityOf(session);
         setUser(me);
@@ -350,7 +355,7 @@ export function AuthProvider({ children }) {
           setIsAdmin(true);
           try {
             const businesses = await loadAdminBusinesses();
-            if (cancelled) return;
+            if (stale()) return;
             // Session restoration preserves an intentional selection — but
             // only if the saved business still exists and can be loaded.
             const savedBizId = localStorage.getItem(SELECTED_BIZ_KEY);
@@ -375,7 +380,7 @@ export function AuthProvider({ children }) {
           await loadProfile();
         }
       } catch (_) {
-        if (!cancelled) {
+        if (!stale()) {
           setAccessToken(null);
           setAuthed(false);
           setUser(null);
@@ -383,7 +388,7 @@ export function AuthProvider({ children }) {
           localStorage.removeItem('biz_user');
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!stale()) setLoading(false);
       }
     };
     restore();
@@ -394,6 +399,8 @@ export function AuthProvider({ children }) {
   // What follows a sign-in, whichever way it was made.
   const enter = useCallback(async (data) => {
     const me = identityOf(data);
+    sessionSeq.current++;
+    setLoading(false);
     if (typeof data.backupCodesLeft === 'number') tellBackupCodeUsed(data.backupCodesLeft);
     localStorage.setItem('biz_user', JSON.stringify(me));
     setUser(me);
@@ -426,16 +433,15 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (...credentials) => enter(await auth.login(...credentials)), [enter]);
   const loginWithProvider = useCallback(async (proof) => enter(await auth.sso(proof)), [enter]);
 
-  const logout = useCallback(async () => {
+  const clearDesk = useCallback(() => {
     disconnectSocket();
-    await auth.logout();
+    sessionSeq.current++;
+    setLoading(false);
     // Logout clears the selected admin-business context completely: a
     // subsequent fresh login starts from the marketplace overview.
     switchSeq.current++;
     pendingSwitch.current = null;
     if (mutationWatcher.current) { mutationWatcher.current(); mutationWatcher.current = null; }
-    localStorage.removeItem('biz_user');
-    localStorage.removeItem(SELECTED_BIZ_KEY);
     setUser(null);
     profileSeq.current++;
     shownBusiness.current = null;
@@ -451,8 +457,39 @@ export function AuthProvider({ children }) {
     setSwitching(null);
     setSwitchError(null);
     setPendingEntry(null);
-    queryClient.cancelQueries().then(() => queryClient.removeQueries());
+    queryClient.cancelQueries();
+    queryClient.removeQueries();
+    queryClient.getMutationCache()?.clear?.();
   }, []);
+
+  useEffect(() => {
+    // Other tabs share the cookie. Clear their in-memory data without
+    // revoking again or removing a newer tab's saved business selection.
+    const signedOutElsewhere = event => {
+      if (event.storageArea !== localStorage || event.key !== 'biz_signed_out' || event.newValue !== '1') return;
+      setAccessToken(null);
+      clearDesk();
+    };
+    window.addEventListener('storage', signedOutElsewhere);
+    return () => window.removeEventListener('storage', signedOutElsewhere);
+  }, [clearDesk]);
+
+  const logout = useCallback(async () => {
+    const revocation = auth.logout();
+    localStorage.removeItem('biz_user');
+    localStorage.removeItem(SELECTED_BIZ_KEY);
+    clearDesk();
+    const attempt = sessionSeq.current;
+    try {
+      await revocation;
+    } catch {
+      if (attempt === sessionSeq.current) {
+        toast.stop('Signed out on this device', {
+          description: 'The server did not confirm sign-out. Check your connection before leaving a shared device.',
+        });
+      }
+    }
+  }, [clearDesk]);
 
   const refreshProfile = useCallback(() => loadProfile(), [loadProfile]);
   const clearBusinessMoved = useCallback(() => setBusinessMoved(null), []);

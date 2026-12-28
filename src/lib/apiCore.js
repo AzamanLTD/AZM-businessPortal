@@ -13,6 +13,11 @@ let refreshPromise = null;
 
 // Explicit sign-in or sign-out starts a different session. Renewal keeps it.
 let generation = 0;
+let rotation = 0;
+let pendingLogout = null;
+// A failed logout can leave the HttpOnly cookie intact across a reload.
+// Only an explicit sign-in can allow cookie restoration again.
+const SIGNED_OUT = 'biz_signed_out';
 function contextChanged() {
   return Object.assign(new Error('Your session or business changed. Check the current page before trying again.'), {
     code: 'REQUEST_CONTEXT_CHANGED',
@@ -24,9 +29,11 @@ function beginSession() {
 }
 export function setAccessToken(token) {
   beginSession();
+  if (token) localStorage.removeItem(SIGNED_OUT);
   applyToken(token);
 }
 function applyToken(token) {
+  rotation += 1;
   accessToken = token || null;
   if (accessToken) updateSocketToken(accessToken);
 }
@@ -46,6 +53,7 @@ async function fetchWithTimeout(url, { timeoutMs = REQUEST_TIMEOUT_MS, ...option
 }
 
 async function refreshSession() {
+  if (localStorage.getItem(SIGNED_OUT)) throw contextChanged();
   if (!refreshPromise) {
     const started = generation;
     refreshPromise = fetchWithTimeout(`${BASE_URL}/api/auth/business-session`, {
@@ -55,8 +63,10 @@ async function refreshSession() {
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.accessToken) throw new Error('Session refresh failed');
-        if (generation !== started) throw contextChanged();
+        if (generation !== started || localStorage.getItem(SIGNED_OUT)) throw contextChanged();
+        if (!res.ok || !data.accessToken) {
+          throw Object.assign(new Error('Session refresh failed'), { statusCode: res.status });
+        }
         applyToken(data.accessToken);
         return data;
       })
@@ -71,9 +81,17 @@ export async function logoutBusinessSession() {
   // Retire the old session immediately. A late logout response must never
   // clear a newer login. The logout endpoint uses the session cookie.
   clearAccessToken();
-  await fetchWithTimeout(`${BASE_URL}/api/auth/business-session/logout`, {
+  localStorage.setItem(SIGNED_OUT, '1');
+  const revocation = fetchWithTimeout(`${BASE_URL}/api/auth/business-session/logout`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
   });
+  pendingLogout = revocation;
+  try {
+    const response = await revocation;
+    if (!response.ok) throw new Error('Sign-out was not confirmed.');
+  } finally {
+    if (pendingLogout === revocation) pendingLogout = null;
+  }
 }
 
 import { invalidatePermissionCache } from './permissionCache';
@@ -110,6 +128,10 @@ export async function request(path, options = {}) {
   const isLoginCall = path.startsWith('/api/auth/login');
   const isSessionCall = path.startsWith('/api/auth/business-session');
 
+  // Let the old Set-Cookie response finish before establishing a new cookie.
+  if (pendingLogout && ['/api/auth/business-session/login', '/api/auth/business-session/sso'].includes(path)) {
+    await pendingLogout.catch(() => {});
+  }
   const started = generation;
   const adminBizId = localStorage.getItem('admin_selected_biz');
   function checkContext() {
@@ -151,24 +173,26 @@ export async function request(path, options = {}) {
     : options.asText && r.ok
     ? r.text().then((text) => ({ text }))
     : r.json().catch(() => ({ message: r.statusText })));
+  let sentAt = rotation;
   let res = await send(accessToken);
   let data = await read(res);
-  if (res.status === 401) checkContext();
+  checkContext();
   const secondFactor = asksSecondFactor(path, res.status, data);
   if (res.status === 401 && !isLoginCall && !isSessionCall && accessToken && !secondFactor) {
-    let renewed = false;
+    let renewed = sentAt !== rotation;
     try {
-      await refreshSession();
+      if (!renewed) await refreshSession();
       renewed = true;
-    } catch {
+    } catch (error) {
       checkContext();
-      // Preserve the original refusal for the normal sign-out path below.
+      if (![401, 403].includes(error.statusCode)) throw error;
     }
     checkContext();
     if (renewed && accessToken) {
+      sentAt = rotation;
       res = await send(accessToken);
       data = await read(res);
-      if (res.status === 401) checkContext();
+      checkContext();
     }
   }
 
@@ -188,6 +212,7 @@ export async function request(path, options = {}) {
       throw err;
     }
     if (res.status === 401 && !isLoginCall && !isSessionCall) {
+      if (rotation !== sentAt) throw contextChanged();
       clearAccessToken();
       localStorage.removeItem('biz_user');
       if (window.location.pathname !== '/') window.location.replace('/');
