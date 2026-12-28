@@ -23,6 +23,7 @@ import {
   Button, Card, CardBody, CardHead, Dialog, Empty, Input, PageHead, Select, Skel, StatCard, Tag,
 } from '@/components/instrument';
 import { toast } from '@/lib/toast';
+import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import OutOfDate from '@/components/OutOfDate';
@@ -55,7 +56,8 @@ const tripLabel = (t) => `${t.origin} to ${t.destination}, ${when(t.departureAt)
 
 export default function TransitCargo() {
   const qc = useQueryClient();
-  const { isAdminView } = useAuth();
+  const { isAdminView, user, bizProfile } = useAuth();
+  const rights = usePermission();
   const { ready, can } = useRights();
   const mayView = can('transit.cargo.view');
   const mayManage = can('transit.cargo.manage');
@@ -254,6 +256,11 @@ export default function TransitCargo() {
         </div>
       )}
 
+      {rights.status === 'resolved' && mayManage && !isAdminView && (
+        <RequestDesk key={JSON.stringify([user?.id, bizProfile?.id])}
+          userId={user?.id} businessId={bizProfile?.id} tripId={filterTrip} refresh={refresh} />
+      )}
+
       <section className="i-section" style={{ marginTop: 32 }}>
         <div className="i-section__head">
           <div>
@@ -305,5 +312,104 @@ export default function TransitCargo() {
 
       <ParcelCode made={made} onDone={() => setMade(null)} />
     </div>
+  );
+}
+
+// The request is a declaration. Only station inspection creates a waybill.
+// Leave contact data out of the board and discard the queue on close.
+function RequestDesk({ userId, businessId, tripId, refresh }) {
+  const [open, setOpen] = useState(false);
+  const [made, setMade] = useState(null);
+  return (
+    <section className="i-section">
+      <Button icon={Package} onClick={() => setOpen(true)}>Parcel requests</Button>
+      {open && <RequestQueue key={tripId} userId={userId} businessId={businessId} tripId={tripId}
+        close={() => setOpen(false)} accepted={(answer) => {
+          setOpen(false);
+          setMade(answer);
+          refresh();
+        }} />}
+      <ParcelCode made={made} onDone={() => setMade(null)} />
+    </section>
+  );
+}
+
+function RequestQueue({ userId, businessId, tripId, close, accepted }) {
+  const [selected, setSelected] = useState(null);
+  const [weight, setWeight] = useState('');
+  const [price, setPrice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const queue = useQuery({
+    ...ASK_NOW, queryKey: ['transit-parcel-requests', userId, businessId, tripId],
+    gcTime: 0, placeholderData: () => undefined,
+    queryFn: async () => {
+      const answer = await cargoApi.requests(tripId);
+      if (!Array.isArray(answer?.requests)) throw new Error('Could not read parcel requests.');
+      return answer.requests;
+    },
+  });
+  const rows = queue.isError ? [] : queue.data || [];
+  const item = rows.find(r => r.id === selected);
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!item || busy || queue.isFetching) return;
+    const weightKg = Number(weight);
+    const priceGhs = cediAmount(price, { allowZero: true });
+    if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 5000) return setError('Weigh the parcel and enter more than 0 and up to 5000 kg.');
+    if (priceGhs === null || !price.trim()) return setError(PRICE_PROBLEM);
+    setBusy(true);
+    setError('');
+    try {
+      const { id, transitTripId, senderName, senderPhone, receiverName, receiverPhone, description, fragile } = item;
+      const answer = await cargoApi.create({
+        parcelRequestId: id, transitTripId, senderName, senderPhone, receiverName, receiverPhone,
+        description, fragile, weightKg, priceGhs,
+      });
+      if (!answer?.parcel?.id || !answer.handoverCode) throw new Error('Check the cargo board before trying again.');
+      accepted(answer);
+    } catch (err) {
+      setError(serverSaid(err, 'Intake not confirmed. Check the cargo board before trying again.'));
+      await queue.refetch();
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onClose={() => { if (!busy) close(); }} title="Parcel requests" width={520}>
+      {error && <FormProblem>{error}</FormProblem>}
+      {queue.isLoading ? <Skel style={{ height: 120 }} /> : queue.isError ?
+        <LoadFailed query={queue} subject="parcel requests" /> : item ? (
+        <form onSubmit={submit} style={{ display: 'grid', gap: 14, overflowWrap: 'anywhere' }}>
+          <strong>{tripLabel(item)}</strong>
+          <div>From {item.senderName} · {item.senderPhone}<br />To {item.receiverName} · {item.receiverPhone}</div>
+          <div>{item.description} · {item.size} · {item.weightKg} kg declared{item.fragile && ' · Fragile'}</div>
+          <p className="i-small">Check both contacts, inspect the parcel and agree the fare with the sender before taking custody.</p>
+          <div style={PAIR}>
+            <Input label="Measured weight (kg)" type="number" step="any" inputMode="decimal" value={weight} onChange={e => setWeight(e.target.value)} disabled={busy} />
+            <Input label="Agreed fare (GHS)" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} disabled={busy} />
+          </div>
+          <div style={FOOT}>
+            <Button type="button" disabled={busy} onClick={() => { setSelected(null); setError(''); }}>Back</Button>
+            <Button type="submit" variant="primary" disabled={queue.isFetching} busy={busy}>Accept and issue waybill</Button>
+          </div>
+        </form>
+      ) : (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Button disabled={busy || queue.isFetching} onClick={() => queue.refetch()}>Refresh requests</Button>
+          {selected && <p role="status">This request is no longer waiting. Check the cargo board.</p>}
+          {!rows.length && <p>No requests awaiting inspection.</p>}
+          {rows.length === 100 && <p>Showing the first 100 requests. Filter by trip to narrow the list.</p>}
+          {rows.map(r => (
+            <div key={r.id} className="i-well" style={{ padding: 12, overflowWrap: 'anywhere' }}>
+              <strong>{tripLabel(r)}</strong>
+              <p>{r.senderName} · {r.description}</p>
+              <Button disabled={busy} onClick={() => {
+                setSelected(r.id); setWeight(''); setPrice(''); setError('');
+              }}>Inspect parcel</Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Dialog>
   );
 }

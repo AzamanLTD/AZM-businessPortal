@@ -1083,6 +1083,8 @@ describe('Cargo', () => {
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
     expect(askedFor('/marketplace/business/trips')).toBe(false);
     expect(screen.getByText(/need the right to see trips/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Parcel requests' })).toBeNull();
+    expect(askedFor('/transit/parcel-requests')).toBe(false);
     expect(screen.queryByRole('button', { name: /Add a parcel/ })).toBeNull();
   }, T);
 
@@ -1114,6 +1116,34 @@ describe('Cargo', () => {
     open(TransitCargo, 'as=staff&rights=transit.cargo.view', { route: '/transit-cargo' });
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Set the price of / })).toBeNull();
+  }, T);
+
+  it('inspects a request without editing the contacts or using the declared weight as a measurement', async () => {
+    const details = {
+      senderName: 'Ama', senderPhone: '+233241234567', receiverName: 'Esi', receiverPhone: '+233551234567',
+      transitTripId: 't1', description: 'Box of glass', fragile: true,
+    };
+    const request = {
+      ...details, id: 'request-9', origin: 'Accra', destination: 'Kumasi', departureAt: '2030-01-01T08:00:00Z',
+      weightKg: 8, size: 'MEDIUM', status: 'REQUESTED',
+    };
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/parcel-requests$/, feed: 'requests',
+      answer: () => ({ status: 200, body: { success: true, requests: [request] } }),
+    }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Parcel requests' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect parcel' }));
+    expect(screen.getByText(/8 kg declared/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and issue waybill' }));
+    expect(await screen.findByText(/Weigh the parcel/)).toBeTruthy();
+    expect(askedFor('/transit/cargo', 'POST')).toBe(false);
+    fireEvent.change(screen.getByLabelText('Measured weight (kg)'), { target: { value: '7.5' } });
+    fireEvent.change(screen.getByLabelText('Agreed fare (GHS)'), { target: { value: '19.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and issue waybill' }));
+    expect(await screen.findByLabelText('Handover code')).toBeTruthy();
+    expect(asked.find(r => r.method === 'POST' && r.path.endsWith('/transit/cargo')).body).toEqual({
+      ...details, parcelRequestId: request.id, weightKg: 7.5, priceGhs: '19.50',
+    });
   }, T);
 
   it('moves a parcel one step and attaches proof only with a web address', async () => {
