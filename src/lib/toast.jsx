@@ -6,7 +6,7 @@
 // single options object ({ title, description, action, duration }) for
 // the rare call sites that used that shape. This means call sites do not
 // need to be rewritten beyond the method name — see FIX 1, Step 1.3.
-import { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { m, AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { X, Check, AlertTriangle, Info } from '@/components/icons';
@@ -52,7 +52,15 @@ export function ToastHost() {
     if (dur > 0) timers.current.set(id, setTimeout(() => remove(id), dur));
   }, [remove]);
 
-  _push = push; // bind the imperative API to this mounted instance
+  useLayoutEffect(() => {
+    const pending = timers.current;
+    _push = push;
+    return () => {
+      if (_push === push) _push = null;
+      for (const timer of pending.values()) clearTimeout(timer);
+      pending.clear();
+    };
+  }, [push]);
 
   return createPortal(
     <div
