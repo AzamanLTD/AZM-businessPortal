@@ -22,7 +22,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BedDouble, Calendar, CheckCircle2, Info, LogIn, LogOut, Move, Plus, ReceiptText, RefreshCw, Search } from '@/components/icons';
 
-import { hotelOpsApi, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
+import { hotelOpsApiFor, reservations as reservationsApi, checkIn as checkInApi } from '@/lib/marketplaceApi';
 import { useAuth } from '@/lib/AuthContext';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isHeld, isLost } from '@/lib/liveRead';
@@ -55,19 +55,8 @@ const cellGround = (kind) => groundOf(CELL_GROUND[kind]);
 const Code = ({ children }) => <span className="i-code" style={{ color: 'var(--text-2)' }}>{children}</span>;
 
 export default function HotelFrontDesk() {
-  const queryClient = useQueryClient();
-  const { isAdminView } = useAuth() || {};
+  const { isAdminView, bizProfile, user } = useAuth() || {};
   const { allowed, resolving } = useRights();
-  const inUse = usePaneActive();
-
-  const [tab, setTab] = useState('today');
-  const [date, setDate] = useState(todayUtc);
-  const [walkInFor, setWalkInFor] = useState(null);     // null closed; '' or a room id when open
-  const [moving, setMoving] = useState(null);           // the stay being moved
-  const [leaving, setLeaving] = useState(null);         // the stay being checked out
-  const [billFor, setBillFor] = useState(null);         // the stay whose room bill is open
-  const [qrOnly, setQrOnly] = useState(() => new Set()); // stays the server said are checked in by QR or ID only
-
   const can = {
     read: allowed(['hotel.front_desk.manage', 'hotel.guests.view']),
     rooms: allowed('hotel.rooms.view'),
@@ -86,15 +75,35 @@ export default function HotelFrontDesk() {
     },
   };
 
+  // Guest details and open folios must not follow the next staff member.
+  const scope = JSON.stringify([bizProfile?.id, user?.id, isAdminView, resolving, can]);
+  return <Desk key={scope} scope={scope} businessId={bizProfile?.id} can={can} resolving={resolving} isAdminView={isAdminView} />;
+}
+
+function Desk({ scope, businessId, can, resolving, isAdminView }) {
+  const queryClient = useQueryClient();
+  const hotelOpsApi = hotelOpsApiFor(businessId);
+  const inUse = usePaneActive();
+
+  const [tab, setTab] = useState('today');
+  const [date, setDate] = useState(todayUtc);
+  const [walkInFor, setWalkInFor] = useState(null);     // null closed; '' or a room id when open
+  const [moving, setMoving] = useState(null);           // the stay being moved
+  const [leaving, setLeaving] = useState(null);         // the stay being checked out
+  const [billFor, setBillFor] = useState(null);         // the stay whose room bill is open
+  const [qrOnly, setQrOnly] = useState(() => new Set()); // stays the server said are checked in by QR or ID only
+
+
   // ── What the server holds ────────────────────────────────────────────────
   const overviewQuery = useQuery({
     ...ASK_NOW,
-    queryKey: ['hotelFrontDesk', date],
+    queryKey: ['hotelFrontDesk', date, scope],
+    placeholderData: () => undefined,
     queryFn: async () => readOverview(await hotelOpsApi.getFrontDesk({ date })),
     enabled: can.read && !resolving,
     refetchInterval: inUse ? 60_000 : false,
   });
-  const overview = overviewQuery.data;
+  const overview = can.read && !isLost(overviewQuery) ? overviewQuery.data : undefined;
 
   // The rack answers for one date. The first date is always asked for (the
   // dialogs pick their rooms from it); the other six when the rack is open.
@@ -102,7 +111,8 @@ export default function HotelFrontDesk() {
   const racks = useQueries({
     queries: rackDates.map((d, i) => ({
       ...ASK_NOW,
-      queryKey: ['hotelRack', d],
+      queryKey: ['hotelRack', d, scope],
+      placeholderData: () => undefined,
       queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
       enabled: can.rooms && !resolving && (i === 0 || tab === 'rack'),
       staleTime: 20_000,
@@ -122,7 +132,8 @@ export default function HotelFrontDesk() {
   const nowRacks = useQueries({
     queries: nowDates.map((d, i) => ({
       ...ASK_NOW,
-      queryKey: ['hotelRack', d],
+      queryKey: ['hotelRack', d, scope],
+      placeholderData: () => undefined,
       queryFn: async () => readRack(await hotelOpsApi.getRoomRack({ date: d })),
       enabled: can.rooms && !resolving && (i === 0 || walkInFor !== null),
       staleTime: 20_000,
@@ -195,6 +206,16 @@ export default function HotelFrontDesk() {
   const checkIn = (stay) => { if (!legacyMutationRefused()) checkInMutation.mutate(stay); };
   const checkOut = (stay) => { if (!legacyMutationRefused()) checkOutMutation.mutate(stay); };
 
+  const lostDesk = isLost(overviewQuery);
+  useEffect(() => {
+    if (lostDesk) {
+      setWalkInFor(null);
+      setMoving(null);
+      setLeaving(null);
+      setBillFor(null);
+    }
+  }, [lostDesk]);
+
   if (resolving) {
     return (
       <div>
@@ -224,7 +245,7 @@ export default function HotelFrontDesk() {
         actions={(
           <>
             {(tab === 'rack' || overviewFailure?.refused || !overviewQuery.isError) && <Button style={{ minHeight: 48 }} icon={RefreshCw} onClick={() => { refresh(); }} title="Refresh the desk">Refresh</Button>}
-            {can.walkIn && <Button variant="primary" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Book a walk-in</Button>}
+            {can.walkIn && !lostDesk && <Button variant="primary" icon={Plus} onClick={() => setWalkInFor('')} data-testid="walk-in-open">Book a walk-in</Button>}
           </>
         )}
       >
@@ -297,14 +318,15 @@ export default function HotelFrontDesk() {
                   <Failed inline testId="rack-days-missing" onRetry={() => daysMissing.forEach((q) => q.refetch())}
                     title={`${daysMissing.length === 1 ? 'One day' : `${daysMissing.length} days`} could not be loaded just now, marked "?" below.`} />
                 )}
-                <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && isToday && !firstRack.isError ? (room) => setWalkInFor(room.id) : null} />
+                <Rack racks={racks} dates={rackDates} guestNames={guestNames} isToday={isToday} onBook={can.walkIn && !lostDesk && isToday && !firstRack.isError ? (room) => setWalkInFor(room.id) : null} />
               </>
             )}
           </section>
         )}
       </div>
 
-      <WalkInDialog
+      {!lostDesk && <>
+      <WalkInDialog hotelOpsApi={hotelOpsApi}
         open={walkInFor !== null} presetRoomId={walkInFor || ''} onClose={() => setWalkInFor(null)}
         rooms={freeRooms} dayRooms={dayRooms} settings={settings} canFind={can.findGuest}
         roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
@@ -312,13 +334,14 @@ export default function HotelFrontDesk() {
         onBooked={refresh}
         onOpenBill={can.folio.view ? (stay) => { setWalkInFor(null); setBillFor(stay); } : null}
       />
-      <MoveDialog
+      <MoveDialog hotelOpsApi={hotelOpsApi}
         stay={moving} onClose={() => setMoving(null)} rooms={freeRooms} roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
         onRetryRooms={can.rooms ? refreshRooms : null} onRoomsStale={refreshRooms}
         onMoved={() => { setMoving(null); refresh(); }}
       />
       <CheckOutDialog stay={leaving} busy={checkOutMutation.isPending} onClose={() => setLeaving(null)} onConfirm={() => checkOut(leaving)} />
       <RoomBillDialog key={billFor?.id} stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
+      </>}
     </div>
   );
 }
@@ -585,7 +608,7 @@ function NightsNote({ clash, roomNumber, onFit }) {
   return null;
 }
 
-function WalkInDialog({ open, presetRoomId, onClose, rooms: nightRooms, dayRooms, settings, canFind, roomsLoading, roomsUnavailable, nightDays, onRetryRooms, onRoomsStale, onBooked, onOpenBill }) {
+function WalkInDialog({ hotelOpsApi, open, presetRoomId, onClose, rooms: nightRooms, dayRooms, settings, canFind, roomsLoading, roomsUnavailable, nightDays, onRetryRooms, onRoomsStale, onBooked, onOpenBill }) {
   const [azamanId, setAzamanId] = useState('');
   const [guest, setGuest] = useState(null);
   const [lookupError, setLookupError] = useState(null);
@@ -753,7 +776,7 @@ function WalkInDialog({ open, presetRoomId, onClose, rooms: nightRooms, dayRooms
   );
 }
 
-function MoveDialog({ stay, onClose, rooms, roomsLoading, roomsUnavailable, onRetryRooms, onRoomsStale, onMoved }) {
+function MoveDialog({ hotelOpsApi, stay, onClose, rooms, roomsLoading, roomsUnavailable, onRetryRooms, onRoomsStale, onMoved }) {
   const [newRoomId, setNewRoomId] = useState('');
   const [reason, setReason] = useState('');
   const [moveError, setMoveError] = useState(null);
