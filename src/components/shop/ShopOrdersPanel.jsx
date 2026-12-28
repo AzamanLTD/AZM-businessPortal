@@ -32,7 +32,7 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import { BranchDialog, CancelDialog, OrderProblems } from '@/components/shop/OrderTrouble';
+import { BranchDialog, CancelDialog, CourierDialog, courierName, OrderProblems } from '@/components/shop/OrderTrouble';
 
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const itemsLine = (o) => (o.items || []).map((i) => `${i.quantity} × ${i.name}`).join(', ') || o.title || '—';
@@ -133,7 +133,7 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
   );
 }
 
-function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, onCancel, onBranch, isNew }) {
+function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, onCancel, onBranch, onCourier, isNew }) {
   const next = nextStep(order);
   const money = moneyWord(order);
   const where = addressLine(order.deliveryAddress);
@@ -160,6 +160,16 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
         <div className="i-text" style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
           <span>Nobody said which branch packs this.</span>
           {mayWork && <Button size="sm" onClick={() => onBranch(order)}>Choose</Button>}
+        </div>
+      )}
+      {order.fulfilment === 'DELIVERY' && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          {courierName(order.courier) && <Tag tone="neutral">{courierName(order.courier)}</Tag>}
+          {mayWork && order.canHandOver && (
+            <Button size="sm" style={{ minHeight: 48 }} onClick={() => onCourier(order)}>
+              {order.courier ? 'Change delivery service' : 'Choose delivery service'}
+            </Button>
+          )}
         </div>
       )}
       {where && (
@@ -251,6 +261,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   const mayWork = can(SHOP_RIGHTS_WORK);
   const maySet = can(SHOP_SETTINGS_WORK);
   const [cancelling, setCancelling] = useState(null);
+  const [courierFor, setCourierFor] = useState(null);
   const [branchFor, setBranchFor] = useState(null);
   const [handover, setHandover] = useState(null);
   const [scan, setScan] = useState('');
@@ -399,7 +410,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
                       stepping={step.isPending}
                       onStep={(o, stage) => step.mutate({ order: o, stage })}
                       onStepBack={(o) => step.mutate({ order: o, back: true })}
-                      onCancel={setCancelling} onBranch={setBranchFor}
+                      onCancel={setCancelling} onBranch={setBranchFor} onCourier={setCourierFor}
                       onHandOver={(o) => setHandover({ order: o, code: '' })}
                     />
                   ))}
@@ -419,6 +430,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
         />
       )}
       {cancelling && <CancelDialog order={cancelling} onClose={() => setCancelling(null)} onDone={reread} />}
+      {courierFor && mayWork && <CourierDialog order={courierFor} onClose={() => setCourierFor(null)} onDone={reread} />}
       {branchFor && <BranchDialog order={branchFor} onClose={() => setBranchFor(null)} onDone={reread} />}
     </Card>
     <OrderProblems mayWork={mayWork} mayGiveBack={can(SHOP_RIGHTS_GIVE_BACK)} />

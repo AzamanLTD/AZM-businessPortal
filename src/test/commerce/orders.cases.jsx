@@ -289,6 +289,60 @@ export function registerOrdersTests() {
         expect(screen.getByTestId('shop-order-s1')).not.toHaveAttribute('data-new');
       });
 
+      it('saves an accepted delivery choice with the previous service and checks the reply before closing', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const delivery = await tile('s2');
+        const house = { kind: 'IN_HOUSE' };
+        const rider = { kind: 'COURIER', name: 'Swift' };
+        const order = { id: 's2', fulfilment: 'DELIVERY', canHandOver: true, courierOptions: [house, rider], courier: house };
+        const load = vi.spyOn(shopOrders, 'one').mockResolvedValue({ success: true, order });
+        const save = vi.spyOn(shopOrders, 'chooseCourier')
+          .mockResolvedValueOnce({ success: true, order })
+          .mockResolvedValueOnce({ success: true, order: { ...order, courier: rider } });
+        try {
+          expect(within(await tile('s3')).queryByText('Choose delivery service')).toBeNull();
+          fireEvent.click(within(delivery).getByText('Choose delivery service'));
+          expect((await screen.findByLabelText('Store delivery')).checked).toBe(true);
+          expect(screen.getByText('Save choice').closest('button').disabled).toBe(true);
+          fireEvent.click(screen.getByLabelText(/Swift/));
+          fireEvent.click(screen.getByText('Save choice'));
+          await screen.findByText(/delivery choice was not confirmed/);
+          expect(save).toHaveBeenCalledWith('s2', rider, house);
+          fireEvent.click(screen.getByText('Reload order'));
+          fireEvent.click(await screen.findByLabelText(/Swift/));
+          fireEvent.click(screen.getByText('Save choice'));
+          await waitFor(() => expect(screen.queryByText('Save choice')).toBeNull());
+          expect(save).toHaveBeenCalledTimes(2);
+        } finally {
+          save.mockRestore();
+          load.mockRestore();
+        }
+      });
+
+      it('only presents configured services and reloads after a competing decision', async () => {
+        mountPage(Orders, { route: '/orders' });
+        const delivery = await tile('s2');
+        const rider = { kind: 'COURIER', name: 'Swift' };
+        const order = { id: 's2', fulfilment: 'DELIVERY', canHandOver: true, courierOptions: [rider], courier: null };
+        const load = vi.spyOn(shopOrders, 'one').mockResolvedValueOnce({ success: true, order })
+          .mockResolvedValueOnce({ success: true, order: { ...order, courierOptions: [] } });
+        const save = vi.spyOn(shopOrders, 'chooseCourier').mockRejectedValueOnce(new Error('Delivery changed.'));
+        try {
+          fireEvent.click(within(delivery).getByText('Choose delivery service'));
+          fireEvent.click(await screen.findByLabelText(/Swift/));
+          expect(screen.queryByLabelText('Store delivery')).toBeNull();
+          fireEvent.click(screen.getByText('Save choice'));
+          await screen.findByText('Delivery changed.');
+          expect(save).toHaveBeenCalledWith('s2', rider, null);
+          fireEvent.click(screen.getByText('Reload order'));
+          await screen.findByText(/No delivery services are enabled/);
+          expect(screen.queryByText('Save choice')).toBeNull();
+        } finally {
+          save.mockRestore();
+          load.mockRestore();
+        }
+      });
+
       it('moves an order one step forward', async () => {
         mountPage(Orders, { route: '/orders' });
         const s1 = await tile('s1');
@@ -498,6 +552,7 @@ export function registerOrdersTests() {
         mountPage(Orders, { route: '/orders', as: 'staff', rights: 'orders.view' });
         const s1 = await tile('s1');
         expect(within(s1).queryByRole('button')).toBeNull();
+        expect(within(await tile('s2')).queryByText('Choose delivery service')).toBeNull();
         expect(screen.queryByTestId('shop-scan')).toBeNull();
         expect(screen.queryAllByRole('switch')).toHaveLength(0);
       });

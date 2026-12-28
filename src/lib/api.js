@@ -126,6 +126,7 @@ export const shopOrders = {
   one:         (id) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}`),
   // `from` is the step on this screen: an order that moved meanwhile answers ORDER_CHANGED.
   stepBack:    (id, from) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage/back`, { method: 'POST', body: JSON.stringify({ from }) }),
+  chooseCourier: (id, courier, previous) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/courier`, { method: 'POST', body: JSON.stringify({ courier, previous }) }),
   setBranch:   (id, locationId) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/branch`, { method: 'POST', body: JSON.stringify({ locationId }) }),
   cancel:      (id, reason) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   problems:    (view = 'open') => request(`/api/business-os/shop/problems?view=${view === 'done' ? 'done' : 'open'}`),

@@ -127,6 +127,71 @@ export function UndoSaleDialog({ sale, onClose, onDone }) {
   );
 }
 
+export function courierName(choice) {
+  if (choice?.kind === 'IN_HOUSE') return 'Store delivery';
+  if (choice?.kind === 'COURIER' && typeof choice.name === 'string' && choice.name.trim()) return choice.name;
+  return null;
+}
+
+const matches = (a, b) => a?.kind === b?.kind && a?.name === b?.name;
+
+export function CourierDialog({ order, onClose, onDone }) {
+  const [picked, setPicked] = useState(null);
+  // Keep the version the operator saw. A background refresh must not replace
+  // the previous courier used to detect competing decisions.
+  const detail = useQuery({
+    queryKey: ['courier-choice', order.id], queryFn: () => api.one(order.id),
+    gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+  const current = detail.data?.order;
+  const available = current?.id === order.id && current.fulfilment === 'DELIVERY' &&
+    current.canHandOver && Array.isArray(current.courierOptions);
+  const options = available ? current.courierOptions.filter(courierName) : [];
+  const previous = current?.courier ?? null;
+  const selected = options.find((option) => matches(option, picked));
+  const save = useMutation({
+    mutationFn: async () => {
+      const answer = await api.chooseCourier(order.id, selected, previous);
+      if (answer?.success !== true || answer.order?.id !== order.id || !matches(answer.order.courier, selected)) {
+        throw new Error('The delivery choice was not confirmed. Reload this order before trying again.');
+      }
+    },
+    onSuccess: () => { toast.success('Delivery choice saved.'); onClose(); },
+    onSettled: onDone,
+  });
+  const reload = () => { setPicked(null); save.reset(); detail.refetch(); };
+  const ready = selected && !matches(selected, previous) && !detail.isFetching && !detail.isError && !save.isPending && !save.isError;
+  return (
+    <Dialog open onClose={onClose} title={`Delivery for ${refOf(order)}`} width={420}>
+      <form style={{ display: 'grid', gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(); }}>
+        <p className="i-text">This records the choice only. Contact the rider separately.</p>
+        {detail.isFetching ? <p role="status">Loading delivery options...</p>
+          : detail.isError || !available ? <Problem>Delivery choices are unavailable. Reload this order.</Problem>
+            : (
+              <div>
+                <p className="i-small">Current choice: {courierName(previous) || '?'}</p>
+                {options.length === 0 && <p role="status">No delivery services are enabled in store settings.</p>}
+                {options.map((option) => (
+                  <label key={JSON.stringify(option)} style={{ display: 'flex', gap: 10, minHeight: 48, alignItems: 'center' }}>
+                    <input type="radio" name="courier" checked={matches(option, picked ?? previous)}
+                      disabled={save.isPending || save.isError} onChange={() => setPicked(option)} />
+                    {courierName(option)}{option.kind === 'COURIER' ? ' (courier)' : ''}
+                  </label>
+                ))}
+              </div>
+            )}
+        <Problem>{save.isError ? save.error?.message || 'Reload to check the delivery choice.' : null}</Problem>
+        <div style={FOOT}>
+          <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
+          {!detail.isFetching && (detail.isError || !available || save.isError || !options.length)
+            ? <Button type="button" onClick={reload}>Reload order</Button>
+            : <Button type="submit" variant="primary" disabled={!ready} busy={save.isPending}>Save choice</Button>}
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 export function BranchDialog({ order, onClose, onDone }) {
   const [branch, setBranch] = useState(order.branch?.id || '');
   const branchesQ = useQuery({ queryKey: ['locations'], queryFn: () => locationsApi.list() });
