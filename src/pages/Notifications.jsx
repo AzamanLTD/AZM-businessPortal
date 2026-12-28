@@ -91,12 +91,12 @@ const dayOf = (iso) => new Date(iso).toDateString();
 export default function Notifications() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { isOwner, isAdminView, bizProfile } = useAuth();
+  const { isOwner, isAdminView, bizProfile, user } = useAuth();
   const kind = bizProfile ? businessTypeOf(bizProfile) : null;
   // A filter for a kind of notice this business never gets is not offered (src/lib/capabilities.js).
   const offered = (f) => !kind || (f.value === 'tables' ? pageAvailable(kind, '/dine-in')
     : f.value === 'bookings' ? pageAvailable(kind, '/reservations') || pageAvailable(kind, '/transit') : true);
-  const { may } = useMay();
+  const { may, ready, unknown } = useMay();
   // Staff without the right, and an admin looking in, are not asked for.
   const reads = !isAdminView && (Boolean(isOwner) || may('notifications.view'));
   const [filter, setFilter] = useState('all');
@@ -104,7 +104,8 @@ export default function Notifications() {
   useBizNotifications({ count: reads });
 
   const list = useInfiniteQuery({
-    queryKey: ['biz-notifications', filter === 'unread' ? 'unread' : 'all'],
+    queryKey: ['biz-notifications', filter === 'unread' ? 'unread' : 'all', user?.id, bizProfile?.id],
+    placeholderData: () => undefined,
     queryFn: ({ pageParam }) => notifApi.list({ ...(pageParam ? { cursor: pageParam } : {}), ...(filter === 'unread' ? { unreadOnly: 'true' } : {}) }),
     initialPageParam: undefined,
     getNextPageParam: (last) => (last?.hasMore && last.nextCursor ? last.nextCursor : undefined),
@@ -146,6 +147,18 @@ export default function Notifications() {
     const m = n.metadata || {};
     const meta = metaOf(n);
     if (n.type === 'PAYMENT_TO_CHECK') navigate(m.kind && m.billId ? paymentPath(m.kind, m.billId) : meta.go);
+    else if (n.type === 'BUSINESS_UPDATE' && m.opens === 'TRIP' && m.parcelQueue === '1') {
+      if (!bizProfile?.id || (kind && !pageAvailable(kind, '/transit-cargo')) ||
+          (!isOwner && (!ready || unknown || !may('transit.cargo.manage')))) {
+        toast.neutral('Parcel requests are unavailable for this business or role.');
+        return;
+      }
+      if (typeof m.tripId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(m.tripId)) {
+        toast.neutral('This trip link is no longer available.');
+        return;
+      }
+      navigate('/transit-cargo?' + new URLSearchParams({ business: bizProfile.id, requests: m.tripId }));
+    }
     else if (m.orderId) navigate(`/orders/${m.orderId}`);
     // A reservation leads to its own trip, where it is confirmed.
     else if (meta.go === '/transit' && m.tripId && (!kind || pageAvailable(kind, meta.go))) navigate(`${meta.go}?trip=${encodeURIComponent(m.tripId)}`);

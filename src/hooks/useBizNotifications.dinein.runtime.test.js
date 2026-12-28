@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleBusinessNotificationProjection } from './useBizNotifications';
 
+it('refreshes the staff queue only for parcel trip notices', () => {
+  const invalidateRoots = vi.fn();
+  const project = parcelQueue => handleBusinessNotificationProjection(
+    { type: 'BUSINESS_UPDATE', opens: 'TRIP', parcelQueue }, { refreshNotifs: vi.fn(), invalidateRoots });
+  project(undefined);
+  expect(invalidateRoots.mock.calls.flat()).not.toContain('transit-parcel-requests');
+  project('1');
+  expect(invalidateRoots.mock.calls.flat()).toContain('transit-parcel-requests');
+});
+
 describe('business dine-in realtime runtime projection', () => {
   it.each([
     'DINE_IN_TAB_OPENED',

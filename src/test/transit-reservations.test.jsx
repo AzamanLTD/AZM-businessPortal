@@ -198,6 +198,18 @@ describe('A "New seat booked" notice', () => {
     verb: 'GET', pattern: /^\/api\/biz-notifications$|^\/api\/.*notifications$/,
     answer: () => ({ status: 200, body: { success: true, notifications: [{ id: 'n1', type: 'TRANSIT_BOOKING_NEW', title: 'Seats reserved, not paid', body: 'Ref TRN-1', isRead: true, createdAt: new Date().toISOString(), metadata }], hasMore: false, nextCursor: null, unreadCount: 0 } }),
   }];
+  it.each([
+    ['1', 'trip-9', '/transit-cargo?business=biz-1&requests=trip-9'],
+    [undefined, 'trip-9', '/transit?trip=trip-9'],
+    ['1', '', '/notifications'],
+  ])('routes business trip notices by queue flag %s and trip %s', async (parcelQueue, tripId, target) => {
+    const [route] = notice({ opens: 'TRIP', parcelQueue, tripId });
+    const reply = route.answer();
+    reply.body.notifications[0].type = 'BUSINESS_UPDATE';
+    open(Notifications, 'type=TRANSIT', { route: '/notifications', extraRoutes: [{ ...route, answer: () => reply }] });
+    fireEvent.click(await screen.findByTestId('notification-n1'));
+    expect(screen.getByTestId('where').textContent).toBe(target);
+  }, T);
   it('opens the trip it names, or the trips when it names none', async () => {
     open(Notifications, 'type=TRANSIT', { route: '/notifications', extraRoutes: notice({ bookingId: 'b1', tripId: 'trip 9' }) });
     fireEvent.click(await screen.findByTestId('notification-n1'));
