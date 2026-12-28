@@ -80,6 +80,7 @@ export function handleBusinessNotificationProjection(payload, { refreshNotifs, i
     invalidateRoots('business-profile', 'biz-profile', 'business');
   }
   if (type === 'BUSINESS_UPDATE') {
+    if (payload.opens === 'TRIP' && payload.parcelQueue === '1') invalidateRoots('transit-parcel-requests');
     invalidateRoots(...(UPDATE_ROOTS[payload?.opens] || []));
   }
   if (PROJECTION_EVENTS.marketing.has(type)) {

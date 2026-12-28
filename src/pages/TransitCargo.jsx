@@ -15,6 +15,7 @@
  *   - the trip names come from GET /api/marketplace/business/trips (owner or staff holding
  *     transit.trips.view / .manage; an admin looking in is refused)
  */
+import { useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock, Link as LinkIcon, Package, Plus, Truck } from '@/components/icons';
@@ -58,6 +59,10 @@ export default function TransitCargo() {
   const qc = useQueryClient();
   const { isAdminView, user, bizProfile } = useAuth();
   const rights = usePermission();
+  const location = useLocation();
+  const link = new URLSearchParams(location.search);
+  const linkedTrip = bizProfile?.id && link.get('business') === String(bizProfile.id) &&
+    /^[a-zA-Z0-9_-]{1,100}$/.test(link.get('requests') || '') ? link.get('requests') : null;
   const { ready, can } = useRights();
   const mayView = can('transit.cargo.view');
   const mayManage = can('transit.cargo.manage');
@@ -72,7 +77,8 @@ export default function TransitCargo() {
 
   const cargoQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-cargo', filterTrip, filterStatus],
+    queryKey: ['transit-cargo', filterTrip, filterStatus, user?.id, bizProfile?.id],
+    placeholderData: () => undefined,
     queryFn: async () => {
       const params = {};
       if (filterTrip) params.tripId = filterTrip;
@@ -257,7 +263,7 @@ export default function TransitCargo() {
       )}
 
       {rights.status === 'resolved' && mayManage && !isAdminView && (
-        <RequestDesk key={JSON.stringify([user?.id, bizProfile?.id])}
+        <RequestDesk key={JSON.stringify([user?.id, bizProfile?.id, location.key])} linkedTrip={linkedTrip}
           userId={user?.id} businessId={bizProfile?.id} tripId={filterTrip} refresh={refresh} />
       )}
 
@@ -317,13 +323,15 @@ export default function TransitCargo() {
 
 // The request is a declaration. Only station inspection creates a waybill.
 // Leave contact data out of the board and discard the queue on close.
-function RequestDesk({ userId, businessId, tripId, refresh }) {
-  const [open, setOpen] = useState(false);
+function RequestDesk({ userId, businessId, tripId, refresh, linkedTrip }) {
+  // A notice targets only its departure. Closing it restores the board filter.
+  const [open, setOpen] = useState(linkedTrip ? 'notice' : false);
+  const requestTrip = open === 'notice' ? linkedTrip : tripId;
   const [made, setMade] = useState(null);
   return (
     <section className="i-section">
       <Button icon={Package} onClick={() => setOpen(true)}>Parcel requests</Button>
-      {open && <RequestQueue key={tripId} userId={userId} businessId={businessId} tripId={tripId}
+      {open && <RequestQueue key={requestTrip} userId={userId} businessId={businessId} tripId={requestTrip}
         close={() => setOpen(false)} accepted={(answer) => {
           setOpen(false);
           setMade(answer);
@@ -408,7 +416,7 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
         <div style={{ display: 'grid', gap: 12 }}>
           <Button disabled={busy || queue.isFetching} onClick={() => queue.refetch()}>Refresh requests</Button>
           {selected && <p role="status">This request is no longer waiting. Check the cargo board.</p>}
-          {!rows.length && <p>No requests awaiting inspection.</p>}
+          {!rows.length && <p>{tripId ? 'No requests awaiting inspection for this trip.' : 'No requests awaiting inspection.'}</p>}
           {rows.length === 100 && nextCursor === undefined && <p>Showing the first 100 requests. Filter by trip to narrow the list.</p>}
           {rows.map(r => (
             <div key={r.id} className="i-well" style={{ padding: 12, overflowWrap: 'anywhere' }}>

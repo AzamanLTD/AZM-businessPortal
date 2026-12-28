@@ -1118,6 +1118,26 @@ describe('Cargo', () => {
     expect(screen.queryByRole('button', { name: /^Set the price of / })).toBeNull();
   }, T);
 
+  it('opens only the notified departure and handles a request already withdrawn', async () => {
+    open(TransitCargo, '', { route: '/transit-cargo?business=biz-1&requests=trip-7', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/parcel-requests$/,
+      answer: () => ({ status: 200, body: { success: true, requests: [], nextCursor: null } }),
+    }] });
+    expect(await screen.findByText('No requests awaiting inspection for this trip.')).toBeTruthy();
+    expect(asked.filter(r => r.path.includes('/parcel-requests')).map(r => r.path))
+      .toEqual(['/api/business-os/transit/parcel-requests?tripId=trip-7']);
+  }, T);
+
+  it.each([
+    ['', 'business=elsewhere&requests=trip-7'],
+    ['', 'business=biz-1&requests='],
+    ['as=staff&rights=transit.cargo.view', 'business=biz-1&requests=trip-7'],
+  ])('does not auto-open a foreign, invalid or unauthorised queue %s %s', async (staff, query) => {
+    open(TransitCargo, staff, { route: '/transit-cargo?' + query });
+    expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();
+    expect(askedFor('/parcel-requests')).toBe(false);
+  }, T);
+
   it('pages the filtered request queue, retries the same boundary and clears contact details', async () => {
     const token = 'opaque+key/with?symbols=';
     let failNext = true;
