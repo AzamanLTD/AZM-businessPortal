@@ -16,7 +16,7 @@
  *     transit.trips.view / .manage; an admin looking in is refused)
  */
 import { useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock, Link as LinkIcon, Package, Plus, Truck } from '@/components/icons';
 import { cargoApi, transit as transitApi } from '@/lib/marketplaceApi';
@@ -347,6 +347,12 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
   const [pages, setPages] = useState([null]);
   const cursor = pages.at(-1);
   const [selected, setSelected] = useState(null);
+  const [reason, setReason] = useState(null);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [weight, setWeight] = useState('');
   const [price, setPrice] = useState('');
   const [error, setError] = useState('');
@@ -364,6 +370,7 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
   const canAdvance = typeof nextCursor === 'string' && nextCursor.length > 0 && !pages.includes(nextCursor);
   const changePage = (path) => {
     setSelected(null);
+    setReason(null);
     setPrice('');
     setWeight('');
     setError('');
@@ -373,6 +380,28 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
   const submit = async (event) => {
     event.preventDefault();
     if (!item || busy || queue.isFetching) return;
+    if (reason !== null) {
+      if (!reason) return setError('Choose a reason for the sender.');
+      setBusy(true);
+      setError('');
+      try {
+        const answer = await cargoApi.declineRequest(item.id, reason);
+        if (!active.current) return;
+        const saved = answer?.request;
+        if (answer?.success !== true || saved?.id !== item.id || saved.status !== 'DECLINED' ||
+            saved.declineReason !== reason) {
+          throw new Error('Decline not confirmed. Check the queue before trying again.');
+        }
+        toast.go('Request declined');
+        changePage(pages);
+      } catch (err) {
+        if (!active.current) return;
+        setError(serverSaid(err, 'Decline not confirmed. Check the queue before trying again.'));
+      }
+      await queue.refetch();
+      setBusy(false);
+      return;
+    }
     const weightKg = Number(weight);
     const priceGhs = cediAmount(price, { allowZero: true });
     if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 5000) return setError('Weigh the parcel and enter more than 0 and up to 5000 kg.');
@@ -386,8 +415,9 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
         description, fragile, weightKg, priceGhs,
       });
       if (!answer?.parcel?.id || !answer.handoverCode) throw new Error('Check the cargo board before trying again.');
-      accepted(answer);
+      if (active.current) accepted(answer);
     } catch (err) {
+      if (!active.current) return;
       setError(serverSaid(err, 'Intake not confirmed. Check the cargo board before trying again.'));
       await queue.refetch();
       setBusy(false);
@@ -402,6 +432,23 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
           <strong>{tripLabel(item)}</strong>
           <div>From {item.senderName} · {item.senderPhone}<br />To {item.receiverName} · {item.receiverPhone}</div>
           <div>{item.description} · {item.size} · {item.weightKg} kg declared{item.fragile && ' · Fragile'}</div>
+          {reason !== null ? <>
+            <p className="i-small">The sender will see this reason. No waybill will be issued.</p>
+            <Select label="Reason for declining" disabled={busy} value={reason}
+              onChange={e => { setReason(e.target.value); setError(''); }}
+              options={[
+                { value: '', label: 'Select a reason' },
+                { value: 'SIZE', label: 'Too large' },
+                { value: 'WEIGHT', label: 'Too heavy' },
+                { value: 'CONTENTS', label: 'Contents cannot be carried' },
+                { value: 'CAPACITY', label: 'No space on this departure' },
+                { value: 'OTHER', label: 'Other reason' },
+              ]} />
+            <div style={FOOT}>
+              <Button type="button" disabled={busy} onClick={() => { setReason(null); setError(''); }}>Back to inspection</Button>
+              <Button type="submit" variant="primary" disabled={!reason || queue.isFetching} busy={busy}>Confirm decline</Button>
+            </div>
+          </> : <>
           <p className="i-small">Check both contacts, inspect the parcel and agree the fare with the sender before taking custody.</p>
           <div style={PAIR}>
             <Input label="Measured weight (kg)" type="number" step="any" inputMode="decimal" value={weight} onChange={e => setWeight(e.target.value)} disabled={busy} />
@@ -409,8 +456,10 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
           </div>
           <div style={FOOT}>
             <Button type="button" disabled={busy} onClick={() => { setSelected(null); setError(''); }}>Back</Button>
+            <Button type="button" disabled={busy || queue.isFetching} onClick={() => { setReason(''); setError(''); }}>Decline request</Button>
             <Button type="submit" variant="primary" disabled={queue.isFetching} busy={busy}>Accept and issue waybill</Button>
           </div>
+          </>}
         </form>
       ) : (
         <div style={{ display: 'grid', gap: 12 }}>
@@ -423,7 +472,7 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
               <strong>{tripLabel(r)}</strong>
               <p>{r.senderName} · {r.description}</p>
               <Button disabled={busy || queue.isFetching} onClick={() => {
-                setSelected(r.id); setWeight(''); setPrice(''); setError('');
+                setSelected(r.id); setReason(null); setWeight(''); setPrice(''); setError('');
               }}>Inspect parcel</Button>
             </div>
           ))}
