@@ -112,12 +112,64 @@ describe('the page', () => {
     expect(screen.getByText(/Changes 2 stations that sell it/)).toBeTruthy();
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => expect(writes()[0][0]).toBe('/api/business-os/fuel/grades/PETROL/price'));
-    expect(JSON.parse(writes()[0][1].body)).toEqual({ priceGhs: '15.80' });
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ priceGhs: '15.80', expectedStationIds: ['s1', 's2'] });
     cleanup();
     board = answer({ everyStation: false });
     open();
     await screen.findByText('Spintex');
     expect(screen.queryByText('One price everywhere')).toBeNull();
+  });
+
+  it('reviews only stations listing the selected fuel, including a finished grade', async () => {
+    open();
+    fireEvent.click(await screen.findByText('One price everywhere'));
+    const input = await screen.findByLabelText('Price of one litre, in cedis');
+    fireEvent.change(input, { target: { value: '18' } });
+    fireEvent.change(screen.getByLabelText('Which fuel?'), { target: { value: 'DIESEL' } });
+    expect(input.value).toBe('');
+    const stations = screen.getByLabelText('Stations receiving this price');
+    expect(stations.textContent).toBe('Tema');
+    fireEvent.change(input, { target: { value: '16' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0]).toBe('/api/business-os/fuel/grades/DIESEL/price');
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ priceGhs: '16.00', expectedStationIds: ['s2'] });
+  });
+
+  it('drops the editor when a refresh substitutes another station even at the same count', async () => {
+    const client = open();
+    fireEvent.click(await screen.findByText('One price everywhere'));
+    fireEvent.change(await screen.findByLabelText('Price of one litre, in cedis'), { target: { value: '17' } });
+    board = answer({ stations: [board.stations[0], { ...board.stations[1], id: 's3', label: 'Ho' }] });
+    await client.invalidateQueries({ queryKey: ['fuelBoard'] });
+    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByText('One price everywhere'));
+    expect((await screen.findByLabelText('Price of one litre, in cedis')).value).toBe('');
+    expect(screen.getByLabelText('Stations receiving this price').textContent).toContain('Ho');
+  });
+
+  it('after a station conflict reloads and requires a new review before another write', async () => {
+    open();
+    fireEvent.click(await screen.findByText('One price everywhere'));
+    fireEvent.change(await screen.findByLabelText('Price of one litre, in cedis'), { target: { value: '17' } });
+    board = answer({ stations: [board.stations[0], { ...board.stations[1], board: [] }] });
+    state.request.mockRejectedValueOnce(Object.assign(new Error('Changed'), {
+      statusCode: 409, code: 'STATION_SET_CHANGED',
+    }));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(screen.queryByText('Save')).toBeNull());
+    await screen.findByText('One price everywhere');
+    expect(writes()).toHaveLength(1);
+    expect(screen.queryByTestId('fuel-line-s2-PETROL')).toBeNull();
+    fireEvent.click(screen.getByText('One price everywhere'));
+    const input = await screen.findByLabelText('Price of one litre, in cedis');
+    expect(input.value).toBe('');
+    expect(screen.getByLabelText('Stations receiving this price').textContent).toBe('Spintex');
+    fireEvent.change(input, { target: { value: '17' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(JSON.parse(writes()[1][1].body)).toEqual({ priceGhs: '17.00', expectedStationIds: ['s1'] });
   });
 
   it('a refused change says why, and nothing on the page says it was done', async () => {
