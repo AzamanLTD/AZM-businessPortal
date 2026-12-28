@@ -691,7 +691,12 @@ export const transitOpsApi = {
 
 // ── Transit: Cargo & IROPS ─────────────────────────────────────────────────────
 export const cargoApi = {
-  requests: (tripId) => request('/api/business-os/transit/parcel-requests' + (tripId ? `?tripId=${encodeURIComponent(tripId)}` : '')),
+  requests: (tripId, cursor) => {
+    const params = new URLSearchParams();
+    if (tripId) params.set('tripId', tripId);
+    if (cursor) params.set('cursor', cursor);
+    return request('/api/business-os/transit/parcel-requests' + (params.size ? `?${params}` : ''));
+  },
   list: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/business-os/transit/cargo${qs ? `?${qs}` : ''}`);

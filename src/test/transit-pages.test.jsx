@@ -1118,6 +1118,48 @@ describe('Cargo', () => {
     expect(screen.queryByRole('button', { name: /^Set the price of / })).toBeNull();
   }, T);
 
+  it('pages the filtered request queue, retries the same boundary and clears contact details', async () => {
+    const token = 'opaque+key/with?symbols=';
+    let failNext = true;
+    const seen = [];
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/parcel-requests$/, feed: 'requests',
+      answer: (m, b, url) => {
+        const params = new URL(url, 'http://localhost').searchParams;
+        seen.push(Object.fromEntries(params));
+        const later = params.get('cursor') === token;
+        if (later && failNext) {
+          failNext = false;
+          return { status: 503, body: { success: false, message: 'Try later.' } };
+        }
+        const request = {
+          id: later ? 'next' : 'first', senderName: later ? 'Second sender' : 'First sender',
+          origin: 'Accra', destination: 'Kumasi', departureAt: '2030-01-01T08:00:00Z',
+          senderPhone: '0240000001', description: 'Fragile parcel',
+        };
+        return { status: 200, body: { success: true, requests: [request], nextCursor: later ? null : token } };
+      },
+    }] });
+    const filter = await screen.findByLabelText('Trip');
+    await waitFor(() => expect(filter.options.length).toBeGreaterThan(1));
+    const tripId = filter.options[1].value;
+    fireEvent.change(filter, { target: { value: tripId } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Parcel requests' }));
+    fireEvent.click(await screen.findByText('Next requests'));
+    fireEvent.click(await screen.findByText('Try again'));
+    expect(await screen.findByText(/Second sender/)).toBeTruthy();
+    expect(screen.getByText('Next requests').closest('button').disabled).toBe(true);
+    fireEvent.click(screen.getByText('Previous requests'));
+    expect(await screen.findByText(/First sender/)).toBeTruthy();
+    expect(seen).toEqual([{ tripId }, { tripId, cursor: token }, { tripId, cursor: token }, { tripId }]);
+    fireEvent.click(screen.getByText('Inspect parcel'));
+    expect(await screen.findByText(/0240000001/)).toBeTruthy();
+    fireEvent.change(filter, { target: { value: '' } });
+    await waitFor(() => expect(seen.at(-1)).toEqual({}));
+    expect(screen.queryByText(/0240000001/)).toBeNull();
+    expect(await screen.findByText('Inspect parcel')).toBeTruthy();
+  }, T);
+
   it('inspects a request without editing the contacts or using the declared weight as a measurement', async () => {
     const details = {
       senderName: 'Ama', senderPhone: '+233241234567', receiverName: 'Esi', receiverPhone: '+233551234567',
@@ -1132,6 +1174,8 @@ describe('Cargo', () => {
       answer: () => ({ status: 200, body: { success: true, requests: [request] } }),
     }] });
     fireEvent.click(await screen.findByRole('button', { name: 'Parcel requests' }));
+    await screen.findByText('Inspect parcel');
+    expect(screen.queryByText('Next requests')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Inspect parcel' }));
     expect(screen.getByText(/8 kg declared/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Accept and issue waybill' }));

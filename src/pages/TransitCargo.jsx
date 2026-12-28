@@ -335,21 +335,32 @@ function RequestDesk({ userId, businessId, tripId, refresh }) {
 }
 
 function RequestQueue({ userId, businessId, tripId, close, accepted }) {
+  // Remember only the opaque page boundaries, never a stack of contact details.
+  const [pages, setPages] = useState([null]);
+  const cursor = pages.at(-1);
   const [selected, setSelected] = useState(null);
   const [weight, setWeight] = useState('');
   const [price, setPrice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const queue = useQuery({
-    ...ASK_NOW, queryKey: ['transit-parcel-requests', userId, businessId, tripId],
+    ...ASK_NOW, queryKey: ['transit-parcel-requests', userId, businessId, tripId, cursor],
     gcTime: 0, placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await cargoApi.requests(tripId);
+      const answer = await cargoApi.requests(tripId, cursor);
       if (!Array.isArray(answer?.requests)) throw new Error('Could not read parcel requests.');
-      return answer.requests;
+      return { rows: answer.requests, nextCursor: answer.nextCursor };
     },
   });
-  const rows = queue.isError ? [] : queue.data || [];
+  const { rows = [], nextCursor } = queue.isError ? {} : queue.data || {};
+  const canAdvance = typeof nextCursor === 'string' && nextCursor.length > 0 && !pages.includes(nextCursor);
+  const changePage = (path) => {
+    setSelected(null);
+    setPrice('');
+    setWeight('');
+    setError('');
+    setPages(path);
+  };
   const item = rows.find(r => r.id === selected);
   const submit = async (event) => {
     event.preventDefault();
@@ -398,16 +409,23 @@ function RequestQueue({ userId, businessId, tripId, close, accepted }) {
           <Button disabled={busy || queue.isFetching} onClick={() => queue.refetch()}>Refresh requests</Button>
           {selected && <p role="status">This request is no longer waiting. Check the cargo board.</p>}
           {!rows.length && <p>No requests awaiting inspection.</p>}
-          {rows.length === 100 && <p>Showing the first 100 requests. Filter by trip to narrow the list.</p>}
+          {rows.length === 100 && nextCursor === undefined && <p>Showing the first 100 requests. Filter by trip to narrow the list.</p>}
           {rows.map(r => (
             <div key={r.id} className="i-well" style={{ padding: 12, overflowWrap: 'anywhere' }}>
               <strong>{tripLabel(r)}</strong>
               <p>{r.senderName} · {r.description}</p>
-              <Button disabled={busy} onClick={() => {
+              <Button disabled={busy || queue.isFetching} onClick={() => {
                 setSelected(r.id); setWeight(''); setPrice(''); setError('');
               }}>Inspect parcel</Button>
             </div>
           ))}
+        </div>
+      )}
+      {!item && (pages.length > 1 || canAdvance) && (
+        <div style={FOOT}>
+          <Button disabled={busy || pages.length === 1} onClick={() => changePage(pages.slice(0, -1))}>Previous requests</Button>
+          <span role="status">Page {pages.length}</span>
+          <Button disabled={busy || queue.isFetching || !canAdvance} onClick={() => changePage([...pages, nextCursor])}>Next requests</Button>
         </div>
       )}
     </Dialog>
