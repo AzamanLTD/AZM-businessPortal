@@ -1434,6 +1434,9 @@ export function commerceStandIn(q, who) {
     const item = count && count.items.find((it) => it.id === m[2]);
     if (!item) return notFound('Stock count item not found.');
     if (count.status === 'RECONCILED') return invalid('This stock count has already been reconciled.');
+    if (body.expectedCountedQty !== undefined && body.expectedCountedQty !== item.countedQty) {
+      return reply(409, { success: false, code: 'STOCK_COUNT_REVIEW_CHANGED', message: 'The count changed. Check the latest figures.' });
+    }
     const has = body.countedQty !== null && body.countedQty !== undefined;
     if (has) {
       const against = body.systemQty ?? item.systemQty;

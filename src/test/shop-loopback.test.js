@@ -80,7 +80,10 @@ describe('stock shared between the portal and the app', () => {
     await expect(retailApi.updateStockCountItem(count.id, line.id, { countedQty: 6, systemQty: 10 })).rejects.toMatchObject(stale);
     expect((await product()).stockQty).toBe(7);
     await retailApi.updateStockCountItem(count.id, line.id, { countedQty: 6, systemQty: countLine(line).now });
-    await retailApi.reconcileStockCount(count.id);
+    await expect(retailApi.reconcileStockCount(count.id, [{ id: line.id, systemQty: 10, countedQty: 10 }]))
+      .rejects.toMatchObject({ statusCode: 409, code: 'STOCK_COUNT_REVIEW_CHANGED' });
+    expect((await product()).stockQty).toBe(7);
+    await retailApi.reconcileStockCount(count.id, [{ id: line.id, systemQty: 7, countedQty: 6 }]);
     const counted = await product();
     expect(counted.stockQty).toBe(6);
 

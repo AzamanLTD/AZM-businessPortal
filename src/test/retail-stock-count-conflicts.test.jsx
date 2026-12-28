@@ -33,6 +33,33 @@ describe('Stock counts when stock moves', () => {
   beforeAll(() => stubBrowser());
   afterEach(cleanup);
 
+  it('requires a fresh review if a colleague changes the count during confirmation', async () => {
+    const page = await openCount();
+    const count = await theCount();
+    const line = await lineOf('r1');
+    fireEvent.click(reconcileButton());
+    const dialog = await screen.findByRole('dialog');
+    await server('PATCH', '/stock-counts/' + count.id + '/items/' + line.id, { countedQty: 0, systemQty: line.systemQty });
+    await reread(page);
+    expect(await within(dialog).findByText(/The count changed/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Reconcile and apply' })).toBeDisabled();
+  });
+
+  it('does not overwrite another count while a worker is typing', async () => {
+    await openCount();
+    const count = await theCount();
+    const line = await lineOf('r1');
+    const row = await rowOf(SHEA);
+    const field = within(row).getByRole('textbox');
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: '9' } });
+    await server('PATCH', '/stock-counts/' + count.id + '/items/' + line.id, { countedQty: 0, systemQty: line.systemQty });
+    fireEvent.blur(field);
+    expect(await within(row).findByText(/The count changed/)).toBeTruthy();
+    await waitFor(() => expect(field).toHaveValue('0'));
+    expect((await lineOf('r1')).countedQty).toBe(0);
+  });
+
   it('refuses a manual stock correction from a stale product dialog', async () => {
     mountPage(RetailInventory, { route: '/retail-inventory' });
     fireEvent.click(await screen.findByRole('button', {name: 'Edit ' + SHEA}));
