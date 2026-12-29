@@ -10,6 +10,9 @@ import { FLOOR_NOTES, spokenFor } from '@/lib/floorAlertSound';
 import { ALERT_KINDS, floorAttentionApi, readAttention } from '@/lib/floorAttentionApi';
 import FloorAttention, { POLL_EVERY, tablesOf } from './FloorAttention';
 
+const live = vi.hoisted(() => ({ socket: null }));
+vi.mock('@/lib/socket', async (original) => ({ ...(await original()), getSocket: () => live.socket }));
+
 const alertOf = (over = {}) => ({ tabId: 't1', tableName: 'T4', kind: 'BILL', mine: true, ...over });
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const later = () => { let answer; const promise = new Promise((r) => { answer = r; }); return { promise, answer }; };
@@ -38,6 +41,7 @@ const look = async (state) => { visibility = state; act(() => { document.dispatc
 
 beforeEach(() => {
   vi.useFakeTimers();
+  live.socket = null;
   offers = [];
   job = { id: 'e1', businessProfileId: 'biz-1', userId: 77, status: 'ACTIVE', role: 'WAITER', effectivePermissions: ['restaurant.floor.serve'] };
   floor = { success: true, onDuty: true, alerts: [alertOf()] };
@@ -366,6 +370,89 @@ describe('Kitchen estimates at the assigned table', () => {
   const estimate = (seconds) => ({
     tabId: 't1', tableName: 'T4', ticketId: 'ticket', ticketNumber: 3,
     readyBy: new Date(Date.now() + seconds * 1000).toISOString(),
+  });
+
+  function wire() {
+    const listeners = new Map();
+    live.socket = {
+      // The session bridge also owns listeners on this same socket.
+      on: (name, handler) => {
+        if (name !== 'connect' && !name.startsWith('waiter_')) return;
+        if (!listeners.has(name)) listeners.set(name, new Set());
+        listeners.get(name).add(handler);
+      },
+      off: (name, handler) => {
+        listeners.get(name)?.delete(handler);
+        if (listeners.get(name)?.size === 0) listeners.delete(name);
+      },
+    };
+    return {
+      listeners,
+      tell: (name, businessProfileId = 'biz-1') =>
+        act(() => {
+          for (const handler of listeners.get(name) || []) handler({ businessProfileId, text: 'Do not show this message' });
+        }),
+    };
+  }
+
+  it('reads fresh times once for the active workplace, stops when hidden and removes listeners', async () => {
+    const { listeners, tell } = wire();
+    const view = await open();
+    expect(reads()).toHaveLength(1);
+    expect([...listeners.keys()].sort()).toEqual(['connect', 'waiter_confirm_needed', 'waiter_estimate_changed', 'waiter_pass_ready']);
+    tell('waiter_estimate_changed', 'other');
+    await wait(250);
+    expect(reads()).toHaveLength(1);
+    floor = { ...floor, estimates: [estimate(120)] };
+    tell('waiter_estimate_changed');
+    tell('waiter_estimate_changed');
+    expect(card()).not.toHaveTextContent('Ticket 3');
+    await wait(250);
+    expect(reads()).toHaveLength(2);
+    expect(card()).toHaveTextContent('Ticket 3 · Estimated ready');
+    expect(card()).not.toHaveTextContent('Do not show this message');
+    floor = { ...floor, estimates: [], alerts: [alertOf({ kind: 'READY' })] };
+    tell('waiter_pass_ready');
+    await wait(250);
+    expect(card()).toHaveTextContent('Food is ready');
+    expect(card()).not.toHaveTextContent('Ticket 3');
+    tell('waiter_confirm_needed');
+    await look('hidden');
+    expect(listeners.size).toBe(0);
+    await wait(250);
+    expect(reads()).toHaveLength(3);
+    await look('visible');
+    expect(reads()).toHaveLength(4);
+    await view.show({ business: { id: 'biz-2' } });
+    tell('waiter_estimate_changed');
+    await wait(250);
+    expect(reads()).toHaveLength(5);
+    expect(listeners.has('connect')).toBe(true);
+    tell('connect');
+    await wait(250);
+    await settle();
+    expect(reads().slice(4).map(r => r.business)).toEqual(['biz-2', 'biz-2']);
+    view.unmount();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('an older poll cannot announce superseded details and off-duty staff stop listening', async () => {
+    const { listeners, tell } = wire();
+    const old = later();
+    floor = () => old.promise;
+    await open();
+    tell('waiter_estimate_changed');
+    floor = { success: true, onDuty: true, alerts: [alertOf({ tableName: 'New' })] };
+    await wait(250);
+    expect(card()).toHaveTextContent('New');
+    old.answer(json(200, { ...floor, alerts: [alertOf({ tableName: 'Old' })] }));
+    await settle();
+    expect(card()).not.toHaveTextContent('Old');
+    floor = { ...floor, onDuty: false };
+    tell('waiter_estimate_changed');
+    await wait(250);
+    expect(card()).toBeNull();
+    expect(listeners.size).toBe(0);
   });
 
   it('keeps urgent alerts, announces a revision once and shows an overdue estimate without claiming the food is ready', async () => {

@@ -4,7 +4,7 @@
  *
  * Shown to active restaurant staff who may wait tables, while the server says
  * they are on duty. The server chooses the tables (src/lib/floorAttentionApi.js).
- * It is asked every 15 seconds, only while this page is the one being looked at.
+ * It is asked on ticket changes and every 15 seconds while this page is visible.
  * What it last said is taken off the screen as soon as a check fails, the page
  * is put away, the job changes or the shift ends.
  *
@@ -23,9 +23,11 @@ import { canChime, canSpeak, hush, openChime, speak, spokenFor } from '@/lib/flo
 import { readyTime } from '@/lib/kitchenEstimate';
 import { alertKey, floorAttentionApi } from '@/lib/floorAttentionApi';
 import { usePaneActive } from '@/lib/paneActive';
+import { getSocket } from '@/lib/socket';
 import { isRefusal, refusalMessage } from '@/lib/refusal';
 
 export const POLL_EVERY = 15_000;
+const TICKET_CHANGES = ['waiter_estimate_changed', 'waiter_pass_ready', 'waiter_confirm_needed'];
 const TALL = { minHeight: 48 };
 const GAP = 'calc(var(--u) * 2)';
 const ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: GAP };
@@ -124,6 +126,37 @@ function Floor({ who }) {
       hush();
     };
   }, []);
+
+  // Treat the private socket as an invalidation only. The scoped HTTP read
+  // still decides which tables this waiter may see and what time to announce.
+  useEffect(() => {
+    if (!watching || refused || data?.onDuty === false) return undefined;
+    const socket = getSocket();
+    if (!socket) return undefined;
+    let timer;
+    const refresh = () => {
+      if (!looking.current || timer != null) return;
+      // A pending poll may answer with the previous time during the burst.
+      // Leave an active claim's own confirmation read alone.
+      if (!busy.current) {
+        void client.cancelQueries({ queryKey: ['floor-attention', businessId, userId, 'alerts'], exact: true });
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        if (looking.current) void refetch({ cancelRefetch: !busy.current });
+      }, 200);
+    };
+    const changed = (payload) => {
+      if (payload?.businessProfileId === businessId) refresh();
+    };
+    for (const name of TICKET_CHANGES) socket.on(name, changed);
+    socket.on('connect', refresh);
+    return () => {
+      clearTimeout(timer);
+      for (const name of TICKET_CHANGES) socket.off(name, changed);
+      socket.off('connect', refresh);
+    };
+  }, [watching, refused, data?.onDuty, client, businessId, userId, refetch]);
 
   // Put away: forget the answer, so coming back never shows an old one.
   useEffect(() => {
