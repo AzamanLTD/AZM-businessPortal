@@ -30,6 +30,8 @@ import { AlertTriangle, CheckSquare, ClipboardList, Clock, Plus, RotateCcw, Spar
 import { employeeApi, hotelOpsApiFor } from '@/lib/marketplaceApi';
 import { isSentBack, sentBackReason } from '@/lib/housekeepingState';
 import { useAuth } from '@/lib/AuthContext';
+import DutyHandovers from '@/components/DutyHandovers';
+import { usePermission } from '@/hooks/usePermission';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
@@ -48,8 +50,10 @@ export default function HotelHousekeeping() {
   const auth = useAuth();
   const businessId = auth?.bizProfile?.id;
   const { allowed, resolving } = useRights();
+  const { status } = usePermission();
   const can = {
     board: allowed('hotel.housekeeping.manage'),
+    transfer: status === 'resolved' && !auth?.isAdminView && !auth?.isAdmin,
     inspect: allowed('hotel.housekeeping.inspect'),
     employees: allowed('employees.view'),
     rooms: allowed('hotel.rooms.view'),
@@ -246,6 +250,10 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
         )}
 
         {can.board && <OutOfDate query={boardQuery} subject="The housekeeping board" />}
+
+        {can.board && can.transfer && inUse && boardQuery.isSuccess && (
+          <DutyHandovers businessId={businessId} kind="ROOM" onChanged={refresh} />
+        )}
 
         {can.board && !failure && (
           <div className="i-toolbar">

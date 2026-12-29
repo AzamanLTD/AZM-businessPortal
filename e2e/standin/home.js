@@ -66,6 +66,10 @@ export function homeStandIn(q) {
 
   // [pattern, feed name for ?fail=, answer]. First match wins.
   const routes = [
+    [/^\/api\/business-os\/duty-handovers\?kind=(ROOM|STOCK)$/, 'duty-handovers', (url) => {
+      const right = url.endsWith('=ROOM') ? 'hotel.housekeeping.manage' : 'retail.manage';
+      return !isAdmin && holds(right) ? ok({ success: true, offers: [], eligible: [], review: [] }) : need(right);
+    }],
     // routes/configRoutes.js GET /api/config/money-actions — public; { success, actions: { <action>: boolean } }.
     // The stand-in runs them all; ?money=closed answers as the launch server does.
     [/\/api\/config\/money-actions/, 'config', () => ok({

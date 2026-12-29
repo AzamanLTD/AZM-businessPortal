@@ -50,7 +50,7 @@ export default function RetailInventory() {
 
 function RetailInventoryBoard() {
   const { hasPermission, status } = usePermission();
-  const { isAdminView } = useAuth() || {};
+  const { isAdminView, isAdmin } = useAuth() || {};
   const adminView = Boolean(isAdminView);
   const [tab, setTab] = useState('overview');
 
@@ -154,7 +154,10 @@ function RetailInventoryBoard() {
         {tab === 'orders' && (
           <RetailPurchaseOrders query={orders} suppliers={suppliers} catalogue={catalogue} adminView={adminView} canManage={canManage} />
         )}
-        {tab === 'counts' && <RetailStockCounts query={counts} names={names} canManage={canManage} />}
+        {tab === 'counts' && (
+          <RetailStockCounts query={counts} names={names} canManage={canManage}
+            canTransfer={status === 'resolved' && !adminView && !isAdmin && canManage} />
+        )}
         {tab === 'history' && <RetailStockMovements enabled={live && canRead} />}
       </div>
     </div>

@@ -147,6 +147,15 @@ export function registerRetailTests() {
         expect(table.textContent).not.toMatch(/≈|USDC|\$/);
       });
 
+      it('loads current stock handovers only in the count list', async () => {
+        mountPage(RetailInventory, RETAIL);
+        await screen.findByTestId('retail-product-table');
+        expect(asked('/duty-handovers')).toBe(false);
+        openTab(/Stock counts/);
+        expect(await screen.findByText('No handovers waiting.')).toBeTruthy();
+        expect(askedWith('GET', '/api/business-os/duty-handovers?kind=STOCK')).toBe(true);
+      });
+
       it('names the products of a stock count, never an id tail', async () => {
         mountPage(RetailInventory, RETAIL);
         openTab(/Stock counts/);
@@ -265,6 +274,7 @@ export function registerRetailTests() {
         openTab(/Stock counts/);
         const counts = await screen.findByTestId('retail-stock-counts');
         expect(buttonsNamed(/New stock count|Start a stock count/)).toHaveLength(0);
+        expect(asked('/duty-handovers')).toBe(false);
         fireEvent.click(within(counts).getByRole('button', { name: 'SC-00003' }));
         const items = await screen.findByTestId('retail-count-items');
         expect(within(items).queryAllByRole('textbox')).toHaveLength(0);

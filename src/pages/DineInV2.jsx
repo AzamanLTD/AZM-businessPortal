@@ -23,6 +23,7 @@ import { marketplaceApi, bookingOpsApi, restaurantOpsApi } from '../lib/marketpl
 import { products as productsApi, locations as locationsApi } from '../lib/api';
 import { usePermission } from '../hooks/usePermission';
 import { useAuth } from '../lib/AuthContext';
+import DutyHandovers from '@/components/DutyHandovers';
 import { Empty, PageHead } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { refusalMessage } from '@/lib/refusal';
@@ -47,8 +48,8 @@ const MENU_RIGHTS = ['restaurant.menu.view', 'restaurant.menu.manage', 'retail.v
 
 export default function DineInV2() {
   const queryClient = useQueryClient();
-  const { bizProfile, isAdminView } = useAuth();
-  const { hasPermission, isOwner } = usePermission();
+  const { bizProfile, isAdminView, isAdmin } = useAuth();
+  const { hasPermission, isOwner, status } = usePermission();
   const can = {
     manage: hasPermission('restaurant.dinein.manage'),
     cash: hasPermission('orders.manage'),
@@ -345,6 +346,13 @@ export default function DineInV2() {
           tableLabels={tableLabels}
         />
       </div>
+
+      {/* On-duty waiters have their own controls under Home's floor alerts.
+          The counter also carries unresolved cover for whoever assigns tables. */}
+      {status === 'resolved' && !isAdmin && !isAdminView && tabsQuery.isSuccess
+        && (isOwner || hasPermission('restaurant.floor.assign')) && (
+          <DutyHandovers kind="TABLE" businessId={bizProfile?.id} onChanged={refresh} />
+        )}
 
       {choosing && (
         <ChooseOptions product={choosing} base={Number(priceFor(choosing, 'GHS'))} into="round"

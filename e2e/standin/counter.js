@@ -219,6 +219,7 @@ export function counterStandIn(q, who = null) {
     // home.js answers it (one place, one set of rights).
     ...(who ? [] : [['GET', /^\/api\/business-os\/employees\/me/, null, () => ok(isOwner ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'WAITER', effectivePermissions: rights } })]]),
     // routes/dineInRoutes.js — every business route needs restaurant.dinein.manage
+    ['GET', /^\/api\/dine-in\/floor\/handovers$/, 'floor-handovers', dineIn(() => ok({ success: true, offers: [], eligible: [], review: [] }))],
     ['GET', /^\/api\/dine-in\/tabs$/, 'tabs', dineIn(() => ok({ success: true, tabs: tabs.filter((t) => ['OPEN', 'FINALIZED'].includes(t.status)).map(listed) }))],
     ['GET', /^\/api\/dine-in\/guests$/, 'guests', dineIn(() => ok({ success: true, guests: [...new Set(tabs.map((t) => t.customerId))].map(person) }))],
     ['GET', /^\/api\/dine-in\/tabs\/([^/]+)$/, 'tab', dineIn((m) => {

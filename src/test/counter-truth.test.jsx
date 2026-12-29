@@ -69,6 +69,7 @@ function serve({ rights = null, failing = [], refuseItem = null, dropCashOnce = 
   const routes = [
     ['GET', /^\/api\/business-os\/employees\/me$/, () => json(200, owner ? { success: true, employee: null } : { success: true, employee: { id: 'e1', role: 'WAITER', effectivePermissions: rights } })],
     // GET /api/dine-in/tabs — { success, tabs } with items and customer, and NO table label
+    ['GET', /^\/api\/dine-in\/floor\/handovers$/, dineIn(() => json(200, { success: true, offers: [], eligible: [], review: [] }))],
     ['GET', /^\/api\/dine-in\/tabs$/, dineIn(() => (failing.includes('tabs') ? no('Internal error', 500)
       : json(200, { success: true, tabs: tabs.filter((t) => ['OPEN', 'FINALIZED'].includes(t.status)).map((t) => ({ ...t, customer: person(t.customerId), invoice: null })) })))],
     ['GET', /^\/api\/dine-in\/guests$/, dineIn(() => json(200, { success: true, guests: [...new Set(tabs.map((t) => t.customerId))].map(person) }))],
@@ -235,6 +236,13 @@ describe('finding dishes on a large menu', () => {
 });
 
 describe('the order line', () => {
+  it('keeps a handover review available to the owner at the counter', async () => {
+    serve();
+    open();
+    expect(await screen.findByText('No handovers waiting.')).toBeTruthy();
+    expect(askedFor('/dine-in/floor/handovers')).toBe(true);
+  });
+
   it('shows each open tab with its table\'s own name, the table that asked for the bill first', async () => {
     serve();
     open();

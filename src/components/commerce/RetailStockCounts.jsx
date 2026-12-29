@@ -16,10 +16,12 @@
  * figure the person had in front of them, and the server refuses one that is
  * no longer true.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from '@/components/icons';
 
+import { forget, lineKey, recover, remember, watchCountCache } from './stockCountDrafts';
+import DutyHandovers from '@/components/DutyHandovers';
 import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';
 import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
@@ -30,6 +32,12 @@ import {
   asList, COUNT_STATUS, countLine, dateText, idTail, plainMessage, statusOf, wholeNumber,
 } from './retailModel';
 
+// Never let an offline mutation replay on reconnect or under a later login.
+const explicit = { networkMode: 'always', retry: false };
+function checkConnection() {
+  if (navigator.onLine === false) throw new Error('Reconnect and try again.');
+}
+
 const CODE = { color: 'var(--text-2)' };
 const countedOf = (items) => items.filter((i) => i.countedQty !== null && i.countedQty !== undefined).length;
 
@@ -38,43 +46,109 @@ function StatusTag({ status }) {
   return <Tag tone={tone}>{label}</Tag>;
 }
 
-function CountRow({ countId, item, index, name, open, editable }) {
-  const { retailApi } = useRetailClient();
+function CountRow({ countId, item, index, name, open, editable, setPending }) {
+  const { retailApi, businessId, userId } = useRetailClient();
   const queryClient = useQueryClient();
   const { counted, now, moved, recount, unusable } = countLine(item);
   // A count that no longer stands is not offered as the starting figure.
   const saved = counted === null || recount ? '' : String(counted);
-  const [draft, setDraft] = useState(saved);
+  const key = lineKey(businessId, userId, countId, item);
+  const [recovered] = useState(() => editable && !unusable ? recover(key, now, counted) : null);
+  const stored = useRef(recovered?.raw ?? null);
+  const [draft, setDraft] = useState(recovered?.value ?? saved);
   const [problem, setProblem] = useState(null);
-  const [again, setAgain] = useState(false);
+  const [again, setAgain] = useState(Boolean(recovered && recount));
+  const [manual, setManual] = useState(Boolean(recovered));
   const editing = useRef(false);
   const seen = useRef(now);
   const previous = useRef(counted);
+  const dirty = editable && !unusable && draft.trim() !== saved;
 
-  // What the server holds replaces the field, unless the person is in it.
-  useEffect(() => { if (!editing.current) setDraft(saved); }, [saved]);
+  useLayoutEffect(() => {
+    if (!dirty) return undefined;
+    setPending(last => new Set(last).add(item.id));
+    return () => setPending(last => { const next = new Set(last); next.delete(item.id); return next; });
+  }, [dirty, item.id, setPending]);
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['retail', 'stock-counts'] });
+  const discard = () => {
+    forget(key, stored.current);
+    stored.current = null;
+    setDraft(saved);
+    setManual(false);
+    setProblem(null);
+    setAgain(false);
+  };
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['retail', 'stock-counts', businessId, userId] });
   const save = useMutation({
-    mutationKey: ['retail', 'count-line', countId],
-    mutationFn: (figures) => retailApi.updateStockCountItem(countId, item.id, figures),
-    onSuccess: async () => { await refresh(); setAgain(false); },
+    ...explicit,
+    mutationKey: ['retail', 'count-line', businessId, userId, countId],
+    mutationFn: async (figures) => {
+      checkConnection();
+      const answer = await retailApi.updateStockCountItem(countId, item.id, figures);
+      if (answer?.success !== true || answer.item?.id !== item.id || answer.item.countedQty !== figures.countedQty) {
+        throw new Error('The server did not confirm this quantity.');
+      }
+    },
+    onSuccess: async () => {
+      forget(key, stored.current);
+      stored.current = null;
+      await refresh();
+      setManual(false);
+      setAgain(false);
+    },
     onError: (error) => {
       setProblem(`Not saved. ${plainMessage(error, 'Azaman did not accept it.')}`);
-      // Stock moved: the typed figure is of an older shelf, so it goes, and the row reads the new one.
-      if (error?.statusCode === 409) { setDraft(error.code === 'STOCK_COUNT_REVIEW_CHANGED' ? saved : ''); setAgain(false); refresh(); }
+      if ([401, 403, 404, 409, 410].includes(error?.statusCode) || error?.code === 'REQUEST_CONTEXT_CHANGED') {
+        forget(key, stored.current);
+        stored.current = null;
+        setDraft(saved);
+        setManual(false);
+        setAgain(false);
+        refresh();
+      } else {
+        setManual(true);
+      }
     },
   });
 
-  const enter = () => { editing.current = true; seen.current = now; previous.current = counted; };
-  const leave = () => {
-    editing.current = false;
+  // Never rebase an unsaved quantity onto a different shelf or worker's count.
+  useEffect(() => {
+    if (!editable || unusable) { forget(key); return; }
+    if (editing.current || save.isPending) return;
+    if (manual && (seen.current !== now || previous.current !== counted)) {
+      discard();
+      setProblem('The figures changed. Check the shelf again.');
+    } else if (!manual) setDraft(saved);
+  }, [editable, unusable, now, counted, saved, save.isPending, manual, key]);
+
+  const enter = () => {
+    editing.current = true;
+    if (!manual) { seen.current = now; previous.current = counted; }
+  };
+  const edit = (value) => {
+    setDraft(value);
+    setManual(false);
+    setProblem(null);
+    if (value.trim() === saved) { forget(key, stored.current); stored.current = null; }
+    else stored.current = remember(key, value.trim(), seen.current, previous.current);
+  };
+  const commit = () => {
+    if (!editable || save.isPending) return;
     const typed = draft.trim();
-    if (typed === saved) { setProblem(null); setAgain(false); return; }
+    if (typed === saved) { discard(); return; }
     const n = typed === '' ? null : wholeNumber(typed);
-    if (typed !== '' && (n === null || n < 0)) { setProblem('Whole numbers of 0 or more only.'); return; }
+    if (typed !== '' && (n === null || n < 0)) {
+      setManual(true);
+      setProblem('Whole numbers of 0 or more only.');
+      return;
+    }
     setProblem(null);
     save.mutate({ countedQty: n, expectedCountedQty: previous.current, ...(n === null ? {} : { systemQty: seen.current }) });
+  };
+  const leave = () => {
+    editing.current = false;
+    if (!manual) commit();
   };
 
   const gap = counted === null || recount || unusable ? null : item.discrepancy ?? counted - item.systemQty;
@@ -94,7 +168,7 @@ function CountRow({ countId, item, index, name, open, editable }) {
         autoFocus={again} aria-label={`Counted quantity for ${label}`} inputMode="numeric" placeholder="—"
         value={draft} style={{ width: 84, textAlign: 'right', display: 'block', marginLeft: 'auto' }}
         onFocus={enter}
-        onChange={(e) => setDraft(e.target.value)} onBlur={leave}
+        onChange={(e) => edit(e.target.value)} onBlur={leave}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         disabled={save.isPending}
       />
@@ -113,7 +187,14 @@ function CountRow({ countId, item, index, name, open, editable }) {
             {unusable || `Stock moved after you counted ${fmtCount(counted)}.`}
           </div>
         )}
-        {problem && <div role="alert" data-testid="count-row-error" className="i-small" style={{ color: 'var(--stop)', fontWeight: 500, marginTop: 2 }}>{problem}</div>}
+        {dirty && manual && !save.isPending && (
+          <div className="i-small">
+            <span role="status">Unsaved quantity. Check it before saving.</span>
+            <Button size="sm" aria-label={`Save draft for ${label}`} onClick={commit}>Save</Button>
+            <Button size="sm" variant="ghost" aria-label={`Discard draft for ${label}`} onClick={discard}>Discard</Button>
+          </div>
+        )}
+        {problem && <div role="alert" data-testid="count-row-error"  className="i-small" style={{ color: 'var(--stop)', fontWeight: 500, marginTop: 2 }}>{problem}</div>}
       </td>
       <td data-numeric>
         {unusable ? '—' : fmtCount(now)}
@@ -130,10 +211,12 @@ function CountRow({ countId, item, index, name, open, editable }) {
 }
 
 function CountSheet({ count, names, canManage, onBack }) {
-  const { retailApi } = useRetailClient();
+  const { retailApi, businessId, userId } = useRetailClient();
+  const [pending, setPending] = useState(() => new Set());
   const queryClient = useQueryClient();
+  useEffect(() => { watchCountCache(queryClient.getQueryCache()); }, [queryClient]);
   const items = asList(count.items);
-  const open = count.status === 'OPEN';
+  const open = count.status === 'OPEN' || count.status === 'COUNTED';
   const counted = countedOf(items);
   const [review, setReview] = useState(null);
   const figures = items.filter((item) => item.countedQty != null)
@@ -141,14 +224,16 @@ function CountSheet({ count, names, canManage, onBack }) {
     .sort((a, b) => a.id.localeCompare(b.id));
   const changed = review !== null && JSON.stringify(review) !== JSON.stringify(figures);
   const [problem, setProblem] = useState(null);
-  const saving = useIsMutating({ mutationKey: ['retail', 'count-line', count.id] }) > 0;
+  const saving = useIsMutating({ mutationKey: ['retail', 'count-line', businessId, userId, count.id] }) > 0 || pending.size > 0;
   const lines = open ? items.map(countLine) : [];
   const recounts = lines.filter((l) => l.recount).length;
   const unusable = lines.filter((l) => l.unusable && l.counted !== null).length;
   const blocked = recounts + unusable > 0;
 
   const reconcile = useMutation({
+    ...explicit,
     mutationFn: async (lines) => {
+      checkConnection();
       const result = await retailApi.reconcileStockCount(count.id, lines);
       if (result?.stockCount?.id !== count.id || result.stockCount.status !== 'RECONCILED') {
         throw new Error('Reconciliation could not be confirmed. Check the latest count.');
@@ -215,7 +300,7 @@ function CountSheet({ count, names, canManage, onBack }) {
               </thead>
               <tbody>
                 {items.map((item, i) => (
-                  <CountRow key={item.id} countId={count.id} item={item} index={i} name={names.get(item.productId)} open={open} editable={canManage && open} />
+                  <CountRow key={JSON.stringify([item.id, item.productId, canManage, open])} setPending={setPending} countId={count.id} item={item} index={i} name={names.get(item.productId)} open={open} editable={canManage && open} />
                 ))}
               </tbody>
             </table>
@@ -247,8 +332,8 @@ function CountSheet({ count, names, canManage, onBack }) {
   );
 }
 
-export default function RetailStockCounts({ query, names, canManage }) {
-  const { retailApi } = useRetailClient();
+export default function RetailStockCounts({ query, names, canManage, canTransfer }) {
+  const { retailApi, businessId, userId } = useRetailClient();
   const queryClient = useQueryClient();
   const [openId, setOpenId] = useState(null);
   const [startError, setStartError] = useState(null);
@@ -256,7 +341,8 @@ export default function RetailStockCounts({ query, names, canManage }) {
   const opened = openId ? counts.find((c) => c.id === openId) : null;
 
   const start = useMutation({
-    mutationFn: () => retailApi.createStockCount({}),
+    ...explicit,
+    mutationFn: () => { checkConnection(); return retailApi.createStockCount({}); },
     onSuccess: (answer) => {
       setStartError(null);
       queryClient.invalidateQueries({ queryKey: ['retail'] });
@@ -267,7 +353,7 @@ export default function RetailStockCounts({ query, names, canManage }) {
     onError: (error) => setStartError(`A new count was not started. ${plainMessage(error, 'Azaman did not accept it.')}`),
   });
 
-  if (opened) return <CountSheet count={opened} names={names} canManage={canManage} onBack={() => setOpenId(null)} />;
+  if (opened && !query.isError) return <CountSheet key={JSON.stringify([businessId, userId, opened.id])} count={opened} names={names} canManage={canManage} onBack={() => setOpenId(null)} />;
 
   let body;
   if (query.isPending) {
@@ -316,6 +402,9 @@ export default function RetailStockCounts({ query, names, canManage }) {
         )}
       </div>
       {startError && <Failed inline title={startError} />}
+      {canTransfer && query.isSuccess && counts.some((count) => ['OPEN', 'COUNTED'].includes(count.status)) && (
+          <DutyHandovers businessId={businessId} kind="STOCK" onChanged={() => query.refetch()} />
+        )}
       {body}
     </section>
   );
