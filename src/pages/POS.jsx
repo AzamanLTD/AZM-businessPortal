@@ -28,7 +28,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { QRCodeCanvas } from 'qrcode.react';
 import { useDeviceScans } from '@/hooks/useDeviceScans';
 import { useLiveBasket } from '@/hooks/useLiveBasket';
-import { products as productsApi } from '@/lib/api';
+import { productsFor } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { businessTypeOf } from '@/lib/capabilities';
 import { usePermission } from '@/hooks/usePermission';
@@ -491,15 +491,16 @@ export default function POS() {
   useEffect(() => { refreshOutbox(); }, [refreshOutbox]);
 
   // One business's catalogue: a person who switches business never sees the last one's.
-  const catalogKey = ['pos-products', bizProfile?.id];
+  const catalogKey = ['pos-products', bizProfile?.id, user?.id];
   const {
     data: catalog, isLoading: loadingProducts, isFetching: fetchingProducts, error: productsError,
     dataUpdatedAt: catalogAt, refetch: refetchProducts,
   } = useQuery({
     queryKey: catalogKey,
+    placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
       const held = () => qc.getQueryData(catalogKey);
-      const answer = await loadCatalog(productsApi.list, {
+      const answer = await loadCatalog(productsFor(bizProfile?.id).list, {
         signal,
         // The first time, items can be sold as they arrive.
         onProgress: (soFar) => {
@@ -627,19 +628,33 @@ export default function POS() {
 
   // Another business: its till starts empty.
   const bizId = bizProfile?.id;
-  const lastBiz = useRef(bizId);
+  const tillScope = JSON.stringify([bizId, user?.id]);
+  const lastScope = useRef(tillScope);
   useEffect(() => {
-    if (lastBiz.current === bizId) return;
-    lastBiz.current = bizId;
+    if (lastScope.current === tillScope) return;
+    lastScope.current = tillScope;
     live.letGo();
     setCart([]); setShowPayment(false); setChoosing(null); setCompletedOrder(null); setSearchQ(''); setActiveCategory('ALL');
-  }, [bizId]);
+  }, [tillScope]);
 
   /** A customer's code read by a scanner: their phone, not an item. */
   const connectPhone = async (code) => {
     if (!canRing || tillClosed) return;
     const why = await live.connect(code);
     if (why) toast.stop(why);
+  };
+
+  // A barcode may belong to a second branch on an unread page. An incomplete
+  // list may still be browsed, but a scan cannot prove a unique match.
+  const checkCode = (exact) => {
+    if (productsFailed || isAdminView) return 'The items are unavailable. Check your access before scanning.';
+    if (exact.length > 1 && exact.some(p => p.locationId)) {
+      return 'This code matches more than one branch item. Enter the exact SKU for this till.';
+    }
+    if (retail && (partial || productsError)) {
+      return 'The catalogue is incomplete. Check the SKU and choose the item or reload before scanning.';
+    }
+    return null;
   };
 
   // A barcode scanner types the code and presses Enter: the one product whose
@@ -653,6 +668,8 @@ export default function POS() {
     const exact = findByCode(productsData, needle);
     if (isCustomerQr(needle) || (exact.length === 0 && isAzamanNumber(needle))) { setSearchQ(''); connectPhone(needle); return; }
     const named = visibleProducts.filter((p) => nameMatches(p, needle));
+    const problem = (exact.length || named.length) && checkCode(exact);
+    if (problem) { field.select(); setActiveCategory('ALL'); toast.stop(problem); return; }
     const hit = exact.length === 1 ? exact[0] : (exact.length === 0 && named.length === 1 ? named[0] : null);
     if (!hit) {
       field.select();
@@ -677,6 +694,8 @@ export default function POS() {
     const who = scan.staffName ? `${scan.staffName}'s phone` : 'the paired phone';
     const exact = findByCode(productsData, value);
     if (isCustomerQr(value) || (exact.length === 0 && isAzamanNumber(value))) { connectPhone(value); return; }
+    const problem = exact.length && checkCode(exact);
+    if (problem) { setSearchQ(value); setActiveCategory('ALL'); toast.stop(problem); return; }
     if (exact.length === 1) {
       if (locked) { toast.stop(`${exact[0].name} was not added: finish the payment first (from ${who}).`); return; }
       const why = addToCart(exact[0]);

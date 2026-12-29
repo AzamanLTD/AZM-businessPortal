@@ -17,7 +17,7 @@
  * The Shelves tab is the shop as an aisle and shelf map (RetailShelves). The tabs live in src/components/commerce/Retail*.jsx.
  */
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Building2, ClipboardCheck, History, Layers, Package, ShoppingCart } from '@/components/icons';
+import { AlertTriangle, Building2, ClipboardCheck, History, Layers, Package, ShoppingCart, Truck } from '@/components/icons';
 
 import { Card, PageHead, StatCard, Tabs } from '@/components/instrument';
 import { usePermission } from '@/hooks/usePermission';
@@ -30,6 +30,7 @@ import RetailProductTable from '@/components/commerce/RetailProductTable';
 import RetailSuppliers from '@/components/commerce/RetailSuppliers';
 import RetailPurchaseOrders from '@/components/commerce/RetailPurchaseOrders';
 import RetailStockCounts from '@/components/commerce/RetailStockCounts';
+import RetailTransfers from '@/components/commerce/RetailTransfers';
 import PresentNowPanel from '@/components/presence/PresentNowPanel';
 import RetailStockMovements from '@/components/commerce/RetailStockMovements';
 import { asList, nameLookup } from '@/components/commerce/retailModel';
@@ -50,9 +51,9 @@ export default function RetailInventory() {
 
 function RetailInventoryBoard() {
   const { hasPermission, status } = usePermission();
-  const { isAdminView, isAdmin } = useAuth() || {};
+  const { isAdminView, isAdmin, actsAsOwner, bizProfile, user } = useAuth() || {};
   const adminView = Boolean(isAdminView);
-  const [tab, setTab] = useState('overview');
+  const [selected, setTab] = useState('overview');
 
   // 'unresolved' is still finding out; 'unavailable' is not knowing, and then
   // the server is asked and its refusal shown as it comes.
@@ -61,6 +62,9 @@ function RetailInventoryBoard() {
   const canRead = allow('retail.view');
   const canProducts = allow(PRODUCT_READ);
   const canManage = allow('retail.manage');
+  const transfers = status === 'resolved' && canRead && canManage && !adminView && !isAdmin &&
+    !actsAsOwner && !!user?.id && !!bizProfile?.id && bizProfile.category === 'RETAIL';
+  const tab = selected === 'transfers' && !transfers ? 'overview' : selected;
   const live = !resolving;
 
   const lowStock = useLowStock(live && canRead);
@@ -117,6 +121,7 @@ function RetailInventoryBoard() {
     { value: 'suppliers', label: 'Suppliers', icon: Building2 },
     { value: 'orders', label: 'Purchase orders', icon: ShoppingCart, count: ready(orders) ? waiting : undefined },
     { value: 'counts', label: 'Stock counts', icon: ClipboardCheck, count: ready(counts) ? openCounts : undefined },
+    ...(transfers ? [{ value: 'transfers', label: 'Transfers', icon: Truck }] : []),
     { value: 'history', label: 'History', icon: History },
   ];
 
@@ -159,6 +164,7 @@ function RetailInventoryBoard() {
             canTransfer={status === 'resolved' && !adminView && !isAdmin && canManage} />
         )}
         {tab === 'history' && <RetailStockMovements enabled={live && canRead} />}
+        {tab === 'transfers' && <RetailTransfers businessId={bizProfile.id} userId={user.id} />}
       </div>
     </div>
   );
