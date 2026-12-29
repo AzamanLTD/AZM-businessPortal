@@ -48,6 +48,7 @@ export function fuelStandIn(q) {
   };
   const inOrder = (rows) => [...rows].sort((a, b) => GRADES.findIndex((g) => g.id === a.grade) - GRADES.findIndex((g) => g.id === b.grade));
   const board = () => ok({ success: true, freshHours: 12, grades: GRADES, everyStation: true, stations: stations.map((s) => ({ ...s, board: inOrder(s.board).map(shown) })) });
+  const saved = (station) => ok({ success: true, station: { ...station, board: inOrder(station.board).map(shown) } });
   const at = (id) => stations.find((s) => s.id === id);
   const gone = { status: 404, body: { success: false, message: 'This station is not there any more.' } };
   const say = (m, sent) => {
@@ -60,7 +61,7 @@ export function fuelStandIn(q) {
     }
     if (sent.isAvailable !== undefined) { row.isAvailable = sent.isAvailable; row.saidAt = ago(0); }
     if (sent.priceGhs !== undefined) { row.priceGhs = sent.priceGhs; row.pricedAt = sent.priceGhs ? ago(0) : null; }
-    return ok({ success: true });
+    return saved(station);
   };
 
   const answer = (body) => () => (failing ? down : ok(empty ? { [Object.keys(body)[0]]: [] } : body));
@@ -72,17 +73,23 @@ export function fuelStandIn(q) {
         const station = at(m[1]);
         if (!station) return gone;
         station.board = station.board.filter((l) => l.grade !== m[2]);
-        return ok({ success: true });
+        return saved(station);
       } },
-      { verb: 'POST', pattern: /^\/api\/business-os\/fuel\/stations\/([^/]+)\/still-right$/, answer: (m) => {
+      { verb: 'POST', pattern: /^\/api\/business-os\/fuel\/stations\/([^/]+)\/still-right$/, answer: (m, sent) => {
         const station = at(m[1]);
         if (!station) return gone;
-        station.board.forEach((l) => { l.saidAt = ago(0); });
-        return ok({ success: true });
+        const reviewed = sent?.expectedBoard;
+        if (!reviewed || reviewed.length !== station.board.length || station.board.some(l =>
+          !reviewed.some(r => r.grade === l.grade && r.priceGhs === l.priceGhs && r.isAvailable === l.isAvailable))) {
+          return { status: 409, body: { success: false, code: 'BOARD_CHANGED' } };
+        }
+        station.board.forEach((l) => { l.saidAt = ago(0); if (l.priceGhs) l.pricedAt = ago(0); });
+        return saved(station);
       } },
       { verb: 'PUT', pattern: /^\/api\/business-os\/fuel\/grades\/([A-Z]+)\/price$/, answer: (m, sent) => {
         stations.forEach((s) => s.board.filter((l) => l.grade === m[1]).forEach((l) => { l.priceGhs = sent.priceGhs; l.pricedAt = ago(0); }));
-        return ok({ success: true });
+        const changed = stations.filter(s => s.board.some(l => l.grade === m[1])).length;
+        return ok({ ...board().body, changed });
       } },
       { verb: 'GET', pattern: /^\/api\/fuel\/pumps$/, feed: 'fuel', answer: answer(pumps) },
       { verb: 'GET', pattern: /^\/api\/fuel\/tanks$/, feed: 'fuel', answer: answer(tanks) },

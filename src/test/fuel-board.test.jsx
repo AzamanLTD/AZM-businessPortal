@@ -4,13 +4,15 @@ import { forgetRefusedRead } from '@/lib/liveRead';
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import FuelBoard from '@/pages/FuelBoard';
-import { fuelAge, fuelState, fuelWords, readFuelBoard, readPrice } from '@/lib/fuelBoard';
+import { toast } from '@/lib/toast';
+import { fuelBoardApiFor, fuelAge, fuelState, fuelWords, readFuelBoard, readPrice } from '@/lib/fuelBoard';
 
 // Fuel and prices: what a station has and what it costs, said by its people.
 // The two rules that matter: an old word never reads as "Available", and a new
 // price never says there is fuel.
 
 const state = vi.hoisted(() => ({ request: vi.fn(), rights: ['fuel.board.manage'], biz: 'b1' }));
+vi.mock('@/lib/toast', () => ({ toast: { go: vi.fn(), stop: vi.fn() } }));
 vi.mock('@/lib/api', () => ({ request: state.request }));
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ bizProfile: { id: state.biz }, user: { id: 7 } }) }));
 vi.mock('@/hooks/usePermission', () => ({
@@ -33,7 +35,27 @@ let board;
 const writes = () => state.request.mock.calls.filter(([, o]) => o?.method);
 beforeEach(() => {
   board = answer();
-  state.request.mockImplementation(async (path, options) => (options?.method ? { success: true } : board));
+  toast.go.mockClear();
+  toast.stop.mockClear();
+  state.request.mockImplementation(async (path, options) => {
+    if (!options?.method) return board;
+    const [, id, grade] = path.match(/stations\/([^/]+)\/grades\/(.+)$/) || [];
+    const data = JSON.parse(options.body || '{}');
+    if (data.expectedStationIds) {
+      const fuel = path.split('/').at(-2);
+      const stations = board.stations.map(s => ({ ...s, board: s.board.map(l =>
+        l.grade === fuel ? { ...l, priceGhs: data.priceGhs } : l) }));
+      return { success: true, stations, changed: data.expectedStationIds.length };
+    }
+    const station = board.stations.find(s => s.id === id);
+    if (!station) throw new Error('Unexpected write');
+    const lines = station.board.filter(l => l.grade !== grade);
+    if (options.method !== 'DELETE') {
+      const old = station.board.find(l => l.grade === grade) || line(grade, grade, { priceGhs: null });
+      lines.push({ ...old, ...data });
+    }
+    return { success: true, station: { ...station, board: lines } };
+  });
 });
 afterEach(() => { cleanup(); state.request.mockReset(); state.rights = ['fuel.board.manage']; state.biz = 'b1'; });
 
@@ -57,6 +79,51 @@ describe('the page', () => {
     expect(at('fuel-line-s2-DIESEL').getByText('Add a price')).toBeTruthy();
     expect(screen.getByTestId('fuel-waiting').textContent).toContain('1 station needs a word from you');
     expect(state.request.mock.calls[0]).toEqual(['/api/business-os/fuel/stations', { headers: { 'x-azaman-business': 'b1' } }]);
+  });
+
+  it('confirms exactly the reviewed lines, including finished fuel and a missing price', async () => {
+    board.stations[1].board[0].priceGhs = '15.5';
+    open();
+    await screen.findByText('Spintex');
+    const station = board.stations[1];
+    state.request.mockResolvedValueOnce({ success: true, station: { ...station, board: [...station.board].reverse() } });
+    fireEvent.click(at('fuel-station-s2').getByText('All of this is still right'));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Confirmed just now'));
+    expect(writes()[0]).toEqual(['/api/business-os/fuel/stations/s2/still-right', {
+      method: 'POST', headers: { 'x-azaman-business': 'b1' }, body: JSON.stringify({ expectedBoard: [
+        { grade: 'PETROL', isAvailable: true, priceGhs: '15.50' },
+        { grade: 'DIESEL', isAvailable: false, priceGhs: null },
+      ] }),
+    }]);
+  });
+
+  it('reloads a changed board and only submits its new price after a second tap', async () => {
+    open();
+    await screen.findByText('Spintex');
+    board = answer();
+    board.stations[0].board[0].priceGhs = '18.00';
+    state.request.mockRejectedValueOnce(Object.assign(new Error('Changed'), { statusCode: 409 }));
+    const confirm = () => fireEvent.click(at('fuel-station-s1').getByText('All of this is still right'));
+    confirm();
+    await screen.findByText('GH₵ 18.00');
+    expect(writes()).toHaveLength(1);
+    expect(toast.go).not.toHaveBeenCalled();
+    state.request.mockResolvedValueOnce({ success: true, station: board.stations[0] });
+    await waitFor(() => expect(at('fuel-station-s1').getByText('All of this is still right').closest('button')).not.toBeDisabled());
+    confirm();
+    await waitFor(() => expect(toast.go).toHaveBeenCalledTimes(1));
+    expect(writes().map(([, o]) => JSON.parse(o.body).expectedBoard[0].priceGhs)).toEqual(['15.50', '18.00']);
+  });
+
+  it('removes stale confirmation controls if the server mismatch is followed by a lost connection', async () => {
+    open();
+    await screen.findByText('Spintex');
+    state.request.mockResolvedValueOnce({ success: true, station: board.stations[1] }).mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(at('fuel-station-s1').getByText('All of this is still right'));
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByText('Spintex')).toBeNull());
+    expect(toast.go).not.toHaveBeenCalled();
+    expect(writes()).toHaveLength(1);
   });
 
   it('one tap says it is finished, and the page shows what the server then holds', async () => {
@@ -262,5 +329,46 @@ describe('the words', () => {
   });
   it('an answer that cannot be read is an error', () => {
     expect(() => readFuelBoard({ success: true })).toThrow();
+  });
+});
+
+describe('fuel acknowledgements', () => {
+  const api = fuelBoardApiFor('b1');
+  it.each([
+    ['missing station', () => undefined],
+    ['other station', s => ({ ...s, id: 's3' })],
+    ['missing grade', s => ({ ...s, board: s.board.slice(1) })],
+    ['duplicate grade', s => ({ ...s, board: [s.board[0], s.board[0]] })],
+    ['changed grade', s => ({ ...s, board: [{ ...s.board[0], grade: 'LPG' }, s.board[1]] })],
+    ['changed price', s => ({ ...s, board: [s.board[0], { ...s.board[1], priceGhs: '12.00' }] })],
+    ['changed stock', s => ({ ...s, board: [s.board[0], { ...s.board[1], isAvailable: true, state: 'AVAILABLE' }] })],
+  ])('rejects %s', async (_, change) => {
+    const station = board.stations[1];
+    state.request.mockResolvedValueOnce({ success: true, station: change(station) });
+    await expect(api.stillRight(station)).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
+  });
+
+  it('never submits malformed or missing facts as a fresh confirmation', async () => {
+    const station = board.stations[0];
+    for (const patch of [{ priceGhs: undefined }, { priceGhs: 'wrong' }, { isAvailable: null }]) {
+      const broken = { ...station, board: [{ ...station.board[0], ...patch }] };
+      expect(() => readFuelBoard(answer({ stations: [broken] }))).toThrow();
+      await expect(api.stillRight(broken)).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
+    }
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('does not accept unchanged details as proof of a price, stock or removal update', async () => {
+    const reply = { success: true, station: board.stations[0] };
+    state.request.mockResolvedValue(reply);
+    await expect(api.say('s1', 'PETROL', false)).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
+    await expect(api.price('s1', 'PETROL', null)).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
+    await expect(api.drop('s1', 'PETROL')).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
+    await expect(api.add('s1', 'DIESEL')).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
+  });
+
+  it('checks bulk price receipts against station identities even when the count matches', async () => {
+    state.request.mockResolvedValueOnce({ ...answer(), changed: 2 });
+    await expect(api.priceEverywhere('PETROL', '15.50', ['s1', 's3'])).rejects.toMatchObject({ code: 'FUEL_UNVERIFIED' });
   });
 });

@@ -87,8 +87,10 @@ function Board({ businessId, userId }) {
       if (close) setAsking(null);
     },
     onError: (error) => {
-      if (error.statusCode === 409 && error.code === 'STATION_SET_CHANGED') {
-        toast.stop('The stations selling this fuel changed. Review the new list before saving again.');
+      if ((error.statusCode ?? error.status) === 409 || error.code === 'FUEL_UNVERIFIED') {
+        toast.stop(error.code === 'STATION_SET_CHANGED'
+          ? 'The stations selling this fuel changed. Review the new list before saving again.'
+          : error.code === 'FUEL_UNVERIFIED' ? error.message : 'This station changed. Review the new board before confirming again.');
         setAsking(null);
         // An offline refresh must not bring the old bulk editor back.
         return client.resetQueries({ queryKey: key, exact: true });
@@ -178,7 +180,7 @@ function Station({ station, data, now, busy, locked, api, act, ask }) {
         </span>
         {station.board.length > 0 && (
           <Button size="sm" variant={old ? 'primary' : 'ghost'} icon={Check} busy={busy === `${station.id}/right`} disabled={locked}
-            onClick={() => act(`${station.id}/right`, () => api.stillRight(station.id), 'Confirmed just now')}>
+            onClick={() => act(`${station.id}/right`, () => api.stillRight(station), 'Confirmed just now')}>
             All of this is still right
           </Button>
         )}

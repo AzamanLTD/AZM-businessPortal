@@ -5,7 +5,7 @@
  *   GET    /api/business-os/fuel/stations
  *   PUT    /api/business-os/fuel/stations/:id/grades/:grade  { isAvailable?, priceGhs? }
  *   DELETE /api/business-os/fuel/stations/:id/grades/:grade
- *   POST   /api/business-os/fuel/stations/:id/still-right
+ *   POST   /api/business-os/fuel/stations/:id/still-right             { expectedBoard }
  *   PUT    /api/business-os/fuel/grades/:grade/price         { priceGhs }
  *
  * The word on stock and the price are two facts with two times. A word grows
@@ -22,31 +22,78 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
+const validId = (id) => typeof id === 'string' && id.trim() !== '';
+const validStation = (station) => validId(station?.id) && Array.isArray(station.board) &&
+  station.board.every((l) => validId(l?.grade) && typeof l.isAvailable === 'boolean' &&
+    (l.priceGhs === null || (typeof l.priceGhs === 'string' && readPrice(l.priceGhs).value)) &&
+    (l.state === 'NOT_CONFIRMED' || l.state === (l.isAvailable ? 'AVAILABLE' : 'FINISHED'))) &&
+  new Set(station.board.map(l => l.grade)).size === station.board.length;
+
+function verify(condition) {
+  if (!condition) throw Object.assign(new Error('Could not verify the update. Review the refreshed fuel board.'), {
+    statusCode: 502, code: 'FUEL_UNVERIFIED',
+  });
+}
+
+function snapshot(station) {
+  verify(validStation(station) && station.board.length > 0);
+  return station.board.map(({ grade, isAvailable, priceGhs }) => ({
+    grade, isAvailable, priceGhs: priceGhs === null ? null : readPrice(priceGhs).value,
+  }));
+}
+
 export function fuelBoardApiFor(businessId) {
   const send = workplaceRequest(request, businessId);
   const at = (station, grade) => `/api/business-os/fuel/stations/${encodeURIComponent(station)}/grades/${encodeURIComponent(grade)}`;
   const put = (path, body) => send(path, { method: 'PUT', body: JSON.stringify(body) });
+  const save = async (station, grade, fields) => {
+    const reply = fields ? await put(at(station, grade), fields) : await send(at(station, grade), { method: 'DELETE' });
+    verify(reply?.success === true && reply.station?.id === station && validStation(reply.station));
+    const line = reply.station.board.find(l => l.grade === grade);
+    verify(fields ? line && Object.entries(fields).every(([key, value]) => line[key] === value) : !line);
+    return reply;
+  };
   return {
     read: async () => readFuelBoard(await send('/api/business-os/fuel/stations')),
-    say: (station, grade, isAvailable) => put(at(station, grade), { isAvailable }),
-    add: (station, grade, priceGhs) => put(at(station, grade), priceGhs ? { isAvailable: true, priceGhs } : { isAvailable: true }),
-    price: (station, grade, priceGhs) => put(at(station, grade), { priceGhs }),
-    drop: (station, grade) => send(at(station, grade), { method: 'DELETE' }),
-    stillRight: (station) => send(`/api/business-os/fuel/stations/${encodeURIComponent(station)}/still-right`, { method: 'POST' }),
-    priceEverywhere: (grade, priceGhs, expectedStationIds) => put(`/api/business-os/fuel/grades/${encodeURIComponent(grade)}/price`, { priceGhs, expectedStationIds }),
+    say: (station, grade, isAvailable) => save(station, grade, { isAvailable }),
+    add: (station, grade, priceGhs) => save(station, grade, priceGhs ? { isAvailable: true, priceGhs } : { isAvailable: true }),
+    price: (station, grade, priceGhs) => save(station, grade, { priceGhs }),
+    drop: (station, grade) => save(station, grade, null),
+    stillRight: async (station) => {
+      const expectedBoard = snapshot(station);
+      const reply = await send(`/api/business-os/fuel/stations/${encodeURIComponent(station.id)}/still-right`, {
+        method: 'POST', body: JSON.stringify({ expectedBoard }),
+      });
+      verify(reply?.success === true && reply.station?.id === station.id);
+      const actual = snapshot(reply.station);
+      verify(actual.length === expectedBoard.length && expectedBoard.every(expected => actual.some(l =>
+        l.grade === expected.grade && l.isAvailable === expected.isAvailable && l.priceGhs === expected.priceGhs)));
+      return reply;
+    },
+    priceEverywhere: async (grade, priceGhs, expectedStationIds) => {
+      const reply = await put(`/api/business-os/fuel/grades/${encodeURIComponent(grade)}/price`, { priceGhs, expectedStationIds });
+      verify(reply?.success === true && reply.changed === expectedStationIds.length &&
+        Array.isArray(reply.stations) && reply.stations.every(validStation));
+      const sellers = reply.stations.filter(s => s.board.some(l => l.grade === grade));
+      verify(sellers.length === expectedStationIds.length && expectedStationIds.every(id =>
+        sellers.some(s => s.id === id && s.board.some(l => l.grade === grade && l.priceGhs === priceGhs))));
+      return reply;
+    },
   };
 }
 
-/** The server's answer, or an error: an answer that cannot be read is not "no stations". */
+/** The server's answer, or an error: an unreadable station is never an empty board. */
 export function readFuelBoard(raw) {
-  if (!Array.isArray(raw?.stations) || !Array.isArray(raw?.grades)) {
+  if (raw?.success !== true || !Array.isArray(raw.stations) || !Array.isArray(raw.grades) ||
+      !raw.grades.every(g => validId(g?.id)) || !raw.stations.every(validStation) ||
+      new Set(raw.stations.map(s => s.id)).size !== raw.stations.length) {
     throw Object.assign(new Error('The answer about the fuel board could not be read.'), { statusCode: 502 });
   }
   return {
     freshHours: Number(raw.freshHours) > 0 ? Number(raw.freshHours) : DEFAULT_FRESH_HOURS,
     everyStation: raw.everyStation === true,
     grades: raw.grades,
-    stations: raw.stations.map((s) => ({ ...s, board: Array.isArray(s.board) ? s.board : [] })),
+    stations: raw.stations,
   };
 }
 
