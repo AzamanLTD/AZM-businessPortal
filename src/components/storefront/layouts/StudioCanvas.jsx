@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/instrument';
+import { studioDraft } from '@/lib/studioDraft';
+
+const entry = '/studio-flutter/index.html';
+const tall = { minWidth: 48, minHeight: 48, height: 'auto' };
+const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 };
+
+function LocalCanvas({ draft, children }) {
+  const frame = useRef(null);
+  const revision = useRef(0);
+  const [session, setSession] = useState('');
+  const [ready, setReady] = useState(false);
+  const [painted, setPainted] = useState(0);
+  const [error, setError] = useState(false);
+  const [zoom, setZoom] = useState(100);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => setError(true), 20000);
+    async function prepare() {
+      // Vite returns the portal's own index for a missing page. Never nest it.
+      const response = await fetch(entry, {
+        cache: 'no-store', redirect: 'error', signal: controller.signal,
+      });
+      const html = await response.text();
+      if (!response.ok || !html.includes('<base href="/studio-flutter/">') ||
+          !html.includes('src="flutter_bootstrap.js"')) {
+        throw new Error('Missing Flutter build');
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      if (!controller.signal.aborted) {
+        setSession(Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''));
+      }
+    }
+    prepare().catch(() => { if (!controller.signal.aborted) setError(true); });
+    function receive(event) {
+      if (event.origin !== window.location.origin || !frame.current ||
+          event.source !== frame.current.contentWindow || typeof event.data !== 'string' ||
+          event.data.length > 256) return;
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (!message?.session || message.session !== frame.current.dataset.session) return;
+      if (message.type === 'azaman.studio.ready') {
+        setReady(true);
+        clearTimeout(timeout);
+      } else if (message.type === 'azaman.studio.painted' &&
+          revision.current > 0 && message.revision === revision.current) {
+        setPainted(message.revision);
+      } else if (message.type === 'azaman.studio.rejected') {
+        setError(true);
+      }
+    }
+    window.addEventListener('message', receive);
+    return () => {
+      controller.abort();
+      clearTimeout(timeout);
+      window.removeEventListener('message', receive);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready || error) return;
+    try {
+      const message = JSON.stringify({
+        ...studioDraft(draft), type: 'azaman.studio.render',
+        session, revision: ++revision.current,
+      });
+      if (message.length > 2000000) throw new Error('Large draft');
+      frame.current.contentWindow.postMessage(message, window.location.origin);
+    } catch {
+      setError(true);
+    }
+  }, [session, ready, error, draft]);
+
+  useEffect(() => {
+    if (!ready || error) return;
+    const timeout = setTimeout(() => {
+      if (painted !== revision.current) setError(true);
+    }, 5000);
+    return () => clearTimeout(timeout);
+  }, [draft, painted, ready, error]);
+
+  if (error) return <><p role="status">App preview unavailable. Showing the editor preview.</p>{children}</>;
+  const scale = zoom / 100;
+  return <>
+    {!painted && <p role="status">Opening the app preview…</p>}
+    {painted > 0 && <div style={row}>
+      <Button type="button" style={tall} aria-label="Zoom out" disabled={zoom <= 50} onClick={() => setZoom(z => z - 25)}>−</Button>
+      <Button type="button" style={tall} aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</Button>
+      <Button type="button" style={tall} aria-label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(z => z + 25)}>+</Button>
+      <span className="i-small">390 px · Preview only</span>
+    </div>}
+    {session && <div style={{ overflow: 'auto', maxHeight: '70vh', visibility: painted ? 'visible' : 'hidden' }}>
+      <div style={{ width: 390 * scale, height: 800 * scale, overflow: 'hidden', margin: 'auto' }}>
+        <iframe ref={frame} title="Flutter storefront preview" data-session={session}
+          referrerPolicy="no-referrer" src={entry + '#' + session}
+          style={{ border: 0, width: 390, height: 800, transform: 'scale(' + scale + ')', transformOrigin: 'top left' }} />
+      </div>
+    </div>}
+  </>;
+}
+
+export default function StudioCanvas({ draft, children }) {
+  const [active, setActive] = useState(false);
+  return <>
+    <div style={row}>
+      <Button type="button" style={tall} aria-pressed={active} onClick={() => setActive(on => !on)}>
+        {active ? 'Use editor preview' : 'Try app preview'}
+      </Button>
+    </div>
+    {active ? <LocalCanvas draft={draft}>{children}</LocalCanvas> : children}
+  </>;
+}

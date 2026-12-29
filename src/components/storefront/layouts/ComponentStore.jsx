@@ -6,7 +6,7 @@ import { safeImageUrl } from '@/lib/safeUrl';
 import { baseSections, contrastingInk, Lettering, stickerUrl } from './SectionControls';
 import { Fragment, useEffect } from 'react';
 import { ArrowRight, ChevronRight, Search, ShoppingBag, Store, UtensilsCrossed, X } from '@/components/icons';
-import { COMPONENTS } from '@/lib/storefrontComponents';
+import { COMPONENTS, validActionCorners } from '@/lib/storefrontComponents';
 import SwipeBanner, { SWIPE_FORMS, swipeGroups } from './SwipeBanner';
 import './components.css';
 
@@ -117,7 +117,8 @@ export default function ComponentStore({ name, fronts, components, sections, ite
     </>, 'sfc-card');
   };
 
-  const list = (some, look = form) => <div key={some[0].id} className="sfc-cards" data-form={look} data-cards={cards} data-frame={sections?.frame}>{some.map(card)}</div>;
+  const corners = sections?.forms?.corners;
+  const list = (some, look = form) => <div key={some[0].id} className="sfc-cards" data-form={look} data-cards={cards} data-frame={sections?.frame} data-corners={validActionCorners(corners) ? corners : undefined}>{some.map(card)}</div>;
   const banners = (some) => swipeGroups(some).map((of) => (of.length === 1 ? list(of, 'classic')
     : <SwipeBanner key={of.map((x) => x.id).join(' ')} form={form} items={of} name={name} type={type} frame={sections?.frame} fronts={fronts} press={press} photo={photo} cost={cost} calories={caloriesOf} />));
 

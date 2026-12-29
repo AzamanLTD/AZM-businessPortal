@@ -75,7 +75,7 @@ function ConflictNotice({ mine, newer, category, nameOf, navigationLabels, onKee
           {layout.map(([name, theirs, own]) => <li key={name} style={{ overflowWrap: 'anywhere' }}>{name}: {theirs} in the newer version, {own} in yours</li>)}
         </ul>
         <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
-          <Button style={actionStyle} onClick={onKeepMine}>Save mine over it</Button>
+          <Button style={actionStyle} disabled={!onKeepMine} onClick={onKeepMine}>Save mine over it</Button>
           <Button style={actionStyle} variant="outline" onClick={onUseNewer}>Discard mine, use the newer version</Button>
         </div>
       </div>
@@ -153,7 +153,7 @@ function BusinessExperience({ business, scope }) {
     queryFn: () => api.getExperience(),
   });
 
-  const { draft, patch, unsaved, conflict, message, saving, saveError, save, keepMine, takeNewer } = useExperienceDraft({
+  const { draft, patch, unsaved, conflict, message, saving, saveError, save, keepMine, takeNewer, cornerWarning } = useExperienceDraft({
     api, queryKey, answer: experienceQuery.data,
   });
 
@@ -274,11 +274,12 @@ function BusinessExperience({ business, scope }) {
       lede={LEDE}
       actions={<>
         {unsaved && !saving && <span className="i-small">Unsaved changes</span>}
-        <Button variant="primary" onClick={save} disabled={saving || Boolean(conflict)}>{saving ? 'Saving…' : 'Save experience'}</Button>
+        <Button variant="primary" onClick={save} disabled={saving || Boolean(conflict || cornerWarning)}>{saving ? 'Saving…' : 'Save experience'}</Button>
       </>}
     />
     <div className="grid gap-6">
-    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} category={category} nameOf={nameOf} navigationLabels={navigationLabels} onKeepMine={keepMine} onUseNewer={() => { takeNewer(); setTaken((n) => n + 1); }} />}
+    {cornerWarning && <p className="i-small" role="status">{cornerWarning}</p>}
+    {conflict && !saving && <ConflictNotice mine={draft} newer={conflict.blueprint} category={category} nameOf={nameOf} navigationLabels={navigationLabels} onKeepMine={cornerWarning ? null : keepMine} onUseNewer={() => { takeNewer(); setTaken((n) => n + 1); }} />}
     {(message || loadError) && (
       <div className={`i-banner ${loadError ? 'i-banner--stop' : 'i-banner--go'}`} role={loadError ? 'alert' : 'status'}>
         {loadError ? <AlertCircle size={18} strokeWidth={1.75} /> : <Check size={18} strokeWidth={1.75} />}

@@ -1,0 +1,95 @@
+// Exercise the real React frame and compiled Flutter renderer without an HTTP
+// server, login, live products or external traffic. The Flutter build is local.
+import { access } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { chromium, expect } from '@playwright/test';
+import { build } from 'vite';
+import react from '@vitejs/plugin-react';
+
+const web = resolve(process.argv[2] || 'studio-flutter');
+await access(resolve(web, 'flutter_bootstrap.js'));
+const host = 'http://127.0.0.1:5173';
+const entry = resolve('studio-fixture.jsx');
+const source = [
+  "import {createRoot} from 'react-dom/client';",
+  "import StudioCanvas from '@/components/storefront/layouts/StudioCanvas';",
+  "import {newPresentation,productItems} from '@/lib/storefrontPresentation';",
+  "import {newComponents} from '@/lib/storefrontComponents';",
+  "const root=createRoot(document.querySelector('#root'));",
+  "const products=[{id:'one', name:'Coffee', priceGhs:'24.00'}];",
+  "window.update=(category,custom)=>{",
+  "const draft={category, products, items:productItems(products,[]),",
+  "business:{businessName:'Market',brandAccentColor:'#2468bc'},",
+  "presentation:newPresentation(category==='RETAIL'?'catalogue':'counter'),",
+  "sections:custom?{version:1,flow:'rail',price:'below',paper:null,accent:null,",
+  "forms:{corners:category==='RETAIL'?'square':'soft'},",
+  "blocks:['banner','categories','products'].map(kind=>({kind,id:kind}))}:undefined,",
+  "components:custom?newComponents(category):undefined};",
+  "root.render(<StudioCanvas key={category} draft={draft}>Editor preview</StudioCanvas>);",
+  "};",
+  "window.painted=[];",
+  "window.addEventListener('message',event=>{",
+  "if(typeof event.data!=='string'||!event.data.startsWith('{'))return;",
+  "const m=JSON.parse(event.data);",
+  "if(m.type==='azaman.studio.painted')window.painted.push(m.revision);",
+  "});",
+  "window.update('RETAIL',false);",
+].join('\n');
+const result = await build({
+  configFile: false,
+  publicDir: false,
+  logLevel: 'error',
+  resolve: { alias: { '@': resolve('src') } },
+  plugins: [react(), {
+    name: 'studio-fixture',
+    resolveId: id => id === entry ? id : null,
+    load: id => id === entry ? source : null,
+  }],
+  build: {
+    write: false,
+    minify: false,
+    rollupOptions: { input: entry, output: { inlineDynamicImports: true } },
+  },
+});
+const script = result.output.find(output => output.isEntry).code;
+const browser = await chromium.launch({
+  channel: process.env.STUDIO_BROWSER || 'chrome',
+});
+try {
+  const page = await browser.newPage({ serviceWorkers: 'block' });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== host) return route.abort();
+    if (url.pathname === '/') return route.fulfill({
+      contentType: 'text/html',
+      body: '<div id="root"></div><script type="module" src="/fixture.js"></script>',
+    });
+    if (url.pathname === '/fixture.js') {
+      return route.fulfill({ contentType: 'text/javascript', body: script });
+    }
+    if (!url.pathname.startsWith('/studio-flutter/')) return route.abort();
+    const path = resolve(web, decodeURIComponent(url.pathname.slice('/studio-flutter/'.length)));
+    if (!path.startsWith(web + sep)) return route.abort();
+    return route.fulfill({ path }).catch(() => route.abort());
+  });
+
+  await page.goto(host);
+  for (const category of ['RETAIL', 'FOOD_BEVERAGE']) {
+    await page.evaluate(c => { window.painted = []; window.update(c, false); }, category);
+    await page.getByText('Try app preview').click();
+    await expect(page.getByLabel('Zoom in')).toBeVisible({ timeout: 25000 });
+    await page.getByLabel('Zoom in').click();
+    await expect(page.getByLabel('Reset zoom')).toHaveText('125%');
+    await page.evaluate(c => window.update(c, true), category);
+    await page.waitForFunction(() => window.painted.includes(2), null, { timeout: 10000 });
+    await expect(page.getByTitle('Flutter storefront preview')).toBeVisible();
+    await page.getByText('Use editor preview').click();
+    await expect(page.getByText('Editor preview')).toBeVisible();
+    console.log(category + ' painted both drafts, zoomed and returned to the editor.');
+  }
+  expect(errors).toEqual([]);
+} finally {
+  await browser.close();
+}

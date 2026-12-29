@@ -31,3 +31,5 @@ Thumbs.db
 # Playwright browser-test artifacts
 test-results/
 playwright-report/
+# Optional local Flutter storefront build, outside the production public tree.
+/studio-flutter/

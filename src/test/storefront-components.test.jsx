@@ -18,6 +18,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   if (!nativeModal) delete HTMLDialogElement.prototype.showModal;
 });
 
@@ -224,6 +225,46 @@ function studio({ experience = {}, keeps = true, category = 'RETAIL' } = {}) {
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save experience' }));
 const pick = async (name) => fireEvent.click(await screen.findByRole('radio', { name }));
 const saved = () => screen.findByText(/Saved as a storefront draft/);
+
+describe('product button corners', () => {
+  it('is preview-only on loopback, clears a temporary edit on swipe and preserves other edits', async () => {
+    vi.stubEnv('VITE_STUDIO_FLUTTER_PREVIEW', 'true');
+    vi.stubEnv('VITE_STUDIO_PRODUCT_CORNERS', 'false');
+    const server = studio();
+    await pick('Build from components');
+    const buttons = within(screen.getByRole('group', { name: 'Product button corners' }));
+    fireEvent.click(buttons.getByText('Squared'));
+    const phone = screen.getByTestId('layout-preview');
+    await waitFor(() => expect(phone.querySelector('.sfc-cards')).toHaveAttribute('data-corners', 'square'));
+    expect(screen.getByText('Save experience')).toBeDisabled();
+    expect(server.puts).toEqual([]);
+    fireEvent.click(buttons.getByText('Layout default'));
+    expect(screen.getByText('Save experience')).toBeEnabled();
+    fireEvent.click(buttons.getByText('Rounded'));
+    fireEvent.click(screen.getByText('Swipe mosaic'));
+    expect(screen.queryByText('Product button corners')).toBeNull();
+    expect(screen.getByText('Save experience')).toBeEnabled();
+    save();
+    await saved();
+    expect(server.puts[0].sections.forms).toEqual({ card: 'swipeMosaic' });
+  });
+
+  it.each(['FOOD_BEVERAGE', 'RETAIL'])('can save %s when support is explicitly enabled', async category => {
+    vi.stubEnv('VITE_STUDIO_PRODUCT_CORNERS', 'true');
+    const server = studio({ category });
+    await pick('Build from components');
+    const buttons = within(screen.getByRole('group', { name: 'Product button corners' }));
+    fireEvent.click(buttons.getByRole('button', { name: 'Soft' }));
+    const phone = screen.getByTestId('layout-preview');
+    await waitFor(() => expect(phone.querySelector('.sfc-cards[data-corners="soft"] .sfc-act')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Preview screen'), { target: { value: 'checkout' } });
+    await waitFor(() => expect(phone.querySelector('[data-page="checkout"]')).toBeInTheDocument());
+    expect(phone.querySelector('[data-corners]')).toBeNull();
+    save();
+    await saved();
+    expect(server.puts[0].sections.forms).toEqual({ corners: 'soft' });
+  });
+});
 const puts = (server, n) => waitFor(() => expect(server.puts).toHaveLength(n));
 
 describe('components in Experience Studio', () => {
