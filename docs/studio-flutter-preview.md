@@ -6,26 +6,28 @@ This version covers loaded Shop and Eat catalogues with one to 500 visible produ
 
 ## Check both projects without a server
 
-Use a local checkout of the Flutter frontend that contains tool/studio_preview.dart. Prepare each repository’s normal dependencies. Run one Flutter command at a time in the frontend.
+Use a local checkout of the Flutter frontend that contains tool/build_studio_preview.dart. Prepare each repository’s normal dependencies. Run one Flutter command at a time in the frontend.
 
 ```sh
 flutter test test/storefront/studio_canvas_test.dart
-flutter build web --target tool/studio_preview.dart --base-href /studio-flutter/ --pwa-strategy=none --no-web-resources-cdn
+dart run tool/build_studio_preview.dart
 ```
 
-In the portal, substitute the path to that generated build/web directory in the last command. The test uses locally installed Chrome. Set STUDIO_BROWSER to chromium to use the Playwright Chromium channel instead.
+In the portal, substitute the path to that generated build/studio-preview directory in the last command. The test uses locally installed Chrome. Set STUDIO_BROWSER to chromium to use the Playwright Chromium channel instead.
 
 ```sh
 npx vitest run src/test/studio-canvas.test.jsx src/test/storefront-components.test.jsx src/test/storefront-layouts.test.jsx --maxWorkers=1
 npm run build
-node scripts/test-studio-preview.mjs ../AZM-frontend/build/web
+node scripts/test-studio-preview.mjs ../AZM-frontend/build/studio-preview
 ```
 
-The browser test serves all requests from memory or local files through Playwright interception. It exercises both catalogue categories with synthetic data, receives a rendered frame for each draft, applies a component edit, zooms and returns to the original editor. It does not establish visual parity with a physical device.
+The browser test serves all requests from memory or local files through Playwright interception. It first checks that an unmarked Flutter build never starts a frame. It then exercises both catalogue categories with synthetic data, receives a rendered frame for each draft, applies a component edit, zooms and returns to the original editor. It does not establish visual parity with a physical device.
 
 ## Try the editor on loopback
 
-Copy the generated build/web contents into the ignored studio-flutter directory at the portal root. The index should be at studio-flutter/index.html. Use a fresh directory if a previous local build exists. Keep the build out of public and dist. Only use the dedicated storefront target. An ordinary app build starts the entire application.
+Copy the generated build/studio-preview contents into the ignored studio-flutter directory at the portal root. The index should be at studio-flutter/index.html. Use a fresh directory if a previous local build exists. Keep the build out of public and dist.
+
+Before opening a frame the portal looks for a single `<meta name="azaman-studio-canvas" content="1">` in the document head, the preview base path and the Flutter bootstrap script. This helps catch accidental copies of the full application. An older build without the marker falls back to the editor. Rebuild with the dedicated script above and replace the whole local preview directory. Never add the marker to the normal app or combine files from different builds. The marker does not authenticate code.
 
 Start the portal with the project’s local test data and VITE_STUDIO_FLUTTER_PREVIEW=true in its development environment. Open Studio on localhost or 127.0.0.1, choose a Shop or Eat layout with visible items and press **Try app preview**. Change the heading, switch templates and try custom components. Confirm the unsaved changes appear in the window and that switching to **Use editor preview** preserves the draft. The Flutter build may request public Cloudinary product images when a catalogue includes them. Use image-free fixtures for offline checks.
 

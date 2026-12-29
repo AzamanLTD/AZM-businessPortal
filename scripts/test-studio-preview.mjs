@@ -6,8 +6,10 @@ import { chromium, expect } from '@playwright/test';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// Use the output of dart run tool/build_studio_preview.dart, never build/web.
 const web = resolve(process.argv[2] || 'studio-flutter');
 await access(resolve(web, 'flutter_bootstrap.js'));
+await access(resolve(web, 'index.html'));
 const host = 'http://127.0.0.1:5173';
 const entry = resolve('studio-fixture.jsx');
 const source = [
@@ -25,7 +27,7 @@ const source = [
   "forms:{corners:category==='RETAIL'?'square':'soft'},",
   "blocks:['banner','categories','products'].map(kind=>({kind,id:kind}))}:undefined,",
   "components:custom?newComponents(category):undefined};",
-  "root.render(<StudioCanvas key={category} draft={draft}>Editor preview</StudioCanvas>);",
+  "root.render(<StudioCanvas key={category} draft={draft}><span>Editor preview</span></StudioCanvas>);",
   "};",
   "window.painted=[];",
   "window.addEventListener('message',event=>{",
@@ -58,6 +60,8 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ serviceWorkers: 'block' });
   const errors = [];
+  let ordinaryBuild = true;
+  let childNavigations = 0;
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -70,12 +74,26 @@ try {
       return route.fulfill({ contentType: 'text/javascript', body: script });
     }
     if (!url.pathname.startsWith('/studio-flutter/')) return route.abort();
+    if (route.request().isNavigationRequest()) childNavigations++;
+    if (ordinaryBuild && url.pathname === '/studio-flutter/index.html') {
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<base href="/studio-flutter/"><script src="flutter_bootstrap.js"></script>',
+      });
+    }
     const path = resolve(web, decodeURIComponent(url.pathname.slice('/studio-flutter/'.length)));
     if (!path.startsWith(web + sep)) return route.abort();
     return route.fulfill({ path }).catch(() => route.abort());
   });
 
   await page.goto(host);
+  await page.getByText('Try app preview').click();
+  await expect(page.getByRole('status')).toContainText('App preview unavailable');
+  await expect(page.getByText('Editor preview', { exact: true })).toBeVisible();
+  expect(childNavigations).toBe(0);
+  console.log('The unmarked Flutter build stayed closed.');
+  await page.getByText('Use editor preview').click();
+  ordinaryBuild = false;
   for (const category of ['RETAIL', 'FOOD_BEVERAGE']) {
     await page.evaluate(c => { window.painted = []; window.update(c, false); }, category);
     await page.getByText('Try app preview').click();
@@ -86,7 +104,7 @@ try {
     await page.waitForFunction(() => window.painted.includes(2), null, { timeout: 10000 });
     await expect(page.getByTitle('Flutter storefront preview')).toBeVisible();
     await page.getByText('Use editor preview').click();
-    await expect(page.getByText('Editor preview')).toBeVisible();
+    await expect(page.getByText('Editor preview', { exact: true })).toBeVisible();
     console.log(category + ' painted both drafts, zoomed and returned to the editor.');
   }
   expect(errors).toEqual([]);

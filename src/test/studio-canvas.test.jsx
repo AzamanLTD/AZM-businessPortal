@@ -30,7 +30,11 @@ function draft(heading = 'For you') {
 
 const editor = heading => <StudioCanvas draft={draft(heading)}>Editor preview</StudioCanvas>;
 
-function start(html = '<base href="/studio-flutter/"><script src="flutter_bootstrap.js"></script>') {
+const marker = '<meta name="azaman-studio-canvas" content="1">';
+const preview = '<head><base href="/studio-flutter/">' + marker +
+  '</head><body><script src="flutter_bootstrap.js" async></script></body>';
+
+function start(html = preview) {
   const load = vi.fn(async () => ({ ok: true, text: async () => html }));
   vi.stubGlobal('fetch', load);
   const view = render(editor());
@@ -67,6 +71,20 @@ describe('local Flutter storefront window', () => {
     expect(screen.queryByText('Try app preview')).toBeNull();
   });
 
+  it.each([
+    ['HOSPITALITY', 'tower', { rooms: [{ id: 'r', roomNumber: '101', floor: 1, roomType: 'STANDARD' }] }],
+    ['LOGISTICS', 'departures', { trips: [{ id: 't', origin: 'Accra', destination: 'Tamale',
+      departureAt: new Date(Date.now() + 86400000).toISOString(), status: 'SCHEDULED' }] }],
+    ['FUEL', 'services', { stations: [{ id: 's', label: 'Osu', city: 'Accra' }] }],
+  ])('keeps %s in the regular editor when the local flag is enabled', (category, template, content) => {
+    vi.stubEnv('VITE_STUDIO_FLUTTER_PREVIEW', 'true');
+    render(<LayoutEditor category={category} business={draft().business} value={newPresentation(template)}
+      source={{ content, state: '' }} />);
+    expect(screen.getByLabelText('Compare with')).toBeVisible();
+    expect(screen.queryByText('Try app preview')).toBeNull();
+    expect(() => studioDraft({ ...draft(), category })).toThrow('Unsupported catalogue');
+  });
+
   it('returns to the editor if loading stalls', () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', () => new Promise(() => {}));
@@ -93,6 +111,21 @@ describe('local Flutter storefront window', () => {
     start('<div id="root"></div>');
     expect(await screen.findByText('Editor preview')).toBeVisible();
     expect(screen.queryByTitle('Flutter storefront preview')).toBeNull();
+  });
+
+  it.each([
+    ['the ordinary Flutter application', preview.replace(marker, '')],
+    ['a marker in a comment', preview.replace(marker, '<!--' + marker + '-->')],
+    ['a marker outside the head', preview.replace(marker, '').replace('<body>', '<body>' + marker)],
+    ['a newer preview protocol', preview.replace('content="1"', 'content="2"')],
+    ['multiple preview markers', preview.replace(marker, marker + marker)],
+    ['the wrong base path', preview.replace('/studio-flutter/', '/')],
+    ['a missing bootstrap', preview.replace('flutter_bootstrap.js', 'main.dart.js')],
+  ])('does not mount a frame for %s', async (_, html) => {
+    start(html);
+    expect(await screen.findByText('Editor preview')).toBeVisible();
+    expect(screen.queryByTitle('Flutter storefront preview')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('App preview unavailable');
   });
 
   it('requires a matching window, origin and session, then updates without rebuilding the frame', async () => {
