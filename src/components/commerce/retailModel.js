@@ -173,33 +173,55 @@ export function cediFieldText(value) {
 
 // The open ledger counts packs. Available stock already excludes customer holds.
 const count = value => Number.isSafeInteger(value) && value >= 0;
+
+function checkedTotals(totals, visible) {
+  if (!totals || typeof totals !== 'object' || Array.isArray(totals)) return null;
+  const full = new Map(Object.entries(totals));
+  for (const [id, units] of full) if (!id.trim() || id.trim() !== id || !count(units)) return null;
+  for (const [id, units] of visible) if ((full.get(id) ?? 0) < units) return null;
+  return full;
+}
+
 export function incomingByProduct(data) {
   const orders = data?.purchaseOrders;
   if (!Array.isArray(orders)) return null;
   const visible = new Map();
+  const submitted = new Map();
+  let hasDraft = false;
   const ids = new Set();
   for (const order of orders) {
     if (!order?.id || ids.has(order.id)) return null;
     ids.add(order.id);
     if (['CANCELLED', 'RECEIVED'].includes(order.status)) continue;
     if (!['DRAFT', 'SUBMITTED'].includes(order.status) || !Array.isArray(order.items)) return null;
+    if (order.status === 'DRAFT') hasDraft = true;
     for (const line of order.items) {
       if (!line) return null;
       if (!line.productId) continue;
       const pack = line.unitsPerPack ?? 1;
-      if (!count(line.quantity) || !count(line.receivedQty) || line.receivedQty > line.quantity || !count(pack) || pack < 1) return null;
-      const units = (visible.get(line.productId) ?? 0) + (line.quantity - line.receivedQty) * pack;
+      if (!count(line.quantity) || line.quantity < 1 || !count(line.receivedQty) || line.receivedQty > line.quantity || !count(pack) || pack < 1) return null;
+      const pending = (line.quantity - line.receivedQty) * pack;
+      const units = (visible.get(line.productId) ?? 0) + pending;
       if (!count(units)) return null;
       visible.set(line.productId, units);
+      if (order.status === 'SUBMITTED') {
+        submitted.set(line.productId, (submitted.get(line.productId) ?? 0) + pending);
+      }
     }
   }
-  if (orders.length < 100) return visible;
-  const totals = data.incomingUnits;
-  if (!totals || typeof totals !== 'object' || Array.isArray(totals)) return null;
-  const full = new Map(Object.entries(totals));
-  for (const [id, units] of full) if (!id.trim() || id.trim() !== id || !count(units)) return null;
-  for (const [id, units] of visible) if ((full.get(id) ?? 0) < units) return null;
-  return full;
+  if (orders.length < 100) return submitted;
+  // The legacy aggregate includes drafts. Once one is visible, subtracting
+  // just the displayed drafts still risks counting others beyond the cap.
+  const allOpen = checkedTotals(data.incomingUnits, visible);
+  if (!allOpen) return null;
+  if (!Object.hasOwn(data, 'submittedUnits')) return hasDraft ? null : allOpen;
+  const deliveries = checkedTotals(data.submittedUnits, submitted);
+  if (!deliveries || deliveries.size !== allOpen.size) return null;
+  for (const [id, units] of deliveries) {
+    const drafts = (visible.get(id) ?? 0) - (submitted.get(id) ?? 0);
+    if (!allOpen.has(id) || units > allOpen.get(id) - drafts) return null;
+  }
+  return deliveries;
 }
 
 export function replenishmentHint(item, incoming) {
