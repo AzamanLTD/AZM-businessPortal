@@ -521,7 +521,7 @@ export const restaurantOpsApi = {
     return ask(KITCHEN_STATUSES.includes(status) ? status : null);
   },
   createKitchenOrder: (data) => request('/api/business-os/restaurant/kds', { method: 'POST', body: JSON.stringify(data) }),
-  updateOrderStatus: (id, status) => request(`/api/business-os/restaurant/kds/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateOrderStatus: (id, status, businessId) => request(`/api/business-os/restaurant/kds/${encodeURIComponent(id)}/status`, { ...atWorkplace(businessId), method: 'PATCH', body: JSON.stringify({ status }) }),
   bumpKitchenOrder: (id, businessId) => request(`/api/business-os/restaurant/kds/${id}/bump`, { ...atWorkplace(businessId), method: 'POST' }),
   updateItemStatus: (orderId, itemId, status, businessId) => request(`/api/business-os/restaurant/kds/${orderId}/item-status`, { ...atWorkplace(businessId), method: 'PATCH', body: JSON.stringify({ itemId, status }) }),
   // The server reads `employeeId` (it was sent as `chefId` and ignored).
@@ -534,7 +534,7 @@ export const restaurantOpsApi = {
   kitchenSettings: (businessId) => request('/api/business-os/restaurant/kitchen/settings', atWorkplace(businessId)),
   setKitchenRouting: (kitchenRouting, businessId) => request('/api/business-os/restaurant/kitchen/settings', { ...atWorkplace(businessId), method: 'PUT', body: JSON.stringify({ kitchenRouting }) }),
   holdKitchen: (on, businessId) => request('/api/business-os/restaurant/kitchen/hold', { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ on, ...(on ? {} : { releaseQueued: true }) }) }),
-  releaseKitchenOrders: (orderIds, businessId) => request('/api/business-os/restaurant/kitchen/release', { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ orderIds }) }),
+  releaseKitchenOrders: (orderIds, businessId, locationId, expectedUpdatedAt) => request('/api/business-os/restaurant/kitchen/release', { ...atWorkplace(businessId), method: 'POST', body: JSON.stringify({ orderIds, locationId, expectedUpdatedAt }) }),
   getKitchenStats: (businessId) => request('/api/business-os/restaurant/kds/stats', atWorkplace(businessId)),
 
   // Tables

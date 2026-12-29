@@ -189,11 +189,12 @@ describe('Kitchen', () => {
     expect(screen.queryByText('Start cooking')).toBeNull();
   });
 
-  it('moves a ticket on with the bump route and an item with its own step', async () => {
+  it('moves a ticket on with the displayed target status and an item with its own step', async () => {
     await mountTickets();
     await screen.findByText('#7');
     fireEvent.click(screen.getAllByText('Start cooking')[0]);
-    await waitFor(() => expect(hit('POST', '/api/business-os/restaurant/kds/k1/bump')).toBe(true));
+    await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/kds/k1/status')).toBe(true));
+    expect(bodyOf('PATCH', '/kds/k1/status')).toEqual({ status: 'PREPARING' });
     fireEvent.click(screen.getAllByText('Start')[0]);
     await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/kds/k1/item-status')).toBe(true));
     expect(bodyOf('PATCH', '/kds/k1/item-status')).toEqual({ itemId: 'ki-k1-1', status: 'PREPARING' });
@@ -284,8 +285,9 @@ describe('Kitchen rail', () => {
     const reads = () => lines().filter((l) => /GET \/api\/business-os\/restaurant\/kds$/.test(l)).length;
     const before = reads();
     fireEvent.click(await screen.findByRole('button', { name: 'Start cooking, ticket 7' }));
-    await waitFor(() => expect(lines().some((l) => /POST \/api\/business-os\/restaurant\/kds\/k1\/bump$/.test(l))).toBe(true));
-    // The board is read again after the answer; the ticket sits in the column the server reports (the stand-in's board does not follow a bump).
+    await waitFor(() => expect(lines().some((l) => /PATCH \/api\/business-os\/restaurant\/kds\/k1\/status$/.test(l))).toBe(true));
+    expect(bodyOf('PATCH', '/kds/k1/status')).toEqual({ status: 'PREPARING' });
+    // The board is read again after the answer; the ticket sits in the column the server reports (the stand-in's board does not follow a status change).
     await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 5000 });
     expect(within(screen.getByTestId('rail-NEW')).getByTestId('rail-ticket-k1')).toBeTruthy();
     expect(within(screen.getByTestId('rail-PREPARING')).queryByTestId('rail-ticket-k1')).toBeNull();

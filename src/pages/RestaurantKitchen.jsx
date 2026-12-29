@@ -32,6 +32,7 @@ import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenDishes from '@/components/kitchen/KitchenDishes';
 import KitchenControls from '@/components/kitchen/KitchenControls';
 import KitchenEstimate from '@/components/kitchen/KitchenEstimate';
+import { changeKitchenTicket, kitchenChangeMessage } from '@/lib/kitchenChange';
 import { reviseEstimate } from '@/lib/kitchenEstimate';
 import KitchenRail, { WaitingSteps } from '@/components/kitchen/KitchenRail';
 import { NewOrderNotice, OrderSoundControl, OrderSoundQuestion } from '@/components/orders/NewOrderAlert';
@@ -222,33 +223,35 @@ export default function RestaurantKitchen() {
   // Each change carries the workplace it was pressed in (`at`). Its answer refreshes that workplace's board,
   // and is told only while that workplace is still the one on screen.
   const told = (at, tell) => { if (current.current === at) tell(); };
+  const ticketChange = {
+    networkMode: 'always',
+    retry: false,
+    mutationFn: changeKitchenTicket,
+    onError: (error, { at }) => told(at, () => toast.stop(kitchenChangeMessage(error))),
+    // A failed connection may still have delivered the request.
+    onSettled: (_saved, _error, { at }) => refresh(at),
+  };
   const bump = useMutation({
-    mutationFn: ({ at, orderId }) => restaurantApi.bumpKitchenOrder(orderId, at),
-    onSuccess: (_data, { at }) => { told(at, () => toast.go('Ticket moved on')); refresh(at); },
-    onError: (err, { at }) => told(at, () => refused(err, 'move this ticket on')),
+    ...ticketChange,
+    onSuccess: (_data, { at }) => told(at, () => toast.go('Ticket moved on')),
   });
-  // A ticket that is not in the kitchen yet: yes, no, or let it in from the hold.
-  const [WAIT, DONE] = [{ confirm: restaurantApi.confirmKitchenOrder, decline: restaurantApi.declineKitchenOrder, release: (id, at) => restaurantApi.releaseKitchenOrders([id], at) },
-    { confirm: 'Confirmed', decline: 'Taken off the tab', release: 'With the kitchen' }];
+  const move = (ticket) => bump.mutate({ at: businessId, orderId: ticket.id, how: 'move', status: nextOf(ticket.status) });
+  const done = { confirm: 'Confirmed', decline: 'Taken off the tab', release: 'With the kitchen' };
   const waitStep = useMutation({
-    mutationFn: ({ at, orderId, how }) => WAIT[how](orderId, at),
-    onSuccess: (_data, { at, how }) => { told(at, () => toast.go(DONE[how])); refresh(at); },
-    onError: (err, { at }) => { told(at, () => refused(err, 'change this ticket')); refresh(at); },
+    ...ticketChange,
+    onSuccess: (_data, { at, how }) => told(at, () => toast.go(done[how])),
   });
-  const waited = (how) => (ticket) => waitStep.mutate({ at: businessId, orderId: ticket.id, how });
+  const waited = (how) => (ticket) => waitStep.mutate({
+    at: businessId, orderId: ticket.id, how, locationId: ticket.locationId, updatedAt: ticket.updatedAt,
+  });
   const act = {
     ...(manage || floor ? { confirm: waited('confirm'), decline: waited('decline') } : {}),
     ...(manage ? { release: waited('release') } : {}),
   };
-  const itemStep = useMutation({
-    mutationFn: ({ at, orderId, itemId, status }) => restaurantApi.updateItemStatus(orderId, itemId, status, at),
-    onSuccess: (_data, { at }) => refresh(at),
-    onError: (err, { at }) => told(at, () => refused(err, 'change this item')),
-  });
+  const itemStep = useMutation(ticketChange);
   const assign = useMutation({
-    mutationFn: ({ at, orderId, employeeId }) => restaurantApi.assignChef(orderId, employeeId, at),
-    onSuccess: (_data, { at }) => { told(at, () => toast.go('Chef assigned')); refresh(at); },
-    onError: (err, { at }) => told(at, () => refused(err, 'assign this chef')),
+    ...ticketChange,
+    onSuccess: (_data, { at }) => told(at, () => toast.go('Chef assigned')),
   });
   const running = (change) => (change.isPending && change.variables.at === businessId ? change.variables : null);
   const movingId = running(bump)?.orderId ?? running(waitStep)?.orderId ?? null;
@@ -419,7 +422,7 @@ export default function RestaurantKitchen() {
           canMove={manage}
           act={act}
           movingId={movingId}
-          onMove={(ticket) => bump.mutate({ at: businessId, orderId: ticket.id })}
+          onMove={move}
           servedShown={servedLimit}
           onShowMore={setServedLimit}
           sources={{
@@ -524,7 +527,7 @@ export default function RestaurantKitchen() {
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', flex: 'none' }}>
                           {manage && open && itemNext && (
-                            <Button size="sm" busy={steppingId === item.id} onClick={() => itemStep.mutate({ at: businessId, orderId: order.id, itemId: item.id, status: itemNext })}>
+                            <Button size="sm" busy={steppingId === item.id} onClick={() => itemStep.mutate({ how: 'item', at: businessId, orderId: order.id, itemId: item.id, status: itemNext })}>
                               {ITEM_STEP[item.status]}
                             </Button>
                           )}
@@ -549,7 +552,7 @@ export default function RestaurantKitchen() {
                         aria-label={`Chef for ticket ${order.ticketNumber}`}
                         value={order.employeeId || ''}
                         style={{ maxWidth: 180 }}
-                        onChange={(e) => { if (e.target.value) assign.mutate({ at: businessId, orderId: order.id, employeeId: e.target.value }); }}
+                        onChange={(e) => { if (e.target.value) assign.mutate({ how: 'assign', at: businessId, orderId: order.id, employeeId: e.target.value }); }}
                       >
                         <option value="">Assign a chef</option>
                         {chefs.map((chef) => <option key={chef.id} value={chef.id}>{chef.user?.displayName || chef.user?.username || chef.title || chef.id}</option>)}
@@ -559,7 +562,7 @@ export default function RestaurantKitchen() {
                     ) : null}
                   </div>
                   {manage && step && (
-                    <Button size="lg" busy={movingId === order.id} onClick={() => bump.mutate({ at: businessId, orderId: order.id })}>
+                    <Button size="lg" busy={movingId === order.id} onClick={() => move(order)}>
                       {step}
                     </Button>
                   )}

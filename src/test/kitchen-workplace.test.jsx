@@ -6,7 +6,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
@@ -55,10 +55,14 @@ function respond({ method, path, business, body }) {
     return [200, { success: true, employees: [{ id: `${business}-chef`, status: 'ACTIVE', role: 'CHEF', user: { username: `${NAMES[business]} chef` } }] }];
   }
   if (at === '/restaurant/86ed-items') return [200, { success: true, items: [] }];
-  const [, id, action] = /^\/restaurant\/kds\/([^/]+)\/(bump|item-status|assign-chef)$/.exec(at) || [];
+  const [, id, action] = /^\/restaurant\/kds\/([^/]+)\/(bump|status|item-status|assign-chef)$/.exec(at) || [];
   const found = mine.find((t) => t.id === id);
   if (method === 'GET' || !found) return [400, { success: false, message: 'Kitchen order not found.' }];
   if (action === 'bump') found.status = NEXT[found.status];
+  if (action === 'status') {
+    if (body.status !== found.status && body.status !== NEXT[found.status]) return [409, { success: false }];
+    found.status = body.status;
+  }
   if (action === 'item-status') found.items[0].status = body.status;
   if (action === 'assign-chef') found.employeeId = body.employeeId;
   return [200, { success: true, order: found }];
@@ -137,8 +141,61 @@ describe('the workplace every kitchen request names', () => {
     expect(calls.filter((c) => c.method !== 'GET').map(({ method, path, business, body }) => [method, path.split('/').pop(), business, body])).toEqual([
       ['POST', 'assign-chef', OSU.id, { employeeId: 'biz-osu-chef' }],
       ['PATCH', 'item-status', OSU.id, { itemId: 'biz-osu-i1', status: 'PREPARING' }],
-      ['POST', 'bump', OSU.id, null],
+      ['PATCH', 'status', OSU.id, { status: 'PREPARING' }],
     ]);
+  });
+
+  it('does not mark food ready when another cook started the same ticket first', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    db[OSU.id][0].status = 'PREPARING';
+    fireEvent.click(move('Start cooking', 1));
+    await rail('PREPARING').findByText('Osu table 1');
+    expect(db[OSU.id][0].status).toBe('PREPARING');
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+    expect(asked(OSU.id, 'POST')).toHaveLength(0);
+  });
+
+  it('refreshes after losing the answer to a committed change and does not repeat it', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    held = ({ method }) => {
+      if (method !== 'PATCH') return undefined;
+      db[OSU.id][0].status = 'PREPARING';
+      throw new Error('Private failure details');
+    };
+    fireEvent.click(move('Start cooking', 1));
+    await rail('PREPARING').findByText('Osu table 1');
+    expect(says()).toContain('Ticket change not confirmed');
+    expect(says()).not.toContain('Private failure');
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('does not queue a ticket press to run when connectivity returns', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    try {
+      act(() => onlineManager.setOnline(false));
+      fireEvent.click(move('Start cooking', 1));
+      await waitFor(() => expect(says()).toContain('offline'));
+      db[OSU.id][0].status = 'PREPARING';
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+    await rail('PREPARING').findByText('Osu table 1');
+    expect(calls.filter(({ method }) => method !== 'GET')).toHaveLength(0);
+  });
+
+  it.each([
+    { id: 'wrong' }, { businessProfileId: TEMA.id }, { status: 'READY' },
+  ])('does not accept another ticket, kitchen or step as success (%j)', async (other) => {
+    open();
+    await screen.findByText('Osu table 1');
+    held = ({ method }) => method === 'PATCH' ? [200, { success: true, order: { ...ticket(OSU.id, 1, 'PREPARING'), ...other } }] : undefined;
+    fireEvent.click(move('Start cooking', 1));
+    await waitFor(() => expect(says()).toContain('Ticket change not confirmed'));
+    expect(says()).not.toContain('Ticket moved on');
+    expect(rail('NEW').getByText('Osu table 1')).toBeTruthy();
   });
 
   it('must be known first: with none, nothing is asked and no rail says it is empty', async () => {
@@ -191,7 +248,7 @@ describe('a switch of workplace', () => {
     const page = open();
     await screen.findByText('Osu table 1');
     const answered = deferred();
-    held = (c) => (c.method === 'POST' ? answered.promise : undefined);
+    held = (c) => (c.method === 'PATCH' ? answered.promise : undefined);
     fireEvent.click(move('Start cooking', 1));
     await settle();
     page.show(TEMA);
@@ -200,8 +257,8 @@ describe('a switch of workplace', () => {
     const before = calls.length;
     answered.resolve();
     await settle();
-    expect(asked(OSU.id, 'POST')).toHaveLength(1);
-    expect(asked(TEMA.id, 'POST')).toHaveLength(0);
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+    expect(asked(TEMA.id, 'PATCH')).toHaveLength(0);
     expect(calls.length).toBe(before);
     expect(says()).toBe('');
 
@@ -213,7 +270,7 @@ describe('a switch of workplace', () => {
     const page = open();
     await screen.findByText('Osu table 1');
     const answered = deferred();
-    held = (c) => (c.method === 'POST' ? answered.promise : undefined);
+    held = (c) => (c.method === 'PATCH' ? answered.promise : undefined);
     fireEvent.click(move('Start cooking', 1));
     await settle();
     page.show(TEMA);
