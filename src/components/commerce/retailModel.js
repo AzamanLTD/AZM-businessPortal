@@ -170,3 +170,44 @@ export function cediFieldText(value) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? pesewasText(Math.round(n * 100)) : '';
 }
+
+// The open ledger counts packs. Available stock already excludes customer holds.
+const count = value => Number.isSafeInteger(value) && value >= 0;
+export function incomingByProduct(data) {
+  const orders = data?.purchaseOrders;
+  if (!Array.isArray(orders)) return null;
+  const visible = new Map();
+  const ids = new Set();
+  for (const order of orders) {
+    if (!order?.id || ids.has(order.id)) return null;
+    ids.add(order.id);
+    if (['CANCELLED', 'RECEIVED'].includes(order.status)) continue;
+    if (!['DRAFT', 'SUBMITTED'].includes(order.status) || !Array.isArray(order.items)) return null;
+    for (const line of order.items) {
+      if (!line) return null;
+      if (!line.productId) continue;
+      const pack = line.unitsPerPack ?? 1;
+      if (!count(line.quantity) || !count(line.receivedQty) || line.receivedQty > line.quantity || !count(pack) || pack < 1) return null;
+      const units = (visible.get(line.productId) ?? 0) + (line.quantity - line.receivedQty) * pack;
+      if (!count(units)) return null;
+      visible.set(line.productId, units);
+    }
+  }
+  if (orders.length < 100) return visible;
+  const totals = data.incomingUnits;
+  if (!totals || typeof totals !== 'object' || Array.isArray(totals)) return null;
+  const full = new Map(Object.entries(totals));
+  for (const [id, units] of full) if (!id.trim() || id.trim() !== id || !count(units)) return null;
+  for (const [id, units] of visible) if ((full.get(id) ?? 0) < units) return null;
+  return full;
+}
+
+export function replenishmentHint(item, incoming) {
+  if (!incoming || !count(item.stockQty)) return null;
+  const threshold = item.lowStockThreshold ?? 5;
+  if (!count(threshold)) return null;
+  const due = incoming.get(item.id) ?? 0;
+  const needed = threshold + 1 - item.stockQty - due;
+  const arriving = due ? due + ' incoming' : '';
+  return [arriving, needed > 0 ? 'Reorder ' + needed + (needed === 1 ? ' unit' : ' units') : 'Covered'].filter(Boolean).join(' · ');
+}
