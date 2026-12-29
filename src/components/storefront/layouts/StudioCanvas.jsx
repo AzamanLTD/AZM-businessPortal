@@ -6,6 +6,16 @@ const entry = '/studio-flutter/index.html';
 const tall = { minWidth: 48, minHeight: 48, height: 'auto' };
 const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 };
 
+// The regular app also has the Flutter bootstrap and can be built at this
+// base path. Check the dedicated preview entry before starting any app code.
+function isPreviewEntry(html) {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  const markers = page.head.querySelectorAll('meta[name="azaman-studio-canvas"]');
+  return markers.length === 1 && markers[0].content === '1' &&
+    page.head.querySelector('base[href]')?.getAttribute('href') === '/studio-flutter/' &&
+    page.querySelector('script[src="flutter_bootstrap.js"]') !== null;
+}
+
 function LocalCanvas({ draft, children }) {
   const frame = useRef(null);
   const revision = useRef(0);
@@ -24,8 +34,7 @@ function LocalCanvas({ draft, children }) {
         cache: 'no-store', redirect: 'error', signal: controller.signal,
       });
       const html = await response.text();
-      if (!response.ok || !html.includes('<base href="/studio-flutter/">') ||
-          !html.includes('src="flutter_bootstrap.js"')) {
+      if (!response.ok || !isPreviewEntry(html)) {
         throw new Error('Missing Flutter build');
       }
       const bytes = crypto.getRandomValues(new Uint8Array(16));
