@@ -1436,6 +1436,101 @@ describe('Cargo', () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
+describe('Connecting parcels and handover review', () => {
+  const base = { id: 'p7', businessProfileId: 'biz-1', waybillNumber: 'W-6AB9CD', description: 'Box of tools',
+    transitTripId: 'from', transitTrip: { id: 'from', status: 'ARRIVED', destination: 'Ho' } };
+  const arrived = { ...base, status: 'IN_TRANSIT', nextSteps: ['DELIVERED'] };
+  const delivered = { ...base, status: 'DELIVERED', nextSteps: [] };
+  const departure = { id: 'next', businessProfileId: 'biz-1', origin: ' HO ', destination: 'Keta',
+    status: 'BOARDING', departureAt: '2099-01-01T00:00:00Z' };
+  const review = { deliveryId: 'event-7', version: 'event-7', state: 'PENDING', independent: true, method: 'PROOF_LINK' };
+
+  function desk(parcel, detail, result = {}, staff = '') {
+    const ok = data => ({ status: 200, body: { success: true, ...data } });
+    open(TransitCargo, staff, { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo$/, feed: 'cargo',
+      answer: () => ok({ parcels: [parcel] }),
+    }, {
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo\/p7$/, feed: 'cargo',
+      answer: () => ok({ parcel: { ...parcel, ...detail }, history: [] }),
+    }, {
+      verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+      answer: (m, b, url) => ok(url.includes('cursor=page-2')
+        ? { trips: [departure, { ...departure, id: 'old', departureAt: '2001-01-01T00:00:00Z' }] }
+        : { trips: [{ ...departure, id: 'wrong', origin: 'Ho Central' }, { ...departure, id: 'loop', destination: 'Ho' }],
+          hasMore: true, nextCursor: 'page-2' }),
+    }, {
+      verb: 'POST', pattern: /^\/api\/business-os\/transit\/cargo\/p7\/(transfer|review)$/, feed: 'cargo',
+      answer: () => ok({ changed: true, ...result }),
+    }] });
+  }
+
+  it('requires a real arrival and a deliberate receipt against a matching future coach, including later pages', async () => {
+    desk(arrived, { transferArrivalId: 'arrival' }, { parcel: { ...base, transitTripId: 'next', status: 'PENDING' } });
+    const action = await screen.findByRole('button', { name: 'Transfer to another coach' });
+    expect(askedFor('/cargo/p7')).toBe(false);
+    fireEvent.click(action);
+    const select = await screen.findByLabelText('Next coach');
+    expect([...select.options].map(o => o.value)).toEqual(['', 'next']);
+    const confirm = screen.getByRole('button', { name: 'I received the parcel' });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: 'next' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Received at Ho. Load it on the next coach.'));
+    expect(asked.find(r => r.path.endsWith('/p7/transfer')).body).toEqual({
+      arrivalId: 'arrival', fromTripId: 'from', tripId: 'next', origin: ' HO ', destination: 'Keta',
+      departureAt: departure.departureAt, receivedAtStation: true,
+    });
+  }, T);
+
+  it.each([{}, { transferArrivalId: 'arrival', businessProfileId: 'other' }])('refuses missing or unrelated arrival records', async detail => {
+    desk(arrived, detail);
+    fireEvent.click(await screen.findByRole('button', { name: 'Transfer to another coach' }));
+    expect(await screen.findByText(/Could not confirm this station record/)).toBeTruthy();
+    expect(screen.queryByLabelText('Next coach')).toBeNull();
+    expect(askedFor('/p7/transfer')).toBe(false);
+  }, T);
+
+  it('keeps the actions away from read-only staff', async () => {
+    desk(delivered, {}, {}, 'as=staff&rights=transit.cargo.view');
+    expect(await screen.findByText('Box of tools')).toBeTruthy();
+    expect(screen.queryByText('Review handover')).toBeNull();
+    expect(askedFor('/cargo/p7')).toBe(false);
+  }, T);
+
+  it('does not let the operator review their own handover or load proof links', async () => {
+    desk(delivered, { handoverReview: { ...review, independent: false }, proofOfDeliveryUrl: 'https://private.example/proof' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Review handover' }));
+    expect(await screen.findByText(/Another member of the cargo team/)).toBeTruthy();
+    expect(screen.queryByText('Mark record reviewed')).toBeNull();
+    expect(askedFor('/proof')).toBe(false);
+  }, T);
+
+  it.each([
+    ['PENDING', 'Flag for follow-up', 'FOLLOW_UP'],
+    ['FOLLOW_UP', 'Resolve follow-up', 'CHECKED'],
+  ])('sends a versioned independent decision for %s', async (state, label, decision) => {
+    const record = { ...review, state, version: state === 'PENDING' ? 'event-7' : 'flag-8' };
+    desk(delivered, { handoverReview: record }, { review: { ...record, state: decision, version: 'review-9' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Review handover' }));
+    expect(await screen.findByText(/Its contents have not been verified/)).toBeTruthy();
+    if (state === 'FOLLOW_UP') expect(screen.queryByText('Flag for follow-up')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(toast.go).toHaveBeenCalledWith(decision === 'CHECKED' ? 'Handover reviewed' : 'Handover flagged for follow-up'));
+    expect(asked.find(r => r.path.endsWith('/p7/review')).body).toEqual({
+      deliveryId: review.deliveryId, version: record.version, decision,
+    });
+  }, T);
+
+  it('never announces a mismatched review as successful', async () => {
+    desk(delivered, { handoverReview: review }, { review: { ...review, state: 'CHECKED', deliveryId: 'other', version: 'result' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Review handover' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark record reviewed' }));
+    expect(await screen.findByText(/Could not confirm the change/)).toBeTruthy();
+    expect(toast.go).not.toHaveBeenCalled();
+  }, T);
+});
+
 describe('Manifests', () => {
   it('lists a long timetable a day at a time, starting with the day of the next trip', async () => {
     const noon = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.toISOString(); };

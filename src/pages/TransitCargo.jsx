@@ -34,6 +34,7 @@ import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBi
 import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
 import ParcelSteps, { ParcelCode } from '@/components/transit/ParcelSteps';
 import WaybillLookup from '@/components/transit/WaybillLookup';
+import ParcelRecord from '@/components/transit/ParcelRecord';
 import { cediAmount, isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -199,6 +200,10 @@ export default function TransitCargo() {
                         </div>
                       )}
                       {mayManage && <ParcelSteps parcel={p} trips={trips} onSaved={refresh} />}
+                      {rights.status === 'resolved' && mayView && mayManage && !isAdminView && user?.id && bizProfile?.id && (
+                        <ParcelRecord key={JSON.stringify([user.id, bizProfile.id, p.id, p.status, p.transitTripId])}
+                          parcel={p} businessId={bizProfile.id} mayTrips={mayTrips} onSaved={refresh} />
+                      )}
                     </div>
                   ))}
                 </div>

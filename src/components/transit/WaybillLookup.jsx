@@ -11,6 +11,8 @@ const labels = {
   LOADED: 'Loaded', UNLOADED: 'Unloaded', MOVED: 'Moved to another trip',
   IN_TRANSIT: 'On the road', ARRIVED: 'Arrived', DELIVERED: 'Handed over',
   RETURNED: 'Returned', LOST: 'Reported lost',
+  TRANSFER: 'Received at connecting station', HANDOVER_FLAGGED: 'Handover needs follow-up',
+  HANDOVER_CHECKED: 'Handover reviewed',
 };
 const label = step => Object.hasOwn(labels, step) ? labels[step] : '—';
 const text = value => typeof value === 'string' && value.trim() ? value.trim() : '—';
