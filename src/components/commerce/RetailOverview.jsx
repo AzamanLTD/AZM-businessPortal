@@ -14,9 +14,11 @@ import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
 import { fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
 import RetailProductTable from './RetailProductTable';
-import { asList } from './retailModel';
+import { asList, incomingByProduct, replenishmentHint } from './retailModel';
 
-export default function RetailOverview({ lowStock, catalogue, reserved, adminView, canEdit }) {
+export default function RetailOverview({ orders, lowStock, catalogue, reserved, adminView, canEdit }) {
+  const incoming = orders?.isSuccess && !orders.isFetching && !lowStock.isFetching
+    ? incomingByProduct(orders.data) : null;
   const items = asList(lowStock.data?.items);
 
   // Pending covers "not asked yet" (the rights are still being found out) as
@@ -37,8 +39,11 @@ export default function RetailOverview({ lowStock, catalogue, reserved, adminVie
       <Rows name="Low stock" testId="retail-low-stock" dots={false} head={['Product', 'On hand', 'Set aside']}>
         {items.map((item) => (
           <Row key={item.id}>
-            <Who name={item.name} detail={item.sku ? <span className="i-code">{item.sku}</span> : 'No SKU'} />
-            <Pair figure main={fmtCount(item.stockQty)} sub={`Alert at ${fmtCount(item.lowStockThreshold || 5)}`} />
+            <Who name={item.name} detail={<>
+              {item.sku ? <span className="i-code">{item.sku}</span> : 'No SKU'}
+              {incoming && <span style={{ display: 'block' }}>{replenishmentHint(item, incoming)}</span>}
+            </>} />
+            <Pair figure main={fmtCount(item.stockQty)} sub={`Alert at ${fmtCount(item.lowStockThreshold ?? 5)}`} />
             <Pair figure main={fmtCount(item.reservedQty)} sub="set aside" />
           </Row>
         ))}

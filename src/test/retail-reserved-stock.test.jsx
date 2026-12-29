@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import RetailInventory from '@/pages/RetailInventory';
-import { reservedUnits } from '@/components/commerce/retailModel';
+import { incomingByProduct, replenishmentHint, reservedUnits } from '@/components/commerce/retailModel';
 import { mountPage, stubBrowser } from './commerce/harness';
 
 const PAGE = { route: '/retail-inventory' };
@@ -25,6 +25,8 @@ describe('Units set aside for orders', () => {
   it('low stock and the products table show them beside a stock figure left as the server sent it', async () => {
     mountPage(RetailInventory, PAGE);
     expect((await cells('retail-low-stock', 'Shea butter 250g')).slice(1)).toEqual(['2Alert at 5', '3set aside']);
+    expect(await screen.findByText('40 incoming · Covered')).toBeTruthy();
+    expect(await screen.findByText('60 incoming · Covered')).toBeTruthy();
     expect((await cells('retail-low-stock', 'Black soap')).slice(1)).toEqual(['0Alert at 5', '0set aside']);
     await waitFor(async () => expect((await cells('retail-product-table', 'Shea butter 250g'))[2]).toBe('2Alert at 5 · 3 set aside'));
     expect((await cells('retail-product-table', 'Kelewele'))[2]).toMatch(/^Not tracked|— set aside$/);
@@ -55,5 +57,22 @@ describe('Units set aside for orders', () => {
     expect(reservedUnits({ id: 'c', stockQty: 5 }, feed)).toBeNull();
     expect(reservedUnits({ id: 'z', stockQty: null }, feed)).toBeNull();
     expect(reservedUnits(null, undefined)).toBeNull();
+  });
+});
+
+describe('Replenishment across purchase orders', () => {
+  const rice = { id: 'rice', stockQty: 2, reservedQty: 4, lowStockThreshold: 10 };
+  const open = { id: 'p', status: 'SUBMITTED', items: [{ productId: 'rice', quantity: 3, receivedQty: 1, unitsPerPack: 4 }] };
+  const capped = [open, ...Array.from({ length: 99 }, (_, i) => ({ id: 'c' + i, status: 'RECEIVED' }))];
+  it('uses only remaining packs and never subtracts reserved units twice', () => {
+    expect(replenishmentHint(rice, incomingByProduct({ purchaseOrders: [open] }))).toBe('8 incoming · Reorder 1 unit');
+    expect(replenishmentHint({ ...rice, stockQty: 0, lowStockThreshold: 0 }, new Map())).toBe('Reorder 1 unit');
+  });
+  it('uses authoritative totals at the display limit or withholds the suggestion', () => {
+    for (const incomingUnits of [null, {}, { rice: 7 }, { rice: -1 }, { rice: '9' }]) {
+      expect(incomingByProduct({ purchaseOrders: capped, incomingUnits })).toBeNull();
+    }
+    expect(replenishmentHint(rice, incomingByProduct({ purchaseOrders: capped, incomingUnits: { rice: 11 } }))).toBe('11 incoming · Covered');
+    expect(replenishmentHint(rice, null)).toBeNull();
   });
 });

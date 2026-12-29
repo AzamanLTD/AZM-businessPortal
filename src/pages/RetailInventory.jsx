@@ -146,7 +146,7 @@ function RetailInventoryBoard() {
       </div>
 
       <div style={{ display: 'grid', gap: 20, minWidth: 0 }}>
-        {tab === 'overview' && <RetailOverview lowStock={lowStock} catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} />}
+        {tab === 'overview' && <RetailOverview orders={orders} lowStock={lowStock} catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} />}
         {/* Who is in the shop (Azaman Presence, presence.view): draws nothing for anyone else. */}
         {tab === 'overview' && <PresentNowPanel title="In the shop now" testId="retail-present-now" />}
         {tab === 'shelves' && <RetailShelves catalogue={catalogue} reserved={reserved} adminView={adminView} canEdit={canManage} canProducts={canProducts} />}
