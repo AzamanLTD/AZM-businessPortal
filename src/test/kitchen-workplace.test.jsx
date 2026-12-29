@@ -32,7 +32,10 @@ let db;       // workplace id -> its tickets
 let calls;    // { method, path, business, body }
 let held;     // (call) => a promise the answer waits for, or nothing
 
+const initialTime = '2026-12-29T18:02:01.007Z';
+const assignedTime = '2026-12-29T18:03:01.010Z';
 const ticket = (business, number, status) => ({
+  locationId: business + '-outlet', updatedAt: initialTime,
   id: `${business}-t${number}`, businessProfileId: business, ticketNumber: number, status, tableNumber: `${NAMES[business]} table ${number}`,
   sentAt: new Date(Date.now() - 60_000).toISOString(), employeeId: null, allergyAlerts: [],
   items: [{ id: `${business}-i${number}`, name: `${NAMES[business]} dish ${number}`, quantity: 1, status, station: 'GRILL', modifiers: [], productId: null }],
@@ -64,7 +67,15 @@ function respond({ method, path, business, body }) {
     found.status = body.status;
   }
   if (action === 'item-status') found.items[0].status = body.status;
-  if (action === 'assign-chef') found.employeeId = body.employeeId;
+  if (action === 'assign-chef') {
+    if (body.expectedEmployeeId !== found.employeeId || body.expectedStatus !== found.status
+      || body.locationId !== found.locationId || body.expectedUpdatedAt !== found.updatedAt) {
+      return [409, { success: false, code: 'TICKET_CHANGED' }];
+    }
+    found.employeeId = body.employeeId;
+    if (found.status === 'NEW') found.status = 'PREPARING';
+    found.updatedAt = assignedTime;
+  }
   return [200, { success: true, order: found }];
 }
 
@@ -133,16 +144,52 @@ describe('the workplace every kitchen request names', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
     const card = within(await screen.findByTestId('ticket-1'));
     fireEvent.change(await card.findByLabelText('Chef for ticket 1'), { target: { value: 'biz-osu-chef' } });
-    await settle();
+    await card.findByRole('button', { name: 'Mark ready' });
     fireEvent.click(card.getByRole('button', { name: 'Start' }));
     await settle();
-    fireEvent.click(card.getByRole('button', { name: 'Start cooking' }));
+    fireEvent.click(card.getByRole('button', { name: 'Mark ready' }));
     await settle();
+    const afterAssignment = { locationId: 'biz-osu-outlet', expectedEmployeeId: 'biz-osu-chef', expectedStatus: 'PREPARING', expectedUpdatedAt: assignedTime };
     expect(calls.filter((c) => c.method !== 'GET').map(({ method, path, business, body }) => [method, path.split('/').pop(), business, body])).toEqual([
-      ['POST', 'assign-chef', OSU.id, { employeeId: 'biz-osu-chef' }],
-      ['PATCH', 'item-status', OSU.id, { itemId: 'biz-osu-i1', status: 'PREPARING' }],
-      ['PATCH', 'status', OSU.id, { status: 'PREPARING' }],
+      ['POST', 'assign-chef', OSU.id, {
+        employeeId: 'biz-osu-chef', expectedEmployeeId: null, expectedStatus: 'NEW', expectedUpdatedAt: initialTime, locationId: 'biz-osu-outlet',
+      }],
+      ['PATCH', 'item-status', OSU.id, { ...afterAssignment, itemId: 'biz-osu-i1', status: 'PREPARING' }],
+      ['PATCH', 'status', OSU.id, { ...afterAssignment, status: 'READY' }],
     ]);
+  });
+
+  it('rejects a stale handover and does not replace a chef chosen elsewhere', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const card = within(await screen.findByTestId('ticket-1'));
+    const picker = await card.findByLabelText('Chef for ticket 1');
+    Object.assign(db[OSU.id][0], { status: 'PREPARING', employeeId: 'another-chef', updatedAt: assignedTime });
+    fireEvent.change(picker, { target: { value: 'biz-osu-chef' } });
+    await card.findByRole('button', { name: 'Mark ready' });
+    expect(says()).toContain('This ticket changed');
+    expect(says()).not.toContain('Chef assigned');
+    expect(asked(OSU.id, 'POST')).toHaveLength(1);
+    expect(db[OSU.id][0].employeeId).toBe('another-chef');
+  });
+
+  it('refreshes a refused item change after a handover instead of replaying it under the next chef', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const card = within(await screen.findByTestId('ticket-1'));
+    held = ({ method }) => {
+      if (method !== 'PATCH') return undefined;
+      Object.assign(db[OSU.id][0], { status: 'PREPARING', employeeId: 'biz-osu-chef', updatedAt: assignedTime });
+      return [409, { success: false, code: 'TICKET_CHANGED' }];
+    };
+    fireEvent.click(card.getByRole('button', { name: 'Start' }));
+    await card.findByRole('button', { name: 'Mark ready' });
+    expect(says()).toContain('This ticket changed');
+    expect(card.getByRole('button', { name: 'Start' })).toBeEnabled();
+    expect(asked(OSU.id, 'PATCH').map(({ body }) => body)).toEqual([{
+      itemId: 'biz-osu-i1', status: 'PREPARING', locationId: 'biz-osu-outlet',
+      expectedEmployeeId: null, expectedStatus: 'NEW', expectedUpdatedAt: initialTime,
+    }]);
   });
 
   it('does not mark food ready when another cook started the same ticket first', async () => {

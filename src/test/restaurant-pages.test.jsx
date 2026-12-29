@@ -42,6 +42,11 @@ const hit = (verb, path) => lines().some((l) => { const [, v, p] = l.split(' ');
 const touched = (fragment) => lines().some((l) => l.split(' ')[2]?.includes(fragment));
 const bodyOf = (verb, path) => sent.find((s) => s.method === verb && s.url.split('?')[0].endsWith(path))?.body;
 
+const firstTicketReview = {
+  locationId: 'loc-1', expectedEmployeeId: null, expectedStatus: 'NEW',
+  expectedUpdatedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+};
+
 function mount(Page, { as = 'owner', rights, fail, empty = false, route = '/', extra = '', first = [] } = {}) {
   invalidatePermissionCache();
   try { window.localStorage.removeItem('admin_selected_biz'); } catch { /* none */ }
@@ -194,10 +199,10 @@ describe('Kitchen', () => {
     await screen.findByText('#7');
     fireEvent.click(screen.getAllByText('Start cooking')[0]);
     await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/kds/k1/status')).toBe(true));
-    expect(bodyOf('PATCH', '/kds/k1/status')).toEqual({ status: 'PREPARING' });
+    expect(bodyOf('PATCH', '/kds/k1/status')).toEqual({ ...firstTicketReview, status: 'PREPARING' });
     fireEvent.click(screen.getAllByText('Start')[0]);
     await waitFor(() => expect(hit('PATCH', '/api/business-os/restaurant/kds/k1/item-status')).toBe(true));
-    expect(bodyOf('PATCH', '/kds/k1/item-status')).toEqual({ itemId: 'ki-k1-1', status: 'PREPARING' });
+    expect(bodyOf('PATCH', '/kds/k1/item-status')).toEqual({ ...firstTicketReview, itemId: 'ki-k1-1', status: 'PREPARING' });
   });
 
   it('sells a dish out by its product id, as the server reads it', async () => {
@@ -286,7 +291,7 @@ describe('Kitchen rail', () => {
     const before = reads();
     fireEvent.click(await screen.findByRole('button', { name: 'Start cooking, ticket 7' }));
     await waitFor(() => expect(lines().some((l) => /PATCH \/api\/business-os\/restaurant\/kds\/k1\/status$/.test(l))).toBe(true));
-    expect(bodyOf('PATCH', '/kds/k1/status')).toEqual({ status: 'PREPARING' });
+    expect(bodyOf('PATCH', '/kds/k1/status')).toEqual({ ...firstTicketReview, status: 'PREPARING' });
     // The board is read again after the answer; the ticket sits in the column the server reports (the stand-in's board does not follow a status change).
     await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 5000 });
     expect(within(screen.getByTestId('rail-NEW')).getByTestId('rail-ticket-k1')).toBeTruthy();
