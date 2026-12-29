@@ -17,6 +17,7 @@ const later = () => { let answer; const promise = new Promise((r) => { answer = 
 let job;
 let floor;    // what the attention route answers, or a function that answers instead
 let claimed;  // what the claim route answers
+let offers;
 let calls;
 let visibility;
 let client;
@@ -37,6 +38,7 @@ const look = async (state) => { visibility = state; act(() => { document.dispatc
 
 beforeEach(() => {
   vi.useFakeTimers();
+  offers = [];
   job = { id: 'e1', businessProfileId: 'biz-1', userId: 77, status: 'ACTIVE', role: 'WAITER', effectivePermissions: ['restaurant.floor.serve'] };
   floor = { success: true, onDuty: true, alerts: [alertOf()] };
   claimed = (tabId) => {
@@ -61,6 +63,7 @@ beforeEach(() => {
     const business = new Headers(init.headers).get('x-azaman-business');
     calls.push({ method: init.method || 'GET', path, business });
     if (path === '/api/business-os/employees/me') return json(200, { success: true, employee: job && { ...job, businessProfileId: business || 'biz-1' } });
+    if (path === '/api/dine-in/floor/handovers') return json(200, { success: true, offers, eligible: [], review: [] });
     if (path === '/api/dine-in/floor/attention') return typeof floor === 'function' ? floor(business) : json(200, floor);
     const claim = /^\/api\/dine-in\/floor\/tabs\/([^/]+)\/claim$/.exec(path);
     if (claim && init.method === 'POST') return claimed(decodeURIComponent(claim[1]));
@@ -90,6 +93,19 @@ async function open(options) {
 }
 
 describe('who sees it', () => {
+  it('shows the table name for a handover only while on duty at this workplace', async () => {
+    offers = [{ id: 'offer1', tabId: 't1', direction: 'IN', peer: { id: 88, username: 'Ama' },
+      expiresAt: new Date(Date.now() + 600000).toISOString() }];
+    await open();
+    expect(screen.getByText('Ama offered you T4')).toBeTruthy();
+    expect(calls.filter((r) => r.path.endsWith('/handovers'))).toEqual([
+      { method: 'GET', path: '/api/dine-in/floor/handovers', business: 'biz-1' },
+    ]);
+    floor = { success: true, onDuty: false, alerts: [] };
+    await poll();
+    expect(screen.queryByText('Ama offered you T4')).toBeNull();
+  });
+
   it.each(['restaurant.floor.serve', 'restaurant.dinein.manage'])('active staff on duty with %s, asked for this workplace', async (right) => {
     job.effectivePermissions = [right];
     await open();

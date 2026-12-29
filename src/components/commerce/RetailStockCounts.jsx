@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronLeft, ClipboardCheck, Plus } from '@/components/icons';
 
+import DutyHandovers from '@/components/DutyHandovers';
 import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Failed, Input, Skel, Tag } from '@/components/instrument';
 import { Pair, Row, Rows, Who } from '@/components/rows/Rows';
@@ -247,8 +248,8 @@ function CountSheet({ count, names, canManage, onBack }) {
   );
 }
 
-export default function RetailStockCounts({ query, names, canManage }) {
-  const { retailApi } = useRetailClient();
+export default function RetailStockCounts({ query, names, canManage, canTransfer }) {
+  const { retailApi, businessId } = useRetailClient();
   const queryClient = useQueryClient();
   const [openId, setOpenId] = useState(null);
   const [startError, setStartError] = useState(null);
@@ -316,6 +317,9 @@ export default function RetailStockCounts({ query, names, canManage }) {
         )}
       </div>
       {startError && <Failed inline title={startError} />}
+      {canTransfer && query.isSuccess && counts.some((count) => ['OPEN', 'COUNTED'].includes(count.status)) && (
+          <DutyHandovers businessId={businessId} kind="STOCK" onChanged={() => query.refetch()} />
+        )}
       {body}
     </section>
   );

@@ -570,6 +570,18 @@ describe('check-in', () => {
 
 // ── Housekeeping ─────────────────────────────────────────────────────────────
 describe('housekeeping', () => {
+  it('only loads room handovers after the housekeeping board is authorized', async () => {
+    mount(<HotelHousekeeping />, startServer('as=staff&emp=4&rights=hotel.housekeeping.manage'));
+    expect(await screen.findByText('No handovers waiting.')).toBeTruthy();
+    expect(asked('GET', /\/duty-handovers\?kind=ROOM$/)).toHaveLength(1);
+  });
+
+  it('does not load assignments for a view-only front desk worker', async () => {
+    mount(<HotelHousekeeping />, startServer('as=staff&rights=hotel.rooms.view'));
+    await screen.findByText('You do not have access to housekeeping.');
+    expect(asked('GET', /\/duty-handovers/)).toHaveLength(0);
+  });
+
   it('closes an open clean and its assignment controls when access is revoked', async () => {
     let client;
     mount(<HotelHousekeeping />, startServer('as=staff&emp=4&rights=hotel.housekeeping.manage,employees.view'), (c) => { client = c; });

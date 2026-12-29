@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, CardBody, CardHead, Failed, Tag } from '@/components/instrument';
+import DutyHandovers from '@/components/DutyHandovers';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
@@ -69,7 +70,7 @@ export default function FloorAttention() {
     refetchInterval: (query) => (query.state.status === 'error' ? POLL_EVERY : false),
     ...NOW_OR_NEVER,
   });
-  if (!ask || access.data !== true) return null;
+  if (!ask || !access.isSuccess || access.data !== true) return null;
   // Remade for another person or business, so nothing of one is left under the other.
   return <Floor key={`${who.businessId}:${who.userId}`} who={who} />;
 }
@@ -248,6 +249,14 @@ function Floor({ who }) {
           {note && (
             <p ref={line} tabIndex={-1} role={note.tone ? 'alert' : 'status'} data-testid="floor-attention-note" className="i-text"
               style={{ margin: 0, ...(note.tone ? { color: 'var(--stop)' } : {}) }}>{note.text}</p>
+          )}
+          {shown && (
+            <DutyHandovers businessId={businessId} kind="TABLE"
+              tableLabels={Object.fromEntries(tables.filter((t) => t.tableName).map((t) => [t.tabId, t.tableName]))}
+              onChanged={() => {
+                for (const queryKey of [['openTabs'], ['dineInTab'], ['home-today', 'tabs']]) client.invalidateQueries({ queryKey });
+                return refetch();
+              }} />
           )}
           {shown && (canChime() || canSpeak()) && (
             <div style={ROW}>
