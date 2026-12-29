@@ -361,6 +361,7 @@ export function commerceStandIn(q, who) {
     };
   };
   const stockCounts = empty ? [] : [mkCount('RECONCILED', 60, 0, 'Quarter end'), mkCount('RECONCILED', 28, 0, null), mkCount('OPEN', 1, 3, 'Monthly count')];
+  if (!empty && q.get('sheet') === 'counted') stockCounts[2].status = 'COUNTED';
   const nextNumber = (list) => list.length + 1;
 
   // ═══════════════════════════════════════════════════════════════════════════
