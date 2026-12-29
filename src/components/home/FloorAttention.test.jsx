@@ -361,3 +361,44 @@ describe('reading the answer', () => {
     await expect(floorAttentionApi.mayServe({ businessId: 'biz-2', userId: 77 })).rejects.toThrow();
   });
 });
+
+describe('Kitchen estimates at the assigned table', () => {
+  const estimate = (seconds) => ({
+    tabId: 't1', tableName: 'T4', ticketId: 'ticket', ticketNumber: 3,
+    readyBy: new Date(Date.now() + seconds * 1000).toISOString(),
+  });
+
+  it('keeps urgent alerts, announces a revision once and shows an overdue estimate without claiming the food is ready', async () => {
+    await open();
+    await tap('Turn sound on');
+    await tap('Turn spoken alerts on');
+    floor = { ...floor, estimates: [estimate(75)] };
+    await poll();
+    expect(card()).toHaveTextContent('Bill asked for');
+    expect(card()).toHaveTextContent('Ticket 3 · Estimated ready');
+    expect(chimes()).toBe(2);
+    expect(spoken).toEqual(['Spoken alerts are on.', 'The kitchen has updated a ready time.']);
+    await poll();
+    expect(chimes()).toBe(2);
+    floor = { ...floor, estimates: [estimate(20)] };
+    await poll();
+    expect(chimes()).toBe(3);
+    await poll();
+    expect(card()).toHaveTextContent('Ticket 3 · Estimate passed');
+    expect(card()).not.toHaveTextContent('Food is ready');
+    expect(chimes()).toBe(3);
+    floor = { ...floor, estimates: [], alerts: [alertOf({ kind: 'READY' })] };
+    await poll();
+    expect(card()).toHaveTextContent('Food is ready');
+    expect(card()).not.toHaveTextContent('Ticket 3');
+  });
+
+  it('ignores unassigned, off-duty, repeated or unreadable estimates without losing other alerts', () => {
+    const row = estimate(300);
+    const answer = { ...floor, estimates: [row, row, null, { ...row, ticketId: 'bad', readyBy: 'invalid' }] };
+    expect(readAttention(answer).alerts.map((a) => a.kind)).toEqual(['BILL', 'ESTIMATE']);
+    expect(readAttention({ ...answer, alerts: [alertOf({ mine: false })] }).alerts).toEqual([alertOf({ mine: false })]);
+    expect(readAttention({ ...answer, onDuty: false }).alerts).toEqual([]);
+    expect(readAttention({ ...answer, alerts: [] }).alerts[0]).toMatchObject({ kind: 'ESTIMATE', mine: true });
+  });
+});

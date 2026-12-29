@@ -349,3 +349,71 @@ describe('the sound of a new ticket', () => {
     expect(audio.chimes).toBe(0);
   });
 });
+
+describe('Dining room estimates', () => {
+  const updatedAt = '2026-01-01T00:00:00.000Z';
+  const revisedAt = '2026-01-01T00:05:00.000Z';
+  const active = () => Object.assign(db[OSU.id][0], {
+    locationId: 'branch-osu', updatedAt, dineInTab: { id: 'tab', status: 'OPEN' },
+  });
+  async function enter(minutes) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Set ready time, ticket 1' }));
+    const field = screen.getByLabelText('Minutes from now, ticket 1');
+    fireEvent.change(field, { target: { value: minutes } });
+    return screen.getByRole('button', { name: 'Send estimate' });
+  }
+
+  it('pins the revision to this workplace, outlet and ticket version, and only displays a confirmed time', async () => {
+    const ticket = active();
+    const pending = deferred();
+    held = ({ method }) => method === 'PATCH' ? pending.promise : undefined;
+    open();
+    expect(await enter('181')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Minutes from now, ticket 1'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send estimate' }));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    expect(asked(OSU.id, 'PATCH')[0]).toMatchObject({
+      path: '/api/business-os/restaurant/kds/biz-osu-t1/estimate',
+      body: { locationId: 'branch-osu', expectedUpdatedAt: updatedAt, minutesFromNow: 10 },
+    });
+    expect(screen.queryByText('Estimate updated')).toBeNull();
+    expect(screen.queryByText(/Estimated ready/)).toBeNull();
+    Object.assign(ticket, { prepTimeMinutes: 12, updatedAt: revisedAt });
+    pending.resolve([200, { success: true, order: ticket }]);
+    await screen.findByText('Estimate updated');
+    await screen.findByText(/Estimated ready/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+    await screen.findByText(/Estimated ready/);
+    fireEvent.click(await enter('5'));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')[1]?.body.expectedUpdatedAt).toBe(revisedAt));
+  });
+
+  it.each([
+    [409, { success: false }, /This ticket changed/],
+    [403, { success: false }, /You cannot change the estimate/],
+    [200, { success: true, order: { id: 'other', updatedAt: revisedAt, prepTimeMinutes: 30 } }, /estimate was not confirmed/],
+  ])('never claims a saved estimate on a rejected or inconsistent answer (%i)', async (status, answer, text) => {
+    active();
+    held = ({ method }) => method === 'PATCH' ? [status, answer] : undefined;
+    open();
+    fireEvent.click(await enter('5'));
+    await screen.findByText(text);
+    expect(screen.queryByText('Estimate updated')).toBeNull();
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('never shows an estimate confirmation in the next workplace', async () => {
+    const ticket = active();
+    const pending = deferred();
+    held = ({ method }) => method === 'PATCH' ? pending.promise : undefined;
+    const page = open();
+    fireEvent.click(await enter('10'));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    page.show(TEMA);
+    await screen.findByText('Tema dish 1');
+    pending.resolve([200, { success: true, order: { ...ticket, prepTimeMinutes: 12, updatedAt: revisedAt } }]);
+    await settle();
+    expect(screen.queryByText('Estimate updated')).toBeNull();
+    expect(asked(TEMA.id, 'PATCH')).toHaveLength(0);
+  });
+});

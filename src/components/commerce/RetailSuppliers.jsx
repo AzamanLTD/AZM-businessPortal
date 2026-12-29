@@ -4,11 +4,14 @@
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Building2, Pencil, Plus, Trash2 } from '@/components/icons';
+import { AlertCircle, Building2, Pencil, Plus, Receipt, Trash2 } from '@/components/icons';
 
 import { useRetailClient } from './retailQueries';
 import { Button, Card, Dialog, Empty, Input, Select, Skel, Textarea } from '@/components/instrument';
-import { Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
+import { Do, Dots, Pair, Row, Rows, Says, Stands, Who } from '@/components/rows/Rows';
+import { useAuth } from '@/lib/AuthContext';
+import { usePermission } from '@/hooks/usePermission';
+import SupplierStatement from './SupplierStatement';
 import { toast } from '@/lib/toast';
 import QueryFailed from './QueryFailed';
 import { asList, plainMessage } from './retailModel';
@@ -116,9 +119,16 @@ function RemoveForm({ supplier, onClose }) {
 }
 
 export default function RetailSuppliers({ query, canManage }) {
+  const { isAdminView, actsAsOwner, user, bizProfile } = useAuth() || {};
+  const { status, hasPermission } = usePermission();
+  // The statement service rejects all scoped admin sessions, even testing shops.
+  const statements = canManage && !isAdminView && !actsAsOwner && user?.id && bizProfile?.id &&
+    status === 'resolved' && hasPermission('retail.manage');
+  const [statementId, setStatementId] = useState(null);
   const [form, setForm] = useState({ open: false, supplier: null });
   const [removing, setRemoving] = useState(null);
   const suppliers = useMemo(() => asList(query.data?.suppliers), [query.data]);
+  const selected = statements && query.isSuccess && statementId && suppliers.find((s) => s.id === statementId);
   const closeForm = () => setForm((f) => ({ ...f, open: false }));
 
   let body;
@@ -142,7 +152,12 @@ export default function RetailSuppliers({ query, canManage }) {
           <Row key={s.id} quiet={s.isActive === false} onOpen={canManage ? () => setForm({ open: true, supplier: s }) : undefined}>
             <Who name={s.name} detail={s.contactName || s.notes ? <>{s.contactName && <span>{s.contactName}</span>}{s.contactName && s.notes ? ' · ' : null}{s.notes && <span>{s.notes}</span>}</> : null} openLabel={`Edit ${s.name}`} onOpen={canManage ? () => setForm({ open: true, supplier: s }) : undefined} />
             <Pair main={s.phone || s.email || s.address || '—'} sub={[s.phone && s.email, (s.phone || s.email) && s.address].filter(Boolean).join(' · ') || null} />
-            <Says>{s.isActive === false ? <Stands>Inactive</Stands> : null}</Says>
+            <Says>
+              {s.isActive === false ? <Stands>Inactive</Stands> : null}
+              {statements && s.id && (
+                <Do icon={Receipt} label={`Statement for ${s.name}`} onClick={() => setStatementId(s.id)}>Statement</Do>
+              )}
+            </Says>
             {canManage && (
               <Dots of={s.name} items={[
                 { label: 'Edit', icon: Pencil, onClick: () => setForm({ open: true, supplier: s }) },
@@ -167,6 +182,10 @@ export default function RetailSuppliers({ query, canManage }) {
         )}
       </div>
       {body}
+      {selected && (
+        <SupplierStatement key={JSON.stringify([bizProfile.id, user.id, selected.id])}
+          supplier={selected} businessId={bizProfile.id} userId={user.id} onClose={() => setStatementId(null)} />
+      )}
       <Dialog open={form.open} onClose={closeForm} title={form.supplier ? 'Edit supplier' : 'Add a supplier'} width={480}>
         {form.open && <SupplierForm key={form.supplier?.id || 'new'} supplier={form.supplier} onClose={closeForm} />}
       </Dialog>

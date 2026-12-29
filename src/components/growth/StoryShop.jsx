@@ -22,6 +22,9 @@ import StoryProductPreview from '@/components/growth/StoryProductPreview';
 import { ghs, plainError } from '@/lib/growthShared';
 import { safeImageUrl } from '@/lib/safeUrl';
 import { STORY_MAX_ITEMS, offerNotice, storiesApi, untilWords } from '@/lib/storiesApi';
+import { SEND_NOW } from '@/lib/liveRead';
+import { inGhana, eventIssue, eventsFor } from '@/lib/stayEvents';
+import StayEvents from './StayEvents';
 import { toast } from '@/lib/toast';
 
 const same = (a, b) => a.kind === b.kind && a.id === b.id;
@@ -48,19 +51,6 @@ function Picture({ url, size = 44 }) {
 // Stay recognises a standalone, case-insensitive tag in the published caption.
 const EVENT_TAG = /(^|\s)#event(?=\s|$)/i;
 
-// Ghana observes UTC all year, even for organisers using a device abroad.
-const inGhana = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Accra', dateStyle: 'medium', timeStyle: 'short' });
-function eventIssue(start, end) {
-  const from = Date.parse(start + 'Z');
-  const to = Date.parse(end + 'Z');
-  const now = Date.now();
-  if (!Number.isFinite(from) || !Number.isFinite(to)) return 'Add the start and end times.';
-  if (from <= now) return 'Choose a future start time.';
-  if (to <= from) return 'Choose an end time after the start.';
-  if (to > now + 365 * 86400000) return 'Choose an end within the next 365 days.';
-  return '';
-}
-
 export default function StoryShop({ business, userId, isOwner, startWith }) {
   const qc = useQueryClient();
   const upKey = ['stories-up', business.id];
@@ -83,6 +73,8 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
   const [scheduled, setScheduled] = useState(false);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [venue, setVenue] = useState('');
+  const [capacity, setCapacity] = useState('');
   const [tagProblem, setTagProblem] = useState('');
   const [problem, setProblem] = useState('');
   const [fileFocus, setFileFocus] = useState(false);
@@ -109,11 +101,14 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
   const toggle = (item) => setChosen((now) => (now.some((c) => same(c, item)) ? now.filter((c) => !same(c, item)) : [...now, item]));
 
   const post = useMutation({
+    ...SEND_NOW, retry: false, gcTime: 0,
     mutationFn: (story) => storiesApi.post(story),
     onSuccess: (answer, { schedule }) => {
+      qc.invalidateQueries({ queryKey: ['stay-events', business.id] });
       qc.invalidateQueries({ queryKey: upKey });
       qc.invalidateQueries({ queryKey: todayKey });
-      if (!Number.isInteger(answer?.story?.id)) {
+      if (answer?.success !== true || !Number.isInteger(answer?.story?.id) || answer.story.id <= 0 ||
+          (answer.story.businessProfileId != null && answer.story.businessProfileId !== business.id)) {
         setProblem('Posting could not be confirmed. Check Up now before trying again.');
         return;
       }
@@ -121,11 +116,17 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
         setProblem('The story was posted, but its event times were not confirmed. Check Up now before trying again.');
         return;
       }
+      if (schedule && ['eventCapacity', 'eventLocation'].some(key => (answer.story[key] ?? null) !== (schedule[key] ?? null))) {
+        setProblem('The story was posted. Check the venue and RSVP limit in Upcoming events before sharing.');
+        return;
+      }
+      setVenue(''); setCapacity('');
       toast.go(schedule ? 'Event listed until ' + inGhana(schedule.eventEndsAt) + ' Ghana time' : 'Story posted for the next 24 hours');
       setScheduled(false); setStart(''); setEnd('');
       setTagProblem(''); setChosen([]); setPicked(null); setFile(null); setCaption(''); setFind('');
     },
     onError: (e) => {
+      qc.invalidateQueries({ queryKey: ['stay-events', business.id] });
       qc.invalidateQueries({ queryKey: upKey });
       qc.invalidateQueries({ queryKey: todayKey });
       if (e?.code === 'OFFER_NOT_AVAILABLE') qc.invalidateQueries({ queryKey: ['story-shelf', business.id] });
@@ -135,13 +136,21 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     },
   });
   const remove = useMutation({
-    mutationFn: ({ id }) => storiesApi.remove(id),
+    ...SEND_NOW, retry: false, gcTime: 0,
+    mutationFn: story => story.eventStartsAt
+      ? eventsFor(business.id).change({ businessProfileId: business.id, ...story }, null)
+      : storiesApi.remove(story.id),
     onSuccess: (answer, story) => {
       if (answer?.success !== true) return toast.stop('Removal was not confirmed. Check Up now.');
       toast.go(story.eventStartsAt ? 'Event listing removed' : 'Story deleted');
     },
-    onError: (e) => toast.stop(plainError(e, 'The story was not deleted. Try again.')),
-    onSettled: () => qc.invalidateQueries({ queryKey: upKey }),
+    onError: (e, story) => toast.stop(story.eventStartsAt
+      ? 'Cancellation not confirmed. Check the current schedule before trying again.'
+      : plainError(e, 'The story was not deleted. Try again.')),
+    onSettled: () => Promise.all([
+      qc.invalidateQueries({ queryKey: upKey }),
+      qc.invalidateQueries({ queryKey: ['stay-events', business.id] }),
+    ]),
   });
 
   const hotel = business.category === 'HOSPITALITY';
@@ -157,20 +166,22 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
     setCaption(next);
     if (event) setScheduled(false);
   };
-  const issue = scheduled && eventIssue(start, end);
+  const issue = scheduled && eventIssue(start, end, venue, capacity);
   const ready = scheduled ? Boolean(event && file && !selling.length && !issue) : selling.length > 0 ? Boolean(file || picture) : Boolean(file && (usedUp || event));
   const own = file ? { url: preview, video: file.type.startsWith('video/') } : null;
   const submit = (e) => {
     e.preventDefault();
     if (!ready || post.isPending) return;
     setProblem('');
-    if (scheduled && eventIssue(start, end)) {
-      setProblem(eventIssue(start, end));
+    if (scheduled && eventIssue(start, end, venue, capacity)) {
+      setProblem(eventIssue(start, end, venue, capacity));
       return;
     }
     const schedule = scheduled ? {
       eventStartsAt: new Date(start + 'Z').toISOString(),
       eventEndsAt: new Date(end + 'Z').toISOString(),
+      ...(venue.trim() && { eventLocation: venue.trim() }),
+      ...(capacity && { eventCapacity: Number(capacity) }),
     } : null;
     post.mutate({ businessId: business.id, items: selling, picture, file, caption, schedule });
   };
@@ -267,6 +278,8 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                       <p className="i-small">The listing appears immediately. Use your own photo or video and keep #event in the caption.</p>
                       <Input type="datetime-local" label="Starts (Ghana time)" required value={start} onChange={(e) => { setProblem(''); setStart(e.target.value); }} />
                       <Input type="datetime-local" label="Ends (Ghana time)" required value={end} onChange={(e) => { setProblem(''); setEnd(e.target.value); }} />
+                      <Input label="Venue or meeting point (optional)" maxLength={120} value={venue} onChange={e => { setProblem(''); setVenue(e.target.value); }} />
+                      <Input label="RSVP limit (optional)" inputMode="numeric" value={capacity} onChange={e => { setProblem(''); setCapacity(e.target.value); }} />
                       {(!event || issue || !file) && <p role="status">{!event ? 'Restore #event to list this event.' : issue || 'Add a photo or video.'}</p>}
                     </div>
                   )}
@@ -285,6 +298,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
 
       <Card>
         <CardHead><Title title="Up now" lede="Prices and stock are today's, on the story too" /></CardHead>
+        {hotel && userId && <StayEvents businessId={business.id} userId={userId} />}
         {upQ.isLoading ? <CardBody><Skel h={110} /></CardBody>
           : upQ.isError ? <CardBody><Problem error={upQ.error} what="your stories" onRetry={() => upQ.refetch()} testId="stories-failed" /></CardBody>
             : upQ.data.length === 0 ? <Empty icon={Megaphone} title="No stories are up" body="A story you post appears here until it ends." />
@@ -313,8 +327,8 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
                         {(isOwner || story.userId === userId) && (
                           <div className="i-row__end">
                             <Button
-                              size="sm" variant="ghost" disabled={remove.isPending} aria-label={story.eventStartsAt ? `Cancel event listing ${story.caption || inGhana(story.eventStartsAt)}` : `Delete the story${story.caption ? ` "${story.caption}"` : ''}`}
-                              onClick={() => { if (window.confirm(story.eventStartsAt ? 'Remove this event listing for everyone?' : 'Delete this story? It goes for everyone.')) remove.mutate(story); }}
+                              size="sm" variant="ghost" disabled={remove.isPending || (story.eventStartsAt && Date.parse(story.eventStartsAt) <= Date.now())} aria-label={story.eventStartsAt ? `Cancel event listing ${story.caption || inGhana(story.eventStartsAt)}` : `Delete the story${story.caption ? ` "${story.caption}"` : ''}`}
+                              onClick={() => { if (window.confirm(story.eventStartsAt ? 'Cancel this event and notify guests who have an RSVP?' : 'Delete this story? It goes for everyone.')) remove.mutate(story); }}
                             >
                               {story.eventStartsAt ? 'Cancel listing' : 'Delete'}
                             </Button>

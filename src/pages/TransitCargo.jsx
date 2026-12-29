@@ -33,6 +33,7 @@ import { ASK_NOW, isLost } from '@/lib/liveRead';
 import { FormProblem, LoadFailed, NoRight } from '@/components/transit/TransitBits';
 import ParcelPrice, { PRICE_PROBLEM } from '@/components/transit/ParcelPrice';
 import ParcelSteps, { ParcelCode } from '@/components/transit/ParcelSteps';
+import WaybillLookup from '@/components/transit/WaybillLookup';
 import { cediAmount, isOpenTrip, serverSaid, toNum, useRights, when } from '@/lib/transitView';
 import { safeUrl } from '@/lib/safeUrl';
 
@@ -277,6 +278,9 @@ export default function TransitCargo() {
             <h2 className="i-h2">Parcels</h2>
             <p className="i-section__lede">Each parcel moves one step at a time; the receiver says a code to collect it.</p>
           </div>
+          {rights.status === 'resolved' && mayView && user?.id && bizProfile?.id && !isAdminView && (
+            <WaybillLookup key={JSON.stringify([user.id, bizProfile.id])} businessId={bizProfile.id} />
+          )}
         </div>
         <OutOfDate query={cargoQ} subject="The parcels" />
         {board()}

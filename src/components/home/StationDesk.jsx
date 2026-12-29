@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import StationRequests from './StationRequests';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { clean, dayOf, dialled, directionsTo, readStations, stationHours as hours } from '@/lib/stationHours';
@@ -27,7 +28,9 @@ export default function StationDesk() {
     enabled: Boolean(id) && !isAdminView, retry: false, placeholderData: undefined,
   });
   if (isAdminView) return <p>Station work is available to the business team.</p>;
-  return <Card data-testid="station-desk">
+  return <div className="i-stack">
+    <StationRequests />
+    <Card data-testid="station-desk">
     <CardHead style={{ flexWrap: 'wrap', gap: 4 }}><span>Station desk</span>{id && !isHeld(q) && <Button style={{ minHeight: 48 }} variant="ghost" disabled={q.isFetching} onClick={() => q.refetch()}>Refresh stations</Button>}</CardHead>
     <CardBody>
       <p className="i-small" style={{ marginBottom: 16 }}>Branch hours in Ghana time. Pump readings and sales are unavailable here.</p>
@@ -67,5 +70,6 @@ export default function StationDesk() {
       {(isOwner || hasPermission('fuel.board.manage')) && <Link style={{ ...action, marginRight: 20 }} to="/fuel-board">Say what fuel there is</Link>}
       {(isOwner || hasPermission('locations.manage')) && <Link style={action} to="/locations">Edit station details and hours</Link>}
     </CardBody>
-  </Card>;
+    </Card>
+  </div>;
 }

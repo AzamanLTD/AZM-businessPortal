@@ -123,7 +123,7 @@ export const shopOrders = {
   moveStage:   (id, stage, expectedCourier = null) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify(stage === 'OUT_FOR_DELIVERY' ? { stage, expectedCourier } : { stage }) }),
   handOver:    (id, code, collected) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
   handOverByQr:(code, collected) => request('/api/business-os/shop/orders/handover', { method: 'POST', body: JSON.stringify({ code, collected: collected === true }) }),
-  one:         (id) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}`),
+  one:         (id, businessId) => workplaceRequest(request, businessId)(`/api/business-os/shop/orders/${encodeURIComponent(id)}`),
   // `from` is the step on this screen: an order that moved meanwhile answers ORDER_CHANGED.
   stepBack:    (id, from) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/stage/back`, { method: 'POST', body: JSON.stringify({ from }) }),
   chooseCourier: (id, courier, previous) => request(`/api/business-os/shop/orders/${encodeURIComponent(id)}/courier`, { method: 'POST', body: JSON.stringify({ courier, previous }) }),

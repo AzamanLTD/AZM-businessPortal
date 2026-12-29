@@ -10,6 +10,7 @@
 // The server picks the tables: the person's own, and those nobody has taken
 // (mine: false). An answer in any other shape is refused whole, so a missing
 // alert is never mistaken for a quiet floor.
+import { estimateAlerts } from './kitchenEstimate';
 import { request } from './apiCore';
 
 export const ATTENTION_UNREADABLE = 'The answer could not be read.';
@@ -25,7 +26,9 @@ const same = (a, b) => a !== null && a !== undefined && a !== '' && String(a) ==
 const headers = (businessId) => ({ 'x-azaman-business': businessId });
 
 /** One alert, named by its table and its reason: the same one in every answer that repeats it. */
-export const alertKey = (alert) => `${alert.tabId}:${alert.kind}`;
+export const alertKey = (alert) => alert.kind === 'ESTIMATE'
+  ? JSON.stringify([alert.kind, alert.tabId, alert.ticketId, alert.readyBy])
+  : `${alert.tabId}:${alert.kind}`;
 
 /** { onDuty, alerts }, with a repeated alert listed once and none for someone off duty. */
 export function readAttention(answer) {
@@ -37,7 +40,8 @@ export function readAttention(answer) {
     const alert = { tabId: row.tabId, tableName: row.tableName?.trim() || null, kind: row.kind, mine: row.mine };
     if (!alerts.has(alertKey(alert))) alerts.set(alertKey(alert), alert);
   }
-  return { onDuty: answer.onDuty, alerts: answer.onDuty ? [...alerts.values()] : [] };
+  const reasons = [...alerts.values()];
+  return { onDuty: answer.onDuty, alerts: answer.onDuty ? [...reasons, ...estimateAlerts(answer.estimates, reasons)] : [] };
 }
 
 export const floorAttentionApi = {
