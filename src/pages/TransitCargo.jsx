@@ -86,7 +86,7 @@ export default function TransitCargo() {
       const params = {};
       if (filterTrip) params.tripId = filterTrip;
       if (filterStatus) params.status = filterStatus;
-      const answer = await cargoApi.list(params);
+      const answer = await cargoApi.list(params, bizProfile?.id);
       if (!answer || !Array.isArray(answer.parcels)) throw new Error('The answer about the parcels could not be read.');
       return answer.parcels;
     },
@@ -106,7 +106,10 @@ export default function TransitCargo() {
   });
   const trips = tripsQ.data || [];
   const openTrips = trips.filter((t) => isOpenTrip(t.status));
-  const refresh = () => qc.invalidateQueries({ queryKey: ['transit-cargo'] });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['transit-cargo'] });
+    qc.invalidateQueries({ queryKey: ['transit-manifest-cargo'] });
+  };
 
   const submit = async (e) => {
     e.preventDefault();

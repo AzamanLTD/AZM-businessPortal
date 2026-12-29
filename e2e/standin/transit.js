@@ -1293,6 +1293,13 @@ export function transitStandIn(q, who) {
     return ok({ success: true, parcels });
   }));
 
+  // The desk reconciles an uncertain result through the parcel record.
+  add('GET', /^\/api\/business-os\/transit\/cargo\/([^/]+)$/, 'cargo', gated(['transit.cargo.view'], (m) => {
+    const parcel = parcelById(m[1]);
+    if (!parcel) return notFound('Parcel not found');
+    return ok({ success: true, parcel: parcelRow(parcel), history: [] });
+  }));
+
   // routes/businessOSRideRoutes.js POST /api/business-os/transit/cargo — requirePermission('transit.cargo.manage'); { success, parcel, handoverCode }: the code is answered here and nowhere else
   add('POST', /^\/api\/business-os\/transit\/cargo$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
     const trip = b.transitTripId ? tripById(b.transitTripId) || tripNo[b.transitTripId] : null; // the home trip list names them t1, t2
@@ -1379,9 +1386,10 @@ export function transitStandIn(q, who) {
     const c = parcelById(m[1]);
     if (!c) return notFound('Parcel not found');
     if (!/^https?:\/\/\S+$/i.test(String(b.proofOfDeliveryUrl))) return invalid('Add the photo of the handover.', { code: 'PROOF_INVALID' });
-    if (c.status === 'IN_TRANSIT') parcelStep(c, 'DELIVERED');
+    const changed = c.status === 'IN_TRANSIT';
+    if (changed) parcelStep(c, 'DELIVERED');
     c.proofOfDeliveryUrl = b.proofOfDeliveryUrl;
-    return ok({ success: true, parcel: parcelRow(c), cargo: parcelRow(c) });
+    return ok({ success: true, changed, parcel: parcelRow(c), cargo: parcelRow(c) });
   }));
 
   // routes/businessOSRoutes.js DELETE /api/business-os/transit/cargo/:id — requirePermission('transit.cargo.manage'); { success: true }; only a PENDING parcel: 404 'Parcel not found or already loaded'

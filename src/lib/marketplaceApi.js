@@ -702,21 +702,22 @@ export const cargoApi = {
     if (cursor) params.set('cursor', cursor);
     return request('/api/business-os/transit/parcel-requests' + (params.size ? `?${params}` : ''));
   },
-  list: (params = {}) => {
+  list: (params = {}, businessId) => {
     const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/transit/cargo${qs ? `?${qs}` : ''}`);
+    return request(`/api/business-os/transit/cargo${qs ? `?${qs}` : ''}`, atWorkplace(businessId));
   },
   create: (data) => request('/api/business-os/transit/cargo', { method: 'POST', body: JSON.stringify(data) }),
   setPrice: (id, priceGhs) => request(`/api/business-os/transit/cargo/${id}`, { method: 'PATCH', body: JSON.stringify({ priceGhs }) }),
-  updateStatus: (id, status, reason) => request(`/api/business-os/transit/cargo/${id}/status`, { method: 'PATCH', body: JSON.stringify(reason ? { status, reason } : { status }) }),
-  handOver: (id, code) => request(`/api/business-os/transit/cargo/${id}/handover`, { method: 'POST', body: JSON.stringify({ code }) }),
-  renewCode: (id) => request(`/api/business-os/transit/cargo/${id}/code`, { method: 'POST', body: '{}' }),
-  moveToTrip: (parcelIds, tripId) => request('/api/business-os/transit/cargo/move', { method: 'POST', body: JSON.stringify({ parcelIds, tripId }) }),
+  openParcel: (id, at, signal) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}`, { ...atWorkplace(at), cache: 'no-store', signal }),
+  updateStatus: (id, status, reason, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/status`, { ...atWorkplace(at), method: 'PATCH', body: JSON.stringify({ status, reason, ...review }) }),
+  handOver: (id, code, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/handover`, { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ code, ...review }) }),
+  renewCode: (id, at) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/code`, { ...atWorkplace(at), method: 'POST', body: '{}' }),
+  moveToTrip: (parcelIds, tripId, at) => request('/api/business-os/transit/cargo/move', { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ parcelIds, tripId }) }),
   remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
   reassign: (data) => request('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
 
   // Module 05: Proof of Delivery
-  attachProof: (id, url) => request(`/api/business-os/transit/cargo/${id}/proof`, { method: 'PATCH', body: JSON.stringify({ proofOfDeliveryUrl: url }) }),
+  attachProof: (id, url, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/proof`, { ...atWorkplace(at), method: 'PATCH', body: JSON.stringify({ proofOfDeliveryUrl: url, ...review }) }),
 };
 
 // ── Restaurant: Inventory & Recipes ────────────────────────────────────────────
