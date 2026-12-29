@@ -24,6 +24,7 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Input, Segmented, Select, Tag, Textarea } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
+import { courierName, dispatchAllowed, FeeSummary, matches } from './DeliveryFee';
 
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const FOOT = { display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' };
@@ -127,14 +128,6 @@ export function UndoSaleDialog({ sale, onClose, onDone }) {
   );
 }
 
-export function courierName(choice) {
-  if (choice?.kind === 'IN_HOUSE') return 'Store delivery';
-  if (choice?.kind === 'COURIER' && typeof choice.name === 'string' && choice.name.trim()) return choice.name;
-  return null;
-}
-
-const matches = (a, b) => a?.kind === b?.kind && a?.name === b?.name;
-
 // The board has no delivery plan. Read one order for this confirmation,
 // then send the exact assignment the worker saw, including a legacy null.
 export function DispatchDialog({ order, onClose, onDone, onChoose }) {
@@ -157,7 +150,9 @@ export function DispatchDialog({ order, onClose, onDone, onChoose }) {
       const result = await api.moveStage(order.id, 'OUT_FOR_DELIVERY', choice);
       const saved = result?.order;
       if (result?.success !== true || saved?.id !== order.id ||
-          saved.stage !== 'OUT_FOR_DELIVERY' || !matches(saved.courier, choice)) {
+          saved.stage !== 'OUT_FOR_DELIVERY' || !matches(saved.courier, choice) ||
+          !dispatchAllowed(saved) || saved.deliveryFee?.version !== current.deliveryFee?.version ||
+          saved.deliveryFee?.amountGhs !== current.deliveryFee?.amountGhs) {
         throw new Error('The delivery was not confirmed.');
       }
     },
@@ -181,8 +176,16 @@ export function DispatchDialog({ order, onClose, onDone, onChoose }) {
           : <Button onClick={reload}>Reload order</Button>}
       </>
     );
+    if (!dispatchAllowed(current)) return (
+      <>
+        <FeeSummary fee={current.deliveryFee} />
+        <Problem>The customer must approve the fee for this service before dispatch.</Problem>
+        <Button onClick={reload}>Reload order</Button>
+      </>
+    );
     return (
       <>
+        <FeeSummary fee={current.deliveryFee} />
         <p className="i-text">Mark this order out for delivery{selected ? <strong> with {courierName(expected)}</strong> : null}? This records dispatch only. Arrange pickup separately.</p>
         <Button variant="primary" busy={dispatch.isPending} disabled={dispatch.isPending}
           onClick={() => dispatch.mutate(expected)}>Confirm dispatch</Button>
@@ -208,15 +211,18 @@ export function CourierDialog({ order, onClose, onDone }) {
     gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   const current = detail.data?.order;
-  const available = current?.id === order.id && current.fulfilment === 'DELIVERY' &&
-    current.canHandOver && Array.isArray(current.courierOptions);
+  const available = detail.data?.success === true && current?.id === order.id && current.fulfilment === 'DELIVERY' &&
+    current.stage !== 'OUT_FOR_DELIVERY' && current.stage !== 'HANDED_OVER' &&
+    current.canHandOver === true && Array.isArray(current.courierOptions);
   const options = available ? current.courierOptions.filter(courierName) : [];
   const previous = current?.courier ?? null;
   const selected = options.find((option) => matches(option, picked));
   const save = useMutation({
     mutationFn: async () => {
       const answer = await api.chooseCourier(order.id, selected, previous);
-      if (answer?.success !== true || answer.order?.id !== order.id || !matches(answer.order.courier, selected)) {
+      if (answer?.success !== true || answer.order?.id !== order.id || !matches(answer.order.courier, selected) ||
+          (current.deliveryFee && (answer.order.deliveryFee?.status !== 'REPLACED' ||
+            answer.order.deliveryFee.version !== current.deliveryFee.version))) {
         throw new Error('The delivery choice was not confirmed. Reload this order before trying again.');
       }
     },
@@ -233,7 +239,11 @@ export function CourierDialog({ order, onClose, onDone }) {
           : detail.isError || !available ? <Problem>Delivery choices are unavailable. Reload this order.</Problem>
             : (
               <div>
-                <p className="i-small">Current choice: {courierName(previous) || '?'}</p>
+                <p className="i-small">Current choice: {courierName(previous) || '—'}</p>
+                <FeeSummary fee={current.deliveryFee} />
+                {current.deliveryFee && selected && !matches(selected, previous) && (
+                  <p role="status">Changing service cancels this offer. Send a new fee for the customer to approve before dispatch.</p>
+                )}
                 {options.length === 0 && <p role="status">No delivery services are enabled in store settings.</p>}
                 {options.map((option) => (
                   <label key={JSON.stringify(option)} style={{ display: 'flex', gap: 10, minHeight: 48, alignItems: 'center' }}>

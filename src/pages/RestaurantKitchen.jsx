@@ -31,6 +31,8 @@ import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHand
 import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
 import KitchenDishes from '@/components/kitchen/KitchenDishes';
 import KitchenControls from '@/components/kitchen/KitchenControls';
+import KitchenEstimate from '@/components/kitchen/KitchenEstimate';
+import { reviseEstimate } from '@/lib/kitchenEstimate';
 import KitchenRail, { WaitingSteps } from '@/components/kitchen/KitchenRail';
 import { NewOrderNotice, OrderSoundControl, OrderSoundQuestion } from '@/components/orders/NewOrderAlert';
 import { useAuth } from '@/lib/AuthContext';
@@ -76,10 +78,12 @@ export function TicketTimer({ ticket, onThreshold }) {
   }, [finished, ticket.sentAt]);
 
   const end = ticket.status === 'SERVED' ? ticket.servedAt : ticket.status === 'CANCELLED' ? null : now;
-  const seconds = end ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : 0;
+  const seconds = ticket.sentAt && end
+    ? Math.max(0, Math.floor((new Date(end) - new Date(ticket.sentAt)) / 1000)) : NaN;
   const mins = Math.floor(seconds / 60);
   const waiting = isWaiting(ticket);
-  const target = waiting ? null : ticket.targetPrepMinutes || ticket.prepTimeMinutes || null;
+  const cooking = ticket.status === 'NEW' || ticket.status === 'PREPARING';
+  const target = cooking ? ticket.targetPrepMinutes || ticket.prepTimeMinutes || null : null;
   const late = Boolean(end) && !finished && target != null && mins >= target;
   const warning = Boolean(end) && !finished && !late && target != null && mins >= target * 0.75;
 
@@ -93,6 +97,7 @@ export function TicketTimer({ ticket, onThreshold }) {
   }, [late, warning, onThreshold]);
 
   if (!end) return null;
+  if (!Number.isFinite(seconds)) return <span className="i-num">—</span>;
 
   const colour = late ? 'var(--stop)' : warning ? 'var(--hold)' : finished || waiting ? 'var(--text-3)' : 'var(--go)';
   return (
@@ -248,6 +253,22 @@ export default function RestaurantKitchen() {
   const running = (change) => (change.isPending && change.variables.at === businessId ? change.variables : null);
   const movingId = running(bump)?.orderId ?? running(waitStep)?.orderId ?? null;
   const steppingId = running(itemStep)?.itemId ?? null;
+  const estimate = useMutation({
+    retry: false,
+    networkMode: 'always',
+    mutationFn: ({ at, ticket, minutes }) => reviseEstimate(ticket, at, minutes),
+    onSuccess: (_saved, { at }) => told(at, () => toast.go('Estimate updated')),
+    onError: (err, { at }) => told(at, () => toast.stop(err.statusCode === 403
+      ? 'You cannot change the estimate at this outlet.'
+      : err.statusCode === 409
+        ? 'This ticket changed. Review it before setting another time.'
+        : 'The estimate was not confirmed. Check the ticket before retrying.')),
+    onSettled: (_saved, _err, { at }) => refresh(at),
+  });
+  const estimateOptions = {
+    businessId, manage: manage && view.can && ask, busy: Boolean(running(estimate)),
+    send: (ticket, minutes) => estimate.mutateAsync({ at: businessId, ticket, minutes }).catch(() => {}),
+  };
   const dishes = useMemo(
     () => new Map(shown.flatMap((t) => t.items || []).filter((i) => i.productId).map((i) => [i.productId, i.name || 'A dish'])),
     [shown],
@@ -393,6 +414,7 @@ export default function RestaurantKitchen() {
 
       {mode === 'dishes' ? <KitchenDishes key={businessId} businessId={businessId} soldOut={soldOut} /> : mode === 'rail' ? (
         <KitchenRail
+          estimateOptions={estimateOptions}
           newIds={alert.newIds}
           canMove={manage}
           act={act}
@@ -462,6 +484,7 @@ export default function RestaurantKitchen() {
                     <TicketTimer ticket={order} onThreshold={onThreshold} />
                   </div>
                 </CardHead>
+                <KitchenEstimate ticket={order} options={estimateOptions} />
 
                 {isWaiting(order) && (
                   <div className="i-small" data-testid={`ticket-reason-${order.ticketNumber}`} style={{ padding: '10px 20px', borderBottom: '1px solid var(--line)' }}>

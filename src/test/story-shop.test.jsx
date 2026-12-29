@@ -45,6 +45,12 @@ function mount({ category = 'RETAIL', as = 'owner', rights, at = '/marketing', a
     } },
     route('GET', /^\/api\/marketplace\/business\/[^/]+\/stories$/, () => ({ status: 200, body: { success: true, stories: world.stories } })),
     route('POST', /^\/api\/stories$/, (_m, body) => { posted.push(body); return world.answer(); }),
+    route('PUT', /^\/api\/stories\/(\d+)\/schedule$/, (m, body) => {
+      world.change = body;
+      const event = world.stories.find(s => String(s.id) === m[1]);
+      world.stories = world.stories.filter(s => s !== event);
+      return { status: 200, body: { success: true, storyId: m[1], cancelled: body.cancel, eventStartsAt: event.eventStartsAt, eventEndsAt: event.eventEndsAt } };
+    }),
     route('DELETE', /^\/api\/stories\/(\d+)$/, (m) => { world.stories = world.stories.filter((s) => String(s.id) !== m[1]); return { status: 200, body: { success: true, alreadyGone: false } }; }),
     ...home.routes, ...growthStandIn(q, home.who).routes,
   ]);
@@ -209,7 +215,31 @@ describe('posting', () => {
     expect(world.stories).toHaveLength(1);
     fireEvent.click(cancel);
     await waitFor(() => expect(screen.queryByTestId('story-14')).toBeNull());
+    expect(world.change).toEqual({ businessProfileId: 'biz-1', expectedStartsAt: dates.eventStartsAt, expectedEndsAt: dates.eventEndsAt, cancel: true });
     expect(toast.go).toHaveBeenCalledWith('Event listing removed');
+  });
+
+  it('validates the RSVP limit and keeps the draft when venue details are missing from the answer', async () => {
+    const button = await prepare();
+    const start = time(2), end = time(3);
+    setTime('Starts', start);
+    setTime('Ends', end);
+    const limit = screen.getByLabelText('RSVP limit (optional)');
+    for (const value of ['-1', '0', '1.2', '1e3', '100001']) {
+      fireEvent.change(limit, { target: { value } });
+      expect(button.disabled).toBe(true);
+    }
+    fireEvent.change(limit, { target: { value: '75' } });
+    fireEvent.change(screen.getByLabelText('Venue or meeting point (optional)'), { target: { value: '  Rooftop, Accra  ' } });
+    world.answer = () => ({ status: 201, body: { success: true, story: {
+      id: 81, eventStartsAt: start + ':00.000Z', eventEndsAt: end + ':00.000Z',
+    } } });
+    fireEvent.click(button);
+    expect(await screen.findByText(/Check the venue and RSVP/)).toBeTruthy();
+    expect(posted[0].get('eventLocation')).toBe('Rooftop, Accra');
+    expect(posted[0].get('eventCapacity')).toBe('75');
+    expect(limit.value).toBe('75');
+    expect(toast.go).not.toHaveBeenCalled();
   });
 
   it('rejects past, inverted, distant and untagged dates without silently posting a short story', async () => {

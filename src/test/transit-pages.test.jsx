@@ -1078,6 +1078,81 @@ describe('Cargo', () => {
     expect(await screen.findByText('The trip list could not be loaded just now.')).toBeTruthy();
   }, T);
 
+  it('finds a waybill across trips, shows the latest step first and clears a previous match before a fresh search', async () => {
+    const match = { id: 'way-7', businessProfileId: 'biz-1', waybillNumber: 'W-6AB9CD' };
+    open(TransitCargo, 'as=staff&rights=transit.cargo.view', { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo$/, feed: 'cargo',
+      answer: (m, b, url) => ({ status: 200, body: {
+        success: true, parcels: new URL(url, 'http://localhost').searchParams.get('waybill') === match.waybillNumber ? [match] : [],
+      } }),
+    }, {
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo\/way-7$/, feed: 'cargo',
+      answer: () => ({ status: 200, body: {
+        success: true, parcel: { ...match, senderName: 'Esi', receiverName: 'Kwaku', status: 'IN_TRANSIT',
+          description: 'Box of tools', handoverCode: '864298', proofOfDeliveryUrl: 'https://private.example/proof' },
+        history: [
+          { step: 'CREATED', at: '2030-01-01T08:00:00Z', by: 'Clerk', note: 'Private station note' },
+          { step: 'MOVED', at: '2030-01-01T09:00:00Z', by: 'Supervisor' },
+        ],
+      } }),
+    }] });
+    fireEvent.change(await screen.findByLabelText('Status'), { target: { value: 'DELIVERED' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Find by waybill' }));
+    const modal = within(await screen.findByRole('dialog', { name: 'Find by waybill' }));
+    const input = modal.getByLabelText('Waybill number');
+    const search = modal.getByRole('button', { name: 'Find parcel' });
+    fireEvent.change(input, { target: { value: ' 6ab9cd ' } });
+    fireEvent.click(search);
+    expect(await modal.findByText('Esi to Kwaku', { exact: false })).toBeTruthy();
+    expect(askedFor('/cargo?waybill=W-6AB9CD')).toBe(true);
+    expect(screen.getByLabelText('Status').value).toBe('DELIVERED');
+    expect(modal.getAllByRole('listitem')[0].textContent).toMatch(/Moved to another trip.*Supervisor/);
+    expect(document.body.textContent).not.toMatch(/864298|private.example|Private station note/);
+    fireEvent.change(input, { target: { value: 'W-23FREW' } });
+    expect(modal.queryByText('Parcel history')).toBeNull();
+    fireEvent.click(search);
+    expect(await modal.findByText(/No parcel has this waybill/)).toBeTruthy();
+    expect(asked.filter(r => r.path.endsWith('cargo/way-7'))).toHaveLength(1);
+    expect(asked.some(r => r.method !== 'GET' && r.path.includes('/cargo'))).toBe(false);
+  }, T);
+
+  it('rejects malformed input locally and refuses a mismatched waybill response', async () => {
+    let foreign = true;
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [{
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo$/, feed: 'cargo',
+      answer: (m, b, url) => ({ status: 200, body: { success: true, parcels: url.includes('waybill=') ?
+        [{ id: 'other', waybillNumber: 'W-6AB9CD', businessProfileId: foreign ? 'elsewhere' : 'biz-1' }] : [] } }),
+    }, {
+      verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo\/other$/, feed: 'cargo',
+      answer: () => ({ status: 200, body: { success: true, history: [], parcel: {
+        id: 'different', waybillNumber: 'W-6AB9CD', businessProfileId: 'biz-1', description: 'Other parcel',
+      } } }),
+    }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Find by waybill' }));
+    const input = await screen.findByLabelText('Waybill number');
+    const search = screen.getByRole('button', { name: 'Find parcel' });
+    fireEvent.change(input, { target: { value: 'W-66' } });
+    fireEvent.click(search);
+    expect(await screen.findByText(/Enter the six characters/)).toBeTruthy();
+    expect(askedFor('?waybill=')).toBe(false);
+    fireEvent.change(input, { target: { value: 'W-6AB9CD' } });
+    fireEvent.click(search);
+    expect(await screen.findByText(/Could not confirm this parcel/)).toBeTruthy();
+    expect(askedFor('/cargo/other')).toBe(false);
+    foreign = false;
+    fireEvent.click(search);
+    expect(await screen.findByText(/Could not confirm this parcel/)).toBeTruthy();
+    expect(askedFor('/cargo/other')).toBe(true);
+    expect(screen.queryByText(/Other parcel/)).toBeNull();
+  }, T);
+
+  it('does not offer waybill lookup to staff without cargo visibility', async () => {
+    open(TransitCargo, 'as=staff&rights=transit.trips.view', { route: '/transit-cargo' });
+    expect(await screen.findByText(/transit.cargo.view/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Find by waybill' })).toBeNull();
+    expect(askedFor('/transit/cargo')).toBe(false);
+  }, T);
+
   it('staff who may only see cargo are not asked for trips and are told what that costs them', async () => {
     open(TransitCargo, 'as=staff&rights=transit.cargo.view', { route: '/transit-cargo' });
     expect(await screen.findByText('Carton of Kente cloth (6 pieces)')).toBeTruthy();

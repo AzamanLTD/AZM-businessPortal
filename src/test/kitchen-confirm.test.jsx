@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import KitchenEstimate from '@/components/kitchen/KitchenEstimate';
+import { TicketTimer } from '@/pages/RestaurantKitchen';
 import KitchenControls from '@/components/kitchen/KitchenControls';
 import { WaitingSteps } from '@/components/kitchen/KitchenRail';
 import { ToastHost } from '@/lib/toast';
@@ -104,5 +106,53 @@ describe('what rules the kitchen', () => {
     const bar = await open({ canHold: false, canRoute: false });
     expect(bar).toHaveTextContent('2 tickets waiting');
     expect(within(bar).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Kitchen estimate editor', () => {
+  afterEach(cleanup);
+  const ticket = {
+    id: 't', ticketNumber: 3, locationId: null, businessProfileId: 'b', status: 'PREPARING',
+    dineInTab: { id: 'dining', status: 'OPEN' }, sentAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:01:00.000Z', prepTimeMinutes: 10,
+  };
+  const options = { businessId: 'b', manage: true, send: vi.fn() };
+
+  it('does not mistake a recipe for a promised time or invite a view-only cook to change it', () => {
+    const readOnly = { ...options, manage: false };
+    const view = render(<KitchenEstimate ticket={{ ...ticket, targetPrepMinutes: 10, prepTimeMinutes: null }} options={readOnly} />);
+    expect(view.container).toBeEmptyDOMElement();
+    view.rerender(<KitchenEstimate ticket={ticket} options={readOnly} />);
+    expect(view.container).toHaveTextContent('Estimated ready');
+    expect(screen.queryByRole('button')).toBeNull();
+    view.rerender(<KitchenEstimate ticket={ticket} options={{ ...options, businessId: 'other' }} />);
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it.each([{ locationId: undefined }, { status: 'READY' }, { status: 'HELD' }, { dineInTab: null },
+    { dineInTab: { id: 'dining', status: 'CLOSED' } }, { updatedAt: null },
+  ])('withholds controls for closed, unscoped or unversioned tickets (%j)', (patch) => {
+    render(<KitchenEstimate ticket={{ ...ticket, ...patch }} options={options} />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('asks the cook to review a revised ticket before editing it again', () => {
+    const view = render(<KitchenEstimate ticket={ticket} options={options} />);
+    fireEvent.click(button('Set ready time, ticket 3'));
+    fireEvent.change(screen.getByLabelText('Minutes from now, ticket 3'), { target: { value: '7' } });
+    view.rerender(<KitchenEstimate ticket={{ ...ticket, updatedAt: '2026-01-01T00:02:00.000Z' }} options={options} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('This ticket changed');
+    expect(screen.queryByRole('button', { name: 'Send estimate' })).toBeNull();
+    fireEvent.click(button('Review ticket'));
+    fireEvent.click(button('Set ready time, ticket 3'));
+    expect(screen.getByLabelText('Minutes from now, ticket 3')).toHaveValue('');
+    expect(options.send).not.toHaveBeenCalled();
+  });
+
+  it('never reports a missing age or an overdue cooking target after food is ready', () => {
+    const view = render(<TicketTimer ticket={{ ...ticket, sentAt: null }} />);
+    expect(view.container.textContent).toBe('—');
+    view.rerender(<TicketTimer ticket={{ ...ticket, status: 'READY' }} />);
+    expect(view.container.textContent).not.toContain('/ 10m');
   });
 });

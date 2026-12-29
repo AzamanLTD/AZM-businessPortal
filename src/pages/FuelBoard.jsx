@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Coins, Fuel, Plus, Trash2 } from '@/components/icons';
 
 import { useAuth } from '@/lib/AuthContext';
+import StationRequests from '@/components/home/StationRequests';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, SEND_NOW, isLost, isRefusal } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
@@ -124,6 +125,7 @@ function Board({ businessId, userId }) {
         actions={data?.everyStation && data.stations.length > 1 && data.stations.some((s) => s.board.length)
           ? <Button icon={Coins} onClick={() => setAsking({ kind: 'everywhere' })}>One price everywhere</Button> : null}
       />
+      {canRead && <StationRequests collapsible />}
       <OutOfDate query={query} subject="The fuel board" style={{ marginBottom: 12 }} />
 
       {failure ? (

@@ -133,7 +133,7 @@ export default function Marketing() {
 function Campaigns() {
   const { rate } = useCediRate();
   const { bizProfile, isOwner, isAdminView, user } = useAuth() || {};
-  const { ready, may } = useMay();
+  const { ready, may, unknown } = useMay();
   // DELETE /api/ad-posts/:id removes an ad only for the business's owner
   // (adPostService removeAdPost checks the caller's own user), so only the
   // owner is offered "Remove".
@@ -151,7 +151,7 @@ function Campaigns() {
   const canPostAds = may('marketing.publish');
   const canBrand = may('settings.manage');
   // A story carries the account that posts it, so an admin looking in may not.
-  const maySell = canPostAds && !isAdminView;
+  const maySell = ready && !unknown && canPostAds && !isAdminView;
   const sellingQ = useQuery({ queryKey: ['story-selling'], queryFn: storiesApi.selling, enabled: ready && maySell, staleTime: 300_000 });
   const canSell = maySell && sellingQ.data === true;
   const canOpen = canSeePromos || canSeeFollowers || canPostAds;

@@ -52,6 +52,7 @@ export async function openChime() {
 // A room can hear these, and some browsers send the words to a speech service,
 // so they carry no table name, guest, dish or amount.
 const SPOKEN = {
+  ESTIMATE: 'The kitchen has updated a ready time.',
   ARRIVAL: 'Guests have arrived.',
   BILL: 'A table has asked for the bill.',
   READY: 'Food is ready to serve.',

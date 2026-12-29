@@ -17,6 +17,7 @@
 // Rights: reading needs orders.view or orders.manage; moving and handing
 // over need orders.manage; the switches need retail.manage or
 // storefront.manage. The server checks all of them again.
+import CameraScan from '@/components/CameraScan';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, MapPin, PackageCheck, QrCode, ScanLine, Store, Truck, Undo2 } from '@/components/icons';
@@ -32,53 +33,12 @@ import { relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Button, Card, CardHead, Dialog, Empty, Input, Switch, Tag } from '@/components/instrument';
 import QueryFailed from '@/components/commerce/QueryFailed';
-import { BranchDialog, CancelDialog, CourierDialog, DispatchDialog, courierName, OrderProblems } from '@/components/shop/OrderTrouble';
+import { useAuth } from '@/lib/AuthContext';
+import { BranchDialog, CancelDialog, CourierDialog, DispatchDialog, OrderProblems } from '@/components/shop/OrderTrouble';
+import { courierName, DeliveryFeeDialog, dispatchAllowed, FeeSummary, handoverAllowed } from './DeliveryFee';
 
 const refOf = (o) => o.orderRef || `#${String(o.id).slice(0, 8)}`;
 const itemsLine = (o) => (o.items || []).map((i) => `${i.quantity} × ${i.name}`).join(', ') || o.title || '—';
-
-/** Reads a QR with the camera where the browser has BarcodeDetector. */
-function CameraScan({ onRead, onClose }) {
-  const videoRef = useRef(null);
-  const [problem, setProblem] = useState(null);
-  useEffect(() => {
-    let stream;
-    let timer;
-    let stopped = false;
-    (async () => {
-      try {
-        const Detector = window.BarcodeDetector;
-        if (!Detector || !navigator.mediaDevices?.getUserMedia) { setProblem('This browser cannot read QR codes with the camera. Type the code, or use a scanner.'); return; }
-        const detector = new Detector({ formats: ['qr_code'] });
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (stopped) return;
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-        const look = async () => {
-          if (stopped) return;
-          try {
-            const found = await detector.detect(videoRef.current);
-            const text = found?.[0]?.rawValue;
-            if (text) { onRead(text); return; }
-          } catch { /* keep looking */ }
-          timer = setTimeout(look, 250);
-        };
-        look();
-      } catch {
-        setProblem('The camera could not be opened. Type the code instead.');
-      }
-    })();
-    return () => { stopped = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
-  }, [onRead]);
-  return (
-    <div style={{ display: 'grid', gap: 8 }}>
-      {problem
-        ? <p className="i-text" role="status" style={{ margin: 0 }}>{problem}</p>
-        : <video ref={videoRef} muted playsInline aria-label="Camera view for the customer's QR" style={{ width: '100%', borderRadius: 12, background: 'var(--sunken, var(--surface))' }} />}
-      <div><Button size="sm" variant="ghost" onClick={onClose}>Close the camera</Button></div>
-    </div>
-  );
-}
 
 function HandoverDialog({ order, initialCode, onClose, onDone }) {
   const [code, setCode] = useState(initialCode || '');
@@ -104,6 +64,13 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
         <p className="i-text" style={{ margin: 0 }}>
           {order.fulfilment === 'DELIVERY' ? 'Ask the customer at the door' : 'Ask the customer'} for the six-digit code in their app, or scan their QR.
         </p>
+        {order.deliveryFee && (
+          <div>
+            <FeeSummary fee={order.deliveryFee} />
+            {order.deliveryFee.amountGhs !== '0.00' &&
+              <small>The rider collects this fee separately from the order payment.</small>}
+          </div>
+        )}
         <Input
           autoFocus
           label="Pickup code or QR"
@@ -133,7 +100,7 @@ function HandoverDialog({ order, initialCode, onClose, onDone }) {
   );
 }
 
-function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, onCancel, onBranch, onCourier, isNew }) {
+function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, onCancel, onBranch, onCourier, onFee, isNew }) {
   const next = nextStep(order);
   const money = moneyWord(order);
   const where = addressLine(order.deliveryAddress);
@@ -165,6 +132,14 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
       {order.fulfilment === 'DELIVERY' && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           {courierName(order.courier) && <Tag tone="neutral">{courierName(order.courier)}</Tag>}
+          <FeeSummary fee={order.deliveryFee} />
+          {onFee && order.canHandOver && order.stage !== 'OUT_FOR_DELIVERY' && courierName(order.courier) &&
+            order.payment === 'AT_STORE' && order.currency === 'GHS' && order.customer?.id != null &&
+            order.deliveryFee?.status !== 'ACCEPTED' && (
+              <Button size="sm" style={{ minHeight: 48 }} onClick={() => onFee(order)}>
+                {order.deliveryFee ? 'Review delivery fee' : 'Propose delivery fee'}
+              </Button>
+            )}
           {mayWork && order.canHandOver && order.stage !== 'OUT_FOR_DELIVERY' && (
             <Button size="sm" style={{ minHeight: 48 }} onClick={() => onCourier(order)}>
               {order.courier ? 'Change delivery service' : 'Choose delivery service'}
@@ -185,11 +160,12 @@ function OrderTile({ order, mayWork, onStep, onStepBack, stepping, onHandOver, o
       {mayWork && (next || order.canHandOver) && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {next && (
-            <Button size="sm" variant={order.canHandOver && laneOf(order) === 'WAITING' ? 'ghost' : 'primary'} disabled={stepping} onClick={() => onStep(order, next)}>
+            <Button size="sm" variant={order.canHandOver && laneOf(order) === 'WAITING' ? 'ghost' : 'primary'}
+              disabled={stepping || (next === 'OUT_FOR_DELIVERY' && !dispatchAllowed(order))} onClick={() => onStep(order, next)}>
               {actionWord(next)}
             </Button>
           )}
-          {order.canHandOver && (
+          {order.canHandOver && handoverAllowed(order) && (
             <Button size="sm" variant={laneOf(order) === 'WAITING' ? 'primary' : 'ghost'} icon={QrCode} onClick={() => onHandOver(order)}>Hand over</Button>
           )}
         </div>
@@ -258,11 +234,14 @@ function DeliveryPlan({ plan, busy, save }) {
 /** `newIds` are the orders nobody here has looked at; `onNewOrder(id)` hears of one before the list does. */
 export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   const qc = useQueryClient();
+  const auth = useAuth();
   const mayWork = can(SHOP_RIGHTS_WORK);
+  const mayQuote = mayWork && Boolean(auth?.bizProfile?.id && auth?.user?.id) && !auth?.isAdminView && !auth?.actsAsOwner;
   const maySet = can(SHOP_SETTINGS_WORK);
   const [cancelling, setCancelling] = useState(null);
   const [dispatchFor, setDispatchFor] = useState(null);
   const [courierFor, setCourierFor] = useState(null);
+  const [feeFor, setFeeFor] = useState(null);
   const [branchFor, setBranchFor] = useState(null);
   const [handover, setHandover] = useState(null);
   const [scan, setScan] = useState('');
@@ -272,6 +251,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
   const listQ = useQuery(OPEN_SHOP_ORDERS);
   const settingsQ = useQuery({ queryKey: ['shop-fulfilment-settings'], queryFn: () => api.settings(), enabled: maySet });
   const orders = useMemo(() => listQ.data?.orders || [], [listQ.data]);
+  const handoverOrder = handover && orders.find(o => o.id === handover.order.id);
 
   // Live: the store's orders room.
   useEffect(() => {
@@ -330,6 +310,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
     if (!parsed || parsed.kind !== 'qr') { toast.error('That is not a customer’s pickup QR.'); return; }
     const order = orders.find((o) => o.id === parsed.orderId);
     if (!order) { toast.error('That order is not open in this store.'); return; }
+    if (!order.canHandOver || !handoverAllowed(order)) { toast.error('Check that the order is ready and any delivery fee is approved before handover.'); return; }
     setScan('');
     setHandover({ order, code: parsed.text });
   };
@@ -412,6 +393,7 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
                       onStep={(o, stage) => stage === 'OUT_FOR_DELIVERY' ? setDispatchFor(o) : step.mutate({ order: o, stage })}
                       onStepBack={(o) => step.mutate({ order: o, back: true })}
                       onCancel={setCancelling} onBranch={setBranchFor} onCourier={setCourierFor}
+                      onFee={mayQuote ? item => setFeeFor({ item, businessId: auth.bizProfile.id, userId: auth.user.id }) : null}
                       onHandOver={(o) => setHandover({ order: o, code: '' })}
                     />
                   ))}
@@ -422,9 +404,9 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
         </div>
       )}
 
-      {handover && (
+      {handoverOrder?.canHandOver && mayWork && handoverAllowed(handoverOrder) && (
         <HandoverDialog
-          order={handover.order}
+          order={handoverOrder}
           initialCode={handover.code}
           onClose={() => setHandover(null)}
           onDone={() => { setHandover(null); reread(); }}
@@ -436,6 +418,8 @@ export default function ShopOrdersPanel({ can, newIds, onNewOrder }) {
           onChoose={order => { setDispatchFor(null); setCourierFor(order); }} />
       )}
       {courierFor && mayWork && <CourierDialog order={courierFor} onClose={() => setCourierFor(null)} onDone={reread} />}
+      {feeFor && mayQuote && feeFor.businessId === auth.bizProfile.id && feeFor.userId === auth.user.id &&
+        <DeliveryFeeDialog order={feeFor.item} businessId={feeFor.businessId} userId={feeFor.userId} onClose={() => setFeeFor(null)} onDone={reread} />}
       {branchFor && <BranchDialog order={branchFor} onClose={() => setBranchFor(null)} onDone={reread} />}
     </Card>
     <OrderProblems mayWork={mayWork} mayGiveBack={can(SHOP_RIGHTS_GIVE_BACK)} />

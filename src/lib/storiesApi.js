@@ -16,6 +16,7 @@
 //        userId, offers: [{ kind, id, name, imageUrl, priceGhs, state }] | null }] }. The offers
 //        are read when the story is, so they carry today's price and stock.
 //   DELETE /api/stories/:id  the person who posted it, or the business's owner.
+import { workplaceRequest } from './workplaceRequest';
 import { request } from './apiCore';
 
 export const STORY_MAX_ITEMS = 5;
@@ -131,9 +132,11 @@ export const storiesApi = {
     if (schedule) {
       body.append('eventStartsAt', schedule.eventStartsAt);
       body.append('eventEndsAt', schedule.eventEndsAt);
+      if (schedule.eventLocation) body.append('eventLocation', schedule.eventLocation);
+      if (schedule.eventCapacity != null) body.append('eventCapacity', String(schedule.eventCapacity));
     }
     body.append('file', file, 'story'); // the name the file has on this device stays here
-    return request('/api/stories', { method: 'POST', body, timeoutMs: 120_000 });
+    return workplaceRequest(request, businessId)('/api/stories', { method: 'POST', body, timeoutMs: 120_000 });
   },
   remove: (id) => request(`/api/stories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

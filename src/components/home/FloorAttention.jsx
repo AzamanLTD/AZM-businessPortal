@@ -20,6 +20,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAuth } from '@/lib/AuthContext';
 import { getTypeConfig } from '@/lib/businessTypes';
 import { canChime, canSpeak, hush, openChime, speak, spokenFor } from '@/lib/floorAlertSound';
+import { readyTime } from '@/lib/kitchenEstimate';
 import { alertKey, floorAttentionApi } from '@/lib/floorAttentionApi';
 import { usePaneActive } from '@/lib/paneActive';
 import { isRefusal, refusalMessage } from '@/lib/refusal';
@@ -37,14 +38,21 @@ const REASON = {
   READY: { text: 'Food is ready', tone: 'go' },
   ORDER: { text: 'Order to confirm', tone: 'hold' },
 };
+const estimateDue = (alert, now) => Date.parse(alert.readyBy) <= now;
+const estimateText = (alert, now) => {
+  const status = estimateDue(alert, now) ? 'Estimate passed' : 'Estimated ready';
+  return `Ticket ${alert.ticketNumber ?? '—'} · ${status} ${readyTime(new Date(alert.readyBy))}`;
+};
 const nameOf = (table) => table.tableName || 'Table without a name';
 
 /** One row for each table, in the server's order, with every reason it gave. */
 export function tablesOf(alerts) {
   const tables = new Map();
-  for (const { tabId, tableName, mine, kind } of alerts) {
-    if (!tables.has(tabId)) tables.set(tabId, { tabId, tableName, mine, kinds: [] });
-    tables.get(tabId).kinds.push(kind);
+  for (const alert of alerts) {
+    const { tabId, tableName, mine, kind } = alert;
+    if (!tables.has(tabId)) tables.set(tabId, { tabId, tableName, mine, kinds: [], estimates: [] });
+    if (kind === 'ESTIMATE') tables.get(tabId).estimates.push(alert);
+    else tables.get(tabId).kinds.push(kind);
   }
   return [...tables.values()];
 }
@@ -146,7 +154,7 @@ function Floor({ who }) {
     if (!fresh.length || !looking.current) return;
     setHeard((last) => ({
       id: last.id + 1,
-      text: fresh.map((alert) => `${nameOf(alert)}: ${REASON[alert.kind].text}.`).join(' '),
+      text: fresh.map((alert) => `${nameOf(alert)}: ${alert.kind === 'ESTIMATE' ? estimateText(alert, Date.now()) : REASON[alert.kind].text}.`).join(' '),
     }));
     if (sound === 'on') {
       chime.current?.play().catch(() => {
@@ -236,6 +244,11 @@ function Floor({ who }) {
                 <li key={table.tabId} style={ROW}>
                   <span className="i-strong" style={{ overflowWrap: 'anywhere' }}>{nameOf(table)}</span>
                   {table.kinds.map((kind) => <Tag key={kind} tone={REASON[kind].tone}>{REASON[kind].text}</Tag>)}
+                  {table.estimates.map((alert) => (
+                    <Tag key={alert.ticketId} tone={estimateDue(alert, attention.dataUpdatedAt) ? 'hold' : 'neutral'}>
+                      {estimateText(alert, attention.dataUpdatedAt)}
+                    </Tag>
+                  ))}
                   {table.mine ? <span className="i-small">Your table</span> : (
                     <Button style={TALL} busy={taking === table.tabId} disabled={taking !== null}
                       aria-label={`Take ${table.tableName || 'table without a name'}`} onClick={() => take(table)}>
