@@ -602,7 +602,7 @@ export const transitOpsApi = {
   // A vehicle's seat grid: { layout, rows, cols } (transit.fleet.manage).
   saveSeatMap: (vehicleId, data) => request(`/api/business-os/transit/vehicles/${vehicleId}/seat-map`, { method: 'PUT', body: JSON.stringify(data) }),
   // The business's trips (an array, newest first; transit.trips.view).
-  trips: () => request('/api/business-os/transit/trips'),
+  trips: (businessId) => request('/api/business-os/transit/trips', atWorkplace(businessId)),
 
   // Maintenance
   maintenance: (params = {}) => {
@@ -711,8 +711,8 @@ export const cargoApi = {
   openParcel: (id, at, signal) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}`, { ...atWorkplace(at), cache: 'no-store', signal }),
   updateStatus: (id, status, reason, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/status`, { ...atWorkplace(at), method: 'PATCH', body: JSON.stringify({ status, reason, ...review }) }),
   handOver: (id, code, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/handover`, { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ code, ...review }) }),
-  renewCode: (id, at) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/code`, { ...atWorkplace(at), method: 'POST', body: '{}' }),
-  moveToTrip: (parcelIds, tripId, at) => request('/api/business-os/transit/cargo/move', { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ parcelIds, tripId }) }),
+  renewCode: (id, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/code`, { ...atWorkplace(at), method: 'POST', body: JSON.stringify(review ?? {}) }),
+  moveToTrip: (parcelIds, tripId, at, review) => request('/api/business-os/transit/cargo/move', { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ ...review, parcelIds, tripId }) }),
   remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
   reassign: (data) => request('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
 

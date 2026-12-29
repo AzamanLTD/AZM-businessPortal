@@ -96,9 +96,10 @@ export default function TransitCargo() {
 
   const tripsQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-trips'],
+    queryKey: ['transit-trips', user?.id, bizProfile?.id],
+    placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await transitApi.list();
+      const answer = await transitApi.list({}, bizProfile?.id);
       if (!answer || !Array.isArray(answer.trips)) throw new Error('The answer about the trip list could not be read.');
       return answer.trips;
     },
@@ -106,7 +107,8 @@ export default function TransitCargo() {
   });
   const trips = tripsQ.data || [];
   const openTrips = trips.filter((t) => isOpenTrip(t.status));
-  const refresh = () => {
+  const refresh = (step) => {
+    if (step === 'move') qc.invalidateQueries({ queryKey: ['transit-trips', user?.id, bizProfile?.id] });
     qc.invalidateQueries({ queryKey: ['transit-cargo'] });
     qc.invalidateQueries({ queryKey: ['transit-manifest-cargo'] });
   };

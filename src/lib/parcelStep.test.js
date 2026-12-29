@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { request } from './apiCore';
-import { saveParcelStep } from './parcelStep';
+import { parcelDeparture, sameDeparture, saveParcelStep } from './parcelStep';
 
 vi.mock('./apiCore', async original => ({ ...await original(), request: vi.fn() }));
 
@@ -22,6 +22,81 @@ const submit = (action = code, row = parcel, signal = new AbortController().sign
 const result = row => ({ success: true, parcel: row, changed: true });
 
 afterEach(() => vi.resetAllMocks());
+
+describe('Code renewal and trip reassignment', () => {
+  const waiting = { ...parcel, status: 'PENDING', nextSteps: ['LOADED'] };
+  const trip = { id: 'trip2', departureAt: '2099-10-26T14:00:00.000Z', origin: 'Osu', destination: 'Ho', status: 'BOARDING' };
+  const renew = { kind: 'code' };
+  const move = { kind: 'move', departure: parcelDeparture(trip, waiting) };
+  const moved = { ...waiting, transitTripId: trip.id, updatedAt: deliveredAt };
+  const renewed = { ...result({ ...waiting, updatedAt: deliveredAt }), handoverCode: '012345' };
+
+  it('keeps the selected schedule separate from a later timetable change', () => {
+    const mutableTrip = { ...trip };
+    const selected = parcelDeparture(mutableTrip, waiting);
+    mutableTrip.destination = 'Accra';
+    expect(sameDeparture(selected, parcelDeparture(mutableTrip, waiting))).toBe(false);
+    expect(selected.destination).toBe('Ho');
+  });
+
+  it.each([
+    { departureAt: '2000-01-01T12:00:00.000Z' }, { origin: '' }, { destination: null }, { status: 'DEPARTED' },
+    { businessProfileId: 'other' }, { id: waiting.transitTripId },
+  ])('does not offer an unavailable trip (%j)', bad => {
+    expect(parcelDeparture({ ...trip, ...bad }, waiting)).toBeNull();
+  });
+
+  it('requires the reviewed version to issue a fresh code including a leading zero', async () => {
+    request.mockResolvedValue(renewed);
+    expect((await submit(renew, waiting)).made.handoverCode).toBe('012345');
+    expect(request.mock.calls[0][0]).toBe('/api/business-os/transit/cargo/parcel1/code');
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual(review);
+    expect(request.mock.calls[0][1].headers).toEqual({ 'x-azaman-business': 'biz1' });
+  });
+
+  it.each([
+    { changed: false }, { handoverCode: '12345' }, { parcel: waiting }, { parcel: moved },
+    { parcel: { ...renewed.parcel, waybillNumber: 'W-OTHER' } },
+  ])('never displays a code from an unconfirmed renewal (%j)', async bad => {
+    request.mockResolvedValue({ ...renewed, ...bad });
+    expect((await submit(renew, waiting)).problem).toMatch(/not confirmed/);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the source parcel version and the precise destination in the move', async () => {
+    request.mockResolvedValue({ success: true, moved: 1, trip, parcels: [moved] });
+    expect(await submit(move, waiting)).toEqual({ saved: true });
+    expect(request.mock.calls[0][0]).toBe('/api/business-os/transit/cargo/move');
+    expect(request.mock.calls[0][1].headers).toEqual({ 'x-azaman-business': 'biz1' });
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
+      expectedParcels: [{ id: waiting.id, ...review }], parcelIds: [waiting.id],
+      tripId: trip.id, expectedDepartureAt: trip.departureAt, origin: trip.origin, destination: trip.destination,
+    });
+  });
+
+  it.each([
+    { trip: { ...trip, departureAt: '2099-10-26T15:00:00.000Z' } }, { moved: 0 },
+    { parcels: [waiting] }, { parcels: [{ ...moved, status: 'LOADED' }] },
+  ])('rejects a mismatching moved record or schedule (%j)', async bad => {
+    request.mockResolvedValue({ success: true, moved: 1, trip, parcels: [moved], ...bad });
+    expect((await submit(move, waiting)).problem).toMatch(/not confirmed/);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [renew, { statusCode: 409, code: 'PARCEL_CHANGED' }, /parcel changed/],
+    [move, { statusCode: 409, code: 'TRIP_CHANGED' }, /departure changed/],
+    [move, { statusCode: 409, code: 'PARCEL_CHANGED' }, /parcel changed/],
+    [renew, { statusCode: 401 }, /Access changed/],
+    [move, { statusCode: 403 }, /Access changed/],
+    [renew, new Error('network'), /not confirmed/],
+    [move, new Error('network'), /not confirmed/],
+  ])('does not replay after refusal or lost reply (%j, %j)', async (action, error, problem) => {
+    request.mockRejectedValue(error);
+    expect((await submit(action, waiting)).problem).toMatch(problem);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Scoped station handover', () => {
   it.each([

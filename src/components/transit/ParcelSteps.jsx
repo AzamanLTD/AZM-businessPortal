@@ -14,9 +14,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Truck } from '@/components/icons';
 import { Button, Dialog, Input, Select, Tag } from '@/components/instrument';
 import { FormProblem } from '@/components/transit/TransitBits';
-import { saveParcelStep } from '@/lib/parcelStep';
+import { parcelDeparture, sameDeparture, saveParcelStep } from '@/lib/parcelStep';
 import { useAuth } from '@/lib/AuthContext';
-import { isOpenTrip, when } from '@/lib/transitView';
+import { when } from '@/lib/transitView';
 import { toast } from '@/lib/toast';
 
 const FORM = { display: 'grid', gap: 14 };
@@ -92,10 +92,10 @@ function Steps({ parcel, businessId, trips = [], onSaved }) {
       if (answer.problem) toast.stop(answer.problem);
       else if (answer.recovered) toast.neutral(answer.recovered);
       else if (answer.saved && said) toast.go(said);
-      if (answer.made) setMade(answer.made);
+      if (answer.made) setMade({ ...answer.made, previous: parcel.updatedAt });
       setOpen(null);
       if (answer.denied) setDenied(true);
-      else onSaved?.();
+      else onSaved?.(action.kind);
     } finally {
       flight.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -121,10 +121,12 @@ function Steps({ parcel, businessId, trips = [], onSaved }) {
   const other = OTHER.filter((o) => has(parcel, o.key));
   const closed = !Array.isArray(parcel.nextSteps) || parcel.nextSteps.length === 0;
   const needsReason = open && OTHER.find((o) => o.key === open.view && o.reason);
-  const openTrips = trips.filter((t) => isOpenTrip(t.status) && t.id !== parcel.transitTripId);
+  const openTrips = open?.view === 'trip' ? trips.map(t => parcelDeparture(t, parcel)).filter(Boolean) : [];
+  const selected = openTrips.find(t => sameDeparture(open?.departure, t));
+  const visibleCode = made && (parcel.updatedAt === made.previous || parcel.updatedAt === made.parcel.updatedAt) ? made : null;
 
   if (denied) return <span className="i-small" role="status">Access changed. Reopen the parcel.</span>;
-  if (closed) return <ParcelCode made={made} onDone={() => setMade(null)} />;
+  if (closed) return null;
   return (
     <>
       {parcel.needsTrip && <Tag tone="stop">Needs another trip</Tag>}
@@ -214,29 +216,30 @@ function Steps({ parcel, businessId, trips = [], onSaved }) {
             style={FORM}
             onSubmit={(event) => {
               event.preventDefault();
-              if (!open.text) { wrong('Choose the trip that carries it.'); return; }
-              if (!openTrips.some(t => t.id === open.text)) { wrong('Choose an available trip.'); return; }
-              send({ kind: 'move', tripId: open.text }, 'The parcel is on the other trip');
+              if (!selected) { wrong('Choose an available trip.'); return; }
+              send({ kind: 'move', departure: selected }, 'The parcel is on the other trip');
             }}
           >
             {open.problem && <FormProblem>{open.problem}</FormProblem>}
+            {open.departure && !selected && <FormProblem>The departure changed. Choose a trip again.</FormProblem>}
             {openTrips.length === 0 ? <p className="i-text" style={{ margin: 0 }}>There is no other open trip to put it on.</p> : (
               <Select
                 label="Trip that carries it"
-                value={open.text}
-                onChange={(e) => type(e.target.value)}
+                value={selected?.id || ''}
+                disabled={busy}
+                onChange={(e) => setOpen({ ...open, problem: '', departure: openTrips.find(t => t.id === e.target.value) })}
                 options={[{ value: '', label: 'Select a trip...' }, ...openTrips.map((t) => ({ value: t.id, label: `${t.origin} to ${t.destination}, ${when(t.departureAt)}` }))]}
               />
             )}
             <div style={FOOT}>
               <Button type="button" variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
-              <Button type="submit" variant="primary" busy={busy} disabled={openTrips.length === 0}>Move the parcel</Button>
+              <Button type="submit" variant="primary" busy={busy} disabled={!selected}>Move the parcel</Button>
             </div>
           </form>
         )}
       </Dialog>
 
-      <ParcelCode made={made} onDone={() => setMade(null)} />
+      <ParcelCode made={visibleCode} onDone={() => setMade(null)} />
     </>
   );
 }

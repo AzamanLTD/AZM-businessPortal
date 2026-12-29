@@ -162,9 +162,10 @@ export default function TransitManifests() {
 
   const tripsQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-ops-trips'],
+    queryKey: ['transit-ops-trips', user?.id, bizProfile?.id],
+    placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await transitOpsApi.trips();
+      const answer = await transitOpsApi.trips(bizProfile?.id);
       const list = Array.isArray(answer) ? answer : answer?.trips;
       if (!Array.isArray(list)) throw new Error('The answer about the trip list could not be read.');
       return list;
@@ -503,8 +504,9 @@ export default function TransitManifests() {
                       <div className="i-row__end">
                         <ParcelPrice parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
                         <Tag tone={meta.tone} mark={meta.mark}>{meta.label}</Tag>
-                        {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={() => {
+                        {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={(step) => {
                           refreshManifest();
+                          if (step === 'move') qc.invalidateQueries({ queryKey: ['transit-ops-trips', user?.id, bizProfile?.id] });
                           qc.invalidateQueries({ queryKey: ['transit-cargo'] });
                         }} />}
                       </div>

@@ -1455,6 +1455,37 @@ describe('Cargo', () => {
     });
   }, T);
 
+  it('requires a fresh choice after a departure changes without replaying the move', async () => {
+    const parcel = {
+      id: 'outgoing', businessProfileId: 'biz-1', transitTripId: 'old', status: 'PENDING', needsTrip: true,
+      nextSteps: ['LOADED'], waybillNumber: 'W-ABC123', updatedAt: '2026-12-29T18:00:00.000Z',
+    };
+    const trip = { id: 'next', origin: 'Accra', destination: 'Ho', status: 'SCHEDULED', departureAt: '2099-12-29T18:00:00.000Z' };
+    const ok = data => ({ status: 200, body: { success: true, ...data } });
+    let revised = false;
+    open(TransitCargo, '', { route: '/transit-cargo', extraRoutes: () => [
+      { verb: 'GET', pattern: /^\/api\/business-os\/transit\/cargo$/, feed: 'cargo', answer: () => ok({ parcels: [parcel] }) },
+      { verb: 'GET', pattern: /^\/api\/marketplace\/business\/trips$/, feed: 'trips',
+        answer: () => ok({ trips: [revised ? { ...trip, destination: 'Keta' } : trip] }) },
+      { verb: 'POST', pattern: /^\/api\/business-os\/transit\/cargo\/move$/, feed: 'cargo',
+        answer: () => { revised = true; return { status: 409, body: { success: false, code: 'TRIP_CHANGED' } }; } },
+    ] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Put on another trip' }));
+    const select = await screen.findByLabelText('Trip that carries it');
+    fireEvent.change(select, { target: { value: 'next' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move the parcel' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringContaining('departure changed')));
+    expect(toast.go).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Put on another trip' }));
+    expect((await screen.findByLabelText('Trip that carries it')).value).toBe('');
+    expect(await screen.findByRole('option', { name: /Accra to Keta/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Move the parcel' }).disabled).toBe(true);
+    expect(asked.filter(r => r.path.endsWith('/cargo/move')).map(r => r.body)).toEqual([{
+      parcelIds: ['outgoing'], tripId: 'next', expectedDepartureAt: trip.departureAt, origin: 'Accra', destination: 'Ho',
+      expectedParcels: [{ id: 'outgoing', expectedTripId: 'old', expectedUpdatedAt: parcel.updatedAt }],
+    }]);
+  }, T);
+
   it('says a parcel is lost only with a reason, and makes a new code', async () => {
     open(TransitCargo, '', { route: '/transit-cargo' });
     fireEvent.click((await screen.findAllByRole('button', { name: /^Something else for / }))[0]);
@@ -1465,6 +1496,9 @@ describe('Cargo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Make a new code for the receiver' }));
     expect((await screen.findByLabelText('Handover code')).textContent).toBe('730 264');
+    expect(asked.find(r => r.path.endsWith('/code')).body).toEqual({
+      expectedTripId: expect.any(String), expectedUpdatedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+    });
     fireEvent.click(screen.getByRole('button', { name: 'I have given it' }));
     fireEvent.click((await screen.findAllByRole('button', { name: /^Something else for / }))[0]);
     fireEvent.click(await screen.findByRole('button', { name: 'It cannot be found' }));

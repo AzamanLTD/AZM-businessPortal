@@ -1356,12 +1356,15 @@ export function transitStandIn(q, who) {
   }));
 
   // routes/businessOSRideRoutes.js POST .../cargo/:id/code — a new code, answered once; a parcel from before gets its number too
-  add('POST', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/code$/, 'cargo-write', gated(['transit.cargo.manage'], (m) => {
+  add('POST', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/code$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
     const c = parcelById(m[1]);
     if (!c) return notFound('Parcel not found');
     if (PARCEL_NEXT[c.status].length === 0) return conflict('That step does not come next.', { code: 'PARCEL_STEP' });
-    Object.assign(c, { code: '730264', tries: 0, waybillNumber: c.waybillNumber || 'W-4H8TQX' });
-    return ok({ success: true, parcel: parcelRow(c), handoverCode: c.code });
+    if (b.expectedTripId !== c.transitTripId || b.expectedUpdatedAt !== c.updatedAt) {
+      return conflict('The parcel changed.', { code: 'PARCEL_CHANGED' });
+    }
+    Object.assign(c, { code: '730264', tries: 0, waybillNumber: c.waybillNumber || 'W-4H8TQX', updatedAt: nowIso() });
+    return ok({ success: true, changed: true, parcel: parcelRow(c), handoverCode: c.code });
   }));
 
   // routes/businessOSRideRoutes.js POST .../cargo/move { parcelIds, tripId }
@@ -1369,8 +1372,14 @@ export function transitStandIn(q, who) {
     const trip = tripById(b.tripId);
     if (!trip) return notFound('Trip not found');
     const rows = (b.parcelIds || []).map(parcelById).filter(Boolean);
-    rows.forEach((c) => Object.assign(c, { transitTripId: trip.id, status: 'PENDING', loadedAt: null }));
-    return ok({ success: true, moved: rows.length, trip: { id: trip.id }, parcels: rows.map(parcelRow) });
+    if (b.expectedDepartureAt !== trip.departureAt || b.origin !== trip.origin || b.destination !== trip.destination) {
+      return conflict('The departure changed.', { code: 'TRIP_CHANGED' });
+    }
+    if (rows.some(c => !b.expectedParcels?.some(p => p.id === c.id && p.expectedTripId === c.transitTripId && p.expectedUpdatedAt === c.updatedAt))) {
+      return conflict('The parcel changed.', { code: 'PARCEL_CHANGED' });
+    }
+    rows.forEach((c) => Object.assign(c, { transitTripId: trip.id, status: 'PENDING', loadedAt: null, updatedAt: nowIso() }));
+    return ok({ success: true, moved: rows.length, trip, parcels: rows.map(parcelRow) });
   }));
 
   // routes/businessOSRideRoutes.js PATCH .../cargo/:id { priceGhs }
