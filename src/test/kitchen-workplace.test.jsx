@@ -6,7 +6,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
@@ -32,7 +32,10 @@ let db;       // workplace id -> its tickets
 let calls;    // { method, path, business, body }
 let held;     // (call) => a promise the answer waits for, or nothing
 
+const initialTime = '2026-12-29T18:02:01.007Z';
+const assignedTime = '2026-12-29T18:03:01.010Z';
 const ticket = (business, number, status) => ({
+  locationId: business + '-outlet', updatedAt: initialTime,
   id: `${business}-t${number}`, businessProfileId: business, ticketNumber: number, status, tableNumber: `${NAMES[business]} table ${number}`,
   sentAt: new Date(Date.now() - 60_000).toISOString(), employeeId: null, allergyAlerts: [],
   items: [{ id: `${business}-i${number}`, name: `${NAMES[business]} dish ${number}`, quantity: 1, status, station: 'GRILL', modifiers: [], productId: null }],
@@ -55,12 +58,24 @@ function respond({ method, path, business, body }) {
     return [200, { success: true, employees: [{ id: `${business}-chef`, status: 'ACTIVE', role: 'CHEF', user: { username: `${NAMES[business]} chef` } }] }];
   }
   if (at === '/restaurant/86ed-items') return [200, { success: true, items: [] }];
-  const [, id, action] = /^\/restaurant\/kds\/([^/]+)\/(bump|item-status|assign-chef)$/.exec(at) || [];
+  const [, id, action] = /^\/restaurant\/kds\/([^/]+)\/(bump|status|item-status|assign-chef)$/.exec(at) || [];
   const found = mine.find((t) => t.id === id);
   if (method === 'GET' || !found) return [400, { success: false, message: 'Kitchen order not found.' }];
   if (action === 'bump') found.status = NEXT[found.status];
+  if (action === 'status') {
+    if (body.status !== found.status && body.status !== NEXT[found.status]) return [409, { success: false }];
+    found.status = body.status;
+  }
   if (action === 'item-status') found.items[0].status = body.status;
-  if (action === 'assign-chef') found.employeeId = body.employeeId;
+  if (action === 'assign-chef') {
+    if (body.expectedEmployeeId !== found.employeeId || body.expectedStatus !== found.status
+      || body.locationId !== found.locationId || body.expectedUpdatedAt !== found.updatedAt) {
+      return [409, { success: false, code: 'TICKET_CHANGED' }];
+    }
+    found.employeeId = body.employeeId;
+    if (found.status === 'NEW') found.status = 'PREPARING';
+    found.updatedAt = assignedTime;
+  }
   return [200, { success: true, order: found }];
 }
 
@@ -129,16 +144,105 @@ describe('the workplace every kitchen request names', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
     const card = within(await screen.findByTestId('ticket-1'));
     fireEvent.change(await card.findByLabelText('Chef for ticket 1'), { target: { value: 'biz-osu-chef' } });
-    await settle();
+    await card.findByRole('button', { name: 'Mark ready' });
     fireEvent.click(card.getByRole('button', { name: 'Start' }));
     await settle();
-    fireEvent.click(card.getByRole('button', { name: 'Start cooking' }));
+    fireEvent.click(card.getByRole('button', { name: 'Mark ready' }));
     await settle();
+    const afterAssignment = { locationId: 'biz-osu-outlet', expectedEmployeeId: 'biz-osu-chef', expectedStatus: 'PREPARING', expectedUpdatedAt: assignedTime };
     expect(calls.filter((c) => c.method !== 'GET').map(({ method, path, business, body }) => [method, path.split('/').pop(), business, body])).toEqual([
-      ['POST', 'assign-chef', OSU.id, { employeeId: 'biz-osu-chef' }],
-      ['PATCH', 'item-status', OSU.id, { itemId: 'biz-osu-i1', status: 'PREPARING' }],
-      ['POST', 'bump', OSU.id, null],
+      ['POST', 'assign-chef', OSU.id, {
+        employeeId: 'biz-osu-chef', expectedEmployeeId: null, expectedStatus: 'NEW', expectedUpdatedAt: initialTime, locationId: 'biz-osu-outlet',
+      }],
+      ['PATCH', 'item-status', OSU.id, { ...afterAssignment, itemId: 'biz-osu-i1', status: 'PREPARING' }],
+      ['PATCH', 'status', OSU.id, { ...afterAssignment, status: 'READY' }],
     ]);
+  });
+
+  it('rejects a stale handover and does not replace a chef chosen elsewhere', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const card = within(await screen.findByTestId('ticket-1'));
+    const picker = await card.findByLabelText('Chef for ticket 1');
+    Object.assign(db[OSU.id][0], { status: 'PREPARING', employeeId: 'another-chef', updatedAt: assignedTime });
+    fireEvent.change(picker, { target: { value: 'biz-osu-chef' } });
+    await card.findByRole('button', { name: 'Mark ready' });
+    expect(says()).toContain('This ticket changed');
+    expect(says()).not.toContain('Chef assigned');
+    expect(asked(OSU.id, 'POST')).toHaveLength(1);
+    expect(db[OSU.id][0].employeeId).toBe('another-chef');
+  });
+
+  it('refreshes a refused item change after a handover instead of replaying it under the next chef', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    const card = within(await screen.findByTestId('ticket-1'));
+    held = ({ method }) => {
+      if (method !== 'PATCH') return undefined;
+      Object.assign(db[OSU.id][0], { status: 'PREPARING', employeeId: 'biz-osu-chef', updatedAt: assignedTime });
+      return [409, { success: false, code: 'TICKET_CHANGED' }];
+    };
+    fireEvent.click(card.getByRole('button', { name: 'Start' }));
+    await card.findByRole('button', { name: 'Mark ready' });
+    expect(says()).toContain('This ticket changed');
+    expect(card.getByRole('button', { name: 'Start' })).toBeEnabled();
+    expect(asked(OSU.id, 'PATCH').map(({ body }) => body)).toEqual([{
+      itemId: 'biz-osu-i1', status: 'PREPARING', locationId: 'biz-osu-outlet',
+      expectedEmployeeId: null, expectedStatus: 'NEW', expectedUpdatedAt: initialTime,
+    }]);
+  });
+
+  it('does not mark food ready when another cook started the same ticket first', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    db[OSU.id][0].status = 'PREPARING';
+    fireEvent.click(move('Start cooking', 1));
+    await rail('PREPARING').findByText('Osu table 1');
+    expect(db[OSU.id][0].status).toBe('PREPARING');
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+    expect(asked(OSU.id, 'POST')).toHaveLength(0);
+  });
+
+  it('refreshes after losing the answer to a committed change and does not repeat it', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    held = ({ method }) => {
+      if (method !== 'PATCH') return undefined;
+      db[OSU.id][0].status = 'PREPARING';
+      throw new Error('Private failure details');
+    };
+    fireEvent.click(move('Start cooking', 1));
+    await rail('PREPARING').findByText('Osu table 1');
+    expect(says()).toContain('Ticket change not confirmed');
+    expect(says()).not.toContain('Private failure');
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('does not queue a ticket press to run when connectivity returns', async () => {
+    open();
+    await screen.findByText('Osu table 1');
+    try {
+      act(() => onlineManager.setOnline(false));
+      fireEvent.click(move('Start cooking', 1));
+      await waitFor(() => expect(says()).toContain('offline'));
+      db[OSU.id][0].status = 'PREPARING';
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+    await rail('PREPARING').findByText('Osu table 1');
+    expect(calls.filter(({ method }) => method !== 'GET')).toHaveLength(0);
+  });
+
+  it.each([
+    { id: 'wrong' }, { businessProfileId: TEMA.id }, { status: 'READY' },
+  ])('does not accept another ticket, kitchen or step as success (%j)', async (other) => {
+    open();
+    await screen.findByText('Osu table 1');
+    held = ({ method }) => method === 'PATCH' ? [200, { success: true, order: { ...ticket(OSU.id, 1, 'PREPARING'), ...other } }] : undefined;
+    fireEvent.click(move('Start cooking', 1));
+    await waitFor(() => expect(says()).toContain('Ticket change not confirmed'));
+    expect(says()).not.toContain('Ticket moved on');
+    expect(rail('NEW').getByText('Osu table 1')).toBeTruthy();
   });
 
   it('must be known first: with none, nothing is asked and no rail says it is empty', async () => {
@@ -191,7 +295,7 @@ describe('a switch of workplace', () => {
     const page = open();
     await screen.findByText('Osu table 1');
     const answered = deferred();
-    held = (c) => (c.method === 'POST' ? answered.promise : undefined);
+    held = (c) => (c.method === 'PATCH' ? answered.promise : undefined);
     fireEvent.click(move('Start cooking', 1));
     await settle();
     page.show(TEMA);
@@ -200,8 +304,8 @@ describe('a switch of workplace', () => {
     const before = calls.length;
     answered.resolve();
     await settle();
-    expect(asked(OSU.id, 'POST')).toHaveLength(1);
-    expect(asked(TEMA.id, 'POST')).toHaveLength(0);
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+    expect(asked(TEMA.id, 'PATCH')).toHaveLength(0);
     expect(calls.length).toBe(before);
     expect(says()).toBe('');
 
@@ -213,7 +317,7 @@ describe('a switch of workplace', () => {
     const page = open();
     await screen.findByText('Osu table 1');
     const answered = deferred();
-    held = (c) => (c.method === 'POST' ? answered.promise : undefined);
+    held = (c) => (c.method === 'PATCH' ? answered.promise : undefined);
     fireEvent.click(move('Start cooking', 1));
     await settle();
     page.show(TEMA);
