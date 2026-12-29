@@ -33,6 +33,17 @@ function open(active = true) {
   return (visible = true) => app.rerender(view(visible));
 }
 const match = () => screen.findByRole('button', { name: 'Acknowledge 2BC34Z' });
+function stock(locationId, grade, available, mins = 0) {
+  return {
+    success: true, freshHours: 12, grades: [{ id: grade }],
+    stations: [{ id: locationId, board: [{
+      grade, isAvailable: available, priceGhs: null, state: available ? 'AVAILABLE' : 'FINISHED',
+      saidAt: new Date(Date.now() - mins * 60000).toISOString(),
+    }] }],
+  };
+}
+const finished = { statusCode: 409, code: 'GRADE_FINISHED', message: 'Private server detail' };
+const refresh = () => screen.getByRole('button', { name: 'Refresh requests' });
 describe('station requests on the desk', () => {
   it('checks a scoped reply, blocks a double tap and never claims any payment', async () => {
     open();
@@ -91,6 +102,86 @@ describe('station requests on the desk', () => {
     expect(await screen.findByText('No drivers waiting.')).toBeVisible();
     expect(screen.queryByText(/acknowledged/i)).toBeNull();
   });
+  it('holds only the sold-out grade at that branch until a current board confirms restocking', async () => {
+    let board = stock(row.locationId, row.grade, false);
+    const requests = list(row,
+      { ...row, id: 'other-grade', grade: 'DIESEL', reference: 'ZBC34Z' },
+      { ...row, id: 'other-branch', locationId: 'loc 2', station: 'Tema', reference: 'YBC34Z' },
+      { ...row, id: 'same-grade', reference: 'XBC34Z' });
+    state.request.mockImplementation(async (path, options) => {
+      if (options.method === 'POST') throw finished;
+      return path.endsWith('/stations') ? board : requests;
+    });
+    open();
+    const button = await match();
+    fireEvent.click(button);
+    expect(await screen.findByText(/Osu reported Premium petrol sold out/)).toBeVisible();
+    await waitFor(() => expect(refresh()).toBeEnabled());
+    expect(button).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Acknowledge XBC34Z' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Acknowledge ZBC34Z' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Acknowledge YBC34Z' })).toBeEnabled();
+    expect(screen.queryByText(/Private server detail/)).toBeNull();
+    expect(state.request).toHaveBeenCalledWith('/api/business-os/fuel/stations', { headers: { 'x-azaman-business': 'shop' } });
+    for (const stale of [stock('loc 2', row.grade, true), stock(row.locationId, 'DIESEL', true),
+      stock(row.locationId, row.grade, true, 13 * 60)]) {
+      board = stale;
+      const before = state.request.mock.calls.length;
+      fireEvent.click(refresh());
+      await waitFor(() => expect(state.request.mock.calls.length).toBeGreaterThanOrEqual(before + 2));
+      await waitFor(() => expect(refresh()).toBeEnabled());
+      expect(button).toBeDisabled();
+    }
+    board = stock(row.locationId, row.grade, true);
+    fireEvent.click(refresh());
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(state.request.mock.calls.filter(([,o]) => o.method === 'POST')).toHaveLength(1);
+    expect(screen.queryByText(/acknowledged/i)).toBeNull();
+  });
+  it('keeps a refused grade disabled when the board cannot be read, then removes a cancelled request', async () => {
+    open();
+    const button = await match();
+    state.request.mockRejectedValueOnce(finished).mockRejectedValueOnce(new Error('private details'));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Stock could not be checked/)).toBeVisible();
+    await waitFor(() => expect(refresh()).toBeEnabled());
+    expect(button).toBeDisabled();
+    state.request.mockResolvedValue(list());
+    fireEvent.click(refresh());
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    expect(screen.queryByText(/acknowledged/i)).toBeNull();
+  });
+  it('withdraws the queue after an unavailable branch response until an explicit successful refresh', async () => {
+    open();
+    const button = await match();
+    state.request.mockRejectedValueOnce({ statusCode: 404, code: 'REQUEST_NOT_FOUND' });
+    fireEvent.click(button);
+    expect(await screen.findByText(/station or request is no longer available/)).toBeVisible();
+    await waitFor(() => expect(refresh()).toBeEnabled());
+    expect(screen.queryByText(row.reference)).toBeNull();
+    state.request.mockRejectedValueOnce({ statusCode: 403 });
+    fireEvent.click(refresh());
+    await waitFor(() => expect(refresh()).toBeEnabled());
+    expect(screen.queryByText(row.reference)).toBeNull();
+    state.request.mockResolvedValue(list());
+    fireEvent.click(refresh());
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+  });
+  it('never follows a late sold-out answer into another workplace', async () => {
+    const repaint = open();
+    const button = await match();
+    let reject;
+    state.request.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    fireEvent.click(button);
+    await waitFor(() => expect(reject).toBeTypeOf('function'));
+    state.business = 'second';
+    state.request.mockResolvedValue(list());
+    repaint();
+    expect(await screen.findByText('No drivers waiting.')).toBeVisible();
+    await act(async () => reject(finished));
+    expect(screen.queryByText(/sold out/)).toBeNull();
+    expect(state.request.mock.calls.some(([path]) => path.endsWith('/stations'))).toBe(false);
+  });
   it('drops a stale button if a click beats the expiry timer', async () => {
     open();
     const button = await match();
@@ -124,7 +215,9 @@ describe('station requests on the desk', () => {
     state.request.mockResolvedValue(list({ ...row, ...changes }));
     await expect(fuelRequestsFor('shop').list()).rejects.toThrow(/verified/);
   });
-  it.each([{ locationId: 'different' }, { amountGhs: '2.00' }, { status: 'PENDING' }, { acknowledgedAt: null }])('rejects an invalid receipt %o', async changes => {
+  it.each([{ locationId: 'different' }, { amountGhs: '2.00' }, { status: 'PENDING' }, { acknowledgedAt: null },
+    { acknowledgedAt: '2001-01-01T00:00:00.000Z' }, { acknowledgedAt: '2099-01-01T00:00:00.000Z' },
+    { expiresAt: '2099-01-01T00:00:00.000Z' }])('rejects an invalid receipt %o', async changes => {
     state.request.mockResolvedValue(receipt(changes));
     await expect(fuelRequestsFor('shop').acknowledge(row)).rejects.toThrow(/verified/);
   });
