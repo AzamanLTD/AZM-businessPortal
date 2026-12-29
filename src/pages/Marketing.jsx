@@ -23,6 +23,7 @@ import {
   Megaphone, Pencil, Radio, Plus, Upload, XCircle, Tag as TagIcon, Image as ImageIcon, Users,
 } from '@/components/icons';
 import { useAuth } from '@/lib/AuthContext';
+import { getBusinessType } from '@/lib/businessTypes';
 import { business as businessApi } from '@/lib/api';
 import { marketingApi, marketplaceApi } from '@/lib/marketplaceApi';
 import { uploadPicture } from '@/lib/uploads';
@@ -94,6 +95,7 @@ const offerOf = (p, rate) => {
   return String(p.discountType);
 };
 const scopeOf = (p, rate) => {
+  if (p.scope === 'MIN_QUANTITY') return `Carts with ${p.buyQuantity ?? '—'} or more items`;
   if (p.minSpendGhs != null) {
     const who = { FIRST_TIME: 'First orders', PRODUCT: 'Chosen products, in orders' }[p.scope] || 'Orders';
     return `${who} of ${fmtGhs(p.minSpendGhs)} or more`;
@@ -194,7 +196,19 @@ function Campaigns() {
   };
 
   const savePromo = useMutation({
-    mutationFn: (body) => (editing ? marketingApi.updatePromotion(editing.id, body) : marketingApi.createPromotion(body)),
+    mutationFn: async (body) => {
+      const saved = editing ? await marketingApi.updatePromotion(editing.id, body) : await marketingApi.createPromotion(body);
+      if (body.scope === 'MIN_QUANTITY') {
+        const promo = saved?.data;
+        if (!promo?.id || (editing && promo.id !== editing.id) || promo.scope !== body.scope || promo.code ||
+            promo.buyQuantity !== body.buyQuantity || promo.discountType !== 'PERCENT' ||
+            Number(promo.discountValue) !== body.discountValue) {
+          refreshPromos();
+          throw new Error('Check the promotions list before trying again. The quantity discount was not confirmed.');
+        }
+      }
+      return saved;
+    },
     onSuccess: () => { toast.go(editing ? 'Promotion updated' : 'Promotion created'); setPromoOpen(false); refreshPromos(); },
     onError: (e) => toast.stop(plainError(e, 'The promotion could not be saved.')),
   });
@@ -209,14 +223,20 @@ function Campaigns() {
     onError: (e) => toast.stop(plainError(e, 'The promotion could not be stopped.')),
   });
 
+  const quantityOffer = form.scope === 'MIN_QUANTITY';
+  const quantityShop = ['RETAIL', 'RESTAURANT'].includes(getBusinessType(bizProfile?.category));
   const submitPromo = (e) => {
     e.preventDefault();
     const kept = Boolean(editing) && leftOff(editing);
     const type = form.discountType;
     const value = type === 'PERCENT' ? Number(form.discountValue) : 0;
     const off = String(form.amountOffGhs).trim();
-    const least = String(form.minSpendGhs).trim();
+    const least = quantityOffer ? '' : String(form.minSpendGhs).trim();
     if (!form.name.trim()) return toast.stop('Give the promotion a name.');
+    if (quantityOffer && (!quantityShop || type !== 'PERCENT' || !Number.isInteger(value) || value < 1 || value > 99 ||
+        !/^\d+$/.test(form.buyQuantity) || Number(form.buyQuantity) < 2 || Number(form.buyQuantity) > 1000)) {
+      return toast.stop('Choose 2 to 1,000 items and a whole percentage from 1 to 99.');
+    }
     if (type === 'PERCENT' && !kept && !(value > 0 && value <= 100)) return toast.stop('A percentage is between 0 and 100.');
     if (type === 'FLAT' && !kept && !(CEDIS.test(off) && Number(off) > 0)) return toast.stop('Type the amount off in cedis, for example 20 or 20.50.');
     if (!kept && least && !(CEDIS.test(least) && Number(least) > 0)) return toast.stop('Type the smallest order in cedis, or leave it empty.');
@@ -224,14 +244,15 @@ function Campaigns() {
     if (!form.startDate || !form.endDate) return toast.stop('A promotion needs a start date and an end date.');
     if (form.endDate < form.startDate) return toast.stop('The end date is before the start date.');
     savePromo.mutate({
-      code: form.code.trim() ? form.code.trim().toUpperCase() : null,
+      code: !quantityOffer && form.code.trim() ? form.code.trim().toUpperCase() : null,
       name: form.name.trim(),
       // An offer kept in USDC is left as it is: only its name, code, dates and limits are sent.
       ...(kept ? {} : {
         discountType: type,
         ...(type === 'FLAT' ? { amountOffGhs: off } : { discountValue: value, amountOffGhs: null }),
-        minSpendGhs: least || null,
-        ...(type === 'BUY_X_GET_Y' ? { buyQuantity: Number(form.buyQuantity), getQuantity: Number(form.getQuantity) } : { buyQuantity: null, getQuantity: null }),
+        minSpendGhs: quantityOffer ? null : least || null,
+        buyQuantity: type === 'BUY_X_GET_Y' || quantityOffer ? Number(form.buyQuantity) : null,
+        getQuantity: type === 'BUY_X_GET_Y' ? Number(form.getQuantity) : null,
         scope: form.scope, minSpendUsdc: null,
       }),
       startDate: new Date(`${form.startDate}T00:00:00`).toISOString(), endDate: new Date(`${form.endDate}T23:59:59`).toISOString(),
@@ -575,11 +596,24 @@ function Campaigns() {
 
       <Dialog open={promoOpen} onClose={() => setPromoOpen(false)} title={editing ? `Edit ${editing.code || editing.name}` : 'New promotion'} width={560}>
         <form onSubmit={submitPromo} style={{ display: 'grid', gap: 12 }}>
+          {quantityShop && !editing && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48 }}>
+              <Switch aria-label="Quantity discount" checked={quantityOffer} onChange={() => setForm((f) => ({
+                ...f, scope: quantityOffer ? 'ORDER' : 'MIN_QUANTITY', discountType: 'PERCENT', buyQuantity: '', getQuantity: '',
+              }))} />
+              Quantity discount
+            </label>
+          )}
           <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '1fr 1fr' }}>
-            <Input label="Code" hint="Leave empty to apply it automatically" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} maxLength={50} />
+            {quantityOffer ? (
+              <Input label="Minimum items" type="number" min="2" max="1000" required value={form.buyQuantity} onChange={set('buyQuantity')} />
+            ) : <Input label="Code" hint="Leave empty to apply it automatically" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} maxLength={50} />}
             <Input label="Name" value={form.name} onChange={set('name')} maxLength={120} required />
           </div>
-          {editing && leftOff(editing) ? (
+          {quantityOffer ? (
+            <Input label="Percent off" hint="Applied automatically to the cart when it has enough items. Any combination of products counts."
+              type="number" min="1" max="99" step="1" required value={form.discountValue} onChange={set('discountValue')} />
+          ) : editing && leftOff(editing) ? (
             <p className="i-text" style={{ margin: 0 }} data-testid="promo-left-off">
               {offerOf(editing, rate)}, {scopeOf(editing, rate)}. This kind of offer is not used on orders in cedis, so no customer gets it. Stop it and make one with a percentage off instead.
             </p>

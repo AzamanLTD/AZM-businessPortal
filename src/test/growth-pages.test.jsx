@@ -206,6 +206,26 @@ describe('Campaigns', () => {
     expect(body.name).toBe('Welcome');
     for (const field of ['discountType', 'discountValue', 'scope', 'minSpendUsdc']) expect(body).not.toHaveProperty(field);
   });
+  it('sets an automatic percentage for a minimum number of items in a retail cart', async () => {
+    mount(Marketing, { extra: 'type=RETAIL' });
+    await screen.findByTestId('promotions-table');
+    fireEvent.click(screen.getByTestId('new-promotion'));
+    const form = within(await screen.findByRole('dialog'));
+    fireEvent.click(form.getByRole('switch', { name: 'Quantity discount' }));
+    expect(form.queryByLabelText('Code')).toBeNull();
+    const type = (label, value) => fireEvent.change(form.getByLabelText(label), { target: { value } });
+    type('Name', 'Stock up');
+    type('Minimum items', '3');
+    type('Percent off', '10');
+    type('Starts', '2026-12-01');
+    type('Ends', '2027-12-31');
+    fireEvent.click(form.getByText('Create promotion'));
+    await waitFor(() => expect(sent.find((r) => r.method === 'POST')?.body).toMatchObject({
+      code: null, scope: 'MIN_QUANTITY', buyQuantity: 3, getQuantity: null,
+      discountType: 'PERCENT', discountValue: 10, minSpendGhs: null,
+    }));
+    expect(await screen.findByText('Carts with 3 or more items')).toBeTruthy();
+  });
   it('makes an offer in cedis, with a smallest order, and lists it in those words', async () => {
     mount(Marketing);
     await screen.findByTestId('promotions-table');
