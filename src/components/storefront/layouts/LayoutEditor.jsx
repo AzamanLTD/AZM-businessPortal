@@ -14,6 +14,7 @@ import { accentColour, newComponents } from '@/lib/storefrontComponents';
 import SectionControls from './SectionControls';
 import ComponentControls from './ComponentControls';
 import LayoutPreview from './LayoutPreview';
+import StudioCanvas from './StudioCanvas';
 import StyleControls from './StyleControls';
 import { layoutFit } from '@/lib/layoutFit';
 import LayoutSketch from './LayoutSketch';
@@ -209,7 +210,16 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
                     <option value="discovery">Discovery</option>
                   </select>
                 </label>}
-                {phone(value)}
+                {import.meta.env.DEV && import.meta.env.VITE_STUDIO_FLUTTER_PREVIEW === 'true' &&
+                  ['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+                  ['RETAIL', 'FOOD_BEVERAGE'].includes(category) && !compared &&
+                  (!components || previewPage === 'store') && !source.state && !source.error &&
+                  items.length > 0 && items.length <= 500
+                  ? <StudioCanvas key={scope} draft={{
+                      category, business, presentation: value, styling: fitStyling(styling, value.template),
+                      components, sections, products: source.content.products, items,
+                    }}>{phone(value)}</StudioCanvas>
+                  : phone(value)}
               </section>
               {compared && <section>
                 <div className="sfl-stage-head"><strong className="i-strong">{compared.title}</strong><Button style={TALL} onClick={() => { const was = value.template; choose(other); setOther(was); }}>Use this one</Button></div>

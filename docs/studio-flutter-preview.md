@@ -1,0 +1,38 @@
+# Testing the app storefront in Experience Studio
+
+The local preview places Flutter inside the existing editor’s storefront window. The controls, draft, undo flow and save request still belong to the portal. The preview has no save, account, checkout or order API. Selecting a product identifies it as a preview. Comparing layouts and editing other screens continue to use the existing portal previews.
+
+This version covers loaded Shop and Eat catalogues with one to 500 visible products. It uses the app’s actual ShopPresentation, EatPresentation and ComponentStore widgets. It supports templates and the existing custom header, colour, card, section and artwork choices. Zoom changes the scale from 50% to 200% in steps of 25% while the app layout stays at 390 by 800 logical pixels. Scroll the surrounding area to inspect enlarged details.
+
+## Check both projects without a server
+
+Use a local checkout of the Flutter frontend that contains tool/studio_preview.dart. Prepare each repository’s normal dependencies. Run one Flutter command at a time in the frontend.
+
+```sh
+flutter test test/storefront/studio_canvas_test.dart
+flutter build web --target tool/studio_preview.dart --base-href /studio-flutter/ --pwa-strategy=none --no-web-resources-cdn
+```
+
+In the portal, substitute the path to that generated build/web directory in the last command. The test uses locally installed Chrome. Set STUDIO_BROWSER to chromium to use the Playwright Chromium channel instead.
+
+```sh
+npx vitest run src/test/studio-canvas.test.jsx src/test/storefront-components.test.jsx src/test/storefront-layouts.test.jsx --maxWorkers=1
+npm run build
+node scripts/test-studio-preview.mjs ../AZM-frontend/build/web
+```
+
+The browser test serves all requests from memory or local files through Playwright interception. It exercises both catalogue categories with synthetic data, receives a rendered frame for each draft, applies a component edit, zooms and returns to the original editor. It does not establish visual parity with a physical device.
+
+## Try the editor on loopback
+
+Copy the generated build/web contents into the ignored studio-flutter directory at the portal root. The index should be at studio-flutter/index.html. Use a fresh directory if a previous local build exists. Keep the build out of public and dist. Only use the dedicated storefront target. An ordinary app build starts the entire application.
+
+Start the portal with the project’s local test data and VITE_STUDIO_FLUTTER_PREVIEW=true in its development environment. Open Studio on localhost or 127.0.0.1, choose a Shop or Eat layout with visible items and press **Try app preview**. Change the heading, switch templates and try custom components. Confirm the unsaved changes appear in the window and that switching to **Use editor preview** preserves the draft. The Flutter build may request public Cloudinary product images when a catalogue includes them. Use image-free fixtures for offline checks.
+
+The local entry point expects the exact window and origin that opened it. A random per-frame session prevents stale responses from a previous window. Each draft carries a growing revision. The editor sends only display fields and accepts only readiness, paint and rejection responses. A missing build, malformed draft or stalled handshake returns the merchant to the existing preview. This is trusted local code running on the same origin. The frame is not an isolation boundary for untrusted scripts.
+
+## Release boundary
+
+Production builds exclude the opt-in path even if the environment variable is set. Hosting headers have not changed. Review a dedicated hosting policy, content security, read-only asset access, bundle size and real-device parity before considering release. Current coverage excludes checkout, detail pages, shell navigation, branch-specific controls, live offers and customer-specific themes. Stay, Ride and Fuel keep the existing preview.
+
+Keep the saved experience as versioned data. A future native iOS renderer can consume the same data and compare fixtures for product order, wrapping, stock labels and appearance. A Flutter web preview alone does not certify a Swift interface.

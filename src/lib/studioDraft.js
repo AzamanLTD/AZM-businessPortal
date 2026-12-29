@@ -1,0 +1,87 @@
+// Project only public display fields. Do not serialise the business, a private
+// product record, session details, or the rest of the experience blueprint.
+function fields(source, names) {
+  return Object.fromEntries(names.split(' ').filter(key =>
+    Object.hasOwn(source ?? {}, key) &&
+    (source[key] === null || ['boolean', 'string', 'number'].includes(typeof source[key]))
+  ).map(key => [key, source[key]]));
+}
+
+function photo(url) {
+  return typeof url === 'string' && /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\/[\w./%-]+$/.test(url);
+}
+
+function art(value) {
+  const out = fields(value, 'name productId fill sticker x y size opacity blur rotation text ink face');
+  if (photo(value.image)) out.image = value.image;
+  else if (value.image != null) throw new Error('Unsupported artwork');
+  return out;
+}
+
+function sectionDraft(value) {
+  const out = fields(value, 'version flow price paper accent iconFill calories frame');
+  if (value.forms) out.forms = fields(value.forms, 'masthead hero detail navigation card basket checkout receipt discovery');
+  if (value.categoryArt) out.categoryArt = value.categoryArt.map(art);
+  out.blocks = value.blocks.map(block => ({
+    ...fields(block, 'kind id productId fill sticker x y size opacity blur composition'),
+    ...(block.layers && { layers: block.layers.map(art) }),
+  }));
+  return out;
+}
+
+function catalogueChoices(raw) {
+  if (!raw) return undefined;
+  const groups = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  const choice = item => typeof item === 'object'
+    ? fields(item, 'name value label priceDeltaGhs priceDelta soldOut')
+    : item;
+  if (!Array.isArray(groups)) {
+    return Object.fromEntries(Object.entries(groups).map(([key, values]) => [key, values.map(choice)]));
+  }
+  return groups.map(group => {
+    const values = group?.options ?? group?.values;
+    if (!Array.isArray(values)) return choice(group);
+    return {
+      ...fields(group, 'name id required max maxSelection'),
+      options: values.map(choice),
+    };
+  });
+}
+
+export function studioDraft({ category, business, presentation, styling, components, sections, products, items }) {
+  if (!['RETAIL', 'FOOD_BEVERAGE'].includes(category) || !items.length || items.length > 500) {
+    throw new Error('Unsupported catalogue');
+  }
+  const byId = new Map(products.map(product => [product.id, product]));
+  return {
+    version: 1,
+    category,
+    name: business?.businessName || 'Your business',
+    brand: [business?.brandAccentColor, business?.adAccentColor].find(
+      color => typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color)
+    ),
+    experience: {
+      presentation: {
+        ...fields(presentation, 'version template palette heading media density showDescription'),
+        selection: presentation.selection.filter(id => typeof id === 'string'),
+      },
+      styling: styling && fields(styling, 'version price heading label photo'),
+      components: components && fields(components, 'version header banner edge body type categories icons cards action'),
+      sections: components && sections ? sectionDraft(sections) : undefined,
+    },
+    products: items.map(item => {
+      const p = byId.get(item.id);
+      const cutout = p.cutoutUrl ?? p.media?.cutoutUrl;
+      return {
+        ...fields(p, 'id name description category priceGhs catalogSectionId calorieCount preparationMins stockState stockLeft restockEta restockExpected countedGroup'),
+        stockBySize: p.stockBySize?.map(row => fields(row, 'name left soldOut')),
+        ...fields(item, 'group'),
+        soldOut: item.note === 'Sold out',
+        imageUrls: item.images.filter(photo),
+        cutoutUrl: photo(cutout) ? cutout : undefined,
+        variants: catalogueChoices(p.variants),
+        modifierGroups: catalogueChoices(p.modifierGroups),
+      };
+    }),
+  };
+}
