@@ -8,6 +8,28 @@
 // With components on they arrange the page; the presentation still gives the
 // banner its words, the items their order and the accent its colour.
 import { stableJson } from '@/lib/storefrontVersions';
+
+export const ACTION_CORNERS = {
+  classic: 'Layout default', soft: 'Soft', square: 'Squared', round: 'Rounded',
+};
+export const validActionCorners = value =>
+  typeof value === 'string' && Object.hasOwn(ACTION_CORNERS, value);
+
+export const localStudioPreview = () => import.meta.env.DEV &&
+  import.meta.env.VITE_STUDIO_FLUTTER_PREVIEW === 'true' &&
+  ['localhost', '127.0.0.1'].includes(window.location.hostname);
+// Publish only after both the server and the customer app support the field.
+export const canPublishCorners = () => import.meta.env.VITE_STUDIO_PRODUCT_CORNERS === 'true';
+
+export function cornerProblem(draft, saved) {
+  const corners = draft?.sections?.forms?.corners;
+  if (corners === undefined) return null;
+  if (!validActionCorners(corners)) return 'Choose a valid product button shape.';
+  if (corners !== saved?.sections?.forms?.corners && !canPublishCorners()) {
+    return 'Product button corners are in preview. Choose Layout default before saving.';
+  }
+  return null;
+}
 import { PALETTES, picksItems } from '@/lib/storefrontPresentation';
 
 const part = (field, title, at, options, size = {}) => Object.freeze({ field, title, at, options: Object.freeze(options), size });

@@ -10,7 +10,7 @@ import {
   arrange, brandTone, earlierLayoutOf, headingText, isPumpLayout, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
 } from '@/lib/storefrontPresentation';
 import { fitStyling } from '@/lib/storefrontStyling';
-import { accentColour, newComponents } from '@/lib/storefrontComponents';
+import { accentColour, localStudioPreview, newComponents } from '@/lib/storefrontComponents';
 import SectionControls from './SectionControls';
 import ComponentControls from './ComponentControls';
 import LayoutPreview from './LayoutPreview';
@@ -210,8 +210,7 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
                     <option value="discovery">Discovery</option>
                   </select>
                 </label>}
-                {import.meta.env.DEV && import.meta.env.VITE_STUDIO_FLUTTER_PREVIEW === 'true' &&
-                  ['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+                {localStudioPreview() &&
                   ['RETAIL', 'FOOD_BEVERAGE'].includes(category) && !compared &&
                   (!components || previewPage === 'store') && !source.state && !source.error &&
                   items.length > 0 && items.length <= 500

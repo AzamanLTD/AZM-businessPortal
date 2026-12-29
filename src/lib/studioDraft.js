@@ -1,3 +1,5 @@
+import { validActionCorners } from './storefrontComponents';
+
 // Project only public display fields. Do not serialise the business, a private
 // product record, session details, or the rest of the experience blueprint.
 function fields(source, names) {
@@ -20,7 +22,10 @@ function art(value) {
 
 function sectionDraft(value) {
   const out = fields(value, 'version flow price paper accent iconFill calories frame');
-  if (value.forms) out.forms = fields(value.forms, 'masthead hero detail navigation card basket checkout receipt discovery');
+  if (value.forms?.corners !== undefined && !validActionCorners(value.forms.corners)) {
+    throw new Error('Unsupported product button shape');
+  }
+  if (value.forms) out.forms = fields(value.forms, 'masthead hero detail navigation card corners basket checkout receipt discovery');
   if (value.categoryArt) out.categoryArt = value.categoryArt.map(art);
   out.blocks = value.blocks.map(block => ({
     ...fields(block, 'kind id productId fill sticker x y size opacity blur composition'),

@@ -6,6 +6,8 @@ import { ArrowDown, ArrowUp, Plus } from '@/components/icons';
 import { Button } from '@/components/instrument';
 import { safeImageUrl } from '@/lib/safeUrl';
 import pack from '@/assets/studio/fluent-v1/catalog.json';
+import { ACTION_CORNERS, canPublishCorners, localStudioPreview } from '@/lib/storefrontComponents';
+import { SWIPE_FORMS } from './SwipeBanner';
 
 export const baseSections = {
   version: 1, flow: 'rail', price: 'below', paper: null, accent: null,
@@ -335,6 +337,14 @@ export default function SectionControls({ businessId, category, value, onChange,
     setUndo(last => [...last.slice(-19), value || null]);
     onChange({ ...s, ...patch });
   };
+  const chooseForm = (part, option) => {
+    const forms = { ...s.forms, [part]: option };
+    if ((part === 'corners' && option === 'classic') ||
+        (part === 'card' && SWIPE_FORMS.includes(option) && localStudioPreview() && !canPublishCorners())) {
+      delete forms.corners;
+    }
+    change({ forms });
+  };
   const move = (i, j) => {
     if (!Number.isInteger(i) || i < 0 || i >= s.blocks.length || i === j || j < 0 || j >= s.blocks.length) return;
     const blocks = [...s.blocks];
@@ -361,13 +371,27 @@ export default function SectionControls({ businessId, category, value, onChange,
         <div className="sfc-section-options">
           {Object.entries(options).map(([value,label]) => <button type="button" key={value}
             aria-pressed={(s.forms?.[part] || 'classic') === value}
-            onClick={() => change({ forms: { ...s.forms, [part]: value } })}>
+            onClick={() => chooseForm(part, value)}>
             {part === 'detail' ? <span aria-hidden="true" className="sfc-detail-example" data-face={value}>Aa</span> : part === 'discovery'
               ? <span className="sfc-shape" aria-hidden="true"><span style={{aspectRatio:({portrait:.76,landscape:1.52})[value] || 1}} /></span>
               : <img loading="lazy" alt="" src={'/studio/sections/' + part + '-' + value + '.png'} />}
             {label}</button>)}
         </div>
       </fieldset>)}
+    {(canPublishCorners() || localStudioPreview()) && !SWIPE_FORMS.includes(s.forms?.card) &&
+      <fieldset>
+        <legend>Product button corners</legend>
+        <div className="sfc-section-options">
+          {Object.entries(ACTION_CORNERS).map(([key, label]) =>
+            <button type="button" key={key}
+              aria-pressed={(s.forms?.corners ?? 'classic') === key}
+              onClick={() => chooseForm('corners', key)}>
+              <span aria-hidden="true" className="sfc-corner-example" data-corners={key} />
+              {label}
+            </button>)}
+        </div>
+        {!canPublishCorners() && <p>Preview only. Return to Layout default to save other edits.</p>}
+      </fieldset>}
     <VisualChoice title="Product photo" field="frame" selected={s.frame || 'default'} onChange={change}
       choices={{ default: 'Soft corners', square: 'Square corners', round: 'Oval' }} />
     {category === 'FOOD_BEVERAGE' && <label>Show declared calories on cards<input type="checkbox" checked={!!s.calories} onChange={e => change({ calories: e.target.checked })} /></label>}

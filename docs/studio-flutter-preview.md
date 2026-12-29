@@ -31,6 +31,14 @@ Start the portal with the project’s local test data and VITE_STUDIO_FLUTTER_PR
 
 The local entry point expects the exact window and origin that opened it. A random per-frame session prevents stale responses from a previous window. Each draft carries a growing revision. The editor sends only display fields and accepts only readiness, paint and rejection responses. A missing build, malformed draft or stalled handshake returns the merchant to the existing preview. This is trusted local code running on the same origin. The frame is not an isolation boundary for untrusted scripts.
 
+## Product button shape
+
+With the local preview flag on, build an Eat or Shop page from components and choose **Product button corners**. The default follows the chosen layout. Soft, Squared and Rounded use radii of 12, 4 and 48 logical pixels respectively. The choice affects ordinary product actions, including a single leftover item in an otherwise swipeable layout. Swipe arrows, basket and checkout controls retain their existing shapes.
+
+Until the matching backend and customer app are released, keep VITE_STUDIO_PRODUCT_CORNERS unset. A local change is preview-only and blocks both Save experience and the conflict overwrite action. Choosing **Layout default** removes the override. Choosing a swipe style also drops a temporary preview override and hides the selector. Already supported corner values can be read and displayed without enabling new edits.
+
+Only after both readers support sections.forms.corners should a release owner enable VITE_STUDIO_PRODUCT_CORNERS=true. With this capability enabled, the existing section undo, draft save and confirmation path covers shape edits. A built-in layout without components has no new field.
+
 ## Release boundary
 
 Production builds exclude the opt-in path even if the environment variable is set. Hosting headers have not changed. Review a dedicated hosting policy, content security, read-only asset access, bundle size and real-device parity before considering release. Current coverage excludes checkout, detail pages, shell navigation, branch-specific controls, live offers and customer-specific themes. Stay, Ride and Fuel keep the existing preview.

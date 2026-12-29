@@ -96,6 +96,11 @@
 .sfc-act { display: flex; align-items: center; min-height: 40px; padding: 10px; border-radius: 48px; background: var(--pick); color: var(--on); font: 600 14px/1.15 var(--font); }
 .sfc-act svg { flex: none; }
 .sfc-act--bar { width: 100%; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 6px; border-radius: 12px; }
+.sfc-corner-example { display: block; width: 62px; height: 32px; background: currentColor; border-radius: 48px; }
+.sfc-corner-example[data-corners='classic'] { background: transparent; border: 2px dashed currentColor; }
+.sfc-corner-example[data-corners='soft'], .sfc-cards[data-corners='soft'] .sfc-act { border-radius: 12px; }
+.sfc-corner-example[data-corners='square'], .sfc-cards[data-corners='square'] .sfc-act { border-radius: 4px; }
+.sfc-corner-example[data-corners='round'], .sfc-cards[data-corners='round'] .sfc-act { border-radius: 48px; }
 
 [data-cards='rows'] { display: grid; gap: 16px; }
 .sfl-phone [data-cards='rows'] > .sfc-card { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 12px; }

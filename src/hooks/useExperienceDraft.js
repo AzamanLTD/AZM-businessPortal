@@ -15,7 +15,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isDraftConflict } from '@/hooks/useStorefront';
 import { experienceToSend, sameExperience as same } from '@/lib/storefrontPresentation';
 import { stylingKept } from '@/lib/storefrontStyling';
-import { componentsKept } from '@/lib/storefrontComponents';
+import { componentsKept, cornerProblem } from '@/lib/storefrontComponents';
 import { toast } from '@/lib/toast';
 
 const SAVED = 'Saved as a storefront draft. Publish your storefront from Storefront Editor to make this experience live.';
@@ -133,7 +133,9 @@ export function useExperienceDraft({ api, queryKey, answer }) {
     onSettled: () => { saving.current = false; },
   });
 
+  const cornerWarning = cornerProblem(draft, (conflict || base)?.blueprint);
   const send = (from) => {
+    if (cornerWarning) return;
     saving.current = true;
     setMessage('');
     setRefused('');
@@ -173,10 +175,11 @@ export function useExperienceDraft({ api, queryKey, answer }) {
     message,
     saving: saveMutation.isPending,
     saveError: saveMutation.error?.message || refused,
+    cornerWarning,
     save: () => { if (draft && base && !conflict && !saving.current) send(base); },
     /** Save what is on screen over the newer settings the merchant was shown. */
     keepMine: () => {
-      if (!conflict || saving.current) return;
+      if (!conflict || saving.current || cornerWarning) return;
       setBase(conflict);
       setConflict(null);
       send(conflict);

@@ -5,7 +5,7 @@ import StudioCanvas from '@/components/storefront/layouts/StudioCanvas';
 import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
 import { studioDraft } from '@/lib/studioDraft';
 import { newPresentation, productItems } from '@/lib/storefrontPresentation';
-import { newComponents } from '@/lib/storefrontComponents';
+import { cornerProblem, newComponents } from '@/lib/storefrontComponents';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -41,6 +41,19 @@ function start(html = '<base href="/studio-flutter/"><script src="flutter_bootst
 }
 
 describe('local Flutter storefront window', () => {
+  it('allows only the agreed corner choices through the draft bridge', () => {
+    const source = draft();
+    for (const value of ['classic', 'soft', 'square', 'round']) {
+      source.sections.forms.corners = value;
+      expect(studioDraft(source).experience.sections.forms.corners).toBe(value);
+      expect(cornerProblem(source, source)).toBeNull();
+    }
+    for (const value of ['constructor', 'toString', 4, {}, null]) {
+      source.sections.forms.corners = value;
+      expect(() => studioDraft(source)).toThrow();
+      expect(cornerProblem(source, source)).toMatch(/valid product/);
+    }
+  });
   it('only offers the opt-in window on a single, loaded catalogue', () => {
     const { category, products, presentation, business } = draft();
     const page = <LayoutEditor category={category} business={business} value={presentation}
