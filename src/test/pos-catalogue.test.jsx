@@ -184,6 +184,43 @@ describe('scanning and searching', () => {
     expect(screen.queryByRole('button', { name: /^Charge/ })).toBeNull();
   });
 
+  it('a branch barcode on keyboard and paired phone needs a specific SKU and still respects the till scope', async () => {
+    mount('type=RETAIL&till=open', rows => {
+      stocked(2, { barcode: '5550001' })(rows);
+      rows.find(p => p.id === 'x2').locationId = 'another-branch';
+    });
+    await waitFor(() => expect(item('Shelf item 1')).toBeTruthy());
+    type('5550001');
+    enter();
+    act(() => phone.handlers.get('device_scan')({ kind: 'BARCODE', value: '5550001' }));
+    expect(toast.stop).toHaveBeenCalledTimes(2);
+    expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/exact SKU/));
+    expect(toast.go).not.toHaveBeenCalled();
+    type('X-2');
+    enter();
+    expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/sold at one branch/));
+    expect(screen.queryByRole('button', { name: /^Charge/ })).toBeNull();
+    type('X-1');
+    enter();
+    expect(screen.getByRole('button', { name: 'One more Shelf item 1' })).toBeInTheDocument();
+  });
+
+  it('never auto-adds the only visible match when a later page could contain another branch', async () => {
+    mount('type=RETAIL&till=open', rows => {
+      stocked(120)(rows);
+      const first = rows.find(p => p.id === 'r1');
+      Object.assign(rows.find(p => p.id === 'x120'), { barcode: first.barcode, locationId: 'another-branch' });
+    }, params => params.get('cursor') ? { status: 429, body: { success: false } } : null);
+    await waitFor(() => expect(screen.getByTestId('pos-catalog-note')).toHaveTextContent('Only 50 items could be loaded'));
+    type('6291003040017');
+    enter();
+    act(() => phone.handlers.get('device_scan')({ kind: 'BARCODE', value: '6291003040017' }));
+    expect(toast.stop).toHaveBeenCalledTimes(2);
+    expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/catalogue is incomplete/));
+    expect(toast.go).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Charge/ })).toBeNull();
+  });
+
   it('does not say a scan was added when the cart already holds all that is left', async () => {
     mount('type=RETAIL&till=open');
     await waitFor(() => expect(item('Shea butter 250g')).toBeTruthy());

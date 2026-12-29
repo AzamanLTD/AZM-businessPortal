@@ -34,6 +34,21 @@ describe('the words', () => {
 });
 
 describe('the History tab', () => {
+  it('distinguishes transfers from figure corrections using only the recorded action', async () => {
+    stockMovements.mockResolvedValue(page([
+      move('a', { kind: 'ADJUST', transferKind: 'DISPATCH' }),
+      move('b', { kind: 'ADJUST', transferKind: 'RECEIVE' }),
+      move('c', { kind: 'ADJUST', transferKind: 'RETURN' }),
+      move('d', { kind: 'ADJUST', ref: 'Transfer 1' }),
+      move('e', { kind: 'RECEIPT', transferKind: 'RETURN' }),
+    ]));
+    mount();
+    const rows = await screen.findAllByTestId('stock-movement');
+    const labels = ['Sent to another branch', 'Received from another branch',
+      'Returned to sending branch', 'Figure corrected', 'Received from supplier'];
+    labels.forEach((label, i) => expect(rows[i]).toHaveTextContent(label));
+  });
+
   it('shows a delivery with its supplier, who received it, the picture and the rest of its lines', async () => {
     stockMovements.mockResolvedValue(page([move('a', {
       kind: 'RECEIPT', supplier: 'Makola', by: 'ama', lineCount: 3,

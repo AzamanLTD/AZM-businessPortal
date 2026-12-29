@@ -37,6 +37,12 @@ const KINDS = {
   ADJUST: { label: 'Figure corrected', icon: Pencil },
 };
 
+const TRANSFER = {
+  DISPATCH: 'Sent to another branch',
+  RECEIVE: 'Received from another branch',
+  RETURN: 'Returned to sending branch',
+};
+
 /** "+24 units", "−1 unit", "No change"; "—" when the server does not know. */
 export function unitsText(change) {
   if (change === null || change === undefined) return '—';
@@ -68,7 +74,9 @@ function Photo({ url }) {
 }
 
 function Movement({ row }) {
-  const { label, icon: Icon } = KINDS[row.kind] || { label: row.kind, icon: History };
+  const { label, icon: Icon } = row.kind === 'ADJUST' && Object.hasOwn(TRANSFER, row.transferKind)
+    ? { label: TRANSFER[row.transferKind], icon: Truck }
+    : KINDS[row.kind] || { label: row.kind, icon: History };
   const lines = asList(row.lines);
   const more = (row.lineCount || 0) - lines.length;
   const facts = [row.ref, row.supplier, row.by && `by ${row.by}`].filter(Boolean).join(' · ');
