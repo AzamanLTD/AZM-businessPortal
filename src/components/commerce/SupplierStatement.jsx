@@ -36,7 +36,9 @@ function BalanceCheck({ outstanding }) {
   );
 }
 
-function History({ data: first, start, read, refresh }) {
+const accessDenied = (error) => [401, 403].includes(error?.statusCode) || error?.code === 'SUPPLIER_ACCESS';
+
+function History({ data: first, start, read, refresh, onDenied }) {
   const [data, setData] = useState(first);
   const [problem, setProblem] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -52,7 +54,9 @@ function History({ data: first, start, read, refresh }) {
       const next = await read({ signal: controller.signal, previous: data });
       if (!controller.signal.aborted) setData(next);
     } catch (error) {
-      if (!controller.signal.aborted) setProblem(error || new Error());
+      if (controller.signal.aborted) return;
+      if (accessDenied(error)) onDenied(error);
+      else setProblem(error || new Error());
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setLoading(false);
@@ -60,9 +64,6 @@ function History({ data: first, start, read, refresh }) {
   }
 
   if (problem) {
-    if (problem.statusCode === 401 || problem.statusCode === 403) {
-      return <QueryFailed error={problem} what="this statement" right="retail.manage" />;
-    }
     return <div style={group}>
       <span role="alert">Could not confirm older entries. The statement may have changed.</span>
       <Button onClick={refresh}>Refresh statement</Button>
@@ -113,6 +114,7 @@ export default function SupplierStatement({ businessId, userId, supplier, onClos
   const [review, setReview] = useState(null);
   const sending = useRef(false);
   const [receipt, setReceipt] = useState(null);
+  const [denied, setDenied] = useState(null);
   const payment = kind === 'PAYMENT';
   const balance = statement.data?.outstanding;
   const entered = amountInput(amount);
@@ -134,16 +136,25 @@ export default function SupplierStatement({ businessId, userId, supplier, onClos
     onSettled: () => { sending.current = false; },
   });
   const status = write.error?.statusCode;
-  const refused = status === 403 || status === 401;
+  const refusal = denied || [statement.error, write.error].find(accessDenied);
+  const unavailable = Boolean(refusal) || statement.isFetching || statement.isError || !statement.data;
+  // A subsequent successful query must not bring a denied review back to life.
+  useEffect(() => {
+    if (refusal) {
+      setDenied(refusal);
+      start(null);
+    }
+  }, [refusal]);
   const changed = status === 409 || status === 400 || status === 404;
 
   function check(event) {
     event.preventDefault();
-    if (!valid || statement.isFetching || review) return;
+    if (!valid || unavailable || review) return;
     setReview({
       body: {
         requestId: crypto.randomUUID(), kind, amountGhs: decimal(entered),
         reference: reference.trim(), expectedOutstandingGhs: decimal(balance),
+        expectedBilledGhs: decimal(statement.data.billed), expectedPaidGhs: decimal(statement.data.paid),
       },
       before: balance, after: payment ? balance - entered : balance + entered,
     });
@@ -152,24 +163,29 @@ export default function SupplierStatement({ businessId, userId, supplier, onClos
   function refresh() {
     start(null);
     write.reset();
-    statement.refetch();
+    return statement.refetch();
   }
 
   function record() {
-    if (!review || sending.current || refused || changed || write.isPending) return;
+    if (!review || sending.current || unavailable || changed || write.isPending) return;
     sending.current = true;
     // Freeze the reviewed balance, amount, reference and UUID on a timeout.
     // A retry can only ask for the very same receipt.
     write.mutate(review.body, {
-      onSuccess: (entry) => {
-        refresh();
-        setReceipt(entry);
+      onSuccess: async (entry) => {
+        // A confirmed record does not grant permission to view the ledger.
+        // Wait for the current worker's fresh read before showing any receipt.
+        const updated = await refresh();
+        if (updated.isSuccess && updated.data) setReceipt(entry);
       },
     });
   }
 
   function body() {
-    if (refused) return <QueryFailed error={write.error} what="this statement" right="retail.manage" />;
+    if (refusal?.statusCode === 401) return <div role="alert">Sign in again to view this statement.</div>;
+    if (refusal) return <QueryFailed error={refusal} what="this statement" right="retail.manage" />;
+    if (statement.isFetching) return <Skel h={48} />;
+    if (statement.isError || !statement.data) return <QueryFailed query={statement} what="this statement" right="retail.manage" />;
     if (review) return (
       <div style={group}>
         <strong>Record this {label(kind)}?</strong>
@@ -191,10 +207,8 @@ export default function SupplierStatement({ businessId, userId, supplier, onClos
         </div>
       </div>
     );
-    if (statement.isFetching) return <Skel h={48} />;
-    if (statement.isError || !statement.data) return <QueryFailed query={statement} what="this statement" right="retail.manage" />;
     if (!kind) return <History key={statement.dataUpdatedAt} data={statement.data} start={start}
-      read={api.read} refresh={refresh} />;
+      read={api.read} refresh={refresh} onDenied={setDenied} />;
     return (
       <form style={group} onSubmit={check}>
         <strong>Record {label(kind)}</strong>
@@ -213,7 +227,7 @@ export default function SupplierStatement({ businessId, userId, supplier, onClos
 
   return (
     <Dialog open title={`Statement · ${supplier.name}`} width={490} onClose={write.isPending ? undefined : onClose}>
-      {receipt && <p role="status">Recorded {label(receipt.kind)} {receipt.reference} for {cedis(receipt.amount)}.</p>}
+      {receipt && !unavailable && <p role="status">Recorded {label(receipt.kind)} {receipt.reference} for {cedis(receipt.amount)}.</p>}
       {body()}
       <Button variant="ghost" disabled={write.isPending} onClick={onClose}>Close statement</Button>
     </Dialog>
