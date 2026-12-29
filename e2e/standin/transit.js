@@ -1293,6 +1293,13 @@ export function transitStandIn(q, who) {
     return ok({ success: true, parcels });
   }));
 
+  // The desk reconciles an uncertain result through the parcel record.
+  add('GET', /^\/api\/business-os\/transit\/cargo\/([^/]+)$/, 'cargo', gated(['transit.cargo.view'], (m) => {
+    const parcel = parcelById(m[1]);
+    if (!parcel) return notFound('Parcel not found');
+    return ok({ success: true, parcel: parcelRow(parcel), history: [] });
+  }));
+
   // routes/businessOSRideRoutes.js POST /api/business-os/transit/cargo — requirePermission('transit.cargo.manage'); { success, parcel, handoverCode }: the code is answered here and nowhere else
   add('POST', /^\/api\/business-os\/transit\/cargo$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
     const trip = b.transitTripId ? tripById(b.transitTripId) || tripNo[b.transitTripId] : null; // the home trip list names them t1, t2
@@ -1349,12 +1356,15 @@ export function transitStandIn(q, who) {
   }));
 
   // routes/businessOSRideRoutes.js POST .../cargo/:id/code — a new code, answered once; a parcel from before gets its number too
-  add('POST', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/code$/, 'cargo-write', gated(['transit.cargo.manage'], (m) => {
+  add('POST', /^\/api\/business-os\/transit\/cargo\/([^/]+)\/code$/, 'cargo-write', gated(['transit.cargo.manage'], (m, b) => {
     const c = parcelById(m[1]);
     if (!c) return notFound('Parcel not found');
     if (PARCEL_NEXT[c.status].length === 0) return conflict('That step does not come next.', { code: 'PARCEL_STEP' });
-    Object.assign(c, { code: '730264', tries: 0, waybillNumber: c.waybillNumber || 'W-4H8TQX' });
-    return ok({ success: true, parcel: parcelRow(c), handoverCode: c.code });
+    if (b.expectedTripId !== c.transitTripId || b.expectedUpdatedAt !== c.updatedAt) {
+      return conflict('The parcel changed.', { code: 'PARCEL_CHANGED' });
+    }
+    Object.assign(c, { code: '730264', tries: 0, waybillNumber: c.waybillNumber || 'W-4H8TQX', updatedAt: nowIso() });
+    return ok({ success: true, changed: true, parcel: parcelRow(c), handoverCode: c.code });
   }));
 
   // routes/businessOSRideRoutes.js POST .../cargo/move { parcelIds, tripId }
@@ -1362,8 +1372,14 @@ export function transitStandIn(q, who) {
     const trip = tripById(b.tripId);
     if (!trip) return notFound('Trip not found');
     const rows = (b.parcelIds || []).map(parcelById).filter(Boolean);
-    rows.forEach((c) => Object.assign(c, { transitTripId: trip.id, status: 'PENDING', loadedAt: null }));
-    return ok({ success: true, moved: rows.length, trip: { id: trip.id }, parcels: rows.map(parcelRow) });
+    if (b.expectedDepartureAt !== trip.departureAt || b.origin !== trip.origin || b.destination !== trip.destination) {
+      return conflict('The departure changed.', { code: 'TRIP_CHANGED' });
+    }
+    if (rows.some(c => !b.expectedParcels?.some(p => p.id === c.id && p.expectedTripId === c.transitTripId && p.expectedUpdatedAt === c.updatedAt))) {
+      return conflict('The parcel changed.', { code: 'PARCEL_CHANGED' });
+    }
+    rows.forEach((c) => Object.assign(c, { transitTripId: trip.id, status: 'PENDING', loadedAt: null, updatedAt: nowIso() }));
+    return ok({ success: true, moved: rows.length, trip, parcels: rows.map(parcelRow) });
   }));
 
   // routes/businessOSRideRoutes.js PATCH .../cargo/:id { priceGhs }
@@ -1379,9 +1395,10 @@ export function transitStandIn(q, who) {
     const c = parcelById(m[1]);
     if (!c) return notFound('Parcel not found');
     if (!/^https?:\/\/\S+$/i.test(String(b.proofOfDeliveryUrl))) return invalid('Add the photo of the handover.', { code: 'PROOF_INVALID' });
-    if (c.status === 'IN_TRANSIT') parcelStep(c, 'DELIVERED');
+    const changed = c.status === 'IN_TRANSIT';
+    if (changed) parcelStep(c, 'DELIVERED');
     c.proofOfDeliveryUrl = b.proofOfDeliveryUrl;
-    return ok({ success: true, parcel: parcelRow(c), cargo: parcelRow(c) });
+    return ok({ success: true, changed, parcel: parcelRow(c), cargo: parcelRow(c) });
   }));
 
   // routes/businessOSRoutes.js DELETE /api/business-os/transit/cargo/:id — requirePermission('transit.cargo.manage'); { success: true }; only a PENDING parcel: 404 'Parcel not found or already loaded'

@@ -132,7 +132,7 @@ export default function TransitManifests() {
   const { ready, can } = useRights();
   const mayTrips = can('transit.trips.view');
   const mayManifest = can('transit.manifests.view');
-  const { isAdminView } = useAuth();
+  const { isAdminView, user, bizProfile } = useAuth();
   const inUse = usePaneActive();
   const mayBoard = !isAdminView && can('transit.manifests.manage');
   const mayRecordPaid = !isAdminView && can(RESERVATION_CONFIRM);
@@ -162,9 +162,10 @@ export default function TransitManifests() {
 
   const tripsQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-ops-trips'],
+    queryKey: ['transit-ops-trips', user?.id, bizProfile?.id],
+    placeholderData: () => undefined,
     queryFn: async () => {
-      const answer = await transitOpsApi.trips();
+      const answer = await transitOpsApi.trips(bizProfile?.id);
       const list = Array.isArray(answer) ? answer : answer?.trips;
       if (!Array.isArray(list)) throw new Error('The answer about the trip list could not be read.');
       return list;
@@ -188,9 +189,9 @@ export default function TransitManifests() {
 
   const cargoQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-manifest-cargo', selectedTrip],
+    queryKey: ['transit-manifest-cargo', selectedTrip, user?.id, bizProfile?.id],
     queryFn: async () => {
-      const answer = await cargoApi.list({ tripId: selectedTrip });
+      const answer = await cargoApi.list({ tripId: selectedTrip }, bizProfile?.id);
       if (!answer || !Array.isArray(answer.parcels)) throw new Error('The answer about the parcels could not be read.');
       return answer.parcels;
     },
@@ -503,7 +504,11 @@ export default function TransitManifests() {
                       <div className="i-row__end">
                         <ParcelPrice parcel={p} mayManage={mayMoveCargo} onSaved={refreshManifest} />
                         <Tag tone={meta.tone} mark={meta.mark}>{meta.label}</Tag>
-                        {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={refreshManifest} />}
+                        {mayMoveCargo && <ParcelSteps parcel={p} trips={trips} onSaved={(step) => {
+                          refreshManifest();
+                          if (step === 'move') qc.invalidateQueries({ queryKey: ['transit-ops-trips', user?.id, bizProfile?.id] });
+                          qc.invalidateQueries({ queryKey: ['transit-cargo'] });
+                        }} />}
                       </div>
                     </div>
                   );
