@@ -841,6 +841,72 @@ describe('Guest book', () => {
 });
 
 describe('Messages', () => {
+  const cartChat = ({ canOffer = true, wrongId = false, status = 'OPEN' } = {}) => {
+    let cart = {
+      id: 'cart-1', messageId: 'm-3', status, subtotalGhs: '500.00', totalGhs: '490.00',
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      items: [{ productId: 'p1', quantity: 2, name: 'Cotton shirt', variants: { size: 'XL' }, unitGhs: '250.00' }],
+    };
+    mount(Messages, { extra: 'type=RETAIL', first: [
+      { verb: 'GET', pattern: /\/direct-messages\/cart-questions$/, answer: (_m, _b, url) => ({
+        status: 200, body: { success: true, carts: url.includes('userId=301') ? [cart] : [], canOffer, completedPurchases: 4 },
+      }) },
+      { verb: 'POST', pattern: /\/direct-messages\/cart-offer$/, answer: (_m, body) => {
+        const saved = { ...cart, status: 'OFFERED', offeredTotalGhs: body.offeredTotalGhs };
+        if (!wrongId) cart = saved;
+        return { status: 200, body: { success: true, cart: wrongId ? { ...saved, id: 'other' } : saved } };
+      } },
+    ] });
+  };
+  async function openCart(options) {
+    cartChat(options);
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    fireEvent.click(await screen.findByRole('button', { name: /Review cart/ }));
+    return within(await screen.findByRole('dialog'));
+  }
+  it('ties the cart to this chat and offers a lower total in exact cedis', async () => {
+    const form = await openCart();
+    expect(form.getByText('2 × Cotton shirt XL')).toBeTruthy();
+    expect(form.getByText(/Completed purchases here · 4/)).toBeTruthy();
+    expect(form.getByText(/Delivery is separate/)).toBeTruthy();
+    const price = form.getByLabelText('New cart price in cedis');
+    for (const value of ['0', '450.001', '490', '500', '4e2']) {
+      fireEvent.change(price, { target: { value } });
+      expect(form.getByText('Offer price').closest('button').disabled).toBe(true);
+    }
+    fireEvent.change(price, { target: { value: '450' } });
+    expect(form.getByText(/Customer saves GH₵ 40.00/)).toBeTruthy();
+    fireEvent.click(form.getByText('Offer GH₵ 450.00'));
+    await form.findByText('Offer sent');
+    expect(bodyOf('POST', '/direct-messages/cart-offer')).toEqual({
+      cartId: 'cart-1', businessId: 'biz-1', userId: 301, offeredTotalGhs: '450.00',
+    });
+  });
+  it('keeps chat available without revealing customer history or pricing controls', async () => {
+    const form = await openCart({ canOffer: false });
+    expect(form.queryByText(/Completed purchases/)).toBeNull();
+    expect(form.queryByLabelText('New cart price in cedis')).toBeNull();
+    expect(form.getByText('2 × Cotton shirt XL')).toBeTruthy();
+  });
+  it('refuses an offer receipt belonging to another cart', async () => {
+    const form = await openCart({ wrongId: true });
+    fireEvent.change(form.getByLabelText('New cart price in cedis'), { target: { value: '445.50' } });
+    fireEvent.click(form.getByText('Offer GH₵ 445.50'));
+    expect(await form.findByRole('alert')).toBeTruthy();
+    expect(form.queryByText('Offer sent')).toBeNull();
+  });
+  it('does not let staff reprice an expired cart or bring it into another thread', async () => {
+    cartChat({ status: 'EXPIRED' });
+    fireEvent.click(await screen.findByTestId('chat-301'));
+    fireEvent.click(await screen.findByRole('button', { name: /Expired · GH₵/ }));
+    expect(screen.queryByLabelText('New cart price in cedis')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('chat-302'));
+    await within(screen.getByRole('log')).findByText('Is my order ORD-261128-4F2A ready? We are at the gate.');
+    expect(screen.queryByRole('button', { name: /Expired · GH₵/ })).toBeNull();
+    expect(hit('POST', '/api/direct-messages/cart-offer')).toBe(false);
+  });
   it('removes the previous chat and holds Send until the selected thread loads', async () => {
     mount(Messages);
     fireEvent.click(await screen.findByTestId('chat-301'));

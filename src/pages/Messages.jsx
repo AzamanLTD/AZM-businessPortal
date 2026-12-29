@@ -27,6 +27,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { Avatar, Button, Card, CardHead, Dialog, Empty, Failed, Input, PageHead, Skel } from '@/components/instrument';
 import { toast } from '@/lib/toast';
 import { failureText, useRight } from '@/lib/restaurantModel';
+import { CartQuestion, useCartQuestions } from './CartQuestions';
 
 const EVERY = 5_000;
 const AFTER_A_FAILURE = 20_000;
@@ -56,8 +57,8 @@ const whenOf = (iso) => {
 };
 
 export default function Messages() {
-  const { bizProfile } = useAuth();
-  return <ShopMessages key={bizProfile?.id} businessId={bizProfile?.id} />;
+  const { bizProfile, user } = useAuth();
+  return <ShopMessages key={`${user?.id}-${bizProfile?.id}`} businessId={bizProfile?.id} />;
 }
 
 function ShopMessages({ businessId }) {
@@ -98,6 +99,7 @@ function ShopMessages({ businessId }) {
   const ready = thread.isSuccess && !thread.isPlaceholderData && Array.isArray(thread.data?.messages)
     && (thread.data.messages.length > 0 || !current?.lastMessagePreview);
   const messages = ready ? thread.data.messages : [];
+  const questions = useCartQuestions(businessId, right.ask && selected?.id, messages.at(-1)?.id);
 
   const send = useMutation({
     mutationFn: async (body) => {
@@ -264,6 +266,10 @@ function ShopMessages({ businessId }) {
                       }}>
                         {m.by && <div className="i-caption" style={{ marginBottom: 4 }}>{m.by}</div>}
                         <div>{m.text}</div>
+                        {customer && questions.carts.has(String(m.id)) && (
+                          <CartQuestion key={questions.carts.get(String(m.id)).id} questions={questions}
+                            cart={questions.carts.get(String(m.id))} name={selected.name} />
+                        )}
                         <div className="i-num" style={{ marginTop: 4, textAlign: 'right', fontSize: 13, lineHeight: 1.2, opacity: 0.7 }}>{whenOf(m.createdAt)}{whenOf(m.createdAt) === timeOf(m.createdAt) ? '' : `, ${timeOf(m.createdAt)}`}</div>
                       </div>
                     </div>

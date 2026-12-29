@@ -936,6 +936,9 @@ export function restaurantStandIn(q, who) {
       }) },
 
     // ── Customer messages ───────────────────────────────────────────────────
+    { verb: 'GET', pattern: /^\/api\/direct-messages\/cart-questions$/, feed: 'cart-questions',
+      answer: () => mayReadChats() ? ok({ success: true, canOffer: false, completedPurchases: null, carts: [] })
+        : fail(403, 'Customer messages are not available.') },
     // routes/businessDirectMessageRoutes.js GET /api/direct-messages/business-inbox?businessId= — BusinessDirectMessageService.businessInbox:
     // the owner, an admin looking in, or staff with customers.messages (else 403); a businessId that is not the caller's business is 403;
     // { success, conversations:[{ id, user:{ id, name, avatarUrl }, lastMessagePreview, lastMessageTime, unreadCount }] }.
