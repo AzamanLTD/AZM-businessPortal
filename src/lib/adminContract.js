@@ -129,6 +129,7 @@ export const ADMIN_ROUTE_CONTRACT = {
 
   // ── Owner-only (no admin-capable data; refuse the route) ───────────────────
   '/checkin': { level: 'owner-only' },
+  '/hotel-event-entry': { level: 'owner-only' },
   // A hotel's stay terms: GET /api/reservations/policy/checkin and
   // /policy/penalties find the business by the caller and answer an admin
   // "Business profile not found." (checked against the server, 30 Nov).

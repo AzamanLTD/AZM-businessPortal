@@ -411,6 +411,9 @@ describe('front desk handoffs', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move guest' }));
     expect((await within(dialog).findByTestId('move-error')).textContent).toBe('New room is not available');
     expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(asked('POST', /move-room$/)[0].body).toMatchObject({
+      expectedRoomId: expect.any(String), expectedStatus: 'CHECKED_IN', newRoomId: target.value,
+    });
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move guest' }));
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith(expect.stringMatching(/is moved to room 305$/)));
@@ -474,6 +477,27 @@ describe('room bill', () => {
     await waitFor(() => expect(screen.getByText('Lunch at the Pool Bar')).toBeTruthy());
   });
 
+  it.each(['tab', 'merchant', 'ledger'])('does not announce cash with an inconsistent %s', async (field) => {
+    mount(<HotelFrontDesk />, startServer());
+    await screen.findByText('kojo.appiah');
+    fireEvent.click(within(room205()).getByTestId('room-bill-open'));
+    await screen.findByTestId('room-bill-lines');
+    const base = window.fetch;
+    vi.stubGlobal('fetch', async (input, init = {}) => {
+      if (!/settle-cash$/.test(String(input.url || input))) return base(input, init);
+      const answer = await (await base(input, init)).json();
+      if (field === 'tab') answer.data.tabId = 'other';
+      if (field === 'merchant') answer.data.businessProfileId = 'other';
+      if (field === 'ledger') answer.data.cashRecord.match = 'REVERSED';
+      return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Paid in cash' }));
+    fireEvent.change(screen.getByLabelText('Cash received (GH₵)'), { target: { value: '7720' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Take the cash' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith(expect.stringMatching(/could not be confirmed/)));
+    expect(toast.go).not.toHaveBeenCalledWith(expect.stringMatching(/Paid in cash/));
+  });
+
   it('takes cash at the desk, and refuses less than the bill before asking', async () => {
     mount(<HotelFrontDesk />, startServer());
     await screen.findByText('kojo.appiah');
@@ -486,7 +510,10 @@ describe('room bill', () => {
     fireEvent.change(screen.getByLabelText('Cash received (GH₵)'), { target: { value: '7720' } });
     fireEvent.click(screen.getByRole('button', { name: 'Take the cash' }));
     await waitFor(() => expect(asked('POST', /\/settle-cash$/)).toHaveLength(1));
-    expect(asked('POST', /\/settle-cash$/)[0].body).toMatchObject({ cashReceived: '7720' });
+    expect(asked('POST', /\/settle-cash$/)[0].body).toMatchObject({
+      cashReceived: '7720', expectedRoomId: expect.any(String), expectedTabId: 'tab-room-205',
+      expectedItemIds: expect.any(Array), expectedTotalGhs: '7715.00',
+    });
     expect(asked('POST', /\/settle-cash$/)[0].body.idempotencyKey).toBeTruthy();
     await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Paid in cash. Change: GH₵ 5.00.'));
     expect(screen.getByText('Paid in cash')).toBeTruthy();

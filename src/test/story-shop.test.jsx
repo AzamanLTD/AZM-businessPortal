@@ -152,10 +152,21 @@ describe('posting', () => {
   const choose = async (id) => fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(`Item ${id}`) }));
   const addFile = (name, type) => fireEvent.change(screen.getByLabelText('Photo or video for the story'), { target: { files: [new File(['x'], name, { type })] } });
 
+  it.each([
+    ['marketing.publish', false],
+    ['marketing.publish,hotel.events.admit', true],
+  ])('shows Stay scheduling separately from the door scanner with %s', async (rights, admit) => {
+    mount({ category: 'HOSPITALITY', as: 'staff', rights });
+    await openTab();
+    expect(await screen.findByRole('button', { name: 'Upcoming events' })).toBeTruthy();
+    expect(Boolean(screen.queryByRole('button', { name: 'Check-in & attendance' }))).toBe(admit);
+  });
+
   it('posts a hotel event photo without a room and keeps caption and preview in sync', async () => {
     const auth = mount({ category: 'HOSPITALITY' });
     await openTab();
     const mark = await screen.findByLabelText('Show in Stay Events');
+    expect(screen.getByRole('button', { name: 'Check-in & attendance' })).toBeTruthy();
     const words = screen.getByLabelText('A few words');
     expect(screen.getByText(/Keep #event/).textContent).toContain('24 hours');
     fireEvent.change(words, { target: { value: 'Jazz #events' } });

@@ -25,7 +25,7 @@ import { openTabsFrom } from '@/lib/counterModel';
 import { Cedi } from '@/lib/CediRate';
 import { toast } from '@/lib/toast';
 import {
-  billStatus, cashBody, chargeBody, lineSource, readRoomBill, tableTabLabel, tablesToCharge,
+  billStatus, cashBody, cashReview, matchesCashReview, chargeBody, lineSource, readRoomBill, tableTabLabel, tablesToCharge,
 } from '@/lib/roomBillModel';
 
 const COL = { display: 'flex', flexDirection: 'column', gap: 14 };
@@ -34,7 +34,7 @@ const ACTIONS = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 
 const newKey = () => `room-cash-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-export default function RoomBillDialog({ stay, can, onClose, onChanged, guestName }) {
+export default function RoomBillDialog({ businessId, scope, stay, can, onClose, onChanged, guestName }) {
   const open = Boolean(stay);
   const queryClient = useQueryClient();
   const [mode, setMode] = useState(null); // null | 'charge' | 'table' | 'cash'
@@ -44,7 +44,8 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
   // One key per cash settle: a retry after a lost answer is the same settle.
   const cashKey = useRef(newKey());
 
-  const key = ['roomBill', stay?.id];
+  const [review, setReview] = useState(null);
+  const key = ['roomBill', stay?.id, scope];
   const billQuery = useQuery({
     ...ASK_NOW,
     queryKey: key,
@@ -55,13 +56,13 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
 
   const tablesQuery = useQuery({
     ...ASK_NOW,
-    queryKey: ['roomBillTables'],
+    queryKey: ['roomBillTables', scope],
     queryFn: async () => tablesToCharge(openTabsFrom(await marketplaceApi.getOpenTabs())),
     enabled: open && mode === 'table',
     retry: false,
   });
 
-  const reset = () => { setMode(null); setCharge({ name: '', amount: '', quantity: '1' }); setTableId(''); setCash(''); };
+  const reset = () => { setReview(null); setMode(null); setCharge({ name: '', amount: '', quantity: '1' }); setTableId(''); setCash(''); };
   const close = () => { reset(); onClose(); };
   const changed = (answer, message) => {
     const next = readRoomBill(answer);
@@ -94,18 +95,49 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
   const cashMut = useMutation({
     ...SEND_NOW,
     mutationFn: (body) => roomBillApi.settleCash(stay.id, body),
-    onSuccess: (a) => {
+    onSuccess: (a, submitted) => {
+      const receipt = readRoomBill(a);
+      const { cashReceived, idempotencyKey, ...expected } = submitted;
+      const record = a?.data?.cashRecord;
+      if (!idempotencyKey || a?.success !== true || a.currency !== 'GHS' ||
+          !businessId || a.data?.businessProfileId !== businessId || a.data.reviewedCash !== true ||
+          record?.match !== 'MATCHED' || record.currency !== 'GHS' || !record.receiptId ||
+          Number(record.amountGhs) !== Number(expected.expectedTotalGhs) || Number(record.receivedGhs) !== Number(cashReceived) ||
+          record.changeGhs == null || Number(record.changeGhs) !== Number(a.change) ||
+          !receipt?.settled || receipt.status !== 'PAID' || receipt.paymentMethod !== 'CASH' ||
+          !matchesCashReview(expected, receipt, stay) || Number(a.grandTotal) !== Number(expected.expectedTotalGhs) ||
+          a.change == null || !Number.isFinite(Number(a.change)) ||
+          Math.round(Number(a.change) * 100) !== Math.round(Number(cashReceived) * 100) - Math.round(Number(a.grandTotal) * 100)) {
+        toast.stop('Cash could not be confirmed. Check the room bill before trying again.');
+        reset();
+        queryClient.invalidateQueries({ queryKey: key });
+        onChanged?.();
+        return;
+      }
       cashKey.current = newKey();
       const change = a && a.change != null && Number(a.change) > 0 ? ` Change: GH₵ ${Number(a.change).toFixed(2)}.` : '';
       changed(a, `Paid in cash.${change}`);
     },
-    onError: refused('The cash payment was refused.'),
+    onError: (e) => {
+      toast.stop(e?.message || 'Check the room bill before trying again.');
+      reset();
+      queryClient.invalidateQueries({ queryKey: key });
+      onChanged?.();
+    },
   });
 
   const chargeCheck = useMemo(() => (mode === 'charge' ? chargeBody(charge) : null), [mode, charge]);
   const cashCheck = useMemo(
-    () => (mode === 'cash' && cash.trim() ? cashBody({ cash, totalGhs: bill?.totalGhs, key: cashKey.current }) : null),
-    [mode, cash, bill],
+    () => {
+      if (mode !== 'cash') return null;
+      if (!can.settle || bill?.status !== 'OPEN' || bill.settled || !matchesCashReview(review, bill, stay)) {
+        return { error: 'Check the guest, room and charges again before taking cash.' };
+      }
+      if (!cash.trim()) return null;
+      const check = cashBody({ cash, totalGhs: bill.totalGhs, key: cashKey.current });
+      return check.body ? { body: { ...check.body, ...review } } : check;
+    },
+    [mode, cash, bill, review, stay, can.settle],
   );
 
   const isOpen = bill?.status === 'OPEN';
@@ -202,12 +234,12 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
               )}
 
               {mode === 'cash' && (
-                <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body && !billQuery.isError) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
+                <form onSubmit={(e) => { e.preventDefault(); if (cashCheck?.body && !cashMut.isPending && !billQuery.isError && !billQuery.isFetching) cashMut.mutate(cashCheck.body); }} style={COL} data-testid="room-bill-cash-form">
                   <Input label="Cash received (GH₵)" inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value)}
                     hint={cashCheck?.error || 'The change is worked out by Azaman.'} aria-invalid={Boolean(cashCheck?.error)} />
                   <div style={{ ...ACTIONS, justifyContent: 'flex-end' }}>
                     <Button type="button" variant="ghost" onClick={reset}>Cancel</Button>
-                    <Button type="submit" variant="primary" icon={Banknote} busy={cashMut.isPending} disabled={!cashCheck?.body || billQuery.isError}>Take the cash</Button>
+                    <Button type="submit" variant="primary" icon={Banknote} busy={cashMut.isPending} disabled={!cashCheck?.body || billQuery.isError || billQuery.isFetching}>Take the cash</Button>
                   </div>
                 </form>
               )}
@@ -223,7 +255,7 @@ export default function RoomBillDialog({ stay, can, onClose, onChanged, guestNam
                   {can.settle && isOpen && hasLines && (
                     <>
                       <Button size="sm" variant="primary" icon={ReceiptText} busy={finalizeMut.isPending} disabled={billQuery.isError} onClick={() => finalizeMut.mutate()}>Bring the bill</Button>
-                      <Button size="sm" variant="ghost" icon={Banknote} disabled={billQuery.isError} onClick={() => setMode('cash')}>Paid in cash</Button>
+                      <Button size="sm" variant="ghost" icon={Banknote} disabled={billQuery.isError} onClick={() => { setReview(cashReview(bill, stay)); setMode('cash'); }}>Paid in cash</Button>
                     </>
                   )}
                 </div>

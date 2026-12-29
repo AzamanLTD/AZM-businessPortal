@@ -987,7 +987,11 @@ export function hotelStandIn(q, who) {
       if (body.cashReceived != null && Number(body.cashReceived) < Number(total)) return { status: 400, body: { success: false, code: 'INSUFFICIENT_CASH', message: 'Cash received is less than the bill.' } };
       Object.assign(b, { status: 'PAID', paymentMethod: 'CASH' });
       const change = body.cashReceived != null ? money(Number(body.cashReceived) - Number(total)) : '0.00';
-      return ok({ success: true, currency: 'GHS', subtotal: total, taxTotal: '0.00', grandTotal: total, change, data: billView(s) });
+      return ok({ success: true, currency: 'GHS', subtotal: total, taxTotal: '0.00', grandTotal: total, change, data: {
+        ...billView(s), businessProfileId: BIZ, reviewedCash: true,
+        cashRecord: { match: 'MATCHED', currency: 'GHS', receiptId: 'cash-' + b.tabId,
+          amountGhs: total, receivedGhs: body.cashReceived, changeGhs: change },
+      } });
     })),
     // controllers/reservationController.js:516 PATCH /api/reservations/:reservationId/checkin — protect; owner or staff with reservations.manage / hotel.front_desk.manage (an admin is refused 403 NOT_PERMITTED); a stay paid in the app is refused 409 QR_CHECKIN_REQUIRED; { success, reservation }; the room and housekeeping are not touched
     route('PATCH', /^\/api\/reservations\/([^/]+)\/checkin$/, 'checkin', (m) => {

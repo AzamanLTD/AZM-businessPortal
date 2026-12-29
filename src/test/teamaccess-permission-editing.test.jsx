@@ -35,9 +35,9 @@ vi.mock('@/lib/api', () => ({
     create: (d) => requestMock('/api/business-os/employees', { method: 'POST', body: d }),
     update: (id, d) => requestMock(`/api/business-os/employees/${id}`, { method: 'PATCH', body: d }),
     remove: (id) => requestMock(`/api/business-os/employees/${id}`, { method: 'DELETE' }),
-    setPermissions: (id, permissions) =>
-      requestMock(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: { permissions } }),
-    updateRole: (id, role) => requestMock(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: { role } }),
+    setPermissions: (id, permissions, rightsVersion) =>
+      requestMock(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: { permissions, rightsVersion } }),
+    updateRole: (id, role, rightsVersion) => requestMock(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: { role, rightsVersion } }),
   },
   businessOS: {
     getPermissionTemplates: () => requestMock('/api/business-os/permission-templates'),
@@ -67,8 +67,11 @@ const TEMPLATES = {
     employees: [
       { key: 'employees.view', label: 'View employees', module: 'Workforce' },
     ],
+    hotels: [
+      { key: 'hotel.events.admit', label: 'Admit event guests', module: 'Hotels' },
+    ],
   },
-  allKeys: ['orders.view', 'orders.manage', 'orders.refund', 'employees.view'],
+  allKeys: ['orders.view', 'orders.manage', 'orders.refund', 'employees.view', 'hotel.events.admit'],
 };
 
 // The rows as GET /api/business-os/employees sends them: no name or email of their own, a `user`.
@@ -110,6 +113,65 @@ beforeEach(() => {
 // right she holds change her rights or role (employeeService.js
 // assertMayManage), so the person editing holds orders.view too.
 describe('TeamAccess — permission editing flow (Finding 3)', () => {
+  it('keeps a stale draft from restoring a revoked door grant after a server conflict', async () => {
+    const versions = ['0123456789abcdef', '0123456789abcdee'];
+    let reads = 0;
+    await renderTeamAccess({
+      bizProfile: { id: 'inn', userId: 'user-1', category: 'HOSPITALITY' },
+      impl: async url => {
+        if (url.endsWith('/permission-templates')) return TEMPLATES;
+        if (url.endsWith('/permissions')) throw Object.assign(new Error('Rights changed'), { code: 'RIGHTS_CHANGED', statusCode: 409 });
+        const rightsVersion = versions[reads++];
+        const permissions = reads === 1 ? ['hotel.events.admit'] : [];
+        return { employees: [{ ...EMPLOYEES.employees[0], rightsVersion, permissions }] };
+      },
+    });
+    const edit = () => fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
+    edit();
+    expect(screen.getByLabelText('Admit event guests').checked).toBe(true);
+    fireEvent.click(screen.getByText('Save permissions'));
+    expect(await screen.findByText(/Cancel and reopen the editor/)).toBeTruthy();
+    expect(requestMock).toHaveBeenCalledWith('/api/business-os/employees/emp-1/permissions',
+      { method: 'POST', body: { permissions: ['hotel.events.admit'], rightsVersion: versions[0] } });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByText('Save permissions').closest('button').disabled).toBe(true);
+    expect(toastGo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Cancel'));
+    edit();
+    expect(screen.getByLabelText('Admit event guests').checked).toBe(false);
+  });
+
+  it('sends the rights version shown when confirming a change of role', async () => {
+    const rightsVersion = '0123456789abcdef';
+    await renderTeamAccess({
+      bizProfile: { id: 'inn', userId: 'user-1', category: 'HOSPITALITY' },
+      impl: async url => url.endsWith('/permission-templates') ? TEMPLATES
+        : { employees: [{ ...EMPLOYEES.employees[0], rightsVersion }] },
+    });
+    fireEvent.change(screen.getByLabelText('Role of ama.mensah'), { target: { value: 'CHEF' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Change to chef/i }));
+    await waitFor(() => expect(requestMock).toHaveBeenCalledWith('/api/business-os/employees/emp-1/role',
+      { method: 'PATCH', body: { role: 'CHEF', rightsVersion } }));
+  });
+
+  it('lets the hotel owner grant entry without adding marketing or room access', async () => {
+    await renderTeamAccess({ bizProfile: { id: 'inn', userId: 'user-1', category: 'HOSPITALITY' } });
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
+    fireEvent.click(screen.getByLabelText('Admit event guests'));
+    expect(screen.getByText(/venue-wide grant/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Save permissions'));
+    await waitFor(() => expect(requestMock).toHaveBeenCalledWith(
+      '/api/business-os/employees/emp-1/permissions',
+      { method: 'POST', body: { permissions: ['orders.view', 'hotel.events.admit'] } },
+    ));
+  });
+
+  it('keeps hotel entry out of other business settings', async () => {
+    await renderTeamAccess({ bizProfile: { id: 'shop', userId: 'user-1', category: 'RETAIL' } });
+    fireEvent.click(screen.getByLabelText(/Edit permissions for ama.mensah/i));
+    expect(screen.queryByLabelText('Admit event guests')).toBeNull();
+  });
+
   it('shows the edit control for an actor holding employees.permissions', async () => {
     await renderTeamAccess({ perms: ['employees.view', 'employees.permissions', 'orders.view'] });
     expect(screen.getByLabelText(/Edit permissions for ama.mensah/i)).toBeTruthy();

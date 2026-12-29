@@ -24,6 +24,7 @@ const tasks = {
   '/transit-fleet': 'Find the vehicle by registration and check its seating plan.',
   '/hotel-housekeeping': 'Find your assigned room and check its cleaning status.',
   '/hotel-front-desk': 'Check today’s arrivals and find the guest you are expecting.',
+  '/hotel-event-entry': 'Choose the event and scan the guest’s pass. Wait for confirmation before admitting them.',
   '/restaurant-kitchen': 'Open the kitchen queue and check the next ticket.',
   '/restaurant-tables': 'Find the right table on the floor plan.',
   '/dine-in': 'Find the open table and check the items on its tab.',
