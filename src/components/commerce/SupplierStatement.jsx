@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { Button, Dialog, Input, Skel } from '@/components/instrument';
 import QueryFailed from './QueryFailed';
-import { amountInput, cedis, decimal, supplierRecords, validReference } from './supplierRecords';
+import { amountInput, balanceDifference, cedis, decimal, supplierRecords, validReference } from './supplierRecords';
 
 const group = { display: 'grid', gap: 14, overflowWrap: 'anywhere' };
 const actions = { display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' };
@@ -11,16 +11,73 @@ const line = { ...actions, justifyContent: 'space-between', alignItems: 'baselin
 const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Africa/Accra' });
 const label = (kind) => kind === 'PAYMENT' ? 'payment' : 'invoice';
 
-function History({ data, start }) {
+function BalanceCheck({ outstanding }) {
+  const [value, setValue] = useState(null);
+  const open = value !== null;
+  const difference = balanceDifference(value, outstanding);
+  return (
+    <div style={group}>
+      <Button type="button" aria-expanded={open} onClick={() => setValue(open ? null : '')}>
+        {open ? 'Close comparison' : 'Compare balances'}
+      </Button>
+      {open && <>
+        <Input inputMode="decimal" autoComplete="off" label="Supplier balance in cedis" value={value}
+          onChange={event => setValue(event.target.value)} />
+        <span className="i-sub">Use the same date for both balances. Nothing is saved or paid.</span>
+        <span role="status">
+          {!value.trim() ? null : difference === null
+            ? 'Enter zero or a positive amount with up to two decimal places.'
+            : difference === 0n
+              ? 'Balances match. Check the individual invoices and payments too.'
+              : `The supplier shows ${cedis(difference < 0n ? -difference : difference)} ${difference > 0n ? 'more' : 'less'} due. Check for missing invoices or payments.`}
+        </span>
+      </>}
+    </div>
+  );
+}
+
+function History({ data: first, start, read, refresh }) {
+  const [data, setData] = useState(first);
+  const [problem, setProblem] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const pending = useRef(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function older() {
+    if (pending.current || !data.nextCursor) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    try {
+      const next = await read({ signal: controller.signal, previous: data });
+      if (!controller.signal.aborted) setData(next);
+    } catch (error) {
+      if (!controller.signal.aborted) setProblem(error || new Error());
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+
+  if (problem) {
+    if (problem.statusCode === 401 || problem.statusCode === 403) {
+      return <QueryFailed error={problem} what="this statement" right="retail.manage" />;
+    }
+    return <div style={group}>
+      <span role="alert">Could not confirm older entries. The statement may have changed.</span>
+      <Button onClick={refresh}>Refresh statement</Button>
+    </div>;
+  }
   return (
     <div style={group}>
       <div style={line}><strong>Outstanding</strong><strong>{cedis(data.outstanding)}</strong></div>
       <div style={line}><span>Invoiced</span><span>{cedis(data.billed)}</span></div>
       <div style={line}><span>Paid</span><span>{cedis(data.paid)}</span></div>
       <p className="i-sub">This balance includes only recorded invoices and payments. Purchase orders do not change it.</p>
+      <BalanceCheck outstanding={data.outstanding} />
       <div style={actions}>
-        <Button onClick={() => start('INVOICE')}>Record invoice</Button>
-        {data.outstanding > 0n && <Button onClick={() => start('PAYMENT')}>Record payment</Button>}
+        <Button disabled={loading} onClick={() => start('INVOICE')}>Record invoice</Button>
+        {data.outstanding > 0n && <Button disabled={loading} onClick={() => start('PAYMENT')}>Record payment</Button>}
       </div>
       {!data.entries.length ? <p>No entries yet</p> : (
         <details>
@@ -35,6 +92,7 @@ function History({ data, start }) {
               </li>
             ))}
           </ol>
+          {data.nextCursor && <Button busy={loading} onClick={older}>Load older entries</Button>}
         </details>
       )}
     </div>
@@ -135,7 +193,8 @@ export default function SupplierStatement({ businessId, userId, supplier, onClos
     );
     if (statement.isFetching) return <Skel h={48} />;
     if (statement.isError || !statement.data) return <QueryFailed query={statement} what="this statement" right="retail.manage" />;
-    if (!kind) return <History data={statement.data} start={start} />;
+    if (!kind) return <History key={statement.dataUpdatedAt} data={statement.data} start={start}
+      read={api.read} refresh={refresh} />;
     return (
       <form style={group} onSubmit={check}>
         <strong>Record {label(kind)}</strong>
