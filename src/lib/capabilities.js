@@ -97,6 +97,7 @@ export const PAGES = {
 
   // Stay: the front desk, the rooms, the stay terms.
   '/hotel-front-desk': STAY,
+  '/hotel-event-entry': STAY,
   '/hotel-rooms': STAY,
   '/hotel-housekeeping': STAY,
   '/settings/stays': STAY,

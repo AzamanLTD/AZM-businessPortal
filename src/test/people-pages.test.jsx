@@ -332,6 +332,55 @@ describe('Employees', () => {
     return within(await screen.findByRole('dialog'));
   };
 
+  it.each(['permissions', 'role'])('sends the reviewed employee version and refreshes after a stale %s edit', async kind => {
+    const home = startServer('type=HOSPITALITY');
+    const inner = window.fetch;
+    const writes = [];
+    let reads = 0;
+    const rightsVersion = '0123456789abcdef';
+    window.fetch = async (input, init = {}) => {
+      const path = String(input);
+      if (path.endsWith('/' + kind) && ['POST', 'PATCH'].includes(init.method)) {
+        writes.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ code: 'RIGHTS_CHANGED', message: 'Rights changed. Review this person again.' }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } });
+      }
+      const response = await inner(input, init);
+      if (path.endsWith('/employees')) {
+        reads++;
+        const data = await response.json();
+        return Response.json({ ...data, employees: data.employees.map(employee => ({ ...employee, rightsVersion })) });
+      }
+      if (path.endsWith('/permission-templates')) {
+        const data = await response.json();
+        return Response.json({ ...data, permissionKeys: { ...data.permissionKeys,
+          door: [{ key: 'hotel.events.admit', label: 'Admit event guests', module: 'Hotels' }] } });
+      }
+      return response;
+    };
+    mount(<Employees />, home);
+    if (kind === 'permissions') {
+      await screen.findByTestId('employees-table');
+      fireEvent.click(screen.getByLabelText('Actions for Akosua Asante'));
+      fireEvent.click(await screen.findByText('Rights'));
+      fireEvent.click(await screen.findByRole('switch', { name: 'Admit event guests' }));
+      expect(screen.getByText(/venue-wide grant/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Save rights' }));
+    } else {
+      const form = await editPay('Akosua Asante');
+      const role = form.getByLabelText('Role');
+      fireEvent.change(role, { target: { value: role.value === 'STAFF' ? 'MANAGER' : 'STAFF' } });
+      fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    }
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].rightsVersion).toBe(rightsVersion);
+    if (kind === 'permissions') expect(writes[0].permissions).toContain('hotel.events.admit');
+    await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast.go).not.toHaveBeenCalled();
+    expect(toast.stop).toHaveBeenCalled();
+  });
+
   it('pay is typed in cedis, sent in cedis, and only when it was changed', async () => {
     mount(<Employees />, startServer());
     const form = await editPay('Ama Owusu'); // 850 kept in USDC, at 12.5

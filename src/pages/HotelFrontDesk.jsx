@@ -334,13 +334,13 @@ function Desk({ scope, businessId, can, resolving, isAdminView }) {
         onBooked={refresh}
         onOpenBill={can.folio.view ? (stay) => { setWalkInFor(null); setBillFor(stay); } : null}
       />
-      <MoveDialog hotelOpsApi={hotelOpsApi}
+      <MoveDialog key={moving?.id} businessId={businessId} hotelOpsApi={hotelOpsApi}
         stay={moving} onClose={() => setMoving(null)} rooms={freeRooms} roomsLoading={nowRack.isLoading} roomsUnavailable={!can.rooms || nowRack.isError}
         onRetryRooms={can.rooms ? refreshRooms : null} onRoomsStale={refreshRooms}
         onMoved={() => { setMoving(null); refresh(); }}
       />
       <CheckOutDialog stay={leaving} busy={checkOutMutation.isPending} onClose={() => setLeaving(null)} onConfirm={() => checkOut(leaving)} />
-      <RoomBillDialog key={billFor?.id} stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
+      <RoomBillDialog businessId={businessId} scope={scope} key={billFor?.id} stay={billFor} can={can.folio} guestName={billFor ? guestOf(billFor) : null} onClose={() => setBillFor(null)} onChanged={refresh} />
       </>}
     </div>
   );
@@ -776,7 +776,7 @@ function WalkInDialog({ hotelOpsApi, open, presetRoomId, onClose, rooms: nightRo
   );
 }
 
-function MoveDialog({ hotelOpsApi, stay, onClose, rooms, roomsLoading, roomsUnavailable, onRetryRooms, onRoomsStale, onMoved }) {
+function MoveDialog({ businessId, hotelOpsApi, stay, onClose, rooms, roomsLoading, roomsUnavailable, onRetryRooms, onRoomsStale, onMoved }) {
   const [newRoomId, setNewRoomId] = useState('');
   const [reason, setReason] = useState('');
   const [moveError, setMoveError] = useState(null);
@@ -789,16 +789,28 @@ function MoveDialog({ hotelOpsApi, stay, onClose, rooms, roomsLoading, roomsUnav
   }, [stay, newRoomId, roomsLoading, roomsUnavailable, target]);
   const move = useMutation({
     ...SEND_NOW,
-    mutationFn: () => hotelOpsApi.moveRoom(stay.id, { newRoomId, reason: reason.trim() }),
-    onSuccess: () => {
-      toast.go(`${guestOf(stay) || 'The guest'} is moved${target ? ` to room ${target.roomNumber}` : ''}`);
+    mutationFn: async () => {
+      if (!businessId || !stay?.room?.id || stay.status !== 'CHECKED_IN') throw new Error('Check the current room before moving the guest.');
+      const { data } = await hotelOpsApi.moveRoom(stay.id, {
+        newRoomId, reason: reason.trim(), expectedRoomId: stay.room.id, expectedStatus: stay.status,
+      }) || {};
+      const saved = data?.reservation;
+      if (data?.ok !== true || saved?.id !== stay.id || saved.businessProfileId !== businessId ||
+          saved.status !== stay.status || saved.serviceItemId !== newRoomId) {
+        throw Object.assign(new Error('Move unconfirmed. Check the room assignment before trying again.'), { code: 'BOOKING_CHANGED' });
+      }
+      return target.roomNumber;
+    },
+    onSuccess: (number) => {
+      toast.go(`${guestOf(stay) || 'The guest'} is moved to room ${number}`);
       setNewRoomId(''); setReason(''); setMoveError(null); onMoved();
     },
     onError: (error) => {
       const message = error.message || 'The move was refused.';
       setMoveError(message);
       toast.stop(message);
-      onRoomsStale?.();
+      if (error.code === 'BOOKING_CHANGED') onMoved();
+      else onRoomsStale?.();
     },
   });
   return (

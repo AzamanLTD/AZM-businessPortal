@@ -20,6 +20,10 @@ export function readRoomBill(answer) {
   if (!b || typeof b !== 'object' || typeof b.status !== 'string') return null;
   const totals = b.totals && typeof b.totals === 'object' ? b.totals : null;
   return {
+    reservationId: b.reservationId,
+    reservationStatus: b.reservationStatus,
+    roomId: b.room?.id,
+    intactLines: Array.isArray(b.items) && b.items.every((i) => typeof i?.id === 'string' && i.id.trim() && i.id.trim() === i.id),
     enabled: b.enabled === true,
     status: b.status,
     tabId: b.tabId || null,
@@ -97,3 +101,22 @@ export function cashBody({ cash, totalGhs, key }) {
 
 /** A checkout refused for the bill: the server's code, read once. */
 export const isRoomBillOpen = (error) => error?.code === 'ROOM_BILL_OPEN';
+
+// Opening the till pins what the clerk saw. A background refresh must
+// never silently substitute a new room or a different set of charges.
+export function cashReview(bill, stay) {
+  if (!bill?.intactLines || !bill.lines.length || !bill.tabId || !bill.roomId ||
+      !stay?.id || stay.id !== bill.reservationId || stay.room?.id !== bill.roomId ||
+      bill.reservationStatus !== 'CHECKED_IN' || !bill.enabled ||
+      !/^\d+(\.\d{1,2})?$/.test(String(bill.totalGhs)) || Number(bill.totalGhs) <= 0) return null;
+  const ids = bill.lines.map((i) => i.id).sort();
+  if (new Set(ids).size !== ids.length) return null;
+  return {
+    expectedTabId: bill.tabId, expectedRoomId: bill.roomId, expectedItemIds: ids,
+    expectedTotalGhs: String(bill.totalGhs),
+  };
+}
+
+export function matchesCashReview(review, bill, stay) {
+  return Boolean(review && JSON.stringify(review) === JSON.stringify(cashReview(bill, stay)));
+}

@@ -10,15 +10,18 @@ const actions = { display: 'flex', gap: 8, flexWrap: 'wrap' };
 const hit = { minHeight: 48 };
 const titleOf = row => row.caption?.replace(/(^|\s)#event(?=\s|$)/gi, ' ').trim() || 'Event';
 
-export default function StayEvents({ businessId, userId }) {
-  const [mode, setMode] = useState(null);
+export default function StayEvents({ businessId, userId, canManage = false, canAdmit = false }) {
+  const [selected, setSelected] = useState(null);
   const active = usePaneActive();
+  if (!businessId || !userId || (!canAdmit && !canManage)) return null;
+  const mode = !canManage ? 'attendance' : selected === 'attendance' && !canAdmit ? null : selected;
   return <CardBody>
-    <div style={actions}>
-      {Object.entries({ manage: 'Upcoming events', attendance: 'Check-in & attendance' }).map(([value, title]) =>
-        <Button key={value} variant="ghost" style={hit} aria-expanded={mode === value}
-          onClick={() => setMode(mode === value ? null : value)}>{title}</Button>)}
-    </div>
+    {canManage && <div style={actions}>
+      <Button variant="ghost" style={hit} aria-expanded={mode === 'manage'}
+        onClick={() => setSelected(mode === 'manage' ? null : 'manage')}>Upcoming events</Button>
+      {canAdmit && <Button variant="ghost" style={hit} aria-expanded={mode === 'attendance'}
+        onClick={() => setSelected(mode === 'attendance' ? null : 'attendance')}>Check-in & attendance</Button>}
+    </div>}
     {mode && active && <EventList key={JSON.stringify([businessId, userId, mode])} {...{ mode, businessId, userId }} />}
   </CardBody>;
 }
@@ -28,7 +31,7 @@ function EventList({ mode, businessId, userId }) {
   const client = useQueryClient();
   const query = useQuery({
     ...ASK_NOW, queryKey: ['stay-events', businessId, userId, mode], queryFn: () => api.list(mode),
-    gcTime: 0, retry: false, placeholderData: () => undefined, refetchOnMount: 'always',
+    gcTime: 0, retry: false, placeholderData: () => undefined, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
   });
   const busy = useRef(false);
   const [pending, setPending] = useState(false);

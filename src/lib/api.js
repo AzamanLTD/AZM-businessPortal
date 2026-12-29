@@ -230,10 +230,10 @@ export const businessOSEmployees = {
   create: (data) => request('/api/business-os/employees', { method: 'POST', body: JSON.stringify(data) }),
   update: (id, data) => request(`/api/business-os/employees/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id) => request(`/api/business-os/employees/${id}`, { method: 'DELETE' }),
-  setPermissions: (id, permissions) => request(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: JSON.stringify({ permissions }) }),
+  setPermissions: (id, permissions, rightsVersion) => request(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: JSON.stringify({ permissions, rightsVersion }) }),
   // A role change reseeds the permission set, so it has its own authority
   // (employees.permissions); the generic PATCH refuses `role`.
-  updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+  updateRole: (id, role, rightsVersion) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role, rightsVersion }) }),
 };
 
 // Private messages between two people of one business (routes/businessOSTeamChatRoutes.js).

@@ -156,7 +156,9 @@ export default function Employees() {
   });
 
   const catalog = useMemo(() => Object.values(templates.data?.keys || {}).flat().filter((k) => k?.key && k.key !== '*'), [templates.data]);
-  const delegable = useMemo(() => new Set(catalog.filter((k) => unlimited || permissions?.includes(k.key)).map((k) => k.key)), [catalog, unlimited, permissions]);
+  const delegable = useMemo(() => new Set(catalog.filter((k) =>
+    (k.key !== 'hotel.events.admit' || (bizProfile?.category === 'HOSPITALITY' && !unknown)) &&
+    (unlimited || permissions?.includes(k.key))).map((k) => k.key)), [catalog, unlimited, permissions, bizProfile?.category, unknown]);
   // A role is offered when its default rights sit within the person's own (the server refuses the rest).
   const assignableRoles = useMemo(() => {
     return ROLES.filter(({ value }) => {
@@ -175,7 +177,10 @@ export default function Employees() {
     return (!q || hay.includes(q)) && (roleFilter === 'ALL' || e.role === roleFilter) && (statusFilter === 'ALL' || e.status === statusFilter);
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['people', 'employees'] });
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['people', 'employees'] });
+    queryClient.invalidateQueries({ queryKey: ['business-employees'] });
+  };
 
   // ── Changes ──────────────────────────────────────────────────────────────
   const add = useMutation({
@@ -201,7 +206,7 @@ export default function Employees() {
   const save = useMutation({
     mutationFn: async ({ person, form }) => {
       let roleChanged = false;
-      if (form.role !== person.role) { await employeeApi.updateRole(person.id, form.role); roleChanged = true; }
+      if (form.role !== person.role) { await employeeApi.updateRole(person.id, form.role, person.rightsVersion); roleChanged = true; }
       const changes = {};
       if ((form.title || '') !== (person.title || '')) changes.title = form.title.trim();
       if ((form.department || '') !== (person.department || '')) changes.department = form.department.trim();
@@ -229,6 +234,7 @@ export default function Employees() {
       setEditing(null); refresh();
     },
     onError: (e) => {
+      if (e.code === 'RIGHTS_CHANGED') setEditing(null);
       toast.stop(e.roleChanged ? 'The role was changed, but the rest was not saved' : 'Not saved', { description: said(e, 'Azaman refused the change.') });
       refresh();
     },
@@ -247,9 +253,12 @@ export default function Employees() {
   });
 
   const grant = useMutation({
-    mutationFn: ({ person, keys }) => employeeApi.updatePermissions(person.id, keys),
+    mutationFn: ({ person, keys }) => employeeApi.updatePermissions(person.id, keys, person.rightsVersion),
     onSuccess: () => { toast.go('Rights saved'); setGranting(null); refresh(); },
-    onError: (e) => toast.stop('Rights not saved', { description: said(e, 'Azaman refused the change.') }),
+    onError: (e) => {
+      if (e.code === 'RIGHTS_CHANGED') { setGranting(null); refresh(); }
+      toast.stop('Rights not saved', { description: said(e, 'Azaman refused the change.') });
+    },
   });
 
   // ── Opening the dialogs ─────────────────────────────────────────────────
@@ -290,6 +299,9 @@ export default function Employees() {
   }
   if (kind === 'HOTEL' && proposed.has('hotel.front_desk.manage') && !proposed.has('hotel.rooms.view')) {
     advice.push('To load rooms at the front desk, also give View rooms (hotel.rooms.view).');
+  }
+  if (kind === 'HOTEL' && proposed.has('hotel.events.admit')) {
+    advice.push('Event entry needs a venue-wide grant. It covers attendance and scanning passes. Publishing and rescheduling need separate access.');
   }
 
   const submitAdd = (ev) => {

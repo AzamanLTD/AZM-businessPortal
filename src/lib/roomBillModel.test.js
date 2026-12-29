@@ -2,7 +2,7 @@
 // services/stayFolioService billView) and the bodies it sends back.
 import { describe, expect, it } from 'vitest';
 import {
-  billStatus, cashBody, chargeBody, isRoomBillOpen, lineSource, readRoomBill, tableTabLabel, tablesToCharge,
+  billStatus, cashReview, matchesCashReview, cashBody, chargeBody, isRoomBillOpen, lineSource, readRoomBill, tableTabLabel, tablesToCharge,
 } from './roomBillModel';
 
 const answer = (over = {}) => ({
@@ -102,4 +102,20 @@ it('isRoomBillOpen reads the server code', () => {
   expect(isRoomBillOpen({ code: 'ROOM_BILL_OPEN' })).toBe(true);
   expect(isRoomBillOpen({ code: 'OTHER' })).toBe(false);
   expect(isRoomBillOpen(null)).toBe(false);
+});
+
+describe('cash review', () => {
+  const stay = { id: 'r1', room: { id: '204' } };
+  const bill = (patch = {}) => readRoomBill(answer({ reservationStatus: 'CHECKED_IN', room: stay.room, ...patch }));
+  const review = cashReview(bill(), stay);
+  it('binds a unique set of lines and the exact room and total', () => {
+    expect(review).toEqual({ expectedRoomId: '204', expectedTabId: 'tab-1', expectedItemIds: ['a', 'b'], expectedTotalGhs: '947.35' });
+    expect(matchesCashReview(review, bill({ items: answer().data.items.reverse() }), stay)).toBe(true);
+    for (const patch of [
+      { room: { id: '305' } }, { reservationId: 'other' }, { tabId: 'other' },
+      { reservationStatus: 'CHECKED_OUT' }, { enabled: false }, { totals: null }, { totals: { totalGhs: '945' } },
+      { items: [{ id: 'a' }, { id: 'a' }] }, { items: [null, ...answer().data.items] },
+      { items: [{ id: 'a' }, { id: 'c' }] },
+    ]) expect(matchesCashReview(review, bill(patch), stay)).toBe(false);
+  });
 });

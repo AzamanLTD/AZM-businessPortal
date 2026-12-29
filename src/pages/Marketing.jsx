@@ -134,7 +134,7 @@ export default function Marketing() {
 
 function Campaigns() {
   const { rate } = useCediRate();
-  const { bizProfile, isOwner, isAdminView, user } = useAuth() || {};
+  const { bizProfile, isOwner, isAdmin, isAdminView, actsAsOwner, user } = useAuth() || {};
   const { ready, may, unknown } = useMay();
   // DELETE /api/ad-posts/:id removes an ad only for the business's owner
   // (adPostService removeAdPost checks the caller's own user), so only the
@@ -504,7 +504,8 @@ function Campaigns() {
       )}
 
       {tab === 'stories' && bizProfile && (
-        <StoryShop key={JSON.stringify([bizProfile.id, user?.id])} business={bizProfile} userId={user?.id} isOwner={isOwner} startWith={startWith} />
+        <StoryShop key={JSON.stringify([bizProfile.id, user?.id])} business={bizProfile} userId={user?.id}
+          canAdmit={maySell && !isAdmin && !actsAsOwner && may('hotel.events.admit')} isOwner={isOwner} startWith={startWith} />
       )}
 
       {tab === 'broadcasts' && (

@@ -23,6 +23,7 @@ const tasks = {
   '/dine-in': ['table bill', 'open a tab', 'dine in', 'counter and tabs', 'take a table order'],
   '/restaurant-inventory': ['ingredients', 'kitchen stock'],
   '/hotel-front-desk': ['check in a guest', 'walk in', 'move room', 'check out', 'arrivals', 'departures', 'room rack', 'change room'],
+  '/hotel-event-entry': ['event attendance', 'scan guest pass', 'door count', 'check in guest', 'RSVP'],
   '/hotel-housekeeping': ['clean a room', 'room cleaning'],
   '/hotel-rooms': ['room rates', 'room types'],
   '/fuel-board': ['petrol price', 'diesel price', 'fuel finished', 'price per litre', 'gas price'],

@@ -51,7 +51,7 @@ function Picture({ url, size = 44 }) {
 // Stay recognises a standalone, case-insensitive tag in the published caption.
 const EVENT_TAG = /(^|\s)#event(?=\s|$)/i;
 
-export default function StoryShop({ business, userId, isOwner, startWith }) {
+export default function StoryShop({ business, userId, isOwner, startWith, canAdmit = false }) {
   const qc = useQueryClient();
   const upKey = ['stories-up', business.id];
   const shelfQ = useQuery({ queryKey: ['story-shelf', business.id], queryFn: () => storiesApi.shelf(business) });
@@ -298,7 +298,7 @@ export default function StoryShop({ business, userId, isOwner, startWith }) {
 
       <Card>
         <CardHead><Title title="Up now" lede="Prices and stock are today's, on the story too" /></CardHead>
-        {hotel && userId && <StayEvents businessId={business.id} userId={userId} />}
+        {hotel && userId && <StayEvents key={String(canAdmit)} businessId={business.id} userId={userId} canManage canAdmit={canAdmit} />}
         {upQ.isLoading ? <CardBody><Skel h={110} /></CardBody>
           : upQ.isError ? <CardBody><Problem error={upQ.error} what="your stories" onRetry={() => upQ.refetch()} testId="stories-failed" /></CardBody>
             : upQ.data.length === 0 ? <Empty icon={Megaphone} title="No stories are up" body="A story you post appears here until it ends." />

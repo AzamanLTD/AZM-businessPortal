@@ -52,17 +52,30 @@ function Row({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState([]);
+  const [reviewedVersion, setReviewedVersion] = useState();
+  const [conflict, setConflict] = useState(false);
+  const stale = conflict || (editing && reviewedVersion !== emp.rightsVersion);
   const [error, setError] = useState(null);
   const name = nameOf(emp);
   const gone = emp.status === 'TERMINATED';
   const rights = emp.permissions || [];
   const saving = savingId === emp.id;
 
-  const startEdit = () => { setDraft([...rights]); setError(null); setEditing(true); };
-  const save = async () => {
+  const startEdit = () => {
+    setDraft([...rights]);
+    setReviewedVersion(emp.rightsVersion);
+    setConflict(false);
     setError(null);
-    try { await onSave(emp.id, draft); setEditing(false); }
-    catch (e) { setError(plainError(e, 'Azaman refused this change.')); }
+    setEditing(true);
+  };
+  const save = async () => {
+    if (stale || saving) return;
+    setError(null);
+    try { await onSave(emp.id, draft, reviewedVersion); setEditing(false); }
+    catch (e) {
+      if (e?.code === 'RIGHTS_CHANGED') setConflict(true);
+      else setError(plainError(e, 'Azaman refused this change.'));
+    }
   };
 
   return (
@@ -129,7 +142,7 @@ function Row({
                       <label key={k.key} className="i-text" style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)', opacity: mine ? 1 : 0.55, cursor: mine ? 'pointer' : 'default' }}
                         title={mine ? k.key : `${k.key}: you do not hold this right, so you cannot give or take it`}>
                         <input
-                          type="checkbox" checked={draft.includes(k.key)} disabled={saving || !mine}
+                          type="checkbox" checked={draft.includes(k.key)} disabled={saving || stale || !mine}
                           onChange={() => setDraft((d) => (d.includes(k.key) ? d.filter((x) => x !== k.key) : [...d, k.key]))}
                           style={{ width: 16, height: 16, flex: 'none', accentColor: 'var(--accent-ink)' }}
                         />
@@ -141,9 +154,11 @@ function Row({
               </div>
             ))}
           </div>
+          {draft.includes('hotel.events.admit') && <p className="i-small">Event entry needs a venue-wide grant. It covers attendance and scanning passes. Publishing and rescheduling need separate access.</p>}
+          {stale && <p role="alert">This person’s rights changed. Cancel and reopen the editor to review the latest rights.</p>}
           {error && <p data-testid={`perms-error-${emp.id}`} className="i-small" style={{ color: 'var(--stop)' }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
-            <Button size="sm" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save permissions'}</Button>
+            <Button size="sm" onClick={save} disabled={saving || stale}>{saving ? 'Saving…' : 'Save permissions'}</Button>
             <Button variant="ghost" size="sm" onClick={() => { setEditing(false); setError(null); }} disabled={saving}>Cancel</Button>
           </div>
         </div>
@@ -164,10 +179,11 @@ export default function TeamAccess() {
   // While their rights are unknown the server decides, and its refusal is shown.
   const { permissions: myRights = [], status: rightsStatus } = usePermission() || {};
   const unlimited = myRights.includes('*') || rightsStatus === 'unavailable';
-  const grantable = (key) => unlimited || myRights.includes(key);
+  const grantable = (key) => (key !== 'hotel.events.admit' || rightsStatus === 'resolved') &&
+    (unlimited || myRights.includes(key));
   // Whom this person may act on, by the server's own rule (assertMayManage):
   // not their own record, nor anyone holding a right they do not hold.
-  const { user } = useAuth() || {};
+  const { user, bizProfile } = useAuth() || {};
   const actor = { userId: user?.id, rights: myRights, unknown: rightsStatus === 'unavailable' };
   const isMine = (emp) => emp.userId != null && user?.id != null && String(emp.userId) === String(user.id);
 
@@ -180,7 +196,9 @@ export default function TeamAccess() {
   const templatesQ = useQuery({ queryKey: ['permission-templates'], queryFn: businessOS.getPermissionTemplates, enabled: ready });
   const employees = teamQ.data?.employees || [];
   const rolesKnown = Boolean(templatesQ.data && templatesQ.data.employeeTemplates && typeof templatesQ.data.employeeTemplates === 'object');
-  const catalog = templatesQ.data?.permissionKeys || {};
+  const catalog = Object.fromEntries(Object.entries(templatesQ.data?.permissionKeys || {})
+    .map(([group, keys]) => [group, keys.filter(k => k.key !== 'hotel.events.admit' || bizProfile?.category === 'HOSPITALITY')])
+    .filter(([, keys]) => keys.length));
   const roleTemplates = rolesKnown ? templatesQ.data.employeeTemplates : {};
   // A role is offered when every right it starts with is one this person holds.
   const roles = useMemo(
@@ -190,7 +208,14 @@ export default function TeamAccess() {
   );
   const labelOf = (key) => Object.values(catalog).flat().find((k) => k?.key === key)?.label || key;
   const addRole = roles.includes(form.role) ? form.role : (roles.includes('STAFF') ? 'STAFF' : roles[0] || '');
-  const refresh = () => qc.invalidateQueries({ queryKey: ['business-employees'] });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['business-employees'] });
+    qc.invalidateQueries({ queryKey: ['people', 'employees'] });
+  };
+  const rightsError = (error, fallback) => {
+    if (error?.code === 'RIGHTS_CHANGED') refresh();
+    toast.stop(plainError(error, fallback));
+  };
 
   const add = useMutation({
     mutationFn: (data) => businessOSEmployees.create(data),
@@ -198,9 +223,9 @@ export default function TeamAccess() {
     onError: (e) => toast.stop(plainError(e, 'The person could not be added.')),
   });
   const changeRole = useMutation({
-    mutationFn: ({ id, role }) => businessOSEmployees.updateRole(id, role),
+    mutationFn: ({ id, role, rightsVersion }) => businessOSEmployees.updateRole(id, role, rightsVersion),
     onSuccess: () => { toast.go('Role updated'); refresh(); },
-    onError: (e) => toast.stop(plainError(e, 'The role could not be changed.')),
+    onError: (e) => rightsError(e, 'The role could not be changed.'),
   });
   const remove = useMutation({
     mutationFn: (id) => businessOSEmployees.remove(id),
@@ -208,9 +233,9 @@ export default function TeamAccess() {
     onError: (e) => toast.stop(plainError(e, 'Access could not be removed.')),
   });
   const setRights = useMutation({
-    mutationFn: ({ id, permissions }) => businessOSEmployees.setPermissions(id, permissions),
+    mutationFn: ({ id, permissions, rightsVersion }) => businessOSEmployees.setPermissions(id, permissions, rightsVersion),
     onSuccess: () => { toast.go('Permissions updated'); refresh(); },
-    onError: (e) => toast.stop(plainError(e, 'The rights could not be changed.')),
+    onError: (e) => rightsError(e, 'The rights could not be changed.'),
   });
 
   if (ready && !canView) return <NoRight what="the team" right="employees.view" inline={false} testId="team-no-right" />;
@@ -225,7 +250,7 @@ export default function TeamAccess() {
     // Nothing changes until the person says yes (see the dialog below).
     onRole: (id, role) => { const emp = employees.find((e) => e.id === id); if (emp && role !== emp.role) setRoleChange({ emp, role }); },
     onRemove: (emp) => { if (window.confirm(`Remove ${nameOf(emp)}? They lose access to the portal.`)) remove.mutate(emp.id); },
-    onSave: (id, permissions) => setRights.mutateAsync({ id, permissions }),
+    onSave: (id, permissions, rightsVersion) => setRights.mutateAsync({ id, permissions, rightsVersion }),
     onExpand: (id) => setOpen((o) => ({ ...o, [id]: !o[id] })),
   };
   const group = (title, list) => list.length > 0 && (
@@ -323,7 +348,7 @@ export default function TeamAccess() {
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
                 <Button variant="ghost" onClick={() => setRoleChange(null)}>Keep {roleLabel(emp.role)}</Button>
                 <Button variant="primary" busy={changeRole.isPending}
-                  onClick={() => { changeRole.mutate({ id: emp.id, role }); setRoleChange(null); }}>
+                  onClick={() => { changeRole.mutate({ id: emp.id, role, rightsVersion: emp.rightsVersion }); setRoleChange(null); }}>
                   Change to {roleLabel(role)}
                 </Button>
               </div>

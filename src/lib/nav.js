@@ -78,6 +78,7 @@ export const DOMAINS = [
     groups: [
       { id: 'front-desk', label: 'Front desk', icon: ConciergeBell, vertical: ['HOTEL'], items: [
         { to: '/hotel-front-desk', label: 'Front desk', icon: ConciergeBell, perm: ['hotel.front_desk.manage', 'hotel.guests.view'] },
+        { to: '/hotel-event-entry', label: 'Event entry', icon: QrCode, perm: 'hotel.events.admit' },
         { to: '/checkin', label: 'Check-in', icon: ClipboardList, perm: 'reservations.manage' },
       ] },
       { id: 'stays', label: 'Reservations', icon: CalendarCheck, vertical: ['HOTEL'], items: [reservations] },

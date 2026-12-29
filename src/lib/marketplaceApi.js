@@ -239,10 +239,10 @@ export const employeeApi = {
   // behind the employees.terminate authority (the generic PATCH refuses
   // status changes server-side).
   updateStatus: (id, status) => request(`/api/business-os/employees/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  updatePermissions: (id, permissions) => request(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: JSON.stringify({ permissions }) }),
+  updatePermissions: (id, permissions, rightsVersion) => request(`/api/business-os/employees/${id}/permissions`, { method: 'POST', body: JSON.stringify({ permissions, rightsVersion }) }),
   // r26/P0-B — role changes are authority-bearing: dedicated route behind the
   // employees.permissions authority, with a server-side delegation ceiling.
-  updateRole: (id, role) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+  updateRole: (id, role, rightsVersion) => request(`/api/business-os/employees/${id}/role`, { method: 'PATCH', body: JSON.stringify({ role, rightsVersion }) }),
   permissionTemplates: () => request('/api/business-os/permission-templates'),
   // Self-service (employee's own data)
   me: (businessId) => workplaceRequest(request, businessId)('/api/business-os/employees/me'),

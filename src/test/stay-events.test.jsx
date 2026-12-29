@@ -3,6 +3,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import StayEvents from '@/components/growth/StayEvents';
 import { eventsFor } from '@/lib/stayEvents';
 import { request } from '@/lib/apiCore';
+import { AuthContext } from '@/lib/AuthContext';
+import { resolveNav } from '@/lib/nav';
+import { gateFor } from '@/lib/routeGates';
+import { rightsKey } from '@/hooks/usePermission';
+import HotelEventEntry from '@/pages/HotelEventEntry';
 
 vi.mock('@/lib/apiCore', async original => ({ ...await original(), request: vi.fn() }));
 const pass = 'AZEVENT1.' + 'u'.repeat(43);
@@ -14,12 +19,107 @@ const entry = { success: true, storyId: '24', businessProfileId: 'inn', eventSta
 const click = name => fireEvent.click(screen.getByRole('button', { name }));
 function mount() {
   const client = new QueryClient();
-  const view = id => <QueryClientProvider client={client}><StayEvents businessId={id} userId={1} /></QueryClientProvider>;
+  const view = id => <QueryClientProvider client={client}><StayEvents businessId={id} userId={1} canManage canAdmit /></QueryClientProvider>;
   const app = render(view('inn'));
   return { client, switchVenue: () => app.rerender(view('new')) };
 }
 beforeEach(() => request.mockReset());
 afterEach(cleanup);
+
+const door = 'hotel.events.admit';
+const venue = { id: 'inn', userId: 9, category: 'HOSPITALITY' };
+const staff = { user: { id: 1 }, bizProfile: venue };
+function mountDoor(auth = staff) {
+  const client = new QueryClient();
+  const page = actor => <QueryClientProvider client={client}>
+    <AuthContext.Provider value={actor}><HotelEventEntry /></AuthContext.Provider>
+  </QueryClientProvider>;
+  const app = render(page(auth));
+  return { client, switchTo: actor => app.rerender(page(actor)) };
+}
+const access = (grants, over = {}) => ({ employee: {
+  businessProfileId: 'inn', userId: 1, status: 'ACTIVE', role: 'MANAGER',
+  permissions: [door], effectivePermissions: grants, ...over,
+} });
+
+describe('Event entry from the Stay front desk', () => {
+  it('routes the door grant separately from room check-in and campaigns', () => {
+    function links(type, grants) {
+      return resolveNav({ businessType: type, hasPermission: key => [key].flat().some(k => grants.includes(k)) })
+        .flatMap(domain => domain.groups.flatMap(group => group.items.map(item => item.to)));
+    }
+    expect(gateFor('/hotel-event-entry').permission).toBe(door);
+    const only = links('HOTEL', [door]);
+    expect(only).toContain('/hotel-event-entry');
+    for (const route of ['/marketing', '/hotel-front-desk', '/checkin', '/hotel-rooms']) expect(only).not.toContain(route);
+    expect(links('HOTEL', ['marketing.publish', 'hotel.front_desk.manage'])).not.toContain('/hotel-event-entry');
+    for (const kind of ['FUEL', 'RETAIL', 'RESTAURANT', 'TRANSIT']) {
+      expect(links(kind, [door])).not.toContain('/hotel-event-entry');
+    }
+  });
+
+  it('admits with only the door right, without requesting rooms, schedules or marketing data', async () => {
+    request.mockResolvedValueOnce(access([door])).mockResolvedValueOnce(report()).mockResolvedValueOnce(entry)
+      .mockResolvedValue(report({ admitted: 2 }));
+    mountDoor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check in guest' }));
+    expect(screen.queryByText('Upcoming events')).toBeNull();
+    expect(screen.queryByText('Reschedule')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Guest pass from scanner'), { target: { value: pass } });
+    click('Confirm entry');
+    expect(await screen.findByText(/Guest checked in for Jazz/)).toBeVisible();
+    expect(await screen.findByText('2 RSVPs · 2 checked in')).toBeVisible();
+    const list = '/api/stories/events/attendance?businessProfileId=inn';
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      '/api/business-os/employees/me', list, '/api/stories/24/admit', list,
+    ]);
+    for (const [, options] of request.mock.calls) expect(options.headers['x-azaman-business']).toBe('inn');
+  });
+
+  it('opens attendance for the venue owner without a staff record', async () => {
+    request.mockResolvedValueOnce(report());
+    mountDoor({ ...staff, user: { id: venue.userId } });
+    expect(await screen.findByText('Jazz')).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['marketing only', access(['marketing.publish'])],
+    ['wrong venue', access([door], { businessProfileId: 'elsewhere' })],
+    ['suspended staff', access([door], { status: 'SUSPENDED' })],
+    ['other employee', access([door], { userId: 2 })],
+  ])('does not start attendance for %s', async (_, employee) => {
+    request.mockResolvedValue(employee);
+    mountDoor();
+    expect(await screen.findByText(/Event entry is unavailable/)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a scoped admin and an owner in a different vertical before any event read', async () => {
+    const { switchTo } = mountDoor({ ...staff, isAdmin: true, actsAsOwner: true });
+    expect(screen.getByText(/Event entry is unavailable/)).toBeVisible();
+    switchTo({ bizProfile: { ...venue, category: 'RETAIL' }, user: { id: 9 } });
+    expect(screen.getByText(/Event entry is unavailable/)).toBeVisible();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('drops an open scanner and its pass after a downgrade, then requires a fresh read on return', async () => {
+    request.mockResolvedValueOnce(access([door, 'marketing.publish'])).mockResolvedValueOnce(report())
+      .mockResolvedValueOnce(report({ caption: 'New show' }));
+    const { client } = mountDoor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check in guest' }));
+    fireEvent.change(screen.getByLabelText('Guest pass from scanner'), { target: { value: pass } });
+    client.setQueryData(rightsKey('inn', 1), ['marketing.publish']);
+    expect(await screen.findByText(/Event entry is unavailable/)).toBeVisible();
+    expect(screen.queryByText('Jazz')).toBeNull();
+    expect(screen.queryByLabelText('Guest pass from scanner')).toBeNull();
+    client.setQueryData(rightsKey('inn', 1), [door]);
+    expect(await screen.findByText('New show')).toBeVisible();
+    click('Check in guest');
+    expect(screen.getByLabelText('Guest pass from scanner')).toHaveValue('');
+    expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true);
+  });
+});
 
 describe('Managing Stay listings from the portal', () => {
   it('loads the selected venue on demand, keeps RSVP counts and sends both original times for a move', async () => {

@@ -48,6 +48,7 @@ export const ROUTE_GATES = [
   { path: '/hotel-housekeeping',  permission: 'hotel.housekeeping.manage' },
   { path: '/fuel-board',          permission: 'fuel.board.manage' },
   { path: '/hotel-front-desk', permission: ['hotel.front_desk.manage', 'hotel.guests.view'] },
+  { path: '/hotel-event-entry', permission: 'hotel.events.admit' },
   // The trips list answers either trip right (marketplaceController listMyTransitTrips).
   { path: '/transit',             permission: ['transit.trips.view', 'transit.trips.manage'] },
   { path: '/transit-fleet',       permission: 'transit.fleet.view' },

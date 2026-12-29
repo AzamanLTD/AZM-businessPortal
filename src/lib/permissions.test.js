@@ -29,7 +29,7 @@ const BACKEND_CATALOG = [
   'ewa.manage', 'feedback.give', 'feedback.view', 'finance.export',
   'finance.ledger.manage', 'finance.payouts.manage', 'finance.view',
   'followers.broadcast', 'customers.messages', 'hotel.folio.post', 'hotel.folio.settle', 'hotel.folio.view',
-  'hotel.front_desk.manage', 'hotel.guests.view',
+  'hotel.events.admit', 'hotel.front_desk.manage', 'hotel.guests.view',
   'fuel.board.manage',
   'hotel.housekeeping.inspect', 'hotel.housekeeping.manage', 'hotel.rates.manage',
   'hotel.rooms.manage', 'hotel.rooms.view', 'invoices.manage', 'invoices.view',
