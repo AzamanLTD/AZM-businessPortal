@@ -1,5 +1,19 @@
 import { validActionCorners } from './storefrontComponents';
 
+// A branch header uses a name only when the customer sees exactly one
+// branch. Undefined intentionally omits it. Null means we cannot be sure.
+function displayLabel(value) {
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value)) return null;
+  const label = value.trim();
+  return label.length > 0 && label.length <= 120 ? label : null;
+}
+
+export function studioBranch(header, stations) {
+  if (header !== 'split') return undefined;
+  if (!Array.isArray(stations)) return null;
+  return stations.length === 1 ? displayLabel(stations[0]?.label) : undefined;
+}
+
 // Project only public display fields. Do not serialise the business, a private
 // product record, session details, or the rest of the experience blueprint.
 function fields(source, names) {
@@ -53,14 +67,17 @@ function catalogueChoices(raw) {
   });
 }
 
-export function studioDraft({ category, business, presentation, styling, components, sections, products, items }) {
+export function studioDraft({ category, business, presentation, styling, components, sections, products, items, branchLabel }) {
   if (!['RETAIL', 'FOOD_BEVERAGE'].includes(category) || !items.length || items.length > 500) {
     throw new Error('Unsupported catalogue');
   }
+  const branch = components?.header === 'split' && branchLabel !== undefined ? displayLabel(branchLabel) : undefined;
+  if (branch === null) throw new Error('Unsupported branch label');
   const byId = new Map(products.map(product => [product.id, product]));
   return {
     version: 1,
     category,
+    ...(branch !== undefined && { branchLabel: branch }),
     name: business?.businessName || 'Your business',
     brand: [business?.brandAccentColor, business?.adAccentColor].find(
       color => typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color)

@@ -10,6 +10,7 @@ import {
   arrange, brandTone, earlierLayoutOf, headingText, isPumpLayout, layoutItems, layoutOf, layoutsFor, newPresentation, paletteColours, picksItems,
 } from '@/lib/storefrontPresentation';
 import { fitStyling } from '@/lib/storefrontStyling';
+import { studioBranch } from '@/lib/studioDraft';
 import { accentColour, localStudioPreview, newComponents } from '@/lib/storefrontComponents';
 import SectionControls from './SectionControls';
 import ComponentControls from './ComponentControls';
@@ -134,6 +135,7 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
   };
 
   const items = useMemo(() => layoutItems(category, source.content), [category, source.content]);
+  const branchLabel = studioBranch(components?.header, source.content?.stations);
   const set = (field, next) => onChange({ ...value, [field]: next });
   // The shaping stays while another layout is tried on.
   const choose = (template) => {
@@ -213,10 +215,12 @@ export default function LayoutEditor({ category, value, onChange, styling, onSty
                 {localStudioPreview() &&
                   ['RETAIL', 'FOOD_BEVERAGE'].includes(category) && !compared &&
                   (!components || previewPage === 'store') && !source.state && !source.error &&
+                  source.fitPending === false && source.content?.complete === true && Array.isArray(source.content.sections) &&
+                  !source.branchError && branchLabel !== null &&
                   items.length > 0 && items.length <= 500
                   ? <StudioCanvas key={scope} draft={{
                       category, business, presentation: value, styling: fitStyling(styling, value.template),
-                      components, sections, products: source.content.products, items,
+                      components, sections, products: source.content.products, items, branchLabel,
                     }}>{phone(value)}</StudioCanvas>
                   : phone(value)}
               </section>

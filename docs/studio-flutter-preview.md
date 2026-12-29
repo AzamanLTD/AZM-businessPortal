@@ -21,7 +21,13 @@ npm run build
 node scripts/test-studio-preview.mjs ../AZM-frontend/build/studio-preview
 ```
 
-The browser test serves all requests from memory or local files through Playwright interception. It first checks that an unmarked Flutter build never starts a frame. It then exercises both catalogue categories with synthetic data, receives a rendered frame for each draft, applies a component edit, zooms and returns to the original editor. It does not establish visual parity with a physical device.
+The browser test serves all requests from memory or local files through Playwright interception. It checks that an unmarked Flutter build never starts a frame and that an older marked renderer returns to the regular editor when a branch label is required. It then exercises both catalogue categories with synthetic data, receives a rendered frame for each draft, applies a component edit with a single branch name, zooms and returns to the original editor. It does not establish visual parity with a physical device.
+
+## Branch names and incomplete drafts
+
+The Flutter frame is available for complete catalogues after section matching finishes. A Branch header also needs a successful locations read. For a single active branch, the portal shares only its trimmed display label, limited to 120 UTF-16 code units without control characters or line separators. Missing or invalid single-branch labels keep the editor preview. With zero or multiple branches the app uses its ordinary Shop or Menu caption. No location records are sent.
+
+The version 1 ready message advertises `branchLabel: true` when the renderer can display that name. A frame without this capability falls back to the editor for drafts that require a label. The previous render stays hidden until the newest draft is painted. An incomplete catalogue or a failed branch read removes the frame. Reopen it after the data is available again.
 
 ## Try the editor on loopback
 
