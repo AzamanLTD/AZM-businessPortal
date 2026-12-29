@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BedDouble, BusFront, ChevronRight, Clock, Fuel, MapPin, Phone, Plus, Search, ShoppingBag, UtensilsCrossed } from '@/components/icons';
 import { safeImageUrl } from '@/lib/safeUrl';
+import { studioBranch } from '@/lib/studioDraft';
 import { arrange, isPumpLayout, layoutItems, layoutOf, paletteColours, picksItems } from '@/lib/storefrontPresentation';
 import { priceOnPhoto, stylingFits } from '@/lib/storefrontStyling';
 import { contrastingInk, lightAccent } from './SectionControls';
@@ -343,7 +344,7 @@ export default function LayoutPreview({ previewPage='store', presentation, styli
     setOpenId(null);
     if (screen.current) screen.current.scrollTop = 0;
   };
-  const header = parts && <ComponentHeader sections={sections} components={parts} name={name} branch={content?.stations?.length === 1 ? content.stations[0].label?.trim() : ''} eat={eat}
+  const header = parts && <ComponentHeader sections={sections} components={parts} name={name} branch={studioBranch(parts.header, content?.stations)} eat={eat}
     finding={finding && !open} onSearch={find} onCart={() => setLeads('Customers open their cart from here.')} />;
 
   // These templates put the business name in their own opening artwork.

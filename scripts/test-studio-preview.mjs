@@ -26,7 +26,8 @@ const source = [
   "sections:custom?{version:1,flow:'rail',price:'below',paper:null,accent:null,",
   "forms:{corners:category==='RETAIL'?'square':'soft'},",
   "blocks:['banner','categories','products'].map(kind=>({kind,id:kind}))}:undefined,",
-  "components:custom?newComponents(category):undefined};",
+  "branchLabel:custom?'Osu East':undefined,",
+  "components:custom?{...newComponents(category),header:'split'}:undefined};",
   "root.render(<StudioCanvas key={category} draft={draft}><span>Editor preview</span></StudioCanvas>);",
   "};",
   "window.painted=[];",
@@ -60,7 +61,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ serviceWorkers: 'block' });
   const errors = [];
-  let ordinaryBuild = true;
+  let buildKind = 'ordinary';
   let childNavigations = 0;
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
@@ -75,10 +76,19 @@ try {
     }
     if (!url.pathname.startsWith('/studio-flutter/')) return route.abort();
     if (route.request().isNavigationRequest()) childNavigations++;
-    if (ordinaryBuild && url.pathname === '/studio-flutter/index.html') {
+    if (buildKind !== 'current' && url.pathname === '/studio-flutter/index.html') {
+      const tag = buildKind === 'older' ? '<meta name="azaman-studio-canvas" content="1">' : '';
       return route.fulfill({
         contentType: 'text/html',
-        body: '<base href="/studio-flutter/"><script src="flutter_bootstrap.js"></script>',
+        body: tag + '<base href="/studio-flutter/"><script src="flutter_bootstrap.js"></script>',
+      });
+    }
+    if (buildKind === 'older' && url.pathname === '/studio-flutter/flutter_bootstrap.js') {
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: `parent.postMessage(JSON.stringify({
+          type:'azaman.studio.ready', session:location.hash.slice(1), canvas:'azaman-studio-preview-v1'
+        }), location.origin);`,
       });
     }
     const path = resolve(web, decodeURIComponent(url.pathname.slice('/studio-flutter/'.length)));
@@ -93,7 +103,16 @@ try {
   expect(childNavigations).toBe(0);
   console.log('The unmarked Flutter build stayed closed.');
   await page.getByText('Use editor preview').click();
-  ordinaryBuild = false;
+  buildKind = 'older';
+  await page.evaluate(() => window.update('RETAIL', true));
+  await page.getByText('Try app preview').click();
+  await expect(page.getByRole('status')).toContainText('App preview unavailable');
+  await expect(page.getByText('Editor preview', { exact: true })).toBeVisible();
+  await expect(page.getByTitle('Flutter storefront preview')).toHaveCount(0);
+  expect(childNavigations).toBe(1);
+  console.log('The older marked build without branch support returned to the editor.');
+  await page.getByText('Use editor preview').click();
+  buildKind = 'current';
   for (const category of ['RETAIL', 'FOOD_BEVERAGE']) {
     await page.evaluate(c => { window.painted = []; window.update(c, false); }, category);
     await page.getByText('Try app preview').click();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/instrument';
 import { studioDraft } from '@/lib/studioDraft';
 
@@ -20,7 +20,9 @@ function LocalCanvas({ draft, children }) {
   const frame = useRef(null);
   const revision = useRef(0);
   const [session, setSession] = useState('');
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(null);
+  const [sent, setSent] = useState(0);
+  const previous = useRef(null);
   const [painted, setPainted] = useState(0);
   const [error, setError] = useState(false);
   const [zoom, setZoom] = useState(100);
@@ -49,14 +51,18 @@ function LocalCanvas({ draft, children }) {
           event.data.length > 256) return;
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
-      if (!message?.session || message.session !== frame.current.dataset.session) return;
+      if (message?.canvas !== 'azaman-studio-preview-v1' ||
+          !message.session || message.session !== frame.current.dataset.session) return;
       if (message.type === 'azaman.studio.ready') {
-        setReady(true);
+        // A reload has lost its earlier draft. Negotiate again even if the
+        // session and product list are unchanged.
+        setReady({ branchLabel: message.branchLabel === true });
         clearTimeout(timeout);
       } else if (message.type === 'azaman.studio.painted' &&
           revision.current > 0 && message.revision === revision.current) {
         setPainted(message.revision);
-      } else if (message.type === 'azaman.studio.rejected') {
+      } else if (message.type === 'azaman.studio.rejected' &&
+          (message.revision == null || message.revision === revision.current)) {
         setError(true);
       }
     }
@@ -68,30 +74,38 @@ function LocalCanvas({ draft, children }) {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ready || error) return;
     try {
+      const data = studioDraft(draft);
+      if (data.branchLabel !== undefined && !ready.branchLabel) throw new Error('Branch header unavailable');
+      // Avoid repainting unchanged public data on an unrelated editor update.
+      const fingerprint = JSON.stringify(data);
+      if (previous.current?.ready === ready && previous.current.fingerprint === fingerprint) return;
       const message = JSON.stringify({
-        ...studioDraft(draft), type: 'azaman.studio.render',
+        ...data, type: 'azaman.studio.render',
         session, revision: ++revision.current,
       });
       if (message.length > 2000000) throw new Error('Large draft');
       frame.current.contentWindow.postMessage(message, window.location.origin);
+      previous.current = { ready, fingerprint };
+      setSent(revision.current);
     } catch {
       setError(true);
     }
   }, [session, ready, error, draft]);
 
   useEffect(() => {
-    if (!ready || error) return;
+    if (!sent || error || sent === painted) return;
     const timeout = setTimeout(() => {
-      if (painted !== revision.current) setError(true);
+      if (sent === revision.current) setError(true);
     }, 5000);
     return () => clearTimeout(timeout);
-  }, [draft, painted, ready, error]);
+  }, [sent, painted, error]);
 
   if (error) return <><p role="status">App preview unavailable. Showing the editor preview.</p>{children}</>;
   const scale = zoom / 100;
+  const visible = painted > 0 && painted === sent;
   return <>
     {!painted && <p role="status">Opening the app preview…</p>}
     {painted > 0 && <div style={row}>
@@ -100,7 +114,7 @@ function LocalCanvas({ draft, children }) {
       <Button type="button" style={tall} aria-label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(z => z + 25)}>+</Button>
       <span className="i-small">390 px · Preview only</span>
     </div>}
-    {session && <div style={{ overflow: 'auto', maxHeight: '70vh', visibility: painted ? 'visible' : 'hidden' }}>
+    {session && <div aria-busy={!visible} style={{ overflow: 'auto', maxHeight: '70vh', visibility: visible ? 'visible' : 'hidden' }}>
       <div style={{ width: 390 * scale, height: 800 * scale, overflow: 'hidden', margin: 'auto' }}>
         <iframe ref={frame} title="Flutter storefront preview" data-session={session}
           referrerPolicy="no-referrer" src={entry + '#' + session}

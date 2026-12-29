@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import StudioCanvas from '@/components/storefront/layouts/StudioCanvas';
 import LayoutEditor from '@/components/storefront/layouts/LayoutEditor';
-import { studioDraft } from '@/lib/studioDraft';
+import { studioBranch, studioDraft } from '@/lib/studioDraft';
 import { newPresentation, productItems } from '@/lib/storefrontPresentation';
 import { cornerProblem, newComponents } from '@/lib/storefrontComponents';
 
@@ -44,6 +44,32 @@ function start(html = preview) {
   return view;
 }
 
+const single = [{ id: 'private-id', label: '  Osu East  ', address: 'private-address', phoneNumber: 'private-number' }];
+function splitPage(category, flags = {}, content = {}) {
+  const { products, business } = draft();
+  return <LayoutEditor category={category} business={business}
+    value={newPresentation(category === 'RETAIL' ? 'catalogue' : 'counter')}
+    components={{ ...newComponents(category), header: 'split' }}
+    source={{ state: '', fitPending: false, ...flags,
+      content: { complete: true, products, sections: [], stations: single, ...content } }} />;
+}
+
+async function activate(page) {
+  vi.stubEnv('VITE_STUDIO_FLUTTER_PREVIEW', 'true');
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, text: async () => preview })));
+  const view = render(page);
+  fireEvent.click(screen.getByText('Try app preview'));
+  const frame = await screen.findByTitle('Flutter storefront preview');
+  const post = vi.spyOn(frame.contentWindow, 'postMessage').mockImplementation(() => {});
+  const source = frame.contentWindow;
+  const session = frame.dataset.session;
+  const send = (type, fields = {}) => fireEvent(window, new MessageEvent('message', {
+    source, origin: window.location.origin,
+    data: JSON.stringify({ session, canvas: 'azaman-studio-preview-v1', type: 'azaman.studio.' + type, ...fields }),
+  }));
+  return { view, frame, post, send };
+}
+
 describe('local Flutter storefront window', () => {
   it('allows only the agreed corner choices through the draft bridge', () => {
     const source = draft();
@@ -61,7 +87,7 @@ describe('local Flutter storefront window', () => {
   it('only offers the opt-in window on a single, loaded catalogue', () => {
     const { category, products, presentation, business } = draft();
     const page = <LayoutEditor category={category} business={business} value={presentation}
-      source={{ content: { products }, state: '' }} />;
+      source={{ content: { products, complete: true, sections: [] }, fitPending: false, state: '' }} />;
     const view = render(page);
     expect(screen.queryByText('Try app preview')).toBeNull();
     vi.stubEnv('VITE_STUDIO_FLUTTER_PREVIEW', 'true');
@@ -69,6 +95,94 @@ describe('local Flutter storefront window', () => {
     expect(screen.getByText('Try app preview')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'dishbook' } });
     expect(screen.queryByText('Try app preview')).toBeNull();
+  });
+
+  it.each(['RETAIL', 'FOOD_BEVERAGE'])('sends only the single public branch name and clears a stale %s frame', async category => {
+    const { view, frame, post, send } = await activate(splitPage(category));
+    send('ready', { branchLabel: true });
+    expect(post).toHaveBeenCalledOnce();
+    const [first, origin] = post.mock.calls[0];
+    expect(origin).toBe(window.location.origin);
+    expect(first).not.toContain('private');
+    expect(JSON.parse(first)).toMatchObject({ branchLabel: 'Osu East', category, revision: 1 });
+    send('painted', { revision: 1 });
+    expect(frame).toBeVisible();
+    view.rerender(splitPage(category, {}, { stations: [{ ...single[0], phoneNumber: 'private-changed' }] }));
+    expect(post).toHaveBeenCalledOnce();
+    view.rerender(splitPage(category, {}, { stations: [...single, { label: 'Accra' }] }));
+    expect(JSON.parse(post.mock.calls[1][0])).not.toHaveProperty('branchLabel');
+    expect(frame).not.toBeVisible();
+    send('painted', { revision: 1 });
+    send('rejected', { revision: 1 });
+    expect(frame).not.toBeVisible();
+    send('painted', { revision: 2 });
+    expect(frame).toBeVisible();
+    view.rerender(splitPage(category, { fitPending: true }));
+    expect(screen.queryByTitle('Flutter storefront preview')).toBeNull();
+    expect(screen.queryByText('Try app preview')).toBeNull();
+    send('ready', { branchLabel: true });
+    expect(post).toHaveBeenCalledTimes(2);
+    view.rerender(splitPage(category));
+    expect(screen.getByText('Try app preview')).toBeVisible();
+    expect(screen.queryByTitle('Flutter storefront preview')).toBeNull();
+  });
+
+  it('sends nothing to an older marked build that lacks branch labels', async () => {
+    const { post, send } = await activate(splitPage('FOOD_BEVERAGE'));
+    send('ready');
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByTitle('Flutter storefront preview')).toBeNull();
+    expect(screen.getByText(/App preview unavailable/)).toBeVisible();
+    expect(screen.getByText('Osu East')).toBeVisible();
+  });
+
+  it('still uses a compatible marked build when the store has no public branches', async () => {
+    const { post, frame, send } = await activate(splitPage('RETAIL', {}, { stations: [] }));
+    send('ready');
+    expect(post).toHaveBeenCalledOnce();
+    expect(JSON.parse(post.mock.calls[0][0])).not.toHaveProperty('branchLabel');
+    send('painted', { revision: 1 });
+    expect(frame).toBeVisible();
+  });
+
+  it('requires an advertised capability for a branch and rejects it after a renderer downgrade', async () => {
+    const { post, frame, send } = await activate(splitPage('RETAIL'));
+    send('ready', { branchLabel: true });
+    send('painted', { revision: 1 });
+    expect(frame).toBeVisible();
+    send('ready', { branchLabel: 'true' });
+    expect(post).toHaveBeenCalledOnce();
+    expect(screen.queryByTitle('Flutter storefront preview')).toBeNull();
+    expect(screen.getByText(/App preview unavailable/)).toBeVisible();
+    expect(screen.getByText('Osu East')).toBeVisible();
+  });
+
+  it('keeps the editor while locations, section fit, or the full catalogue are unavailable', () => {
+    vi.stubEnv('VITE_STUDIO_FLUTTER_PREVIEW', 'true');
+    const view = render(splitPage('RETAIL'));
+    expect(screen.getByText('Try app preview')).toBeVisible();
+    for (const [flags, content] of [
+      [{ branchError: true }], [{ fitPending: true }], [{ fitPending: undefined }],
+      [{}, { complete: false }], [{}, { complete: undefined }], [{}, { stations: undefined }], [{}, { sections: undefined }],
+      ...[null, 2, ' ', 'A\nB', 'A\u0000B', 'A\u0085B', 'A\u2028B', 'a'.repeat(121)].map(label =>
+        [{}, { stations: [{ label }] }]),
+    ]) {
+      view.rerender(splitPage('RETAIL', flags, content));
+      expect(screen.queryByText('Try app preview')).toBeNull();
+      expect(screen.getByText('Your storefront')).toBeVisible();
+    }
+  });
+
+  it('rejects malformed branch drafts and never transmits locations for another header', () => {
+    const source = draft();
+    source.components.header = 'split';
+    expect(studioBranch('split', [])).toBeUndefined();
+    expect(studioBranch('split', [{ label: 'a'.repeat(120) }])).toHaveLength(120);
+    for (const branchLabel of [null, {}, ['Osu'], 'x'.repeat(121), 'x\u0001y']) {
+      expect(() => studioDraft({ ...source, branchLabel })).toThrow('Unsupported branch label');
+    }
+    source.components.header = 'compact';
+    expect(studioDraft({ ...source, branchLabel: 'private', stations: single })).not.toHaveProperty('branchLabel');
   });
 
   it.each([
@@ -79,7 +193,7 @@ describe('local Flutter storefront window', () => {
   ])('keeps %s in the regular editor when the local flag is enabled', (category, template, content) => {
     vi.stubEnv('VITE_STUDIO_FLUTTER_PREVIEW', 'true');
     render(<LayoutEditor category={category} business={draft().business} value={newPresentation(template)}
-      source={{ content, state: '' }} />);
+      source={{ content: { ...content, complete: true, sections: [] }, fitPending: false, state: '' }} />);
     expect(screen.getByLabelText('Compare with')).toBeVisible();
     expect(screen.queryByText('Try app preview')).toBeNull();
     expect(() => studioDraft({ ...draft(), category })).toThrow('Unsupported catalogue');
@@ -135,11 +249,12 @@ describe('local Flutter storefront window', () => {
     const post = vi.spyOn(frame.contentWindow, 'postMessage').mockImplementation(() => {});
     const event = (type, options, overrides) => fireEvent(window, new MessageEvent('message', {
       origin: window.location.origin, source: frame.contentWindow,
-      data: JSON.stringify({ type: 'azaman.studio.' + type, session, ...options }), ...overrides,
+      data: JSON.stringify({ type: 'azaman.studio.' + type, session, canvas: 'azaman-studio-preview-v1', ...options }), ...overrides,
     }));
     event('ready', {}, { source: window });
     event('ready', {}, { origin: 'https://example.org' });
     event('ready', { session: 'expired' });
+    event('ready', { canvas: 'something else' });
     expect(post).not.toHaveBeenCalled();
     event('ready');
     expect(post).toHaveBeenCalledOnce();
