@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/AuthContext';
 import { usePermission } from '@/hooks/usePermission';
-import { FUEL_RIGHT } from '@/lib/fuelBoard';
+import { FUEL_RIGHT, fuelBoardApiFor, fuelState } from '@/lib/fuelBoard';
 import { fmtGhs } from '@/lib/cedi';
 import { fuelRequestsFor, grades } from '@/lib/fuelRequests';
 import { usePaneActive } from '@/lib/paneActive';
@@ -29,6 +29,8 @@ function Disclosure({ children }) {
   </div>;
 }
 
+const stockKey = row => JSON.stringify([row.locationId, row.grade]);
+
 function Queue({ businessId, userId }) {
   const client = useQueryClient();
   const key = ['stationRequests', businessId, userId];
@@ -36,7 +38,44 @@ function Queue({ businessId, userId }) {
   const [notice, setNotice] = useState('');
   const [, tick] = useState(0);
   const [blocked, setBlocked] = useState(false);
+  const [soldOut, setSoldOut] = useState(new Set());
+  const [checkingStock, setCheckingStock] = useState(false);
   const sending = useRef(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  // A driver can cancel a pending request even when the station is out.
+  // Seeing that request again does not establish that stock has returned.
+  async function checkStock(stops) {
+    if (!stops.size || !active.current) return;
+    setCheckingStock(true);
+    const queryKey = ['fuelBoard', businessId, userId];
+    try {
+      await client.cancelQueries({ queryKey, exact: true });
+      if (!active.current) return;
+      const board = await client.fetchQuery({
+        ...ASK_NOW, queryKey, queryFn: fuelBoardApiFor(businessId).read, staleTime: 0, retry: false,
+      });
+      if (!active.current) return;
+      const remaining = new Set(stops);
+      for (const station of board.stations) {
+        for (const line of station.board) {
+          if (fuelState(line, board.freshHours, Date.now()) === 'AVAILABLE') {
+            remaining.delete(stockKey({ locationId: station.id, grade: line.grade }));
+          }
+        }
+      }
+      setSoldOut(remaining);
+    } catch (error) {
+      if (!active.current) return;
+      if (isRefusal(error)) setBlocked(true);
+      setNotice('Stock could not be checked. Refresh requests before acknowledging that fuel.');
+    } finally {
+      if (active.current) setCheckingStock(false);
+    }
+  }
   const query = useQuery({
     ...ASK_NOW, queryKey: key, queryFn: api.list, retry: false, gcTime: 0,
     placeholderData: () => undefined, staleTime: 0, refetchOnMount: 'always',
@@ -44,27 +83,38 @@ function Queue({ businessId, userId }) {
   });
   const change = useMutation({
     ...SEND_NOW, retry: false,
-    mutationFn: api.acknowledge,
+    mutationFn: row => {
+      if (!active.current || blocked || soldOut.has(stockKey(row))) throw new Error('Request unavailable');
+      return api.acknowledge(row);
+    },
     onMutate: async () => {
       setNotice('');
       await client.cancelQueries({ queryKey: key, exact: true });
     },
     onSuccess: receipt => {
+      if (!active.current) return;
       setNotice(receipt.reference + ' acknowledged. The driver can check the request in Azaman.');
       client.setQueryData(key, rows => rows?.filter(row => row.id !== receipt.id));
     },
-    onError: error => {
-      if (isRefusal(error)) {
+    onError: async (error, row) => {
+      if (!active.current) return;
+      const status = error.statusCode ?? error.status;
+      if (status === 409 && error.code === 'GRADE_FINISHED') {
+        const stops = new Set(soldOut).add(stockKey(row));
+        setSoldOut(stops);
+        setNotice(row.station + ' reported ' + grades.get(row.grade) + ' sold out. The request was not accepted.');
+        await checkStock(stops);
+      } else if (isRefusal(error) || error.code === 'REQUEST_CONTEXT_CHANGED') {
         setBlocked(true);
-        setNotice('This request is no longer available here.');
+        setNotice(status === 404 ? 'This station or request is no longer available here.' : 'This request is no longer available here.');
       } else {
-        setNotice((error.statusCode ?? error.status) === 409
+        setNotice(status === 409
           ? 'The request changed. Check the updated queue.'
           : 'Acknowledgement uncertain. Check the queue before trying again.');
       }
     },
     onSettled: async () => {
-      await client.invalidateQueries({ queryKey: key, exact: true });
+      if (active.current) await client.invalidateQueries({ queryKey: key, exact: true });
       sending.current = false;
     },
   });
@@ -85,8 +135,16 @@ function Queue({ businessId, userId }) {
   return <Card data-testid="station-requests">
     <CardHead style={{ flexWrap: 'wrap', gap: 8 }}>
       <span>Driver requests</span>
-      <Button variant="ghost" style={{ minHeight: 48 }} onClick={async () => { const result = await query.refetch(); if (result.isSuccess) setBlocked(false); }}
-        disabled={query.isFetching || change.isPending}>Refresh requests</Button>
+      <Button variant="ghost" style={{ minHeight: 48 }} onClick={async () => {
+        const result = await query.refetch();
+        if (!active.current || !result.isSuccess) return;
+        setBlocked(false);
+        setNotice('');
+        const waiting = result.data.filter(row => soldOut.has(stockKey(row))).map(stockKey);
+        const stops = new Set(waiting);
+        setSoldOut(stops);
+        await checkStock(stops);
+      }} disabled={query.isFetching || checkingStock || change.isPending}>Refresh requests</Button>
     </CardHead>
     <CardBody>
       <p className="i-small">Match the code with the driver. Acknowledging only tells them you saw the request. Take payment at the station.</p>
@@ -100,12 +158,13 @@ function Queue({ businessId, userId }) {
                 <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                   <strong>{fmtGhs(row.amountGhs)} · {grades.get(row.grade)}</strong>
                   <p>{row.station} · <b>{row.reference}</b></p>
+                  {soldOut.has(stockKey(row)) && <p className="i-small">Sold out. Refresh requests after restocking.</p>}
                   <small>Expires at {new Date(row.expiresAt).toLocaleTimeString('en-GB', { timeZone: 'Africa/Accra', hour: '2-digit', minute: '2-digit' })} GMT</small>
                 </div>
-                <Button style={{ minHeight: 48 }} disabled={change.isPending}
+                <Button style={{ minHeight: 48 }} disabled={change.isPending || checkingStock || soldOut.has(stockKey(row))}
                   aria-label={'Acknowledge ' + row.reference}
                   onClick={() => {
-                    if (sending.current || change.isPending) return;
+                    if (sending.current || change.isPending || checkingStock || soldOut.has(stockKey(row))) return;
                     if (Date.parse(row.expiresAt) <= Date.now()) { tick(value => value + 1); return; }
                     sending.current = true;
                     change.mutate(row);

@@ -37,7 +37,9 @@ export function fuelRequestsFor(businessId) {
         '/requests/' + encodeURIComponent(row.id) + '/acknowledge', { method: 'POST' });
       const receipt = data?.request;
       check(data?.success === true && belongs(receipt, businessId) && receipt.status === 'ACKNOWLEDGED' &&
-        date(receipt.acknowledgedAt) && ['id', 'locationId', 'reference', 'grade', 'amountGhs'].every(k => receipt[k] === row[k]));
+        date(receipt.acknowledgedAt) && Date.parse(receipt.acknowledgedAt) >= Date.parse(row.createdAt) &&
+        Date.parse(receipt.acknowledgedAt) < Date.parse(row.expiresAt) &&
+        ['id', 'locationId', 'reference', 'grade', 'amountGhs', 'createdAt', 'expiresAt'].every(k => receipt[k] === row[k]));
       return receipt;
     },
   };
