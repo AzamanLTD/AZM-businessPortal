@@ -1,11 +1,12 @@
 // Run explicitly with VITE_API_URL=http://127.0.0.1:53128, MENU_LAB=1 and
 // MENU_STEP=soldout, then restore. See test-support/menu-loopback.md in the backend.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { products, request } from '../lib/api';
+import { products, request, shopOrders } from '../lib/api';
 import { restaurantOpsApi } from '../lib/marketplaceApi';
 import { guestMenu, isSoldOut, readSections, readSoldOut, soldOutSet, walkProducts } from '../lib/productsModel';
 
 const ORIGIN = 'http://127.0.0.1:53128';
+const OWNER = 1;
 const MANAGER = 2;
 const WAITER = 3;
 const OTHER_OWNER = 4;
@@ -85,9 +86,18 @@ describe('a dish marked sold out in the portal, on the public menu', () => {
     expect([...page.ids]).toEqual([product.id]);
     expect(page.preview).toEqual({ [RICE]: true, [SOUP]: false });
     await guestSees(SOLD_OUT, product.id);
+
+    const tableOnly = { pickup: false, delivery: false };
+    const store = 'menu-lab';
+    await expect(as(WAITER, () => shopOrders.saveSettings(tableOnly, store))).rejects.toMatchObject({ statusCode: 403 });
+    const changed = await as(OWNER, () => shopOrders.saveSettings(tableOnly, store));
+    expect(changed).toMatchObject({ success: true, options: tableOnly });
+    expect(await as(OWNER, () => shopOrders.settings(store))).toMatchObject({ options: tableOnly });
   });
 
   it.runIf(step === 'restore')('puts fried rice back on sale', async () => {
+    const reopened = await as(OWNER, () => shopOrders.saveSettings({ pickup: true }, 'menu-lab'));
+    expect(reopened).toMatchObject({ success: true, options: { pickup: true, delivery: false } });
     const before = await portal();
     expect([...before.ids]).toEqual([before.rice.id]);
     await guestSees(SOLD_OUT, before.rice.id);

@@ -110,6 +110,7 @@ export function paletteColours(palette, business) {
 const plain = (blueprint) => {
   if (!blueprint) return blueprint;
   const { presentation, styling, components, sections, ...rest } = blueprint;
+  if (rest.welcome == null) delete rest.welcome;
   // Styling and components belong to a layout: with none there is nothing to style or build.
   return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}), ...(components ? { components, ...(sections ? { sections } : {}) } : {}) } : {}) };
 };

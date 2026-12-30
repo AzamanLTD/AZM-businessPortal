@@ -135,8 +135,8 @@ export const shopOrders = {
   tillProducts:(q) => request(`/api/business-os/pos/products?${new URLSearchParams({ q, limit: '6' })}`),
   // A cash sale taken back, once: { already, order, giveBackGhs, putBack, countByHand }.
   undoSale:    (id, reason) => request(`/api/business-os/pos/orders/${encodeURIComponent(id)}/undo`, { method: 'POST', body: JSON.stringify({ reason }) }),
-  settings:    () => request('/api/business-os/shop/fulfilment-settings'),
-  saveSettings:(options) => request('/api/business-os/shop/fulfilment-settings', { method: 'PATCH', body: JSON.stringify(options) }),
+  settings:    (businessId) => workplaceRequest(request, businessId)('/api/business-os/shop/fulfilment-settings'),
+  saveSettings:(options, businessId) => workplaceRequest(request, businessId)('/api/business-os/shop/fulfilment-settings', { method: 'PATCH', body: JSON.stringify(options) }),
 };
 
 export const notifications = {

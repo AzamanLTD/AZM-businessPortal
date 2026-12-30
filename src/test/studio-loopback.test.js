@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { storefrontApi } from '@/services/storefrontApi';
 
 const shop = 'publishing-lab';
+const welcome = { version: 1, template: 'curtain', palette: 'logo', motion: 'reveal' };
 const studio = storefrontApi.at(shop);
 const hero = layout => layout.tiles.find(tile => tile.widgetType === 'hero_header').props.subtitle;
 function save(draft, text) {
@@ -33,12 +34,15 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
     if (process.env.STUDIO_STEP === 'after-phone') {
       await visible('Afternoon collection');
       const ownerView = await studio.getExperience();
+      expect(ownerView.blueprint.welcome).toEqual(welcome);
       expect(ownerView.blueprint.styling).toMatchObject({ price: 'tag', photo: 'soft' });
       expect(ownerView.blueprint.presentation).toMatchObject({ template: 'lookbook', heading: 'Morning edit' });
       actor = 2;
       const managerView = await studio.getExperience();
       expect(managerView.draftUpdatedAt).toBe(ownerView.draftUpdatedAt);
       const changed = structuredClone(managerView.blueprint);
+      // A legacy editor knows nothing of the optional branded entrance.
+      delete changed.welcome;
       changed.navigation.showProgress = !changed.navigation.showProgress;
       const confirmed = await studio.saveExperience(changed, managerView.draftUpdatedAt);
       expect(confirmed.draftUpdatedAt).not.toBe(ownerView.draftUpdatedAt);
@@ -48,6 +52,7 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
       const latest = await studio.getExperience();
       expect(latest.blueprint.navigation.showProgress).toBe(changed.navigation.showProgress);
       expect(latest.draftUpdatedAt).toBe(confirmed.draftUpdatedAt);
+      expect(latest.blueprint.welcome).toEqual(welcome);
       await visible('Afternoon collection');
       expect((await studio.getHistory()).map(v => v.publishedBy)).toEqual([1, 1, 2, 1]);
       return;
@@ -71,7 +76,8 @@ it.skipIf(process.env.PUBLISHING_LAB !== '1')('keeps a competing edit and a rest
       density: 'airy', media: 'portrait', selection: [], showDescription: true,
     };
     const styling = { version: 1, price: 'tag', heading: 'editorial', label: 'numbered', photo: 'soft' };
-    const designed = await studio.saveExperience({ ...initial.blueprint, presentation, styling }, initial.draftUpdatedAt);
+    const designed = await studio.saveExperience({ ...initial.blueprint, presentation, styling, welcome }, initial.draftUpdatedAt);
+    expect(designed.blueprint.welcome).toEqual(welcome);
     expect(designed.blueprint.presentation).toEqual(presentation);
     expect(designed.blueprint.styling).toEqual(styling);
     const first = await save(await studio.getDraft(), 'Morning collection');

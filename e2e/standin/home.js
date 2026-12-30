@@ -32,6 +32,7 @@ export function homeStandIn(q) {
     id: 'biz-1', bizId: 'BIZ-1', userId: OWNER_ID, businessName: q.has('fashion') && type === 'RETAIL' ? 'Studio Lane' : 'Chef Abby Kitchen',
     // `category` is the column the server sends; the portal maps it to a kind of business.
     category: type, business_type: type, businessType: type, kybStatus: 'VERIFIED',
+    selfServiceDineIn: type === 'RESTAURANT',
   };
   const rights = isOwner || isAdmin
     ? ['*']

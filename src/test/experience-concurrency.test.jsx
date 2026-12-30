@@ -80,6 +80,71 @@ const saved = () => screen.findByText(/Saved as a storefront draft/);
 const conflict = () => screen.findByTestId('experience-conflict');
 
 describe('saving', () => {
+  it('keeps welcome settings without a layout, leaves preview controls local and explicitly clears the welcome', async () => {
+    const { server } = setup();
+    await loaded();
+    const toggle = screen.getByLabelText('Show welcome');
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText('Entrance'), { target: { value: 'curtain' } });
+    fireEvent.change(screen.getByLabelText('Colors'), { target: { value: 'logo' } });
+    fireEvent.change(screen.getByLabelText('Logo motion'), { target: { value: 'reveal' } });
+    fireEvent.change(screen.getByLabelText('Customer motion'), { target: { value: 'still' } });
+    fireEvent.click(screen.getByText('Replay welcome'));
+    expect(server.puts).toHaveLength(0);
+    save();
+    await saved();
+    expect(server.blueprint).toEqual({ ...ORIGINAL, welcome: { version: 1, template: 'curtain', palette: 'logo', motion: 'reveal' } });
+    fireEvent.click(toggle);
+    server.afterPut = () => {
+      delete server.blueprint.welcome;
+      return new Response(JSON.stringify({ message: 'Lost clear' }), { status: 502 });
+    };
+    save();
+    await screen.findByText('Lost clear');
+    server.afterPut = null;
+    save();
+    await saved();
+    expect(server.puts.at(-1).blueprint.welcome).toBeNull();
+    expect(server.version).toBe(2);
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('retains an unconfirmed welcome on screen and retries against the server’s returned version', async () => {
+    const { server } = setup();
+    await loaded();
+    fireEvent.click(screen.getByLabelText('Show welcome'));
+    server.afterPut = () => {
+      delete server.blueprint.welcome;
+      return new Response(JSON.stringify({ success: true, data: server.blueprint, draftUpdatedAt: server.stamp() }));
+    };
+    save();
+    await screen.findByText(/did not keep your business welcome/);
+    expect(screen.queryByText(/Saved as a storefront draft/)).toBeNull();
+    expect(screen.getByLabelText('Show welcome')).toBeChecked();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    const latest = server.stamp();
+    server.afterPut = null;
+    save();
+    await saved();
+    expect(server.puts.at(-1).expectedUpdatedAt).toBe(latest);
+    expect(server.blueprint.welcome.template).toBe('signature');
+  });
+
+  it('shows a newer welcome in the conflict before the merchant replaces it', async () => {
+    const { server } = setup();
+    await loaded();
+    fireEvent.click(tempo('Quick'));
+    server.elsewhere({ ...ORIGINAL, welcome: { version: 1, template: 'curtain', palette: 'brand', motion: 'settle' } });
+    save();
+    const notice = await conflict();
+    expect(notice).toHaveTextContent('Welcome entrance: Curtain in the newer version');
+    expect(server.puts[0].blueprint).not.toHaveProperty('welcome');
+    fireEvent.click(within(notice).getByText('Save mine over it'));
+    await saved();
+    expect(server.blueprint.welcome).toBeNull();
+  });
+
   it('names the loaded version, then the version its own save made', async () => {
     const { server } = setup();
     await loaded();

@@ -20,6 +20,16 @@ describe('storefrontApi.saveExperience', () => {
   const loaded = '2026-09-04T18:20:00.123Z';
   const blueprint = { preset: 'DINING_JOURNEY', navigation: { mode: 'CONTEXTUAL' } };
 
+  it('rejects unsafe or future welcomes before sending and does not accept a negative acknowledgement', async () => {
+    const welcome = { version: 1, template: 'signature', palette: 'brand', motion: 'settle' };
+    for (const invalid of [{ ...welcome, actions: ['custom'] }, { ...welcome, version: 2 }, { ...welcome, palette: 'url' }]) {
+      await expect(storefrontApi.saveExperience({ ...blueprint, welcome: invalid }, loaded)).rejects.toThrow(/unsupported/);
+    }
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({ success: false, data: { ...blueprint, welcome }, draftUpdatedAt: loaded });
+    await expect(storefrontApi.saveExperience({ ...blueprint, welcome }, loaded)).rejects.toThrow(/could not confirm/);
+  });
+
   it('names the version the settings were loaded with, and never asks for a newer one', async () => {
     request.mockResolvedValueOnce({ success: true, data: { ...blueprint, schemaVersion: 1 }, draftUpdatedAt: '2026-09-04T18:21:00.456Z' });
 
