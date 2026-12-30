@@ -70,6 +70,7 @@ vi.mock('@/lib/api', () => ({
   request: mockRequest,
 }));
 vi.mock('@/lib/apiCore', () => ({ request: mockCoreRequest, setAccessToken: vi.fn() }));
+const refusedRoomBill = vi.hoisted(() => vi.fn().mockRejectedValue(new Error('Owner or hotel staff only')));
 const mockHotelOps = vi.hoisted(() => ({
     getRooms: vi.fn().mockResolvedValue({ rooms: [] }),
     // Front desk reads are admin-viewable; the legacy mutations are not.
@@ -90,6 +91,10 @@ vi.mock('@/lib/marketplaceApi', () => ({
   },
   hotelOpsApi: mockHotelOps,
   hotelOpsApiFor: () => mockHotelOps,
+  roomBillApiFor: () => ({
+    get: refusedRoomBill, open: refusedRoomBill, charge: refusedRoomBill,
+    chargeTable: refusedRoomBill, finalize: refusedRoomBill, settleCash: refusedRoomBill,
+  }),
   bookingOpsApi: {
     bookingDashboard: vi.fn().mockResolvedValue({ data: {} }),
     invoiceStats: vi.fn().mockResolvedValue({ data: {} }),
@@ -348,6 +353,7 @@ describe('Mixed pages: owner-only surfaces refuse honestly in admin view', () =>
     controls.forEach((b) => { expect(b.disabled).toBe(true); fireEvent.click(b); });
     expect(resApi.checkIn).not.toHaveBeenCalled();
     expect(resApi.checkOut).not.toHaveBeenCalled();
+    expect(refusedRoomBill).not.toHaveBeenCalled();
     // No misleading empty state.
     expect(screen.queryByText('No arrivals')).toBeNull();
   });
