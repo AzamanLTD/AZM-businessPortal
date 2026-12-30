@@ -126,3 +126,47 @@ describe('receiving optional marks at one branch', () => {
     expect(verify([{ ...s, quantity: 3 }, { ...m, quantity: 1 }])).toBe(false);
   });
 });
+
+describe('tracking an unpacked delivery by serial', () => {
+  const line = { ...rice, unitsPerPack: 3, productId: 'unit', receiptTrace: { locationId: 'osu', serialsAllowed: true } };
+  const entry = (serialText, marks = {}) => ({ came: '1', receiptTrace: { locationId: 'osu', serialText, ...marks } });
+  const order = { id: 'a', status: 'RECEIVED' };
+  const body = deliveryOf([line], { l1: entry(' 001 \r\nA 2\nc-04\n') }).body;
+  it('preserves order, case, interior spaces and leading zeroes, without requiring a batch', () => {
+    expect(body).toEqual({ status: 'RECEIVED', came: { l1: 1 }, receiptTrace: {
+      l1: { locationId: 'osu', serialNumbers: ['001', 'A 2', 'c-04'] },
+    } });
+    expect(deliveryOf([line], { l1: entry('\n  \n') }).body.receiptTrace).toBeUndefined();
+    expect(deliveryOf([line], { l1: entry('1\n2\n3', { batch: 'AB' }) }).body.receiptTrace.l1)
+      .toEqual({ locationId: 'osu', serialNumbers: ['1', '2', '3'], batches: [{ batch: 'AB', quantity: 3 }] });
+  });
+
+  it('requires every unit and rejects an invalid serial, repeated number and an unsupported product', () => {
+    for (const list of ['01', 'abc\nABC\n03', '1\n2\n3\n4', '1\n2\n🐦', '1\n2\nA\tB', '1\n2\nA\t', '1\n2\n\u00a0A', '1\n2\n' + 'x'.repeat(65)]) {
+      expect(deliveryOf([line], { l1: entry(list) }).ready).toBe(false);
+    }
+    for (const unsupported of [{ locationId: 'osu' }, { locationId: 'osu', serialsAllowed: false },
+      { locationId: 'other', serialsAllowed: true }]) {
+      expect(deliveryOf([{ ...line, receiptTrace: unsupported }], { l1: entry('1\n2\n3') }).ready).toBe(false);
+    }
+    const list = n => Array.from({ length: n }, (_, i) => String(i).padStart(64, '0')).join('\n');
+    for (const n of [100, 101]) {
+      expect(deliveryOf([{ ...line, unitsPerPack: n }], { l1: entry(list(n)) }).ready).toBe(n === 100);
+    }
+    const repeated = deliveryOf([line, { ...line, id: 'l2', productId: 'other' }],
+      { l1: entry('X\n2\n3'), l2: entry('5\nx\n6') });
+    expect(repeated.ready).toBe(false);
+    expect(repeated.serialConflict).toContain('same serial');
+  });
+
+  it('rejects any unconfirmed serial or new extra evidence, even when the branch matches', () => {
+    const check = patch => confirmsDelivery({ success: true, purchaseOrder: order, receiptTrace: {
+      l1: { ...body.receiptTrace.l1, ...patch },
+    } }, 'a', body);
+    expect(check({})).toBe(true);
+    for (const serialNumbers of [[], null, undefined, 'wrong', ['001', 'A 2'], ['001', 'A 2', 'C-04'],
+      ['001', 'c-04', 'A 2'], ['001', 'A 2', 'c-04', '4']]) expect(check({ serialNumbers })).toBe(false);
+    expect(check({ batches: [{ batch: 'unknown', quantity: 3 }] })).toBe(false);
+    expect(check({ locationId: 'new' })).toBe(false);
+  });
+});

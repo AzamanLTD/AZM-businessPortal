@@ -12,9 +12,9 @@ const line = (extra) => ({ productId: 'p1', name: 'Rice 5kg', photoUrl: null, ch
 const move = (id, extra) => ({ id, kind: 'SALE_TILL', at: '2026-12-21T09:00:00.000Z', ref: `REF-${id}`, held: false, supplier: null, by: null, lineCount: 1, lines: [line()], ...extra });
 const page = (movements, nextCursor = null) => ({ success: true, movements, hasMore: Boolean(nextCursor), nextCursor });
 
-function mount() {
+function mount(showSerials = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const history = (enabled) => <QueryClientProvider client={client}><RetailStockMovements enabled={enabled} /></QueryClientProvider>;
+  const history = (enabled) => <QueryClientProvider client={client}><RetailStockMovements enabled={enabled} showSerials={showSerials} /></QueryClientProvider>;
   const view = render(history(true));
   return { ...view, client, setEnabled: (enabled) => view.rerender(history(enabled)) };
 }
@@ -91,6 +91,36 @@ describe('the History tab', () => {
     expect(rows[0]).toHaveTextContent('1 unit · Size UK 10 · Batch A12 · Best before 2028-02-29');
     expect(rows[0]).toHaveTextContent('3 units · Size S · Batch B');
     for (const row of rows.slice(1)) expect(row.textContent).not.toMatch(/Batch|Best before|Osu/);
+  });
+
+  it('shows serials on a matching receipt only, with its outlet and no stock claim', async () => {
+    const trace = { locationId: 'osu', locationName: 'Osu', serialNumbers: ['001', 'XB 4'] };
+    const receipt = (id, change, receiptTrace, kind = 'RECEIPT') => move(id, { kind, lines: [line({ change, receiptTrace })] });
+    stockMovements.mockResolvedValue(page([
+      receipt('a', 2, trace),
+      receipt('b', 2, { ...trace, batches: [{ batch: 'BX', quantity: 2 }] }),
+      receipt('c', 3, trace), receipt('d', 2, trace, 'ADJUST'),
+      receipt('e', 2, { ...trace, serialNumbers: ['XB 4', 'xb 4'] }),
+      receipt('f', 2, { ...trace, locationId: null }),
+    ]));
+    const { setEnabled } = mount(true);
+    const rows = await screen.findAllByTestId('stock-movement');
+    for (const row of rows.slice(0, 2)) {
+      const control = within(row).getByText('2 serial numbers');
+      expect(control.closest('details').open).toBe(false);
+      fireEvent.click(control);
+      expect(within(row).getByText('XB 4')).toBeVisible();
+      expect(within(row).getByText('001')).toBeVisible();
+      expect(row).toHaveTextContent('Osu');
+    }
+    expect(rows[1]).toHaveTextContent('Batch BX');
+    for (const row of rows.slice(2)) expect(row.textContent).not.toMatch(/XB 4|serial numbers|001/);
+    setEnabled(false);
+    expect(screen.queryByText('XB 4')).toBeNull();
+    cleanup();
+    mount(false);
+    await screen.findAllByTestId('stock-movement');
+    expect(screen.queryByText('XB 4')).toBeNull();
   });
 
   it('an unpaid app order is held, not sold', async () => {

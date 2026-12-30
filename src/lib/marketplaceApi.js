@@ -785,6 +785,10 @@ function buildRetailApi(request) {
       return request(`/api/business-os/retail/stock-movements${qs ? `?${qs}` : ''}`);
     },
 
+    lookupReceivedSerial: (serialNumber) => request('/api/business-os/retail/serials/lookup', {
+      method: 'POST', body: JSON.stringify({ serialNumber }),
+    }),
+
     stockOverview: ({ q, cursor }) => {
       const params = new URLSearchParams({ q, limit: '25' });
       if (cursor) params.set('cursor', cursor);

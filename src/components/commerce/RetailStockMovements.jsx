@@ -19,6 +19,7 @@ import { fmtCount } from '@/lib/commerceMoney';
 import { safeImageUrl } from '@/lib/safeUrl';
 import QueryFailed from './QueryFailed';
 import { asList, dateText, packsText, unitCountText } from './retailModel';
+import { serialProblem } from './receiptSerials';
 import { useStockMovements } from './retailQueries';
 
 const FILTERS = [
@@ -73,10 +74,14 @@ function Photo({ url }) {
   );
 }
 
-function ReceivedBatches({ trace, units }) {
+function ReceivedDetails({ trace, units, showSerials }) {
   const batches = asList(trace?.batches);
-  if (!batches.length || batches.length > 100 || typeof trace.locationName !== 'string' ||
+  const serials = showSerials ? asList(trace?.serialNumbers) : [];
+  if ((!batches.length && !serials.length) || batches.length > 100 || typeof trace.locationName !== 'string' ||
       !trace.locationName.trim() || !Number.isSafeInteger(units) || units < 1) return null;
+  const verifiedSerials = serials.length > 0 && serials.length <= 100 && typeof trace.locationId === 'string' &&
+    trace.locationId.trim() && !serialProblem(serials, units);
+  if (!batches.length && !verifiedSerials) return null;
   let left = units;
   for (const row of batches) {
     if (!Number.isSafeInteger(row?.quantity) || row.quantity < 1 || row.quantity > left ||
@@ -89,9 +94,9 @@ function ReceivedBatches({ trace, units }) {
     }
     left -= row.quantity;
   }
-  if (left !== 0) return null;
+  if (batches.length && left !== 0) return null;
   return (
-    <span className="i-small" style={{ display: 'block', overflowWrap: 'anywhere' }}>
+    <div className="i-small" style={{ overflowWrap: 'anywhere' }}>
       {trace.locationName || '—'}
       {batches.map((row, i) => (
         <span key={i} style={{ display: 'block' }}>
@@ -103,11 +108,17 @@ function ReceivedBatches({ trace, units }) {
           ].filter(Boolean).join(' · ')}
         </span>
       ))}
-    </span>
+      {verifiedSerials && <details>
+        <summary style={{ cursor: 'pointer', minHeight: 48, paddingBlock: 12 }}>
+          {serials.length} {serials.length === 1 ? 'serial number' : 'serial numbers'}
+        </summary>
+        {serials.map(number => <div className="i-code" key={number} style={{ whiteSpace: 'pre-wrap' }}>{number}</div>)}
+      </details>}
+    </div>
   );
 }
 
-function Movement({ row }) {
+function Movement({ row, showSerials }) {
   const { label, icon: Icon } = row.kind === 'ADJUST' && Object.hasOwn(TRANSFER, row.transferKind)
     ? { label: TRANSFER[row.transferKind], icon: Truck }
     : KINDS[row.kind] || { label: row.kind, icon: History };
@@ -129,11 +140,11 @@ function Movement({ row }) {
           return (
             <li key={`${l.productId || l.name}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <Photo url={l.photoUrl} />
-              <span style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', color: 'var(--text)', overflowWrap: 'anywhere' }}>{l.name || 'Product no longer listed'}</span>
                 {note && <span className="i-small">{note}</span>}
-                {row.kind === 'RECEIPT' && <ReceivedBatches trace={l.receiptTrace} units={l.change} />}
-              </span>
+                {row.kind === 'RECEIPT' && <ReceivedDetails trace={l.receiptTrace} units={l.change} showSerials={showSerials} />}
+              </div>
               <span className="i-num" style={{ color: 'var(--text)', fontWeight: 600, whiteSpace: 'nowrap' }}>{unitsText(l.change)}</span>
             </li>
           );
@@ -144,11 +155,11 @@ function Movement({ row }) {
   );
 }
 
-export default function RetailStockMovements({ enabled = true }) {
-  return enabled ? <StockHistory /> : null;
+export default function RetailStockMovements({ enabled = true, showSerials = false }) {
+  return enabled ? <StockHistory showSerials={showSerials} /> : null;
 }
 
-function StockHistory() {
+function StockHistory({ showSerials }) {
   const [filter, setFilter] = useState('ALL');
   const query = useStockMovements(true, filter === 'ALL' ? undefined : filter);
   const rows = asList(query.data?.pages).flatMap((p) => asList(p.movements));
@@ -165,7 +176,7 @@ function StockHistory() {
       <>
         <Card style={{ minWidth: 0 }}>
           <ul data-testid="stock-movements" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {rows.map((row) => <Movement key={row.id} row={row} />)}
+            {rows.map((row) => <Movement key={row.id} row={row} showSerials={showSerials && !query.isError} />)}
           </ul>
         </Card>
         {query.isFetchNextPageError && (

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import StationRequests from './StationRequests';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { clean, dayOf, dialled, directionsTo, readStations, stationHours as hours } from '@/lib/stationHours';
+import { clean, dialled, directionsTo, readStations, stationDeskHours, stationHours as hours } from '@/lib/stationHours';
 import OutOfDate from '@/components/OutOfDate';
 import { ASK_NOW, isHeld, isLost } from '@/lib/liveRead';
 import { useAuth } from '@/lib/AuthContext';
@@ -15,12 +15,18 @@ export default function StationDesk() {
   const { bizProfile, isAdminView } = useAuth();
   const { hasPermission, isOwner } = usePermission();
   const id = clean(bizProfile?.bizId);
-  const [today, setToday] = useState(dayOf);
+  const [now, setNow] = useState(() => new Date());
+  const today = now.toISOString().slice(0, 10);
   useEffect(() => {
-    const tick = () => setToday(dayOf());
-    const timer = setInterval(tick, 60000);
+    let timer;
+    const tick = () => {
+      clearTimeout(timer);
+      setNow(new Date());
+      timer = setTimeout(tick, 60000 - Date.now() % 60000);
+    };
+    tick();
     document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
   }, []);
   const q = useQuery({
     ...ASK_NOW,
@@ -44,11 +50,10 @@ export default function StationDesk() {
             const phone = dialled(row);
             const directions = directionsTo(row);
             const exceptions = Array.isArray(row.upcomingHoursExceptions) ? row.upcomingHoursExceptions : null;
-            const changed = exceptions?.some((e) => e?.date === today);
             return <section key={row.id} style={{ borderTop: '1px solid var(--line)', paddingTop: 16, overflowWrap: 'anywhere' }}>
               <h3 className="i-h2">{clean(row.label) || 'Station'}</h3>
               <p className="i-small" style={{ marginBlock: 6 }}>{[row.address, row.city, row.region].map(clean).filter(Boolean).join(', ') || '—'}</p>
-              <strong>{changed ? 'Special hours today' : exceptions ? 'Today' : 'Usual hours today'} · {hours(row, today)}</strong>
+              <strong>{stationDeskHours(row, now, !isHeld(q))}</strong>
               {!exceptions && <p>Holiday hours could not be checked.</p>}
               {(phone || directions) && <details>
                 <summary style={{ minHeight: 48, cursor: 'pointer', paddingTop: 12 }}>Branch contacts and location</summary>
