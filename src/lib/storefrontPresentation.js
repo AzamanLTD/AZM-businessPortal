@@ -111,6 +111,8 @@ const plain = (blueprint) => {
   if (!blueprint) return blueprint;
   const { presentation, styling, components, sections, ...rest } = blueprint;
   if (rest.welcome == null) delete rest.welcome;
+  // The first welcome had a centred logo with no placement setting.
+  if (rest.welcomePlacement === 'center') delete rest.welcomePlacement;
   // Styling and components belong to a layout: with none there is nothing to style or build.
   return { ...rest, ...(presentation ? { presentation, ...(styling ? { styling } : {}), ...(components ? { components, ...(sections ? { sections } : {}) } : {}) } : {}) };
 };

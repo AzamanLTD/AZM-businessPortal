@@ -2,6 +2,8 @@ import { contrast, parseHex, toHex } from '@/lib/look/color';
 import { safeImageUrl } from '@/lib/safeUrl';
 
 export const WELCOME_DEFAULTS = Object.freeze({ version: 1, template: 'signature', palette: 'brand', motion: 'settle' });
+export const PLACEMENT_LABELS = { center: 'Centre', left: 'Left' };
+export const validPlacement = (value) => value === undefined || value === 'center' || value === 'left';
 export const WELCOME_FIELDS = [
   ['template', 'Entrance', { signature: 'Signature', curtain: 'Curtain' }],
   ['palette', 'Colors', { brand: 'Brand colors', logo: 'From the logo' }],
@@ -18,8 +20,10 @@ export function validWelcome(value, schemaVersion = 1) {
 export function welcomeKept(sent, saved, previous) {
   // Older clients omit the setting. Clearing it requires an explicit null.
   const intended = sent.welcome === undefined ? previous?.welcome : sent.welcome;
-  if (intended == null) return saved?.welcome == null;
+  if (intended == null) return saved?.welcome == null && saved?.welcomePlacement === undefined;
+  const placement = sent.welcomePlacement ?? previous?.welcomePlacement ?? 'center';
   return validWelcome(saved?.welcome, saved?.schemaVersion)
+    && validPlacement(saved.welcomePlacement) && (saved.welcomePlacement ?? 'center') === placement
     && WELCOME_FIELDS.every(([key]) => intended[key] === saved.welcome[key]);
 }
 

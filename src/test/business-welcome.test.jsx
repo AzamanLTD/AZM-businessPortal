@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import BusinessWelcome from '@/components/storefront/BusinessWelcome';
 import { request } from '@/lib/apiCore';
 import { contrast } from '@/lib/look/color';
+import { sameExperience } from '@/lib/storefrontPresentation';
 import { WELCOME_DEFAULTS, PAPER, edgeTone, validWelcome, welcomeInk, welcomeKept, welcomeLogo } from '@/lib/storefrontWelcome';
 
 vi.mock('@/lib/apiCore', async (original) => ({ ...await original(), request: vi.fn() }));
@@ -28,6 +29,43 @@ function preview(category, content = {}, overrides = {}) {
 const button = (name) => screen.getByRole('button', { name });
 
 describe('Business welcome preview', () => {
+  it('uses the current banner and catalogue, keeps one logo through scroll and reopens the welcome', () => {
+    const coverPhotoUrl = 'https://example.invalid/cover.jpg';
+    const { onChange } = preview('RETAIL', { products: [{ id: 'one', name: 'Indigo cotton', priceGhs: '85.00' }] }, { coverPhotoUrl });
+    const stage = screen.getByRole('region');
+    const mark = stage.querySelector('.bw-mark');
+    expect(stage.querySelector('.bw-art img')).toHaveAttribute('src', coverPhotoUrl);
+    expect(stage.querySelectorAll('.bw-sea path')).toHaveLength(2);
+    expect(stage).toHaveAttribute('data-placement', 'center');
+    fireEvent.click(button('Browse the collection'));
+    expect(screen.getByText('Indigo cotton')).toBeVisible();
+    const feed = screen.getByLabelText('Scroll the storefront preview');
+    fireEvent.scroll(feed, { target: { scrollTop: 240 } });
+    expect(stage).toHaveAttribute('data-compact', 'true');
+    expect(stage.querySelector('.bw-mark')).toBe(mark);
+    expect(stage.querySelector('.bw-pill')).toHaveTextContent('Outlet a');
+    fireEvent.scroll(feed, { target: { scrollTop: 0 } });
+    expect(stage).toHaveAttribute('data-compact', 'false');
+    fireEvent.click(button('+ Follow'));
+    expect(button('Following')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Reopen welcome'));
+    expect(button('Browse the collection')).toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('offers only confirmed order-ahead methods and keeps the preview separate from service settings', async () => {
+    request.mockResolvedValue({ success: true, options: { pickup: false, delivery: true } });
+    const { onChange } = preview('FOOD_BEVERAGE', {}, { selfServiceDineIn: true, coverPhotoUrl: 'data:image/svg+xml,<svg/>' });
+    fireEvent.click(await screen.findByLabelText('Order ahead only in preview'));
+    expect(button(/^Dine in/)).toBeDisabled();
+    expect(screen.getByRole('region').querySelector('.bw-art img')).toBeNull();
+    fireEvent.click(button(/^Order ahead/));
+    expect(button(/^Takeaway/)).toBeDisabled();
+    fireEvent.click(button(/^Delivery/));
+    expect(screen.getByText('Confirm your address at checkout.')).toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
   it('keeps dine-in independent of ordering, prevents unavailable actions and keeps all simulation local', async () => {
     request.mockResolvedValue({ success: true, options: { pickup: true, delivery: false } });
     const { onChange } = preview('FOOD_BEVERAGE', {}, { selfServiceDineIn: true });
@@ -122,6 +160,16 @@ describe('Business welcome preview', () => {
 });
 
 describe('Business welcome settings and artwork', () => {
+  it('keeps old centred welcomes compatible and detects a missing or unexpected placement', () => {
+    const old = { welcome: WELCOME_DEFAULTS };
+    const left = { ...old, welcomePlacement: 'left' };
+    expect(sameExperience(old, { ...old, welcomePlacement: 'center' })).toBe(true);
+    expect(sameExperience(old, left)).toBe(false);
+    expect(welcomeKept(old, left, left)).toBe(true);
+    expect(welcomeKept(left, old, old)).toBe(false);
+    expect(welcomeKept(old, { ...old, welcomePlacement: 'other' }, old)).toBe(false);
+    expect(welcomeKept({ welcome: null }, { welcomePlacement: 'left' }, left)).toBe(false);
+  });
   it('refuses unknown versions, extra fields, missing fields and incorrect saved values', () => {
     for (const bad of [{ version: 2 }, { template: 'custom' }, { palette: ['brand'] }, { url: 'https://example.invalid' }, { motion: undefined }]) {
       expect(validWelcome({ ...WELCOME_DEFAULTS, ...bad })).toBe(false);

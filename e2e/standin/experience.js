@@ -109,6 +109,7 @@ export function normalizeExperience(input, category) {
     commit: { style: oneOf(raw.commit?.style, o.commits), persistentTray: o.tray && bool(raw.commit?.persistentTray, true) },
     motion: { tempo: TEMPOS.includes(raw.motion?.tempo) ? raw.motion.tempo : 'BALANCED', reducedMotionSafe: true },
     ...(raw.welcome ? { welcome: raw.welcome } : {}),
+    ...(raw.welcome && ['center', 'left'].includes(raw.welcomePlacement) ? { welcomePlacement: raw.welcomePlacement } : {}),
     ...(presentation ? { presentation } : {}),
     ...(presentation && !stylingProblem(raw.styling, presentation.template) ? { styling: raw.styling } : {}),
     ...(presentation && !componentsProblem(raw.components, category) ? { components: raw.components, ...(raw.sections ? { sections: raw.sections } : {}) } : {}),
@@ -161,6 +162,10 @@ export function experienceRoutes(q, who, draft) {
           return { status: 400, body: { success: false, code: 'INVALID_WELCOME', message: 'Invalid business welcome.' } };
         }
       }
+      if (input.welcomePlacement != null && !['center', 'left'].includes(input.welcomePlacement)) {
+        return { status: 400, body: { success: false, code: 'INVALID_WELCOME', message: 'Invalid logo placement.' } };
+      }
+      if (input.welcome && input.welcomePlacement === undefined) input.welcomePlacement = saved()?.welcomePlacement;
       if (input.presentation) {
         const problem = presentationProblem(input.presentation, category);
         if (problem) return { status: 400, body: { success: false, code: 'INVALID_PRESENTATION', message: problem } };

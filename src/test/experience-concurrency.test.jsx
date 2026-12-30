@@ -80,6 +80,32 @@ const saved = () => screen.findByText(/Saved as a storefront draft/);
 const conflict = () => screen.findByTestId('experience-conflict');
 
 describe('saving', () => {
+  it('retains a dropped logo placement, saves it separately from the original welcome, and clears both together', async () => {
+    const { server } = setup();
+    await loaded();
+    fireEvent.click(screen.getByLabelText('Show welcome'));
+    const placement = screen.getByLabelText('Logo placement');
+    expect(placement).toHaveValue('center');
+    fireEvent.change(placement, { target: { value: 'left' } });
+    server.afterPut = () => {
+      delete server.blueprint.welcomePlacement;
+      return new Response(JSON.stringify({ success: true, data: server.blueprint, draftUpdatedAt: server.stamp() }));
+    };
+    save();
+    await screen.findByText(/did not keep your business welcome/);
+    expect(placement).toHaveValue('left');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    server.afterPut = null;
+    save();
+    await saved();
+    expect(server.blueprint.welcomePlacement).toBe('left');
+    expect(server.blueprint.welcome).toEqual({ version: 1, template: 'signature', palette: 'brand', motion: 'settle' });
+    fireEvent.click(screen.getByLabelText('Show welcome'));
+    save();
+    await saved();
+    expect(server.blueprint.welcome).toBeNull();
+    expect(server.blueprint).not.toHaveProperty('welcomePlacement');
+  });
   it('keeps welcome settings without a layout, leaves preview controls local and explicitly clears the welcome', async () => {
     const { server } = setup();
     await loaded();
