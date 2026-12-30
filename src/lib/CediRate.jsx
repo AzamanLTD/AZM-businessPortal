@@ -23,29 +23,31 @@ import {
 const NO_RATE = { rate: null, loading: false };
 const CediRateContext = createContext(NO_RATE);
 
-function LiveRate({ children }) {
+function LiveRate({ enabled, children }) {
   const query = useQuery({
+    enabled,
     queryKey: ['fx-rate', 'USDC', 'GHS'],
     queryFn: async () => unwrapRatePayload(await request('/api/oracle/rates')),
     staleTime: 60_000,
     refetchInterval: 10 * 60_000,
-    retry: 1,
+    retry: (count, error) => count < 1 && !(error?.statusCode >= 400 && error.statusCode < 500),
   });
-  const value = useMemo(() => ({
+  const value = useMemo(() => !enabled ? NO_RATE : ({
     rate: query.data ? usableRate({ ghsPerUsdc: query.data.ghsPerUsdc, lastSync: query.data.lastSync, failed: query.isError }) : null,
     loading: query.isPending,
-  }), [query.data, query.isError, query.isPending]);
+  }), [enabled, query.data, query.isError, query.isPending]);
   return <CediRateContext.Provider value={value}>{children}</CediRateContext.Provider>;
 }
 
 /**
  * @param {object} props
+ * @param {boolean} [props.enabled] whether this screen may read conversions
  * @param {number|null} [props.rate]  a fixed rate (tests); left out, the server's is read
  */
-export function CediRateProvider({ rate, children }) {
+export function CediRateProvider({ rate, children, enabled = true }) {
   const fixed = useMemo(() => ({ rate: rate ?? null, loading: false }), [rate]);
   if (rate !== undefined) return <CediRateContext.Provider value={fixed}>{children}</CediRateContext.Provider>;
-  return <LiveRate>{children}</LiveRate>;
+  return <LiveRate enabled={enabled}>{children}</LiveRate>;
 }
 
 /** { rate, loading }: the cedis per USDC to convert with, or null. */
