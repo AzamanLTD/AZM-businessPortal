@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ASK_NOW, isRefusal } from '@/lib/liveRead';
 import { usePaneActive } from '@/lib/paneActive';
@@ -9,6 +9,14 @@ import CameraScan from '@/components/CameraScan';
 const actions = { display: 'flex', gap: 8, flexWrap: 'wrap' };
 const hit = { minHeight: 48 };
 const titleOf = row => row.caption?.replace(/(^|\s)#event(?=\s|$)/gi, ' ').trim() || 'Event';
+const eventKey = row => [row.id, row.eventStartsAt, row.eventEndsAt].join('/');
+
+// Use the report's clock. Include the round trip, and account for sleep
+// on browsers whose monotonic clock pauses while the device is suspended.
+function remaining(snapshot, row) {
+  const elapsed = Math.max(0, performance.now() - snapshot.started, Date.now() - snapshot.wall);
+  return Date.parse(row.eventEndsAt) - Date.parse(snapshot.asOf) - elapsed;
+}
 
 export default function StayEvents({ businessId, userId, canManage = false, canAdmit = false }) {
   const [selected, setSelected] = useState(null);
@@ -30,7 +38,12 @@ function EventList({ mode, businessId, userId }) {
   const api = useMemo(() => eventsFor(businessId), [businessId]);
   const client = useQueryClient();
   const query = useQuery({
-    ...ASK_NOW, queryKey: ['stay-events', businessId, userId, mode], queryFn: () => api.list(mode),
+    ...ASK_NOW, queryKey: ['stay-events', businessId, userId, mode],
+    queryFn: async () => {
+      const started = performance.now();
+      const wall = Date.now();
+      return { ...await api.list(mode), started, wall };
+    },
     gcTime: 0, retry: false, placeholderData: () => undefined, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
   });
   const busy = useRef(false);
@@ -40,9 +53,51 @@ function EventList({ mode, businessId, userId }) {
   const [blocked, setBlocked] = useState(false);
   const report = mode === 'attendance';
   const snapshot = query.isFetchedAfterMount && !query.isError && !blocked ? query.data : null;
+  const [closed, setClosed] = useState(() => new Set());
+  const { refetch } = query;
+  const closeEntry = useCallback(ids => {
+    setClosed(previous => new Set([...previous, ...ids]));
+    setSelected(previous => ids.includes(previous) ? null : previous);
+  }, []);
+
+  useEffect(() => {
+    if (!report || !snapshot) return undefined;
+    const live = snapshot.events.filter(row => !closed.has(eventKey(row))
+      && Date.parse(row.eventEndsAt) > Date.parse(snapshot.asOf));
+    if (!live.length) return undefined;
+    let timer;
+    function check() {
+      clearTimeout(timer);
+      const waits = live.map(row => remaining(snapshot, row));
+      const ended = live.filter((_, i) => waits[i] <= 0);
+      if (ended.length) {
+        closeEntry(ended.map(eventKey));
+        // A submission already refreshes the attendance report on settlement.
+        if (!busy.current) refetch({ cancelRefetch: false });
+        return;
+      }
+      timer = setTimeout(check, Math.ceil(Math.min(2_147_483_647, ...waits)));
+    }
+    check();
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [report, snapshot, closed, closeEntry, refetch]);
+
   // Passes stay out of the mutation cache and are discarded on submission.
   async function submit(row, value) {
     if (busy.current || !snapshot || query.isFetching) return;
+    // A key press can arrive before a delayed expiry timer runs.
+    if (report && (closed.has(eventKey(row)) || remaining(snapshot, row) <= 0)) {
+      closeEntry([eventKey(row)]);
+      setNotice('Entry has closed for this event.');
+      refetch({ cancelRefetch: false });
+      return;
+    }
     busy.current = true;
     setPending(true);
     setNotice('');
@@ -57,6 +112,7 @@ function EventList({ mode, businessId, userId }) {
       }
     } catch (error) {
       const denied = isRefusal(error);
+      if (report && error?.code === 'ENTRY_CLOSED') closeEntry([eventKey(row)]);
       setBlocked(denied);
       setNotice(denied ? 'Check your venue permissions.' : error?.code === 'ENTRY_INVALID'
         ? 'Pass invalid, expired or already used. Ask the guest to check their pass.'
@@ -83,8 +139,8 @@ function EventList({ mode, businessId, userId }) {
         {report && <p className="i-small">Attendance as of {inGhana(snapshot.asOf)} Ghana time. Includes up to 50 archived events.</p>}
         {!snapshot.events.length && <p>{report ? 'No attendance records yet.' : 'No upcoming events.'}</p>}
         {snapshot.events.map(row => {
-          const id = [row.id, row.eventStartsAt, row.eventEndsAt].join('/');
-          const open = !report || Date.parse(row.eventEndsAt) > Date.parse(snapshot.asOf);
+          const id = eventKey(row);
+          const open = !report || (!closed.has(id) && remaining(snapshot, row) > 0);
           const disabled = query.isFetching || pending;
           return <article key={id} style={{ marginBlock: 12, overflowWrap: 'anywhere' }}>
             <strong>{titleOf(row)}</strong>

@@ -177,7 +177,10 @@ export function usePermission() {
   }, [permissions]);
 
   const hasConfirmedRights = ownerLike || Boolean(user?.id && query.data && !query.isPlaceholderData);
-  return { hasPermission, permissions, status, isOwner: ownerLike, hasConfirmedRights };
+  // Readers may keep the last confirmed answer. A sensitive editor can
+  // pause while the server checks it, including a check paused offline.
+  const checking = !ownerLike && query.fetchStatus !== 'idle';
+  return { hasPermission, permissions, status, isOwner: ownerLike, hasConfirmedRights, checking };
 }
 
 export function useCan(key) {

@@ -269,13 +269,19 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
   const change = useMutation({
     mutationFn: (body) => retailApi.updatePurchaseOrder(order.id, body),
     networkMode: 'always', retry: false,
-    onSuccess: (result, body) => {
+    // A refresh while the receipt travels must not replace the lines the
+    // clerk actually submitted, even when they counted without a scanner.
+    onMutate: () => order,
+    onSuccess: (result, body, reviewed) => {
       queryClient.invalidateQueries({ predicate: ({ queryKey: key }) =>
         ['retail', 'products', 'pos-products'].includes(key[0]) &&
         (current.current || (key.at(-2) === businessId && key.at(-1) === userId)) });
       if (!current.current) return;
-      if (!confirmsDelivery(result, order.id, body) || (counted && body.status === 'RECEIVED' &&
-          !confirmsCount(result.purchaseOrder, businessId, lines, body))) {
+      const supplierId = reviewed.supplierId ?? reviewed.supplier?.id;
+      const saved = result?.purchaseOrder;
+      if (!confirmsDelivery(result, reviewed.id, body) || (body.status === 'RECEIVED' &&
+          (!businessId || (supplierId && (saved.supplierId ?? saved.supplier?.id) !== supplierId)
+            || !confirmsCount(saved, businessId, asList(reviewed.items), body)))) {
         setCheckHistory(true);
         setProblem('We could not confirm all the details. Check the order and stock history before trying again.');
         return;
@@ -283,10 +289,11 @@ function OrderDetail({ order, start, canManage, scanProducts, onClose, onDenied 
       toast.go(body.status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
       onClose();
     },
-    onError: (error) => {
+    onError: (error, body) => {
       if (!current.current) return;
       if (refused(error)) return onDenied(error);
-      if (counted && (!error?.statusCode || error.statusCode >= 500 || error.statusCode === 409)) {
+      if (body.status === 'RECEIVED' && (!error?.statusCode || error.statusCode >= 500
+          || error.statusCode === 408 || error.statusCode === 409)) {
         setCheckHistory(true);
         setProblem('The receipt is unconfirmed. Check stock history before trying again.');
         queryClient.invalidateQueries({ queryKey: ['retail'] });

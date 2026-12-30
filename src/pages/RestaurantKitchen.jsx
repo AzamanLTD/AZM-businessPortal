@@ -16,7 +16,7 @@
  *   - every request names the workplace on screen (x-azaman-business) and every cached answer is
  *     kept under it, so a late answer or a switch never shows one kitchen's work in another's.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ChefHat, Clock, AlertTriangle, Maximize2, Minimize2, RefreshCw, Search, Ban, Flame,
@@ -28,7 +28,8 @@ import { usePaneActive } from '@/lib/paneActive';
 import { getSocket } from '@/lib/socket';
 import { qk } from '@/lib/queryKeys';
 import { HANDED_OVER_MAX, HANDED_OVER_SHOWN, isWaiting, kitchenSummary, moreHandedOver, ticketsFrom, WAITING } from '@/lib/kitchenBoard';
-import { failureText, minutesBetween, useRight } from '@/lib/restaurantModel';
+import { failureText } from '@/lib/restaurantModel';
+import { invalidatePermissionCache, rightsKey, usePermission } from '@/hooks/usePermission';
 import KitchenDishes from '@/components/kitchen/KitchenDishes';
 import KitchenControls from '@/components/kitchen/KitchenControls';
 import KitchenEstimate from '@/components/kitchen/KitchenEstimate';
@@ -117,24 +118,62 @@ export function TicketTimer({ ticket, onThreshold }) {
 }
 
 export default function RestaurantKitchen() {
-  const queryClient = useQueryClient();
-  const businessId = useAuth()?.bizProfile?.id;
-  const view = useRight('restaurant.kitchen.view');
-  const manage = useRight('restaurant.kitchen.manage').can;
-  const floor = useRight('restaurant.dinein.manage').can;
-  const settingsRight = useRight('settings.manage').can;
-  const chefList = useRight('employees.view');
-  const menuView = useRight('restaurant.menu.view');
-  const sellOut = useRight('restaurant.menu.manage').can;
-  const sellsOut = sellOut && menuView.can;
-  // Nothing is asked until the workplace is known: a request naming none is answered for the person's default one.
-  const paneActive = usePaneActive();
-  const ask = paneActive && view.ask && Boolean(businessId);
-  const settling = view.pending || !businessId;
-  const current = useRef(businessId);
-  current.current = businessId;
+  const { bizProfile, user } = useAuth() || {};
+  const { status, hasPermission, checking, isOwner } = usePermission();
+  if (!bizProfile?.id || !user?.id || status === 'unresolved') {
+    return <div data-testid="kitchen"><Skel h={260} /></div>;
+  }
+  if (status === 'unavailable') {
+    return <Failed title="Could not verify kitchen access." onRetry={invalidatePermissionCache} />;
+  }
+  if (!hasPermission('restaurant.kitchen.view')) {
+    return (
+      <div data-testid="kitchen">
+        <PageHead title="Kitchen" lede="Tickets from the floor, in the order the kitchen should cook them." />
+        <Empty icon={Ban} title="You do not have access to the kitchen"
+          body="Ask the owner for access to view kitchen tickets at this workplace." />
+      </div>
+    );
+  }
 
-  const [mode, setMode] = useState('rail');    // rail (opens first) | tickets | dishes
+  // A handover can happen at the same counter. Retire drafts, confirmations
+  // and subscriptions when the person or their kitchen duties change.
+  const rights = {
+    isOwner,
+    manage: hasPermission('restaurant.kitchen.manage'),
+    floor: hasPermission('restaurant.dinein.manage'),
+    settings: hasPermission('settings.manage'),
+    staff: hasPermission('employees.view'),
+    menu: hasPermission('restaurant.menu.view'),
+    sellOut: hasPermission('restaurant.menu.manage'),
+  };
+  return <KitchenBoard key={JSON.stringify([user.id, rights])} userId={user.id}
+    businessId={bizProfile.id} rights={rights} checking={checking} />;
+}
+
+// Never use the app's previous-page placeholder for another worker or outlet.
+const scopedRead = { placeholderData: () => undefined };
+
+function KitchenBoard({ businessId, userId, rights, checking }) {
+  const queryClient = useQueryClient();
+  const ask = usePaneActive();
+  const manage = !checking && rights.manage;
+  const floor = !checking && rights.floor;
+  const settingsRight = !checking && rights.settings;
+  const sellOut = !checking && rights.sellOut;
+  const sellsOut = sellOut && rights.menu;
+  const current = useRef(null);
+  useLayoutEffect(() => {
+    current.current = businessId;
+    // Keep the worker's board view, never a previous outlet's lookup.
+    setSearch('');
+    setStation('ALL');
+    setServedLimit(HANDED_OVER_SHOWN);
+    return () => { current.current = null; };
+  }, [businessId]);
+
+  const [selected, setMode] = useState('rail');    // rail (opens first) | tickets | dishes
+  const mode = selected === 'dishes' && !sellsOut ? 'rail' : selected;
   const [tab, setTab] = useState('active');   // active | served | all
   const [station, setStation] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -145,7 +184,8 @@ export default function RestaurantKitchen() {
   // The live board: asked on every tab, because the figures below the board are about
   // them whichever tab is open.
   const cooking = useQuery({
-    queryKey: [...qk.kitchen.tickets(businessId), 'cooking'],
+    ...scopedRead,
+    queryKey: [...qk.kitchen.tickets(businessId), userId, 'cooking'],
     queryFn: () => restaurantApi.kitchenOrders({ businessId }),
     refetchInterval: 15000,
     refetchIntervalInBackground: true, // a new ticket must ring with another window in front
@@ -154,43 +194,50 @@ export default function RestaurantKitchen() {
   const arrived = useMemo(() => (cooking.data ? newTickets(ticketsFrom(cooking.data)) : undefined), [cooking.data]);
   const alert = useNewOrderAlert({ board: 'kitchen', businessId, rows: arrived, active: ask });
   const history = useQuery({
-    queryKey: [...qk.kitchen.tickets(businessId), 'history', tab, servedLimit],
+    ...scopedRead,
+    queryKey: [...qk.kitchen.tickets(businessId), userId, 'history', tab, servedLimit],
     queryFn: () => restaurantApi.kitchenOrders({ status: tab === 'served' ? 'SERVED' : 'ALL', limit: servedLimit, businessId }),
     refetchInterval: 15000,
     enabled: ask && tab !== 'active',
   });
   // The rail's other two columns, asked only while the rail is open: the ready tickets, and the last ones handed over.
   const railReady = useQuery({
-    queryKey: [...qk.kitchen.tickets(businessId), 'rail', 'READY'],
+    ...scopedRead,
+    queryKey: [...qk.kitchen.tickets(businessId), userId, 'rail', 'READY'],
     queryFn: () => restaurantApi.kitchenOrders({ status: 'READY', businessId }),
     refetchInterval: 15000,
     enabled: ask && mode === 'rail',
   });
   const railServed = useQuery({
-    queryKey: [...qk.kitchen.tickets(businessId), 'rail', 'SERVED', servedLimit],
+    ...scopedRead,
+    queryKey: [...qk.kitchen.tickets(businessId), userId, 'rail', 'SERVED', servedLimit],
     queryFn: () => restaurantApi.kitchenOrders({ status: 'SERVED', limit: servedLimit, businessId }),
     refetchInterval: 15000,
     enabled: ask && mode === 'rail',
   });
   const stats = useQuery({
-    queryKey: qk.kitchen.stats(businessId),
+    ...scopedRead,
+    queryKey: [...qk.kitchen.stats(businessId), userId],
     queryFn: () => restaurantApi.getKitchenStats(businessId),
     refetchInterval: 15000,
     enabled: ask,
   });
   // Who can be given a ticket: only for someone who may hand tickets out and read the staff list.
+  const canList = manage && rights.staff;
   const staff = useQuery({
-    queryKey: qk.kitchen.staff(businessId),
+    ...scopedRead,
+    queryKey: [...qk.kitchen.staff(businessId), userId],
     queryFn: () => employeeApi.getEmployees(businessId),
-    enabled: manage && chefList.can && Boolean(businessId),
+    enabled: ask && canList,
   });
 
+  const employees = canList && !staff.isError ? staff.data?.employees : undefined;
   const chefs = useMemo(
-    () => (staff.data?.employees || []).filter((e) => e.status === 'ACTIVE' && (e.role === 'CHEF' || e.role === 'MANAGER')),
-    [staff.data],
+    () => (employees || []).filter((e) => e.status === 'ACTIVE' && (e.role === 'CHEF' || e.role === 'MANAGER')),
+    [employees],
   );
   const chefName = (id) => {
-    const found = (staff.data?.employees || []).find((e) => e.id === id);
+    const found = employees?.find((e) => e.id === id);
     return found ? (found.user?.displayName || found.user?.username || found.title || 'Chef') : null;
   };
 
@@ -224,7 +271,7 @@ export default function RestaurantKitchen() {
 
   // Each change carries the workplace it was pressed in (`at`). Its answer refreshes that workplace's board,
   // and is told only while that workplace is still the one on screen.
-  const told = (at, tell) => { if (current.current === at) tell(); };
+  const told = (at, tell) => { if (!checking && current.current === at) tell(); };
   const ticketChange = {
     networkMode: 'always',
     retry: false,
@@ -262,7 +309,22 @@ export default function RestaurantKitchen() {
     retry: false,
     networkMode: 'always',
     mutationFn: ({ at, ticket, minutes }) => reviseEstimate(ticket, at, minutes),
-    onSuccess: (_saved, { at }) => told(at, () => toast.go('Estimate updated')),
+    onSuccess: async (_saved, { at }) => {
+      if (current.current !== at) return;
+      // A timing update may have committed before the cook handed over.
+      // A successful receipt triggers no 403, so check the same employee
+      // before confirming it and offering another change on this open page.
+      if (!rights.isOwner) {
+        const queryKey = rightsKey(at, userId);
+        // A read already in flight may predate the handover.
+        await queryClient.refetchQueries({ queryKey, exact: true, type: 'active' }, { cancelRefetch: true });
+        const grant = queryClient.getQueryState(queryKey);
+        if (grant?.status !== 'success' || grant.fetchStatus !== 'idle' || grant.isInvalidated) return;
+        if (!grant.data.includes('*') && !(grant.data.includes('restaurant.kitchen.view')
+          && grant.data.includes('restaurant.kitchen.manage'))) return;
+      }
+      if (current.current === at) toast.go('Estimate updated');
+    },
     onError: (err, { at }) => told(at, () => toast.stop(err.statusCode === 403
       ? 'You cannot change the estimate at this outlet.'
       : err.statusCode === 409
@@ -271,7 +333,7 @@ export default function RestaurantKitchen() {
     onSettled: (_saved, _err, { at }) => refresh(at),
   });
   const estimateOptions = {
-    businessId, manage: manage && view.can && ask, busy: Boolean(running(estimate)),
+    businessId, manage: manage && ask, busy: Boolean(running(estimate)),
     send: (ticket, minutes) => estimate.mutateAsync({ at: businessId, ticket, minutes }).catch(() => {}),
   };
   const instructions = useMutation({
@@ -375,16 +437,6 @@ export default function RestaurantKitchen() {
 
   useEffect(() => { if (station !== 'ALL' && !stations.includes(station)) setStation('ALL'); }, [stations, station]);
 
-  if (view.denied) {
-    return (
-      <div data-testid="kitchen">
-        <PageHead title="Kitchen" lede="Tickets from the floor, in the order the kitchen should cook them." />
-        <Empty icon={Ban} title="You do not have access to the kitchen"
-          body="Seeing the kitchen board needs the right “restaurant.kitchen.view”. Ask the owner to give it to you." />
-      </div>
-    );
-  }
-
   const wrapper = kiosk
     ? { position: 'fixed', inset: 0, zIndex: 60, overflow: 'auto', padding: 20, background: 'var(--bg)' }
     : undefined;
@@ -456,9 +508,9 @@ export default function RestaurantKitchen() {
           servedShown={servedLimit}
           onShowMore={setServedLimit}
           sources={{
-            cooking: { tickets: ticketsFrom(cooking.data), loading: settling || cooking.isLoading, failed: cooking.isError, onRetry: () => cooking.refetch() },
-            ready: { tickets: ticketsFrom(railReady.data), loading: settling || railReady.isLoading, failed: railReady.isError, onRetry: () => railReady.refetch() },
-            served: { tickets: ticketsFrom(railServed.data), loading: settling || railServed.isLoading, failed: railServed.isError, onRetry: () => railServed.refetch() },
+            cooking: { tickets: ticketsFrom(cooking.data), loading: cooking.isLoading, failed: cooking.isError, onRetry: () => cooking.refetch() },
+            ready: { tickets: ticketsFrom(railReady.data), loading: railReady.isLoading, failed: railReady.isError, onRetry: () => railReady.refetch() },
+            served: { tickets: ticketsFrom(railServed.data), loading: railServed.isLoading, failed: railServed.isError, onRetry: () => railServed.refetch() },
           }}
         />
       ) : (
@@ -478,7 +530,7 @@ export default function RestaurantKitchen() {
         )}
       </div>
 
-      {settling || board.isLoading ? (
+      {board.isLoading ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
           {[0, 1, 2, 3].map((i) => <Skel key={i} h={260} style={{ borderRadius: 'var(--r5)' }} />)}
         </div>
@@ -621,27 +673,27 @@ export default function RestaurantKitchen() {
           label="Cooking now" icon={ChefHat}
           value={counts ? counts.newCount + counts.preparingCount : null}
           hint={counts ? `${counts.readyCount} ready to serve` : undefined}
-          loading={stats.isLoading || settling} failed={stats.isError}
+          loading={stats.isLoading} failed={stats.isError}
         />
         <StatCard
           label="Longest wait" icon={Clock}
           value={summary.longestWait == null ? '—' : `${summary.longestWait} min`}
           hint={summary.longestWait == null ? 'Nothing is cooking' : 'Oldest ticket still cooking'}
           tone={summary.longestWait != null && summary.longestWait >= 20 ? 'hold' : 'neutral'}
-          loading={cooking.isLoading || settling} failed={cooking.isError}
+          loading={cooking.isLoading} failed={cooking.isError}
         />
         <StatCard
           label="Rush tickets" icon={Flame}
           value={cooking.data ? summary.rushCount : '—'}
           tone={summary.rushCount > 0 ? 'stop' : 'neutral'}
           hint="Among the tickets cooking"
-          loading={cooking.isLoading || settling} failed={cooking.isError}
+          loading={cooking.isLoading} failed={cooking.isError}
         />
         <StatCard
           label="Average prep time" icon={Clock}
           value={summary.avgTicketTime == null ? '—' : `${summary.avgTicketTime} min`}
           hint={summary.avgTicketTime == null ? 'No ticket has been finished yet' : 'From sent to ready, every ticket'}
-          loading={stats.isLoading || settling} failed={stats.isError}
+          loading={stats.isLoading} failed={stats.isError}
         />
       </div>
 

@@ -6,10 +6,11 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { keepPreviousData, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, domAnimation } from 'motion/react';
 
 import { AuthContext } from '@/lib/AuthContext';
+import { invalidatePermissionCache } from '@/lib/permissionCache';
 import { ToastHost } from '@/lib/toast';
 import RestaurantKitchen from '@/pages/RestaurantKitchen';
 import { forgetSeen } from '@/lib/newOrders';
@@ -79,11 +80,11 @@ function respond({ method, path, business, body }) {
   return [200, { success: true, order: found }];
 }
 
-function open(business = OSU) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 }, mutations: { retry: false } } });
-  const tree = (bizProfile) => (
+function open(business = OSU, worker = 1) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, placeholderData: keepPreviousData }, mutations: { retry: false } } });
+  const tree = (bizProfile, id = worker) => (
     <QueryClientProvider client={client}>
-      <AuthContext.Provider value={{ user: { id: 1 }, bizProfile, isAdmin: false, isOwner: true, authed: true }}>
+      <AuthContext.Provider value={{ user: { id }, bizProfile, isAdmin: false, isOwner: id === bizProfile?.userId, authed: true }}>
         <LazyMotion features={domAnimation}>
           <MemoryRouter><RestaurantKitchen /><ToastHost /></MemoryRouter>
         </LazyMotion>
@@ -91,8 +92,13 @@ function open(business = OSU) {
     </QueryClientProvider>
   );
   const view = render(tree(business));
-  return { show: (next) => view.rerender(tree(next)) };
+  return { show: (next, id) => view.rerender(tree(next, id)) };
 }
+const employee = (...effectivePermissions) => [200, { success: true, employee: {
+  userId: 2, businessProfileId: OSU.id, status: 'ACTIVE', effectivePermissions,
+} }];
+const viewOnly = employee('restaurant.kitchen.view');
+const cook = employee('restaurant.kitchen.view', 'restaurant.kitchen.manage', 'employees.view');
 const rail = (status) => within(screen.getByTestId(`rail-${status}`));
 const move = (step, number) => screen.getByRole('button', { name: `${step}, ticket ${number}` });
 const asked = (business, method = 'GET') => calls.filter((c) => c.business === business && c.method === method);
@@ -257,6 +263,85 @@ describe('the workplace every kitchen request names', () => {
 });
 
 describe('a switch of workplace', () => {
+  it('clears the old ticket lookup but keeps the Tickets view when changing workplaces', async () => {
+    const page = open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    await screen.findByText('Osu table 1');
+    const field = screen.getByLabelText('Search tickets');
+    fireEvent.change(field, { target: { value: 'Osu' } });
+    expect(field.value).toBe('Osu');
+    page.show(TEMA);
+    expect(screen.getByLabelText('Search tickets').value).toBe('');
+    await screen.findByText('Tema table 1');
+    expect(screen.queryByText('Osu table 1')).toBeNull();
+  });
+
+  it('stops offering cached chef names and assignment when only employee access is withdrawn', async () => {
+    let rights = cook;
+    held = ({ path }) => path.endsWith('/employees/me') ? rights : undefined;
+    open(OSU, 2);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    await screen.findByLabelText('Chef for ticket 1');
+    rights = employee('restaurant.kitchen.view', 'restaurant.kitchen.manage');
+    await act(async () => invalidatePermissionCache());
+    await settle();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
+    await screen.findByText('Start cooking');
+    expect(screen.queryByLabelText('Chef for ticket 1')).toBeNull();
+    expect(screen.queryByText('Osu chef')).toBeNull();
+    expect(calls.filter(c => c.path.endsWith('/employees'))).toHaveLength(1);
+  });
+
+  it('leaves an open dish list when a cook loses permission to sell out dishes', async () => {
+    const pending = deferred();
+    let rights = employee('restaurant.kitchen.view', 'restaurant.menu.view', 'restaurant.menu.manage');
+    held = ({ path }) => {
+      if (path.endsWith('/employees/me')) return rights;
+      if (path.endsWith('/toggle-86')) return pending.promise;
+      if (path.startsWith('/api/business/products')) {
+        return [200, { success: true, products: [{ id: 'rice', name: 'Rice' }], hasMore: false }];
+      }
+      return undefined;
+    };
+    open(OSU, 2);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Dishes' }));
+    const sellOut = await screen.findByRole('button', { name: 'Mark sold out: Rice' });
+    await waitFor(() => expect(sellOut).toBeEnabled());
+    fireEvent.click(sellOut);
+    await waitFor(() => expect(asked(OSU.id, 'POST')).toHaveLength(1));
+    rights = viewOnly;
+    await act(async () => invalidatePermissionCache());
+    await screen.findByText('Osu dish 1');
+    expect(screen.queryByTestId('kitchen-dishes')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Dishes' })).toBeNull();
+    pending.resolve([200, { success: true, product: { id: 'rice', name: 'Rice', isAvailable: false } }]);
+    await settle();
+    expect(says()).not.toContain('Rice is sold out');
+    expect(asked(OSU.id, 'POST')).toHaveLength(1);
+  });
+
+  it('does not announce a hold to the next shift after the lead loses kitchen access', async () => {
+    const pending = deferred();
+    let rights = cook;
+    const settings = { kitchenRouting: 'CONFIRM', hold: { holdActive: false }, queuedCount: 0 };
+    held = ({ path }) => {
+      if (path.endsWith('/employees/me')) return rights;
+      if (path.endsWith('/kitchen/settings')) return [200, { success: true, settings }];
+      if (path.endsWith('/kitchen/hold')) return pending.promise;
+      return undefined;
+    };
+    open(OSU, 2);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hold' }));
+    await waitFor(() => expect(asked(OSU.id, 'POST')).toHaveLength(1));
+    rights = employee();
+    await act(async () => invalidatePermissionCache());
+    await screen.findByText('You do not have access to the kitchen');
+    pending.resolve([200, { success: true, settings: { ...settings, hold: { holdActive: true } } }]);
+    await settle();
+    expect(says()).not.toContain('kitchen is on hold');
+    expect(asked(OSU.id, 'POST')).toHaveLength(1);
+  });
+
   it('shows neither the last kitchen\'s tickets, figures and chefs nor an empty board while the next loads', async () => {
     const page = open();
     fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
@@ -503,6 +588,132 @@ describe('Dining room estimates', () => {
     fireEvent.click(await enter('5'));
     await screen.findByText(text);
     expect(screen.queryByText('Estimate updated')).toBeNull();
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it.each([
+    ['still cooking', cook, true],
+    ['now view-only', viewOnly, false],
+  ])('checks the employee after a successful estimate without waiting for another action (%s)', async (_role, nextGrant, allowed) => {
+    const ticket = active();
+    const check = deferred();
+    let rights = cook;
+    held = ({ method, path }) => {
+      if (path.endsWith('/employees/me')) return rights;
+      if (method !== 'PATCH') return undefined;
+      rights = check.promise;
+      Object.assign(ticket, { prepTimeMinutes: 12, updatedAt: revisedAt });
+      return [200, { success: true, order: ticket }];
+    };
+    open(OSU, 2);
+    fireEvent.click(await enter('10'));
+    await waitFor(() => expect(calls.filter(c => c.path.endsWith('/employees/me'))).toHaveLength(2));
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: /Start cooking|Send estimate/ })).toHaveLength(0));
+    expect(says()).not.toContain('Estimate updated');
+    check.resolve(nextGrant);
+    await screen.findByText(/Estimated ready/);
+    if (allowed) {
+      await screen.findByText('Estimate updated');
+      expect(move('Start cooking', 1)).toBeEnabled();
+    } else {
+      expect(says()).not.toContain('Estimate updated');
+      expect(screen.queryAllByRole('button', { name: /Start cooking|Set ready time/ })).toHaveLength(0);
+    }
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('discards an older role check that returns after the estimate and the handover', async () => {
+    const order = active();
+    const pending = deferred();
+    const oldCheck = deferred();
+    let rights = cook;
+    const reads = () => calls.filter(c => c.path.endsWith('/employees/me')).length;
+    held = ({ method, path }) => path.endsWith('/employees/me') ? rights : method === 'PATCH' ? pending.promise : undefined;
+    open(OSU, 2);
+    fireEvent.click(await enter('10'));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    rights = oldCheck.promise;
+    await act(async () => invalidatePermissionCache());
+    await waitFor(() => expect(reads()).toBe(2));
+    rights = viewOnly;
+    Object.assign(order, { prepTimeMinutes: 12, updatedAt: revisedAt });
+    pending.resolve([200, { success: true, order }]);
+    await waitFor(() => expect(reads()).toBe(3));
+    oldCheck.resolve(cook);
+    await screen.findByText(/Estimated ready/);
+    await settle();
+    expect(says()).not.toContain('Estimate updated');
+    expect(screen.queryAllByRole('button', { name: /Start cooking|Set ready time/ })).toHaveLength(0);
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('retires the old estimate and chef list when the same cook loses write access', async () => {
+    const ticket = active();
+    const pending = deferred();
+    let grant = cook;
+    held = ({ method, path }) => path.endsWith('/employees/me') ? grant : method === 'PATCH' ? pending.promise : undefined;
+    open(OSU, 2);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tickets' }));
+    await screen.findByLabelText('Chef for ticket 1');
+    fireEvent.click(await enter('10'));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    grant = viewOnly;
+    await act(async () => invalidatePermissionCache());
+    await waitFor(() => expect(screen.queryByText('Start cooking')).toBeNull());
+    pending.resolve([200, { success: true, order: { ...ticket, prepTimeMinutes: 12, updatedAt: revisedAt } }]);
+    await settle();
+    expect(says()).not.toContain('Estimate updated');
+    expect(screen.queryByLabelText('Chef for ticket 1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Set ready time/ })).toBeNull();
+    expect(screen.getByText('Osu dish 1')).toBeTruthy();
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('keeps the next worker at the same kitchen off the previous board until their own tickets load', async () => {
+    const previous = active();
+    const pending = deferred();
+    const board = deferred();
+    held = ({ method }) => method === 'PATCH' ? pending.promise : undefined;
+    const page = open();
+    fireEvent.click(await enter('10'));
+    await waitFor(() => expect(asked(OSU.id, 'PATCH')).toHaveLength(1));
+    db[OSU.id] = [ticket(OSU.id, 3, 'NEW')];
+    held = ({ path }) => path.endsWith('/employees/me') ? cook : path.endsWith('/restaurant/kds') ? board.promise : undefined;
+    page.show(OSU, 2);
+    await settle();
+    expect(screen.queryByText('Osu dish 1')).toBeNull();
+    board.resolve();
+    await screen.findByText('Osu dish 3');
+    pending.resolve([200, { success: true, order: { ...previous, prepTimeMinutes: 12, updatedAt: revisedAt } }]);
+    await settle();
+    expect(says()).not.toContain('Estimate updated');
+    expect(move('Start cooking', 3)).toBeEnabled();
+    expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
+  });
+
+  it('keeps ticket changes closed during a refused grant check and permits a fresh check after a failed read', async () => {
+    active();
+    const grant = deferred();
+    let rights = cook;
+    held = ({ method, path }) => {
+      if (path.endsWith('/employees/me')) return rights;
+      if (method === 'PATCH') {
+        rights = grant.promise;
+        return [403, { success: false, code: 'WORK_ACCESS_CHANGED' }];
+      }
+      return undefined;
+    };
+    open(OSU, 2);
+    fireEvent.click(await enter('5'));
+    await waitFor(() => expect(calls.filter(c => c.path.endsWith('/employees/me'))).toHaveLength(2));
+    await settle();
+    expect(screen.queryAllByRole('button', { name: /Start cooking|Set ready time|Send estimate/ })).toHaveLength(0);
+    grant.resolve([503, { success: false }]);
+    await screen.findByText('Could not verify kitchen access.');
+    rights = viewOnly;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Osu dish 1');
+    expect(screen.queryAllByRole('button', { name: /Start cooking|Set ready time/ })).toHaveLength(0);
     expect(asked(OSU.id, 'PATCH')).toHaveLength(1);
   });
 
