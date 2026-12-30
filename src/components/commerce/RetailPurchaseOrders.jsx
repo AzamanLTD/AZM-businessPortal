@@ -29,7 +29,7 @@ import { Do, Dots, Pair, Row, Rows, Says, Who } from '@/components/rows/Rows';
 import { toast } from '@/lib/toast';
 import { fmtCedi, fmtCount } from '@/lib/commerceMoney';
 import QueryFailed from './QueryFailed';
-import WhatCame, { deliveryOf } from './WhatCame';
+import WhatCame, { confirmsDelivery, deliveryOf } from './WhatCame';
 import {
   asList, cediFieldText, dateText, hasFigure, MAX_PACK_LINE_UNITS, NO_CEDI_COST, packsText, pesewasOf, pesewasText, plainMessage, PO_OPEN, PO_STATUS,
   statusOf, unitCountText, unitsOfLine, wholeNumber,
@@ -231,7 +231,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
   const { retailApi } = useRetailClient();
   const inCedis = isCediOrder(order);
   const queryClient = useQueryClient();
-  const [step, setStep] = useState(start); // null | 'receive' | 'cancel'
+  const [intent, setStep] = useState(start); // null | 'receive' | 'cancel'
   const [problem, setProblem] = useState(null);
   const [typed, setTyped] = useState({}); // what came, by line, as typed
   const lines = asList(order.items);
@@ -240,14 +240,21 @@ function OrderDetail({ order, start, canManage, onClose }) {
   const knowsWhatCame = order.status === 'RECEIVED' && lines.some((l) => l.receivedQty > 0);
   const tied = lines.filter((l) => l.productId).length;
   const packed = lines.filter((l) => l.productId && l.unitsPerPack);
-  const open = PO_OPEN.includes(order.status);
+  const [checkHistory, setCheckHistory] = useState(false);
+  const open = canManage && PO_OPEN.includes(order.status) && !checkHistory;
+  const step = open ? intent : null;
 
   const change = useMutation({
     mutationFn: (body) => retailApi.updatePurchaseOrder(order.id, body),
-    onSuccess: (_, { status }) => {
+    onSuccess: (result, body) => {
       queryClient.invalidateQueries({ queryKey: ['retail'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
-      toast.go(status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
+      if (!confirmsDelivery(result, order.id, body)) {
+        setCheckHistory(true);
+        setProblem('We could not confirm all the details. Check the order and stock history before trying again.');
+        return;
+      }
+      toast.go(body.status === 'RECEIVED' ? `${order.poNumber} received` : `${order.poNumber} cancelled`);
       onClose();
     },
     onError: (error) => setProblem(plainMessage(error, 'The purchase order was not updated.')),
@@ -311,7 +318,11 @@ function OrderDetail({ order, start, canManage, onClose }) {
           </div>
         </div>
       )}
-      {step === 'receive' && <WhatCame lines={lines} typed={typed} onChange={setTyped} />}
+      {step === 'receive' && (
+        <fieldset disabled={change.isPending} style={{ minWidth: 0, border: 0, margin: 0, padding: 0 }}>
+          <WhatCame lines={lines} typed={typed} onChange={setTyped} />
+        </fieldset>
+      )}
       {step === 'receive' && delivery.nothing && <div className="i-small" role="status">Nothing came at all? Go back and cancel the order instead.</div>}
       {step === 'cancel' && (
         <div className="i-banner">
@@ -333,7 +344,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
         )}
         {step === 'receive' && (
           <>
-            <Button variant="ghost" onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
+            <Button variant="ghost" disabled={change.isPending} onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
             <Button variant="primary" icon={CheckCircle2} busy={change.isPending} disabled={!delivery.ready} onClick={() => change.mutate(delivery.body)}>
               {tied > 0 ? 'Receive and add to stock' : 'Mark received'}
             </Button>
@@ -341,7 +352,7 @@ function OrderDetail({ order, start, canManage, onClose }) {
         )}
         {step === 'cancel' && (
           <>
-            <Button variant="ghost" onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
+            <Button variant="ghost" disabled={change.isPending} onClick={() => { setStep(null); setProblem(null); }}>Back</Button>
             <Button variant="danger" busy={change.isPending} onClick={() => change.mutate({ status: 'CANCELLED' })}>Cancel this order</Button>
           </>
         )}
@@ -418,7 +429,7 @@ export default function RetailPurchaseOrders({ query, suppliers, catalogue, admi
         {making && <OrderForm suppliers={activeSuppliers} products={products} productsNote={productsNote} onClose={() => setMaking(false)} />}
       </Dialog>
       <Dialog open={!!looked} onClose={() => setLook(null)} title={looked ? `Purchase order ${looked.poNumber}` : 'Purchase order'} width={620}>
-        {looked && <OrderDetail key={`${looked.id}-${look.start}`} order={looked} start={look.start} canManage={canManage} onClose={() => setLook(null)} />}
+        {looked && <OrderDetail key={`${looked.id}-${look.start}`} order={looked} start={look.start} canManage={canManage && !query.isError} onClose={() => setLook(null)} />}
       </Dialog>
     </section>
   );
