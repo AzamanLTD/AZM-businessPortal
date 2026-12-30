@@ -1,6 +1,6 @@
 // Exercise the real React frame and compiled Flutter renderer without an HTTP
 // server, login, live products or external traffic. The Flutter build is local.
-import { access } from 'node:fs/promises';
+import { verifyStudio } from './verify-build.mjs';
 import { resolve, sep } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { build } from 'vite';
@@ -8,8 +8,7 @@ import react from '@vitejs/plugin-react';
 
 // Use the output of dart run tool/build_studio_preview.dart, never build/web.
 const web = resolve(process.argv[2] || 'studio-flutter');
-await access(resolve(web, 'flutter_bootstrap.js'));
-await access(resolve(web, 'index.html'));
+verifyStudio(web);
 const host = 'http://127.0.0.1:5173';
 const entry = resolve('studio-fixture.jsx');
 const source = [
@@ -102,20 +101,19 @@ try {
   await expect(page.getByText('Editor preview', { exact: true })).toBeVisible();
   expect(childNavigations).toBe(0);
   console.log('The unmarked Flutter build stayed closed.');
-  await page.getByText('Use editor preview').click();
   buildKind = 'older';
   await page.evaluate(() => window.update('RETAIL', true));
-  await page.getByText('Try app preview').click();
+  await page.getByText('Retry app preview').click();
   await expect(page.getByRole('status')).toContainText('App preview unavailable');
   await expect(page.getByText('Editor preview', { exact: true })).toBeVisible();
   await expect(page.getByTitle('Flutter storefront preview')).toHaveCount(0);
   expect(childNavigations).toBe(1);
   console.log('The older marked build without branch support returned to the editor.');
-  await page.getByText('Use editor preview').click();
   buildKind = 'current';
   for (const category of ['RETAIL', 'FOOD_BEVERAGE']) {
     await page.evaluate(c => { window.painted = []; window.update(c, false); }, category);
-    await page.getByText('Try app preview').click();
+    const action = category === 'RETAIL' ? 'Retry app preview' : 'Try app preview';
+    await page.getByText(action).click();
     await expect(page.getByLabel('Zoom in')).toBeVisible({ timeout: 25000 });
     await page.getByLabel('Zoom in').click();
     await expect(page.getByLabel('Reset zoom')).toHaveText('125%');

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "postbuild": "node scripts/verify-build.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview",
     "demo": "vite --mode demo --port 5191 --strictPort --open /e2e/demo.html",
