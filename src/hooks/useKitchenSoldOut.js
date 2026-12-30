@@ -7,7 +7,7 @@
  * way: that answer is dropped, the confirmed row is put in its place, and the
  * list is asked for once more when the last change has settled.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { restaurantOpsApi } from '@/lib/marketplaceApi';
 import { readSoldOut } from '@/lib/productsModel';
@@ -92,8 +92,11 @@ export function useKitchenSoldOut({ businessId, canRead, showing, dishes, onRefu
     select: (mutation) => mutation.state.variables?.productId,
   });
 
-  const current = useRef(businessId);
-  current.current = businessId;
+  const current = useRef(null);
+  useLayoutEffect(() => {
+    current.current = businessId;
+    return () => { current.current = null; };
+  }, [businessId]);
   const onTickets = useRef(dishes);
   onTickets.current = dishes;
   // What this screen has already told the person: { businessId, ids }.

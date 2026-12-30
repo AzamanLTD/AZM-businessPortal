@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import StayEvents from '@/components/growth/StayEvents';
 import { eventsFor } from '@/lib/stayEvents';
@@ -177,6 +177,69 @@ describe('Managing Stay listings from the portal', () => {
     reply(entry);
     expect(await screen.findByText(/Guest checked in for Jazz/)).toBeVisible();
     expect(await screen.findByText('2 RSVPs · 2 checked in')).toBeVisible();
+  });
+
+  it('closes only the expired scanner and reads final counts while the attendance page stays open', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = report();
+      const end = new Date(Date.parse(first.asOf) + 60_000).toISOString();
+      first.events[0].eventEndsAt = end;
+      const second = { ...event, id: 25, caption: 'Supper #event', admitted: 0 };
+      const final = { ...first, asOf: end, events: [{ ...first.events[0], admitted: 2 }, second] };
+      request.mockResolvedValueOnce({ ...first, events: [...first.events, second] }).mockResolvedValue(final);
+      mount();
+      click('Check-in & attendance');
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Check in guest' })[0]);
+      fireEvent.change(screen.getByLabelText('Guest pass from scanner'), { target: { value: pass } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(screen.queryByLabelText('Guest pass from scanner')).toBeNull();
+      expect(screen.getByText('2 RSVPs · 2 checked in')).toBeVisible();
+      expect(screen.getAllByRole('button', { name: 'Check in guest' })).toHaveLength(1);
+      click('Check in guest');
+      expect(screen.getByLabelText('Guest pass from scanner')).toHaveValue('');
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('checks elapsed time before a suspended tab can submit an expired pass', async () => {
+    const snapshot = report();
+    request.mockResolvedValue(snapshot);
+    mount();
+    click('Check-in & attendance');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check in guest' }));
+    fireEvent.change(screen.getByLabelText('Guest pass from scanner'), { target: { value: pass } });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 3600000);
+    try {
+      click('Confirm entry');
+      expect(await screen.findByText('Entry has closed for this event.')).toBeVisible();
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      expect(request.mock.calls.every(([, options]) => !options.method)).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Check in guest' })).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('does not reopen a door refused by the server when the next report still shows the old schedule', async () => {
+    const snapshot = report();
+    request.mockResolvedValueOnce(snapshot)
+      .mockRejectedValueOnce(Object.assign(new Error('Closed'), { statusCode: 409, code: 'ENTRY_CLOSED' }))
+      .mockResolvedValue(snapshot);
+    mount();
+    click('Check-in & attendance');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check in guest' }));
+    fireEvent.change(screen.getByLabelText('Guest pass from scanner'), { target: { value: pass } });
+    click('Confirm entry');
+    await screen.findByText(/event changed or entry is closed/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh events' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Check in guest' })).toBeNull();
+    expect(request.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
   });
 
   it('does not reopen entry on an archived listing or keep results across venues', async () => {
