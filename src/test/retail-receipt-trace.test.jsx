@@ -33,10 +33,81 @@ const submit = () => screen.getByRole('button', { name: 'Receive and add to stoc
 const received = { ...rice, receivedQty: 2 };
 const receipt = { id: 'po', businessProfileId: 'shop', supplierId: 'supplier', status: 'RECEIVED', items: [received] };
 const result = { success: true, purchaseOrder: receipt };
+const sized = { ...rice, sizes: ['Small', 'Large', 'XL'] };
+const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+function splitDelivery() {
+  const refresh = open();
+  refresh(sized);
+  change('Packs of Rice that came', '2');
+  change('Small', '6');
+  change('Large', '6');
+  fireEvent.click(screen.getByText(/Batch and best-before/));
+  fireEvent.click(screen.getByText(/Small · 6 units/));
+  fireEvent.click(screen.getByText(/Large · 6 units/));
+  return refresh;
+}
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('the supplier receipt', () => {
+  it('shows the effective marks for each received size and restores shared details when both fields are cleared', async () => {
+    update.mockImplementationOnce(async (_, body) => ({ ...result, receiptTrace: {
+      item1: { locationId: 'osu', batches: [...body.receiptTrace.item1.batches].reverse() },
+    } }));
+    splitDelivery();
+    expect(screen.queryByLabelText('Batch for XL')).toBeNull();
+    change('Batch for Large', 'L03');
+    expect(submit()).toBeDisabled();
+    expect(screen.getByText(/each size received/)).toBeInTheDocument();
+    change('Batch', 'A03');
+    change('Best before', '2028-02-29');
+    expect(screen.getByText('Large · 6 units · L03')).toBeInTheDocument();
+    expect(screen.getByText('Small · 6 units · A03 · 2028-02-29')).toBeInTheDocument();
+    change('Batch for Small', 'S01');
+    change('Batch for Small', '');
+    change('Best before for Large', '2028-04-28');
+    expect(screen.getByText('Small · 6 units · A03 · 2028-02-29')).toBeInTheDocument();
+    fireEvent.click(submit());
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('ABC received'));
+    expect(update).toHaveBeenCalledWith('po', {
+      status: 'RECEIVED', came: { item1: 2 }, sizes: { item1: { Small: 6, Large: 6 } },
+      receiptTrace: { item1: { locationId: 'osu', batches: [
+        { size: 'Small', quantity: 6, batch: 'A03', bestBefore: '2028-02-29' },
+        { size: 'Large', quantity: 6, batch: 'L03', bestBefore: '2028-04-28' },
+      ] } },
+    });
+  });
+
+  it('requires a stock history check when the server confirms the right total against the wrong sizes', async () => {
+    update.mockResolvedValueOnce({ ...result, receiptTrace: { item1: { locationId: 'osu', batches: [
+      { size: 'Small', quantity: 6, batch: 'L03' }, { size: 'Large', quantity: 6, batch: 'S01' },
+    ] } } });
+    splitDelivery();
+    change('Batch for Small', 'S01');
+    change('Batch for Large', 'L03');
+    fireEvent.click(submit());
+    expect(await screen.findByTestId('po-error')).toHaveTextContent('stock history');
+    expect(screen.queryByText('Receive and add to stock')).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('ignores details for a size reduced to zero and refuses to move them to a different branch', () => {
+    const refresh = splitDelivery();
+    change('Batch for Small', 'S01');
+    change('Batch for Large', 'L03');
+    change('Small', '0');
+    change('Large', '12');
+    expect(screen.queryByLabelText('Batch for Small')).toBeNull();
+    expect(submit()).toBeEnabled();
+    refresh({ ...sized, receiptTrace: { locationId: 'other', locationName: 'Elsewhere' } });
+    expect(submit()).toBeDisabled();
+    expect(screen.queryByLabelText('Batch for Large')).toBeNull();
+    fireEvent.click(screen.getByText('Remove batch details'));
+    expect(submit()).toBeEnabled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('keeps marks optional and confirms only the quantities actually received', async () => {
     update.mockImplementationOnce(async (_, body) => ({ ...result, receiptTrace: body.receiptTrace }));
     open();

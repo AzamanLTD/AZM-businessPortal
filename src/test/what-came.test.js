@@ -79,4 +79,50 @@ describe('receiving optional marks at one branch', () => {
     }
     expect(deliveryOf([rice], { l1: entry({ batch: 'A' }) }).ready).toBe(false);
   });
+
+  it('uses separate marks per size and ignores zero units, even on a short pack delivery', () => {
+    const line = { ...tee, unitsPerPack: 4, sizes: ['S', 'M', 'L', 'XL'], receiptTrace: outlet };
+    const sizes = { S: '2', M: '3', L: '3', XL: '0' };
+    const bySize = { S: { batch: '  S4 ' }, L: { bestBefore: '2028-02-29' }, XL: { badDate: true } };
+    const trace = { batch: 'Common', bestBefore: '2027-07-22', bySize };
+    const { body, ready } = deliveryOf([line], { l2: { came: '2', sizes, ...entry(trace) } });
+    expect(ready).toBe(true);
+    expect(body).toEqual({
+      status: 'RECEIVED', came: { l2: 2 }, sizes: { l2: { S: 2, M: 3, L: 3 } },
+      receiptTrace: { l2: { locationId: 'accra', batches: [
+        { size: 'S', quantity: 2, batch: 'S4' },
+        { size: 'M', quantity: 3, batch: 'Common', bestBefore: '2027-07-22' },
+        { size: 'L', quantity: 3, bestBefore: '2028-02-29' },
+      ] } },
+    });
+  });
+
+  it('validates all received sizes only when tracing, without assigning marks from another outlet or removed size', () => {
+    const line = { ...tee, receiptTrace: outlet };
+    const read = (bySize, common = {}) => lineCame(line, { sizes: { S: '2', M: '2' }, ...entry({ bySize, ...common }) });
+    expect(read({ S: { batch: '' } }).receiptTrace).toBeUndefined();
+    expect(read({ S: { batch: 'A' } }).problem).toMatch(/each size received/);
+    for (const bad of [{ bestBefore: '2027-02-29' }, { badDate: true }, { batch: 'X'.repeat(65) }, { batch: 'X\u202eY' }]) {
+      expect(read({ M: bad }, { batch: 'Default' }).problem).toMatch(/^M ·/);
+    }
+    expect(read({ M: { batch: 'B' } }, { batch: 'A', locationId: 'other' }).problem).toMatch(/branch changed/);
+    expect(read({ L: { batch: 'B' } }, { batch: 'A' }).problem).toMatch(/sizes changed/);
+    expect(read({ L: { batch: '' } }, { batch: 'A' }).problem).toBeNull();
+    expect(read({ S: { batch: 'A' }, M: { bestBefore: '2027-02-28' } }).problem).toBeNull();
+  });
+
+  it('requires a one-to-one match of size, count and both optional fields even for equal counts', () => {
+    const line = { ...tee, receiptTrace: outlet };
+    const bySize = { S: { batch: 'A', bestBefore: '2027-11-15' }, M: { batch: 'B', bestBefore: '2027-11-20' } };
+    const { body } = deliveryOf([line], { l2: { sizes: { S: '2', M: '2' }, ...entry({ bySize }) } });
+    const [s, m] = body.receiptTrace.l2.batches;
+    const verify = (batches) => confirmsDelivery({
+      success: true, purchaseOrder: { id: 'abc', status: 'RECEIVED' }, receiptTrace: { l2: { locationId: 'accra', batches } },
+    }, 'abc', body);
+    expect(verify([m, s])).toBe(true);
+    expect(verify([s, s])).toBe(false);
+    expect(verify([{ ...s, size: 'M' }, { ...m, size: 'S' }])).toBe(false);
+    expect(verify([{ ...s, bestBefore: m.bestBefore }, { ...m, bestBefore: s.bestBefore }])).toBe(false);
+    expect(verify([{ ...s, quantity: 3 }, { ...m, quantity: 1 }])).toBe(false);
+  });
 });
