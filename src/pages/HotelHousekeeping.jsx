@@ -6,10 +6,9 @@
  *     completed, inspected, failed } }, each task with its room (a task in
  *     progress or done also with its employee);
  *   - a task's checklist is `checklistItems`, [{ task, done }]; ticking an item
- *     sends { itemIndex, done }, and the last tick completes the task, but
- *     does not make the room ready (only "complete" does that), so the page
- *     follows the last tick with "complete" itself, and keeps "Mark done"
- *     offered while the room still shows as being cleaned;
+ *     sends { itemIndex, done }, and the last tick completes the task.
+ *     Older servers may leave the room off sale, so the page repeats the
+ *     room step and keeps "Mark done" while it still shows as being cleaned;
  *   - assigning a housekeeper starts the task (status IN_PROGRESS);
  *   - "complete" marks it COMPLETED; an inspector then passes it (INSPECTED) or
  *     fails it, which sends it back to IN_PROGRESS with the inspector's note.
@@ -62,6 +61,14 @@ export default function HotelHousekeeping() {
   // Discard task selections, assignment choices and drafts on a role change.
   const scope = JSON.stringify([businessId, auth?.user?.id, resolving, can]);
   return <HotelHousekeepingBoard key={scope} businessId={businessId} can={can} resolving={resolving} />;
+}
+
+// The same task can be sent back and completed again. Match both the room
+// and the clean the inspector saw before accepting an acknowledgement.
+function matchesTask(answer, task, businessId) {
+  const saved = answer?.task;
+  return answer?.success === true && businessId && task.id && task.room?.id &&
+    saved?.businessProfileId === businessId && saved.id === task.id && saved.roomId === task.room.id;
 }
 
 function HotelHousekeepingBoard({ businessId, can, resolving }) {
@@ -156,6 +163,25 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
 
   // ── Changes ──────────────────────────────────────────────────────────────
   // A refusal often means the task moved on (taken over, finished), so the board is read again.
+  const complete = async (task, notes) => {
+    const answer = await hotelOpsApi.completeTask(task.id, notes ? { notes } : undefined);
+    if (!matchesTask(answer, task, businessId) || answer.task.status !== 'COMPLETED' ||
+        typeof answer.task.completedAt !== 'string' || !Number.isFinite(Date.parse(answer.task.completedAt)) ||
+        (task.status === 'COMPLETED' && answer.task.completedAt !== task.completedAt)) {
+      throw new Error('Could not confirm completion. Check the housekeeping board.');
+    }
+    return answer.task.completedAt;
+  };
+  const inspect = async ({ task, passed, notes, expectedCompletedAt = task.completedAt }) => {
+    if (typeof expectedCompletedAt !== 'string' || !Number.isFinite(Date.parse(expectedCompletedAt))) {
+      throw new Error('The completion time is missing. Check the housekeeping board.');
+    }
+    const answer = await hotelOpsApi.inspectTask(task.id, { passed, notes, expectedCompletedAt });
+    if (!matchesTask(answer, task, businessId) || answer.task.completedAt !== expectedCompletedAt ||
+        answer.task.inspectionPassed !== passed || answer.task.status !== (passed ? 'INSPECTED' : 'IN_PROGRESS')) {
+      throw new Error('Could not confirm the inspection. Check the housekeeping board.');
+    }
+  };
   const assignMutation = useMutation({
     ...SEND_NOW,
     mutationFn: ({ taskId, employeeId, myself }) => (myself ? hotelOpsApi.takeTask(taskId) : hotelOpsApi.assignTask(taskId, employeeId)),
@@ -164,14 +190,14 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
   });
   const tickMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: async ({ taskId, index, done }) => {
-      const answer = await hotelOpsApi.setChecklistItem(taskId, index, done);
-      // The last tick completes the task on the server, but leaves its room
-      // "being cleaned": only POST .../complete makes the room ready (and it
-      // may be called on a task already completed). So the page completes it,
-      // as "Mark done" would.
+    mutationFn: async ({ task, index, done }) => {
+      const answer = await hotelOpsApi.setChecklistItem(task.id, index, done);
+      if (!matchesTask(answer, task, businessId) || answer.task.checklistItems?.[index]?.done !== done) {
+        throw new Error('Could not confirm the checklist item. Check the housekeeping board.');
+      }
+      // Older servers need this idempotent room step after the last tick.
       if (answer?.task?.status !== 'COMPLETED') return { completed: false };
-      try { await hotelOpsApi.completeTask(taskId); return { completed: true, freed: true }; }
+      try { await complete({ ...answer.task, room: task.room }); return { completed: true, freed: true }; }
       catch (error) { return { completed: true, freed: false, error }; }
     },
     onSuccess: (outcome) => {
@@ -183,22 +209,22 @@ function HotelHousekeepingBoard({ businessId, can, resolving }) {
   });
   const completeMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: async ({ taskId, notes, selfInspect }) => {
-      const completed = await hotelOpsApi.completeTask(taskId, notes ? { notes } : undefined);
+    mutationFn: async ({ task, notes, selfInspect }) => {
+      const expectedCompletedAt = await complete(task, notes);
       if (!selfInspect) return { inspected: null };
-      try { await hotelOpsApi.inspectTask(taskId, { passed: true, notes: 'Self-inspected', expectedCompletedAt: completed?.task?.completedAt ?? null }); return { inspected: true }; }
+      try { await inspect({ task, passed: true, notes: 'Self-inspected', expectedCompletedAt }); return { inspected: true }; }
       catch (error) { return { inspected: false, error }; }
     },
     onSuccess: (outcome) => {
       refresh();
-      if (outcome.inspected === false) toast.stop('Marked done, but the inspection was not recorded', { description: outcome.error?.message || 'An inspector can pass it.' });
+      if (outcome.inspected === false) toast.stop('Marked done, but the inspection could not be confirmed', { description: outcome.error?.message || 'Check the housekeeping board.' });
       else toast.go(outcome.inspected ? 'Done and inspected' : 'Marked done, waiting for an inspector');
     },
     onError: (error) => { toast.stop(error.message || 'The task was not marked done.'); refresh(); },
   });
   const inspectMutation = useMutation({
     ...SEND_NOW,
-    mutationFn: ({ taskId, passed, notes, expectedCompletedAt }) => hotelOpsApi.inspectTask(taskId, { passed, notes, expectedCompletedAt }),
+    mutationFn: inspect,
     onSuccess: (_a, { passed }) => { toast.go(passed ? 'Passed inspection' : 'Failed, and sent back to housekeeping'); refresh(); },
     onError: (error) => { toast.stop(error.message || 'The inspection was not recorded.'); refresh(); },
   });
@@ -457,7 +483,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
                     {working ? (
                       <button
                         type="button" aria-pressed={item.done} disabled={mutations.tick.isPending}
-                        onClick={() => mutations.tick.mutate({ taskId: task.id, index, done: !item.done })}
+                        onClick={() => mutations.tick.mutate({ task, index, done: !item.done })}
                         style={{ ...row, background: 'none', border: 0, cursor: 'pointer' }}
                       >
                         {content}
@@ -539,7 +565,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <Button variant="primary" busy={mutations.complete.isPending}
-                onClick={() => mutations.complete.mutate({ taskId: task.id, notes: note.trim(), selfInspect: can.inspect && selfInspect })}>
+                onClick={() => mutations.complete.mutate({ task, notes: note.trim(), selfInspect: can.inspect && selfInspect })}>
                 Mark done
               </Button>
             </div>
@@ -553,7 +579,7 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
           <section data-testid="room-still-cleaning" style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <span className="i-small">The task is done, but the room still shows as being cleaned.</span>
             <Button busy={mutations.complete.isPending}
-              onClick={() => mutations.complete.mutate({ taskId: task.id, notes: '', selfInspect: false })}>
+              onClick={() => mutations.complete.mutate({ task, notes: '', selfInspect: false })}>
               Mark done
             </Button>
           </section>
@@ -565,9 +591,9 @@ function TaskDialog({ task, now, onClose, can, housekeepers, employeesQuery, me,
               <Input label="Inspection note (needed to fail)" placeholder="What you saw in the room" value={note} onChange={(e) => setNote(e.target.value)} />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button variant="danger" disabled={!note.trim() || mutations.inspect.isPending}
-                  onClick={() => mutations.inspect.mutate({ taskId: task.id, expectedCompletedAt: task.completedAt ?? null, passed: false, notes: note.trim() })}>Fail inspection</Button>
+                  onClick={() => mutations.inspect.mutate({ task, passed: false, notes: note.trim() })}>Fail inspection</Button>
                 <Button variant="primary" busy={mutations.inspect.isPending}
-                  onClick={() => mutations.inspect.mutate({ taskId: task.id, expectedCompletedAt: task.completedAt ?? null, passed: true, notes: note.trim() || undefined })}>Pass inspection</Button>
+                  onClick={() => mutations.inspect.mutate({ task, passed: true, notes: note.trim() || undefined })}>Pass inspection</Button>
               </div>
             </section>
           ) : (

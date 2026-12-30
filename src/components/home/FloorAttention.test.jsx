@@ -436,6 +436,50 @@ describe('Kitchen estimates at the assigned table', () => {
     expect(listeners.size).toBe(0);
   });
 
+  it('pairs the right dishes with each estimate and drops the details when the kitchen changes them', async () => {
+    const { tell } = wire();
+    await open();
+    await tap('Turn sound on');
+    await tap('Turn spoken alerts on');
+    const first = { ...estimate(90), dishes: [
+      { name: ' Jollof ', quantity: 2, modifiers: ['Private note'] }, { name: 'Suya', quantity: 1 },
+      { name: 'Kelewele', quantity: 3 }, { name: 'Waakye', quantity: 1 },
+    ] };
+    const second = { ...estimate(180), ticketId: 'second', ticketNumber: 7, dishes: [{ name: 'Banku', quantity: 1 }] };
+    floor = { ...floor, estimates: [first, second] };
+    tell('waiter_estimate_changed');
+    await wait(250);
+    expect(screen.getByText('2 × Jollof · 1 × Suya · +2 more').parentElement).toHaveTextContent('Ticket 3 · Estimated ready');
+    expect(screen.getByText('1 × Banku').parentElement).toHaveTextContent('Ticket 7 · Estimated ready');
+    expect(card()).not.toHaveTextContent(/Kelewele|Waakye|Private note/);
+    expect(card()).toHaveTextContent('Bill asked for');
+    const heard = screen.getByTestId('floor-attention-heard');
+    expect(heard).toHaveTextContent('Ticket 3');
+    expect(heard).toHaveTextContent('Ticket 7');
+    const previousChimes = chimes();
+    expect(spoken.join(' ')).not.toMatch(/Jollof|Suya|Banku/);
+    floor = { ...floor, estimates: [{ ...second, dishes: [{ name: 'Banku', quantity: 2 }] }] };
+    tell('waiter_estimate_changed');
+    await wait(250);
+    expect(card()).not.toHaveTextContent(/Jollof|Ticket 3|1 × Banku/);
+    expect(card()).toHaveTextContent('2 × Banku');
+    expect(heard).toBeEmptyDOMElement();
+    expect(chimes()).toBe(previousChimes);
+    await look('hidden');
+    expect(screen.queryByText('2 × Banku')).toBeNull();
+  });
+
+  it('keeps the time without a misleading partial summary if a line is malformed or missing', () => {
+    const good = { name: 'Jollof', quantity: 1 };
+    for (const dishes of [undefined, null, {}, [], [good, null], [good, { ...good, quantity: 0 }],
+      [{ ...good, name: '  ' }], [{ ...good, quantity: '2' }]]) {
+      const row = { ...estimate(300), dishes };
+      expect(readAttention({ ...floor, estimates: [row] }).alerts).toMatchObject([
+        { kind: 'BILL' }, { ticketNumber: 3, readyBy: row.readyBy, dishSummary: null },
+      ]);
+    }
+  });
+
   it('an older poll cannot announce superseded details and off-duty staff stop listening', async () => {
     const { listeners, tell } = wire();
     const old = later();

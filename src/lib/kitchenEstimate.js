@@ -41,6 +41,16 @@ export async function reviseEstimate(ticket, businessId, minutesFromNow) {
   return saved;
 }
 
+// Display only the names and quantities from the assigned table. Keep the
+// original time on its own if an older server omits dishes or a line is bad.
+function dishSummary(dishes) {
+  if (!Array.isArray(dishes) || !dishes.length || !dishes.every((dish) =>
+    identifier(dish?.name) && Number.isSafeInteger(dish.quantity) && dish.quantity > 0)) return null;
+  const lines = dishes.slice(0, 2).map(({ name, quantity }) => `${quantity} × ${name.trim()}`);
+  if (dishes.length > 2) lines.push(`+${dishes.length - 2} more`);
+  return lines.join(' · ');
+}
+
 // A faulty optional estimate must never hide an urgent bill or a ready dish.
 // Only the server's assigned-waiter feed supplies these rows.
 export function estimateAlerts(estimates, alerts) {
@@ -53,7 +63,7 @@ export function estimateAlerts(estimates, alerts) {
     unique.set(JSON.stringify([row.tabId, row.ticketId]), {
       kind: 'ESTIMATE', tabId: row.tabId, tableName: row.tableName?.trim() || null, mine: true,
       ticketId: row.ticketId, ticketNumber: Number.isInteger(row.ticketNumber) ? row.ticketNumber : null,
-      readyBy: row.readyBy,
+      readyBy: row.readyBy, dishSummary: dishSummary(row.dishes),
     });
   }
   return [...unique.values()];

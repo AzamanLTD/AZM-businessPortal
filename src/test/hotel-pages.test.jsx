@@ -37,7 +37,7 @@ const { default: StayTerms } = await import('@/pages/settings/StayTerms');
 let sent;
 
 /** The stand-in for one person: `as=staff&rights=a,b`, `as=admin`, `fail=feed`, `empty`. */
-function startServer(search = '') {
+function startServer(search = '', intercept) {
   const q = new URLSearchParams(search);
   const home = homeStandIn(q);
   const hotel = hotelStandIn(q, home.who);
@@ -46,12 +46,14 @@ function startServer(search = '') {
   const inner = window.fetch;
   sent = [];
   const spy = vi.fn(async (input, init = {}) => {
-    sent.push({
+    const request = {
       method: (init.method || 'GET').toUpperCase(),
       path: (typeof input === 'string' ? input : input.url).replace(/^https?:\/\/[^/]+/, ''),
       body: init.body ? JSON.parse(init.body) : undefined,
-    });
-    return inner(input, init);
+    };
+    sent.push(request);
+    const next = () => inner(input, init);
+    return intercept?.(request, next) ?? next();
   });
   vi.stubGlobal('fetch', spy);
   window.fetch = spy;
@@ -687,6 +689,96 @@ describe('housekeeping', () => {
     expect(within(dialog).queryByRole('button', { name: 'Reassign' })).toBeNull();
   });
 
+  it('losing inspection rights during a save keeps the board but drops the inspector controls', async () => {
+    const home = startServer('as=staff&emp=2&rights=hotel.housekeeping.manage,hotel.housekeeping.inspect', ({ path }) => {
+      if (!path.endsWith('/inspect')) return;
+      home.rights.splice(home.rights.indexOf('hotel.housekeeping.inspect'), 1);
+      return new Response(JSON.stringify({
+        success: false, code: 'WORK_ACCESS_CHANGED', message: 'Your workplace access has changed. Reopen your workplace.',
+      }), { status: 403 });
+    });
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 303'));
+    const dialog = await screen.findByTestId('task-dialog');
+    // This worker has no team list. The board also reads their own employee
+    // record for task assignment, separately from the shared rights request.
+    const readsBeforeSave = asked('GET', /employees\/me$/).length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pass inspection' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Your workplace access has changed. Reopen your workplace.'));
+    await waitFor(() => expect(screen.queryByTestId('task-dialog')).toBeNull());
+    fireEvent.click(await cardOf('Room 303'));
+    const reopened = await screen.findByTestId('task-dialog');
+    expect(within(reopened).getByText(/waiting for an inspector.*inspect right/)).toBeTruthy();
+    expect(within(reopened).queryByRole('button', { name: /Pass inspection|Fail inspection/ })).toBeNull();
+    expect(asked('GET', /employees\/me$/)).toHaveLength(readsBeforeSave + 1);
+    expect(asked('POST', /\/inspect$/)).toHaveLength(1);
+    expect(toast.go).not.toHaveBeenCalled();
+  });
+
+  it('does not inspect a later clean of the same room with a stale completion time', async () => {
+    startServer();
+    const path = '/api/business-os/hotel/housekeeping';
+    const pending = async () => (await (await window.fetch(path)).json()).board.completed;
+    const before = await pending();
+    const task = before.find((t) => t.room.roomNumber === '303');
+    const refusal = await window.fetch(`${path}/${task.id}/inspect`, {
+      method: 'POST', body: JSON.stringify({ passed: true, expectedCompletedAt: new Date(Date.parse(task.completedAt) - 1).toISOString() }),
+    });
+    expect(refusal.status).toBe(409);
+    expect(await refusal.json()).toMatchObject({ success: false, code: 'NOT_READY_TO_INSPECT' });
+    expect(await pending()).toEqual(before);
+  });
+
+  it.each([
+    ['workplace', { businessProfileId: 'other-hotel' }],
+    ['task', { id: 'other-task' }],
+    ['room', { roomId: 'other-room' }],
+    ['clean', { completedAt: '2020-10-10T00:00:00.000Z' }],
+    ['decision', { inspectionPassed: false }],
+    ['status', { status: 'IN_PROGRESS' }],
+  ])('does not announce a pass when the reply has the wrong %s', async (_name, patch) => {
+    const home = startServer('', async ({ path }, next) => {
+      const response = await next();
+      if (!path.endsWith('/inspect')) return response;
+      const answer = await response.json();
+      return new Response(JSON.stringify({ ...answer, task: { ...answer.task, ...patch } }));
+    });
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 303'));
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pass inspection' }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Could not confirm the inspection. Check the housekeeping board.'));
+    expect(toast.go).not.toHaveBeenCalled();
+    // The server did save the task. Reconcile with the board, never replay the decision.
+    expect(await within(screen.getByTestId('column-INSPECTED')).findByText('Room 303')).toBeTruthy();
+    expect(asked('POST', /\/inspect$/)).toHaveLength(1);
+  });
+
+  it.each(['complete', 'inspect', 'neither'])('self-inspection checks both replies when %s is unconfirmed', async (step) => {
+    const home = startServer('', ({ path }) => {
+      if (path.endsWith(`/${step}`)) return new Response(JSON.stringify({ success: false }));
+    });
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 106'));
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I will do it' }));
+    fireEvent.click(await within(dialog).findByRole('switch'));
+    toast.go.mockClear();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark done' }));
+    if (step === 'neither') {
+      await waitFor(() => expect(toast.go).toHaveBeenCalledWith('Done and inspected'));
+      expect(toast.stop).not.toHaveBeenCalled();
+    } else {
+      if (step === 'complete') {
+        await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Could not confirm completion. Check the housekeeping board.'));
+      } else {
+        await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Marked done, but the inspection could not be confirmed', expect.anything()));
+      }
+      expect(toast.go).not.toHaveBeenCalled();
+    }
+    expect(asked('POST', /\/inspect$/)).toHaveLength(step === 'complete' ? 0 : 1);
+  });
+
   it('only a reopened or failed task is sent back, and a blank reason is no reason', () => {
     const task = (status, inspectionPassed, inspectionNote = null) => ({ status, inspectionPassed, inspectionNote });
     expect(columnOf(task('IN_PROGRESS', false))).toBe('FAILED');
@@ -715,6 +807,19 @@ describe('housekeeping', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Check minibar and restock/ }));
     await waitFor(() => expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)).toHaveLength(1));
     expect(asked('PATCH', /housekeeping\/[^/]+\/checklist$/)[0].body).toEqual({ itemIndex: 5, done: true });
+  });
+
+  it('does not mark a room done when the checklist acknowledgement is for another task', async () => {
+    const home = startServer(GIFTY, ({ path }) => {
+      if (path.endsWith('/checklist')) return new Response(JSON.stringify({ success: true, task: { id: 'another-task', status: 'COMPLETED' } }));
+    });
+    mount(<HotelHousekeeping />, home);
+    fireEvent.click(await cardOf('Room 204'));
+    const dialog = await screen.findByTestId('task-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Check minibar and restock/ }));
+    await waitFor(() => expect(toast.stop).toHaveBeenCalledWith('Could not confirm the checklist item. Check the housekeeping board.'));
+    expect(asked('POST', /\/complete$/)).toHaveLength(0);
+    expect(toast.go).not.toHaveBeenCalled();
   });
 
   it('the last tick completes the task and makes the room ready, not left "being cleaned"', async () => {

@@ -1,7 +1,7 @@
 // The person's rights are asked for once and shared: however many components
 // read them, one request; a focus asks again at most once, and only when the
-// answer is old; a refusal that names a right asks once, one that does not
-// (not verified, owner only) does not ask.
+// answer is old. A permission refusal or a changed grant asks once.
+// Unrelated refusals (not verified, owner only) do not ask.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, keepPreviousData } from '@tanstack/react-query';
@@ -13,6 +13,7 @@ import PermissionGate from '@/components/PermissionGate';
 import { AuthContext } from '@/lib/AuthContext';
 import { usePermission, rightsKey } from './usePermission';
 import { invalidatePermissionCache } from '@/lib/permissionCache';
+import { request as send } from '@/lib/apiCore';
 
 function Probe({ id }) {
   const { status, hasPermission } = usePermission();
@@ -105,6 +106,30 @@ describe('usePermission shares one answer', () => {
     await act(async () => { invalidatePermissionCache(); invalidatePermissionCache(); invalidatePermissionCache(); });
     await waitFor(() => expect(screen.getByTestId('probe-3').textContent).toBe('resolved:false'));
     expect(asks()).toBe(2);
+  });
+
+  it('refreshes all readers once after a transaction loses access and never retries the write', async () => {
+    renderMany(client);
+    await waitFor(() => expect(screen.getByTestId('probe-0').textContent).toBe('resolved:true'));
+    const refused = (code) => new Response(JSON.stringify({ success: false, code }), { status: 403 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(refused('NOT_VERIFIED'))
+      .mockResolvedValueOnce(refused('WORK_ACCESS_CHANGED'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const save = () => send('/api/business-os/hotel/housekeeping/task/inspect', { method: 'POST' });
+      await act(async () => { await expect(save()).rejects.toMatchObject({ statusCode: 403, code: 'NOT_VERIFIED' }); });
+      expect(asks()).toBe(1);
+      requestMock.mockResolvedValue({ employee: { role: 'STAFF', effectivePermissions: [] } });
+      await act(async () => { await expect(save()).rejects.toMatchObject({ statusCode: 403, code: 'WORK_ACCESS_CHANGED' }); });
+      await waitFor(() => {
+        for (let i = 0; i < 5; i++) expect(screen.getByTestId(`probe-${i}`).textContent).toBe('resolved:false');
+      });
+      expect(asks()).toBe(2);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('discards a grant read before a refusal, including the first pending read', async () => {

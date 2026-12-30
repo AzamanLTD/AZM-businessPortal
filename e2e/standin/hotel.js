@@ -595,12 +595,12 @@ export function hotelStandIn(q, who) {
     };
     // [status, ordered by, direction, rows taken, with employee] as getHousekeepingBoard queries them
     const bucket = (status, key, dir, take, withEmp) => tasks.filter((t) => t.status === status)
-      .sort((a, b) => dir * (new Date(a[key] || 0).getTime() - new Date(b[key] || 0).getTime()))
+      .sort((a, b) => dir * (new Date(a[key] || 0).getTime() - new Date(b[key] || 0).getTime()) || a.id.localeCompare(b.id))
       .slice(0, take).map((t) => (withEmp ? withEmployee(t) : { ...t, room: roomById(t.roomId) }));
     return {
       pending: bucket('PENDING', 'createdAt', 1, Infinity, false),
       inProgress: bucket('IN_PROGRESS', 'startedAt', 1, Infinity, true),
-      completed: bucket('COMPLETED', 'completedAt', -1, 20, true),
+      completed: bucket('COMPLETED', 'completedAt', -1, Infinity, true),
       inspected: bucket('INSPECTED', 'inspectedAt', -1, 20, false),
       failed: bucket('FAILED', 'inspectedAt', -1, Infinity, false),
     };
@@ -850,10 +850,14 @@ export function hotelStandIn(q, who) {
       const { passed } = body;
       const reason = String(body.notes ?? '').trim();
       if (typeof passed !== 'boolean') return taskRefused(400, 'INSPECTION_RESULT_REQUIRED', 'Say whether the task passed or failed.');
+      if (body.notes != null && typeof body.notes !== 'string') return taskRefused(400, 'INVALID_NOTE', 'The inspection note must be text.');
       if (!passed && !reason) return taskRefused(400, 'REASON_REQUIRED', 'Say why it failed, so it can be put right.');
+      if (reason.length > 500) return taskRefused(400, 'NOTE_TOO_LONG', 'Keep it under 500 characters.');
       const t = taskById(m[1]);
       if (!t) return taskRefused(404, 'TASK_NOT_FOUND', 'Task not found.');
-      if (t.status !== 'COMPLETED') return taskRefused(409, 'NOT_READY_TO_INSPECT', 'Only a finished task that has not been inspected yet can be inspected.');
+      if (t.status !== 'COMPLETED' || (body.expectedCompletedAt !== undefined && (!t.completedAt || t.completedAt !== body.expectedCompletedAt))) {
+        return taskRefused(409, 'NOT_READY_TO_INSPECT', 'Only a finished task that has not been inspected yet can be inspected.');
+      }
       const now = new Date().toISOString();
       Object.assign(t, { status: passed ? 'INSPECTED' : 'IN_PROGRESS', inspectedAt: now, updatedAt: now, inspectionNote: reason || null, inspectionPassed: passed });
       return ok({ success: true, task: t });
@@ -1100,7 +1104,7 @@ export function hotelStandIn(q, who) {
       const overview = frontDeskOverview(qs(url).get('date'));
       return overview ? ok({ success: true, overview }) : invalid('Invalid `prisma.reservation.findMany()` invocation: Invalid value for argument `gte`: Provided Date object is invalid. Expected Date.');
     })),
-    // routes/businessOSRoutes.js:855 GET /api/business-os/hotel/housekeeping — requirePermission('hotel.housekeeping.manage'); { success, board: { pending, inProgress, completed (20), inspected (20), failed } }, each a task with its room; inProgress and completed also carry the employee with user { username }
+    // GET /api/business-os/hotel/housekeeping includes every pending inspection and only the 20 most recent inspections.
     route('GET', new RegExp(`^${OPS}/housekeeping$`), 'housekeeping', gate(['hotel.housekeeping.manage'], () => ok({ success: true, board: board() }))),
     // routes/businessRoutes.js:217 GET /api/business/checkin/stats — protect, forCheckIns (owner, staff holding a reservations or front-desk right, or a scoped admin; else 403 "You do not have permission to see this business's check-ins."); bare { today, week, month }: stays that are or were checked in since local midnight, 7 and 30 days ago (a row with no checkedInAt counts from its createdAt)
     route('GET', /^\/api\/business\/checkin\/stats$/, 'checkins', () => {
