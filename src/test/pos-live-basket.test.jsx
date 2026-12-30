@@ -116,6 +116,9 @@ describe('a shop outlet at the till', () => {
   it('keeps a scoped cashier off the general catalogue and pins a paged local item to checkout', async () => {
     mount('type=RETAIL&till=open&branches=2&outletStock&as=staff&rights=orders.manage', scoped);
     await screen.findByText('Choose the branch for this sale');
+    expect(screen.queryByLabelText('Search items')).toBeNull();
+    expect(screen.queryByRole('complementary', {name:'Cart'})).toBeNull();
+    expect(within(screen.getByLabelText('Till access')).getByLabelText('Till outlet')).toBeEnabled();
     expect(screen.queryByTestId('pos-item')).toBeNull();
     expect(screen.queryByTestId('customer-phone')).toBeNull();
     await selectOutlet();

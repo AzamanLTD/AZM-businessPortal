@@ -901,14 +901,24 @@ function Till() {
   const folded = room === 'narrow' && !cartOpen && cart.length > 0;
   const lowAt = (p) => (Number.isInteger(p.lowStockThreshold) ? p.lowStockThreshold : 5);
 
+  const outletPicker = branches.length > 0 && !denied && !isAdminView && (
+    <select className="i-input" aria-label="Till outlet" style={{ minHeight: 48 }}
+      value={locationId ?? ''}
+      disabled={outletLocked}
+      onChange={(e) => { if (!outletLocked && !cartRef.current.length) setOutlet(e.target.value); }}>
+      <option value="" disabled={terms.branchRequired === true}>{terms.branchRequired ? 'Choose an outlet' : 'Shared items only'}</option>
+      {branches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
+    </select>
+  );
+  const choosingOutlet = blocked && !awaitingScope && !isAdminView;
   let items;
   if (loadingProducts || awaitingScope) {
     items = <div className="pos-grid">{Array.from({ length: 12 }).map((_, i) => <Skel key={i} h={196} style={{ borderRadius: 'var(--r5)' }} />)}</div>;
   } else if (isAdminView) {
     items = <OwnerOnlyRefusal label="The product catalog (POS can only run for the business owner)" testId="pos-owner-only-products" />;
   } else if (blocked) {
-    items = <Empty icon={ShoppingCart} title={denied || !branches.length ? 'No branch confirmed for this till' : 'Choose the branch for this sale'}
-      body={denied || !branches.length ? 'Ask the owner to check your till access.' : 'Choose an outlet to see what you can sell there.'} />;
+    items = <Empty icon={ShoppingCart} title="No branch confirmed for this till"
+      body="Ask the owner to check your till access." />;
   } else if (productsFailed) {
     items = (
       <div data-testid="pos-products-failed" role="status" className="i-failed" style={{ height: '100%' }}>
@@ -994,15 +1004,15 @@ function Till() {
     <div ref={frame} className="pos" data-size={room} data-testid="till" data-parts="off">
       <h1 className="sr-only">Point of sale</h1>
       <div className="pos-tillbar">
-        <div className="pos-menu__find pos-tillbar__find">
+        {!blocked && <div className="pos-menu__find pos-tillbar__find">
           <Input icon={retail ? ScanBarcode : Search} value={searchQ} onChange={e => setSearchQ(e.target.value)} onKeyDown={onSearchKey}
-            placeholder={say.find} aria-label="Search items"
+            placeholder={retail && room === 'narrow' ? 'Scan or search by name or SKU' : say.find} aria-label="Search items"
             style={{ height: 'var(--h-lg)', paddingRight: searchQ ? 44 : undefined }} />
           {searchQ && (
             <Button variant="ghost" size="sm" iconOnly icon={X} aria-label="Clear the search" onClick={() => setSearchQ('')}
               style={{ position: 'absolute', right: 6, top: '50%', translate: '0 -50%' }} />
           )}
-        </div>
+        </div>}
         <span className="pos-tillbar__state">
           <Tag tone={online ? 'go' : 'hold'}>{online ? (syncing ? 'Syncing…' : 'Online') : 'Offline'}</Tag>
           {outboxCount > 0 && <Tag tone="hold">{outboxCount} queued</Tag>}
@@ -1068,7 +1078,15 @@ function Till() {
         </div>
       )}
 
-      <div className="pos-body">
+      {choosingOutlet ? (
+        <section className="i-card" aria-label="Till access" style={{ padding: 20, width: '100%', maxWidth: 480, marginInline: 'auto', display: 'grid', gap: 12, alignSelf: 'start', boxSizing: 'border-box' }}>
+          {outletPicker ? <>
+            <h2 className="i-h3">Choose the branch for this sale</h2>
+            {outletPicker}
+            <p className="i-small" style={{ margin: 0 }}>You’ll see shared items and stock at this branch.</p>
+          </> : items}
+        </section>
+      ) : <div className="pos-body">
         <section aria-label="Items" className="pos-menu">
           <div className="pos-menu__bar"><CategoryRail categories={railCategories} total={railTotal} value={activeCategory} onChange={setActiveCategory} /></div>
           <div className="pos-menu__main">
@@ -1097,15 +1115,7 @@ function Till() {
                 )}
               </div>
             </div>
-            {branches.length > 0 && !denied && !isAdminView && (
-              <select className="i-input" aria-label="Till outlet" style={{ minHeight: 48 }}
-                value={locationId ?? ''}
-                disabled={outletLocked}
-                onChange={(e) => { if (!outletLocked && !cartRef.current.length) setOutlet(e.target.value); }}>
-                <option value="" disabled={terms.branchRequired === true}>{terms.branchRequired ? 'Choose an outlet' : 'Shared items only'}</option>
-                {branches.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
-              </select>
-            )}
+            {outletPicker}
             {canRing && !blocked && !productsFailed && !isAdminView && !tillClosed && !completedOrder && (online || live.basket) && <CustomerPhone key={tillScope} live={live} outletId={locationId} />}
           </header>
 
@@ -1145,7 +1155,7 @@ function Till() {
             </footer>
           )}
         </aside>
-      </div>
+      </div>}
 
       {choosing && (
         <ChooseOptions product={choosing} base={toPesewas(cediPrice(choosing))} into={say.basket.toLowerCase()}
