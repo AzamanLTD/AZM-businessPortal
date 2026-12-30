@@ -253,6 +253,7 @@ describe('supplier statements', () => {
     expect(recorded).toEqual({
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/i), kind: 'PAYMENT',
       reference: 'Cash 33', amountGhs: '0.10', expectedOutstandingGhs: '20.10',
+      expectedBilledGhs: '20.10', expectedPaidGhs: '0.00',
     });
     request.mockResolvedValueOnce({ success: true, entry });
     click('Retry same entry');
@@ -285,6 +286,34 @@ describe('supplier statements', () => {
     click('Check statement');
     await waitFor(() => expect(screen.getAllByText('GH₵ 21.00')).toHaveLength(2));
     expect(screen.queryByText('INV7')).toBeNull();
+  });
+
+  it.each([401, 403])('withdraws a receipt when the confirmation refresh returns %i', async (statusCode) => {
+    await review();
+    request.mockImplementationOnce(async (_, options) => ({
+      success: true, entry: { ...entry, ...JSON.parse(options.body), id: 'payment1' },
+    })).mockRejectedValueOnce({ statusCode });
+    click('Record payment');
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    await screen.findByText(statusCode === 401 ? 'Sign in again to view this statement.' : /retail.manage/);
+    expect(screen.queryByText(/Cash 33/)).toBeNull();
+    expect(screen.queryByText('Outstanding')).toBeNull();
+    expect(screen.queryByText('Retry same entry')).toBeNull();
+  });
+
+  it('withdraws a receipt and all newer entries when an older page is denied', async () => {
+    await review();
+    request.mockImplementationOnce(async (_, options) => ({
+      success: true, entry: { ...entry, ...JSON.parse(options.body), id: 'payment1' },
+    })).mockResolvedValueOnce(first()).mockRejectedValueOnce({ statusCode: 403 });
+    click('Record payment');
+    await screen.findByText(/Recorded payment Cash 33/);
+    fireEvent.click(await screen.findByText('Latest 50 entries'));
+    click('Load older entries');
+    await screen.findByText(/retail.manage/);
+    expect(screen.queryByText(/Cash 33/)).toBeNull();
+    expect(screen.queryByText('Outstanding')).toBeNull();
+    expect(screen.queryByText('Record invoice')).toBeNull();
   });
 
   it('does not offer a retry or disclose the statement after a refusal', async () => {
