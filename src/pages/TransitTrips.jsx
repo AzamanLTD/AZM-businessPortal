@@ -49,6 +49,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { useMoneyActions } from '@/lib/moneyActions';
 import OwnerOnlyRefusal from '@/components/OwnerOnlyRefusal';
 import TripSeatMap from '@/components/transit/TripSeatMap';
+import CancelTrip from '@/components/transit/CancelTrip';
 import TripDrivers from '@/components/transit/TripDrivers';
 import Reservations from '@/components/transit/Reservations';
 import RideRouteBoard from '@/components/ride3d/RideRouteBoard';
@@ -105,13 +106,20 @@ const asList = (answer, key, what) => {
 };
 
 export default function TransitTrips() {
+  const { user, bizProfile, switching, authed, isAdminView } = useAuth();
+  const scope = JSON.stringify([bizProfile?.id, user?.id, switching, authed, isAdminView]);
+  return <Trips key={scope} scope={scope} businessId={bizProfile?.id} signedIn={authed && user?.id && !switching} />;
+}
+
+function Trips({ scope, businessId, signedIn }) {
   const qc = useQueryClient();
   const { isAdminView } = useAuth();
-  const { ready, can } = useRights();
+  const { ready, can, status: rightsStatus } = useRights();
   const mayList = can(['transit.trips.view', 'transit.trips.manage']);
   const mayManage = can('transit.trips.manage');
   const { tripSettle, tripCancel } = useMoneyActions(); // offered only while the server runs them
   const mayEditTrips = mayManage && !isAdminView; // the trip routes find the business from the caller's own user
+  const mayRemove = signedIn && businessId && mayEditTrips && rightsStatus === 'resolved';
   const mayFleet = can('transit.fleet.view');
   const mayEditSeats = can('transit.fleet.manage') && !isAdminView;
   // The desk (Manage trips) or the crew (Manage boarding) may tap; an admin looking in may not.
@@ -142,8 +150,9 @@ export default function TransitTrips() {
 
   const tripsQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-trips'],
-    queryFn: async () => asList(await transitApi.list(), 'trips', 'the trip list'),
+    queryKey: ['transit-trips', scope],
+    placeholderData: () => undefined,
+    queryFn: async () => asList(await transitApi.list({}, businessId), 'trips', 'the trip list'),
     enabled: ready && !isAdminView && mayList,
   });
   const trips = tripsQ.data || [];
@@ -159,8 +168,9 @@ export default function TransitTrips() {
   const listCapped = trips.length >= TRIP_ANSWER_CAP;
   const openQ = useQuery({
     ...ASK_NOW,
-    queryKey: ['transit-trips', 'open'],
-    queryFn: () => tripsByStatus(transitApi.list, OPEN_TRIP_STATUSES),
+    queryKey: ['transit-trips', 'open', scope],
+    placeholderData: () => undefined,
+    queryFn: () => tripsByStatus((params) => transitApi.list(params, businessId), OPEN_TRIP_STATUSES),
     enabled: ready && !isAdminView && mayList && listCapped,
   });
 
@@ -240,26 +250,21 @@ export default function TransitTrips() {
 
   const removeTrip = useMutation({
     ...SEND_NOW,
-    mutationFn: (id) => transitApi.remove(id),
+    mutationFn: (id) => transitApi.remove(id, businessId),
     onSuccess: () => { toast.go('Trip deleted'); setDeleteFor(null); refreshTrips(); },
     onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be deleted.')); setDeleteFor(null); },
   });
 
   // Cancelling gives every held fare back and cannot be taken back, so it is asked first and only then done.
-  const cancelTrip = useMutation({
-    ...SEND_NOW,
-    mutationFn: (id) => transitOpsApi.cancelTrip(id),
-    onSuccess: (answer) => {
-      // What passengers paid the operator directly is now owed back, one payment for each of them.
-      const owed = answer?.summary?.toGiveBack?.payments > 0;
-      toast.go(answer?.message || 'Trip cancelled', ...(owed ? [{ duration: 15_000, action: <Button size="sm" onClick={() => navigate('/payments?show=back')}>Give it back</Button> }] : []));
-      setCancelFor(null);
-      refreshTrips();
-      refreshBills(qc);
-      qc.invalidateQueries({ queryKey: qk.payments.root });
-    },
-    onError: (e) => { toast.stop(serverSaid(e, 'The trip could not be cancelled.')); refreshTrips(); },
-  });
+  const afterCancellation = (answer) => {
+    const owed = answer.summary?.toGiveBack?.payments > 0;
+    toast.go(answer.message || 'Trip cancelled', ...(owed ? [{ duration: 15_000, action: <Button size="sm" onClick={() => navigate('/payments?show=back')}>Give it back</Button> }] : []));
+    setCancelFor(null);
+    refreshTrips();
+    refreshBills(qc);
+    qc.invalidateQueries({ queryKey: qk.payments.root });
+  };
+  const emptyTrip = deleteFor && trips.find((trip) => trip.id === deleteFor.id)?._count?.seats === 0;
 
   // A delay is minutes late against the timetable, with the reason every passenger reads. The
   // event id is made once per dialog, so pressing again after a dropped answer cannot tell twice.
@@ -300,8 +305,9 @@ export default function TransitTrips() {
   // ── the trip report, settling again, the passenger list ─────────────────
   const report = useQuery({
     ...ASK_NOW,
-    queryKey: ['trip-report', reportFor?.id],
-    queryFn: () => transitOpsApi.tripReport(reportFor.id).then((r) => r.report),
+    queryKey: ['trip-report', reportFor?.id, scope],
+    placeholderData: () => undefined,
+    queryFn: () => transitOpsApi.tripReport(reportFor.id, businessId).then((r) => r.report),
     enabled: Boolean(reportFor),
   });
   const settle = useMutation({
@@ -449,8 +455,7 @@ export default function TransitTrips() {
         )}
         <Rows name="Trips" testId="trips-list" head={[sortHead('route', 'Route'), sortHead('departure', 'Departure'), sortHead('seats', 'Seats'), sortHead('fare', 'Fare'), sortHead('status', 'How it stands'), '']}>
           {sorted.map((t) => {
-            const takenKnown = toNum(t._count?.seats);
-            const taken = takenKnown || 0; // for the delete guard; the figure shown is takenKnown
+            const takenKnown = Number.isSafeInteger(t._count?.seats) && t._count.seats >= 0 ? t._count.seats : null;
             const capacity = toNum(t.vehicle?.capacity);
             const status = tripStatus(t.status);
             // The next step stands on the row; a step that may be skipped to is behind the dots.
@@ -473,10 +478,10 @@ export default function TransitTrips() {
                   ...later.map((s) => ({ label: TAPS[s].verb, icon: TAP_ICONS[s], onClick: () => tap(s) })),
                   mayTap && mayDelay(t.status) && { label: 'Say it is late', icon: Clock, onClick: () => openDelay(t) },
                   mayEditTrips && t.status !== 'CANCELLED' && { label: 'Edit', icon: Pencil, onClick: () => openEdit(t) },
-                  mayManage && tripCancel === true && isOpenTrip(t.status) && { label: 'Cancel the trip', icon: XCircle, danger: true, onClick: () => setCancelFor(t) },
-                  mayEditTrips && {
-                    label: 'Delete', icon: Trash2, danger: true, disabled: taken > 0, onClick: () => setDeleteFor(t),
-                    why: taken > 0 ? (tripCancel === true ? 'Has bookings: cancel it instead' : 'Has bookings, so it cannot be deleted') : undefined,
+                  mayRemove && tripCancel === true && isOpenTrip(t.status) && { label: 'Cancel the trip', icon: XCircle, danger: true, onClick: () => setCancelFor(t) },
+                  mayRemove && {
+                    label: 'Delete', icon: Trash2, danger: true, disabled: takenKnown !== 0, onClick: () => setDeleteFor(t),
+                    why: takenKnown === null ? 'Seat count unknown' : takenKnown > 0 ? (tripCancel === true ? 'Has bookings: cancel it instead' : 'Has bookings, so it cannot be deleted') : undefined,
                   },
                 ]} />
               </Row>
@@ -663,35 +668,22 @@ export default function TransitTrips() {
         </p>
       </ConfirmDialog>
 
-      {/* Cancel: asked first, done on confirm */}
-      <ConfirmDialog
-        open={Boolean(cancelFor)}
-        title="Cancel this trip?"
-        confirmLabel="Cancel the trip"
-        cancelLabel="Keep the trip"
-        danger
-        disabled={tripsQ.isError} busy={cancelTrip.isPending}
-        onClose={() => setCancelFor(null)}
-        onConfirm={() => cancelTrip.mutate(cancelFor.id)}
-      >
-        <p style={{ margin: 0 }}>
-          <span className="i-strong">{cancelFor?.routeName}</span>, leaving {when(cancelFor?.departureAt)}, has {toNum(cancelFor?._count?.bookings) ?? '—'} booking(s)
-          holding {toNum(cancelFor?._count?.seats) ?? '—'} seat(s).
-        </p>
-        <p style={{ margin: 0 }}>Cancelling cancels every active booking and tells the passengers. A fare held by Azaman goes back by itself. A fare paid to you directly is yours to give back: it stays under Payments to check until the passenger has it. It cannot be undone.</p>
-      </ConfirmDialog>
+      {cancelFor && mayRemove && tripCancel === true && !tripsQ.isError && (
+        <CancelTrip trip={cancelFor} businessId={businessId} refresh={refreshTrips}
+          onClose={() => setCancelFor(null)} onDone={afterCancellation} />
+      )}
 
       <ConfirmDialog
-        open={Boolean(deleteFor)}
+        open={Boolean(deleteFor && mayRemove)}
         title="Delete this trip?"
         confirmLabel="Delete trip"
         cancelLabel="Keep the trip"
         danger
-        disabled={tripsQ.isError} busy={removeTrip.isPending}
+        disabled={!emptyTrip || tripsQ.isError || tripsQ.isFetching} busy={removeTrip.isPending}
         onClose={() => setDeleteFor(null)}
         onConfirm={() => removeTrip.mutate(deleteFor.id)}
       >
-        <p style={{ margin: 0 }}><span className="i-strong">{deleteFor?.routeName}</span> has no bookings, so it is removed entirely. This cannot be undone.</p>
+        <p style={{ margin: 0 }}><span className="i-strong">{deleteFor?.routeName}</span> {emptyTrip && !tripsQ.isError ? 'has no seats taken. Deleting it cannot be undone.' : 'cannot be deleted until the list confirms no seats are taken.'}</p>
       </ConfirmDialog>
 
       {/* Templates */}

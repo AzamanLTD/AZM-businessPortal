@@ -30,7 +30,7 @@ export const transit = {
   update: (id, data) => request(`/api/marketplace/business/trips/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   // Backend: DELETE /api/marketplace/business/trips/:id — ownership-checked,
   // blocked (400) if the trip already has seat bookings.
-  remove: (id) => request(`/api/marketplace/business/trips/${id}`, { method: 'DELETE' }),
+  remove: (id, businessId) => workplaceRequest(request, businessId)(`/api/marketplace/business/trips/${id}`, { method: 'DELETE' }),
   // Backend: GET /api/marketplace-seat-map/:tripId
   getSeatMap: (tripId) => request(`/api/marketplace-seat-map/${tripId}`),
   // Backend: PUT /api/marketplace-seat-map/:tripId — expects { layout, rows, cols, tierFares } at top level
@@ -595,8 +595,8 @@ export const restaurantOpsApi = {
 
 export const transitOpsApi = {
   // Fleet
-  getVehicles: () => request('/api/business-os/transit/fleet'),
-  fleet: () => transitOpsApi.getVehicles(),  // alias
+  getVehicles: (businessId) => request('/api/business-os/transit/fleet', atWorkplace(businessId)),
+  fleet: (businessId) => transitOpsApi.getVehicles(businessId),  // alias
   updateVehicleStatus: (id, status) => request(`/api/business-os/transit/vehicles/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   createVehicle: (data) => request('/api/business-os/transit/fleet', { method: 'POST', body: JSON.stringify(data) }),
   // A vehicle's seat grid: { layout, rows, cols } (transit.fleet.manage).
@@ -637,9 +637,9 @@ export const transitOpsApi = {
   // Drivers
   // The roster: { success, roster: [assignments] }. With startDate and endDate (YYYY-MM-DD, both) the
   // server sends only the assignments dated between them; without them it sends every one ever made.
-  drivers: (params = {}) => {
+  drivers: (params = {}, businessId) => {
     const qs = new URLSearchParams(params).toString();
-    return request(`/api/business-os/transit/drivers${qs ? `?${qs}` : ''}`);
+    return request(`/api/business-os/transit/drivers${qs ? `?${qs}` : ''}`, atWorkplace(businessId));
   },
   assignDriver: (data) => request('/api/business-os/transit/drivers/assign', { method: 'POST', body: JSON.stringify(data) }),
   updateDriverStatus: (id, status) => request(`/api/business-os/transit/drivers/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
@@ -649,7 +649,7 @@ export const transitOpsApi = {
   cargo: (params = {}) => cargoApi.list(params),
   createCargo: (data) => cargoApi.create(data),
   updateCargoStatus: (id, status) => cargoApi.updateStatus(id, status),
-  iropsReassign: (data) => cargoApi.reassign(data),
+  iropsReassign: (data, businessId) => cargoApi.reassign(data, businessId),
 
   // Manifests
   getManifests: (params = {}) => {
@@ -673,14 +673,14 @@ export const transitOpsApi = {
   generateTrips: (data) => request('/api/business-os/transit/routes/generate-trips', { method: 'POST', body: JSON.stringify(data) }),
 
   // Module 05: Trip Cancel
-  cancelTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
+  cancelTrip: (tripId, businessId) => workplaceRequest(request, businessId)(`/api/business-os/transit/trips/${tripId}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
 
   // Ride: the crew taps (boarding, delayed with minutes and a reason, departed, arrived). Every
   // passenger is told by the server; eventId makes a retried tap safe.
   tripStatus: (tripId, body) => request(`/api/business-os/transit/trips/${tripId}/status`, { method: 'POST', body: JSON.stringify(body) }),
   // Ride: an arrived trip's report (seats, app vs counter, boarded, cedis), settling it again
   // (safe to repeat), and its passenger list as CSV text.
-  tripReport: (tripId) => request(`/api/business-os/transit/trips/${tripId}/report`),
+  tripReport: (tripId, businessId) => workplaceRequest(request, businessId)(`/api/business-os/transit/trips/${tripId}/report`, { cache: 'no-store' }),
   settleTrip: (tripId) => request(`/api/business-os/transit/trips/${tripId}/settle`, { method: 'POST' }),
   passengerListCsv: (tripId) => request(`/api/business-os/transit/manifests/${tripId}/export`, { asText: true }),
 
@@ -714,7 +714,7 @@ export const cargoApi = {
   renewCode: (id, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/code`, { ...atWorkplace(at), method: 'POST', body: JSON.stringify(review ?? {}) }),
   moveToTrip: (parcelIds, tripId, at, review) => request('/api/business-os/transit/cargo/move', { ...atWorkplace(at), method: 'POST', body: JSON.stringify({ ...review, parcelIds, tripId }) }),
   remove: (id) => request(`/api/business-os/transit/cargo/${id}`, { method: 'DELETE' }),
-  reassign: (data) => request('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
+  reassign: (data, businessId) => workplaceRequest(request, businessId)('/api/business-os/transit/irops/reassign', { method: 'POST', body: JSON.stringify(data) }),
 
   // Module 05: Proof of Delivery
   attachProof: (id, url, at, review) => request(`/api/business-os/transit/cargo/${encodeURIComponent(id)}/proof`, { ...atWorkplace(at), method: 'PATCH', body: JSON.stringify({ proofOfDeliveryUrl: url, ...review }) }),
